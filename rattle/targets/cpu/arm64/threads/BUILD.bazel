@@ -1,0 +1,17 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:antt.bzl", "antt_library")
+
+# Trusted, but for `src/Proofs`: what ARM64 does with a process that has threads, on every system.
+antt_library(
+    name = "threads",
+    visibility = ["//targets:__subpackages__"],
+    deps = [
+        "//compiler/backend/refinement/behavior",
+        "//compiler/backend/refinement/threads",
+        "//logic/semantics/language",
+        "//logic/semantics/memory",
+        "//targets/cpu/arm64/model",
+    ],
+)

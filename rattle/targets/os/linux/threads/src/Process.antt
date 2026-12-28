@@ -43,15 +43,16 @@
 --
 -- It was written from the sources of Linux 6.18.
 
+from Arm64Threads.Order use
+    Acts, Lands, Passes, acquires, each_byte, is_barrier, is_full_barrier, is_whole, machine_in, may_store_nothing, waits_at,
+    waits_for_stores, with_byte, with_stores
+pub from Arm64Threads.Process use AreWritten, Fate, Mover, all_below, is_among
 from LinuxCalls.Table use Form, Row, rows
 from LinuxProcess.Process use
     Asked, CanLend, IsAnswered, IsRequest, MayAccess, MayReply, Own, Pages, Readable, Reports, SIGILL, SIGPIPE,
     SIGTRAP, asked_by, call_in, count_of, first_page, has_right, has_tag, minus, overflow_word,
     page_bytes, page_count, panic_word, returned, with_number
 use LinuxProcess.Process as One
-from LinuxThreads.Order use
-    Acts, Lands, Passes, acquires, each_byte, is_barrier, is_full_barrier, is_whole, machine_in, may_store_nothing, waits_at,
-    waits_for_stores, with_byte, with_stores
 from MacosProcess.Calls use Reading
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, Bytes, access_of, execute, is_predictable, load, wrap
@@ -62,9 +63,9 @@ from RattleBehavior.Behavior use Ledger, Snapshot, Status
 from RattleBehavior.Budget use Resource
 from RattleDenotation.Platform use Event, Exchange
 from RattleLanguage.Bytes use Range, in_range, range
-from RattleLanguage.Options use all, any, is_some
+from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Buffered, Patch, Store, assigned, no_patch, patched, seen_by, through
+from RattleThreads.Buffers use Buffered, Patch, Store, assigned, no_patch, patched, seen_by
 from native.Bool use eqb, ltb
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -92,13 +93,6 @@ pub record Thread : Type 0 where
   pub registers : Registers
   pub doing : Doing
   pub kernel_read : List Range  -- what Linux read for its calls since its last barrier
-
-pub data Fate : Type 0 where
-  goes_on : Fate
-  exited : (code : ℕ) → Fate
-  signalled : (signal : ℕ) → Fate
-  -- What happens now isn't described.
-  undefined : Fate
 
 -- The fields that `os/linux/process` has too mean the same there.
 pub record Process : Type 0 where
@@ -233,9 +227,6 @@ lent_to_fill p id = elim (doing_of p id) [
   | _ ↦ []
 ]
 
-abbrev pub is_among : List Range → (address : ℕ) → Bool
-is_among parts address = any (λ (part : Range). in_range part address) parts
-
 -- The kernel may write there at any time until its call returns.
 abbrev pub IsFilled : Process → (address : ℕ) → Type 0
 IsFilled p address = (other : ThreadId) × (is_among (lent_to_fill p other) address ≡ true)
@@ -351,14 +342,6 @@ pub record IsRace (p : Process) (id : ThreadId) : Type 0 where
   pub address : ℕ
   pub is_there : in_range (pages_asked (view p id)) address ≡ true
   pub is_used : IsFilled p address ⊎ IsRead p id address
-
--- What the thread wrote to these ranges in the kernel, byte by byte. That is no barrier, so others may see what it stores later
--- first, or see one of these late. The kernel may write a byte several times, as any instruction that runs again does, and
--- something else before: it receives a packet anew if the last one's checksum turns out wrong once it's copied (`udp_recvmsg` in
--- `net/ipv4/udp.c`). Only what the thread itself sees in the end is what the call gives.
-pub record AreWritten (fills : List Range) (before after : Bytes) (writes : List (ℕ × ℕ)) : Type 0 where
-  pub are_inside : all (λ (it : ℕ × ℕ). is_among fills it.0 && ltb it.1 256) writes ≡ true
-  pub end_as : (address : ℕ) → through (each_byte writes) before address ≡ after address
 
 abbrev pub asks_world : Process → ThreadId → Asked → (reads : List Range) → Process
 asks_world p id asked reads = record (with_doing p id (calling asked reads)) {
@@ -590,13 +573,6 @@ is_active (loading _) = true
 is_active (serving _) = true
 is_active _ = false
 
--- Who takes a step.
-pub data Mover : Type 0 where
-  by_thread : ThreadId → Mover
-  -- The oldest store of this thread lands.
-  by_store : ThreadId → Mover
-  by_other : Mover
-
 pub data Step (p : Process) : Mover → Process → Type 0 where
   moves : (id : ThreadId) {after : Process} → p.fate ≡ goes_on → Next p id after → Step p (by_thread id) after
   is_lost : (id : ThreadId)
@@ -650,10 +626,6 @@ abbrev pub is_stuck : Doing → Bool
 is_stuck (sleeping _ false) = true
 is_stuck absent = true
 is_stuck _ = false
-
-abbrev pub all_below : (limit : ℕ) → (ℕ → Bool) → Bool
-all_below zero _ = true
-all_below (suc limit) test = test limit && all_below limit test
 
 abbrev pub shown_as : Process → Status
 shown_as p = elim p.fate [

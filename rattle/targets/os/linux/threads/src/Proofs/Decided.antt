@@ -16,7 +16,7 @@ use LinuxProcess.Process as One
 from LinuxProcess.Proofs.Decided use
     IsToErrors, OwnStep, access, can-lend, found_row, found_text, implies, impossible, is-at, number_here, own-or-none,
     readable, three, to-errors-or-not, word_here
-from LinuxThreads.Order use Acts, AreItsBytes, acquires, is_barrier, is_full_barrier, is_whole, machine_in
+from Arm64Threads.Order use Acts, AreItsBytes, acquires, is_barrier, is_full_barrier, is_whole, machine_in
 from LinuxThreads.Process use
     AreApart, Asks, AsksForThread, AsksToWait, AsksToWake, CanRun, Doing, HasNext, HasTimeout, IsApart, IsHeld,
     IsInOrder, NeverChanges, Next, Process, doing_of, fills_for, gives_answer, is_served, is_sure,

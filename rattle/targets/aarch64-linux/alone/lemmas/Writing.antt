@@ -5,8 +5,8 @@
 -- byte once.
 
 from Arm64.Execute use Bytes, stored, wrap
-from LinuxThreads.Order use each_byte
-from LinuxThreads.Proofs.Stores use cond-false, cond-true, inside, or-second, through-append
+from Arm64Threads.Order use each_byte
+from Arm64Threads.Proofs.Stores use cond-false, cond-true, inside, or-second, through-append
 from LinuxThreads.Process use AreWritten, is_among
 from MacosProcess.Calls use filled_in, written
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌

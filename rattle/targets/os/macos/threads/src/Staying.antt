@@ -1,0 +1,32 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Where a thread of a process on macOS may stay for ever. **This file is trusted.** It is a draft. `Runs` needs it to say which
+-- runs are fair. That a sleep with a timeout ends, and that a function of libSystem returns, is part of what is assumed there of
+-- a fair run.
+
+from Arm64Threads.Process use System
+from MacosProcess.Calls use request_of
+from MacosThreads.Process use Doing, Process, Step, doing_of, stores_waiting
+from RattleBehavior.Behavior use HangingCalls
+from std.Bool use true
+from std.Path use ◌≡◌
+
+-- Nothing is sure to bring it on: no wake and no reply has to come.
+abbrev pub MayStay : HangingCalls → Doing → Type 0
+MayStay may_hang doing = elim doing [
+  | Doing.calling r it ↦ may_hang (request_of r it).name (request_of r it).arguments ≡ true
+  | Doing.sleeping _ has_timeout ↦ has_timeout ≡ true → ⊥
+  | Doing.absent ↦ Unit
+  | _ ↦ ⊥
+]
+
+abbrev pub macos : System
+macos = record {
+  Process = Process;
+  Step = Step;
+  fate_of = λ p. p.fate;
+  is_killed = λ p. p.killed;
+  stores_waiting = stores_waiting;
+  MayStay = λ may_hang p id. MayStay may_hang (doing_of p id);
+}

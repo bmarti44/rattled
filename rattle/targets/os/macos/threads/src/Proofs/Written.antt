@@ -4,9 +4,9 @@
 -- What a function stores, written byte by byte as `AreWritten` asks. No function of macOS is named here.
 
 from Arm64.Execute use Bytes, stored
-from LinuxThreads.Order use each_byte
-from LinuxThreads.Process use AreWritten, is_among
-from LinuxThreads.Proofs.Stores use all-once, bytes-land, inside, once_each, through-append
+from Arm64Threads.Order use each_byte
+from Arm64Threads.Process use AreWritten, is_among
+from Arm64Threads.Proofs.Stores use all-once, bytes-land, inside, once_each, through-append
 from MacosProcess.Proofs.Bytes use IsBytes, by_test, store-keeps
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from RattleLanguage.Bytes use Range, in_range, range

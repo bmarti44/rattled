@@ -14,7 +14,7 @@ from Arm64.Execute use stored, wrap
 from Arm64.State use Registers, reg
 use LinuxProcess.Process as One
 from LinuxProcess.Process use page_bytes, pages_for
-from LinuxThreads.Order use each_byte
+from Arm64Threads.Order use each_byte
 from LinuxThreads.Process use
     NoneWaits, Process, Thread, answer_for, is_among, reads_for, stores_waiting, takes_pages, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌

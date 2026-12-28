@@ -2,6 +2,7 @@
   "name": "LinuxThreads",
   "mounts": {
     "Arm64": "../../../../targets/cpu/arm64/model",
+    "Arm64Threads": "../../../../targets/cpu/arm64/threads",
     "LinuxCalls": "../calls",
     "LinuxProcess": "../process",
     "MacosProcess": "../../../../targets/os/macos/process",

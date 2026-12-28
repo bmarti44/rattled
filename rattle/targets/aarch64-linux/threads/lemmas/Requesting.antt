@@ -16,7 +16,7 @@
 
 from Arm64.State use Registers
 from LinuxProcess.Process use Asked, MayReply, Wrote
-from LinuxThreads.Order use each_byte, waits_at
+from Arm64Threads.Order use each_byte, waits_at
 from LinuxThreads.Process use
     Doing, Fate, Process, Thread, doing_of, is_among, registers_of, sleeps_at, stores_waiting
 from MacosProcess.Calls use filled_in, received_fit

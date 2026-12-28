@@ -18,7 +18,7 @@ from LinuxProcess.Process use Asked, MayReply, Own, Wrote
 from LinuxThreads.Process use
     AreApart, AreWritten, Asks, Doing, Fate, IsRace, Mover, NoneWaits, Process, Step, Thread, answer_for, asks_world,
     doing_of, fills_for, is_among, reads_for, registers_of, snapshot, stores_waiting, takes_pages, view, with_doing
-from LinuxThreads.Order use each_byte, is_barrier, waits_for_stores, with_stores
+from Arm64Threads.Order use each_byte, is_barrier, waits_for_stores, with_stores
 from MacosProcess.Calls use filled_in, received_fit
 from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use IsNext, arm64_chip

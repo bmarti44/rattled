@@ -13,11 +13,11 @@ from Arm64.State use Registers, with_pc
 from LinuxCalls.Table use status_of
 use LinuxProcess.Process as One
 from LinuxProcess.Process use has_right
-from LinuxThreads.Order use Acts, bytes_of, each_byte, is_barrier, is_whole, releases, with_byte, with_stores
+from Arm64Threads.Order use Acts, bytes_of, each_byte, is_barrier, is_whole, releases, with_byte, with_stores
 from LinuxThreads.Process use
     CanRun, Doing, HasNext, IsApart, IsFilled, IsInOrder, IsRead, Mover, Process, Step, after_instruction, doing_of,
     registers_of, view, with_doing
-from LinuxThreads.Proofs.Stores use bytes-land, is-inside, update-lands
+from Arm64Threads.Proofs.Stores use bytes-land, is-inside, update-lands
 from MacosProcess.Calls use bytes_at, written
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess, cpu_of, machine_of

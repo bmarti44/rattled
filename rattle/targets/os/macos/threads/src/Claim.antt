@@ -11,7 +11,7 @@
 --
 -- **What is claimed of fair runs assumes that no thread is starved** (`Runs`): `has_cause` and `ends`. All else holds of any run.
 
-from LinuxThreads.Process use Fate
+from Arm64Threads.Process use Fate
 from MacosProcess.Loading use Executable, Launch, all_named, executable_of
 from MacosProcess.Theorem use MayShow, frame_room_bound, inputs_of, launched
 from MacosThreads.Loading use Starts

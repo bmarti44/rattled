@@ -8,8 +8,8 @@ from Arm64.Execute use Access, Bytes, access_of, execute, set_bytes
 from Arm64.State use Registers, with_reg
 use LinuxProcess.Process as One
 from LinuxProcess.Process use Asked, IsAnswered, Own, returned, with_number
-from LinuxThreads.Order use Acts, bytes_of, each_byte, machine_in, releases, with_stores
-from LinuxThreads.Proofs.Stores use bytes-land, through-append, update-lands
+from Arm64Threads.Order use Acts, bytes_of, each_byte, machine_in, releases, with_stores
+from Arm64Threads.Proofs.Stores use bytes-land, through-append, update-lands
 from LinuxThreads.Process use
     AreWritten, Doing, Fate, Process, after_call, after_instruction, asks_world, doing_of, fate_after, is_served, reads_for,
     registers_of, returned_to, stores_waiting, view, with_doing, with_fate
