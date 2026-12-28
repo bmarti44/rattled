@@ -1,36 +1,37 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: this was `Routines/Regions.antt` of x86-64 Linux, and holds for any target that starts a
--- thread as Linux does.
+-- thread as Linux does. The new thread may find words in its region.
 
 -- The routine that starts a thread does what its MIR operation needs.
 
-from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
 from Rattle.assembler.specs.Assembler use HasFragment
-from Rattle.assembler.specs.Follows use Chip, core_of
+from Rattle.assembler.specs.Follows use Chip
 from Rattle.assembler.specs.Running use processor_of
-from Rattle.assembler.specs.Loaded use Linked
-from Rattle.assembler.specs.Machine use Core
-from Rattle.assembler.types use Rdi, Rdx, Rsi
+from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
+from Rattle.assembler.specs.Machine use Core, load
+from Rattle.assembler.types use R8, R9, Rax, Rdi, Rdx, Rsi
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Routines use SpawnCodeBy
 from Rattle.runtime_routines.specs.Layout use settings_address
 from Rattle.runtime_routines.specs.Lemmas.Asking use asks, asks_reading, gets, gets_reading, on_result
 from Rattle.runtime_routines.specs.Lemmas.Bridge use At, Implies, shows_itself
-from Rattle.runtime_routines.specs.Lemmas.Locking use clears, clears_from
+from Rattle.runtime_routines.specs.Lemmas.Locking use clears, finds_laid, laid, laid_are_in, lays, stores_from
 from Rattle.runtime_routines.specs.Lemmas.Regions use HasLocalsOnTop
-from Rattle.runtime_routines.specs.Lemmas.Requests use Goal, asks_by, site_of
+from Rattle.runtime_routines.specs.Lemmas.Requests use Goal, and_then, asks_by, laying_first, site_of
 from Rattle.assembler.specs.Lemmas.Runs use Runs, Site
 from Rattle.runtime_routines.specs.Lemmas.Releasing use IsSwap
 from Rattle.runtime_routines.specs.Lemmas.Spawn use
-    AfterSwap, GetsToCalls, GivesUp, IsCloning, IsFinding, IsMapping, runs_spawn, wanted_size
+    AfterSwap, GetsToCalls, GivesUp, IsChildsCall, IsCloning, IsFinding, IsHanding, IsMapping, runs_spawn, wanted_size,
+    words_for
 from Rattle.runtime_routines.specs.Lemmas.Threads use
     child_begins, stack_fits, stack_of, unmaps_region
 from Rattle.runtime_routines.specs.Lemmas.Swapping use
     GetsNear, at_swap, defaults, gets_nearer, makes_room, quietly_so, runs_from_near
 from Rattle.runtime_routines.specs.Lemmas.Words use sign_of
 from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
-from Rattle.runtime_routines.specs.Threads use HasStarts, HasThreads
+from Rattle.runtime_routines.specs.Threads use HasForked, HasStarts, HasThreads, handed_count, handed_words
 from Rattle.x64_refinement.specs.Convention use in_word, reserved_stack
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from RattleDenotation.Operations use Invocation, call
@@ -43,9 +44,10 @@ from RattleLanguage.Types use scalar
 from RattleLanguage.Value use Callee, Pointer, Value, bool, int, ptr, to_function
 from RattleThreads.Build use ArePages, Build, IsRegion, Region, kept_at, region_in
 from RattleThreads.Stubs use
-    Clears, Condition, DoesSpawn, HasImage, IsAtLock, Knowledge, MakesRoom, MapsRegion, Reuses,
-    StartsThread, Takes
+    AsksForThread, Clears, Condition, DoesSpawn, Handed, HasImage, IsAtLock, Knowledge, MakesRoom, MapsRegion, Reuses,
+    SpawnsWith, StartsThread, Stores, Takes
 from native.Bool use eqb
+from native.List use length
 from std.Bool use Bool, false, true, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
@@ -72,15 +74,71 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
     abbrev invocation : Invocation
     invocation = call callee [ ptr argument ] (scalar Ty.unit)
 
+    -- What the code stores for the new thread, before it asks for one.
+    abbrev values : Range → List ℕ
+    values new =
+        words_for build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls (defaults regions)
+          scratch first threads.hands_over
+          (stack_of supplied regions threads laid_out (region_in build new))
+
+    abbrev handed : Handed
+    handed = record {
+      count = handed_count threads.hands_over;
+      bytes = λ new. laid (values new) new.start;
+    }
+
+    counts : (hands_over : Bool) (r8 r9 rsi : ℕ)
+        → length (handed_words hands_over r8 r9 rsi) ≡ handed_count hands_over
+    counts false _ _ _ = refl
+    counts true _ _ _ = refl
+
     mod _ (is_called : IsCalledAs Routine.spawn arguments) where
       gives_up : {pc : ℕ} {s : Core}
-          → GivesUp build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls (defaults regions) scratch first pc s
+          → GivesUp build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls (defaults regions) scratch
+              first pc s
           → At chip (MakesRoom build region known Routine.spawn arguments start (bool false)) pc s
       gives_up =
           makes_room supplied regions _ runs_from_near
             λ _ _. gives_bool [ in_word, in_word, in_word ] false
 
-      starts_thread : (new : Range)
+      -- The new thread first gets to where its parent's code goes on.
+      arrives : (new : Range) (entry_of : ℕ) (next : ℕ) (bytes : ℕ → ℕ) {r8 r9 rsi rdx : ℕ}
+          → {readable writable : ℕ → Bool} {pc : ℕ} {s : Core}
+          → Runs build.host.image readable writable (HasForked next r8 r9 rsi rdx bytes) pc s
+          → ((now : Core)
+              → now.register Rax ≡ 0
+              → (now.register Rdx ≡ rdx) × (now.register R8 ≡ r8) × (now.register R9 ≡ r9)
+                × (now.register Rsi ≡ rsi)
+              → let entry = load 8 (entry_of - 8) now.bytes in
+                IsUserAddress entry
+                → Runs build.host.image readable writable
+                    (IsChildsCall build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls
+                      (defaults regions)
+                      (stack_of supplied regions threads laid_out (region_in build new))
+                      origin argument.address entry)
+                    next now)
+          → let entry = load 8 (entry_of - 8) bytes in
+            IsUserAddress entry
+            → Runs build.host.image readable writable
+                (IsChildsCall build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls
+                  (defaults regions)
+                  (stack_of supplied regions threads laid_out (region_in build new))
+                  origin argument.address entry)
+                pc s
+      arrives new entry_of next bytes {readable} {writable} runs begins is_low =
+          and_then runs λ _ now it.
+            let Begins = λ (bytes : ℕ → ℕ).
+              let entry = load 8 (entry_of - 8) bytes in
+              IsUserAddress entry
+              → Runs build.host.image readable writable
+                  (IsChildsCall build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls
+                    (defaults regions)
+                    (stack_of supplied regions threads laid_out (region_in build new))
+                    origin argument.address entry)
+                  next now in
+            rw it.goes_on (subst Begins it.same_bytes (begins now it.has_zero it.keeps) is_low)
+
+      asks_for_thread : (new : Range)
           → ArePages build new
           → (pc : ℕ) (s : Core)
           → Runs build.host.image scratch scratch
@@ -90,9 +148,9 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
                 (stack_of supplied regions threads laid_out (region_in build new)))
               pc s
           → At chip
-              (StartsThread build region known Routine.spawn arguments start invocation new)
+              (AsksForThread build region known Routine.spawn arguments start handed invocation new)
               pc s
-      starts_thread new is_new _ _ clones =
+      asks_for_thread new is_new _ _ clones =
           let (has_origin, is_function) = has_pointer Rdi is_called.1.has_arguments.0 in
           let (has_argument, is_public) = has_pointer Rsi is_called.1.has_arguments.1.0 in
           asks supplied.follows supplied.kernel _ clones
@@ -111,20 +169,67 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
                     (unmaps_region supplied regions threads laid_out new is_new new.size refl)
                     λ _ unmapping result. on_result supplied.follows build supplied.kernel result _
                         unmapping λ _ _ _ _ _. gives_up,
-                λ n after child forks still_knows.
-                  let (is_next, is_zero, same) =
-                    threads.forks cpu.registers child.registers cloning.pc cloning.request.next
-                      cloning.words
-                      (subst⁻¹ (supplied.kernel.IsCall cloning.words cloning.pc cloning.request.next)
-                        cloning.shows.register cloning.request.call)
-                      cloning.shows.is_at forks in
-                  let begins =
-                    (cloning.request.after 0 cloning.s omega λ _ _. refl).in_child
-                      (core_of chip child) is_zero (rw cloning.shows.register at same) in
+                λ n after child forks still_knows finds.
+                  let cloned = cloning.request.after 0 cloning.s omega λ _ _. refl in
+                  let has = cloned.has in
+                  let shown = cloning.shows.register in
+                  let in_rdx : chip.register cpu.registers Rdx ≡ new.start = rw shown has.0 in
+                  let in_r8 : chip.register cpu.registers R8 ≡ first.register Rsi = rw shown has.1 in
+                  let in_r9 : chip.register cpu.registers R9 ≡ first.register Rdi = rw shown has.2 in
+                  let in_rsi : chip.register cpu.registers Rsi
+                      ≡ (stack_of supplied regions threads laid_out (region_in build new)).top =
+                    rw shown has.3 in
+                  let are_laid = finds_laid (values new) new.start child.bytes
+                    λ address inside.
+                      finds address (
+                        rw (counts threads.hands_over (first.register Rsi) (first.register Rdi)
+                          (stack_of supplied regions threads laid_out (region_in build new)).top)
+                          at inside) in
                   child_begins supplied regions threads laid_out n new is_new after callee origin argument child
                     (still_knows (to_function origin callee) is_function)
                     (still_knows argument.provenance is_public)
-                    (rw (← has_origin, ← has_argument, is_next) begins))
+                    λ readable writable reads_words is_descriptor may_push.
+                      arrives new origin cloning.request.next child.bytes
+                        (threads.forks cpu.registers child.registers child.bytes cloning.pc
+                          cloning.request.next cloning.words
+                          (subst⁻¹
+                            (supplied.kernel.IsCall cloning.words cloning.pc cloning.request.next)
+                            cloning.shows.register cloning.request.call)
+                          cloning.shows.is_at forks
+                          (omega only (in_rdx, is_new))
+                          (rw (in_rdx, in_r8, in_r9, in_rsi) are_laid)
+                          readable writable
+                          (rw in_rdx reads_words))
+                        λ now is_zero same.
+                          rw (← has_origin, ← has_argument) (
+                            cloned.in_child now is_zero (rw shown at same) readable writable
+                              (rw has_origin is_descriptor) may_push))
+
+      starts_thread : (new : Range)
+          → ArePages build new
+          → (pc : ℕ) (s : Core)
+          → Runs build.host.image scratch scratch
+              (IsHanding build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls
+                (defaults regions)
+                scratch first threads.hands_over
+                (stack_of supplied regions threads laid_out (region_in build new)))
+              pc s
+          → At chip
+              (StartsThread build region known Routine.spawn arguments start handed invocation new)
+              pc s
+      starts_thread new is_new pc s runs =
+          let stack = stack_of supplied regions threads laid_out (region_in build new) in
+          let Asks : Condition build =
+            AsksForThread build region known Routine.spawn arguments start handed invocation new in
+          let many = counts threads.hands_over (first.register Rsi) (first.register Rdi) stack.top in
+          subst
+            (λ (count : ℕ).
+              At chip (Stores build scratch (laid (values new) new.start) count new.start Asks) pc s)
+            many
+            (lays supplied regions Asks runs_from_near (asks_for_thread new is_new)
+              (laid (values new) new.start) (values new) new.start (laid_are_in (values new) new.start)
+              (rw many (omega only (is_new, threads.has_room, laid_out.locals, laid_out.least_region_size)))
+              pc s (laying_first (values new) runs))
 
       on_top : (new : Range) → HasLocalsOnTop linked (stack_of supplied regions threads laid_out (region_in build new))
       on_top _ = (rw laid_out.has_align.0, laid_out.has_align.1)
@@ -136,11 +241,11 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
               → Runs build.host.image readable scratch
                   (IsMapping build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls
                     (defaults regions)
-                    scratch first
+                    scratch first threads.hands_over
                     (build.region_size asked))
                   pc s)
           → At chip
-              (MapsRegion build region known Routine.spawn arguments start invocation asked)
+              (MapsRegion build region known Routine.spawn arguments start handed invocation asked)
               pc s
       maps_region {readable} is_readable runs =
           asks_reading supplied.follows supplied.kernel readable _ is_readable runs
@@ -162,20 +267,22 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
           → ArePages build (kept_at build found)
           → (cpu : Cpu chip.Registers)
           → GetsNear chip build
-              (Reuses build region known Routine.spawn arguments start invocation found)
+              (Reuses build region known Routine.spawn arguments start handed invocation found)
               cpu
-          → Reuses build region known Routine.spawn arguments start invocation found cpu
+          → Reuses build region known Routine.spawn arguments start handed invocation found cpu
       reuses_from found is_new cpu near =
           let count = build.locals_size / 8 in
           let locals = (region_in build (kept_at build found)).locals in
           (count, omega only laid_out.locals,
             omega only (is_new.3, laid_out.least_region_size, laid_out.locals),
-            clears_from {interface = interface} {linked = linked} {build = build} count locals _ runs_from_near cpu (
+            stores_from {interface = interface} {linked = linked} {build = build} (λ _. 0) count locals _
+                (stores_from {interface = interface} {linked = linked} {build = build} (handed.bytes (kept_at build found))
+                  handed.count (kept_at build found).start _ runs_from_near) cpu (
               quietly_so near λ last (other, same, _, runs).
                 subst
                   (λ (count : ℕ).
                     Clears build scratch count locals
-                      (StartsThread build region known Routine.spawn arguments start invocation
+                      (StartsThread build region known Routine.spawn arguments start handed invocation
                         (kept_at build found))
                       (record { registers = last; bytes = cpu.bytes }))
                   (omega only same) runs))
@@ -187,7 +294,8 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
           → (pc : ℕ) (s : Core)
           → IsSwap build.host.image
               (settings_address linked + (112 + 8 * index))
-              (AfterSwap build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls (defaults regions) scratch first IfEmpty)
+              (AfterSwap build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls (defaults regions) scratch
+                first threads.hands_over IfEmpty)
               pc s
           → At chip
               (GetsNear chip build (
@@ -195,12 +303,12 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
                   (left ≡ 0)
                   × (found ≡ 0 → Else cpu)
                   × (ArePages build (kept_at build found)
-                      → Reuses build region known Routine.spawn arguments start invocation found
+                      → Reuses build region known Routine.spawn arguments start handed invocation found
                           cpu)))
               pc s
       takes index Else below else_from if_empty _ _ it =
           at_swap supplied regions index Else
-            (Reuses build region known Routine.spawn arguments start invocation) below else_from
+            (Reuses build region known Routine.spawn arguments start handed invocation) below else_from
             reuses_from it
             λ old next last after registers shows.
               (λ is_empty. if_empty next last (after.0 is_empty) registers shows,
@@ -210,20 +318,24 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
                   let sizes = stack_fits supplied regions threads laid_out new is_new in
                   (count, omega only laid_out.locals,
                     omega only (is_new.3, laid_out.least_region_size, laid_out.locals),
-                    clears supplied regions _ runs_from_near (starts_thread new is_new) count _
+                    clears supplied regions _
+                      (stores_from {interface = interface} {linked = linked} {build = build} (handed.bytes new)
+                        handed.count new.start _ runs_from_near)
+                      (starts_thread new is_new) count _
                       (omega only (is_new, sizes.1, laid_out.locals)) next last
                       (after.1 (λ never. omega only (never, is_new.1)) count
                         (omega only laid_out.locals) _ _ sizes.1 sizes.0.0 (on_top new))
                       registers shows))
 
       abbrev MapsNew : Condition build
-      MapsNew = MapsRegion build region known Routine.spawn arguments start invocation asked
+      MapsNew = MapsRegion build region known Routine.spawn arguments start handed invocation asked
 
       abbrev site : Site
       site = site_of build.host.image supplied.has_code code
 
       abbrev calls :
-          GetsToCalls build.host.image supplied.kernel.IsCall supplied.kernel.Calls threads.Starts
+          GetsToCalls build.host.image supplied.kernel.IsCall supplied.kernel.Calls threads.hands_over
+            threads.Starts
       calls = record {
         maps = asks_by supplied.kernel supplied.kernel.always_asks.0;
         unmaps = asks_by supplied.kernel supplied.kernel.always_asks.1;
@@ -244,7 +356,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
           → Runs build.host.image readable scratch
               (IsFinding build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls
                 (defaults regions)
-                scratch first
+                scratch first threads.hands_over
                 (build.region_size asked)
                 test)
               (chip.program_counter start.registers)
@@ -263,7 +375,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
 
       by_size : (test : Bool)
           → may_take ≡ test
-          → DoesSpawn build region known Routine.spawn arguments start invocation asked
+          → SpawnsWith build region known Routine.spawn arguments start handed invocation asked
       by_size false differs = inl (
           maps_region (λ _ wanted. grind_qf only wanted) (finds false differs) start.registers
             (shows_itself supplied.follows start))
@@ -273,7 +385,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
             (λ next last _.
               takes 0
                 (Takes build scratch 1 MapsNew
-                  (Reuses build region known Routine.spawn arguments start invocation))
+                  (Reuses build region known Routine.spawn arguments start handed invocation))
                 omega runs_from_near
                 (λ _ _ runs registers shows. gets_nearer (
                     gets supplied.follows _ runs
@@ -284,4 +396,5 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
             start.registers (shows_itself supplied.follows start)))
 
       pub does_spawn : DoesSpawn build region known Routine.spawn arguments start invocation asked
-      does_spawn = by_size _ refl
+      does_spawn =
+          (handed, omega only (threads.has_room, laid_out.least_region_size, laid_out.locals), by_size _ refl)

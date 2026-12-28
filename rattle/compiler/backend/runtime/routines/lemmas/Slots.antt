@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: atomic loads and release stores have instructions of their own;
--- what takes a region out of a slot is in `Releasing.antt`; it holds for any target now.
+-- what takes a region out of a slot is in `Releasing.antt`; it holds for any target now, and a word may get any value.
 
 -- The code that puts a region into a slot, or clears it for a new thread.
 
@@ -13,15 +13,17 @@ from Rattle.assembler.specs.Lemmas.Runs use
     stops, subtracts, ◌◁◌
 from Rattle.assembler.specs.Machine use Core, effective, exchanged, set_flags, set_register
 from Rattle.assembler.types use
-    Bits64, CompareSwap, Locked, R8, R9, Rax, Rdi, Rsi, Rsp, StoreRelease,
+    Bits64, CompareSwap, Locked, R8, R9, Rax, Rdi, Rsi, Rsp,
     instruction-Address as Address, instruction-Register as Register
 from Rattle.runtime.specs.Routines use ClearsLocals, ClearsWords
 from Rattle.runtime_routines.specs.Layout use locals_size
 from Rattle.runtime_routines.specs.Lemmas.Regions use finds_locals_size
 from Rattle.runtime_routines.specs.Lemmas.Requests use Goal, saved_registers, task_of
+from Rattle.runtime_routines.specs.Threads use IsLaying, Laying
 from RattleFunction.Processor use Image
 from native.Bool use eqb
 from std.Bool use Bool
+from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ◌≡◌
 
 -- It puts `new` in this word, if that held 0.
@@ -38,22 +40,15 @@ pub record IsExchange (image : Image) (word new : ℕ) (Then : (old : ℕ) → G
   pub after : (old : ℕ) → Then old next (set_flags (exchanged (eqb old 0)) (set_register Rax old s))
 
 -- It stores 0 in this word, which the thread won't read.
-pub record IsClearing (image : Image) (word : ℕ) (Then : Goal) (pc : ℕ) (s : Core) : Type 0 where
-  pub at : Placement
-  pub has_code : HasCode image at.image
-  pub place : Address
-  pub register : Register
-  pub next : ℕ
-  pub is : Is (StoreRelease Bits64 place register) at pc next
-  pub is_at : effective place s ≡ word
-  pub has_zero : s.register register ≡ 0
-  pub after : Then next s
+abbrev pub IsClearing : (image : Image) (word : ℕ) (Then : Goal) → Goal
+IsClearing image word = IsLaying image word 0
 
-mod _ (image : Image) (scratch : ℕ → Bool) where
-  abbrev pub Clearing : (count from : ℕ) → Goal → Goal
-  Clearing zero _ Then = Then
-  Clearing (suc count) from Then =
-      Runs image scratch scratch (IsClearing image from (Clearing count (from + 8) Then))
+abbrev pub zeros : (count : ℕ) → List ℕ
+zeros zero = []
+zeros (suc count) = 0 ∷ zeros count
+
+abbrev pub Clearing : (image : Image) (scratch : ℕ → Bool) (count from : ℕ) → Goal → Goal
+Clearing image scratch count = Laying image scratch (zeros count)
 
 mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {scratch : ℕ → Bool} where
   -- Memory doesn't change as the thread sees it.
@@ -88,7 +83,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {scratch : ℕ 
       next = _;
       is = code.first.first;
       is_at = omega only has;
-      has_zero = has.2;
+      has_value = has.2;
       after =
           (regroups {task = task_of site scratch Then}
               ◁ adds (from + 8) refl (omega only has) λ _.
@@ -103,7 +98,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {scratch : ℕ 
       next = _;
       is = code.first.first;
       is_at = omega only has;
-      has_zero = has.2;
+      has_value = has.2;
       after =
           (regroups
                 {task = task_of site scratch (

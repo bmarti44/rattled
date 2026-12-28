@@ -1,7 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a thread leaves in a region for its child is known, not only zeros.
 
--- Taking a region out of a slot, and clearing it.
+-- Taking a region out of a slot, and storing in it.
 
 from Prim.Native.Nat use ℕ, ◌<◌
 from RattleFunction.Processor use Processor, atomic, updates, writes
@@ -15,7 +16,7 @@ from RattleThreads.Buffers use
 from RattleThreads.Build use ArePages, Build, IsSlotValue, Region, kept_at, slot_at, slot_value
 from RattleThreads.Kernel use whole_pages
 from RattleThreads.Proofs.Foresight use Tags
-from RattleThreads.Proofs.Protocol use Reserve, cleared, used
+from RattleThreads.Proofs.Protocol use HoldsKnown, Reserve, used, with_word
 from RattleThreads.Proofs.Sharing.Actions use seen_is_byte
 from RattleThreads.Proofs.Sharing.Aside use IsKept, same_value
 from RattleThreads.Proofs.Sharing.Invariant use
@@ -31,7 +32,7 @@ from RattleThreads.Proofs.Sharing.Sync use assigned_cases, assigned_elsewhere, a
 from RattleThreads.Proofs.SharingLaws use
     IsAside, Local, RetagsFor, Whole, found_in, left_in, spare_from, with_local
 from native.Bool use eqb
-from std.Bool use Bool, false, false≢true, not, true
+from std.Bool use Bool, false, not, true
 from std.Logic use inl, inr
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -242,13 +243,6 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
                           (sym (ap (is_backed build g.mapped address) (was_owned address inside))
                               ∙ shared.core.space.regions.backed address,
                             shared.core.space.regions.in_user_space address);
-                      is_zero = λ other found address is_heir has_it _ clean.
-                          let same : other ≡ id = grind_qf only is_heir in
-                          let is_new = some-injective spare found (
-                            sym (assigned_here (assigned g.chart.spares giver none) id (some spare))
-                            ∙ ap spares (sym same)
-                            ∙ has_it) in
-                          absurd (false≢true (sym clean ∙ λ i. (sym is_new i).is_dirty address));
                       each_region = λ _ _ found. inl (found, λ never. grind_qf only never);
                       each_spare = λ other found has_it.
                           elim (assigned_cases (assigned g.chart.spares giver none) id (some spare)
@@ -259,7 +253,9 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
                                     (subst (λ (r : Reserve). ArePages build r.pages) is_it
                                         are_pages,
                                       ap spare_of (sym same),
-                                      λ i. in_range (whole_pages (is_it i).pages))
+                                      λ i. in_range (whole_pages (is_it i).pages),
+                                      subst (λ (r : Reserve). HoldsKnown r emptied.flat) is_it
+                                        λ _ n _ never. absurd (none-ne-some n never))
                               | inr (_, same) ↦
                                   let old =
                                     still_assigned g.chart.spares giver other found
@@ -296,7 +292,7 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
                     (assigned_here (assigned g.chart.spares giver none) id (some spare))
                     emptied_mine))
 
-  pub on_clear : (part : Reserve) (word : Range) (action : Action) (tags : Tags)
+  pub on_lay_aside : (part : Reserve) (word : Range) (left : ℕ → ℕ) (action : Action) (tags : Tags)
       → own.spare ≡ some part
       → ((address : ℕ)
           → in_range word address ≡ true
@@ -306,15 +302,15 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
       → RetagsFor build whole id action tags
       → ((address : ℕ)
           → in_range word address ≡ true
-          → patched (written_by action) own.bytes address ≡ 0)
+          → patched (written_by action) own.bytes address ≡ left address)
       → Shared build (
           with_local build
             (record whole { real = after_action whole.real id action; tags = tags })
             id
-            (record own { spare = some (cleared word part) }))
-  on_clear _ _ (loads _) _ _ _ never _ _ _ = absurd never
-  on_clear _ _ (locks _ _) _ _ _ never _ _ _ = absurd never
-  on_clear part word (stores store) tags is_spare within permits can retags zeros =
+            (record own { spare = some (with_word word left part) }))
+  on_lay_aside _ _ _ (loads _) _ _ _ never _ _ _ = absurd never
+  on_lay_aside _ _ _ (locks _ _) _ _ _ never _ _ _ = absurd never
+  on_lay_aside part word left (stores store) tags is_spare within permits can retags stored =
       let action = stores store in
       let core = shared.core in
       let had = mine.settled.has_spare ∙ is_spare in
@@ -328,8 +324,8 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
       let flat = patched store.patch g.flat in
       let outside : (address : ℕ) → in_range word address ≡ false → flat address ≡ g.flat address =
         λ address apart. grind_qf only (permits.0 address, apart) in
-      let inside : (address : ℕ) → in_range word address ≡ true → flat address ≡ 0 =
-        λ address is_in. grind_qf only (permits.0 address, is_in, zeros address is_in) in
+      let inside : (address : ℕ) → in_range word address ≡ true → flat address ≡ left address =
+        λ address is_in. grind_qf only (permits.0 address, is_in, stored address is_in) in
       let same_slot : (index : ℕ)
           → index < 2
           → slot_value build index flat ≡ slot_value build index g.flat =
@@ -339,7 +335,7 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
               grind_qf only (owned address (within address is_in),
                 in_slot build g core id index address below there)))
             (outside address) in
-      let spare = some (cleared word part) in
+      let spare = some (with_word word left part) in
       let spares = assigned g.chart.spares id spare in
       let after = put build g id action tags spares g.chart.kept g.kept in
       let unseen = puts_unseen build g core id action allowed in
@@ -349,21 +345,35 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
           (λ other found has_it. elim (assigned_cases g.chart.spares id spare other) [
             | inr (_, same) ↦ (found, sym same ∙ has_it, refl)
             | inl (same, is_new) ↦ (part, ap g.chart.spares same ∙ had,
-                λ i. (some-injective (cleared word part) found (sym is_new ∙ has_it) i).pages)
+                λ i. (some-injective (with_word word left part) found (sym is_new ∙ has_it) i).pages)
           ])
           (record {
-            zeros = λ other found address has_it there clean.
-                by_test (in_range word address) (inside address) λ apart.
-                  outside address apart ∙ elim (assigned_cases g.chart.spares id spare other) [
-                    | inr (_, same) ↦
-                        core.aside.zeros other found address (sym same ∙ has_it) there clean
-                    | inl (_, is_new) ↦
-                        let is_it =
-                          some-injective (cleared word part) found (sym is_new ∙ has_it) in
-                        core.aside.zeros id part address had
-                          ((λ i. in_range (whole_pages (is_it i).pages) address) ∙ there)
-                          (grind_qf only (apart, (λ i. (is_it i).is_dirty address) ∙ clean))
-                  ];
+            known = λ other found has_it address n there holds.
+                elim (assigned_cases g.chart.spares id spare other) [
+                  | inr (differs, same) ↦
+                      let theirs = sym same ∙ has_it in
+                      let owner = (core.space.regions.has_spare other found theirs).1 address there in
+                      by_test (in_range word address)
+                        (λ is_in. absurd (
+                          differs (grind_qf only (owner, owned address (within address is_in)))))
+                        λ apart.
+                          outside address apart
+                          ∙ core.aside.known other found theirs address n there holds
+                  | inl (_, is_new) ↦
+                      let is_it =
+                        some-injective (with_word word left part) found (sym is_new ∙ has_it) in
+                      let holds_it : (with_word word left part).holds address ≡ some n =
+                        (λ i. (is_it i).holds address) ∙ holds in
+                      by_test (in_range word address)
+                        (λ is_in.
+                          inside address is_in
+                          ∙ some-injective (left address) n (rw is_in at holds_it))
+                        λ apart.
+                          outside address apart
+                          ∙ core.aside.known id part had address n
+                            ((λ i. in_range (whole_pages (is_it i).pages) address) ∙ there)
+                            (rw apart at holds_it)
+                ];
             empty = λ index below is_empty.
                 let old = core.aside.empty index below is_empty in
                 (same_slot index below ∙ old.0, old.1);
