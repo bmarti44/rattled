@@ -17,8 +17,9 @@ from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from RattleCallTable.Linux.External.Signature use Extent, Result
 from RattleLinux.Translation use Kind, poll_entries, size_of_room
-from std.Bool use false, true
-from std.List use List, [], ◌++◌, ◌∷◌
+from RattleLinux.Vectored use Position, at_cursor, at_offset
+from std.Bool use Bool, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 
 -- Which numbers a call may have. Any other is undefined.
@@ -256,19 +257,36 @@ rows = [
       Test.both (Test.has_command 0 [ 1 ]) (Test.at_most 2 0))) { symbol = "sigprocmask" },
 ]
 
--- These take a list of buffers or a message's header, and `SystemCalls` says what they mean. They are here for their
--- slots, and for `tests/headers.py`. A `struct iovec` is 16 bytes, and macOS's `struct msghdr` 48.
-abbrev pub listing : List Row
-listing = [
-  simple "readv" Result.wide [ int, Kind.input (Extent.items 2 16) false, int ],
-  simple "writev" Result.wide [ int, Kind.input (Extent.items 2 16) false, int ],
-  simple "preadv" Result.wide [ int, Kind.input (Extent.items 2 16) false, int, long ],
-  simple "pwritev" Result.wide [ int, Kind.input (Extent.items 2 16) false, int, long ],
+-- `SystemCalls` says what the other functions mean. Their rows are for their slots, and for `tests/headers.py`.
+--
+-- These take a list of buffers, each a `struct iovec` of 16 bytes: whether the function fills the buffers, and what comes
+-- after their count.
+abbrev pub ListRow : Type 0
+ListRow = Row × Bool × Position
+
+abbrev pub with_list : (name : String) (more : List Kind) → Row
+with_list name more = simple name Result.wide ([ int, Kind.input (Extent.items 2 16) false, int ] ++ more)
+
+abbrev pub list_rows : List ListRow
+list_rows = [
+  (with_list "readv" [], true, at_cursor),
+  (with_list "writev" [], false, at_cursor),
+  (with_list "preadv" [ long ], true, at_offset),
+  (with_list "pwritev" [ long ], false, at_offset),
+]
+
+-- And these a message's header, macOS's `struct msghdr` of 48 bytes.
+abbrev pub messages : List Row
+messages = [
   simple "sendmsg" Result.wide [ int, takes_struct 48, int ],
   simple "recvmsg" Result.wide [ int, Kind.output (Extent.fixed 48) false, int ],
 ]
 
+-- Those that the model of a process describes.
+abbrev pub described_rows : List Row
+described_rows = rows ++ map (λ (it : ListRow). it.0) list_rows
+
 -- Every function that a program may call, but `report`, `exit` and `start_process`, which the runtime
 -- makes itself.
 abbrev pub every_row : List Row
-every_row = rows ++ listing
+every_row = described_rows ++ messages

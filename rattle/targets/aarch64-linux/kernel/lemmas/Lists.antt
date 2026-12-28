@@ -5,7 +5,7 @@
 
 from Arm64.State use Registers
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌
-from Prim.Native.String use String
+from Rattle.arm64_operands.specs.Lemmas.Lists use only_a_list
 from Rattle.linux_kernel.specs.Kernel use service_of_call
 from Rattle.linux_kernel.specs.Map use is_among, mapped
 from Rattle.linux_kernel.specs.Services use argument, report_service
@@ -79,11 +79,6 @@ flags-in fills offset zero flags {options} is =
     not-so : (test : Bool) → not test ≡ true → test ≡ false
     not-so false _ = refl
     not-so true never = absurd (false≢true never)
-
--- A call with nothing but its list and its options.
-abbrev pub only_a_list : (name : String) (options : List ℕ) → Extras
-only_a_list name options =
-    record { name = name; options = options; hidden = 0; header = []; sent = []; filled = [] }
 
 -- **So a call whose options MIR takes is no panic's message, and shows just them.**
 pub extras-are : (it : Vectored) (word : ℕ → ℕ) {options : List ℕ}
