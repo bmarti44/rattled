@@ -19,9 +19,8 @@ use crate::sources::Sources;
 use antt::{Interface, StoredInterface};
 use base::{IdVec, Name};
 use cli::arguments::{Arguments, name_and_path};
-use cli::disk::Summed;
 use cli::header::{self, Kind};
-use cli::steps::{open_summed, whole_crate};
+use cli::steps::{Below, open_over, read_below, whole_crate};
 use cli::{disk, messages, render};
 use driver::{Session, Tests};
 use elaborate::Elaborated;
@@ -85,7 +84,8 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
 
     let (prover, known) = start(arguments)?;
-    let (mut session, summed) = open_for_proofs(arguments, pool)?;
+    let below = read_below(arguments, pool)?;
+    let mut session = open_for_proofs(arguments, &below, pool)?;
     let declaring = session.check_declarations(pool).map_err(
         |errors|
             panics_only_if { ⊥ }
@@ -104,7 +104,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.antt_files, arguments.tests)?;
-    let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
+    let mut inputs = Inputs::new(arguments, &session, &below.sums, &sources)?;
     let (below, interfaces) = read_contracts(arguments, &known, &mut inputs, pool)?;
 
     let mut all = Vec::new();
@@ -151,13 +151,14 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 #[unconfined]
 fn open_for_proofs(
     arguments: &Arguments<'_>,
+    below: &Below,
     pool: &Pool,
-) -> Result<(Session, Vec<Summed>), String> {
-    let (mut session, summed) = open_summed(arguments, pool)?;
+) -> Result<Session, String> {
+    let mut session = open_over(arguments, below, pool)?;
     session
         .resolve_for_proofs(pool)
         .map_err(|errors| render::errors(&session, &errors))?;
-    Ok((session, summed))
+    Ok(session)
 }
 
 #[never_panics]
@@ -323,14 +324,19 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         return disk::write(arguments.output, &[]);
     }
 
+    antt::trial_mark("begins");
+    let (prover, known) = start(arguments)?;
+    antt::trial_mark("start: the logic's list and files");
+    let below = read_below(arguments, pool)?;
+    antt::trial_mark("read_below");
     if !arguments.is_incremental {
-        return check_once(arguments, pool);
+        return check_once(arguments, (&prover, &known), &below, pool);
     }
     if !antt::hold() {
         return Err(String::from("error: a theorem step can't take `--incremental` on this system"));
     }
     loop {
-        let outcome = check_once(arguments, pool);
+        let outcome = check_once(arguments, (&prover, &known), &below, pool);
         if !answer_and_wait(&outcome)
             .map_err(|error| format!("error: can't use a standard stream: {error}"))?
         {
@@ -349,13 +355,16 @@ fn answer_and_wait(outcome: &Result<(), String>) -> std::io::Result<bool> {
 
 /// Reads the sources anew.
 #[unconfined]
-fn check_once(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+fn check_once(
+    arguments: &Arguments<'_>,
+    (prover, known): (&Prover, &KnownLogic),
+    below: &Below,
+    pool: &Pool,
+) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
     antt::trial_mark("begins");
-    let (prover, known) = start(arguments)?;
-    antt::trial_mark("start: the logic's list and files");
-    let (mut session, summed) = open_for_proofs(arguments, pool)?;
+    let mut session = open_for_proofs(arguments, below, pool)?;
     antt::trial_mark("open_for_proofs");
     let batches = session.check(pool).map_err(
         |errors|
@@ -378,9 +387,9 @@ fn check_once(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.spec_files, arguments.tests)?;
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
-    let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
+    let mut inputs = Inputs::new(arguments, &session, &below.sums, &sources)?;
     antt::trial_mark("sources, inputs");
-    let (contracts, interfaces) = read_contracts(arguments, &known, &mut inputs, pool)?;
+    let (contracts, interfaces) = read_contracts(arguments, known, &mut inputs, pool)?;
     antt::trial_mark("read_contracts");
     if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(
@@ -393,7 +402,7 @@ fn check_once(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             "error: give the crate's own contracts or its specs, and not both; `--explain` takes the specs",
         ));
     }
-    inputs.add_own_interfaces(arguments, pool)?;
+    inputs.add_own_interfaces(arguments, below, pool)?;
 
     let selection = Selection {
         only: &arguments.only,
@@ -458,7 +467,7 @@ fn check_once(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     antt::trial_mark("freed");
     let written = match proved? {
         Some((theorem, interface)) => write_theorem(
-            &known,
+            known,
             arguments.output,
             inputs,
             Ids::new(),

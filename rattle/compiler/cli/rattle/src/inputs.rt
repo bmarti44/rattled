@@ -152,6 +152,7 @@ impl Inputs {
     pub fn add_own_interfaces(
         &mut self,
         arguments: &Arguments<'_>,
+        below: &steps::Below,
         pool: &Pool,
     ) -> Result<(), String> {
         if arguments.is_untracked {
@@ -159,9 +160,9 @@ impl Inputs {
         }
 
         // A session that is resolved for proofs has no interface.
-        let (mut session, interfaces) = steps::open_summed(arguments, pool)?;
+        let mut session = steps::open_over(arguments, below, pool)?;
         let (interface, layouts) = steps::both_interfaces(&mut session, pool)?;
-        self.add_session(&session, &interfaces)?;
+        self.add_session(&session, &below.sums)?;
 
         let krate = Name::new(arguments.crate_name);
         let (types, code) = (

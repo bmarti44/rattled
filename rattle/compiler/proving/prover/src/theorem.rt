@@ -196,6 +196,7 @@ impl Prover {
         let authored = Authored::new(source.name, proofs)?;
         let hidden = closures::returned::Hidden::reveal(&mut definitions, &known)?;
         let solved = solve_all(definitions.items(), bodies, pool)?;
+        antt::trial_mark("solve_all");
         let all = state_crate(
             source,
             definitions,
@@ -602,6 +603,7 @@ fn state_crate(
         solved,
         pool,
     )?;
+    antt::trial_mark("headers::state");
     let closed = headers::closed_items(&headers.definitions, &headers.earlier)?;
     let mut private = split(krate, closed, &mut stated, pool);
     crate::contracts::reader_laws::state(closed, &specs, &known, &mut stated, &mut private);

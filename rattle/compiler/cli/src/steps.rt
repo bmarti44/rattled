@@ -386,19 +386,41 @@ pub fn open_with(arguments: &Arguments<'_>, tests: Tests, pool: &Pool) -> Result
     Ok(session)
 }
 
-/// Also gives the checksums of the interfaces that it read, unless the step is `--untracked`.
+/// What a crate's sessions take from the crates below it.
+#[derive(Drop)]
+pub struct Below {
+    interfaces: Vec<Interface>,
+    layouts: Vec<Layouts>,
+    /// The files' checksums, unless the step is `--untracked`.
+    pub sums: Vec<Summed>,
+}
+
 #[unconfined]
-pub fn open_summed(
-    arguments: &Arguments<'_>,
-    pool: &Pool,
-) -> Result<(Session, Vec<Summed>), String> {
+pub fn read_below(arguments: &Arguments<'_>, pool: &Pool) -> Result<Below, String> {
     let decoding = if arguments.is_untracked {
         Decoding::AtOnce
     } else {
         Decoding::Summed
     };
-    let (session, _, sums) = load(arguments, arguments.tests, decoding, pool)?;
-    Ok((session, sums))
+    let (mut used, mut sums) = (Versions::none(), Vec::new());
+    let interfaces = read_interfaces(arguments, decoding, &mut used, &mut sums, pool)?;
+    let layouts = read_codegen_interfaces(arguments, decoding, &mut used, &mut sums)?;
+    Ok(Below {
+        interfaces,
+        layouts,
+        sums,
+    })
+}
+
+/// Any number of sessions can share what is below.
+#[unconfined]
+pub fn open_over(
+    arguments: &Arguments<'_>,
+    below: &Below,
+    pool: &Pool,
+) -> Result<Session, String> {
+    let interfaces = below.interfaces.clone();
+    open_with(arguments, arguments.tests, interfaces, &below.layouts, None, pool)
 }
 
 /// For a step that leads to no verdict. Call [`check_layouts`] after asking for an output.
@@ -428,10 +450,6 @@ fn load(
     decoding: Decoding,
     pool: &Pool,
 ) -> Result<(Session, Versions, Vec<Summed>), String> {
-    let [root] = arguments.inputs.as_slice() else {
-        return Err(String::from("error: expected one source file"));
-    };
-
     let (mut used, mut sums) = (Versions::none(), Vec::new());
     let interfaces = read_interfaces(arguments, decoding, &mut used, &mut sums, pool)?;
     let layouts = read_codegen_interfaces(arguments, decoding, &mut used, &mut sums)?;
@@ -440,6 +458,22 @@ fn load(
             Loaded::new(&interfaces, &layouts)
         }
         _ => None,
+    };
+    let session = open_with(arguments, tests, interfaces, &layouts, loaded.as_ref(), pool)?;
+    Ok((session, used, sums))
+}
+
+#[unconfined]
+fn open_with(
+    arguments: &Arguments<'_>,
+    tests: Tests,
+    interfaces: Vec<Interface>,
+    layouts: &[Layouts],
+    loaded: Option<&Loaded>,
+    pool: &Pool,
+) -> Result<Session, String> {
+    let [root] = arguments.inputs.as_slice() else {
+        return Err(String::from("error: expected one source file"));
     };
 
     let mut session = Session::with_tests(
@@ -451,8 +485,8 @@ fn load(
         interfaces,
         &[],
     );
-    session.set_layouts(&layouts);
-    if let Some(loaded) = &loaded {
+    session.set_layouts(layouts);
+    if let Some(loaded) = loaded {
         session.start_from(loaded);
     }
     session.omit_library();
@@ -469,7 +503,7 @@ fn load(
         outcome = session.load_asked(&Disk, root, pool);
     }
     match outcome {
-        Ok(()) => Ok((session, used, sums)),
+        Ok(()) => Ok(session),
         Err((path, error)) => Err(format!("error: {}", messages::load_error(&path, &error))),
     }
 }
