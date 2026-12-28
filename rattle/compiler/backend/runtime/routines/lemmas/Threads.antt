@@ -1,13 +1,14 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: how `main` begins and finishes is shared by all targets, and so is this now.
+-- Changed by the Rattled project: how `main` begins and finishes is shared by all targets, and so is this now. A thread may
+-- first read what its parent left in its region.
 
 -- How a thread that another one starts begins and finishes.
 
-from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌
-from Rattle.assembler.specs.Follows use Chip, Shows, core_of
-from Rattle.assembler.specs.Lemmas.Runs use symbol_is_low
-from Rattle.assembler.specs.Loaded use Linked
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.assembler.specs.Follows use AllPass, Chip, Shows, core_of
+from Rattle.assembler.specs.Lemmas.Runs use Runs, symbol_is_low
+from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
 from Rattle.assembler.specs.Machine use Core, load
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use R10, Rdi
@@ -21,12 +22,12 @@ use Rattle.runtime_routines.specs.Lemmas.MainThread as Main
 from Rattle.runtime_routines.specs.Lemmas.Regions use Stack
 from Rattle.runtime_routines.specs.Lemmas.Requests use Goal
 from Rattle.runtime_routines.specs.Lemmas.Spawn use
-    ChildBegins, ChildEnds, Exits, IsChildsCall, IsOffer, has_default_size, unmap_words
+    ChildEnds, Exits, IsChildsCall, IsOffer, has_default_size, unmap_words
 from Rattle.runtime_routines.specs.Lemmas.Swapping use
     GetsNear, defaults, gets_nearer, quietly_so, runs_from_near
 from Rattle.runtime_routines.specs.Lemmas.Words use write_pointer
 from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
-from Rattle.runtime_routines.specs.Threads use HasStarts, HasThreads
+from Rattle.runtime_routines.specs.Threads use HasStarts, HasThreads, handed_count
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from RattleDenotation.Operations use call
 from RattleFunction.Processor use Cpu, Routine, in_cache
@@ -184,12 +185,17 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         (first : Cpu chip.Registers)
       → IsPublicIn build known (to_function origin callee)
       → IsPublicIn build known argument.provenance
-      → ChildBegins build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls
-          (defaults regions)
-          (stack_of (region_in build pages))
-          origin argument.address
-          (chip.program_counter first.registers)
-          (core_of chip first)
+      → ((readable writable : ℕ → Bool)
+          → AllPass readable (range pages.start (8 * handed_count threads.hands_over))
+          → 8 ≤ origin × AllPass readable (range (origin - 8) 8)
+          → AllPass writable (range ((stack_of (region_in build pages)).top - 8) 8)
+          → let entry = load 8 (origin - 8) first.bytes in
+            IsUserAddress entry
+            → Runs build.host.image readable writable
+                (IsChildsCall build.host.image linked supplied.kernel.IsCall supplied.kernel.Calls
+                  (defaults regions) (stack_of (region_in build pages)) origin argument.address entry)
+                (chip.program_counter first.registers)
+                (core_of chip first))
       → Begins build
           (suc n)
           (region_in build pages)
@@ -206,7 +212,17 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         && ((abi_for chip interface).cache build.source.program build.host.image).is_fixed
             known.tables address in
       let readable =
-        λ (address : ℕ). is_some (build.host.image.bytes address) || in_tables address in
+        λ (address : ℕ).
+          scratch address || is_some (build.host.image.bytes address) || in_tables address in
+      let reads_words : AllPass readable (range pages.start (8 * handed_count threads.hands_over)) =
+        record {
+          each = λ address above below.
+              let inside : scratch address ≡ true =
+                grind_qf only (above, below, is_whole, are_pages, threads.has_room, starts.locals,
+                  starts.least_region_size) in
+              rw inside refl;
+          is_low = omega only (is_whole, are_pages, threads.has_room, starts.locals, starts.least_region_size);
+        } in
       let thunk = load 8 (origin - 8) first.bytes in
       let descriptor = λ (has_image : HasImage build first.bytes).
         starts.has_descriptors region known first.bytes origin callee is_reachable holds_tables
@@ -217,7 +233,11 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         _ (core_of chip first) (λ _ wanted. grind_qf only wanted)
         (λ has_image.
           let it = descriptor has_image in
-          begins readable scratch (it.has_room, it.is_readable)
+          begins readable scratch reads_words
+            (it.has_room, record {
+              each = λ address above below. grind_qf only (it.is_readable.each address above below);
+              is_low = it.is_readable.is_low;
+            })
             (Main.may_push chip interface linked build region usable)
             (rw it.has_code (symbol_is_low linked it.symbol)))
         (λ _ last has_image (is_call, has_argument, has_descriptor) registers shows.

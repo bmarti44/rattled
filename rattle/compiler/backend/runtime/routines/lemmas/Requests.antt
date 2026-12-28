@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it is in another folder; a target says how its code makes a request.
+-- Changed by the Rattled project: it is in another folder; a target says how its code makes a request, and starts a thread.
 
 -- What the routines have in common: calling the system, and returning.
 
@@ -13,9 +13,10 @@ from Rattle.assembler.specs.Lemmas.Runs use
 from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
 from Rattle.assembler.specs.Machine use Core, compared, load, set_flags, set_register, stored
 from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.assembler.types use R11, Rax, Rcx, Ret, Rsp, instruction-Register as Register
+from Rattle.assembler.types use R11, R8, R9, Rax, Rcx, Rdx, Ret, Rsi, Rsp, instruction-Register as Register
 from Rattle.runtime.specs.Routines use JumpsIfFailed
 from Rattle.runtime_routines.specs.Kernel use HasKernel, IsSkipped, Names
+from Rattle.runtime_routines.specs.Threads use GetsToStart, Laying, handed_words
 from Rattle.x64_refinement.specs.Convention use callee_saved
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use range
@@ -25,7 +26,7 @@ from RattleThreads.Kernel use Kernel
 from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, fun_ext, refl, subst⁻¹, ◌∙◌, ◌≡◌
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
 
 abbrev pub Goal : Type 1
 Goal = (pc : ℕ) → Core → Type 0
@@ -199,7 +200,56 @@ task_of site scratch Then = record {
   Then = Then;
 }
 
+mod _ {image : Image} {scratch : ℕ → Bool} where
+  pub laying_then : {First Then : Goal} (values : List ℕ) (from : ℕ)
+      → ((pc : ℕ) (s : Core) → First pc s → Then pc s)
+      → {pc : ℕ} {s : Core} → Laying image scratch values from First pc s
+      → Laying image scratch values from Then pc s
+  laying_then [] _ implies first = implies _ _ first
+  laying_then (_ ∷ rest) from implies first =
+      and_then first λ _ _ it. stops (record {
+        at = it.at;
+        has_code = it.has_code;
+        place = it.place;
+        register = it.register;
+        next = it.next;
+        is = it.is;
+        is_at = it.is_at;
+        has_value = it.has_value;
+        after = laying_then rest (from + 8) implies it.after;
+      })
+
+  -- What it runs before the first of these stores belongs to the way there.
+  pub laying_first : {Then : Goal} (values : List ℕ) {from pc : ℕ} {s : Core}
+      → Runs image scratch scratch (Laying image scratch values from (Runs image scratch scratch Then)) pc s
+      → Laying image scratch values from (Runs image scratch scratch Then) pc s
+  laying_first [] runs = and_then runs λ _ _ rest. rest
+  laying_first (_ ∷ _) runs = and_then runs λ _ _ rest. rest
+
 mod _ {site : Site} {scratch : ℕ → Bool} {s : Core} where
+  requested :
+      {IsCall : CallForm} {number : ℕ} {Code Rest : Fragment} {words : List ℕ}
+      {Then : (result : ℕ) → Goal} {from to : ℕ} (code : (Code ▹ Rest) site.at from to)
+      → ((result : ℕ) (other : Core)
+          → result < 2 ^ 64
+          → SameOn scratch s.bytes other.bytes
+          → (from to : ℕ) → Rest site.at from to
+          → Then result from (resume result other (set_register Rax number s)))
+      → (pc : ℕ) (now : Core)
+      → IsCall words pc code.middle now.register × ((now ≡ s) ⊎ (now ≡ set_register Rax number s))
+      → IsRequest IsCall scratch words Then pc now
+  requested {number} {Then} code next _ now (call, same) =
+      let (same_bytes, same_after) = same_before number now s same in
+      record {
+        next = code.middle;
+        call = call;
+        after = λ result other fits kept.
+            subst⁻¹ (Then result code.middle) (same_after result other) (
+              next result other fits
+                (λ address inside. kept address inside ∙ ap (λ bytes. bytes address) same_bytes)
+                _ _ code.rest);
+      }
+
   pub requests_with :
       {IsCall : CallForm} {number : ℕ} {Code Rest : Fragment} {words : List ℕ}
       {Then : (result : ℕ) → Goal}
@@ -214,20 +264,46 @@ mod _ {site : Site} {scratch : ℕ → Bool} {s : Core} where
           (task_of site scratch (IsRequest IsCall scratch words Then))
           (Code ▹ Rest)
           s
-  requests_with {number} {Then} gets names next = record {
+  requests_with gets names next = record {
     from = λ code.
-        and_then (gets site.at scratch _ _ _ s site.has_code code.first names) λ _ now (call, same).
-          let (same_bytes, same_after) = same_before number now s same in
-          stops (record {
-            next = code.middle;
-            call = call;
-            after = λ result other fits kept.
-                subst⁻¹ (Then result code.middle) (same_after result other) (
-                  next result other fits
-                    (λ address inside.
-                      kept address inside ∙ ap (λ bytes. bytes address) same_bytes)
-                    _ _ code.rest);
-          });
+        and_then (gets site.at scratch _ _ _ s site.has_code code.first names)
+          λ pc now it. stops (requested code next pc now it);
+  }
+
+  -- The same of the code that starts a thread. It may first store words for that thread.
+  pub starts_with :
+      {IsCall : CallForm} {hands_over : Bool} {Code Rest : Fragment} {words : List ℕ}
+      {Then : (result : ℕ) → Goal} {r8 r9 rsi rdx : ℕ}
+      → GetsToStart site.image IsCall hands_over Code
+      → Names words (set_register Rax 56 s).register
+      → (s.register Rdx ≡ rdx) × (s.register R8 ≡ r8) × (s.register R9 ≡ r9) × (s.register Rsi ≡ rsi)
+      → rdx + 24 < 2 ^ 64
+      → ((result : ℕ) (other : Core)
+          → result < 2 ^ 64
+          → SameOn scratch s.bytes other.bytes
+          → (from to : ℕ) → Rest site.at from to
+          → Then result from (resume result other (set_register Rax 56 s)))
+      → Performs
+          (task_of site scratch (
+            Laying site.image scratch (handed_words hands_over r8 r9 rsi) rdx
+              (Runs site.image scratch scratch (IsRequest IsCall scratch words Then))))
+          (Code ▹ Rest)
+          s
+  starts_with {IsCall} {hands_over} {words} {Then} {r8} {r9} {rsi} {rdx} gets names has fits next = record {
+    from = λ {from = start} code.
+        let Asks : Goal = Runs site.image scratch scratch (IsRequest IsCall scratch words Then) in
+        let laying =
+          laying_then (handed_words hands_over (s.register R8) (s.register R9) (s.register Rsi))
+            (s.register Rdx)
+            (λ _ _ runs. and_then runs λ pc now it. stops (requested code next pc now it))
+            (gets site.at scratch _ _ _ s site.has_code code.first names (rw has.0 fits)) in
+        let same : handed_words hands_over (s.register R8) (s.register R9) (s.register Rsi)
+            ≡ handed_words hands_over r8 r9 rsi =
+          rw (has.1, has.2, has.3) refl in
+        stops (
+          subst (λ (place : ℕ). Laying site.image scratch (handed_words hands_over r8 r9 rsi) place Asks start s)
+            has.0
+            (subst (λ (values : List ℕ). Laying site.image scratch values (s.register Rdx) Asks start s) same laying));
   }
 
   pub requests :

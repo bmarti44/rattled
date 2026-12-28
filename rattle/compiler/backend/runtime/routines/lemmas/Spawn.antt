@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it holds for any target now, which says how its code makes a request.
+-- Changed by the Rattled project: it holds for any target now, which says how its code makes a request, and whether that
+-- first stores words for a new thread.
 
 -- Starting a thread, and how that thread ends.
 
@@ -33,9 +34,10 @@ from Rattle.runtime_routines.specs.Lemmas.Releasing use
 from Rattle.runtime_routines.specs.Lemmas.Requests use
     CallForm, CallsKernel, GetsToCall, Goal, HasFrame, IsBack, IsIntact, IsRequest, Returning,
     SameOn, checks, in_frame, mmap_words, other_word, requests_with, returns, same_word,
-    saved_registers, task_of
+    saved_registers, starts_with, task_of
 from Rattle.runtime_routines.specs.Lemmas.Slots use
     Clearing, IsClearing, IsExchange, clears_locals
+from Rattle.runtime_routines.specs.Threads use GetsToStart, Laying, handed_words
 from RattleFunction.Processor use Image
 from RattleIntegers.Integer use negsuc, pos
 from RattleLanguage.Bytes use range
@@ -65,10 +67,10 @@ pub record JumpsOut (image : Image) (Own : (number : ℕ) → Fragment) (pc : �
 
 -- How the target's code makes each of these requests. `Starts` starts a thread.
 pub record GetsToCalls (image : Image) (IsCall : CallForm) (Own : (number : ℕ) → Fragment)
-    (Starts : Fragment) : Type 0 where
+    (hands_over : Bool) (Starts : Fragment) : Type 0 where
   pub maps : GetsToCall image IsCall 9 (Own 9)
   pub unmaps : GetsToCall image IsCall 11 (Own 11)
-  pub clones : GetsToCall image IsCall 56 Starts
+  pub clones : GetsToStart image IsCall hands_over Starts
 
 mod _ (image : Image) (linked : Linked) (IsCall : CallForm) (Own : (number : ℕ) → Fragment)
     {reserve : ℕ} (defaults : Defaults linked reserve) where
@@ -121,6 +123,11 @@ mod _ (image : Image) (linked : Linked) (IsCall : CallForm) (Own : (number : ℕ
           (Releasing image scratch defaults IsCall 120 (Returning image scratch start λ it. it ≡ 0))
 
     pub record AfterClone (stack : Stack) (result pc : ℕ) (s : Core) : Type 0 where
+      pub has :
+          (s.register Rdx ≡ stack.base)
+          × (s.register R8 ≡ start.register Rsi)
+          × (s.register R9 ≡ start.register Rdi)
+          × (s.register Rsi ≡ stack.top)
       pub succeeded :
           0 < result → result < 2 ^ 63 → Returning image scratch start (λ it. it ≡ 1) pc s
       pub failed :
@@ -148,33 +155,44 @@ mod _ (image : Image) (linked : Linked) (IsCall : CallForm) (Own : (number : ℕ
         → HasLocalsOnTop linked (stack_at base top locals)
         → Then (stack_at base top locals)
 
-    pub record AfterMap (size base pc : ℕ) (s : Core) : Type 0 where
-      pub succeeded : OnStack size base λ stack. Runs image scratch scratch (IsCloning stack) pc s
-      pub failed : 2 ^ 63 ≤ base → GivesUp pc s
+    mod _ (hands_over : Bool) where
+      -- What the code stores in the region for the new thread, before it asks for one.
+      abbrev pub words_for : Stack → List ℕ
+      words_for stack =
+          handed_words hands_over (start.register Rsi) (start.register Rdi) stack.top
 
-    abbrev pub IsMapping : (size : ℕ) → Goal
-    IsMapping size = IsRequest IsCall scratch (mmap_words 0x2_0022 size) (AfterMap size)
+      abbrev pub IsHanding : Stack → Goal
+      IsHanding stack =
+          Laying image scratch (words_for stack) stack.base
+            (Runs image scratch scratch (IsCloning stack))
 
-    abbrev pub AfterSwap : (IfEmpty : Goal) (old : ℕ) → Goal
-    AfterSwap IfEmpty old pc s =
-        (old ≡ 0 → IfEmpty pc s)
-        × (¬ (old ≡ 0)
-            → (count : ℕ) → 8 * count ≡ locals_size linked
-            → OnStack defaults.size old λ stack.
-              Clearing image scratch count stack.top (Runs image scratch scratch (IsCloning stack))
-                pc s)
+      pub record AfterMap (size base pc : ℕ) (s : Core) : Type 0 where
+        pub succeeded : OnStack size base λ stack. Runs image scratch scratch (IsHanding stack) pc s
+        pub failed : 2 ^ 63 ≤ base → GivesUp pc s
 
-    abbrev pub IsFinding : (size : ℕ) (may_take : Bool) → Goal
-    IsFinding size false = IsMapping size
-    IsFinding size true = IsSwap image (settings_address linked + 112) (
-        AfterSwap (
-          Runs image scratch scratch (
-            IsSwap image (settings_address linked + 120)
-              (AfterSwap (Runs image scratch scratch (IsMapping size))))))
+      abbrev pub IsMapping : (size : ℕ) → Goal
+      IsMapping size = IsRequest IsCall scratch (mmap_words 0x2_0022 size) (AfterMap size)
+
+      abbrev pub AfterSwap : (IfEmpty : Goal) (old : ℕ) → Goal
+      AfterSwap IfEmpty old pc s =
+          (old ≡ 0 → IfEmpty pc s)
+          × (¬ (old ≡ 0)
+              → (count : ℕ) → 8 * count ≡ locals_size linked
+              → OnStack defaults.size old λ stack.
+                Clearing image scratch count stack.top (Runs image scratch scratch (IsHanding stack))
+                  pc s)
+
+      abbrev pub IsFinding : (size : ℕ) (may_take : Bool) → Goal
+      IsFinding size false = IsMapping size
+      IsFinding size true = IsSwap image (settings_address linked + 112) (
+          AfterSwap (
+            Runs image scratch scratch (
+              IsSwap image (settings_address linked + 120)
+                (AfterSwap (Runs image scratch scratch (IsMapping size))))))
 
 mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {IsCall : CallForm}
-    {Own : (number : ℕ) → Fragment} {Starts : Fragment}
-    (gets : GetsToCalls site.image IsCall Own Starts) {reserve : ℕ}
+    {Own : (number : ℕ) → Fragment} {hands_over : Bool} {Starts : Fragment}
+    (gets : GetsToCalls site.image IsCall Own hands_over Starts) {reserve : ℕ}
     (defaults : Defaults site.at.image reserve) where
   unmaps :
       {scratch : ℕ → Bool} {Then : (result : ℕ) → Goal} {Rest : Fragment} {s : Core} {r : Register}
@@ -412,6 +430,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {IsCall : CallF
         let Code = SplitsThreadsBy Own (pos reserve) child clone_failed map_failed in
         let on_child = later (later (later (later (later (later (later (later here))))))) in
         record {
+          has = has;
           succeeded = λ above below.
               let runs : Performs (Gives 1) Code s =
                 checks (later (later (later here))) fits
@@ -518,7 +537,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {IsCall : CallF
           → OnStack site.image site.at.image IsCall Own defaults scratch start size (s.register Rax) λ stack.
             Performs
               (task_of site scratch
-                (IsCloning site.image site.at.image IsCall Own defaults scratch start stack))
+                (IsHanding site.image site.at.image IsCall Own defaults scratch start hands_over stack))
               UsesRegion s
       clones _ s saved in_rsi end locals is_end is_stack on_top =
           restores saved
@@ -530,7 +549,8 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {IsCall : CallF
                 ◁ finds_stack_end end has_locals (omega only (is_end, in_rsi)) is_stack.1
                     λ ready has_end (same_bytes, most, still).
                       let kept = λ (i : ℕ). ap (λ words. get_or words i 0) most in
-                      requests_with gets.clones (λ i. [ 56, kept 1 i, has_end i ])
+                      starts_with gets.clones (λ i. [ 56, kept 1 i, has_end i ])
+                        (kept 0, kept 2, kept 3, has_end) (omega only is_stack)
                         λ result other is_word unchanged _ _ rest.
                           after_clone (s.register Rax) end locals child clone_failed map_failed rest
                             is_stack on_top _ is_word (kept 4 ∙ saved.0.0, still ∙ saved.0.1,
@@ -557,7 +577,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {IsCall : CallF
           → s.register Rsi ≡ size
           → Performs
               (task_of site scratch
-                (IsMapping site.image site.at.image IsCall Own defaults scratch start size))
+                (IsMapping site.image site.at.image IsCall Own defaults scratch start hands_over size))
               ((MapsStackBy Own ▹ Binds found) ▹ UsesRegion)
               s
       maps size found {s} saved has_size =
@@ -598,7 +618,8 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {IsCall : CallF
                       IsClearing site.image stack.top (
                         Clearing site.image scratch count (stack.top + 8) (
                           Runs site.image scratch scratch
-                            (IsCloning site.image site.at.image IsCall Own defaults scratch start stack)))))
+                            (IsHanding site.image site.at.image IsCall Own defaults scratch start hands_over
+                              stack)))))
                     Reuses s
         reuses count s is_all saved in_rsi end locals is_end is_stack on_top =
             let is_small = symbol_is_low site.at.image (Symbols.Marker LocalsEnd) in
@@ -626,7 +647,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {IsCall : CallF
           → (may_take ≡ true → size ≡ defaults.size)
           → Performs
               (task_of site scratch
-                (IsFinding site.image site.at.image IsCall Own defaults scratch start size may_take))
+                (IsFinding site.image site.at.image IsCall Own defaults scratch start hands_over size may_take))
               (FindsRegionBy Own ▹ UsesRegion)
               s
       finds_region size false s saved has_size differs _ = labeled_first λ fresh.
@@ -702,7 +723,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {IsCall : CallF
         → HasDefault defaults start.bytes
         → Performs
             (reading_task site scratch defaults.constant
-              (IsFinding site.image site.at.image IsCall Own defaults scratch start size may_take))
+              (IsFinding site.image site.at.image IsCall Own defaults scratch start hands_over size may_take))
             (SpawnCodeBy Own Starts (pos reserve))
             start
     runs_spawn size may_take are_words is_size is_default has_default =

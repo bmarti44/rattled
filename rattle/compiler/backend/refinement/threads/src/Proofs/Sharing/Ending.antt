@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a thread leaves in a region for its child is known, not only zeros.
 
 -- A thread's end.
 
@@ -17,7 +18,7 @@ from RattleMemory.ThreadLocals use cleanup
 from RattleThreads.Buffers use Action, CanAct, Permits, after_action, assigned
 from RattleThreads.Build use ArePages, Build, Region, kept_at, pages_under, setting_of, slot_at
 from RattleThreads.Kernel use whole_pages
-from RattleThreads.Proofs.Protocol use Reserve, used
+from RattleThreads.Proofs.Protocol use HoldsKnown, Reserve, used
 from RattleThreads.Proofs.Sharing.Aside use IsKept
 from RattleThreads.Proofs.Sharing.Births use core_freed, others_after_death, replaced_each
 from RattleThreads.Proofs.Sharing.Blocks use
@@ -309,13 +310,6 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
             mapped_inside = λ address inside.
                 (grind_qf only (was_owned address inside, is_spawned, space.regions.backed address),
                   space.regions.in_user_space address);
-            is_zero = λ other found address is_heir has_it _ is_clean.
-                let same : other ≡ id = grind_qf only is_heir in
-                let is_new = some-injective (used part) found (
-                  sym (assigned_here old.chart.spares id (some (used part)))
-                  ∙ ap spares (sym same)
-                  ∙ has_it) in
-                absurd (false≢true (sym is_clean ∙ λ i. (sym is_new i).is_dirty address));
             each_region = λ other region found. inl (each_region clean other region found);
             each_spare = λ other found has_it.
                 elim (assigned_cases old.chart.spares id (some (used part)) other) [
@@ -323,7 +317,9 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
                   | inl (same, is_new) ↦
                       let is_it = some-injective (used part) found (sym is_new ∙ has_it) in
                       inr (subst (λ (it : Reserve). ArePages build it.pages) is_it are_pages,
-                        ap spare_of (sym same), λ i. in_range (whole_pages (is_it i).pages))
+                        ap spare_of (sym same), λ i. in_range (whole_pages (is_it i).pages),
+                        subst (λ (it : Reserve). HoldsKnown it old.flat) is_it
+                          λ _ n _ never. absurd (none-ne-some n never))
                 ];
             keeps_region = keeps_region clean drained;
             spare_is_drained = λ _ _ _ never. absurd (grind_qf only never);
