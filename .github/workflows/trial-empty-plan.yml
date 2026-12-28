@@ -1,10 +1,10 @@
 # TRIAL. What one process makes again after an edit, in three sizes, and how long it takes (trial/edits.py).
 
-name: Trial of the long-lived process
+name: Trial of an empty program
 
 on:
   push:
-    branches: [trial/session-counts]
+    branches: [trial/empty-plan]
 
 permissions:
   contents: read
@@ -15,40 +15,12 @@ defaults:
     shell: bash
 
 jobs:
-  pack:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 8
-      - name: Build the compiler
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler . trial
-      - name: Prove the library
-        run: |
-          cd rattle
-          bazelisk build --noshow_progress --//bazel:rattle=//:bootstrapped //bazel:release
-          cp -RL bazel-bin/bazel/release build/release
-          chmod -R u+w build/release
-          bazelisk shutdown
-          tar -c build/rattle build/release rattle-run | zstd -q -T0 -6 --long=27 > ../packed.tar.zst
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: packed-session
-          path: packed.tar.zst
-          retention-days: 7
-          compression-level: 0
   edits:
-    needs: pack
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
-        size: [small, medium, large]
+        size: [empty, small]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -59,6 +31,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packed-session
+          run-id: 52365119457
+          github-token: ${{ github.token }}
           path: packed
       - run: |
           sudo install -d -o "$USER" /mnt/r/rattle
@@ -75,7 +49,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: session-${{ matrix.size }}
+          name: empty-${{ matrix.size }}
           path: |
             out
             said

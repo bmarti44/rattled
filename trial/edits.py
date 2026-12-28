@@ -28,7 +28,7 @@ FORM = sys.argv[4]
 REAL = RATTLE / "build/rattle"
 SPEED = Path(__file__).resolve().parent.parent / "tools/ci/speed"
 WORK = Path("/tmp/edits")
-ROUNDS = {"small": 3, "medium": 1, "large": 1}[SIZE]
+ROUNDS = {"empty": 5, "small": 3, "medium": 1, "large": 1}[SIZE]
 RATE = 997
 WRAPPER = f"""#!/bin/bash
 printf '%s\\0' "$@" > "$ARGUMENTS/$1"
@@ -83,6 +83,8 @@ def fresh(name):
 
 def program():
     names = sorted(it.stem for it in SPEED.glob("*.rs"))
+    if SIZE == "empty":
+        return "#![dialect(Rust)]\nfn main() {}\n"
     if SIZE == "small":
         text = (SPEED / "bodies.rs").read_text()
         head, body = text.split("pub fn main() {\n")
@@ -189,6 +191,43 @@ def made(folder, since):
     return [sum(new.values()), sum(kinds.values()), size]
 
 
+def windows(words, runs=12, step=0.02):
+    """TRIAL. The functions on top, one thread, over `runs` runs: in all, and in each window of `step` seconds."""
+    total, by_window, times = collections.Counter(), collections.defaultdict(collections.Counter), []
+    data = WORK / "perf.data"
+    for _ in range(runs):
+        subprocess.run(["sudo", "rm", "-f", str(data)], check=True)
+        subprocess.run(["sudo", "--preserve-env", "perf", "record", "-q", "-F", "4999", "-o", str(data), "--", str(REAL), *words],
+                       check=True, capture_output=True)
+        text = subprocess.run(["sudo", "perf", "script", "--no-inline", "-i", str(data), "-F", "tid,time,ip,sym"], capture_output=True,
+                              text=True, errors="replace", check=True).stdout
+        zero = None
+        for line in text.splitlines():
+            found = re.match(r"\s*(\d+)\s+(\d+\.\d+):\s+[0-9a-f]+ (.*)", line)
+            if not found:
+                continue
+            when = float(found[2])
+            zero = when if zero is None else zero
+            name = re.sub(r"\+0x[0-9a-f]+$", "", found[3])
+            total[name] += 1
+            by_window[int((when - zero) / step)][name] += 1
+        times.append(when - zero)
+    scale = 1000 / 4999 / runs
+    print(f"{SIZE}: {statistics.median(times):.3f} s a run, {min(times):.3f} to {max(times):.3f}")
+    print("in all, ms a run:")
+    for name, count in total.most_common(120):
+        print(f"  {count * scale:7.2f} {name[:170]}")
+    crates = collections.Counter()
+    for name, count in total.items():
+        crates[re.sub(r"^[<&]*(mut )?", "", name).split("::")[0][:40]] += count
+    print("crates:", ", ".join(f"{it} {n * scale:.1f}" for it, n in crates.most_common(50)))
+    for window in sorted(by_window):
+        names = by_window[window]
+        print(f"from {window * step * 1000:.0f} ms, {sum(names.values()) * scale:.1f} ms:",
+              "; ".join(f"{n * scale:.2f} {it[:90]}" for it, n in names.most_common(9)))
+    sys.stdout.flush()
+
+
 def count_placed(folder, text):
     """Ends red unless the proofs of as many functions as expected are for any places."""
     names = set()
@@ -218,111 +257,10 @@ def main():
     folder = fresh("arguments")
     said(WORK / "rattle/rattle-run", "--output", folder / "made", source, env={**os.environ, "ARGUMENTS": str(folder)})
     steps = {step: (folder / step).read_text().split("\0")[:-1] for step in ("theorem", "verdict")}
-    results = {}
-
-    def run(case, step, folder, before):
-        """`before` puts the folder into its state before each run."""
-        own = {}
-        for threads in (1, 4):
-            samples = []
-            for _ in range(ROUNDS):
-                before()
-                samples.append(measure(placed(steps[step], folder, threads)))
-            middle = {it: statistics.median(one[it] for one in samples) for it in samples[0]}
-            values = [it["seconds"] for it in samples]
-            own[str(threads)] = samples
-            print(f"{SIZE}, {step}, {case}, {threads} threads: {middle['seconds']:.2f} s ({min(values):.2f} to {max(values):.2f}), "
-                  f"processor {middle['processor']:.2f} s, {middle['mib']:.0f} MiB", flush=True)
-        before()
-        mark = folder / "mark"
-        mark.write_text("")
-        own["stages"] = profile(placed(steps[step], folder, 1), case, step)
-        subprocess.run(["sudo", "chown", "-R", str(os.getuid()), str(folder)], check=True)
-        own["files"] = made(folder, mark.stat().st_mtime)
-        results[f"{step}, {case}"] = own
-        (OUT / f"{SIZE}.json").write_text(json.dumps(results))
-
-    def without_verdict():
-        subprocess.run(["sudo", "rm", "-rf", *map(str, folder.glob("*.verdict*"))], check=True)
-
-    folder = fresh("session")
-    line = "#![dialect(Rust)]\n"
-    first = re.compile(r"(\n *(?:pub )?fn [^{;]*\{\n)")
-    cases = {
-        "nothing": lambda it: it,
-        "a body": lambda it: it.replace("        x + 1\n", "        x + 2\n"),
-        "a longer body": lambda it: it.replace("        x + 2\n", "        x + 2 + 0\n"),
-        "a comment": lambda it: it.replace("        // first\n", "        // other\n").replace("        // other\n", "        // first \n"),
-        "a line at the top": lambda it: it.replace(line, line + "// One more line.\n", 1),
-        "a line in the first function": lambda it: first.sub(r"\1// One more line.\n", it, count=1),
-        "a line in low": lambda it: it.replace("        // first \n", "        // first \n        // second\n"),
-        "a line at the end": lambda it: it + "// One more line.\n",
-        "a contract": lambda it: it.replace("ensures { x < result }\n    {\n        // first ", "ensures { result ≡ x + 2 }\n    {\n        // first "),
-        "a new function at the end": lambda it: it + "fn last(x: usize) -> usize { x / 3 }\n",
-        "nothing again": lambda it: it,
-    }
-    words = placed(steps["theorem"], folder, 4)
-    words.insert(1, "--incremental")
-    process = subprocess.Popen([str(REAL), *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
-
-    def memory():
-        status = Path(f"/proc/{process.pid}/status").read_text()
-        return [int(re.search(rf"{it}:\s+(\d+)", status)[1]) // 1024 for it in ("VmRSS", "VmHWM")]
-
-    def answer(case, since):
-        said_so = {}
-        while True:
-            got = process.stdout.readline()
-            if not got:
-                sys.exit(f"{SIZE}: the session ended at `{case}`, status {process.wait()}")
-            got = got.rstrip("\n")
-            if got in ("ok", "failed"):
-                break
-            title, _, names = got.partition(":")
-            said_so[title] = names.split()
-        seconds = time.monotonic() - since
-        now, peak = memory()
-        results[case] = {"seconds": seconds, "outcome": got, "mib": now, **said_so}
-        (OUT / f"{SIZE}.json").write_text(json.dumps(results))
-        print(f"{SIZE}, {case}: {got}, {seconds:.2f} s, made {len(said_so.get('made', []))}, "
-              f"moved {len(said_so.get('moved', []))}, holds {now} MiB, at most {peak} MiB", flush=True)
-
-    differ = []
-    answer("the first check", time.monotonic())
-    for case, change in cases.items():
-        edited = change(text)
-        if not case.startswith("nothing") and edited == text:
-            sys.exit(f"no edit: {case}")
-        text = edited
-        source.write_text(text)
-        since = time.monotonic()
-        process.stdin.write("\n")
-        process.stdin.flush()
-        answer(case, since)
-        if case.startswith("nothing") or case in ("a body", "a line at the top"):
-            other = fresh("new")
-            clean = placed(steps["theorem"], other, 4)
-            print(f"   a new process from nothing: {measure(clean)['seconds']:.2f} s, "
-                  f"over its files: {measure(clean)['seconds']:.2f} s", flush=True)
-            name = Path(words[words.index("--output") + 1]).name
-            if (folder / name).read_bytes() != (other / name).read_bytes():
-                print(f"{SIZE}: the theorem after `{case}` isn't a new process's", flush=True)
-                shutil.copy(folder / name, OUT / f"{SIZE}.{case.replace(' ', '-')}.session")
-                shutil.copy(other / name, OUT / f"{SIZE}.{case.replace(' ', '-')}.new")
-                differ.append(case)
-    # The same edit many times: what the process holds may not grow.
-    for turn in range({"small": 40, "medium": 12, "large": 4}[SIZE]):
-        text = text.replace("x + 2 + 0\n", "x + 2\n") if turn % 2 == 0 else text.replace("        x + 2\n", "        x + 2 + 0\n")
-        source.write_text(text)
-        since = time.monotonic()
-        process.stdin.write("\n")
-        process.stdin.flush()
-        answer(f"turn {turn + 1}", since)
-    process.stdin.close()
-    if process.wait():
-        sys.exit("the session ended with an error")
-    if differ:
-        sys.exit(f"{SIZE}: other theorems after {differ}")
+    clean = fresh("clean")
+    print(f"{SIZE}, from nothing: {measure(placed(steps['theorem'], clean, 1))}")
+    print(f"{SIZE}, over its files: {[measure(placed(steps['theorem'], clean, 1))['seconds'] for _ in range(5)]}", flush=True)
+    windows(placed(steps["theorem"], clean, 1))
 
 
 if __name__ == "__main__":
