@@ -19,7 +19,7 @@ from Rattle.linux_kernel.specs.Services use argument, find_report, report_servic
 from Rattle.linux_kernel.specs.Transfers use has_row, transfer_asked
 from Rattle.linux_serving.specs.Lemmas.Asked use finds-call, is-plain, model-lends, part-may
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, both, only-some
-from Rattle.linux_serving.specs.Lemmas.Rows use no-call, own-has-no-row
+from Rattle.linux_serving.specs.Lemmas.Rows use no-message, own-has-no-row
 from Rattle.linux_serving.specs.Lemmas.Stepping use
     at-word, overflow-unknown, panic-unknown, call-unknown, same-word, step-next, still-holds, unlike, with_registers
 from Rattle.linux_serving.specs.Serving use
@@ -111,11 +111,11 @@ only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ same_asked _)
 only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ _ _) (Next.asks_for_itself other left there own _) =
     absurd (own-has-no-row own (row, it)
       (ap (λ n. call_of n p.registers p.bytes) (same-number {p = p} there request) ∙ found))
-only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ _ _) (Next.reports _ there _) =
-    absurd (no-call 287 p refl (row, it)
+only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ _ _) (Next.reports _ there told) =
+    absurd (no-message told (row, it)
       (ap (λ n. call_of n p.registers p.bytes) (same-number {p = p} there request) ∙ found))
-only-asks {p} (AsksFor.by_message request _ _ _) (Next.asks other row it there found _) =
-    absurd (no-call 287 p refl (row, it)
+only-asks {p} (AsksFor.by_message request told _ _) (Next.asks other row it there found _) =
+    absurd (no-message told (row, it)
       (ap (λ n. call_of n p.registers p.bytes) (same-number {p = p} request there) ∙ found))
 only-asks {p} (AsksFor.by_message request _ _ _) (Next.asks_for_itself other left there own _) =
     absurd (no-own-message own (same-number {p = p} there request))

@@ -123,7 +123,9 @@ report-asks : (image : Image) (s : Registers) {list : ℕ}
     → rdi s ≡ 2 → rsi s ≡ list → rdx s ≡ 1 → r10 s ≡ 2 ^ 64 - 1 → r8 s ≡ 0 → r9 s ≡ 0
     → service_of_call image 328 s ≡ some (finds_transfer (find_report list))
 report-asks _ s in_rdi in_rsi in_rdx in_r10 in_r8 in_r9 =
-    rw (yes in_rdi, yes in_rdx, yes in_r10, yes in_r8, yes in_r9) (λ i. some (finds_transfer (find_report (in_rsi i))))
+    let no_flags : eqb (r9 s % 2 ^ 32) 0 ≡ true = yes (ap (λ n. n % 2 ^ 32) in_r9) in
+    rw (yes in_rdi, yes in_rdx, yes in_r10, yes in_r8, yes in_r9, no_flags)
+      (λ i. some (finds_transfer (find_report (in_rsi i))))
 
 -- A request's registers have x86-64 Linux's number and the arguments.
 abbrev pub AreNamed : (words : List ℕ) (asked : ℕ) → Registers → Type 0
