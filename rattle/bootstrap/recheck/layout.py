@@ -33,6 +33,8 @@ MADE = {
     "//compiler/cli/source-hash:source": "Bazel, for another target, since the hash covers the files' names (README.md)",
     "//targets/aarch64-linux/plain-build:names": "for-target.sh, by the rule's own script",
 }
+# Of those, what for-target.sh has made by now. The others lie in no folder of the tree yet.
+IN_TREE = ["//targets/aarch64-linux/plain-build:names"]
 
 
 def folder_of(label):
@@ -84,6 +86,8 @@ class Bazel:
             return self.all_files(rule.get("srcs"))
         if rule["class"] != "_laid_out":
             self.made.add(self.actual(label))
+            if self.actual(label) not in IN_TREE:
+                return {}
             return {it.rsplit(":", 1)[1].removeprefix("generated/"): MADE for it in rule["makes"]}
         folders = tuple(rule["folders"])
         chosen = self.files(rule["shared"])
@@ -183,12 +187,12 @@ def compare(where, tree, bazel, programs):
         ours = {str(file.relative_to(folder)): file for part in parts for file in (folder / part).rglob("*") if is_code(file)}
         theirs = {path: file for path, file in theirs.items() if is_code(Path(path))}
         for path in sorted(ours.keys() | theirs.keys()):
-            if theirs.get(path) is MADE:
-                continue
             if path not in ours:
                 fault(f"{what} has no {path}")
             elif path not in theirs:
                 fault(f"{what} has {path}, which Bazel leaves out")
+            elif theirs[path] is MADE:
+                continue
             elif theirs[path] and digest(ours[path]) != digest(theirs[path]):
                 fault(f"{what} has another {path} than {theirs[path].relative_to(ROOT)}")
 
