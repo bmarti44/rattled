@@ -18,3 +18,20 @@ logic_test(
     program = "run.sh",
     tags = ["runs_program"],
 )
+
+logic_test(
+    name = "kept_test",
+    size = "enormous",
+    compiler = "//bazel:rattle",
+    data = [
+        "//:rattle-run",
+        "//bazel:release",
+        "//tests/prover/edited:edits.sh",
+        "//tests/prover/edited/low:low_files",
+    ],
+    program = "kept.sh",
+    tags = [
+        "cpu:4",
+        "runs_program",
+    ],
+)

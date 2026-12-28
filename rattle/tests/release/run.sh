@@ -14,6 +14,7 @@ ln -s "$RATTLE" release/build/rattle
 ln -s "$top/bazel/release" release/build/release
 cp -RL "$top/tests/programs/cat" programs/cat
 export PATH=$PWD/release:$PATH
+export XDG_CACHE_HOME=none # which isn't a whole path, so it keeps no proofs. kept.sh tests those.
 
 # Each check says what went wrong, and the others still run.
 failed=

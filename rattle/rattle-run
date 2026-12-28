@@ -2,9 +2,9 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# rattle-run [--unproved] [-O3] [--output FILE] PROGRAM [ARGUMENT...]: proves a program of one crate and runs it,
-# without Bazel and without a network.
-# rattle-run --only PREFIX [--explain] PROGRAM: only tries to prove the functions whose names start so, and those that they call.
+# rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]: proves a program of one
+# crate and runs it, without Bazel and without a network.
+# rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM: only tries to prove the functions whose names start so, and those that they call.
 #
 # PROGRAM is its root, such as hello.rt, or a folder with src/main.rt, and perhaps with specs/, proofs/ and lemmas/. The
 # file or the folder gives the crate its name.
@@ -16,6 +16,12 @@
 #
 # --only can stand there several times. A PREFIX has - for ::, as in lists-find. It also proves the functions that those
 # call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
+#
+# It keeps AnTT's files of the proof of the program's functions, for the next run of the same program with the same compiler
+# and options. AnTT takes those again whose text and all that they read is as it was, and no kernel checks them a second
+# time. They lie in ~/.cache/rattled/kept, or below $XDG_CACHE_HOME, and only you may have a right to that folder: whoever
+# writes there can have a false contract accepted. With --disk-cache=off it reads and writes none. `auto`, which it does
+# by itself, and `on` are the same for now.
 #
 # It comes with a release, whose build/ has the compiler and the library. In a checkout, build/release has to be a link
 # to bazel-bin/bazel/release, which `bazel build //bazel:release` makes.
@@ -31,15 +37,17 @@ for it in 0 1 2; do [ -e "/dev/fd/$it" ] || eval "exec $it<> /dev/null"; done
 
 build=$(dirname "$(realpath "$0")")/build
 usage() {
-  echo "usage: rattle-run [--unproved] [-O3] [--output FILE] PROGRAM [ARGUMENT...]
-       rattle-run --only PREFIX [--explain] PROGRAM" >&2
+  echo "usage: rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]
+       rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM" >&2
   exit 2
 }
 
-proved=1 output='' level=() only=() explain=()
+proved=1 keeps=1 output='' level=() only=() explain=()
 while [[ ${1:-} == --* || ${1:-} == -O* ]]; do
   case $1 in
     --unproved) proved= ;;
+    --disk-cache=auto | --disk-cache=on) keeps=1 ;;
+    --disk-cache=off) keeps= ;;
     -O3) level=(-O3) ;;
     --explain) explain=(--explain) ;;
     --only)
@@ -81,6 +89,42 @@ fi
 name=$(basename "$(realpath "$program")")
 name=${name%.r[ts]}
 name=${name//-/_}
+
+hash=(sha256sum)
+command -v sha256sum > /dev/null || hash=(shasum -a 256)
+# sum_of PATH...: one hash of all files there, with their names.
+sum_of() { find -L "$@" -type f -print0 | LC_ALL=C sort -z | xargs -0 "${hash[@]}" | "${hash[@]}" | cut -d ' ' -f 1; }
+
+# state_of FILE...: what tells that one was replaced, without reading it: also the time of its last change, which nobody can set.
+state_of() { stat -Lc '%n %i %s %y %z' "$@" 2> /dev/null || stat -Lf '%N %i %z %Fm %Fc' "$@"; } # Linux's, macOS's
+
+# enter FOLDER: goes there, if it and the one around it are the user's own and closed to all others. On Linux the mode shows
+# that for access lists too, and on macOS `ls` prints a line for each entry of one.
+enter() {
+  (umask 077 && mkdir -p "$1") && cd -P "$1" &&
+    [ "$(find .. . -prune -type d -user "$(id -u)" -perm 700 | wc -l)" -eq 2 ] &&
+    { [ "$(uname)" != Darwin ] || [ "$(ls -lde .. . | wc -l)" -eq 2 ]; }
+}
+
+# take_kept FOLDER TO: copies the files that keep_proofs left in the folder. If one isn't as it was, there is no TO.
+take_kept() (
+  enter "$1" && [ -d state/files ] && cp -R state/files "$2" && [ "$(cd "$2" && sum_of .)" = "$(< state/sum)" ] ||
+    { rm -rf -- "${2:?}"; false; }
+) 2> /dev/null
+
+# keep_proofs FOLDER FROM: keeps these in place of those before. If anything goes wrong, the next run only takes longer.
+# Of two runs at once, one keeps its files, and what a killed one left goes later. So does what nobody used for two weeks.
+keep_proofs() (
+  # After a second attempt, AnTT's files are of two sets of libraries (AnTT-C106).
+  [ -z "$(find "$2" -maxdepth 1 -name 'run-*')" ] && enter "$1" || exit
+  find . -mindepth 1 -maxdepth 1 ! -name state -mmin +600 -exec rm -rf {} +
+  find .. -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +
+  new=$(mktemp -d new.XXXXXX) || exit
+  trap 'rm -rf -- "$PWD/${new:?}" "$PWD/${new:?}.old"' EXIT
+  cp -R "$2" "$new/files" && (cd "$new/files" && sum_of .) > "$new/sum" && mkdir lock || exit
+  { [ ! -d state ] || mv state "$new.old"; } && mv "$new" state
+  rmdir lock
+) 2> /dev/null
 
 read -ra library < "$build/release/crates"
 of_library=$build/release/library
@@ -126,6 +170,31 @@ else
     bodies+=(--bodies "$of_library/$it.rtb")
   done
 
+  # The files of a program that is one file and names others are not known here, so nothing is kept of it.
+  sources=("$program")
+  [ -d "$program" ] || ! grep -Eq '(^|[^[:alnum:]_])mod[[:space:]]+[[:alnum:]_]+[[:space:]]*;' "$root" || keeps=
+  [ ! -d "$program" ] || sources=("$program"/src)
+  for it in specs proofs lemmas; do [ ! -d "$program/$it" ] || sources+=("$program/$it"); done
+  folder=${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}
+  [[ $folder == /* && -z ${explain[*]:-} ]] || keeps=
+  if [ -n "$keeps" ]; then
+    key=$({
+      printf '%s\n' 1 "$(realpath "$program")" "$name" "${level[*]:-}" "${only[*]:-}" "$(uname -sm)" "${steps[@]}"
+      ulimit -a
+      state_of "$build"/rattle* "$build/release/logic.hashes" "$of_library"/*.{rti,rtc,contracts} # on macOS the compiler is two files
+    } | "${hash[@]}" | cut -d ' ' -f 1) && before=$(sum_of "${sources[@]}") || keeps=
+  fi
+  if [ -n "$keeps" ]; then
+    folder+=/rattled/kept/$key
+    ! take_kept "$folder" "$(cd "$work" && pwd)/$name.theorem.cache" ||
+      echo "rattle-run: takes the proofs of an earlier run that still hold. --disk-cache=off makes them all anew." >&2
+  fi
+  # Another text may have been saved meanwhile. The verdict's step writes into these files, so they are kept before it.
+  keep() {
+    [ -z "$keeps" ] || [ "$(sum_of "${sources[@]}")" != "$before" ] ||
+      keep_proofs "$folder" "$(cd "$work" && pwd)/$name.theorem.cache" || true
+  }
+
   # prove OPTION...: does the step for the theorem. If it fails, that may be because the crate has another name here.
   prove() {
     local others
@@ -140,6 +209,7 @@ else
   }
   if [ ${#only[@]} != 0 ]; then
     prove --trial "${only[@]}" ${explain[@]+"${explain[@]}"}
+    keep
     if [ ${#explain[@]} != 0 ]; then
       cat "$work/$name.theorem"
     else
@@ -148,6 +218,7 @@ else
     exit
   fi
   prove
+  keep
   # A release for Macs lacks the theorems of the library, for now.
   for it in "${library[@]}"; do
     [ -e "$of_library/$it.theorem" ] || {
