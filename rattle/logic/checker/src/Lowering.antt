@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- The MIR that a derivation proves. A function's own has to compute to it.
 mod Lowering {𝓁} where
@@ -10,15 +11,15 @@ from RattleChecker.Function.Bodies use code_after, code_inside
 from RattleChecker.Operators {𝓁} use operator_code
 from RattleChecker.Steps {𝓁} use
     Argument, Arms, Boxing, DropCall, Opening, PinStep, Projection, Seen, Step, Steps, Variable,
-    Where, WordLocals, arm, assign, begin_lifetime, behind_mut, behind_shared, block, borrow,
-    borrow_pinned, borrow_pinned_place, branch, branch_on_flag, break_invariant, by_hand, call,
-    call_in_place, call_with, close, construct, construct_valid, copied_slice, copy_dyn, copy_of,
-    copy_slice, cut, discard, drop_pin_field, drop_pinned, drop_place, drop_with, end_lifetime,
-    end_releasing, exit, extracted, fail_if, finish_pin_field, finish_pinned, follow_dyn,
-    follow_mut, follow_slice, give_up_all, guard_reference, guard_slice, in_field, in_task,
-    index_of_field, indexed, leave_to_caller, lend_dyn, lend_slice, lent_slice, list_values,
-    literal, loaded, loop, move_of, next, numbered, of_seen_array, of_seen_slice, of_slice,
-    on_stack, opening, operate, operate_wide, otherwise, panic, pass_on, pass_on_pinned,
+    Where, WordLocals, any_literal, arm, assign, begin_lifetime, behind_mut, behind_shared, block,
+    borrow, borrow_pinned, borrow_pinned_place, branch, branch_on_flag, break_invariant, by_hand,
+    call, call_in_place, call_with, close, construct, construct_valid, copied_slice, copy_dyn,
+    copy_of, copy_slice, cut, discard, drop_pin_field, drop_pinned, drop_place, drop_with,
+    end_lifetime, end_releasing, exit, extracted, fail_if, finish_pin_field, finish_pinned,
+    follow_dyn, follow_mut, follow_slice, give_up_all, guard_reference, guard_slice, in_field,
+    in_task, index_of_field, indexed, leave_to_caller, lend_dyn, lend_slice, lent_slice,
+    list_values, literal, loaded, loop, move_of, next, numbered, of_seen_array, of_seen_slice,
+    of_slice, on_stack, opening, operate, operate_wide, otherwise, panic, pass_on, pass_on_pinned,
     reach_element, read, read_constant, read_dyn, read_length, read_pinned_tag, read_seen,
     read_slice, read_tag, reborrow, reborrow_pinned, recall_behind, recall_facts, recall_in_each,
     recall_invariant, recall_shape, release, release_and_write, release_dyn, release_part,
@@ -58,6 +59,7 @@ abbrev pub operand_of : Argument → Mir.Operand
 operand_of (copy_of x) = Mir.copy x
 operand_of (move_of x) = Mir.copy x
 operand_of (literal ty bits) = Mir.constant ty bits
+operand_of (any_literal bits _) = Mir.constant (Mir.Ty.int Mir.u64) bits
 
 abbrev pub dead_end : Mir.Body
 dead_end = Mir.seq Mir.unreachable Mir.skip
