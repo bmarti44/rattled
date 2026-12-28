@@ -1,0 +1,71 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread that starts another one has to detach it,** and knows it by its handle. That stays so until the thread itself does
+-- it: the others leave it (`child-kept`), and so do the thread's own words (`child-went`).
+
+from Arm64.Decode use Instr
+from Arm64.State use Registers
+from Arm64Threads.Proofs.Buffers use assigned-all
+from MacosProcess.Process use Own
+from MacosThreads.Process use Doing, Process, Thread, lent_to_read, resumed, with_doing
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Went
+from Rattle.macos_threads.specs.Lemmas.Beside use IsKept
+from Rattle.macos_threads.specs.Lemmas.Relation use State
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from std.Bool use Bool
+from std.List use List
+from std.Option use some
+from std.Path use refl, subst⁻¹, ◌∙◌, ◌≡◌
+
+-- The thread `id` has to detach this one.
+abbrev pub IsChild : ThreadId → (child : ThreadId) → (handle : ℕ) → Process → Type 0
+IsChild id child handle p = ((p.threads child).detacher ≡ some id) × ((p.threads child).handle ≡ handle)
+
+mod _ {id child : ThreadId} {handle : ℕ} where
+  pub child-kept : {abi : Abi arm64_program} {m next : State {abi = abi}} {p q : Process} → IsKept id m p next q
+      → IsChild id child handle p → IsChild id child handle q
+  child-kept (IsKept.same _ _ _ _ _ _ more) (mine, is) = let (still, same) = more.children child mine in (still, same ∙ is)
+  child-kept (IsKept.is_woken _ _ _ _ _ _ _ more) (mine, is) = let (still, same) = more.children child mine in (still, same ∙ is)
+
+  -- A step that changes one entry, but not these two of its fields.
+  pub child-beside : (p : Process) (who : ThreadId) (entry : Thread) → entry.detacher ≡ (p.threads who).detacher
+      → entry.handle ≡ (p.threads who).handle
+      → IsChild id child handle p
+      → ((assigned p.threads who entry child).detacher ≡ some id) × ((assigned p.threads who entry child).handle ≡ handle)
+  child-beside p who entry detacher same (mine, is) =
+      let (still, as_before) =
+            assigned-all
+              (λ who (thread : Thread).
+                (thread.detacher ≡ (p.threads who).detacher) × (thread.handle ≡ (p.threads who).handle))
+              p.threads who entry (detacher, same) (λ _ _. (refl, refl)) child in
+      (still ∙ mine, as_before ∙ is)
+
+  pub child-doing : (p : Process) (who : ThreadId) (doing : Doing) → IsChild id child handle p
+      → IsChild id child handle (with_doing p who doing)
+  child-doing p who doing = child-beside p who (record (p.threads who) { doing = doing }) refl refl
+
+  pub child-resumed : (p : Process) (who : ThreadId) (registers : Registers) (writes : List (ℕ × ℕ)) → IsChild id child handle p
+      → IsChild id child handle (resumed p who registers writes)
+  child-resumed p who registers _ =
+      child-beside p who
+        (record (p.threads who) { registers = registers; doing = Doing.running; kernel_read = lent_to_read p who }) refl refl
+
+  child-does : {p : Process} {who : ThreadId} {i : Instr} {q : Process} → Does p who i q → IsChild id child handle p
+      → IsChild id child handle q
+  child-does {p} {who = who} (Does.whole _ _ _) = child-beside p who _ refl refl
+  child-does {p} {who = who} (Does.one_byte _ _ _ _ _ _ _ _ _) = child-beside p who _ refl refl
+  child-does {p} {who = who} (Does.all_bytes _ _ _ _ _ _) = child-beside p who _ refl refl
+
+  pub child-went : {writable : ℕ → Bool} {who : ThreadId} {p q : Process} → Went writable who p q → IsChild id child handle p
+      → IsChild id child handle q
+  child-went (Went.by_word _ does _ _) mine = child-does does mine
+  child-went {who = who} {p = p} (Went.enters is _) mine =
+      subst⁻¹ (IsChild id child handle) is (child-doing p who (Doing.serving Own.error_address) mine)
+  child-went {who = who} {p = p} (Went.returns registers writes _ _ is _) mine =
+      subst⁻¹ (IsChild id child handle) is (child-resumed p who registers writes mine)

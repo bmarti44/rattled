@@ -1,0 +1,318 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A panic's message,** beside the machine: from the first word of the report's block to the world and back.
+--
+-- The block reads the message's address and size out of 16 bytes of the program's memory (`in_list`). The machine's kernel sends
+-- them too, so nobody changes them while it serves the thread.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Buffers use assigned-own
+from Arm64Threads.Proofs.Stores use inside, is-inside
+from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, inside as place-inside, settled, then-reached
+from MacosProcess.Calls use Reading, argument, request_of
+from MacosProcess.Process use Callee, Own, report_reading, report_row
+from MacosThreads.Process use Doing, Process, Step, doing_of, registers_of, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use ReadsImage
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt
+from Rattle.macos_hosted.specs.Lemmas.Report use listed
+from Rattle.macos_hosted.specs.Lemmas.Request use ListReady
+from Rattle.macos_hosted.specs.Services use Block, rdi, report_transfer, rsi
+from Rattle.macos_join.specs.Lemmas.Fills use AreLow
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt
+from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_join.specs.Lemmas.Reply use may-reply-allows
+from Rattle.macos_join.specs.Lemmas.Reporting use bound-is, message-is, report-request-same, reported_at
+from Rattle.macos_thread_calls.specs.Lemmas.Around use then-path
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use fills-by
+from Rattle.macos_thread_calls.specs.Lemmas.Reporting use report-asks-world, report-ends, report-reads
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Path
+from Rattle.macos_threads.specs.Lemmas.Beside use Onward, Reached
+from Rattle.macos_threads.specs.Lemmas.Found use can-lend, is-apart, its-frame, off-room, reads-from, sees-sent
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Rounds use into-function
+from Rattle.macos_threads.specs.Lemmas.Shifts use or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, goes-in, loads_in
+from Rattle.macos_threads.specs.Lemmas.Viewing use is_saved
+from Rattle.macos_threads.specs.Lemmas.Waiting use Waits, asks-it
+from Rattle.macos_threads.specs.Lemmas.World use at_phase
+from Rattle.macos_threads.specs.Lemmas.Relation use Agreeing, Agrees, State, is_below, registers_in
+from Rattle.macos_threads.specs.Lemmas.Threads use macos
+from RattleCallTable.Linux.External.Signature use items
+from RattleFunction.Processor use plain
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
+from RattleLinux.SystemCalls use report
+from RattleLinux.Translation use may_lend
+from RattleMacos.SystemCalls use macos_calls
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use Transfer, finds_transfer, in_lent, in_ranges, request_for, sent_from
+from RattleThreads.Machine use Host, Label, Phase, Task, asking, entered, ready
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+use std.Option
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true)
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (reached : Reached host first (Agreeing host bound) now) (at : now.tasks id ≡ ready (registers_of p id))
+    (running : doing_of p id ≡ Doing.running) (here : IsBlockAt host.image bound (registers_of p id).pc Block.report)
+    (calls : host.system_calls ≡ macos_calls)
+    (asks : host.kernel.service_at (registers_of p id)
+      ≡ some (finds_transfer λ bytes. report_transfer (rsi (registers_of p id)) bytes (registers_of p id)))
+    (to_errors : rdi (registers_of p id) % 2 ^ 32 ≡ 2)
+    (takes : (result : ℤ) (after : Registers) → Resumes (Piece.block Block.report) (registers_of p id) result after
+      → host.kernel.Resumes (registers_of p id) result after) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev start : Registers
+  start = registers_of p id
+
+  abbrev top : ℕ
+  top = start.sp % 2 ^ 64
+
+  abbrev list : ℕ
+  list = rsi start
+
+  abbrev finds_report : (ℕ → ℕ) → Option Transfer
+  finds_report bytes = report_transfer list bytes start
+
+  -- What the machine's kernel finds when the thread goes in.
+  abbrev found_there : Transfer
+  found_there = Option.get_or (finds_report (seen_by now.memory id))
+      (record { name = ""; arguments = []; sent = []; unshown = 0; filled = []; lent = none })
+
+  abbrev task_at : Phase → Task (processor_of arm64_program abi)
+  task_at = at_phase start found_there
+
+  -- Where the message's address and size are.
+  abbrev in_list : ℕ → Bool
+  in_list = in_range (range list 16)
+
+  abbrev may_load : ℕ → Bool
+  may_load = loads_in host.image start in_list
+
+  abbrev may_store : ℕ → Bool
+  may_store = is_below p.frame_room start
+
+  abbrev IsServedIn : Phase → State {abi = abi} → Process → Type 0
+  IsServedIn phase = IsServedAt host bound first id (task_at phase) p.frame_room
+
+  abbrev AtFunction : Doing → Process → Type 0
+  AtFunction = IsCalled host.image may_load may_store Block.report Own.write (view p id) id
+
+  all-sound : {m : State {abi = abi}} {r : Process} → Both m r → Reached host first Both m → (who : ThreadId) → IsSound host m who
+  all-sound shared (labels, steps) = sound labels _ steps shared.goes_on.0
+
+  in-list-short : (a : ℕ) → in_list a ≡ true → in_list (a + 16) ≡ true → ⊥
+  in-list-short a one other = omega only ((is-inside list 16 a one).0, (is-inside list 16 (a + 16) other).1)
+
+  -- ## The message
+
+  -- With this memory the model finds the message that the machine has found.
+  record IsMessage (bytes : ℕ → ℕ) (own : Reading) : Type 0 where
+    reading : report_reading (listed list bytes start) bytes ≡ some own
+    same : reported_at list own ≡ found_there
+
+  message-there : {bytes : ℕ → ℕ} → finds_report bytes ≡ some found_there → (own : Reading) × IsMessage bytes own
+  message-there {bytes} found =
+      let (own, reading, same) =
+            bound-is (report_reading (listed list bytes start) bytes) (reported_at list) found_there found in
+      (own, record { reading = reading; same = same })
+
+  mod _ {bytes : ℕ → ℕ} {own : Reading} (message : IsMessage bytes own) where
+    list-sent : (a : ℕ) → in_list a ≡ true → in_ranges found_there.sent a ≡ true
+    list-sent a is = subst (λ (one : Transfer). in_ranges one.sent a ≡ true) message.same (or-first (in_list a) is)
+
+    message-sent : (a : ℕ) → in_ranges own.reads a ≡ true → in_ranges found_there.sent a ≡ true
+    message-sent a is = subst (λ (one : Transfer). in_ranges one.sent a ≡ true) message.same (or-second (in_list a) is)
+
+    fills-are : found_there.filled ≡ own.fills
+    fills-are = ap (λ (one : Transfer). one.filled) (sym message.same)
+
+    fills-there : (a : ℕ) → in_ranges own.fills a ≡ true → in_ranges found_there.filled a ≡ true
+    fills-there a is = ap (λ parts. in_ranges parts a) fills-are ∙ is
+
+    fills-none : own.fills ≡ []
+    fills-none =
+        let f : ℕ → ℕ = argument none (listed list bytes start) bytes in
+        (message-is f bytes own (may_lend (items 2 1) (f 1) (f 2 * 1)) refl message.reading).1
+
+  -- ## What the machine's kernel uses
+
+  mod _ {phase : Phase} (pinned : (a : ℕ) → in_ranges found_there.sent a ≡ true → is_pinned (task_at phase) a ≡ true)
+      (filled : (a : ℕ) → in_ranges found_there.filled a ≡ true → is_being_filled (task_at phase) a ≡ true)
+      {m : State {abi = abi}} {q : Process} (shared : Both m q) (sound_there : (who : ThreadId) → IsSound host m who)
+      (has : m.tasks id ≡ task_at phase) where
+    pins : (a : ℕ) → in_ranges found_there.sent a ≡ true → is_pinned (m.tasks id) a ≡ true
+    pins a is = ap (λ task. is_pinned task a) has ∙ pinned a is
+
+    fills : (a : ℕ) → in_ranges found_there.filled a ≡ true → is_being_filled (m.tasks id) a ≡ true
+    fills a is = ap (λ task. is_being_filled task a) has ∙ filled a is
+
+    its : registers_in (m.tasks id) ≡ some start
+    its = ap registers_in has
+
+    known : (a : ℕ) → in_ranges found_there.sent a ≡ true → is_known host m a ≡ true
+    known a is = ((sound_there id).pins a (pins a is)).is_mapped
+
+    sees : (a : ℕ) → in_ranges found_there.sent a ≡ true
+        → (seen_by m.memory id a ≡ seen_by q.memory id a) × (a < 2 ^ 47)
+    sees = sees-sent shared sound_there id its {asked = found_there} pins fills
+
+    off : (a : ℕ) → is_known host m a ≡ true → (a < top - 128 - q.frame_room) ⊎ (top ≤ a)
+    off = off-room shared sound_there id its {asked = found_there} pins fills
+
+  -- ## At the function
+
+  mod _ (stands : StandsAt host.image here.at may_load may_store Block.report Own.write (view p id))
+      (sent_list : (a : ℕ) → in_list a ≡ true → in_ranges found_there.sent a ≡ true) where
+    within : {doing : Doing} {q : Process} → AtFunction doing q
+        → (top - 144 ≤ (registers_of q id).sp % 2 ^ 64) × ((registers_of q id).sp % 2 ^ 64 ≤ top)
+    within {q = q} called =
+        let sp : (registers_of q id).sp % 2 ^ 64 ≡ top - 128 =
+              ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp in
+        (omega only sp, omega only sp)
+
+    -- What it needs while the world works, whatever others do.
+    abbrev report-waits : {bytes : ℕ → ℕ} {own : Reading} {sent : List (List ℕ)} (message : IsMessage bytes own)
+        → request_for found_there sent ≡ request_of report_row own
+        → Waits {bound = bound} sound id start found_there p.frame_room in_list sent_list in-list-short report_row own sent
+    report-waits {own = own} {sent = sent} message same_request = record {
+      same_request = same_request;
+      fills_are = fills-are message;
+      is_low = subst⁻¹ AreLow (fills-none message) refl;
+      call = report;
+      is_named = ap (λ table. table found_there.name) calls ∙ ap (λ (one : Transfer). macos_calls one.name) (sym message.same);
+      allows = λ trace reply _ may_reply. may-reply-allows report_row trace reply report refl refl may_reply;
+      At = AtFunction (Doing.calling report_row own);
+      still = λ _ _ stays called. still-called stays called;
+      is_doing = λ _ called. called.is_doing;
+      settled = λ _ called. called.settled;
+      stands = λ _ called. within called;
+      returns = λ m q r shared sound_there has alone called framed heard.
+          let phase : Phase = asking sent in
+          let pinned = λ (a : ℕ) (is : in_ranges found_there.sent a ≡ true). or-first (in_ranges found_there.sent a) is in
+          let filled = λ (a : ℕ) (is : in_ranges found_there.filled a ≡ true). or-second (in_lent found_there.lent a) is in
+          let lends =
+                can-lend shared sound_there id (its {phase = phase} pinned filled shared sound_there has) {asked = found_there}
+                  (pins {phase = phase} pinned filled shared sound_there has)
+                  (fills {phase = phase} pinned filled shared sound_there has) (within called) {own = own} [] own.reads refl
+                  (λ _ never. absurd (false≢true never)) (message-sent message) (fills-there message) in
+          let reads_image : ReadsImage host.image (plain may_load may_store) = λ a x holds.
+                or-first (is_some (host.image.bytes a)) {b = is_saved start a || in_list a} (ap is_some holds) in
+          then-path
+            (report-ends {room = may_store} ordered here.has_code reads_image stands called alone lends (fills-none message)
+              framed shared.is_alive heard)
+            λ s (ends, settled_there).
+              let same : registers_of s id ≡ ends.copy.registers = ends.follows.registers in
+              let (resumed_there, resumes) = ends.there in
+              Path.arrives (record {
+                is_running = ends.is_running;
+                settled = settled_there;
+                same_sp = ap (λ (s : Registers). s.sp) same ∙ resumed_there.sp;
+                resumes = takes heard.reply.result (registers_of s id)
+                    (subst⁻¹ (Resumes (Piece.block Block.report) start heard.reply.result) same resumes);
+              });
+    }
+
+    -- **The thread asks the world to write the message,** and the machine's kernel the same.
+    at-function : {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServedIn entered there.next r
+        → AtFunction Doing.running r
+        → Settles host Both first id m q r
+    at-function there served called = record {
+      there = there;
+      place = place-inside host Both first λ turn.
+          let pinned = λ (a : ℕ) (is : in_ranges found_there.sent a ≡ true). or-first (in_ranges found_there.sent a) is in
+          let filled = λ (a : ℕ) (is : in_ranges found_there.filled a ≡ true). or-second (in_lent found_there.lent a) is in
+          let listed_pinned = λ (a : ℕ) (is : in_list a ≡ true). pinned a (sent_list a is) in
+          let found = finds sound id {before = start} {task = task_at entered} refl refl (λ _. refl) p.frame_room in_list
+                listed_pinned in-list-short there.shared served turn in
+          let alone = alone-there sound id {before = start} {task = task_at entered} refl refl (λ _. refl) p.frame_room in_list
+                listed_pinned in-list-short turn.shared found.served in
+          let still = still-called found.stays called in
+          let has = found.served.has_task in
+          let sound_there = all-sound turn.shared found.served.reached in
+          let seen : ℕ → ℕ = seen_by turn.before.memory id in
+          let sees_there = sees {phase = entered} pinned filled turn.shared sound_there has in
+          let there_at = its {phase = entered} pinned filled turn.shared sound_there has in
+          let pins_there = pins {phase = entered} pinned filled turn.shared sound_there has in
+          let fills_there = fills {phase = entered} pinned filled turn.shared sound_there has in
+          let (own, message) = message-there {bytes = seen}
+                ((sound_there id).is_found start found_there finds_report has asks seen λ a sent. sym (sees_there a sent).0) in
+          let bounds = within still in
+          let in_room = (its-frame turn.shared sound_there id there_at {asked = found_there} pins_there fills_there bounds).1 in
+          let no_front = λ (a : ℕ) (never : in_ranges [] a ≡ true).
+                absurd {A = (is_below turn.before.frame_room start a ≡ true) × ((registers_of turn.before id).sp % 2 ^ 64 ≤ a)}
+                  (false≢true never) in
+          let (_, only) =
+                report-asks-world own ordered stands still alone to_errors (report-reads stands still alone ∙ message.reading)
+                  (can-lend turn.shared sound_there id there_at {asked = found_there} pins_there fills_there bounds {own = own} [] own.reads refl
+                    no_front (message-sent message) (fills-there message))
+                  (is-apart turn.shared sound_there id there_at {asked = found_there} pins_there fills_there bounds {own = own} [] own.reads refl
+                    no_front (message-sent message) (fills-there message) (fills-by turn.before id still.is_doing)) in
+          let (is, at_there) = only turn.after turn.step in
+          let sent = sent_from (seen_by turn.middle.memory id) found_there in
+          let same_request : request_for found_there sent ≡ request_of report_row own =
+                subst (λ (one : Transfer).
+                    request_for one (sent_from (seen_by turn.middle.memory id) one) ≡ request_of report_row own) message.same
+                  (report-request-same list (listed list seen start) own (seen_by turn.middle.memory id) seen message.reading
+                    (λ a is. sees_there a (message-sent message a is)) alone.agrees.holds_bytes) in
+          let (settles, same_fate) =
+                asks-it sound id start found_there p.frame_room in_list sent_list in-list-short turn.shared found.served
+                  (report-waits message same_request) still.settled.quiet in_room
+                  (reads-from turn.shared sound_there id there_at {asked = found_there} pins_there fills_there bounds {own = own} [] own.reads refl
+                    no_front (message-sent message) (fills-there message)) is at_there in
+          settled host Both first turn.step (same_fate ∙ turn.shared.goes_on.1) settles;
+    }
+
+  -- ## From the first word
+
+  -- **A report's round.** This is `Simulates.from_ready` there.
+  pub report-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+  report-there =
+      let (into, is_next, _) = goes-in it at running asks in
+      let has : into.next.tasks id ≡ task_at entered =
+            ap (λ (s : State {abi = abi}). s.tasks id) is_next ∙ assigned-own now.tasks id (task_at entered) in
+      let pinned = λ (a : ℕ) (is : in_ranges found_there.sent a ≡ true). or-first (in_ranges found_there.sent a) is in
+      let filled = λ (a : ℕ) (is : in_ranges found_there.filled a ≡ true). or-second (in_lent found_there.lent a) is in
+      let sound_there = all-sound into.shared (then-reached host Both first reached into.steps) in
+      let (_, message) = message-there {bytes = seen_by into.next.memory id}
+            ((sound_there id).is_found start found_there finds_report has asks (seen_by into.next.memory id) λ _ _. refl) in
+      let sent_list = list-sent message in
+      let known_there = λ (a : ℕ) (above : list ≤ a) (below : a < list + 16).
+            known {phase = entered} pinned filled into.shared sound_there has a (sent_list a (inside list 16 a above below)) in
+      let off_there = λ (a : ℕ) (above : list ≤ a) (below : a < list + 16).
+            off {phase = entered} pinned filled into.shared sound_there has a (known_there a above below) in
+      let is_ready : ListReady may_load start = record {
+            is_low = omega only (into.shared.low (list + 15) (known_there (list + 15) (omega only tt) (omega only tt)));
+            each = λ a above below.
+                or-second (is_some (host.image.bytes a)) (or-second (is_saved start a) (inside list 16 a above below));
+            is_apart = elim (off_there list (omega only tt) (omega only tt)) [
+              | inl under ↦ elim (off_there (list + 15) (omega only tt) (omega only tt)) [
+                  | inl last ↦ inl (omega only last)
+                  | inr over ↦ absurd (omega only (under, over, (into.shared.can_work id start (ap registers_in has)).is_deep.0))
+                ]
+              | inr over ↦ inr over
+            ];
+          } in
+      into-function sound ordered it id reached at running here asks in_list (λ a is. pinned a (sent_list a is)) in-list-short
+        is_ready (λ stands _ _ _ there served called. at-function stands sent_list there served called)

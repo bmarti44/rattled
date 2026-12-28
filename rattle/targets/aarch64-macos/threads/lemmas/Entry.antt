@@ -1,0 +1,349 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a step leaves that changes a thread's own entry and memory** (`Fits.still-agrees`, `Fits.others-kept`). SP stays where it
+-- was, so the rooms do too. It is for the program's own instructions as for the words and functions inside a call, and for the
+-- way into a call and back. Pages, and who is there, stay as they were.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Alongside use Alongside, widened
+from Arm64Threads.Proofs.Buffers use assigned-all, assigned-other, assigned-own
+from Arm64Threads.Proofs.Memories use Effect, Everyone, Others, leaves-both
+from MacosProcess.Process use Callee, page_bytes
+from MacosThreads.Process use Doing, Process, Thread, doing_of
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Relation use CanClaim
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use same-fills, same-reads
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use own_part
+from Rattle.macos_threads.specs.Lemmas.Beside use IsBorn, IsKept, Leaves
+from Rattle.macos_threads.specs.Lemmas.Fitting use same-or-not
+from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
+from Rattle.macos_threads.specs.Lemmas.Relation use
+    Agreeing, Agrees, CanWork, Faces, IsWithin, State, is_calling, is_in_call, owned, registers_in, room_at, room_of,
+    room_size
+from RattleBehavior.Behavior use Ledger
+from RattleDenotation.Platform use Event
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Store, assigned
+from RattleThreads.Machine use Host, Task, absent
+from RattleThreads.Runs use is_pinned
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- All threads the same, so only one task and one entry are left in it.
+abbrev FacesWith : {abi : Abi arm64_program} → State {abi = abi} → Process → ThreadId → (room : ℕ)
+    → Task (processor_of arm64_program abi) → Thread → Type 0
+FacesWith now p id room task thread =
+    Faces (record now { tasks = λ _. task }) (record p { threads = λ _. thread; frame_room = room }) id
+
+-- What a thread shows depends only on its own task and entry.
+pub other-face : {abi : Abi arm64_program} {now next : State {abi = abi}} {p q : Process} (id : ThreadId)
+    → q.frame_room ≡ p.frame_room
+    → next.tasks id ≡ now.tasks id
+    → q.threads id ≡ p.threads id
+    → Faces now p id
+    → Faces next q id
+other-face {abi = abi} {now = now} {next = next} {p = p} {q = q} id same_room same_task same face =
+    let there : Process = record q { threads = λ _. p.threads id; frame_room = p.frame_room } in
+    let last : Process = record q { threads = λ _. q.threads id; frame_room = q.frame_room } in
+    let before : FacesWith next q id p.frame_room (now.tasks id) (p.threads id) = record {
+      is_absent = face.is_absent;
+      sleeps = face.sleeps;
+      waits = face.waits;
+      fills = λ a is. face.fills a (ap (λ parts. is_among parts a) (same-fills there p id refl refl) ∙ is);
+      reads = λ a is. face.reads a (ap (λ parts. is_among parts a) (same-reads there p id refl) ∙ is);
+      rests = face.rests;
+    } in
+    let after = subst (λ room. FacesWith next q id room (next.tasks id) (q.threads id)) (sym same_room)
+      (subst (λ (it : Thread). FacesWith next q id p.frame_room (next.tasks id) it) (sym same)
+        (subst (λ (task : Task (processor_of arm64_program abi)). FacesWith next q id p.frame_room task (p.threads id)) (sym same_task)
+          before)) in
+    record {
+      is_absent = after.is_absent;
+      sleeps = after.sleeps;
+      waits = after.waits;
+      fills = λ a is. after.fills a (ap (λ parts. is_among parts a) (same-fills q last id refl refl) ∙ is);
+      reads = λ a is. after.reads a (ap (λ parts. is_among parts a) (same-reads q last id refl) ∙ is);
+      rests = after.rests;
+    }
+
+-- A step that leaves both memories as they were.
+pub leaves-memory : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+    {bound : (address : ℕ) → Option Callee} {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    → Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id (Others id) now.memory p.memory
+leaves-memory {now = now} {p = p} it id =
+    let all : Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id Everyone now.memory p.memory =
+      leaves-both (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id in
+    record {
+      memories = all.memories;
+      image_stays = all.image_stays;
+      pins_stay = λ who a _. all.pins_stay who a tt;
+      rooms_stay = λ who a _. all.rooms_stay who a tt;
+      empties = λ who _. all.empties who tt;
+    }
+
+-- ## What changes
+
+-- On both sides, besides memory.
+pub record Change {abi : Abi arm64_program} : Type 0 where
+  -- The machine
+  pub tasks : ThreadId → Task (processor_of arm64_program abi)
+  pub stable : ThreadId → ℕ → Bool
+  pub shown : List Event
+  pub ledger : Ledger
+  -- The process
+  pub entry : Thread
+  pub shows : List Event
+  pub unmappings : ℕ
+  pub starts : ℕ
+  pub refused_starts : ℕ
+
+abbrev pub on_machine : {abi : Abi arm64_program} → State {abi = abi} → Change {abi = abi} → Buffered → State {abi = abi}
+on_machine now to memory =
+    record now { tasks = to.tasks; memory = memory; stable = to.stable; trace = to.shown; ledger = to.ledger }
+
+abbrev pub in_process : {abi : Abi arm64_program} → Process → ThreadId → Change {abi = abi} → Buffered → Process
+in_process p id to memory = record p {
+  threads = assigned p.threads id to.entry;
+  memory = memory;
+  trace = to.shows;
+  unmappings = to.unmappings;
+  starts = to.starts;
+  refused_starts = to.refused_starts;
+}
+
+-- Only this thread's entry and task change, and these.
+abbrev pub only_own : {abi : Abi arm64_program} → State {abi = abi} → Process
+    → (ThreadId → Task (processor_of arm64_program abi)) → Thread → Change {abi = abi}
+only_own now p tasks entry = record {
+  tasks = tasks;
+  stable = now.stable;
+  shown = now.trace;
+  ledger = now.ledger;
+  entry = entry;
+  shows = p.trace;
+  unmappings = p.unmappings;
+  starts = p.starts;
+  refused_starts = p.refused_starts;
+}
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId) (to : Change {abi = abi})
+    (after fresh : Buffered) where
+  -- The step is one of those that this file is about.
+  pub record Fits : Type 0 where
+    pub others : (who : ThreadId) → (who ≡ id → ⊥) → to.tasks who ≡ now.tasks who
+    pub before : Registers
+    pub behind : Registers
+    pub was : registers_in (now.tasks id) ≡ some before
+    pub is : registers_in (to.tasks id) ≡ some behind
+    pub same_sp : before.sp ≡ behind.sp
+    pub errno_at : to.entry.errno_at ≡ (p.threads id).errno_at
+    pub own_pages : to.entry.own_pages ≡ (p.threads id).own_pages
+    pub detacher : to.entry.detacher ≡ (p.threads id).detacher
+    pub handle : to.entry.handle ≡ (p.threads id).handle
+    pub face : Faces (on_machine now to after) (in_process p id to fresh) id
+    pub calls : is_calling to.entry.doing ≡ true → now.is_set_up ≡ true
+    -- Behind a call nothing waits any more, so nothing of the room's does.
+    pub hides : (is_in_call (now.tasks id) ≡ true → is_in_call (to.tasks id) ≡ true)
+        ⊎ ((after.buffers id ≡ []) × (fresh.buffers id ≡ []))
+    pub traces : to.shown ≡ to.shows
+    pub within : IsWithin host (on_machine now to after) (in_process p id to fresh)
+    pub effect : Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id (Others id) after fresh
+
+  mod _ (fits : Fits) where
+    abbrev next : State {abi = abi}
+    next = on_machine now to after
+
+    abbrev left : Process
+    left = in_process p id to fresh
+
+    own : left.threads id ≡ to.entry
+    own = assigned-own p.threads id to.entry
+
+    there : p.count ≤ id → ⊥
+    there above =
+        let gone = (it.faces id).is_absent.0 (it.unused id above).0 in
+        none-ne-some _ (sym (ap registers_in gone) ∙ fits.was)
+
+    -- What the step leaves of an entry is the same for all.
+    same-entry : {A : Type 0} (look : Thread → A) → look to.entry ≡ look (p.threads id)
+        → (who : ThreadId) → look (left.threads who) ≡ look (p.threads who)
+    same-entry look same = assigned-all (λ who (thread : Thread). look thread ≡ look (p.threads who)) p.threads id to.entry same
+        (λ _ _. refl)
+
+    -- Where the registers are only matters by their SP.
+    room-by-sp : (errno_at : ℕ) (own_pages : Range) (a : ℕ)
+        → room_at (registers_in (to.tasks id)) p.frame_room errno_at own_pages a
+          ≡ room_at (registers_in (now.tasks id)) p.frame_room errno_at own_pages a
+    room-by-sp errno_at own_pages a =
+        ap (λ s. room_at s p.frame_room errno_at own_pages a) fits.is
+        ∙ ap (λ sp. in_range (range (sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room)) a
+            || in_range (range errno_at 4) a || in_range own_pages (a / page_bytes)) (sym fits.same_sp)
+        ∙ ap (λ s. room_at s p.frame_room errno_at own_pages a) (sym fits.was)
+
+    same-room : (who : ThreadId) (a : ℕ) → room_of next left who a ≡ room_of now p who a
+    same-room who a =
+        ap (λ errno_at. room_at (registers_in (to.tasks who)) p.frame_room errno_at (owned who (left.threads who).own_pages) a)
+          (same-entry (λ (thread : Thread). thread.errno_at) fits.errno_at who)
+        ∙ ap (λ own_pages. room_at (registers_in (to.tasks who)) p.frame_room (p.threads who).errno_at (owned who own_pages) a)
+          (same-entry (λ (thread : Thread). thread.own_pages) fits.own_pages who)
+        ∙ elim (same-or-not who id) [
+          | inl same ↦ subst (λ who. room_at (registers_in (to.tasks who)) p.frame_room (p.threads who).errno_at
+                (owned who (p.threads who).own_pages) a ≡ room_of now p who a) (sym same)
+              (room-by-sp (p.threads id).errno_at (owned id (p.threads id).own_pages) a)
+          | inr differs ↦
+              ap (λ task. room_at (registers_in task) p.frame_room (p.threads who).errno_at (owned who (p.threads who).own_pages) a)
+                (fits.others who differs)
+        ]
+
+    -- What waited beside the machine's still does, or nothing waits.
+    stores : (who : ThreadId)
+        → Alongside (is_in_call (to.tasks who) ≡ true) (room_of next left who) (after.buffers who) (fresh.buffers who)
+    stores who = elim (same-or-not who id) [
+      | inl same ↦ subst (λ who. Alongside (is_in_call (to.tasks who) ≡ true) (room_of next left who) (after.buffers who)
+            (fresh.buffers who)) (sym same) (elim fits.hides [
+          | inl still ↦ widened still (λ a inside. same-room id a ∙ inside) (fits.effect.memories.stores id)
+          | inr (none_there, none_here) ↦
+              subst (λ (one : List Store). Alongside (is_in_call (to.tasks id) ≡ true) (room_of next left id) one (fresh.buffers id))
+                (sym none_there)
+                (subst (λ (one : List Store). Alongside (is_in_call (to.tasks id) ≡ true) (room_of next left id) [] one)
+                  (sym none_here) Alongside.both_empty)
+        ])
+      | inr differs ↦
+          widened (λ hides. ap is_in_call (fits.others who differs) ∙ hides) (λ a inside. same-room who a ∙ inside)
+            (fits.effect.memories.stores who)
+    ]
+
+    -- Its registers on the machine before, with the same SP.
+    registers-before : (who : ThreadId) (s : Registers) → registers_in (to.tasks who) ≡ some s
+        → (before : Registers) × (registers_in (now.tasks who) ≡ some before) × (before.sp ≡ s.sp)
+    registers-before who s is = elim (same-or-not who id) [
+      | inl same ↦
+          let its : some fits.behind ≡ some s = sym fits.is ∙ ap (λ who. registers_in (to.tasks who)) (sym same) ∙ is in
+          (fits.before, ap (λ who. registers_in (now.tasks who)) same ∙ fits.was,
+            fits.same_sp ∙ ap (λ (s : Registers). s.sp) (some-injective _ _ its))
+      | inr differs ↦ (s, ap registers_in (sym (fits.others who differs)) ∙ is, refl)
+    ]
+
+    faces : (who : ThreadId) → Faces next left who
+    faces who = elim (same-or-not who id) [
+      | inl same ↦ subst (λ who. Faces next left who) (sym same) fits.face
+      | inr differs ↦
+          other-face who refl (fits.others who differs) (assigned-other p.threads id to.entry who differs) (it.faces who)
+    ]
+
+    abbrev below_at : ℕ → ℕ → Bool
+    below_at sp = in_range (range (sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room))
+
+    can-work : (who : ThreadId) (s : Registers) → registers_in (to.tasks who) ≡ some s → CanWork left who s
+    can-work who s is =
+        let (before, there, same) = registers-before who s is in
+        let can = it.can_work who before there in
+        let errno_at = sym (same-entry (λ (thread : Thread). thread.errno_at) fits.errno_at who) in
+        let own_pages = sym (same-entry (λ (thread : Thread). thread.own_pages) fits.own_pages who) in
+        record {
+          has_rights = λ a below. can.has_rights a (subst (λ sp. below_at sp a ≡ true) (sym same) below);
+          is_deep = subst (λ sp. (room_size p.frame_room < sp % 2 ^ 64) × (sp % 2 ^ 64 < 2 ^ 47)) same can.is_deep;
+          is_aligned = subst (λ sp. sp % 16 ≡ 0) same can.is_aligned;
+          is_low = subst (λ sp. sp < 2 ^ 64) same can.is_low;
+          errno_word = subst
+              (λ errno_at. (errno_at % 4 ≡ 0) × (p.system (errno_at / page_bytes) ≡ true) × (errno_at + 4 ≤ 2 ^ 47)) errno_at
+              can.errno_word;
+          on_its_own = λ later a below.
+              subst (λ (own_pages : Range). in_range own_pages (a / page_bytes) ≡ true) own_pages
+                (can.on_its_own later a (subst (λ sp. below_at sp a ≡ true) (sym same) below));
+          own_stay = subst (λ (own_pages : Range). (page : ℕ) → in_range (owned who own_pages) page ≡ true
+                → (p.can_unmap page ≡ false) × (p.pages page ≡ none → p.system page ≡ true)) own_pages can.own_stay;
+        }
+
+    pub still-agrees : Agrees host next bound left
+    still-agrees = record {
+      count = it.count;
+      unused = λ who above.
+          let differs = λ (same : who ≡ id). there (subst (λ who. p.count ≤ who) same above) in
+          let (gone, empty, no_child) = it.unused who above in
+          (ap (λ (thread : Thread). thread.doing) (assigned-other p.threads id to.entry who differs) ∙ gone,
+            fits.effect.empties who differs empty,
+            same-entry (λ (thread : Thread). thread.detacher) fits.detacher who ∙ no_child);
+      faces = faces;
+      stores = stores;
+      are_bytes = fits.effect.memories.are_bytes;
+      rooms = record {
+        unknown = λ who a inside. it.rooms.unknown who a (sym (same-room who a) ∙ inside);
+        apart = λ who other a differs inside.
+            same-room other a ∙ it.rooms.apart who other a differs (sym (same-room who a) ∙ inside);
+      };
+      can_work = can-work;
+      goes_on = it.goes_on;
+      is_alive = it.is_alive;
+      trace = fits.traces;
+      ledger = fits.within;
+      bytes = fits.effect.memories.bytes;
+      ram_is_bytes = fits.effect.memories.ram_is_bytes;
+      readable = it.readable;
+      writable = it.writable;
+      writable_loaded = it.writable_loaded;
+      low = it.low;
+      apart = it.apart;
+      loaded_unmapped = it.loaded_unmapped;
+      none_leaving = it.none_leaving;
+      can_unmap = it.can_unmap;
+      system_bare = it.system_bare;
+      unmaps_mapped = it.unmaps_mapped;
+      image = λ a x is.
+          let (loaded, unwritable, no_write, sees) = it.image a x is in
+          (loaded, unwritable, no_write, λ who. fits.effect.image_stays who a (ap is_some is) ∙ sees who);
+      image_stays = it.image_stays;
+      code = it.code;
+      unclaimed = λ s before is.
+          let (first, there, same) = registers-before 0 s is in
+          subst (λ sp. CanClaim host p.frame_room p.pages p.system sp) same (it.unclaimed first before there);
+      stack_apart = λ s before is who a either above under.
+          let (first, there, same) = registers-before 0 s is in
+          same-room who a
+          ∙ it.stack_apart first before there who a
+              (subst (λ sp. (0 < who) ⊎ (a + room_size p.frame_room < sp)) (sym same) either) above
+              (subst (λ sp. a < sp) (sym same) under);
+      frames_fit = it.frames_fit;
+      binds = it.binds;
+      takes_traps = it.takes_traps;
+      ignores_pipes = it.ignores_pipes;
+      calls = assigned-all (λ _ (thread : Thread). is_calling thread.doing ≡ true → now.is_set_up ≡ true) p.threads id to.entry
+          fits.calls
+          (λ who _. it.calls who);
+      limit = it.limit;
+    }
+
+    pub others-kept : (who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p next left
+    others-kept who differs = IsKept.same (ap own_part (assigned-other p.threads id to.entry who differs)) (fits.others who differs)
+        (λ a pins. fits.effect.pins_stay who a differs pins) (fits.effect.empties who differs) (λ is. is) (λ has. has)
+        (record {
+          room = λ a inside. (fits.effect.rooms_stay who a differs inside, λ can. can);
+          functions = (refl, refl);
+          children = λ child mine.
+              (same-entry (λ (thread : Thread). thread.detacher) fits.detacher child ∙ mine,
+                same-entry (λ (thread : Thread). thread.handle) fits.handle child);
+        })
+
+    -- It ends nothing and starts no thread.
+    pub leaves-on : {first : State {abi = abi}}
+        → Leaves host first (Agreeing host bound) id now p next left × ((child : ThreadId) → IsBorn child p left → ⊥)
+    leaves-on =
+        (Leaves.goes_on it.goes_on.1 still-agrees (λ who differs. inl (others-kept who differs)),
+          λ child born. elim (same-or-not child id) [
+            | inl same ↦
+                let gone = (it.faces id).is_absent.0 (subst (λ who. doing_of p who ≡ Doing.absent) same born.was_absent) in
+                none-ne-some _ (sym (ap registers_in gone) ∙ fits.was)
+            | inr differs ↦
+                born.is_there (ap (λ (thread : Thread). thread.doing) (assigned-other p.threads id to.entry child differs)
+                  ∙ born.was_absent)
+          ])

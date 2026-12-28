@@ -1,0 +1,136 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **macOS's steps keep to what the shared proofs ask of them.**
+
+from Arm64.State use Registers
+from Arm64Threads.Process use Fate, Mover, all_below
+from Arm64Threads.Proofs.Laws use AreLawful
+from MacosThreads.Process use Doing, Process, Step, Thread, doing_of, is_active, is_stuck, shown_as, snapshot
+from MacosThreads.Proofs.Kept use can_go, next-can, next-killed
+from MacosThreads.Runs use MayStay
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_threads.specs.Lemmas.Relation use KeepsToo, State, owned, registers_in, room_at, room_of
+from Rattle.macos_threads.specs.Lemmas.Threads use macos
+from RattleBehavior.Behavior use Status
+from RattleLanguage.Bytes use Range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Task, woken_up
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+is_there : Doing → Bool
+is_there = elim [ Doing.absent ↦ false | _ ↦ true ]
+
+-- Whoever takes a step is there.
+takes-none : {p : Process} {id : ThreadId} {q : Process} → Step p (Mover.by_thread id) q → doing_of p id ≡ Doing.absent → ⊥
+unfolding is_there
+takes-none (Step.moves _ _ next) gone = false≢true (sym (ap can_go gone) ∙ next-can next)
+takes-none (Step.is_lost _ _ active _ _) gone = false≢true (sym (ap is_active gone) ∙ active)
+takes-none (Step.races _ _ serves _ _) gone = false≢true (sym (ap is_there gone) ∙ ap is_there serves)
+takes-none (Step.replies _ _ _ _ _ _ _ _ calls _ _ _) gone = false≢true (sym (ap is_there gone) ∙ ap is_there calls)
+
+-- A step is only taken while the process goes on.
+was-going : {p : Process} {mover : Mover} {q : Process} → Step p mover q → p.fate ≡ Fate.goes_on
+was-going (Step.moves _ going _) = going
+was-going (Step.is_lost _ going _ _ _) = going
+was-going (Step.races _ going _ _ _) = going
+was-going (Step.lands _ going _) = going
+was-going (Step.passes _ going _) = going
+was-going (Step.replies _ _ _ _ _ _ _ going _ _ _ _) = going
+was-going (Step.breaks_pipe _ _ _ going _ _) = going
+was-going (Step.is_killed _ going) = going
+
+kills : {p : Process} {mover : Mover} {q : Process} → Step p mover q
+    → (q.killed ≡ p.killed)
+      ⊎ ((signal : ℕ) × (q.fate ≡ Fate.signalled signal) × (snapshot q ≡ record (snapshot p) { status = Status.running }))
+kills (Step.moves _ _ next) = inl (next-killed next)
+kills (Step.is_lost _ _ _ _ _) = inl refl
+kills (Step.races _ _ _ _ _) = inl refl
+kills (Step.lands _ _ _) = inl refl
+kills (Step.passes _ _ _) = inl refl
+kills (Step.replies _ _ _ _ _ _ _ _ _ _ _ _) = inl refl
+kills (Step.breaks_pipe _ _ _ _ _ _) = inl refl
+kills (Step.is_killed signal _) = inr (signal, refl, refl)
+
+still-shows : (p : Process) → p.fate ≡ Fate.goes_on
+    → (shown_as p ≡ Status.deadlocked) ⊎ (shown_as p ≡ Status.running)
+still-shows p going = rw going (by_status (all_below p.count λ id. is_stuck (doing_of p id)))
+  where
+    by_status : (stuck : Bool)
+        → (cond stuck Status.deadlocked Status.running ≡ Status.deadlocked)
+          ⊎ (cond stuck Status.deadlocked Status.running ≡ Status.running)
+    by_status true = inl refl
+    by_status false = inr refl
+
+-- ## A thread's room stays where it was
+
+mod _ {abi : Abi arm64_program} where
+  -- A wake changes no register of the machine's.
+  pub woken-registers : (task : Task (processor_of arm64_program abi)) → registers_in (woken_up task) ≡ registers_in task
+  woken-registers (Task.ready _) = refl
+  woken-registers (Task.executing _ _) = refl
+  woken-registers (Task.in_kernel _ _ _) = refl
+  woken-registers Task.absent = refl
+
+  room-alike : {one other : Option Registers} {frame_room other_frame errno_at other_errno : ℕ} {own_pages other_pages : Range}
+      → other ≡ one → other_frame ≡ frame_room → other_errno ≡ errno_at → other_pages ≡ own_pages
+      → (a : ℕ) → room_at other other_frame other_errno other_pages a ≡ room_at one frame_room errno_at own_pages a
+  room-alike {one} {other} {frame_room} {other_frame} {errno_at} {other_errno} {own_pages} {other_pages}
+      registers frame errno pages a =
+      ap (λ s. room_at s other_frame other_errno other_pages a) registers
+      ∙ ap (λ n. room_at one n other_errno other_pages a) frame
+      ∙ ap (λ n. room_at one frame_room n other_pages a) errno
+      ∙ ap (λ own. room_at one frame_room errno_at own a) pages
+
+  keeps-same : (id : ThreadId) (now : State {abi = abi}) (p : Process) → KeepsToo id now p p
+  keeps-same _ _ _ = record {
+    room = λ _ _. (refl, λ can. can);
+    functions = (refl, refl);
+    children = λ _ mine. (mine, refl);
+  }
+
+  keeps-then : (id : ThreadId) {now middle : State {abi = abi}} {p q r : Process}
+      → registers_in (middle.tasks id) ≡ registers_in (now.tasks id)
+      → (q.threads id).errno_at ≡ (p.threads id).errno_at
+      → (q.threads id).own_pages ≡ (p.threads id).own_pages
+      → KeepsToo id now p q
+      → KeepsToo id middle q r
+      → KeepsToo id now p r
+  keeps-then id {now} {middle} {p} {q} registers errno pages first second = record {
+    room = λ a inside.
+        let same : room_of middle q id a ≡ room_of now p id a = room-alike registers first.functions.1 errno (ap (owned id) pages) a in
+        let (sees, can) = first.room a inside in
+        let (sees_too, can_too) = second.room a (same ∙ inside) in
+        (sees_too ∙ sees, λ could. can_too (can could));
+    functions = (second.functions.0 ∙ first.functions.0, second.functions.1 ∙ first.functions.1);
+    children = λ child mine.
+        let (still, handle) = first.children child mine in
+        let (still_too, handle_too) = second.children child still in
+        (still_too, handle_too ∙ handle);
+  }
+
+pub lawful : AreLawful macos
+lawful = record {
+  was_going = was-going;
+  kills = kills;
+  still_shows = still-shows;
+  absent_is_still = takes-none;
+  absent_may_stay = λ may_hang _ _ absent. subst⁻¹ (MayStay may_hang) absent tt;
+  running_is_awake = λ _. refl;
+  absent_is_awake = λ _. refl;
+  woken_is_awake = λ _ _. refl;
+  keeps_same = λ _. keeps-same;
+  keeps_then = λ _ id {now} how first second. elim how [
+    | inl (thread, task) ↦
+        keeps-then id (ap registers_in task) (ap (λ (it : Thread). it.errno_at) thread) (ap (λ (it : Thread). it.own_pages) thread)
+          first second
+    | inr (thread, task) ↦
+        keeps-then id (ap registers_in task ∙ woken-registers (now.tasks id)) (ap (λ (it : Thread). it.errno_at) thread)
+          (ap (λ (it : Thread). it.own_pages) thread) first second
+  ];
+}

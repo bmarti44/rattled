@@ -1,0 +1,237 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The process describes what a sound thread does next.** The instruction uses only what the program may and races with nobody
+-- (`Fits`), and the chip has it keep its order. That is all that `CanRun` asks (`Own.can_run`). This is where an ordered build is
+-- needed. It is `aarch64-linux/threads/lemmas/Fitting.antt` for macOS's process.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of, wrap
+from Arm64.State use Registers, with_pc
+from Arm64Threads.Order use is_barrier, may_store_nothing
+from Arm64Threads.Process use is_among
+from MacosProcess.Process use Callee, word_at
+from MacosThreads.Process use
+    CanRun, Doing, HasNext, IsApart, IsFilled, IsInOrder, NeverChanges, Process, doing_of, lent_to_fill, registers_of, view
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.arm64_instructions.specs.Lemmas.Orders use acquires-too, ordered-read, ordered-update
+from Rattle.arm64_instructions.specs.Lemmas.Own macos_shape use Fits, IsBusy, IsUser
+from Rattle.arm64_theory.specs.Chip use
+    HasWord, IsFixed, IsInOrder as ChipInOrder, IsNext, IsOrdered, MayAccess, MayAccessInOrder, arm64_program, is_ordered
+from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
+from Rattle.arm64_theory.specs.Lemmas.Frame use of-reads, reads_at
+from Rattle.arm64_theory.specs.Lemmas.Steps use is_next
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_loads
+from Rattle.assembler.specs.Follows use Allows
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Calling use is_barrier_word
+from Rattle.macos_hosted.specs.Lemmas.Steps use
+    Agrees as AgreesAlone, agrees-anywhere, can_fetch, fetches, is-free, may_read, may_write, takes
+from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use fill_as, fills-by
+from Rattle.macos_threads.specs.Lemmas.Viewing use known-writable, room-unknown, view-agrees, use-pinned
+from Rattle.macos_threads.specs.Lemmas.Relation use Agrees, State, registers_in, room_of
+from Rattle.macos_threads.specs.Lemmas.Threads use macos_shape
+use RattleFunction.Processor as Processor
+from RattleFunction.Processor use Rights, atomic, plain
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Machine use Host, Task
+from RattleThreads.Runs use is_being_filled
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub same-or-not : (one other : ThreadId) → (one ≡ other) ⊎ (one ≡ other → ⊥)
+same-or-not one other = by_test (eqb one other) refl
+  where
+    by_test : (b : Bool) → eqb one other ≡ b → (one ≡ other) ⊎ (one ≡ other → ⊥)
+    by_test true same = inl ((eqb-eq-true_iff one other).0 same)
+    by_test false differs = inr ((eqb-eq-false_iff one other).0 differs)
+
+either : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true _ _ = inl refl
+either false _ is = inr is
+
+-- ## Rights to just what it reads and writes
+
+abbrev rights_in : Option Access → Rights
+rights_in none = plain (reads_at none) (reaches none)
+rights_in (some (Access.reads start size)) =
+    plain (reads_at (some (Access.reads start size))) (reaches (some (Access.reads start size)))
+rights_in (some (Access.writes start size)) =
+    plain (reads_at (some (Access.writes start size))) (reaches (some (Access.writes start size)))
+rights_in (some (Access.updates start size)) = atomic (Processor.updates (range start size))
+
+reads-in : (made : Option Access) (a : ℕ) → may_read (rights_in made) a ≡ true → reads_at made a ≡ true
+reads-in none _ may = may
+reads-in (some (Access.reads _ _)) _ may = may
+reads-in (some (Access.writes _ _)) _ may = may
+reads-in (some (Access.updates _ _)) _ may = may
+
+writes-in : (made : Option Access) (a : ℕ) → may_write (rights_in made) a ≡ true → reaches made a ≡ true
+writes-in none _ may = may
+writes-in (some (Access.reads _ _)) _ may = may
+writes-in (some (Access.writes _ _)) _ may = may
+writes-in (some (Access.updates _ _)) _ may = may
+
+may-in : (image : Processor.Image) (rights : Rights) (i : Instr) (s : Registers) (made : Option Access)
+    → MayAccessInOrder image rights i s made
+    → MayAccess (rights_in made) i s made
+may-in _ (plain _ _) _ _ none _ = tt
+may-in _ (atomic _) _ _ none never = absurd never
+may-in _ (plain _ _) _ _ (some (Access.reads start size)) (pass, aligned, _) =
+    (record { each = λ a above below. of-reads start size a above below; is_low = pass.is_low }, aligned, tt)
+may-in _ (plain _ _) _ _ (some (Access.writes start size)) (pass, aligned, _) =
+    (record { each = λ a above below. of-reads start size a above below; is_low = pass.is_low }, aligned, tt)
+may-in _ (plain _ _) _ _ (some (Access.updates _ _)) (never, _, _) = absurd never
+may-in _ (atomic _) _ _ (some (Access.reads start size)) (allowed, aligned, _) =
+    (record { each = λ a above below. of-reads start size a above below; is_low = allowed.2 }, aligned, tt)
+may-in _ (atomic _) _ _ (some (Access.writes start size)) (allowed, aligned, _) =
+    (record { each = λ a above below. of-reads start size a above below; is_low = allowed.2 }, aligned, tt)
+may-in _ (atomic only) i _ (some (Access.updates _ _)) (allowed, aligned, ordered) =
+    ((refl, allowed.1, allowed.2), aligned, subst (λ it. IsOrdered (atomic it) i) (sym allowed.0) ordered)
+
+-- ## A thread in its own code
+
+pub busy-fills : (p : Process) (id : ThreadId) {doing : Doing} → IsBusy doing → doing_of p id ≡ doing → lent_to_fill p id ≡ []
+busy-fills p id busy is = fills-by p id is ∙ so busy
+  where
+    so : {doing : Doing} → IsBusy doing → fill_as p id doing ≡ []
+    so IsBusy.runs = refl
+    so IsBusy.loads = refl
+
+pub user-registers : {abi : Abi arm64_program} {task : Task (processor_of arm64_program abi)} → IsUser task
+    → (s : Registers) × (registers_in task ≡ some s)
+user-registers (IsUser.at_rest {registers = s}) = (s, refl)
+user-registers (IsUser.at_work {start = s}) = (s, refl)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) where
+  -- What a function fills for another thread is that one's room, or the machine's kernel fills it too.
+  not-filled : (id : ThreadId) (a : ℕ)
+      → lent_to_fill p id ≡ []
+      → is_known host now a ≡ true
+      → ((who : ThreadId) → (who ≡ id → ⊥) → is_being_filled (now.tasks who) a ≡ true → ⊥)
+      → IsFilled p a
+      → ⊥
+  not-filled id a none_lent known no_race (who, among) = elim (same-or-not who id) [
+    | inl same ↦
+        false≢true (
+          ap (λ parts. is_among parts a) (sym none_lent) ∙ subst (λ who. is_among (lent_to_fill p who) a ≡ true) same among)
+    | inr differs ↦
+        elim (either (is_being_filled (now.tasks who) a) (room_of now p who a) ((it.faces who).fills a among)) [
+          | inl fills ↦ no_race who differs fills
+          | inr inside ↦ room-unknown it who a inside known
+        ]
+  ]
+
+  mod _ (id : ThreadId) (i : Instr) (rights : Rights) (user : IsUser (now.tasks id)) (busy : IsBusy (doing_of p id))
+      (next : IsNext host.image (registers_of p id) i)
+      (may : MayAccessInOrder host.image rights i (registers_of p id) (access_of i (registers_of p id)))
+      (fits : Fits host now id i (registers_of p id) (seen_by p.memory id) (access_of i (registers_of p id)))
+      (ordered : ORDERS_LOADS ≡ true) (empty : may_store_nothing i ≡ true → p.memory.buffers id ≡ []) where
+    abbrev here : Registers
+    here = registers_of p id
+
+    -- What soundness says of this access.
+    abbrev FitsWith : Option Access → Type 0
+    FitsWith = Fits host now id i here (seen_by p.memory id)
+
+    none-fills : (a : ℕ) → is_known host now a ≡ true
+        → ((who : ThreadId) → (who ≡ id → ⊥) → is_being_filled (now.tasks who) a ≡ true → ⊥)
+        → IsFilled p a → ⊥
+    none-fills a = not-filled id a (busy-fills p id busy refl)
+
+    alone : AgreesAlone host.image (rights_in (access_of i here)) (view p id)
+    alone =
+        let (_, there) = user-registers user in
+        view-agrees it id there (rights_in (access_of i here))
+          (λ a reads. inl (fits.reads a (reads-in (access_of i here) a reads)).0)
+          (λ a writes. inl (fits.writes a (writes-in (access_of i here) a writes)).0)
+
+    -- ## Its order
+
+    fixed-stays : (part : Range) → IsFixed host.image part → NeverChanges p part
+    fixed-stays part fixed a inside =
+        let (byte, is) = there (host.image.bytes a) (fixed a inside).1 in
+        ((it.image a byte is).2, it.image_stays a byte is)
+      where
+        there : (found : Option ℕ) → is_some found ≡ true → (byte : ℕ) × (found ≡ some byte)
+        there none never = absurd (false≢true never)
+        there (some byte) _ = (byte, refl)
+
+    barrier-next : HasWord host.image (here.pc + 4) after_loads → HasNext p id (wrap (here.pc + 4)) is_barrier
+    barrier-next has =
+        let is_code : in_range host.image.code (here.pc + 4) ≡ true =
+          subst (λ a. in_range host.image.code a ≡ true) {x = here.pc + 4 + 0} omega (has.is_code 0 omega) in
+        let low = (alone.fetch (here.pc + 4) is_code).4 in
+        let same : wrap (here.pc + 4) ≡ here.pc + 4 = omega only low in
+        let past = with_pc (wrap (here.pc + 4)) here in
+        let agrees = agrees-anywhere alone past in
+        let behind : IsNext host.image past Instr.dmb_ishld =
+          is_next {registers = past} (subst (λ a. HasWord host.image a after_loads) (sym same) has)
+            (omega only (next.is_aligned, same)) is_barrier_word refl in
+        (behind.word, Instr.dmb_ishld,
+          (is-free agrees Instr.dmb_ishld behind, can_fetch agrees behind, fetches agrees behind), behind.means, refl)
+
+    in-order : (made : Option Access) → MayAccessInOrder host.image rights i here made → IsInOrder p id i made
+    in-order none _ = tt
+    in-order (some (Access.writes _ _)) _ = tt
+    in-order (some (Access.reads start size)) allowed = by_rights rights allowed.0 allowed.2
+      where
+        by_rights : (rights : Rights) → Allows rights (some (Processor.reads (range start size)))
+            → ChipInOrder host.image rights here i (Processor.reads (range start size))
+            → IsInOrder p id i (some (Access.reads start size))
+        by_rights (plain _ _) _ keeps = elim keeps [
+          | inl unordered ↦ absurd (false≢true (sym unordered ∙ ordered))
+          | inr (inl (inl so)) ↦ inl (acquires-too i so)
+          | inr (inl (inr fixed)) ↦ inr (inr (inl (fixed-stays (range start size) fixed)))
+          | inr (inr barrier) ↦ inr (inl (barrier-next barrier))
+        ]
+        by_rights (atomic only) allowed so =
+            inl (ordered-read i {place = range start size} (subst (λ it. is_ordered it i ≡ true) (sym allowed.0) so))
+    in-order (some (Access.updates start size)) allowed = by_rights rights allowed.0 allowed.2
+      where
+        by_rights : (rights : Rights) → Allows rights (some (Processor.updates (range start size)))
+            → ChipInOrder host.image rights here i (Processor.updates (range start size))
+            → IsInOrder p id i (some (Access.updates start size))
+        by_rights (plain _ _) never _ = absurd never
+        by_rights (atomic only) allowed so =
+            inl (ordered-update i {place = range start size} (subst (λ it. is_ordered it i ≡ true) (sym allowed.0) so), empty)
+
+    is-apart : (made : Option Access) → FitsWith made → IsApart p id i made
+    is-apart none _ = tt
+    is-apart (some (Access.reads start size)) fits = λ a inside.
+        let (known, no_race) = fits.reads a inside in none-fills a known no_race
+    is-apart (some (Access.writes start size)) fits = λ a inside.
+        let (known, no_race) = fits.writes a inside in
+        (none-fills a (known-writable it a known) no_race,
+          λ (who, differs, among).
+            let pinned = use-pinned it who a ((it.faces who).reads a among) (known-writable it a known) in
+            false≢true (fits.leaves a inside who differs pinned).0)
+    is-apart (some (Access.updates start size)) fits = λ a inside.
+        let (known, no_race) = fits.writes a inside in
+        (none-fills a (known-writable it a known) no_race,
+          λ (who, differs, among).
+            (fits.leaves a inside who differs
+              (use-pinned it who a ((it.faces who).reads a among) (known-writable it a known))).1)
+
+    pub can-run : CanRun p id i
+    can-run =
+        let made = access_of i here in
+        let its = takes alone i next (may-in host.image rights i here made may) in
+        record {
+          word = word_at (view p id);
+          is_there = (its.is_free, its.can_fetch, refl);
+          means = its.means;
+          is_certain = its.is_certain;
+          may_access = its.may_reach;
+          is_in_order = in-order made may;
+          is_apart = is-apart made fits;
+        }

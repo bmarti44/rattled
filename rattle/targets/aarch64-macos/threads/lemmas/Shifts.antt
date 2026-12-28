@@ -1,0 +1,340 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a step leaves that changes which pages there are** (`shift-agrees`, `shift-kept`), with their bytes and what was counted
+-- for them. A map and an unmap are such steps. Where a thread works, and what its registers and its waiting stores are, stays.
+--
+-- What makes it right for the other threads is `IsShift.stays`: nothing happens to the image, nor to any thread's room.
+--
+-- `Lemmas/Entry.antt` is for steps that change one thread, and `Lemmas/Places.antt` for those that change what threads do.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Alongside use widened
+from Arm64Threads.Proofs.Buffers use through-at
+from Arm64Threads.Proofs.Stores use is-inside
+from MacosProcess.Process use Callee, Own, Pages, can_execute, can_read, can_write, page_bytes
+from MacosThreads.Process use
+    Doing, Process, doing_of, fills_for, frame_of, lent_to_read, reads_for, registers_of
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Relation use is_known, is_known_writable
+from Rattle.macos_threads.specs.Lemmas.Beside use IsKept
+from Rattle.macos_threads.specs.Lemmas.Entry use other-face
+from Rattle.macos_threads.specs.Lemmas.Fitting use same-or-not
+from Rattle.macos_threads.specs.Lemmas.Inside use call-face, entry, only-frame, showing
+from Rattle.macos_threads.specs.Lemmas.Viewing use room-unknown
+from Rattle.macos_threads.specs.Lemmas.Relation use
+    Agrees, CanWork, Faces, IsWithin, State, is_below, is_in_call, owned, registers_in, room_at, room_of
+from RattleBehavior.Behavior use Ledger
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Machine use Host, Task, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use is_pinned, is_being_filled
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+pub or-first : (a : Bool) {b : Bool} → a ≡ true → a || b ≡ true
+or-first true _ = refl
+or-first false never = absurd (false≢true never)
+
+pub or-second : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+or-second true _ = refl
+or-second false is = is
+
+pub one-of : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one-of true _ _ = inl refl
+one-of false _ is = inr is
+
+pub isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+isn't-so true never = absurd (never refl)
+isn't-so false _ = refl
+
+only-one : (part : Range) (a : ℕ) → in_range part a || false ≡ true → in_range part a ≡ true
+only-one part a is = elim (one-of (in_range part a) false is) [
+  | inl here ↦ here
+  | inr never ↦ absurd (false≢true never)
+]
+
+-- ## What changes
+
+-- On both sides.
+pub record Shift {abi : Abi arm64_program} : Type 0 where
+  -- The machine
+  pub tasks : ThreadId → Task (processor_of arm64_program abi)
+  pub ram : ℕ → ℕ
+  pub mapped : ℕ → Bool
+  pub leaving : ℕ → Bool
+  pub stable : ThreadId → ℕ → Bool
+  pub ledger : Ledger
+  -- The process
+  pub bytes : ℕ → ℕ
+  pub pages : Pages
+  pub can_unmap : ℕ → Bool
+  pub asked : ℕ
+  pub unmappings : ℕ
+  pub refused : List ℕ
+
+abbrev pub in_machine : {abi : Abi arm64_program} → State {abi = abi} → Shift {abi = abi} → State {abi = abi}
+in_machine m to = record m {
+  tasks = to.tasks;
+  memory = record m.memory { ram = to.ram };
+  mapped = to.mapped;
+  leaving = to.leaving;
+  stable = to.stable;
+  ledger = to.ledger;
+}
+
+abbrev pub in_process : {abi : Abi arm64_program} → Process → Shift {abi = abi} → Process
+in_process q to = record q {
+  memory = record q.memory { ram = to.bytes };
+  pages = to.pages;
+  can_unmap = to.can_unmap;
+  mapped = to.asked;
+  unmappings = to.unmappings;
+  refused = to.refused;
+}
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) (id : ThreadId) (to : Shift {abi = abi}) where
+  abbrev next : State {abi = abi}
+  next = in_machine m to
+
+  abbrev left : Process
+  left = in_process q to
+
+  -- Nothing happened there.
+  pub record IsSame (a : ℕ) : Type 0 where
+    pub byte : to.bytes a ≡ q.memory.ram a
+    pub page : to.pages (a / page_bytes) ≡ q.pages (a / page_bytes)
+    pub unmaps : to.can_unmap (a / page_bytes) ≡ q.can_unmap (a / page_bytes)
+
+  -- The program may use it.
+  pub record IsFine (a : ℕ) : Type 0 where
+    pub byte : to.ram a ≡ to.bytes a
+    pub reads : can_read to.pages a ≡ true
+    pub low : a + 1 < 2 ^ 47
+    pub apart : q.system (a / page_bytes) ≡ false
+    pub off_rooms : (who : ThreadId) → room_of m q who a ≡ false
+
+  -- What such a step owes. The thread that takes it stays in its call.
+  pub record IsShift : Type 0 where
+    pub others : (who : ThreadId) → (who ≡ id → ⊥) → to.tasks who ≡ m.tasks who
+    pub registers : registers_in (to.tasks id) ≡ registers_in (m.tasks id)
+    pub in_call : is_in_call (to.tasks id) ≡ is_in_call (m.tasks id)
+    pub face : Faces next left id
+    pub has_stack : m.has_stack ≡ true
+    pub stays : (a : ℕ) → (host.is_loaded a ≡ true) ⊎ ((who : ThreadId) × (room_of m q who a ≡ true)) → IsSame a
+    pub knows : (a : ℕ) → is_known host next a ≡ true → IsFine a
+    pub writes : (a : ℕ) → is_known_writable host next a ≡ true → can_write to.pages a ≡ true
+    pub loaded_unmapped : (a : ℕ) → host.is_loaded a ≡ true → to.mapped a ≡ false
+    pub none_leaving : (a : ℕ) → to.leaving a ≡ false
+    pub can_unmap : (a : ℕ) → to.mapped a ≡ true → in_range m.main_stack a ≡ false → to.can_unmap (a / page_bytes) ≡ true
+    pub system_bare : (page : ℕ) → q.system page ≡ true → to.pages page ≡ none
+    pub unmaps_mapped : (page : ℕ) → to.pages page ≡ none → to.can_unmap page ≡ false
+    pub are_bytes : (a : ℕ) → to.bytes a < 256
+    pub within : IsWithin host next left
+    -- What the machine's kernel uses for others is as it was.
+    pub pins : (who : ThreadId) (a : ℕ) → (who ≡ id → ⊥) → is_pinned (m.tasks who) a ≡ true → to.ram a ≡ m.memory.ram a
+
+  same-writes : {a : ℕ} → IsSame a → can_write to.pages a ≡ can_write q.pages a
+  same-writes same = ap (λ page. elim page [ some it ↦ it.write | none ↦ false ]) same.page
+
+  same-reads : {a : ℕ} → IsSame a → can_read to.pages a ≡ can_read q.pages a
+  same-reads same = ap (λ page. elim page [ some it ↦ it.read | none ↦ false ]) same.page
+
+  same-runs : {a : ℕ} → IsSame a → can_execute to.pages a ≡ can_execute q.pages a
+  same-runs same = ap (λ page. elim page [ some it ↦ it.execute | none ↦ false ]) same.page
+
+  mod _ (fits : IsShift) where
+    same-registers : (who : ThreadId) → registers_in (to.tasks who) ≡ registers_in (m.tasks who)
+    same-registers who = elim (same-or-not who id) [
+      | inl same ↦ subst (λ who. registers_in (to.tasks who) ≡ registers_in (m.tasks who)) (sym same) fits.registers
+      | inr differs ↦ ap registers_in (fits.others who differs)
+    ]
+
+    same-call : (who : ThreadId) → is_in_call (to.tasks who) ≡ is_in_call (m.tasks who)
+    same-call who = elim (same-or-not who id) [
+      | inl same ↦ subst (λ who. is_in_call (to.tasks who) ≡ is_in_call (m.tasks who)) (sym same) fits.in_call
+      | inr differs ↦ ap is_in_call (fits.others who differs)
+    ]
+
+    same-room : (who : ThreadId) (a : ℕ) → room_of next left who a ≡ room_of m q who a
+    same-room who a = ap (λ s. room_at s q.frame_room (q.threads who).errno_at (owned who (q.threads who).own_pages) a) (same-registers who)
+
+    sees-same : (who : ThreadId) (a : ℕ) → IsSame a
+        → seen_by left.memory who a ≡ seen_by q.memory who a
+    sees-same who a same = through-at (q.memory.buffers who) to.bytes q.memory.ram a same.byte
+
+    can-work : (who : ThreadId) (s : Registers) → registers_in (to.tasks who) ≡ some s → CanWork left who s
+    can-work who s is =
+        let there = sym (same-registers who) ∙ is in
+        let can = it.can_work who s there in
+        let in_room : (a : ℕ)
+              → is_below q.frame_room s a || in_range (range (q.threads who).errno_at 4) a
+                  || in_range (owned who (q.threads who).own_pages) (a / page_bytes) ≡ true
+              → IsSame a =
+            λ a inside. fits.stays a (inr (who,
+              subst (λ s. room_at s q.frame_room (q.threads who).errno_at (owned who (q.threads who).own_pages) a ≡ true) (sym there)
+                inside)) in
+        record {
+          has_rights = λ a below.
+              let (writes, reads, off_system) = can.has_rights a below in
+              let same = in_room a (or-first _ (or-first (is_below q.frame_room s a) below)) in
+              (same-writes same ∙ writes, same-reads same ∙ reads, off_system);
+          is_deep = can.is_deep;
+          is_aligned = can.is_aligned;
+          is_low = can.is_low;
+          errno_word = can.errno_word;
+          on_its_own = can.on_its_own;
+          own_stay = λ page own.
+              let first : page * page_bytes / page_bytes ≡ page = omega in
+              let same = in_room (page * page_bytes)
+                    (or-second (is_below q.frame_room s (page * page_bytes)
+                        || in_range (range (q.threads who).errno_at 4) (page * page_bytes))
+                      (subst (λ page. in_range (owned who (q.threads who).own_pages) page ≡ true) (sym first) own)) in
+              let same_page = subst (λ page. to.pages page ≡ q.pages page) first same.page in
+              let same_unmap = subst (λ page. to.can_unmap page ≡ q.can_unmap page) first same.unmaps in
+              let (kept, bare) = can.own_stay page own in
+              (same_unmap ∙ kept, λ gone. bare (sym same_page ∙ gone));
+        }
+
+    -- **The two still agree.**
+    pub shift-agrees : Agrees host next bound left
+    shift-agrees = record {
+      count = it.count;
+      unused = it.unused;
+      faces = λ who. elim (same-or-not who id) [
+        | inl same ↦ subst (λ who. Faces next left who) (sym same) fits.face
+        | inr differs ↦ other-face who refl (fits.others who differs) refl (it.faces who)
+      ];
+      stores = λ who.
+          widened (λ hides. same-call who ∙ hides) (λ a inside. same-room who a ∙ inside) (it.stores who);
+      are_bytes = it.are_bytes;
+      rooms = record {
+        unknown = λ who a inside. isn't-so _ λ known.
+            false≢true (sym ((fits.knows a known).off_rooms who) ∙ sym (same-room who a) ∙ inside);
+        apart = λ who other a differs inside.
+            same-room other a ∙ it.rooms.apart who other a differs (sym (same-room who a) ∙ inside);
+      };
+      can_work = can-work;
+      goes_on = it.goes_on;
+      is_alive = it.is_alive;
+      trace = it.trace;
+      ledger = fits.within;
+      bytes = λ a known. (fits.knows a known).byte;
+      ram_is_bytes = fits.are_bytes;
+      readable = λ a known. (fits.knows a known).reads;
+      writable = fits.writes;
+      writable_loaded = it.writable_loaded;
+      low = λ a known. (fits.knows a known).low;
+      apart = λ a known. (fits.knows a known).apart;
+      loaded_unmapped = fits.loaded_unmapped;
+      none_leaving = fits.none_leaving;
+      can_unmap = fits.can_unmap;
+      system_bare = fits.system_bare;
+      unmaps_mapped = fits.unmaps_mapped;
+      image = λ a x is.
+          let (loaded, unwritable, no_write, sees) = it.image a x is in
+          let same = fits.stays a (inl loaded) in
+          (loaded,
+           ap (λ mapped. host.is_loaded_writable a || mapped) (fits.loaded_unmapped a loaded ∙ sym (it.loaded_unmapped a loaded))
+             ∙ unwritable,
+           same-writes same ∙ no_write,
+           λ who. sees-same who a same ∙ sees who);
+      image_stays = λ a x is.
+          (fits.stays a (inl (it.image a x is).0)).unmaps ∙ it.image_stays a x is;
+      code = λ a inside.
+          let (runs, off_system, unbound, small, loaded) = it.code a inside in
+          (same-runs (fits.stays a (inl loaded)) ∙ runs, off_system, unbound, small, loaded);
+      unclaimed = λ _ before _. absurd (false≢true (sym before ∙ fits.has_stack));
+      stack_apart = λ _ before _ _ _ _ _ _. absurd (false≢true (sym before ∙ fits.has_stack));
+      frames_fit = it.frames_fit;
+      binds = it.binds;
+      takes_traps = it.takes_traps;
+      ignores_pipes = it.ignores_pipes;
+      calls = it.calls;
+      limit = it.limit;
+    }
+
+    -- **And no other thread notices.**
+    pub shift-kept : (who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q next left
+    shift-kept who differs = IsKept.same refl (fits.others who differs)
+        (λ a pinned. through-at (m.memory.buffers who) to.ram m.memory.ram a (fits.pins who a differs pinned))
+        (λ empty. empty) (λ is. is) (λ has. has)
+        (record {
+          room = λ a inside.
+              let same = fits.stays a (inr (who, inside)) in
+              (sees-same who a same, λ can. same-writes same ∙ can);
+          functions = (refl, refl);
+          children = λ _ mine. (mine, refl);
+        })
+
+  -- ## The thread itself
+
+  -- What others may know of it while its function works, once the machine's kernel has another word on it.
+  pub working-face : {own : Own}
+      → doing_of q id ≡ Doing.serving own
+      → ((r : Process) → (reads_for own r id ≡ []) × (fills_for own r id ≡ []))
+      → ((a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
+      → (q.threads id).kernel_read ≡ []
+      → registers_in (to.tasks id) ≡ registers_in (m.tasks id)
+      → is_in_call (to.tasks id) ≡ true
+      → ((a : ℕ) → machine_sleeps_at a (to.tasks id) ≡ false)
+      → Faces next left id
+  working-face {own} serving lends_none framed quiet same in_call awake =
+      let shown : Process = showing q (entry q id (registers_of q id) (Doing.serving own) (q.threads id).kernel_read) in
+      let (reads, fills) = lends_none shown in
+      let no_reads : lent_to_read shown id ≡ [] =
+            ap (λ (parts : List Range). parts ++ reads_for own shown id) quiet ∙ reads in
+      other-face {now = next} {next = next} {p = shown} {q = left} id refl refl
+        (ap (λ doing. record (q.threads id) { doing = doing }) serving)
+        (call-face {now = next} {p = q} id in_call awake (record {
+          works = refl;
+          fills = λ a is.
+              or-second (is_being_filled (to.tasks id) a)
+                (subst (λ s. room_at s q.frame_room (q.threads id).errno_at (owned id (q.threads id).own_pages) a ≡ true) (sym same)
+                  (framed a (only-one (frame_of q id) a
+                    (sym (ap (λ parts. is_among parts a) (only-frame shown id refl fills)) ∙ is))));
+          uses = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
+        }))
+
+-- ## A room's kinds of places
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) where
+  -- Nothing that is known is in one.
+  pub known-off-rooms : (a : ℕ) → is_known host m a ≡ true → (who : ThreadId) → room_of m q who a ≡ false
+  known-off-rooms a known who = isn't-so _ λ inside. room-unknown it who a inside known
+
+  -- A page that is free, and not the system's, isn't in one either.
+  pub free-off-rooms : (a : ℕ) → q.pages (a / page_bytes) ≡ none → q.system (a / page_bytes) ≡ false
+      → (who : ThreadId) → room_of m q who a ≡ false
+  free-off-rooms a free off_system who = isn't-so _ (by_registers (registers_in (m.tasks who)) refl)
+    where
+      by_registers : (s : Option Registers) → registers_in (m.tasks who) ≡ s
+          → room_at s q.frame_room (q.threads who).errno_at (owned who (q.threads who).own_pages) a ≡ true → ⊥
+      by_registers none _ never = false≢true never
+      by_registers (some s) there inside =
+          let can = it.can_work who s there in
+          let errno_at = (q.threads who).errno_at in
+          elim (one-of (is_below q.frame_room s a || in_range (range errno_at 4) a) _ inside) [
+            | inr own ↦ false≢true (sym off_system ∙ (can.own_stay (a / page_bytes) own).1 free)
+            | inl either ↦ elim (one-of (is_below q.frame_room s a) _ either) [
+                | inl below ↦
+                    false≢true (sym (ap (λ page. elim page [ some it ↦ it.write | none ↦ false ]) free)
+                      ∙ (can.has_rights a below).0)
+                | inr errno ↦
+                    let (above, under) = is-inside errno_at 4 a errno in
+                    let (aligned, system, _) = can.errno_word in
+                    let same : errno_at / page_bytes ≡ a / page_bytes = omega (above, under, aligned) in
+                    false≢true (sym off_system ∙ ap q.system (sym same) ∙ system)
+              ]
+          ]

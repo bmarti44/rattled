@@ -1,0 +1,136 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the two agree on is enough for what they show: `Agrees` gives `Stands`, the first two parts of `Simulates`.
+
+from Arm64Threads.Process use Fate, all_below
+from Arm64Threads.Proofs.Alongside use empty-too
+from MacosProcess.Calls use Reading
+from MacosProcess.Process use Callee
+from MacosThreads.Process use Doing, Process, doing_of, is_stuck as process_is_stuck, shown_as
+from MacosThreads.Runs use MayStay
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_threads.specs.Lemmas.Beside use Stands
+from Rattle.macos_threads.specs.Lemmas.Relation use Agrees, is_calling
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Processor
+from RattleLanguage.Options use is_some
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store
+from RattleThreads.Kernel use
+    advises, claims_stack, discards, ends_process, ends_thread, finds_transfer, maps, reads_size, remaps, sets_up,
+    starts_thread, transfers, unmaps, waits, wakes, yields
+from RattleThreads.Machine use
+    Host, Process as Middle, Task, abandoned, absent, answered, asking, asleep, copying, entered, executing, holding,
+    in_kernel, ready, withdrawn, working
+from RattleThreads.Runs use HasStatus, is_stuck, may_stay
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌||◌
+from std.List use List
+from std.Option use Option
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## A thread that is stuck
+
+-- A thread that may stay even if every call returns is stuck.
+stays-stuck : {processor : Processor} (task : Task processor) → may_stay (λ _ _. false) task ≡ true → is_stuck task ≡ true
+stays-stuck (ready _) is = is
+stays-stuck (executing _ _) is = is
+stays-stuck absent is = is
+stays-stuck (in_kernel _ (maps _) _) is = is
+stays-stuck (in_kernel _ (unmaps _) _) is = is
+stays-stuck (in_kernel _ (remaps _ _) _) is = is
+stays-stuck (in_kernel _ (advises _) _) is = is
+stays-stuck (in_kernel _ (discards _) _) is = is
+stays-stuck (in_kernel _ starts_thread _) is = is
+stays-stuck (in_kernel _ ends_thread _) is = is
+stays-stuck (in_kernel _ (ends_process _) _) is = is
+stays-stuck (in_kernel _ (waits _ _ _) _) is = is
+stays-stuck (in_kernel _ (wakes _ _) _) is = is
+stays-stuck (in_kernel _ yields _) is = is
+stays-stuck (in_kernel _ (finds_transfer _) _) is = is
+stays-stuck (in_kernel _ (sets_up _) _) is = is
+stays-stuck (in_kernel _ (reads_size _ _) _) is = is
+stays-stuck (in_kernel _ (claims_stack _) _) is = is
+stays-stuck (in_kernel _ (transfers _) entered) is = is
+stays-stuck (in_kernel _ (transfers _) working) is = is
+stays-stuck (in_kernel _ (transfers _) (asleep _)) is = is
+stays-stuck (in_kernel _ (transfers _) (holding _)) is = is
+stays-stuck (in_kernel _ (transfers _) (asking _)) never = absurd (false≢true never)
+stays-stuck (in_kernel _ (transfers _) (copying _ _)) is = is
+stays-stuck (in_kernel _ (transfers _) abandoned) is = is
+stays-stuck (in_kernel _ (transfers _) withdrawn) is = is
+stays-stuck (in_kernel _ (transfers _) (answered _)) is = is
+
+stuck-stays : (doing : Doing) → process_is_stuck doing ≡ true → MayStay (λ _ _. false) doing
+stuck-stays (Doing.sleeping _ false) _ = λ never. false≢true never
+stuck-stays (Doing.sleeping _ true) never = absurd (false≢true never)
+stuck-stays Doing.absent _ = tt
+stuck-stays Doing.running never = absurd (false≢true never)
+stuck-stays (Doing.loading _) never = absurd (false≢true never)
+stuck-stays (Doing.serving _) never = absurd (false≢true never)
+stuck-stays (Doing.started _) never = absurd (false≢true never)
+stuck-stays (Doing.calling _ _) never = absurd (false≢true never)
+stuck-stays Doing.woken never = absurd (false≢true never)
+
+below : (limit : ℕ) (test : ℕ → Bool) → all_below limit test ≡ true → (n : ℕ) → n < limit → test n ≡ true
+below zero _ _ _ never = absurd (omega only never)
+below (suc limit) test all n within =
+    let (last, others) = (and-eq-true_iff _ _).0 all in
+    cond-split (eqb n limit)
+      (λ is. ap test ((eqb-eq-true_iff _ _).0 is) ∙ last)
+      (λ isn't. below limit test others n (grind_qf only (isn't, within)))
+
+or-last : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+or-last true _ = refl
+or-last false is = is
+
+-- ## The two parts
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {bound : (address : ℕ) → Option Callee} {p : Process} (it : Agrees host now bound p) where
+  pub still-goes : p.fate ≡ Fate.goes_on
+  still-goes = it.goes_on.1
+
+  all-stuck : all_below p.count (λ id. process_is_stuck (doing_of p id)) ≡ true → (id : ThreadId) → is_stuck (now.tasks id) ≡ true
+  all-stuck all id = stays-stuck (now.tasks id) ((it.faces id).waits (λ _ _. false) (stuck-stays (doing_of p id)
+      (cond-split (ltb id p.count)
+        (λ is. below p.count (λ id. process_is_stuck (doing_of p id)) all id ((ltb-eq-true_iff _ _).0 is))
+        (λ isn't. ap process_is_stuck (it.unused id ((ltb-eq-false_iff _ _).0 isn't)).0))))
+
+  has-status : HasStatus now (shown_as p)
+  has-status = subst (λ fate. HasStatus now (shown_as (record p { fate = fate }))) (sym still-goes)
+      (cond-split (all_below p.count (λ id. process_is_stuck (doing_of p id)))
+        (λ all. subst (HasStatus now) (sym (ap (λ b. cond b Status.deadlocked Status.running) all)) (it.goes_on.0, all-stuck all))
+        (λ some. subst (HasStatus now) (sym (ap (λ b. cond b Status.deadlocked Status.running) some)) it.goes_on.0))
+
+  -- **No broken pipe ends the process,** whichever thread asked the world: no thread does so before the start has set the signals.
+  pub no-broken-pipe : (id : ThreadId) {row : Row} {asked : Reading} → doing_of p id ≡ Doing.calling row asked
+      → p.ignores_broken_pipes ≡ false → ⊥
+  no-broken-pipe id calling heeds =
+      false≢true (sym heeds ∙ it.ignores_pipes (it.calls id (ap is_calling calling)))
+
+  pub agrees-stands : Stands now p
+  agrees-stands = record {
+    looks = record {
+      status = has-status;
+      trace = it.trace;
+      asked = it.ledger.asked;
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    };
+    is_defined = λ never. false≢true (ap goes (sym never ∙ still-goes));
+    is_alive = it.is_alive;
+    has_ended = λ over. absurd (over still-goes);
+    waits = λ may_hang id stays. or-last (is_some now.ended) ((it.faces id).waits may_hang stays);
+    has_landed = λ id empty.
+        or-last (is_some now.ended) (ap (λ (stores : List Store). eqb (length stores) 0) (empty-too (it.stores id) empty));
+  }
+    where
+      goes : Fate → Bool
+      goes = elim [ Fate.goes_on ↦ true | _ ↦ false ]

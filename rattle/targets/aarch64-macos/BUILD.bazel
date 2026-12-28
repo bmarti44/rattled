@@ -41,6 +41,7 @@ test_suite(
     tests = [
         "//targets/aarch64-macos/program:macos_program_test",
         "//targets/aarch64-macos/thread_calls:macos_thread_calls_test",
+        "//targets/aarch64-macos/threads:macos_threads_test",
         "//targets/cpu/arm64/instructions:arm64_instructions_test",
     ],
 )

@@ -1,0 +1,71 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A process with threads that macOS starts of a linked program runs as the program's source says,** in a build whose loads are
+-- ordered. The theorem about threads says that their machine does. The process first copies its arguments and then goes beside
+-- that machine (`Early`). It is `aarch64-linux/threads/lemmas/Programs.antt` for macOS.
+
+from Arm64Threads.Proofs.Early macos lawful use Early, HasMachine, RunsEarly, early-runs, nothing
+from MacosProcess.Process use Callee
+from MacosThreads.Process use Process, registers_of, snapshot, view
+from MacosThreads.Proofs.Claim use RunsAs
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Claim, Pieces
+from Rattle.macos_hosted.specs.Threads use ThreadPieces, threads_kernel
+from Rattle.macos_join.specs.Lemmas.First use first-shows-nothing
+from Rattle.macos_join.specs.Lemmas.Runs use StandsFor, shows-no-more
+from Rattle.macos_threads.specs.Lemmas.Beginning use begins-beside
+from Rattle.macos_threads.specs.Lemmas.Joined use joins
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Whole use KnowsPieces
+from Rattle.macos_threads.specs.Lemmas.Relation use Agreeing
+from Rattle.macos_threads.specs.Lemmas.Started use IsBegun, first_of
+from Rattle.macos_threads.specs.Lemmas.Threads use macos
+use RattleBehavior.Behavior as Given
+from RattleBehavior.Behavior use HangingCalls
+from RattleInstances.Behavior use Source
+from RattleMacos.SystemCalls use macos_calls
+from RattleThreads.Machine use Host
+from RattleThreads.Runs use FollowsSource, IsShown
+from std.Bool use true
+from std.Option use Option
+from std.Path use refl, ◌≡◌
+
+-- **With the copy made, the machine starts.**
+pub starts-there : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+    {bound : (address : ℕ) → Option Callee} {source : Source} {name_at : (slot : ℕ) → String} {the_claim : Claim}
+    {pieces : Pieces} {threads : ThreadPieces} {q : Process}
+    → KnowsPieces host.image bound name_at host.stack_room the_claim pieces threads
+    → host.kernel ≡ threads_kernel pieces threads
+    → host.system_calls ≡ macos_calls
+    → FollowsSource host source (first_of q)
+    → ORDERS_LOADS ≡ true
+    → IsBegun host bound q
+    → HasMachine source q
+starts-there {abi} {host} {bound} {q = q} knows is_kernel calls follows ordered begun =
+    (record {
+      abi = abi;
+      host = host;
+      first = first_of q;
+      Shared = Agreeing host bound;
+      follows = follows;
+      goes = joins knows is_kernel calls follows ordered refl;
+      shows_nothing = first-shows-nothing (registers_of q 0) (view q 0).bytes;
+    }, begins-beside begun)
+
+pub programs-run : {p : Process} (new : Source) (old : Given.Source) (may_hang : HangingCalls)
+    → StandsFor new old
+    → IsShown new nothing
+    → Early (HasMachine new) p
+    → RunsAs old may_hang p
+programs-run {p} new old may_hang stands nothing_shown early =
+    let runs : RunsEarly new may_hang p = early-runs may_hang nothing_shown early in
+    record {
+      is_defined = runs.is_defined;
+      is_explained = λ now reached. shows-no-more stands (snapshot now) (runs.is_explained now reached);
+      is_allowed = λ run fair unkilled. stands.allows_no_more may_hang _ (runs.is_allowed run fair unkilled);
+    }

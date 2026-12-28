@@ -1,0 +1,296 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The arguments leave no room on the first stack, and the process may start threads.** It is `aarch64-macos/join`'s `TooLong`
+-- for threads. The machine knows only that it gives up at once. No thread is ever started, so the first one is alone to the end.
+
+from Arm64Threads.Order use Lands, Passes
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Absent macos lawful use absent-place
+from Arm64Threads.Proofs.Alongside use no-stores
+from Arm64Threads.Proofs.Early macos lawful use HasMachine, IsEarly
+from MacosProcess.Process use overflow_word
+from MacosThreads.Process use Doing, IsAtWord, Process, Step, doing_of, registers_of, shown_as, snapshot, stores_waiting, view
+from MacosThreads.Runs use MayStay
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.macos_join.specs.Lemmas.Before use IsOverflowing
+from Rattle.macos_join.specs.Lemmas.Relation use program_chip
+from Rattle.macos_join.specs.Lemmas.Runs use Underway
+from Rattle.macos_join.specs.Lemmas.TooLong use gives_up_there, giving_up, no_abi
+from Rattle.macos_join.specs.Lemmas.Traps use IsTrap, word-there
+from Rattle.macos_threads.specs.Lemmas.Beside use Beneath, IsBorn, IsKept, Leaves, Matches, Onward, Place, Simulates, Stands
+from Rattle.macos_threads.specs.Lemmas.Alone use
+    IsByItself, IsSame, after-lands, after-passes, itself-same, same-view, still-early
+from Rattle.macos_threads.specs.Lemmas.Finishing use HasEnded, bears-none, trap-ends
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Relation use State, registers_in, room_at, room_of
+from Rattle.macos_threads.specs.Lemmas.Started use first_of
+from Rattle.macos_threads.specs.Lemmas.Threads use macos
+from RattleBehavior.Behavior use HangingCalls, Status, overflowed
+from RattleInstances.Behavior use IsSafe, Source, as_loaded
+from RattleInstances.Program use initial_memory
+from RattleLanguage.Bytes use in_range
+from RattleLanguage.Options use any, is_some
+from RattleMachine.Statics use Placement
+from RattleMemory.Memory use Memory, ThreadId
+from RattleMemory.Result use done
+from RattleThreads.Buffers use Buffered, seen_by
+from RattleThreads.Kernel use ends_process
+from RattleThreads.Machine use
+    Host, KernelStep, Label, ProcessStep, Task, UserStep, advancing, entered, in_kernel, other_step, with_task
+from RattleThreads.Runs use LooksLike, ProcessSteps, is_landing_of, may_stay
+from native.Bool use eqb, eqb-eq-false_iff
+from native.List use length
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+or-last : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+or-last true _ = refl
+or-last false is = is
+
+abbrev runs_now : Doing → Bool
+runs_now Doing.running = true
+runs_now _ = false
+
+later : (n : ℕ) → suc n ≡ 0 → ⊥
+later _ never = omega only never
+
+mod _ {source : Source} (is_safe : IsSafe source) (placement : Placement source.program.declarations.target) (statics : Memory)
+    (is_initial : initial_memory (as_loaded source.config source.program) placement ≡ done statics)
+    {q : Process} (long : IsOverflowing (view q 0)) (by_itself : IsByItself q) (early : IsEarly q)
+    (running : doing_of q 0 ≡ Doing.running) where
+  abbrev machine : Underway {processor = processor_of program_chip no_abi} source
+  machine = gives_up_there source is_safe placement statics is_initial (view q 0) long.agrees.holds_bytes
+
+  abbrev host : Host (processor_of arm64_program no_abi)
+  host = giving_up source
+
+  abbrev first : State {abi = no_abi}
+  first = first_of q
+
+  -- **The machine waits where it starts,** as long as the first thread takes no step.
+  abbrev Here : State {abi = no_abi} → Process → Type 0
+  Here now r = (now ≡ first) × IsSame q r
+
+  nobody : (n : ℕ) → first.tasks (suc n) ≡ Task.absent
+  nobody n = let other : eqb (suc n) 0 ≡ false = (eqb-eq-false_iff _ _).1 omega in rw other refl
+
+  -- ## What holds there
+
+  mod _ {r : Process} (is : IsSame q r) where
+    early-there : IsEarly r
+    early-there = still-early is early
+
+    gone : (n : ℕ) → doing_of r (suc n) ≡ Doing.absent
+    gone n = ap (λ (it : Process). doing_of it (suc n)) is.same ∙ by_itself.alone (suc n) (later n)
+
+    runs-there : doing_of r 0 ≡ Doing.running
+    runs-there = ap (λ (it : Process). doing_of it 0) is.same ∙ running
+
+    may-stay : (may_hang : HangingCalls) (id : ThreadId) → MayStay may_hang (doing_of r id)
+        → may_stay may_hang (first.tasks id) ≡ true
+    may-stay may_hang zero stays = absurd (early-there.is_busy may_hang stays)
+    may-stay may_hang (suc n) _ = ap (may_stay may_hang) (nobody n)
+
+    stands-there : Stands first r
+    stands-there = record {
+      looks = subst⁻¹ (LooksLike first) early-there.shows machine.shows_nothing;
+      is_defined = λ never. false≢true (ap goes (sym never ∙ early-there.goes_on));
+      is_alive = early-there.is_alive;
+      has_ended = λ over. absurd (over early-there.goes_on);
+      waits = λ may_hang id stays. or-last (is_some first.ended) (may-stay may_hang id stays);
+      has_landed = λ _ _. refl;
+    }
+      where
+        goes : Fate → Bool
+        goes = elim [ Fate.goes_on ↦ true | _ ↦ false ]
+
+    -- ## Its own step
+
+    at-word : IsAtWord (view r 0) overflow_word
+    at-word =
+        let one = view q 0 in
+        let pc = one.registers.pc in
+        let has = long.has_word in
+        let zero_more : pc + 0 ≡ pc = omega in
+        let here = long.agrees.fetch pc (subst (λ a. in_range long.image.code a ≡ true) zero_more (has.is_code 0 omega)) in
+        subst⁻¹ (λ one. IsAtWord one overflow_word) (same-view is)
+          (here.3, (long.is_aligned, λ k less. (long.agrees.fetch (pc + k) (has.is_code k less)).0),
+            word-there {p = one} long.agrees.code has)
+
+    takes : r.blocks_traps ≡ false
+    takes = ap (λ (it : Process). it.blocks_traps) is.same ∙ long.takes_traps
+
+    abbrev task : Task (processor_of arm64_program no_abi)
+    task = in_kernel (registers_of q 0) (ends_process overflowed) entered
+
+    abbrev inside : State {abi = no_abi}
+    inside = with_task first 0 task
+
+    abbrev last : State {abi = no_abi}
+    last = with_task (record inside { ended = some overflowed }) 0 task
+
+    ends : ProcessSteps host first [ advancing 0, other_step ] last
+    ends =
+        ProcessSteps.then_steps 0 refl (ProcessStep.by_user refl (UserStep.enters refl))
+          (ProcessSteps.then_steps 0 refl (ProcessStep.by_kernel refl KernelStep.ends) ProcessSteps.stays)
+
+    stands-last : {after : Process} → HasEnded r Status.overflowed after → Stands last after
+    stands-last {after} ended =
+        let shows : snapshot after ≡ record (snapshot r) { status = Status.overflowed } = ended.shows in
+        record {
+          looks = subst⁻¹ (LooksLike last) shows (record {
+            status = refl;
+            trace = stands-there.looks.trace;
+            asked = stands-there.looks.asked;
+            refused_maps = stands-there.looks.refused_maps;
+            refused_threads = stands-there.looks.refused_threads;
+          });
+          is_defined = λ never.
+              let crashes : Status.crashed ≡ Status.overflowed =
+                    sym (ap (λ fate. shown_as (record after { fate = fate })) never) ∙ ap (λ seen. seen.status) shows in
+              false≢true (ap overflows crashes);
+          is_alive = ended.still_alive ∙ early-there.is_alive;
+          has_ended = λ _. refl;
+          waits = λ _ _ _. refl;
+          has_landed = λ _ _. refl;
+        }
+      where
+        overflows : Status → Bool
+        overflows = elim [ Status.overflowed ↦ true | _ ↦ false ]
+
+    overflows-now : {after : Process} → Step r (Mover.by_thread 0) after → Onward host first Here 0 first r after
+    overflows-now step =
+        let ended = trap-ends IsTrap.overflows runs-there takes at-word early-there.is_alive step in
+        record {
+          next = last;
+          labels = [ advancing 0, other_step ];
+          is_due = false;
+          steps = ends;
+          leaves = Leaves.ends ended.has_stopped (stands-last ended);
+          advances = refl;
+          place = λ goes_on. absurd (ended.has_stopped goes_on);
+        }
+
+    not-later : {A : Type 0} (n : ℕ) → doing_of r (suc n) ≡ Doing.running → A
+    not-later n runs = absurd (false≢true (sym (ap runs_now (gone n)) ∙ ap runs_now runs))
+
+    -- ## A step that isn't a thread's own
+
+    no-room : (n a : ℕ) → room_of first r (suc n) a ≡ true → ⊥
+    no-room n a inside =
+        let own = r.threads (suc n) in
+        false≢true
+          (sym (ap (λ task. room_at (registers_in task) r.frame_room own.errno_at own.own_pages a) (nobody n)) ∙ inside)
+
+    mod _ {memory : Buffered} (after : IsSame q (record r { memory = memory })) where
+      abbrev left : Process
+      left = record r { memory = memory }
+
+      sees-same : (id : ThreadId) (a : ℕ) → room_of first r id a ≡ true → seen_by memory id a ≡ seen_by r.memory id a
+      sees-same zero a _ = after.sees a ∙ sym (is.sees a)
+      sees-same (suc n) a inside = absurd (no-room n a inside)
+
+      kept-there : (id : ThreadId) → (stores_waiting r id ≡ [] → stores_waiting left id ≡ [])
+          → IsKept id first r first left
+      kept-there id empties =
+          IsKept.same refl refl (λ _ _. refl) empties (λ on. on) (λ has. has) (record {
+            room = λ a inside. (sees-same id a inside, λ can. can);
+            functions = (refl, refl);
+            children = λ _ mine. (mine, refl);
+          })
+
+      empties-by : (stores_waiting r 0 ≡ [] → ⊥) → (id : ThreadId) → stores_waiting r id ≡ [] → stores_waiting left id ≡ []
+      empties-by waited zero empty = absurd (waited empty)
+      empties-by _ (suc n) _ = after.others (suc n) (later n)
+
+      stays-there : {Says : List Label → Type 0} → Says [] → (stores_waiting r 0 ≡ [] → ⊥)
+          → Beneath host first Here first r left Says
+      stays-there says waited = record {
+        next = first;
+        labels = [];
+        steps = ProcessSteps.stays;
+        says = says;
+        shared = (refl, after);
+        kept = λ id. kept-there id (empties-by waited id);
+      }
+
+    -- Only the first thread's stores wait.
+    lands-waited : (id : ThreadId) {memory : Buffered} → Lands r.memory id memory → stores_waiting r 0 ≡ [] → ⊥
+    lands-waited zero (Lands.lands _ _ has) empty = no-stores [] (sym empty ∙ has)
+    lands-waited (suc n) (Lands.lands _ _ has) _ = no-stores [] (sym (is.others (suc n) (later n)) ∙ has)
+
+    passes-waited : (id : ThreadId) {memory : Buffered} → Passes r.memory id memory → stores_waiting r 0 ≡ [] → ⊥
+    passes-waited zero (Passes.passes older _ _ has _) empty = no-stores older (sym empty ∙ has)
+    passes-waited (suc n) (Passes.passes older _ _ has _) _ = no-stores older (sym (is.others (suc n) (later n)) ∙ has)
+
+  -- ## The machine goes beside it
+
+  goes-there : Simulates host first Here
+  goes-there = record {
+    goes_on = λ here. (early-there here.1).goes_on;
+    stands = λ {p = r} here. subst⁻¹ (λ now. Stands now r) here.0 (stands-there here.1);
+    from_ready = λ {p = r} {q = after} id _ here _ runs step.
+        subst⁻¹ (λ now. Onward host first Here id now r after × ((child : ThreadId) → IsBorn child r after → ⊥)) here.0
+          (by-ready id here.1 runs step);
+    from_store = λ {p = r} {q = after} id _ here step.
+        subst⁻¹
+          (λ now.
+            Beneath host first Here now r after
+              (λ labels. any (is_landing_of id) labels || eqb (length (now.memory.buffers id)) 0 ≡ true))
+          here.0 (lands-there here.1 step);
+    from_other = λ {p = r} {q = after} _ here step alive.
+        subst⁻¹ (λ now. Beneath host first Here now r after (λ _. Unit)) here.0 (others-there here.1 step alive);
+  }
+    where
+      by-ready : {r after : Process} (id : ThreadId) → IsSame q r → doing_of r id ≡ Doing.running
+          → Step r (Mover.by_thread id) after
+          → Onward host first Here id first r after × ((child : ThreadId) → IsBorn child r after → ⊥)
+      by-ready zero is runs step = (overflows-now is step, λ _. bears-none runs step)
+      by-ready (suc n) is runs _ = not-later is n runs
+
+      lands-there : {r after : Process} {id : ThreadId} → IsSame q r → Step r (Mover.by_store id) after
+          → Beneath host first Here first r after
+            (λ labels. any (is_landing_of id) labels || eqb (length (first.memory.buffers id)) 0 ≡ true)
+      lands-there is (Step.lands id _ landed) =
+          stays-there is (after-lands by_itself is id landed) refl (lands-waited is id landed)
+
+      others-there : {r after : Process} → IsSame q r → Step r Mover.by_other after → after.killed ≡ false
+          → Beneath host first Here first r after (λ _. Unit)
+      others-there is (Step.passes id _ passed) _ =
+          stays-there is (after-passes by_itself is id passed) tt (passes-waited is id passed)
+      others-there is (Step.breaks_pipe zero row it _ calling _) _ =
+          absurd (by_itself.asks_nothing row it (sym (ap (λ (it : Process). doing_of it 0) is.same) ∙ calling))
+      others-there is (Step.breaks_pipe (suc n) _ _ _ calling _) _ =
+          absurd (false≢true (ap asks (sym (gone is n) ∙ calling)))
+        where
+          asks : Doing → Bool
+          asks (Doing.calling _ _) = true
+          asks _ = false
+      others-there _ (Step.is_killed _ _) alive = absurd (false≢true (sym alive))
+
+  begins-there : Matches host first Here first q
+  begins-there = record {
+    shared = (refl, itself-same by_itself);
+    places = elim [
+      | zero ↦ (false, Place.is_ready refl running)
+      | suc n ↦ (false, absent-place (suc n) (by_itself.alone (suc n) (later n)))
+    ];
+  }
+
+  -- **At the word of an overflow, a process that has shown nothing overflows.**
+  pub overflows-alone : HasMachine source q
+  overflows-alone =
+      (record {
+        abi = no_abi;
+        host = host;
+        first = first;
+        Shared = Here;
+        follows = machine.follows;
+        goes = goes-there;
+        shows_nothing = machine.shows_nothing;
+      }, begins-there)

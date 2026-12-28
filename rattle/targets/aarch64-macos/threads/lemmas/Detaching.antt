@@ -1,0 +1,223 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **`pthread_detach` changes one field only:** nobody has to detach that thread any more. The machine knows nothing of it, and
+-- no other thread needs it.
+
+from Arm64.State use Registers, reg
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Alongside use widened
+from Arm64Threads.Proofs.Buffers use assigned-all
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, Own, page_bytes
+from MacosThreads.Process use Doing, Process, Thread, doing_of, lent_to_fill, lent_to_read, with_detached, sleeps_at
+from MacosThreads.Runs use MayStay
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use fill_as, fills-by, read_as, reads-by
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use own_part, Follows
+from Rattle.macos_threads.specs.Lemmas.Beside use IsKept
+from Rattle.macos_threads.specs.Lemmas.Relation use
+    Agrees, Faces, State, is_calling, is_in_use, owned, registers_in, room_at, room_of, CanWork, is_in_call
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host
+from RattleThreads.Runs use is_being_filled, is_pinned
+from std.Bool use true, ◌||◌, false, ◌&&◌, Bool
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some, Option, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## What is lent goes by the registers
+
+mod _ (p : Process) (threads : ThreadId → Thread) (id : ThreadId)
+    (registers : (threads id).registers ≡ (p.threads id).registers) where
+  abbrev other : Process
+  other = record p { threads = threads }
+
+  abbrev frame : Registers → Range
+  frame s = range (s.sp % 2 ^ 64 - p.frame_room) p.frame_room
+
+  fills-alike : (doing : Doing) → fill_as other id doing ≡ fill_as p id doing
+  fills-alike (Doing.serving Own.spawn) = ap (λ (s : Registers). [ frame s, range (reg s 0) 8 ]) registers
+  fills-alike (Doing.serving Own.stack_limit) = ap (λ (s : Registers). [ frame s, range (reg s 1) 16 ]) registers
+  fills-alike (Doing.serving _) = ap (λ (s : Registers). [ frame s ]) registers
+  fills-alike (Doing.started _) = ap (λ (s : Registers). [ frame s, range (reg s 0) 8 ]) registers
+  fills-alike (Doing.calling _ it) = ap (λ (s : Registers). frame s ∷ it.fills) registers
+  fills-alike (Doing.sleeping _ _) = ap (λ (s : Registers). [ frame s ]) registers
+  fills-alike Doing.woken = ap (λ (s : Registers). [ frame s ]) registers
+  fills-alike _ = refl
+
+  reads-alike : (doing : Doing) → read_as other id doing ≡ read_as p id doing
+  reads-alike (Doing.serving Own.unblock) = ap (λ (s : Registers). [ range (reg s 1) 4 ]) registers
+  reads-alike _ = refl
+
+  mod _ (doing : (threads id).doing ≡ (p.threads id).doing)
+      (kernel_read : (threads id).kernel_read ≡ (p.threads id).kernel_read) where
+    same-filled : lent_to_fill other id ≡ lent_to_fill p id
+    same-filled = fills-by other id doing ∙ fills-alike (doing_of p id)
+
+    same-read : lent_to_read other id ≡ lent_to_read p id
+    same-read =
+        reads-by other id doing
+        ∙ ap (λ (reads : List Range). reads ++ read_as other id (doing_of p id)) kernel_read
+        ∙ ap (λ (parts : List Range). (p.threads id).kernel_read ++ parts) (reads-alike (doing_of p id))
+
+    -- **Two entries that differ in nothing that others see show the same.**
+    pub alike-face : {abi : Abi arm64_program} {now : State {abi = abi}}
+        → ((a : ℕ) → room_of now other id a ≡ room_of now p id a)
+        → Faces now p id
+        → Faces now other id
+    alike-face {now = now} same_room face = record {
+      is_absent = (λ gone. face.is_absent.0 (sym doing ∙ gone), λ gone. doing ∙ face.is_absent.1 gone);
+      sleeps = λ a. face.sleeps a ∙ sym (ap (λ (doing : Doing). sleeps_at doing a) doing);
+      waits = λ may_hang stays.
+          face.waits may_hang (subst (λ (doing : Doing). MayStay may_hang doing) doing stays);
+      fills = λ a is.
+          ap (λ inside. is_being_filled (now.tasks id) a || inside) (same_room a)
+          ∙ face.fills a (ap (λ (parts : List Range). is_among parts a) (sym same-filled) ∙ is);
+      reads = λ a is.
+          in-use a ∙ face.reads a (ap (λ (parts : List Range). is_among parts a) (sym same-read) ∙ is);
+      rests = λ a asleep.
+          kernel_read ∙ face.rests a (ap (λ (doing : Doing). sleeps_at doing a) (sym doing) ∙ asleep);
+    }
+      where
+        in-use : (a : ℕ) → is_in_use now other id a ≡ is_in_use now p id a
+        in-use a = ap (λ inside. is_pinned (now.tasks id) a || is_in_call (now.tasks id) && inside) (same_room a)
+
+-- ## What the thread itself sees of it
+
+mod _ (p : Process) (other id : ThreadId) where
+  pub detached-entry : {A : Type 0} (look : Thread → A)
+      → look (record (p.threads other) { detacher = none }) ≡ look (p.threads other)
+      → look ((with_detached p other).threads id) ≡ look (p.threads id)
+  detached-entry look same =
+      assigned-all (λ who (thread : Thread). look thread ≡ look (p.threads who)) p.threads other
+        (record (p.threads other) { detacher = none }) same (λ _ _. refl) id
+
+  pub detached-follows : {readable : ℕ → Bool} {one : One.Process} → Follows readable one p id
+      → Follows readable one (with_detached p other) id
+  detached-follows follows = record {
+    registers = detached-entry (λ (thread : Thread). thread.registers) refl ∙ follows.registers;
+    shows = follows.shows;
+    are_bytes = follows.are_bytes;
+    errno_at = detached-entry (λ (thread : Thread). thread.errno_at) refl ∙ follows.errno_at;
+    frame_room = follows.frame_room;
+    bound = follows.bound;
+    is_alive = follows.is_alive;
+  }
+
+-- ## The detach
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) (id other : ThreadId)
+    (its : (q.threads other).detacher ≡ some id) where
+  abbrev free : Thread
+  free = record (q.threads other) { detacher = none }
+
+  abbrev left : Process
+  left = with_detached q other
+
+  -- What the detach leaves of an entry is the same for all.
+  same-entry : {A : Type 0} (look : Thread → A) → look free ≡ look (q.threads other)
+      → (who : ThreadId) → look (left.threads who) ≡ look (q.threads who)
+  same-entry look same = assigned-all (λ who (thread : Thread). look thread ≡ look (q.threads who)) q.threads other free same
+      (λ _ _. refl)
+
+  same-room : (who : ThreadId) (a : ℕ) → room_of m left who a ≡ room_of m q who a
+  same-room who a =
+      ap (λ errno_at. room_at (registers_in (m.tasks who)) q.frame_room errno_at (owned who (left.threads who).own_pages) a)
+        (same-entry (λ (thread : Thread). thread.errno_at) refl who)
+      ∙ ap (λ own_pages. room_at (registers_in (m.tasks who)) q.frame_room (q.threads who).errno_at (owned who own_pages) a)
+        (same-entry (λ (thread : Thread). thread.own_pages) refl who)
+
+  can-work : (who : ThreadId) (s : Registers) → registers_in (m.tasks who) ≡ some s → CanWork left who s
+  can-work who s there =
+      let can = it.can_work who s there in
+      let errno_at = same-entry (λ (thread : Thread). thread.errno_at) refl who in
+      let own_pages = same-entry (λ (thread : Thread). thread.own_pages) refl who in
+      record {
+        has_rights = can.has_rights;
+        is_deep = can.is_deep;
+        is_aligned = can.is_aligned;
+        is_low = can.is_low;
+        errno_word = subst⁻¹
+            (λ errno_at. (errno_at % 4 ≡ 0) × (q.system (errno_at / page_bytes) ≡ true) × (errno_at + 4 ≤ 2 ^ 47)) errno_at
+            can.errno_word;
+        on_its_own = λ later a below.
+            subst⁻¹ (λ (own : Range). in_range own (a / page_bytes) ≡ true) own_pages (can.on_its_own later a below);
+        own_stay = subst⁻¹
+            (λ (own : Range). (page : ℕ) → in_range (owned who own) page ≡ true
+              → (q.can_unmap page ≡ false) × (q.pages page ≡ none → q.system page ≡ true)) own_pages can.own_stay;
+      }
+
+  -- **The two still agree,**
+  pub detached-agrees : Agrees host m bound left
+  detached-agrees = record {
+    count = it.count;
+    unused = λ who above.
+        let (gone, empty, no_child) = it.unused who above in
+        (same-entry (λ (thread : Thread). thread.doing) refl who ∙ gone, empty,
+          assigned-all (λ who (thread : Thread). (q.threads who).detacher ≡ none → thread.detacher ≡ none) q.threads other free
+            (λ _. refl) (λ _ _ none_there. none_there) who no_child);
+    faces = λ who.
+        alike-face q left.threads who (same-entry (λ (thread : Thread). thread.registers) refl who)
+          (same-entry (λ (thread : Thread). thread.doing) refl who)
+          (same-entry (λ (thread : Thread). thread.kernel_read) refl who) (same-room who) (it.faces who);
+    stores = λ who. widened (λ hides. hides) (λ a inside. same-room who a ∙ inside) (it.stores who);
+    are_bytes = it.are_bytes;
+    rooms = record {
+      unknown = λ who a inside. it.rooms.unknown who a (sym (same-room who a) ∙ inside);
+      apart = λ who another a differs inside.
+          same-room another a ∙ it.rooms.apart who another a differs (sym (same-room who a) ∙ inside);
+    };
+    can_work = can-work;
+    goes_on = it.goes_on;
+    is_alive = it.is_alive;
+    trace = it.trace;
+    ledger = record {
+      asked = it.ledger.asked;
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    };
+    bytes = it.bytes;
+    ram_is_bytes = it.ram_is_bytes;
+    readable = it.readable;
+    writable = it.writable;
+    writable_loaded = it.writable_loaded;
+    low = it.low;
+    apart = it.apart;
+    loaded_unmapped = it.loaded_unmapped;
+    none_leaving = it.none_leaving;
+    can_unmap = it.can_unmap;
+    system_bare = it.system_bare;
+    unmaps_mapped = it.unmaps_mapped;
+    image = it.image;
+    image_stays = it.image_stays;
+    code = it.code;
+    unclaimed = it.unclaimed;
+    stack_apart = λ s before is who a later above under. same-room who a ∙ it.stack_apart s before is who a later above under;
+    frames_fit = it.frames_fit;
+    binds = it.binds;
+    takes_traps = it.takes_traps;
+    ignores_pipes = it.ignores_pipes;
+    calls = λ who calls.
+        it.calls who (sym (same-entry (λ (thread : Thread). is_calling thread.doing) refl who) ∙ calls);
+    limit = it.limit;
+  }
+
+  -- **and no other thread notices.** This one had to detach it, so no other one has to.
+  pub detached-kept : (who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q m left
+  detached-kept who differs = IsKept.same (same-entry own_part refl who) refl (λ _ _. refl) (λ empty. empty) (λ is. is)
+      (λ has. has)
+      (record {
+        room = λ _ _. (refl, λ can. can);
+        functions = (refl, refl);
+        children = λ child mine.
+            (assigned-all (λ child (thread : Thread). (q.threads child).detacher ≡ some who → thread.detacher ≡ some who)
+                q.threads other free
+                (λ also. absurd (differs (some-injective _ _ (sym also ∙ its))))
+                (λ _ _ same. same) child mine,
+              same-entry (λ (thread : Thread). thread.handle) refl child);
+      })

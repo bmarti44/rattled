@@ -1,0 +1,77 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Where a process with threads on macOS goes beside the machine:** right behind the start's first part, which copies the
+-- arguments. `aarch64-linux/threads/specs/Started.antt` says it for Linux, where that's the first instruction.
+--
+-- The process has one thread then. So what the program gives is `aarch64-macos/join`'s `Matches`, of that thread's view.
+
+from Arm64Threads.Process use Fate
+from MacosProcess.Loading use File, Launch
+from MacosProcess.Process use Callee
+from MacosThreads.Loading use Starts
+from MacosThreads.Process use Doing, Process, doing_of, registers_of, stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.First use first_with
+from Rattle.macos_join.specs.Lemmas.Relation use Matches
+from Rattle.macos_threads.specs.Lemmas.Relation use State, room_size
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host
+from std.Bool use false, true
+from std.List use []
+from std.Option use Option, none
+from std.Path use ◌≡◌
+
+-- **What holds of the process while the first thread is alone,** but for what that one does.
+pub record IsLone (p : Process) : Type 0 where
+  pub goes_on : p.fate ≡ Fate.goes_on
+  pub count : p.count ≡ 1
+  pub others : (id : ThreadId) → (id ≡ 0 → ⊥) → doing_of p id ≡ Doing.absent
+  pub none_waits : (id : ThreadId) → (id ≡ 0 → ⊥) → stores_waiting p id ≡ []
+  pub none_read : (id : ThreadId) → (id ≡ 0 → ⊥) → (p.threads id).kernel_read ≡ []
+  pub none_to_detach : (id : ThreadId) → (p.threads id).detacher ≡ none
+  pub none_asked : (p.starts ≡ 0) × (p.refused_starts ≡ 0)
+  pub system_bare : (page : ℕ) → p.system page ≡ true → p.pages page ≡ none
+  pub none_unmaps : (page : ℕ) → p.can_unmap page ≡ false
+
+-- And that one is between two instructions, with nothing of its own that waits.
+pub record IsAtRest (p : Process) : Type 0 where
+  pub is_lone : IsLone p
+  pub is_running : doing_of p 0 ≡ Doing.running
+  pub landed : stores_waiting p 0 ≡ []
+  pub quiet : (p.threads 0).kernel_read ≡ []
+
+-- So it is at a program's start.
+pub starts-lone : {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} → Starts file launch frame_room p
+    → IsAtRest p
+starts-lone starts =
+    let (_, _, _, _, _, _, none_unmaps) = starts.first.is_new in
+    record {
+      is_lone = record {
+        goes_on = starts.goes_on;
+        count = starts.has_one.0;
+        others = starts.others;
+        none_waits = λ id _. starts.none_waits id;
+        none_read = λ id _. starts.none_read id;
+        none_to_detach = starts.none_to_detach;
+        none_asked = starts.none_asked;
+        system_bare = starts.first.system_apart;
+        none_unmaps = none_unmaps;
+      };
+      is_running = starts.has_one.1;
+      landed = starts.none_waits 0;
+      quiet = starts.none_read 0;
+    }
+
+-- The machine as it starts. Memory is what the first thread sees, and no store waits.
+abbrev pub first_of : {abi : Abi arm64_program} → Process → State {abi = abi}
+first_of p = first_with (registers_of p 0) (view p 0).bytes
+
+-- **What the program gives there.** A function of libSystem has at most 16 KiB for its frame.
+pub record IsBegun {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (bound : (address : ℕ) → Option Callee) (p : Process) : Type 0 where
+  pub at_rest : IsAtRest p
+  pub one : Matches host bound (first_of p) (view p 0)
+  pub frames_fit : room_size p.frame_room ≤ 32768
