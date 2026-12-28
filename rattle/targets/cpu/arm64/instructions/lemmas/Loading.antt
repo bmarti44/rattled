@@ -1,0 +1,165 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **In a fair run each load that a thread has begun ends** (`load-ends`), whatever the system is.
+--
+-- A load gets each byte once, so it takes no more steps of its own than it has bytes. In a fair run they come, since a thread may
+-- not stay in the middle of a load. Each system says what its steps do to such a thread (`Loader`).
+
+from Rattle.arm64_instructions.specs.Shape use Shape
+mod Loading (shape : Shape) where
+
+from Arm64.State use Registers
+from Arm64Threads.Order use with_byte
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Runs (shape.system) use IsFair, Run
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, has-new, missing, more-with
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from RattleBehavior.Behavior use HangingCalls
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch
+from native.Bool use eqb, eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Process : Type 0
+Process = shape.system.Process
+
+abbrev doing_of : Process → ThreadId → shape.Doing
+doing_of p id = shape.doing (shape.threads p id)
+
+abbrev registers_of : Process → ThreadId → Registers
+registers_of p id = shape.registers (shape.threads p id)
+
+abbrev pub IsOver : Process → Type 0
+IsOver p = shape.system.fate_of p ≡ Fate.goes_on → ⊥
+
+-- The thread has one byte more of its load, and is as it was otherwise.
+pub record GetsByte (id : ThreadId) (part : Range) (got : Patch) (p q : Process) : Type 0 where
+  pub address : ℕ
+  pub is_new : got address ≡ none
+  pub is_inside : in_range part address ≡ true
+  pub registers : registers_of q id ≡ registers_of p id
+  pub doing : doing_of q id ≡ shape.loading (with_byte (shape.memory p) id got address)
+
+-- What a step of its own leaves: the process is over, or the load is, or the thread has one byte more.
+abbrev pub Leaves : ThreadId → Range → Patch → Process → Process → Type 0
+Leaves id part got p q = IsOver q ⊎ (doing_of q id ≡ shape.running) ⊎ GetsByte id part got p q
+
+-- The thread is in the middle of a load, with these registers.
+pub record Loads (id : ThreadId) (registers : Registers) (p : Process) (got : Patch) : Type 0 where
+  pub same : registers_of p id ≡ registers
+  pub doing : doing_of p id ≡ shape.loading got
+
+mod _ {start : Process} (run : Run start) (id : ThreadId) where
+  -- At some time it's done, or the process has ended.
+  abbrev pub IsDone : ℕ → Type 0
+  IsDone now =
+      (later : ℕ) × now ≤ later × (IsOver (run.state later) ⊎ (doing_of (run.state later) id ≡ shape.running))
+
+  -- What a system proves of its steps, in this run, while the thread loads these bytes.
+  pub record Loader (may_hang : HangingCalls) (registers : Registers) (first size : ℕ) : Type 0 where
+    pub own : (now : ℕ) (got : Patch) {q : Process} → Loads id registers (run.state now) got
+        → shape.system.Step (run.state now) (Mover.by_thread id) q
+        → Leaves id (range first size) got (run.state now) q
+    pub others : (now : ℕ) (got : Patch) {q : Process} {mover : Mover} → Loads id registers (run.state now) got
+        → (mover ≡ Mover.by_thread id → ⊥)
+        → shape.system.Step (run.state now) mover q
+        → Loads id registers q got
+    pub goes_on : (now : ℕ) (got : Patch) → Loads id registers (run.state now) got
+        → shape.system.MayStay may_hang (run.state now) id → ⊥
+
+  mod _ {may_hang : HangingCalls} (fair : IsFair may_hang run) {registers : Registers} {first size : ℕ}
+      (loader : Loader may_hang registers first size) where
+    abbrev is_by : Mover → Bool
+    is_by (Mover.by_thread own) = eqb id own
+    is_by _ = false
+
+    by-own : (mover : Mover) → is_by mover ≡ true → mover ≡ Mover.by_thread id
+    by-own (Mover.by_thread own) by = ap Mover.by_thread (sym ((eqb-eq-true_iff id own).0 by))
+    by-own (Mover.by_store _) by = absurd (false≢true by)
+    by-own Mover.by_other by = absurd (false≢true by)
+
+    not-own : (mover : Mover) → is_by mover ≡ false → mover ≡ Mover.by_thread id → ⊥
+    not-own mover isn't is = false≢true (sym isn't ∙ ap is_by is ∙ (eqb-eq-true_iff id id).1 refl)
+
+    abbrev LoadsNow : ℕ → Patch → Type 0
+    LoadsNow now got = Loads id registers (run.state now) got
+
+    abbrev lacks : Patch → ℕ
+    lacks got = missing size first got
+
+    -- What a fair run promises of a thread at some time.
+    abbrev Moves : ℕ → Type 0
+    Moves time =
+        IsOver (run.state time) ⊎ (run.mover time ≡ Mover.by_thread id)
+        ⊎ shape.system.MayStay may_hang (run.state time) id
+
+    abbrev Onward : Patch → Type 0
+    Onward got = (time : ℕ) (more : Patch) → suc (lacks more) ≤ lacks got → LoadsNow time more → IsDone time
+
+    later-done : {now later : ℕ} → now ≤ later → IsDone later → IsDone now
+    later-done before (time, after, done) = (time, omega only (before, after), done)
+
+    after-own : (now : ℕ) (got : Patch) → Onward got → LoadsNow now got → is_by (run.mover now) ≡ true → IsDone now
+    after-own now got onward loads by = elim (run.steps now) [
+      | inr (by_other, _) ↦ absurd (false≢true (sym (ap is_by by_other) ∙ by))
+      | inl step ↦
+          elim (loader.own now got loads
+            (subst (λ mover. shape.system.Step (run.state now) mover (run.state (suc now))) (by-own (run.mover now) by) step)) [
+            | inl over ↦ (suc now, omega, inl over)
+            | inr (inl is) ↦ (suc now, omega, inr is)
+            | inr (inr more) ↦
+                let (low, high) = (and-eq-true_iff _ _).0 more.is_inside in
+                let memory = shape.memory (run.state now) in
+                let new = with_byte memory id got more.address in
+                later-done {now = now} {later = suc now} omega (onward (suc now) new
+                  (fewer size first more.address got new (more-with memory id got more.address)
+                    ((leb-eq-true_iff _ _).0 low) ((ltb-eq-true_iff _ _).0 high) more.is_new
+                    (has-new memory id got more.address))
+                  (record { same = more.registers ∙ loads.same; doing = more.doing }))
+          ]
+    ]
+
+    -- Until its next step nothing of it changes.
+    after-others : (now : ℕ) (got : Patch) → LoadsNow now got → is_by (run.mover now) ≡ false → LoadsNow (suc now) got
+    after-others now got loads isn't =
+        elim (run.steps now) [
+          | inl step ↦ loader.others now got loads (not-own (run.mover now) isn't) step
+          | inr (_, stays) ↦ subst (λ (p : Process). Loads id registers p got) (sym stays) loads
+        ]
+
+    walk : (wait now : ℕ) (got : Patch) → Onward got → LoadsNow now got → Moves (now + wait) → IsDone now
+    walk zero now got onward loads moves = cond-split (is_by (run.mover now))
+        (after-own now got onward loads)
+        (λ isn't.
+          let same : now + 0 ≡ now = omega in
+          elim (subst Moves same moves) [
+            | inl over ↦ (now, omega, inl over)
+            | inr (inl by) ↦ absurd (not-own (run.mover now) isn't by)
+            | inr (inr stays) ↦ absurd (loader.goes_on now got loads stays)
+          ])
+    walk (suc wait) now got onward loads moves = cond-split (is_by (run.mover now))
+        (after-own now got onward loads)
+        (λ isn't.
+          let same : now + suc wait ≡ suc now + wait = omega in
+          later-done {now = now} {later = suc now} omega
+            (walk wait (suc now) got onward (after-others now got loads isn't) (subst Moves same moves)))
+
+    next-step : (now : ℕ) (got : Patch) → LoadsNow now got → Onward got → IsDone now
+    next-step now got loads onward =
+        let (later, after, moves) = fair.to_threads id now in
+        let same : later ≡ now + (later - now) = omega only after in
+        walk (later - now) now got onward loads (subst Moves same moves)
+
+    ends : (most now : ℕ) (got : Patch) → lacks got ≤ most → LoadsNow now got → IsDone now
+    ends zero now got few loads = next-step now got loads (λ _ _ less _. absurd (omega only (few, less)))
+    ends (suc most) now got few loads =
+        next-step now got loads (λ time more less still. ends most time more (omega only (few, less)) still)
+
+    pub load-ends : (now : ℕ) (got : Patch) → LoadsNow now got → IsDone now
+    load-ends now got = ends (lacks got) now got omega
