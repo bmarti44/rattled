@@ -1,0 +1,33 @@
+-- Copyright (c) 2026 Max Proske
+-- Copyright (c) 2026 Mikola Lysenko
+-- SPDX-License-Identifier: MIT
+-- Changed by the Rattled project: three masks of rattle-dragster's `cpu/proofs/Bits.antt`, which follows ratnes, and one of our own.
+-- The license is in `src/third_party/dragster`.
+
+-- What the masks of `decimal` mean as arithmetic.
+
+from RattleGenerated.Prelude use
+    bit_and, cond, eqb, false, not, refl, true, Bool, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌
+from native.Bits use
+    bit_and-bit_not-add, bit_and-two-pow, bit_and-two-pow-sub-one, bit_not, bit_not_of_lt, test_bit, test_bit_def
+from std.Path use ap, subst, ◌∙◌
+
+pub low_half : (n : ℕ) → bit_and n 15 ≡ n % 16
+low_half n = bit_and-two-pow-sub-one 4 n
+
+pub low_byte : (n : ℕ) → bit_and n 255 ≡ n % 256
+low_byte n = bit_and-two-pow-sub-one 8 n
+
+pub high_half : (n : ℕ) → n < 256 → bit_and n 240 ≡ n / 16 * 16
+high_half n small =
+    let is : bit_not 8 15 ≡ 240 = bit_not_of_lt 8 15 omega in
+    let whole : bit_and n 240 + bit_and n 15 % 256 ≡ n % 256 =
+      subst (λ mask. bit_and n mask + bit_and n 15 % 256 ≡ n % 256) is (bit_and-bit_not-add 8 n 15) in
+    omega (whole, low_half n, small)
+
+is_there : (it : Bool) → not (eqb (cond it 128 0) 0) ≡ it
+is_there true = refl
+is_there false = refl
+
+pub top_bit : (n : ℕ) → not (eqb (bit_and n 128) 0) ≡ eqb (n / 128 % 2) 1
+top_bit n = ap (λ it. not (eqb it 0)) (bit_and-two-pow 7 n) ∙ is_there (test_bit n 7) ∙ test_bit_def n 7

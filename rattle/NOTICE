@@ -75,6 +75,14 @@ Apache-2.0 with LLVM's exceptions. See library/std/src/third_party/llvm_libc.
   error_to_string.cpp. The header is that of the first, from which the others' differ only in their titles.
 
 
+rattle-dragster (https://github.com/maxproske/rattle-dragster), commit 78abdafd6334
+MIT. Copyright (c) 2026 Max Proske, and for what it borrows from ratnes Copyright (c) 2026 Mikola Lysenko.
+See tests/prover/found/src/third_party/dragster.
+- decimal.rt there is `adc_decimal` of its cpu/src/ops.rt with other names, and `wrong_sign` with another body
+  too.
+- tests/prover/found/specs/Decimal.antt is from its cpu/specs/Ops.antt, and the masks in
+  tests/prover/found/proofs/Masks.antt follow its cpu/proofs/Bits.antt.
+
 roscopeco's port of this project to ARM64 (https://github.com/roscopeco/rattle), commit 3730cd798
 Apache-2.0. It is a changed version of this product, and its files keep the headers that they had there.
 - In targets/cpu/arm64, the model of the instructions is from it, and so are most of assembler, codegen,
