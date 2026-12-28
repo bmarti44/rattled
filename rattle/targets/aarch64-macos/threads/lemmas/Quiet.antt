@@ -196,7 +196,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           })
           (λ {m} {r} shared served _ _ resumes.
             let result = result_in (registers_of r id) in
-            (_, answers-at-once sound ordered shared.goes_on.0 served.has_task (answers m result)
+            (_, answers-at-once shared.goes_on.0 served.has_task (answers m result)
               (resumes result (has-result (answer_of block) (registers_of r id))))),
          agrees.goes_on.1)
 

@@ -83,6 +83,33 @@ isn't-so false _ = refl
 abbrev pub no_list : ℕ → Bool
 no_list _ = false
 
+-- ## The machine's way back
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} where
+  -- The machine's answer, and its return with these registers.
+  pub answers-at-once : {m : State {abi = abi}} {id : ThreadId} {before after : Registers} {service : Service} {result : ℤ}
+      → m.ended ≡ none
+      → m.tasks id ≡ in_kernel before service entered
+      → KernelStep host m id before service entered (answered result) m
+      → host.kernel.Resumes before result after
+      → ProcessSteps host m [ other_step, other_step ] (record m { tasks = assigned m.tasks id (ready after) })
+  answers-at-once {m} {id} {before} {after} {service} {result} goes_on at answers resumes =
+      let middle : Task (processor_of arm64_program abi) = in_kernel before service (answered result) in
+      subst (λ tasks. ProcessSteps host m [ other_step, other_step ] (record m { tasks = tasks }))
+        (assigned-twice m.tasks id middle (ready after))
+        (ProcessSteps.then_steps id goes_on (ProcessStep.by_kernel at answers)
+          (ProcessSteps.then_steps id goes_on
+            (ProcessStep.by_user (assigned-own m.tasks id middle) (UserStep.resumes resumes)) ProcessSteps.stays))
+
+  -- The answer was there before.
+  pub returns-only : {m : State {abi = abi}} {id : ThreadId} {before after : Registers} {service : Service} {result : ℤ}
+      → m.ended ≡ none
+      → m.tasks id ≡ in_kernel before service (answered result)
+      → host.kernel.Resumes before result after
+      → ProcessSteps host m [ other_step ] (record m { tasks = assigned m.tasks id (ready after) })
+  returns-only {id = id} goes_on at resumes =
+      ProcessSteps.then_steps id goes_on (ProcessStep.by_user at (UserStep.resumes resumes)) ProcessSteps.stays
+
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {first : State {abi = abi}}
     (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
@@ -295,30 +322,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             (ap (any (is_advance_of id)) is_labels ∙ or-first _ ((eqb-eq-true_iff id id).1 refl)) goes_on settles
 
   -- ## Back to the program
-
-  -- The machine's answer, and its return with these registers.
-  pub answers-at-once : {m : State {abi = abi}} {id : ThreadId} {before after : Registers} {service : Service} {result : ℤ}
-      → m.ended ≡ none
-      → m.tasks id ≡ in_kernel before service entered
-      → KernelStep host m id before service entered (answered result) m
-      → host.kernel.Resumes before result after
-      → ProcessSteps host m [ other_step, other_step ] (record m { tasks = assigned m.tasks id (ready after) })
-  answers-at-once {m} {id} {before} {after} {service} {result} goes_on at answers resumes =
-      let middle : Task (processor_of arm64_program abi) = in_kernel before service (answered result) in
-      subst (λ tasks. ProcessSteps host m [ other_step, other_step ] (record m { tasks = tasks }))
-        (assigned-twice m.tasks id middle (ready after))
-        (ProcessSteps.then_steps id goes_on (ProcessStep.by_kernel at answers)
-          (ProcessSteps.then_steps id goes_on
-            (ProcessStep.by_user (assigned-own m.tasks id middle) (UserStep.resumes resumes)) ProcessSteps.stays))
-
-  -- The answer was there before.
-  pub returns-only : {m : State {abi = abi}} {id : ThreadId} {before after : Registers} {service : Service} {result : ℤ}
-      → m.ended ≡ none
-      → m.tasks id ≡ in_kernel before service (answered result)
-      → host.kernel.Resumes before result after
-      → ProcessSteps host m [ other_step ] (record m { tasks = assigned m.tasks id (ready after) })
-  returns-only {id = id} goes_on at resumes =
-      ProcessSteps.then_steps id goes_on (ProcessStep.by_user at (UserStep.resumes resumes)) ProcessSteps.stays
 
   -- `p` is the process where the block began, and from the function's return on the machine has `task`.
   mod _ {p : Process} {id : ThreadId} {block : Block} (comes : comes_back block ≡ true) {listed : ℕ → Bool}

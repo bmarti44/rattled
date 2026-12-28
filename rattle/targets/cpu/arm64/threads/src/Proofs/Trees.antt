@@ -74,7 +74,7 @@ mod _ {abi : its.Abi} (host : Host (its.processor abi)) (Shared : Middle (its.pr
     pub shared : Shared next r
     pub kept : (other : ThreadId) → (other ≡ id → ⊥) → IsKept other m q next r
 
-  pub stands-still : {id : ThreadId} {m : Middle (its.processor abi)} {q r : Process} → Shared m r
+  abbrev pub stands-still : {id : ThreadId} {m : Middle (its.processor abi)} {q r : Process} → Shared m r
       → ((other : ThreadId) → (other ≡ id → ⊥) → IsKept other m q m r)
       → Carries id m q r
   stands-still {m = m} shared kept = record {
@@ -86,7 +86,7 @@ mod _ {abi : its.Abi} (host : Host (its.processor abi)) (Shared : Middle (its.pr
   }
 
   -- Then the next one, from where the first left both.
-  pub then-carries : {id : ThreadId} {m : Middle (its.processor abi)} {q r s : Process} (one : Carries id m q r)
+  abbrev pub then-carries : {id : ThreadId} {m : Middle (its.processor abi)} {q r s : Process} (one : Carries id m q r)
       → Carries id one.next r s
       → Carries id m q s
   then-carries one two = record {
