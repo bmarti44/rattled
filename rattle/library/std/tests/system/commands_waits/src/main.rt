@@ -28,6 +28,7 @@ fn main() -> io::Result<()> {
     a_grandchild_holds_the_pipe()?;
     a_grandchild_writes_without_an_end()?;
     many_at_once()?;
+    one_pipe_twice()?;
     Ok(())
 }
 
@@ -229,5 +230,24 @@ fn many_at_once() -> io::Result<()> {
         running = others;
     }
     println!("many at once: {well}");
+    Ok(())
+}
+
+/// Both fields have the same pipe, with one byte in it. A second read would wait for the program's next byte or its end.
+#[unconfined]
+fn one_pipe_twice() -> io::Result<()> {
+    let mut child = shell("printf x; exec sleep 10").stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
+    child.stderr = match &child.stdout {
+        Some(pipe) => Some(pipe.try_clone()?),
+        None => None,
+    };
+    thread::sleep(Duration::from_millis(300));
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let start = Instant::now();
+    println!("one pipe twice: {:?}", child.wait_reading(&mut stdout, &mut stderr, SHORT)?);
+    println!("it returned in time: {}", start.elapsed() < Duration::from_secs(5));
+    show(&stdout, &stderr);
+    child.kill()?;
+    println!("killed: {:?}", child.wait()?);
     Ok(())
 }
