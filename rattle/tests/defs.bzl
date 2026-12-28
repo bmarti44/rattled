@@ -3,7 +3,8 @@
 # Changed by the Rattled project: an interpreter_test can try many seeds, and an error test can name
 # its edition, and what a program says that runs out of something is checked, and an errors
 # test can have module files or be of a crate that nothing proves, and can run the step for the MIR,
-# and a theorem_test can prove all crates below its own, and a limit on address space works on macOS too.
+# and a theorem_test can prove all crates below its own, and a limit on address space works on macOS too,
+# and a program is proved once for all code generators.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -176,6 +177,7 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
     seed below that number, and so in as many orders of its threads.
     NAME.baseline is the same program from the baseline generator, and it has a test too.
     A program with `o3` or `baseline` has no such twin.
+    The twins differ only in the code generator. So they take NAME's proof, unless they call foreign code.
     With `optimize_too`, NAME.o3 and NAME.o3_crates are built at O3, as one program and crate by crate.
     A verdict, or a build at O3, fails if its first try does.
     With `loopback`, its tests need a network of their own, so they run only when named.
@@ -188,6 +190,8 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
         errors = "//tests:silent.txt" if kwargs.get("proved", True) else said
     rattle_binary(name = name, **({"fallback": False} | kwargs))
     kwargs.pop("fuel", None)
+    if kwargs.get("cc_deps") == None and kwargs.get("rust_deps") == None:
+        kwargs["same_crate_as"] = name
     programs = [name]
     if not kwargs.get("o3") and not kwargs.get("baseline"):
         rattle_binary(name = name + ".baseline", **(kwargs | {"baseline": True}))
