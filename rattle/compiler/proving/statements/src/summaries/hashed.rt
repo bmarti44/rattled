@@ -7,7 +7,7 @@ use super::Summaries;
 use crate::closures::paths::{PathBody, PathCall};
 use base::ItemId;
 use encoding::{Encode, to_payload};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
@@ -25,8 +25,17 @@ fn add_each<T: Encode>(hasher: &mut DefaultHasher, all: &BTreeMap<ItemId, T>) {
 }
 
 impl Summaries {
-    /// It is taken apart whole, so a new field can't be left out unseen.
-    pub fn add_to(&self, hasher: &mut DefaultHasher) {
+    /// Adds what it says of one of the items that `add_to` leaves out.
+    pub fn add_owned_to(&self, id: ItemId, hasher: &mut DefaultHasher) {
+        let found = self.by_id.get(&id);
+        found.is_some().hash(hasher);
+        if let Some(it) = found {
+            add(hasher, it);
+        }
+    }
+
+    /// It is taken apart whole, so a new field can't be left out unseen. The summaries of these statics are.
+    pub fn add_to(&self, owned: &BTreeSet<ItemId>, hasher: &mut DefaultHasher) {
         let Summaries {
             by_id,
             specs,
@@ -53,7 +62,12 @@ impl Summaries {
             counted_impls,
             namesakes,
         } = self;
-        add_each(hasher, by_id);
+        for (id, summary) in by_id {
+            if !owned.contains(id) {
+                id.hash(hasher);
+                add(hasher, summary);
+            }
+        }
         specs.hash(hasher);
         hasher.write_usize(needed.len());
         for (id, all) in needed {
