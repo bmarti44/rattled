@@ -79,11 +79,12 @@ ends-call {image} {at} {readable = readable} {writable = writable} {Along = Alon
     let outside_a : (k : ℕ) → k < 4 → in_frame (a.registers.sp % 2 ^ 64) a.frame_room (a.errno_at + k) ≡ false =
         λ k early. rw (sp_a, frame_a, errno_a) (errno_outside k early) in
     let saved_at = p.registers.sp % 2 ^ 64 - 128 in
-    let on_stack : IsOnStack readable a =
-        (ap readable sp_a ∙ reads.each saved_at omega (omega only reads.is_deep),
-         ap (can_write a.pages) sp_a
-         ∙ subst (λ (at : ℕ). can_write a.pages at ≡ true) {x = wrap saved_at} (omega only reads.is_low)
-             (came.agrees.writes saved_at (writes.each saved_at omega (omega only writes.is_deep))).0) in
+    let on_stack : IsOnStack readable a = λ k early.
+        (ap (λ sp. readable (sp + k)) sp_a ∙ reads.each (saved_at + k) omega (omega only (early, reads.is_deep)),
+         ap (λ sp. can_write a.pages (sp + k)) sp_a
+         ∙ subst (λ (at : ℕ). can_write a.pages at ≡ true) {x = wrap (saved_at + k)} (omega only (early, reads.is_deep, reads.is_low))
+             (came.agrees.writes (saved_at + k)
+               (writes.each (saved_at + k) omega (omega only (early, writes.is_deep)))).0) in
     record {
       agrees = came.agrees;
       along = along;

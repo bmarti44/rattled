@@ -16,6 +16,7 @@ from Rattle.arm64_instructions.specs.Own macos_shape use IsBusy, IsUser, sp_of
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_join.specs.Lemmas.Relation use CanClaim
+from Rattle.macos_thread_calls.specs.ThreadCalls use own_part
 from Rattle.macos_threads.specs.Beside use IsBorn, IsKept, Leaves
 from Rattle.macos_threads.specs.Lemmas.Fitting use busy-fills, same-or-not, user-registers
 from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
@@ -336,7 +337,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   }
 
   others-kept : (who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p next left
-  others-kept who differs = IsKept.same (assigned-other p.threads id entry who differs) (others who differs)
+  others-kept who differs = IsKept.same (ap own_part (assigned-other p.threads id entry who differs)) (others who differs)
       (λ a pins. effect.pins_stay who a differs pins) (effect.empties who differs) (λ is. is) (λ has. has)
       (record {
         room = λ a inside. (effect.rooms_stay who a differs inside, λ can. can);

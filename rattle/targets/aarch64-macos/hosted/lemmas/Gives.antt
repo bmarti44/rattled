@@ -134,10 +134,11 @@ hears-kept {readable = readable} {function = function} {a = a} {b = b} kept hear
       ap (λ sp. in_frame sp b.frame_room (b.errno_at + k)) kept.stack
       ∙ ap (λ p. in_frame (a.registers.sp % 2 ^ 64) p.frame_room (p.errno_at + k)) kept.same
       ∙ hears.apart k early;
-  on_stack =
-      (ap readable kept.stack ∙ hears.on_stack.0,
-       ap (can_write b.pages) kept.stack ∙ ap (λ p. can_write p.pages (a.registers.sp % 2 ^ 64)) kept.same
-       ∙ hears.on_stack.1);
+  on_stack = λ k early.
+      let (mine, may_write) = hears.on_stack k early in
+      (ap (λ sp. readable (sp + k)) kept.stack ∙ mine,
+       ap (λ sp. can_write b.pages (sp + k)) kept.stack ∙ ap (λ p. can_write p.pages (a.registers.sp % 2 ^ 64 + k)) kept.same
+       ∙ may_write);
 }
 
 or-true : (b : Bool) → (b || true) ≡ true

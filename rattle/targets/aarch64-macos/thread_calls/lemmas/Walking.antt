@@ -14,7 +14,7 @@ use MacosProcess.Process as One
 from MacosProcess.Process use Callee, Own
 from MacosThreads.Process use
     Doing, IsHeld, Next, Process, Step, Thread, after_instruction, doing_of, registers_of, stores_waiting, with_doing
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
 from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads
@@ -259,8 +259,10 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
       let landed_now : stores_waiting now id ≡ [] = stays.landed landed in
       let sp : ℕ = p.registers.sp % 2 ^ 64 in
       let same : (registers_of now id).sp % 2 ^ 64 ≡ sp = ap (λ s. s.sp % 2 ^ 64) here.registers in
-      let (room, apart) = alone.has_frame (ap readable same ∙ asks.on_stack.0)
-            (ap (One.can_write now.pages) same ∙ here.may_write sp asks.on_stack.0 asks.on_stack.1) in
+      let (room, apart) = alone.has_frame (λ k early.
+            let (mine, may_write) = asks.on_stack k early in
+            (ap (λ sp. readable (sp + k)) same ∙ mine,
+             ap (λ sp. One.can_write now.pages (sp + k)) same ∙ here.may_write (sp + k) mine may_write)) in
       let there = asks-there ordered before alone running_now here landed_now room asks.has_room.1 in
       (inl (_, can-enter Own.error_address there running_now refl apart), λ r step.
         subst⁻¹ (λ r. Went writable id now r × Path image readable writable id Then r)

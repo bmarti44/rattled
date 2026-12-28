@@ -47,10 +47,11 @@ pub data Moves (image : Image) (rights : Rights) (p : Process) : Type 0 where
       → Step p (after_word p i)
       → Moves image rights p
 
--- The byte at SP is one that the thread saved for itself. So the frame of a function is below all that others may see.
+-- The first bytes from SP on are what the thread saved for itself. So the frame of a function is below all that others may see.
+-- They are 17, one more than the longest list that the words read from the program's memory. So they aren't in such a list.
 abbrev pub IsOnStack : (readable : ℕ → Bool) → Process → Type 0
 IsOnStack readable p =
-    (readable (p.registers.sp % 2 ^ 64) ≡ true) × (can_write p.pages (p.registers.sp % 2 ^ 64) ≡ true)
+    (k : ℕ) → k < 17 → (readable (p.registers.sp % 2 ^ 64 + k) ≡ true) × (can_write p.pages (p.registers.sp % 2 ^ 64 + k) ≡ true)
 
 -- `p` is right before the call of `__error`, which returns to `back`. X16 has the function's address.
 pub record AsksNumber (image : Image) (rights : Rights) (p : Process) (back : ℕ) : Type 0 where
@@ -134,7 +135,8 @@ more-tree {has = has} allows (Tree.asks_number {p = p} back asks runs after) =
         waits = asks.waits;
         is_number = asks.is_number;
         has_room = asks.has_room;
-        on_stack = (allows.reads (p.registers.sp % 2 ^ 64) asks.on_stack.0, asks.on_stack.1);
+        on_stack = λ k early.
+            let (mine, may_write) = asks.on_stack k early in (allows.reads (p.registers.sp % 2 ^ 64 + k) mine, may_write);
       })
       runs (λ a is. more-tree allows (after a is))
 more-tree {image} {given} {has} allows (Tree.advances {p = p} along moves may after) =

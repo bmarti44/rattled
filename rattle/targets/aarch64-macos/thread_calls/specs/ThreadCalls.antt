@@ -20,9 +20,9 @@ from Arm64Threads.Process use Mover
 use MacosProcess.Process as One
 from MacosProcess.Process use Own, Writable, can_write, page_bytes, reads_errno
 from MacosThreads.Process use
-    AreApart, Doing, IsFilled, IsHeld, IsRead, IsWritten, Next, Process, Step, frame_of, registers_of, resumed, stores_waiting,
-    view, with_doing
-from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌, ◌/◌, ◌^◌
+    AreApart, Doing, IsFilled, IsHeld, IsRead, IsWritten, Next, Process, Step, Thread, frame_of, registers_of, resumed,
+    stores_waiting, view, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌/◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
 from Rattle.macos_hosted.specs.Lemmas.InOrder use IsKept
@@ -63,9 +63,11 @@ pub record IsLeftAlone (image : Image) (readable writable : ℕ → Bool) (q : P
   pub reads_low : (address : ℕ) → readable address ≡ true → address < 2 ^ 47
   pub reads_alone : (address : ℕ) → readable address ≡ true → IsFilled q address → ⊥
   pub writes_alone : (address : ℕ) → writable address ≡ true → (IsFilled q address → ⊥) × (IsRead q id address → ⊥)
-  -- If the byte at SP is one that the thread saved, then what is below is its own too, and no other call uses it.
-  pub has_frame : readable ((registers_of q id).sp % 2 ^ 64) ≡ true
-      → can_write q.pages ((registers_of q id).sp % 2 ^ 64) ≡ true
+  -- If the bytes from SP on are what the thread saved, then what is below is its own too, and no other call uses it. One byte
+  -- wouldn't say so: `readable` may also have a list of 16 bytes from the program's memory.
+  pub has_frame : ((k : ℕ) → k < 17
+        → (readable ((registers_of q id).sp % 2 ^ 64 + k) ≡ true)
+          × (can_write q.pages ((registers_of q id).sp % 2 ^ 64 + k) ≡ true))
       → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ]
 
 -- ## One word
@@ -92,9 +94,13 @@ pub data IsAt (p : One.Process) (i : Instr) : Doing → Type 0 where
 
 -- ## A thread's way through a piece
 
+-- All of a thread's entry but who may detach it. Whoever started it changes that at any time.
+abbrev pub own_part : Thread → Thread
+own_part it = record it { detacher = none }
+
 -- What the others leave of the thread, whatever steps they take, and however many of its stores land.
 pub record Stays (readable : ℕ → Bool) (id : ThreadId) (q now : Process) : Type 0 where
-  pub thread : now.threads id ≡ q.threads id
+  pub thread : own_part (now.threads id) ≡ own_part (q.threads id)
   pub shows : (address : ℕ) → IsShown readable (q.threads id).errno_at address
       → seen_by now.memory id address ≡ seen_by q.memory id address
   pub landed : stores_waiting q id ≡ [] → stores_waiting now id ≡ []

@@ -136,11 +136,15 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
             sym (here.follows.bound ∙ ap (λ (r : One.Process). r.bound) here.arrived.same) in
       let sp : (view q id).registers.sp % 2 ^ 64 ≡ bottom =
             ap (λ (s : Registers). s.sp % 2 ^ 64) here.follows.registers ∙ here.arrived.sp in
-      let saved : readable bottom ≡ true = stands.reads.each bottom omega (omega only stands.reads.is_deep) in
-      let writes : can_write q.pages bottom ≡ true =
-            subst (λ (a : ℕ). can_write q.pages a ≡ true) {x = wrap bottom} (omega only stands.writes.is_low)
-              (alone.agrees.writes bottom (stands.writes.each bottom omega (omega only stands.writes.is_deep))).0 in
-      let frame = (alone.has_frame (ap readable sp ∙ saved) (ap (can_write q.pages) sp ∙ writes)).0 in
+      let saved = λ (k : ℕ) (early : k < 17).
+            stands.reads.each (bottom + k) omega (omega only (early, stands.reads.is_deep)) in
+      let writes = λ (k : ℕ) (early : k < 17).
+            subst (λ (a : ℕ). can_write q.pages a ≡ true) {x = wrap (bottom + k)}
+              (omega only (early, stands.writes.is_deep, stands.writes.is_low))
+              (alone.agrees.writes (bottom + k)
+                (stands.writes.each (bottom + k) omega (omega only (early, stands.writes.is_deep)))).0 in
+      let frame = (alone.has_frame λ k early.
+            (ap (λ at. readable (at + k)) sp ∙ saved k early, ap (λ at. can_write q.pages (at + k)) sp ∙ writes k early)).0 in
       record {
         agrees = agrees-anywhere alone.agrees p.registers;
         to = stands.to;
