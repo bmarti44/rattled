@@ -251,6 +251,23 @@ class PlantedFaults(unittest.TestCase):
         self.append("rattle/library/std/generate-allowances.py", "# x\n")
         self.assertRegex(self.check(), "^PASS")
 
+    def test_rules_of_threads_that_a_test_has_a_copy_of(self):
+        order = "rattle/targets/cpu/arm64/threads/src/Order.antt"
+        self.append(order, "\n-- x\n")
+        self.assertRegex(self.check(), "^PASS")
+        rule = "  pub is_in_order : IsInOrder p id i (access_of i (registers_of p id))\n"
+        for system in ["linux", "macos"]:
+            process = self.copy / f"rattle/targets/os/{system}/threads/src/Process.antt"
+            text = process.read_text(encoding="utf-8")
+            self.assertIn(rule, text)
+            process.write_text(text.replace(rule, ""), encoding="utf-8")
+            self.assertEqual(self.check(), "FAIL copied", system)
+            process.write_text(text, encoding="utf-8")
+        (self.copy / order).unlink()
+        found = "".join(check.copied(check.Tree(self.copy, "origin/main")))
+        self.assertIn(f"{order} isn't there", found)
+        self.assertNotIn("write", found)
+
     def test_unformatted_rust(self):
         self.append("antt/crates/antt-bytes/src/lib.rs", "// Changed by the Rattled project.\nfn  spaces() {}\n")
         self.assertEqual(self.check(), "FAIL rust")
