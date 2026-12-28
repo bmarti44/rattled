@@ -9,30 +9,21 @@ from Arm64.State use Registers
 from LinuxCalls.Table use rows
 from LinuxProcess.Proofs.Fair use OfRow, found-in, rows-reply
 from Arm64Threads.Order use Acts, Lands, Passes
+from Arm64Threads.Proofs.Buffers use assigned-other
 from LinuxThreads.Process use Doing, Mover, Next, Process, Step, Thread, doing_of, sleeps_at, view
 from LinuxThreads.Proofs.Decided use can_go, next-can
 from LinuxThreads.Proofs.Started use AreWell, IsUnused, IsWell, WaitsWell, has-started
-from LinuxThreads.Runs use Path
 from MacosProcess.Proofs.Bytes use by_test
 from Prim.Native.Nat use suc, ℕ, ◌<◌
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Buffered, Store, assigned
-from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.Bool use eqb
 from native.Decide use dec_lt
 from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
--- ## Tables of threads
-
-pub assigned-other : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) (other : ThreadId) → (other ≡ id → ⊥)
-    → assigned table id new other ≡ table other
-assigned-other table id new other differs =
-    ap (λ is. cond is new (table other)) ((eqb-eq-false_iff other id).1 differs)
-
-pub assigned-own : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) (other : ThreadId) → other ≡ id
-    → assigned table id new other ≡ new
-assigned-own table id new other is = ap (λ it. cond it new (table other)) ((eqb-eq-true_iff other id).1 is)
+-- ## The threads, and their stores
 
 mod _ {threads : ThreadId → Thread} {count : ℕ} {buffers : ThreadId → List Store}
     (well : AreWell threads count buffers) where
@@ -202,10 +193,6 @@ step-keeps {p} (Step.replies id asked reads _ _ _ is _ _ _) well =
     changes (stores well _ low) _ low tt
 step-keeps (Step.breaks_pipe _ _ _ _ _ _) well = well
 step-keeps (Step.is_killed _ _) well = well
-
-pub path-keeps : {count : ℕ} {start now : Process} → Path count start now → IsWell start → IsWell now
-path-keeps Path.here well = well
-path-keeps (Path.further path step) well = step-keeps step (path-keeps path well)
 
 -- What is alive after a step was so before it.
 pub was-alive : {p : Process} {mover : Mover} {after : Process} → Step p mover after → after.killed ≡ false

@@ -15,5 +15,6 @@ antt_library(
         "//logic/semantics/language",
         "//logic/semantics/memory",
         "//targets/cpu/arm64/model",
+        "//targets/os/macos/process",  # only `src/Proofs` uses it. It goes once those lemmas have a shared place
     ],
 )

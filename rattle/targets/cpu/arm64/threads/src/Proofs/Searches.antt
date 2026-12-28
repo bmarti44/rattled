@@ -1,0 +1,136 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Whatever speaks of every thread, or of every address that a call uses, is decided by a search that ends: only so many threads
+-- have ever started, and a range has an end.
+
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Stores use inside, is-inside
+from MacosProcess.Proofs.Decide use both, decide-as, decide-test, each-below, implies, impossible, some-below
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from RattleLanguage.Bytes use Range, in_range
+from RattleMemory.Memory use ThreadId
+from native.Decide use dec_lt, ℕ_discrete
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, ◌≡◌
+
+-- ## Tests
+
+pub split : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+split true _ _ = inl refl
+split false _ is = inr is
+
+or-first : (a b : Bool) → a ≡ true → (a || b) ≡ true
+or-first true _ _ = refl
+or-first false _ never = absurd (false≢true never)
+
+or-second : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or-second true _ _ = refl
+or-second false _ is = is
+
+-- ## Every address of a range
+
+pub each-in : {P : ℕ → Type 0} (part : Range) → ((address : ℕ) → Dec (P address))
+    → Dec ((address : ℕ) → in_range part address ≡ true → P address)
+each-in {P} part decide =
+    decide-as
+      (λ holds address within.
+        let (low, high) = is-inside part.start part.size address within in
+        let same : part.start + (address - part.start) ≡ address = omega only low in
+        subst P same (holds (address - part.start) (omega only (low, high))))
+      (λ holds i low. holds (part.start + i) (inside part.start part.size (part.start + i) omega (omega only low)))
+      (each-below {P = λ i. P (part.start + i)} part.size λ i. decide (part.start + i))
+
+pub some-in : {P : ℕ → Type 0} (part : Range) → ((address : ℕ) → Dec (P address))
+    → Dec ((address : ℕ) × (in_range part address ≡ true) × P address)
+some-in {P} part decide =
+    decide-as
+      (λ found. (part.start + found.0, inside part.start part.size (part.start + found.0) omega (omega only found.1), found.2))
+      (λ found.
+        let (low, high) = is-inside part.start part.size found.0 found.1 in
+        let same : found.0 ≡ part.start + (found.0 - part.start) = omega only low in
+        (found.0 - part.start, omega only (low, high), subst P same found.2))
+      (some-below {P = λ i. P (part.start + i)} part.size λ i. decide (part.start + i))
+
+pub each-among : {P : ℕ → Type 0} (parts : List Range) → ((address : ℕ) → Dec (P address))
+    → Dec ((address : ℕ) → is_among parts address ≡ true → P address)
+each-among [] _ = yes λ _ never. absurd (false≢true never)
+each-among {P} (part ∷ rest) decide =
+    decide-as {P = ((address : ℕ) → in_range part address ≡ true → P address)
+        × ((address : ℕ) → is_among rest address ≡ true → P address)}
+      (λ holds address is.
+        elim (split (in_range part address) (is_among rest address) is) [
+          | inl here ↦ holds.0 address here
+          | inr there ↦ holds.1 address there
+        ])
+      (λ holds.
+        (λ address here. holds address (or-first (in_range part address) (is_among rest address) here),
+         λ address there. holds address (or-second (in_range part address) (is_among rest address) there)))
+      (both (each-in part decide) (each-among rest decide))
+
+-- ## Every thread
+
+-- From `count` on none has started.
+mod _ (count : ℕ) where
+  pub some-thread : {P : ThreadId → Type 0} → ((id : ThreadId) → count ≤ id → P id → ⊥) → ((id : ThreadId) → Dec (P id))
+      → Dec ((id : ThreadId) × P id)
+  some-thread {P} none_beyond decide =
+      decide-as (λ found. (found.0, found.2))
+        (λ found.
+          elim (dec_lt found.0 count) [
+            | yes low ↦ (found.0, low, found.1)
+            | no high ↦ absurd (none_beyond found.0 (omega only high) found.1)
+          ])
+        (some-below {P = P} count decide)
+
+  pub each-thread : {P : ThreadId → Type 0} → ((id : ThreadId) → count ≤ id → P id) → ((id : ThreadId) → Dec (P id))
+      → Dec ((id : ThreadId) → P id)
+  each-thread {P} all_beyond decide =
+      decide-as
+        (λ below id.
+          elim (dec_lt id count) [
+            | yes low ↦ below id low
+            | no high ↦ all_beyond id (omega only high)
+          ])
+        (λ all id _. all id) (each-below {P = P} count decide)
+
+  -- ## What the threads' calls use
+
+  mod _ (fills reads : ThreadId → List Range)
+      (fills_nothing : (id : ThreadId) → count ≤ id → fills id ≡ [])
+      (reads_nothing : (id : ThreadId) → count ≤ id → reads id ≡ []) where
+    lends-none : (lent : List Range) (address : ℕ) → lent ≡ [] → is_among lent address ≡ true → ⊥
+    lends-none _ address nothing is = false≢true (subst (λ parts. is_among parts address ≡ true) nothing is)
+
+    abbrev pub IsFilled : ℕ → Type 0
+    IsFilled address = (other : ThreadId) × (is_among (fills other) address ≡ true)
+
+    abbrev pub IsRead : ThreadId → ℕ → Type 0
+    IsRead id address = (other : ThreadId) × (other ≡ id → ⊥) × (is_among (reads other) address ≡ true)
+
+    is-filled : (address : ℕ) → Dec (IsFilled address)
+    is-filled address =
+        some-thread {P = λ other. is_among (fills other) address ≡ true}
+          (λ other beyond. lends-none (fills other) address (fills_nothing other beyond))
+          λ other. decide-test (is_among (fills other) address)
+
+    pub is-read : (id : ThreadId) (address : ℕ) → Dec (IsRead id address)
+    is-read id address =
+        decide-as (λ found. (found.0, found.1.0, found.1.1)) (λ found. (found.0, (found.1, found.2)))
+          (some-thread {P = λ other. (other ≡ id → ⊥) × (is_among (reads other) address ≡ true)}
+            (λ other beyond is. lends-none (reads other) address (reads_nothing other beyond) is.1)
+            λ other. both (implies (ℕ_discrete other id) impossible) (decide-test (is_among (reads other) address)))
+
+    pub not-filled : (address : ℕ) → Dec (IsFilled address → ⊥)
+    not-filled address = implies (is-filled address) impossible
+
+    pub not-used : (id : ThreadId) (address : ℕ) → Dec ((IsFilled address → ⊥) × (IsRead id address → ⊥))
+    not-used id address = both (not-filled address) (implies (is-read id address) impossible)
+
+    -- That what a call uses is no other call's.
+    pub none-shared : (id : ThreadId) (read filled : List Range)
+        → Dec (((address : ℕ) → is_among read address ≡ true → IsFilled address → ⊥)
+          × ((address : ℕ) → is_among filled address ≡ true → (IsFilled address → ⊥) × (IsRead id address → ⊥)))
+    none-shared id read filled = both (each-among read not-filled) (each-among filled (not-used id))
