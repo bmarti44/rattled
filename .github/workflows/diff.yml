@@ -1,4 +1,5 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. What an empty proved program reads and does, step by step (trial/reads.py). It takes one machine for about 20
+# minutes and builds nothing: it takes the compiler and the library that the run of release 0.2.0 packed.
 
 name: Diff
 
@@ -6,47 +7,61 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: How often each step runs
+        default: "5"
 
 permissions:
   contents: read
+  actions: read
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  diff:
+  fixed-cost:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Get the packed release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          mkdir -p /mnt/r 2> /dev/null || sudo install -d -o "$USER" /mnt/r
+          cd /mnt/r
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18047079244/zip" > packed.zip
+          unzip -q packed.zip rattled-0.2.0-x86_64-linux.tar.zst
+          rm packed.zip
+          echo "504733315ea7999ec4366656d3dfe56b14916fb565373e19c604303405e0390a  rattled-0.2.0-x86_64-linux.tar.zst" | sha256sum --check
+          zstd -dc --long=27 rattled-0.2.0-x86_64-linux.tar.zst | tar -x --strip-components=1
+          rm rattled-0.2.0-x86_64-linux.tar.zst
+          cat rattle/build/VERSION
+          df -h /mnt/r
 
-      - name: Compare
+      - name: Get perf and strace
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y strace time linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+          lscpu | grep 'Model name'
+
+      - name: Measure
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+          ROUNDS: ${{ inputs.target }}
+        run: python3 -I trial/reads.py /mnt/r/rattle out | tee said
 
-      - name: Keep the difference
+      - name: Keep the numbers
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: fixed-cost
+          path: |
+            out
+            said
+          if-no-files-found: ignore
