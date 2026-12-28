@@ -9,7 +9,7 @@ from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Buffered, Patch, seen_by
-from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, cond, false, false≢true, true
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌≡◌
@@ -66,3 +66,8 @@ more-with memory id got address other = by_test (eqb other address) (seen_by mem
     by_test : (b : Bool) (byte : ℕ) → is_some (got other) ≡ true → is_some (cond b (some byte) (got other)) ≡ true
     by_test true _ _ = refl
     by_test false _ has = has
+
+pub has-new : (memory : Buffered) (id : ThreadId) (got : Patch) (address : ℕ)
+    → is_some (with_byte memory id got address address) ≡ true
+has-new memory id got address =
+    ap (λ b. is_some (cond b (some (seen_by memory id address)) (got address))) ((eqb-eq-true_iff address address).1 refl)

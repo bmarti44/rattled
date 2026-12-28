@@ -3,31 +3,31 @@
 
 -- **What a step of a thread in its own code leaves.** Such a step changes the thread's own entry, and memory in one of three
 -- ways: not at all, by stores that wait behind the thread's others, or by an update that all see at once. So this says for each
--- of them that the two still agree, and that every other thread finds what it needs.
+-- of them that the two still agree, and that every other thread finds what it needs (`Own.leaves`).
 
-from Arm64Threads.Order use waits_at, with_stores
-from Arm64Threads.Proofs.Memories use Effect as BothEffect, Others, adds-both, leaves-both, updates-both
+from Arm64.State use Registers
+from Arm64Threads.Proofs.Memories use Effect as BothEffect, Others
 from LinuxThreads.Process use Doing, Process, Thread, doing_of, is_among, lent_to_fill, lent_to_read, sleeps_at
 from LinuxThreads.Runs use MayStay
 from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Lemmas.Pages use isn't-so
-from Rattle.linux_thread_calls.specs.Lemmas.Moving use IsBusy
-from Rattle.linux_threads.specs.Beside use IsBorn, IsKept, Leaves, Onward, Place, Turn
-from Arm64Threads.Proofs.Buffers use IsBytes, assigned-all, assigned-other, assigned-own
+from Rattle.arm64_instructions.specs.Own linux_shape use IsBusy, IsUser
+from Rattle.linux_threads.specs.Beside use IsBorn, IsKept, Leaves
+from Arm64Threads.Proofs.Buffers use assigned-all, assigned-other, assigned-own
 from Rattle.linux_threads.specs.Lemmas.Remaining use agrees-with, layout, memories, pinned_by
-from Rattle.linux_threads.specs.Relation use Agrees, AreBytes, Faces, is_calling
+from Rattle.linux_threads.specs.Relation use Agrees, Faces, is_calling
+from Rattle.linux_threads.specs.Threads use linux_shape
 from RattleBehavior.Behavior use HangingCalls
 from RattleFunction.Processor use Processor
-from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Buffered, Log, Patch, Store, assigned, patched
-from RattleThreads.Machine use Host, Process as Middle, Task, absent, executing, ready, sleeps_at as machine_sleeps_at
+from RattleThreads.Buffers use Buffered, assigned
+from RattleThreads.Machine use Host, Process as Middle, Task, absent, sleeps_at as machine_sleeps_at
 from RattleThreads.Runs use is_pinned
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
-from std.Bool use Bool, false, false≢true, true
-from std.List use List, [], ◌++◌
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use [], ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -39,10 +39,6 @@ same-or-not one other = by_test (eqb one other) refl
     by_test false differs = inr ((eqb-eq-false_iff one other).0 differs)
 
 -- ## A thread in its own code
-
-pub data IsUser {processor : Processor} : Task processor → Type 0 where
-  at_rest : {registers : processor.Registers} → IsUser (ready registers)
-  at_work : {start : processor.Registers} {log : Log} → IsUser (executing start log)
 
 abbrev is_gone : Doing → Bool
 is_gone Doing.absent = true
@@ -146,44 +142,13 @@ other-face {task = task} {p = p} id threads memory same face =
       rests = after.rests;
     }
 
--- ## What it does to memory
+-- ## What its step leaves
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
     {p : Process} (it : Agrees host now p) (id : ThreadId) where
   -- Memory of either after the step, and all that anyone asks of the two.
-  abbrev pub Effect : (after fresh : Buffered) → Type 0
+  abbrev Effect : (after fresh : Buffered) → Type 0
   Effect = BothEffect (layout it) (pinned_by it) (memories it) id (Others id)
-
-  pub leaves-memory : Effect now.memory p.memory
-  leaves-memory =
-      let both = leaves-both (layout it) (pinned_by it) (memories it) id in
-      record {
-        memories = both.memories;
-        image_stays = both.image_stays;
-        pins_stay = λ who a _. both.pins_stay who a tt;
-        rooms_stay = λ who a _. both.rooms_stay who a tt;
-        empties = λ who _. both.empties who tt;
-      }
-
-  pub adds-stores : (new : List Store) (after : Buffered)
-      → after.ram ≡ now.memory.ram
-      → ((who : ThreadId) → after.buffers who ≡ assigned now.memory.buffers id (now.memory.buffers id ++ new) who)
-      → AreBytes new
-      → ((a : ℕ) → waits_at new a ≡ true → is_some (host.image.bytes a) ≡ true → ⊥)
-      → Effect after (with_stores p.memory id new)
-  adds-stores = adds-both (layout it) (pinned_by it) (memories it) id (λ never. never)
-
-  -- All see it at once, so nothing that the kernel is using for another thread may change.
-  pub updates-memory : (new : Patch)
-      → IsBytes new
-      → ((a : ℕ) → is_some (new a) ≡ true → is_some (host.image.bytes a) ≡ true → ⊥)
-      → ((who : ThreadId) (a : ℕ) → (who ≡ id → ⊥) → is_some (new a) ≡ true → is_pinned (now.tasks who) a ≡ true
-          → patched new now.memory.ram a ≡ now.memory.ram a)
-      → Effect (record now.memory { ram = patched new now.memory.ram }) (record p.memory { ram = patched new p.memory.ram })
-  updates-memory new are apart =
-      updates-both (layout it) (pinned_by it) (memories it) id new are apart (λ _ _ _ _ never. false≢true never)
-
-  -- ## The two after it
 
   mod _ (tasks : ThreadId → Task (processor_of arm64_program abi)) (stable : ThreadId → ℕ → Bool) (thread : Thread)
       {after fresh : Buffered} (others : (who : ThreadId) → (who ≡ id → ⊥) → tasks who ≡ now.tasks who)
@@ -243,24 +208,36 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             ∙ born.was_absent)
     ]
 
--- ## From one step to a place
+-- ## All of it
 
-mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
-    (first : Middle (processor_of arm64_program abi)) where
-  -- What `from_ready` asks of a step.
-  abbrev pub Goes : ThreadId → Middle (processor_of arm64_program abi) → Process → Process → Type 0
-  Goes id now p q = Onward host first (Agrees host) id now p q × ((child : ThreadId) → IsBorn child p q → ⊥)
+quiet-after : (b : Bool) (thread : Thread) (registers : Registers) (doing : Doing) → IsQuiet thread
+    → IsQuiet (record { registers = registers; doing = doing; kernel_read = cond b [] thread.kernel_read })
+quiet-after true _ _ _ _ = λ _. refl
+quiet-after false _ _ _ quiet = quiet
 
-  -- A thread is where each of its next steps goes on.
-  pub inside-of : {id : ThreadId} {is_due : Bool} {now : Middle (processor_of arm64_program abi)} {p : Process}
-      → ((turn : Turn host first (Agrees host) id now p) → Goes id turn.middle turn.before turn.after)
-      → Place host first (Agrees host) id is_due now p
-  inside-of goes = Place.is_inside
-      (λ turn. (goes turn).0.next)
-      (λ turn. (goes turn).0.labels)
-      (λ turn. (goes turn).0.is_due)
-      (λ turn. (goes turn).0.steps)
-      (λ turn. (goes turn).0.leaves)
-      (λ turn _. (goes turn).0.advances)
-      (λ turn goes_on. (goes turn).0.place goes_on)
-      (λ turn child _ born. absurd ((goes turn).1 child born))
+calls-nothing : {doing : Doing} → IsBusy doing → is_calling doing ≡ false
+calls-nothing IsBusy.runs = refl
+calls-nothing IsBusy.loads = refl
+
+-- **What the shared proof about instructions asks for:** the thread has these registers now, does this, and memory is so.
+pub step-leaves : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+    {first now : Middle (processor_of arm64_program abi)} {p : Process} (it : Agrees host now p) (id : ThreadId)
+    → IsUser (now.tasks id)
+    → IsBusy (doing_of p id)
+    → (tasks : ThreadId → Task (processor_of arm64_program abi)) (stable : ThreadId → ℕ → Bool)
+    → ((who : ThreadId) → (who ≡ id → ⊥) → tasks who ≡ now.tasks who)
+    → IsUser (tasks id)
+    → (clears : Bool) (registers : Registers) {doing : Doing} {after fresh : Buffered}
+    → IsBusy doing
+    → BothEffect (layout it) (pinned_by it) (memories it) id (Others id) after fresh
+    → Leaves host first (Agrees host) id now p (record now { tasks = tasks; memory = after; stable = stable })
+        (linux_shape.with_own p id clears registers doing fresh)
+      × ((child : ThreadId) → IsBorn child p (linux_shape.with_own p id clears registers doing fresh) → ⊥)
+step-leaves {p = p} it id user busy tasks stable others still clears registers {doing} is_busy effect =
+    let thread : Thread =
+      record { registers = registers; doing = doing; kernel_read = cond clears [] (p.threads id).kernel_read } in
+    let there = busy-there busy in
+    let own = own-face it id tasks stable thread others there effect still refl is_busy refl
+      (quiet-after clears (p.threads id) registers doing (quiet-of user busy refl (it.faces id))) in
+    (settled it id tasks stable thread others there effect own (calls-nothing is_busy),
+      none-born it id tasks stable thread others there effect)
