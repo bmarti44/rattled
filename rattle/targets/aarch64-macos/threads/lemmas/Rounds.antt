@@ -180,7 +180,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           is_aligned = can.is_aligned;
           each = λ a above under.
               or-second (is_some (host.image.bytes a))
-                (or-first (is_saved (registers_of p id) a) {b = listed a} (inside (sp - 128) 128 a above (omega only (under, deep))));
+                (or-first (is_saved (registers_of p id) a) {b = listed a} (inside (sp - 144) 144 a (omega only above) (omega only (under, deep))));
         };
         writes = record {
           is_deep = omega only deep;
@@ -432,7 +432,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           (λ _ never _. false≢true never) (λ _ _ _ there served then. home there served then) path there served
       where
         in-save : (a : ℕ) → start.sp % 2 ^ 64 - 128 ≤ a → a < start.sp % 2 ^ 64 → is_saved start a ≡ true
-        in-save a above under = inside (start.sp % 2 ^ 64 - 128) 128 a above (omega only (under, stands.reads.is_deep))
+        in-save a above under =
+            inside (start.sp % 2 ^ 64 - 144) 144 a (omega only above) (omega only (under, stands.has_room, stands.reads.is_deep))
 
         home : {m : State {abi = abi}} {x r : Process} (there : Carries host Both id m x r)
             → IsServedAt host bound first id task p.frame_room there.next r

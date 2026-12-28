@@ -41,9 +41,10 @@ nothing-there : (it : Option ℕ) → ((x : ℕ) → it ≡ some x → ⊥) → 
 nothing-there none _ = refl
 nothing-there (some x) never = absurd (never x refl)
 
--- The bytes that a block saves the thread's registers in.
+-- The bytes that a piece saves the thread's registers in. A block takes 128 of them. A thread's start has the new one's handle
+-- above its 128.
 abbrev pub is_saved : Registers → ℕ → Bool
-is_saved before = in_range (range (before.sp % 2 ^ 64 - 128) 128)
+is_saved before = in_range (range (before.sp % 2 ^ 64 - 144) 144)
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) where
@@ -87,7 +88,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     pub saved-below : (a : ℕ) → is_saved s a ≡ true → is_below p.frame_room s a ≡ true
     saved-below a saved =
-        let (above, under) = is-inside (s.sp % 2 ^ 64 - 128) 128 a saved in
+        let (above, under) = is-inside (s.sp % 2 ^ 64 - 144) 144 a saved in
         let deep = can-work.is_deep.0 in
         inside (s.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a (omega only above)
           (omega only (under, deep))

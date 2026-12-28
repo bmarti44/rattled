@@ -35,7 +35,7 @@ from Rattle.runtime.types use Int
 from RattleBehavior.Behavior use exited
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Kernel use ends_process
-from RattleThreads.Machine use Host, Label, ready, sleeps_at as machine_sleeps_at, Task
+from RattleThreads.Machine use Host, Label, ready, Task
 from RattleThreads.Runs use IsSound, ProcessSteps
 from std.Bool use false≢true, true, Bool
 from std.List use List

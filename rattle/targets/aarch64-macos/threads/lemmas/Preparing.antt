@@ -161,6 +161,7 @@ sets-both {abi} {host} {id = id} {m} {now} {q} it kept =
       code = it.code;
       unclaimed = it.unclaimed;
       stack_apart = it.stack_apart;
+      frames_fit = it.frames_fit;
       binds = it.binds;
       takes_traps = it.takes_traps;
       ignores_pipes = λ _. refl;

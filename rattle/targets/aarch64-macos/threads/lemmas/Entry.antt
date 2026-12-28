@@ -309,6 +309,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       stack_apart = λ s before is who later a above under.
           let (first, there, same) = registers-before 0 s is in
           same-room who a ∙ it.stack_apart first before there who later a above (subst (λ sp. a < sp) (sym same) under);
+      frames_fit = it.frames_fit;
       binds = it.binds;
       takes_traps = it.takes_traps;
       ignores_pipes = it.ignores_pipes;

@@ -210,14 +210,14 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     -- enough for both ends.
     sp-inside : (sp : ℕ)
         → ((k : ℕ) → k < 17 → (may_load (sp + k) ≡ true) × (host.image.bytes (sp + k) ≡ none))
-        → (before.sp % 2 ^ 64 - 128 ≤ sp) × (sp < before.sp % 2 ^ 64)
+        → (before.sp % 2 ^ 64 - 144 ≤ sp) × (sp < before.sp % 2 ^ 64)
     sp-inside sp each = elim (kind-of 0 (omega only tt)) [
       | inl first ↦
-          let (above, under) = is-inside (before.sp % 2 ^ 64 - 128) 128 (sp + 0) first in
+          let (above, under) = is-inside (before.sp % 2 ^ 64 - 144) 144 (sp + 0) first in
           (omega only above, omega only (under, deep))
       | inr first ↦ elim (kind-of 16 (omega only tt)) [
           | inl last ↦
-              let (above, under) = is-inside (before.sp % 2 ^ 64 - 128) 128 (sp + 16) last in
+              let (above, under) = is-inside (before.sp % 2 ^ 64 - 144) 144 (sp + 16) last in
               absurd (room-unknown it id (sp + 0)
                 (in-room (sp + 0) (below (sp + 0) (omega only (above, deep)) (omega only (under, deep))))
                 (listed-known (sp + 0) first))

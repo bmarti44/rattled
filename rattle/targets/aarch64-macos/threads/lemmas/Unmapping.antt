@@ -635,7 +635,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                           | inl saved ↦ saved
                           | inr never ↦ absurd (false≢true never)
                         ] in
-                  omega (is-inside (start.sp % 2 ^ 64 - 128) 128 a saved, stands.has_room)
+                  omega (is-inside (start.sp % 2 ^ 64 - 144) 144 a saved, stands.has_room)
 
       left : (one ≡ record (view q id) {
             registers = one.registers;

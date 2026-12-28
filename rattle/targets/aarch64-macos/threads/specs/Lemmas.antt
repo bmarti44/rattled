@@ -35,3 +35,5 @@ pub mod Routines
 pub mod Ends
 pub mod Exits
 pub mod Rows
+pub mod Births
+pub mod Detaching

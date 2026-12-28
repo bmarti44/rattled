@@ -33,7 +33,7 @@ from Rattle.macos_thread_calls.specs.Lemmas.Bare use StandsBare, bare-enters, ba
 from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
 from Rattle.macos_thread_calls.specs.Lemmas.Exiting use ends-itself, stands-at-end
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
-from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Path
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Path, own_part
 from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
 from Rattle.macos_threads.specs.Lemmas.Enters use enters-own, none-long, none-pinned
 from Rattle.macos_threads.specs.Lemmas.Entry use other-face
@@ -327,6 +327,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         false≢true
           (sym (it.stack_apart s before (sym (ap registers_in (same-task 0 not_first)) ∙ is) who not_the_first a above under)
             ∙ (room-before who a inside).1);
+    frames_fit = it.frames_fit;
     binds = it.binds;
     takes_traps = it.takes_traps;
     ignores_pipes = it.ignores_pipes;
@@ -344,7 +345,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
   -- **And no other thread notices.**
   pub ended-kept : (who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q next left
-  ended-kept who differs = IsKept.same (same-thread who differs) (same-task who differs) (λ _ _. refl) (λ empty. empty)
+  ended-kept who differs = IsKept.same (ap own_part (same-thread who differs)) (same-task who differs) (λ _ _. refl) (λ empty. empty)
       (λ is. is) (λ has. has)
       (record {
         room = λ a inside. (refl, λ can. same-writes a (others-off who a differs inside) ∙ can);

@@ -44,7 +44,7 @@ mod _ (image : Image) {p : Process} {id : ThreadId} (can : CanWork p id (registe
   routine-restores c above below =
       or-second (is_some (image.bytes c))
         (or-first (is_saved start c) {b = no_list c}
-          (inside (top - 128) 128 c (omega only (above, routine-sp)) (omega only (below, routine-sp, can.is_deep.0))))
+          (inside (top - 144) 144 c (omega only (above, routine-sp)) (omega only (below, routine-sp, can.is_deep.0))))
 
   -- and write there.
   pub routine-enters : start.pc % 4 ≡ 0 → MayEnter (is_below p.frame_room start) start
@@ -65,7 +65,7 @@ mod _ (image : Image) {p : Process} {id : ThreadId} (can : CanWork p id (registe
     is_aligned = can.is_aligned;
     each = λ a above under.
         or-second (is_some (image.bytes a))
-          (or-first (is_saved start a) {b = no_list a} (inside (top - 128) 128 a above (omega only (under, can.is_deep.0))));
+          (or-first (is_saved start a) {b = no_list a} (inside (top - 144) 144 a (omega only above) (omega only (under, can.is_deep.0))));
   }
 
   pub routine-stores : HasBytes (is_below p.frame_room start) start.sp
