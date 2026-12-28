@@ -53,6 +53,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          grep --max-count=1 'model name' /proc/cpuinfo
           ours/tools/ci/make-room 32
           ours/tools/ci/get-compiler ours
           gh release download toolchain --repo "$GITHUB_REPOSITORY" --pattern "$UPSTREAM_COMPILER.zst"
