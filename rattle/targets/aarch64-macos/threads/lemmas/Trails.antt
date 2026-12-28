@@ -37,7 +37,7 @@ from RattleThreads.Machine use
 from RattleThreads.Kernel use Service, found_in
 from RattleThreads.Runs use IsSound, ProcessSteps, is_pinned
 from std.Bool use Bool, false, false≢true, true, ◌||◌
-from std.List use List, [], ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌

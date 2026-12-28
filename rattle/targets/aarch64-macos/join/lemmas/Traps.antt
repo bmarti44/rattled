@@ -37,15 +37,15 @@ pub data IsTrap : (word signal : ℕ) → Status → Type 0 where
   panics : IsTrap panic_word SIGILL Status.panicked
   overflows : IsTrap overflow_word SIGTRAP Status.overflowed
 
-trap-unknown : {word signal : ℕ} {status : Status} → IsTrap word signal status → decode word ≡ none
+pub trap-unknown : {word signal : ℕ} {status : Status} → IsTrap word signal status → decode word ≡ none
 trap-unknown IsTrap.panics = panic-unknown
 trap-unknown IsTrap.overflows = overflow-unknown
 
-panics-as : {word signal : ℕ} {status : Status} → IsTrap word signal status → word ≡ panic_word → signal ≡ SIGILL
+pub panics-as : {word signal : ℕ} {status : Status} → IsTrap word signal status → word ≡ panic_word → signal ≡ SIGILL
 panics-as IsTrap.panics _ = refl
 panics-as IsTrap.overflows same = absurd (omega same)
 
-overflows-as : {word signal : ℕ} {status : Status} → IsTrap word signal status → word ≡ overflow_word → signal ≡ SIGTRAP
+pub overflows-as : {word signal : ℕ} {status : Status} → IsTrap word signal status → word ≡ overflow_word → signal ≡ SIGTRAP
 overflows-as IsTrap.panics same = absurd (omega same)
 overflows-as IsTrap.overflows _ = refl
 
@@ -57,7 +57,7 @@ is-either IsTrap.overflows _ other = other refl
 -- ## The process
 
 -- The image's word at PC is what the process fetches.
-word-there : {p : Process} {image : Image} {word : ℕ}
+pub word-there : {p : Process} {image : Image} {word : ℕ}
     → ((a x : ℕ) → image.bytes a ≡ some x → p.bytes a % 256 ≡ x)
     → HasWord image p.registers.pc word
     → word_at p ≡ word

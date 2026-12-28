@@ -31,7 +31,7 @@ from RattleThreads.Machine use Host
 from RattleThreads.Runs use IsSound, is_being_filled, is_pinned
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from std.Bool use Bool, false, false≢true, true, ◌||◌
-from std.List use []
+from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌

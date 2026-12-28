@@ -28,7 +28,7 @@ from RattleThreads.Runs use FollowsSource, IsSound, MayWrite, ProcessSteps, is_l
 from native.Bool use eqb, eqb-eq-true_iff
 from native.List use length
 from std.Bool use Bool, false, false≢true, not, true, ◌||◌
-from std.List use List, []
+from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 

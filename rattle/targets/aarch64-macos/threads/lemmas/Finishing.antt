@@ -1,0 +1,377 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The end of the process,** by `_exit` or at the word of a panic or an overflow. The machine's kernel ends it in one step, and
+-- both show the same.
+--
+-- `ended_as` to `ends-there` say word for word what `aarch64-linux/threads/lemmas/Finishing.antt` says, but for the system.
+
+from Arm64.Decode use Instr, decode
+from Arm64.State use Registers, reg
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
+from Arm64Threads.Proofs.Trees macos lawful use Answer, inside as place-inside
+from MacosProcess.Process use Callee, Own
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    Asks, CanRun, Doing, IsAtWord, Next, Process, Step, Thread, doing_of, fills_for, reads_for, registers_of, shown_as,
+    sleeps, snapshot, view, with_fate
+from MacosThreads.Proofs.Returning use serves-next
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Own use exit-leaves, own_code
+from Rattle.macos_hosted.specs.Services use Block, rdi
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt
+from Rattle.macos_join.specs.Lemmas.Traps use IsTrap, overflows-as, panics-as, trap-unknown, word-there
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use served
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use step-did
+from Rattle.macos_threads.specs.Beside use IsBorn, Leaves, Onward, Reached, Stands
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Rounds use into-block, lends-nothing, no_list
+from Rattle.macos_threads.specs.Lemmas.Trails use alone-there, finds, loads_in
+from Rattle.macos_threads.specs.Lemmas.Viewing use view-agrees
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_below, registers_in
+from Rattle.macos_threads.specs.Threads use macos
+from RattleBehavior.Behavior use Status, exited
+from RattleFunction.Processor use plain
+from RattleLanguage.Bytes use in_range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from RattleThreads.Kernel use ends_process
+from RattleThreads.Machine use
+    Host, KernelStep, Label, ProcessStep, Task, UserStep, advancing, entered, in_kernel, other_step, ready,
+    sleeps_at as machine_sleeps_at, with_task
+from RattleThreads.Runs use HasStatus, IsSound, LooksLike, ProcessSteps, is_pinned
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Nobody is born at a step of the program's code
+
+is_running : Doing → Bool
+is_running Doing.running = true
+is_running _ = false
+
+mod _ {q : Process} {id : ThreadId} (running : doing_of q id ≡ Doing.running) where
+  elsewhere : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → is_running doing ≡ false → A
+  elsewhere is isn't = absurd (false≢true (sym isn't ∙ ap is_running (sym is ∙ running)))
+
+  -- Only its own entry has changed.
+  only-its : {r : Process} {it : Thread} {child : ThreadId} → r.threads ≡ assigned q.threads id it → IsBorn child q r → ⊥
+  only-its {it = it} {child = child} is born = cond-split (eqb child id)
+      (λ same.
+        let at : doing_of q id ≡ Doing.absent =
+              subst (λ who. doing_of q who ≡ Doing.absent) ((eqb-eq-true_iff child id).0 same) born.was_absent in
+        elsewhere at refl)
+      (λ differs. born.is_there
+        (ap (λ (threads : ThreadId → Thread). (threads child).doing) is
+          ∙ ap (λ (thread : Thread). thread.doing)
+            (assigned-other q.threads id it child ((eqb-eq-false_iff child id).0 differs))
+          ∙ born.was_absent))
+
+  next-bears-none : {r : Process} {child : ThreadId} → Next q id r → IsBorn child q r → ⊥
+  next-bears-none (Next.runs _ _ _ _) = only-its refl
+  next-bears-none (Next.loads_byte _ _ _ _ _ _ _ _ _ _ _) = only-its refl
+  next-bears-none (Next.has_loaded _ _ _ _ is _ _ _) = elsewhere is refl
+  next-bears-none (Next.panics _ _ _) = λ born. born.is_there born.was_absent
+  next-bears-none (Next.overflows _ _ _) = λ born. born.is_there born.was_absent
+  next-bears-none (Next.asks _ _ _ _ _ _ _ _) = only-its refl
+  next-bears-none (Next.reports _ _ _ _ _ _ _) = only-its refl
+  next-bears-none (Next.enters _ _ _ _ _) = only-its refl
+  next-bears-none (Next.serves _ _ is _ _ _ _) = elsewhere is refl
+  next-bears-none (Next.refuses_unmap _ _ is _ _ _ _ _ _) = elsewhere is refl
+  next-bears-none (Next.starts_thread _ _ _ _ _ _ is _ _) = elsewhere is refl
+  next-bears-none (Next.start_returns _ _ is _ _) = elsewhere is refl
+  next-bears-none (Next.refuses_thread _ _ _ is _ _ _ _ _) = elsewhere is refl
+  next-bears-none (Next.detaches _ _ is _ _ _) = elsewhere is refl
+  next-bears-none (Next.ends _ is _ _ _ _ _) = elsewhere is refl
+  next-bears-none (Next.falls_asleep _ asks _ _) = elsewhere asks.is_there refl
+  next-bears-none (Next.returns_from_wait _ _ asks _) = elsewhere asks.is_there refl
+  next-bears-none (Next.stops_sleeping _ _ _) = only-its refl
+  next-bears-none (Next.wakes _ _ _ asks _ _) = elsewhere asks.0 refl
+
+  -- **The first step of a piece starts no thread.** A start's is only a word of the runtime's.
+  pub bears-none : {r : Process} {child : ThreadId} → Step q (Mover.by_thread id) r → IsBorn child q r → ⊥
+  bears-none (Step.moves _ _ next) = next-bears-none next
+  bears-none (Step.is_lost _ _ _ _ _) = λ born. born.is_there born.was_absent
+  bears-none (Step.races _ _ is _ _) = elsewhere is refl
+  bears-none (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = elsewhere is refl
+
+-- ## What both show then
+
+pub record HasEnded (q : Process) (status : Status) (r : Process) : Type 0 where
+  pub has_stopped : r.fate ≡ Fate.goes_on → ⊥
+  pub shows : snapshot r ≡ record (snapshot q) { status = status }
+  -- The world didn't do it.
+  pub still_alive : r.killed ≡ q.killed
+
+lives : Fate → Bool
+lives Fate.goes_on = true
+lives _ = false
+
+-- The status of a process that has ended by itself.
+abbrev pub is_last : Status → Bool
+is_last (Status.exited _) = true
+is_last Status.panicked = true
+is_last Status.overflowed = true
+is_last _ = false
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first now : State {abi = abi}} where
+  abbrev pub ended_as : State {abi = abi} → Status → State {abi = abi}
+  ended_as now status = record now { ended = some status }
+
+  has-status : (tasks : ThreadId → Task (processor_of arm64_program abi)) (status : Status) → is_last status ≡ true
+      → HasStatus (record (ended_as now status) { tasks = tasks }) status
+  has-status _ (Status.exited _) _ = refl
+  has-status _ Status.panicked _ = refl
+  has-status _ Status.overflowed _ = refl
+  has-status _ Status.running never = absurd (false≢true never)
+  has-status _ Status.deadlocked never = absurd (false≢true never)
+  has-status _ Status.crashed never = absurd (false≢true never)
+
+  pub stands-ended : {q r : Process} {status : Status} (tasks : ThreadId → Task (processor_of arm64_program abi))
+      → Agrees host now bound q
+      → HasEnded q status r
+      → is_last status ≡ true
+      → Stands (record (ended_as now status) { tasks = tasks }) r
+  stands-ended {q} {r} {status} tasks it ended last = record {
+    looks = subst⁻¹ (LooksLike (record (ended_as now status) { tasks = tasks })) ended.shows (record {
+      status = has-status tasks status last;
+      trace = it.trace;
+      asked = it.ledger.asked;
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    });
+    is_defined = λ never.
+        let crashes : Status.crashed ≡ status =
+              sym (ap (λ fate. shown_as (record r { fate = fate })) never) ∙ ap (λ seen. seen.status) ended.shows in
+        false≢true (ap is_last crashes ∙ last);
+    is_alive = ended.still_alive ∙ it.is_alive;
+    has_ended = λ _. refl;
+    waits = λ _ _ _. refl;
+    has_landed = λ _ _. refl;
+  }
+
+  -- **The machine is at its end, and the process ends.**
+  pub ends-there : {id : ThreadId} {before : Registers} {q r : Process} {status : Status}
+      → Agrees host now bound q
+      → now.tasks id ≡ in_kernel before (ends_process status) entered
+      → HasEnded q status r
+      → is_last status ≡ true
+      → Answer host (Agreeing host bound) first id now q r
+  ends-there {id} {before} {status = status} it at ended last =
+      let task : Task (processor_of arm64_program abi) = in_kernel before (ends_process status) entered in
+      let next : State {abi = abi} = with_task (ended_as now status) id task in
+      record {
+        next = next;
+        labels = [ other_step ];
+        steps = ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at KernelStep.ends) ProcessSteps.stays;
+        leaves = Leaves.ends ended.has_stopped (stands-ended next.tasks it ended last);
+        place = λ goes_on. absurd (ended.has_stopped goes_on);
+        born = λ _ goes_on _. absurd (ended.has_stopped goes_on);
+      }
+
+-- ## `_exit`
+
+has-exited : {q r : Process} {id : ThreadId} {one : One.Process} {writes : List (ℕ × ℕ)} {code : ℕ}
+    → one ≡ One.with_activity (view q id) (One.Activity.exited code)
+    → r ≡ served q id one q.memory.ram writes
+    → HasEnded q (Status.exited code) r
+has-exited {q} {r} {id} {one} {writes} {code} same is =
+    subst⁻¹ (HasEnded q (Status.exited code)) is
+      (subst⁻¹ (λ (one : One.Process). HasEnded q (Status.exited code) (served q id one q.memory.ram writes)) same (record {
+        has_stopped = λ never. false≢true (ap lives never);
+        shows = refl;
+        still_alive = refl;
+      }))
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true)
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (reached : Reached host first (Agreeing host bound) now) (at : now.tasks id ≡ ready (registers_of p id))
+    (running : doing_of p id ≡ Doing.running) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev start : Registers
+  start = registers_of p id
+
+  mod _ (here : IsBlockAt host.image bound start.pc Block.exit)
+      (asks : host.kernel.service_at start ≡ some (ends_process (exited (rdi start % 256)))) where
+    abbrev task : Task (processor_of arm64_program abi)
+    task = in_kernel start (ends_process (exited (rdi start % 256))) entered
+
+    task-awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false
+    task-awake _ = refl
+
+    nowhere : (a : ℕ) → no_list a ≡ true → is_pinned task a ≡ true
+    nowhere _ never = absurd (false≢true never)
+
+    nowhere-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
+    nowhere-long _ never _ = false≢true never
+
+    lends_none : (r : Process) → (reads_for Own.exit r id ≡ []) × (fills_for Own.exit r id ≡ [])
+    lends_none _ = (refl, refl)
+
+    abbrev IsExiting : Process → Type 0
+    IsExiting = IsCalled host.image (loads_in host.image start no_list) (is_below p.frame_room start) Block.exit Own.exit
+        (view p id) id (Doing.serving Own.exit)
+
+    -- The block took the low byte, so the function is asked for a status of 8 bits.
+    status-there : {q : Process} → IsExiting q → reg (registers_of q id) 0 % 2 ^ 32 ≡ rdi start % 256
+    status-there called =
+        let first : (registers_of _ id).x 0 % 2 ^ 64 ≡ rdi start % 256 =
+              ap (λ (s : Registers). s.x 0 % 2 ^ 64) called.follows.registers ∙ called.arrived.arguments 0 omega in
+        ap (λ n. n % 2 ^ 32) first ∙ omega only tt
+
+    -- **From the block's first word to the end.**
+    pub exits-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+    exits-there =
+        into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long tt refl
+          (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long tt lends_none)
+          (λ _ _ _ _ there served called. record {
+            there = there;
+            place = place-inside host Both first λ turn.
+                let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served
+                      turn in
+                let alone = alone-there sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long turn.shared
+                      found.served in
+                let still = still-called found.stays called in
+                let status = status-there still in
+                let (_, did) =
+                      step-did _ id still.is_doing
+                        (serves-next _ id alone.agrees.holds_bytes still.settled.landed Own.exit still.is_doing (inl refl)
+                          (omega only status) (λ is. absurd (omega (ap own_code is))))
+                        (λ is. absurd (omega (ap own_code is))) turn.step in
+                let ended = has-exited (exit-leaves did.step) did.is in
+                ends-there turn.shared found.served.has_task
+                  (subst (λ code. HasEnded turn.before (Status.exited code) turn.after) status ended) refl;
+          })
+
+-- ## A trap
+
+trap-next : {q : Process} {id : ThreadId} {word signal : ℕ} {status : Status}
+    → IsTrap word signal status
+    → doing_of q id ≡ Doing.running
+    → q.blocks_traps ≡ false
+    → IsAtWord (view q id) word
+    → Next q id (with_fate q (Fate.signalled signal))
+trap-next IsTrap.panics running takes at = Next.panics running takes at
+trap-next IsTrap.overflows running takes at = Next.overflows running takes at
+
+trap-shows : {word signal : ℕ} {status : Status} (q : Process) → IsTrap word signal status → q.killed ≡ false
+    → shown_as (with_fate q (Fate.signalled signal)) ≡ status
+trap-shows _ IsTrap.panics alive = ap (λ killed. cond killed Status.running Status.panicked) alive
+trap-shows _ IsTrap.overflows alive = ap (λ killed. cond killed Status.running Status.overflowed) alive
+
+trap-last : {word signal : ℕ} {status : Status} → IsTrap word signal status → is_last status ≡ true
+trap-last IsTrap.panics = refl
+trap-last IsTrap.overflows = refl
+
+mod _ {q : Process} {id : ThreadId} {word signal : ℕ} {status : Status} (trap : IsTrap word signal status)
+    (running : doing_of q id ≡ Doing.running) (takes : q.blocks_traps ≡ false) (there : IsAtWord (view q id) word) where
+  busy-elsewhere : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → is_running doing ≡ false → A
+  busy-elsewhere is isn't = absurd (false≢true (sym isn't ∙ ap is_running (sym is ∙ running)))
+
+  no-instruction : {A : Type 0} {i : Instr} → CanRun q id i → A
+  no-instruction {i = i} can =
+      absurd (none-ne-some i (sym (trap-unknown trap) ∙ ap decode (sym there.2 ∙ can.is_there.2) ∙ can.means))
+
+  no-call : {A : Type 0} {which : Callee} → Asks q id which → A
+  no-call {which = which} asks = absurd (none-ne-some which (sym there.0 ∙ asks.is_there))
+
+  next-traps : {r : Process} → Next q id r → r ≡ with_fate q (Fate.signalled signal)
+  next-traps (Next.runs _ _ can _) = no-instruction can
+  next-traps (Next.loads_byte _ _ _ _ _ _ can _ _ _ _) = no-instruction can
+  next-traps (Next.has_loaded _ _ _ _ is _ _ _) = busy-elsewhere is refl
+  next-traps (Next.panics _ _ at) =
+      ap (λ signal. with_fate q (Fate.signalled signal)) (sym (panics-as trap (sym there.2 ∙ at.2)))
+  next-traps (Next.overflows _ _ at) =
+      ap (λ signal. with_fate q (Fate.signalled signal)) (sym (overflows-as trap (sym there.2 ∙ at.2)))
+  next-traps (Next.asks _ _ _ _ asks _ _ _) = no-call asks
+  next-traps (Next.reports _ _ asks _ _ _ _) = no-call asks
+  next-traps (Next.enters _ _ asks _ _) = no-call asks
+  next-traps (Next.serves _ _ is _ _ _ _) = busy-elsewhere is refl
+  next-traps (Next.refuses_unmap _ _ is _ _ _ _ _ _) = busy-elsewhere is refl
+  next-traps (Next.starts_thread _ _ _ _ _ _ is _ _) = busy-elsewhere is refl
+  next-traps (Next.start_returns _ _ is _ _) = busy-elsewhere is refl
+  next-traps (Next.refuses_thread _ _ _ is _ _ _ _ _) = busy-elsewhere is refl
+  next-traps (Next.detaches _ _ is _ _ _) = busy-elsewhere is refl
+  next-traps (Next.ends _ is _ _ _ _ _) = busy-elsewhere is refl
+  next-traps (Next.falls_asleep _ asks _ _) = busy-elsewhere asks.is_there refl
+  next-traps (Next.returns_from_wait _ _ asks _) = busy-elsewhere asks.is_there refl
+  next-traps (Next.stops_sleeping _ asleep _) = awake (doing_of q id) running asleep
+    where
+      awake : {A : Type 0} (doing : Doing) → doing ≡ Doing.running → sleeps doing ≡ true → A
+      awake _ is asleep = absurd (false≢true (sym (ap sleeps is) ∙ asleep))
+  next-traps (Next.wakes _ _ _ asks _ _) = busy-elsewhere asks.0 refl
+
+  step-traps : {r : Process} → Step q (Mover.by_thread id) r → r ≡ with_fate q (Fate.signalled signal)
+  step-traps (Step.moves _ _ next) = next-traps next
+  step-traps (Step.is_lost _ _ _ no_next _) = absurd (no_next _ (trap-next trap running takes there))
+  step-traps (Step.races _ _ is _ _) = busy-elsewhere is refl
+  step-traps (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = busy-elsewhere is refl
+
+  trap-ends : {r : Process} → q.killed ≡ false → Step q (Mover.by_thread id) r → HasEnded q status r
+  trap-ends alive step = subst⁻¹ (HasEnded q status) (step-traps step) (record {
+    has_stopped = λ never. false≢true (ap lives never);
+    shows = ap (λ status. record (snapshot q) { status = status }) (trap-shows q trap alive);
+    still_alive = refl;
+  })
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}} {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (at : now.tasks id ≡ ready (registers_of p id)) (running : doing_of p id ≡ Doing.running) where
+  -- The image's word at PC is what the thread fetches.
+  at-word : {word : ℕ} → HasWord host.image (registers_of p id).pc word → (registers_of p id).pc % 4 ≡ 0
+      → IsAtWord (view p id) word
+  at-word has aligned =
+      let pc = (registers_of p id).pc in
+      let agrees =
+            view-agrees it id (ap registers_in at) (plain (λ _. false) (λ _. false)) (λ _ never. absurd (false≢true never))
+              (λ _ never. absurd (false≢true never)) in
+      let zero_more : pc + 0 ≡ pc = omega in
+      let here = agrees.fetch pc (subst (λ a. in_range host.image.code a ≡ true) zero_more (has.is_code 0 omega)) in
+      (here.3, (aligned, λ k early. (agrees.fetch (pc + k) (has.is_code k early)).0),
+       word-there {p = view p id} agrees.code has)
+
+  -- **At a trap's word one step ends both.**
+  pub traps-there : {word signal : ℕ} {status : Status}
+      → IsTrap word signal status
+      → HasWord host.image (registers_of p id).pc word
+      → (registers_of p id).pc % 4 ≡ 0
+      → host.kernel.service_at (registers_of p id) ≡ some (ends_process status)
+      → {q : Process} → Step p (Mover.by_thread id) q → Onward host first (Agreeing host bound) id now p q
+  traps-there {status = status} trap has aligned asks step =
+      let task : Task (processor_of arm64_program abi) = in_kernel (registers_of p id) (ends_process status) entered in
+      let inside : State {abi = abi} = with_task now id task in
+      let next : State {abi = abi} = with_task (ended_as inside status) id task in
+      let ended = trap-ends trap running it.takes_traps (at-word has aligned) it.is_alive step in
+      record {
+        next = next;
+        labels = [ advancing id, other_step ];
+        is_due = false;
+        steps =
+            ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_user at (UserStep.enters asks))
+              (ProcessSteps.then_steps id it.goes_on.0
+                (ProcessStep.by_kernel (assigned-own now.tasks id task) KernelStep.ends) ProcessSteps.stays);
+        leaves = Leaves.ends ended.has_stopped (stands-ended next.tasks it ended (trap-last trap));
+        advances = or-first _ (or-first _ ((eqb-eq-true_iff id id).1 refl));
+        place = λ goes_on. absurd (ended.has_stopped goes_on);
+      }
+    where
+      or-first : (a : Bool) {b : Bool} → a ≡ true → a || b ≡ true
+      or-first true _ = refl
+      or-first false never = absurd (false≢true never)

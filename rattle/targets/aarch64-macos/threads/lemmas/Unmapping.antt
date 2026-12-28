@@ -78,7 +78,7 @@ from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned, i
 from RattleTarget.Target use page_size
 from native.Bool use leb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
-from std.List use List, [], ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌

@@ -20,5 +20,6 @@ pub mod Shifts
 pub mod Behind
 pub mod Mapping
 pub mod Unmapping
+pub mod Finishing
 pub mod Own
 pub mod Loading
