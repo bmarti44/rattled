@@ -1,0 +1,72 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Throwaway: whole.sh --ordered, timed, and verdict.sh on a program with threads on ARM64 Linux.
+
+name: Trial verdict-threads
+
+on:
+  push:
+    branches: [trial/verdict-threads]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Build both kinds, with the time of each line
+        run: |
+          rattle/targets/aarch64-linux/tests/whole.sh --ordered 2>&1 |
+            grep --line-buffered -E '^==|Elapsed|rror|^[0-9a-f]{64} |Finished' |
+            while IFS= read -r line; do echo "$(date -u +%H:%M:%S) $line"; done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: both-kinds
+          path: |
+            rattle/build/whole
+            rattle/build/whole.ordered
+          if-no-files-found: error
+          retention-days: 3
+
+  verdict:
+    needs: compiler
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: both-kinds
+          path: rattle/build
+      - run: tools/ci/make-room 32
+      - name: See that the processor has ordered loads
+        run: |
+          uname -r; getconf PAGESIZE
+          grep -qw ilrcpc /proc/cpuinfo || { echo "this machine has no FEAT_LRCPC2"; exit 1; }
+      - name: Ask for verdicts
+        run: |
+          install rattle/build/whole rattle/build/rattle
+          install rattle/build/whole.ordered rattle/build/rattle.ordered
+          rm rattle/build/whole*
+          rattle/tests/verdict/target.sh 2>&1 | while IFS= read -r line; do echo "$(date -u +%H:%M:%S) $line"; done
