@@ -39,6 +39,10 @@ const MOST_PARSERS: usize = 4;
 /// A caller holds one while its job runs, so a job mustn't call `on_large_stack` or begin a check.
 static PARSERS: [Mutex<Option<Parser>>; MOST_PARSERS] = [const { Mutex::new(None) }; MOST_PARSERS];
 
+/// What helps a check that holds too much. macOS makes swap by itself, as far as the disk has room.
+const MORE: &str =
+    if cfg!(target_os = "macos") { "memory or free disk space (macOS makes swap there)" } else { "memory or swap" };
+
 /// Runs a check, and ends the process if that comes to hold nine tenths of the memory and swap that it can have.
 /// The system might kill something else.
 pub(crate) fn watched<T: Send + 'static>(work: impl FnOnce(StackBudget) -> T + Send + 'static) -> T {
@@ -51,7 +55,7 @@ fn held_to<T: Send + 'static>(limit: u64, work: impl FnOnce(StackBudget) -> T + 
         let held = held as f64 / (1u64 << 30) as f64;
         end(&format!(
             "{} holds {held:.1} GiB of memory and swap, over nine tenths of what it can have; give it more \
-             memory or swap, or fewer `--threads` (in Bazel, `large = True` does that for a theorem), or split a proof \
+             {MORE}, or fewer `--threads` (in Bazel, `large = True` does that for a theorem), or split a proof \
              that computes much",
             this_step()
         ))
@@ -207,6 +211,8 @@ mod tests {
             });
         });
         assert!(errors.contains("error: this check holds 0."), "{errors}");
+        let more = if cfg!(target_os = "macos") { "memory or free disk space (" } else { "memory or swap, or fewer " };
+        assert!(errors.contains(&format!("; give it more {more}")), "{errors}");
     }
 
     #[test]
