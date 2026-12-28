@@ -242,6 +242,28 @@ edit edited.rt '{ x }' '{ x + 1 }' 9
 
 stop
 
+# 8. With `--unchecked` no code needs a permission. But an item, its module or its crate can still refuse it.
+change edited.rt '{ x + 1 }' '{ x }'
+start 8 --unchecked --crate-name app "core=$core.rti" low=low.rt,core app=app.rt,core,low
+try edited.rt '{ x }' "$unsafe" 9
+for level in '#[deny(unproved_code)]' '#[forbid(unproved_code)]' "$deny"; do
+    edit edited.rt '// on plain' "$level" 8
+    try edited.rt '{ x }' "$unsafe" none
+    try edited.rt '{ x }' '{ x + 1 }' 9
+    try edited/child.rt '{ 1 }' "$unsafe" 9
+    edit edited.rt "$level" '// on plain' 8
+    edit user.rt 'impl Read' "$level impl Read" 8
+    try user.rt '{ self.0 }' '{ unsafe { *(&raw const self.0) } }' none
+    edit user.rt "$level impl Read" 'impl Read' 8
+    edit app.rt '// on edited' "$level" 8
+    try edited.rt '{ x }' "$unsafe" none
+    try edited/child.rt '{ 1 }' "$unsafe" none
+    edit app.rt "$level" '// on edited' 8
+done
+edit edited.rt '// on plain' '#[deny(unproved_code)]' 8
+try edited.rt '/* clause */' "$clause" none
+stop
+
 # What `main` claims also decides which names of the library every file has, and what runs around `main`. The library
 # here gives `free` only to a crate whose `main` claims nothing, and then adds 10 to its status.
 cat > std.rt <<'END'

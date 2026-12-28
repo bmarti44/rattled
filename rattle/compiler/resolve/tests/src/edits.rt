@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl with a name is used only where the name is written, and an item that
-// may set a lint's level isn't added.
+// Changed by the Rattled project: an impl with a name is used only where the name is written, and an edit
+// next to unsafe code is applied in place, unless it may change a lint's level.
 
 //! Editing one piece of a crate's text.
 
@@ -365,17 +365,29 @@ const UNPROVED: &str = "
     // item
 ";
 
+/// With `--unchecked` code needs no permission, but an item can still refuse it.
+const WAIVED: &str = "
+    #[deny(unproved_code)] fn strict(x: u8) -> u8 { x + 1 }
+    struct Leaf;
+    #[forbid(unproved_code)] impl Leaf { fn size(&self) -> u8 { 2 } }
+    fn free(x: u8) -> u8 { x + 3 }
+";
+
 /// Whether an edit is applied in place in a crate that nothing proves: to functions, or by adding items. An edit that
 /// has an error never is.
 fn applies(from: &str, to: &str) -> [bool; 2] {
+    applies_in(UNPROVED, Proofs::Missing, from, to)
+}
+
+fn applies_in(before: &str, proofs: Proofs, from: &str, to: &str) -> [bool; 2] {
     let mut configuration = Configuration::without_features(Tests::Erased);
-    configuration.proofs = Proofs::Missing;
-    let text = UNPROVED.replace(from, to);
+    configuration.proofs = proofs;
+    let text = before.replace(from, to);
     let (old_file, new_file) = (
-        crate::fixture::parsed(UNPROVED),
+        crate::fixture::parsed(before),
         crate::fixture::parsed(&text),
     );
-    assert!(text.as_str() != UNPROVED && new_file.file().errors().is_empty());
+    assert!(text.as_str() != before && new_file.file().errors().is_empty());
 
     let old = source(&old_file).with_configuration(&configuration);
     let clean = source(&new_file).with_configuration(&configuration);
@@ -398,9 +410,43 @@ fn applies(from: &str, to: &str) -> [bool; 2] {
 }
 
 #[test]
-fn an_item_that_may_set_a_level_is_not_added() {
-    assert_eq!(applies("// item", "fn added() {}"), [false, true]);
+fn an_edit_is_applied_next_to_code_that_needs_a_permission() {
+    assert_eq!(applies("{ x } // total", "{ 1 } // total"), [true, false]);
+    assert_eq!(applies("{ unsafe { x } }", "{ unsafe { x + 1 } }"), [true, false]);
+    assert_eq!(applies("ensures { 0 < 1 } { x }", "ensures { 0 < 1 } { 1 }"), [true, false]);
+    assert_eq!(applies("{ 1 }", "{ 2 }"), [true, false]);
+    assert_eq!(applies("{ 2 }", "{ 3 }"), [true, false]);
+    assert_eq!(applies("x + 3", "unsafe { x }"), [true, false]);
+    assert_eq!(applies("x + 4", "unsafe { x }"), [true, false]);
+    assert_eq!(applies("// item", "fn added() {}"), [true, true]);
+}
+
+#[test]
+fn a_lint_refuses_an_edit() {
+    assert_eq!(applies("{ x } // total", "{ unsafe { x } }"), [false; 2]);
+    assert_eq!(applies("{ x } // total", "ensures { 0 < 1 } { x }"), [false; 2]);
+    assert_eq!(applies("fn total", "#[total] fn total"), [false; 2]);
+    assert_eq!(applies("{ 1 }", "{ unsafe { 1 } }"), [false; 2]);
+    assert_eq!(applies("{ 2 }", "{ unsafe { 2 } }"), [false; 2]);
+    assert_eq!(applies("x + 5", "unsafe { x }"), [false; 2]);
     assert_eq!(applies("// item", "unsafe fn added() {}"), [false; 2]);
+}
+
+#[test]
+fn an_items_own_level_counts_where_code_needs_no_permission() {
+    let waived = Proofs::Waived;
+    assert_eq!(applies_in(WAIVED, waived, "x + 1", "unsafe { x }"), [false; 2]);
+    assert_eq!(applies_in(WAIVED, waived, "{ 2 }", "{ unsafe { 2 } }"), [false; 2]);
+    assert_eq!(applies_in(WAIVED, waived, "x + 1", "x + 2"), [true, false]);
+    assert_eq!(applies_in(WAIVED, waived, "x + 3", "unsafe { x }"), [true, false]);
+}
+
+#[test]
+fn an_edit_that_may_change_a_level_is_not_applied() {
+    let at = "pub fn at(x: u8) -> u8 { x + 4";
+    assert_eq!(applies(at, "#[deny(unsafe_code)] pub fn at(x: u8) -> u8 { x + 4"), [false; 2]);
+    assert_eq!(applies("#[deny(unsafe_code)] pub fn", "pub fn"), [false; 2]);
+    assert_eq!(applies("#![allow(unproved_code)] pub", "pub"), [false; 2]);
     assert_eq!(applies("// item", "#[deny(unsafe_code)] fn added() {}"), [false; 2]);
     assert_eq!(applies("// item", "#[allow(unproved_code)] unsafe fn added() {}"), [false; 2]);
 }
