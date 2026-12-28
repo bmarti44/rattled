@@ -9,25 +9,28 @@
 from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from MacosProcess.Calls use Reading
-from MacosProcess.Process use call_for
+from MacosProcess.Process use call_for, list_row
+from Prim.Native.String use String
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_operands.specs.Lemmas.Giving use HoldsOperands, all_fit
 from Rattle.macos_hosted.specs.Services use called_bytes, called_registers, transfer_with
-from Rattle.macos_hosted.specs.Transfers use transfer_asked, words
+from Rattle.macos_hosted.specs.Transfers use asks_in, transfer_asked, words
+from RattleBufferLists.Listed use find_vectored
+from RattleLanguage.Options use is_some
 from Rattle.runtime.specs.Calls use form_of
 from RattleDenotation.Platform use Footprint
 from RattleLanguage.Bytes use Bytes as MirBytes
 from RattleLanguage.Value use Value
-from RattleMacos.Calls use Row, rows
+from RattleMacos.Calls use ListRow, Row, rows
 from RattleMacos.SystemCalls use meaning
 from RattleMemory.Memory use Memory
 from RattleThreads.Kernel use Transfer, in_ranges, sent_from
 from RattleThreads.Stubs use AllShared, transfer_of
 from native.List use get_elem?, get_or
-from std.Bool use Bool, true
+from std.Bool use Bool, false≢true, not, true
 from std.List use List, [], drop, map, ◌∷◌
 from std.Logic use ◌⊎◌
-from std.Option use none-ne-some, some, some-injective
+from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, ◌≡◌
 
 -- **MIR's side.** The routine asks for what MIR's request stands for, whatever numbers in memory the row accepts.
@@ -61,14 +64,30 @@ IsModels asked =
       × (call_for asked.symbol (called_registers s) (called_bytes (form_of asked) s bytes) ≡ some (r, read))
       × (transfer_with r read ≡ it)
 
+all_have : (list : List Row) (test : Row → Bool)
+    → map test list ≡ map (λ _. true) list
+    → (n : ℕ) (r : Row) → get_elem? list n ≡ some r → test r ≡ true
+all_have [] _ _ _ r never = absurd (none-ne-some r never)
+all_have (first ∷ _) test same zero r found =
+    subst (λ it. test it ≡ true) (some-injective first r found) (ap (λ (it : List Bool). get_or it 0 true) same)
+all_have (_ ∷ rest) test same (suc n) r found = all_have rest test (ap (drop 1) same) n r found
+
 -- No row has a kind that `all_fit` refuses.
 pub rows_fit : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → all_fit r.kinds 0 r.kinds ≡ true
 rows_fit = all_have rows (λ r. all_fit r.kinds 0 r.kinds) refl
+
+-- And no row's function has a list of buffers.
+pub rows_alone : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → list_row r.symbol ≡ none
+rows_alone n r found = no_list (list_row r.symbol) (all_have rows (λ r. not (is_some (list_row r.symbol))) refl n r found)
   where
-    all_have : (list : List Row) (test : Row → Bool)
-        → map test list ≡ map (λ _. true) list
-        → (n : ℕ) (r : Row) → get_elem? list n ≡ some r → test r ≡ true
-    all_have [] _ _ _ r never = absurd (none-ne-some r never)
-    all_have (first ∷ _) test same zero r found =
-        subst (λ it. test it ≡ true) (some-injective first r found) (ap (λ (it : List Bool). get_or it 0 true) same)
-    all_have (_ ∷ rest) test same (suc n) r found = all_have rest test (ap (drop 1) same) n r found
+    no_list : (own : Option ListRow) → not (is_some own) ≡ true → own ≡ none
+    no_list none _ = refl
+    no_list (some _) never = absurd (false≢true never)
+
+pub asks_by_rows : {symbol : String} → list_row symbol ≡ none → (form : ℕ) (s : Registers) (bytes : Bytes)
+    → transfer_asked symbol form s bytes ≡ asks_in rows symbol s bytes
+asks_by_rows {symbol} is form s bytes =
+    ap (λ (own : Option ListRow). elim own as (λ _. Option Transfer) [
+      | some it ↦ find_vectored (it.1, it.2) (words s) bytes
+      | none ↦ asks_in rows symbol s bytes
+    ]) is

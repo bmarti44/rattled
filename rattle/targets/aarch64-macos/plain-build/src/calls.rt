@@ -3,7 +3,7 @@
 // Parts are from roscopeco's port to ARM64: the list of calls.
 
 //! Which system calls a proved program may name on macOS, and whether it may start a thread. The model of a macOS process
-//! has no threads yet, and none of the calls whose buffers are in a list.
+//! has no threads yet, and no call for messages.
 
 ghost { from Rattle.linked.specs.Calls use is_served as serves };
 ghost { from Rattle.linked.specs.Threads use may_spawn as starts_threads };
@@ -21,6 +21,10 @@ const SERVED: &[&str] = &[
     "write",
     "pread",
     "pwrite",
+    "readv",
+    "writev",
+    "preadv",
+    "pwritev",
     "openat",
     "close",
     "lseek",
