@@ -80,7 +80,12 @@ mod _ {memory after : Buffered} {id : ThreadId} {patch : Patch} {rest : List Sto
       ∙ through-at (memory.buffers who) after.ram memory.ram a (it.ram a ∙ patched-none patch memory.ram a outside)
 
 stays-put : (memory : Buffered) (id : ThreadId) → Moves memory id no_patch (memory.buffers id) memory
-stays-put memory id = record { ram = λ _. refl; own = refl; others = λ _ _. refl; unseen = λ _. refl }
+stays-put memory id = record {
+  ram = λ _. refl;
+  own = refl;
+  others = λ _ _. refl;
+  unseen = λ a. through-at (memory.buffers id) (patched no_patch memory.ram) memory.ram a refl;
+}
 
 oldest-moves : (memory : Buffered) (id : ThreadId) (oldest : Store) (rest : List Store) → memory.buffers id ≡ oldest ∷ rest
     → Moves memory id oldest.patch rest
@@ -170,7 +175,7 @@ mod _ {Hides : ThreadId → Type 0} {known image : ℕ → Bool} {room : ThreadI
   mod _ {patch moved : Patch} {rest left : List Store} {after fresh : Buffered}
       (both : Together patch moved rest left after fresh) where
     writes-where : (a : ℕ) → is_some (patch a) ≡ true → (room id a ≡ true) ⊎ May a
-    writes-where a writes = by-test (room id a) inl (λ outside. inr (both.may a (ap is_some (both.alike a outside) ∙ writes)))
+    writes-where a writes = by-test (room id a) (λ inside. inl inside) (λ outside. inr (both.may a (ap is_some (both.alike a outside) ∙ writes)))
 
     off-image : (a : ℕ) → image a ≡ true → is_some (patch a) ≡ false
     off-image a there = isn't-so _ λ writes. elim (writes-where a writes) [
@@ -269,7 +274,7 @@ mod _ {Hides : ThreadId → Type 0} {known image : ℕ → Bool} {room : ThreadI
             → LandsToo {Hides = Hides id} {room = room id} oldest rest waiting
             → LandsBeside (record { ram = patched oldest.patch own.ram; buffers = assigned own.buffers id rest })
         by_machine bytes process waited _ is (LandsToo.has_none inside more) =
-            LandsBeside.only_there is (together (record {
+            LandsBeside.only_there is (together {patch = oldest.patch} {moved = no_patch} {rest = rest} {left = now.buffers id} (record {
               machine = stays-put now id;
               process = process;
               waited = waited;
@@ -280,7 +285,7 @@ mod _ {Hides : ThreadId → Type 0} {known image : ℕ → Bool} {room : ThreadI
               stores = subst (λ stores. Alongside (Hides id) (room id) stores rest) (sym is) more;
             }))
         by_machine bytes process waited _ is (LandsToo.its_oldest first {now = left} alike more) =
-            LandsBeside.in_both first left is (together (record {
+            LandsBeside.in_both first left is (together {patch = oldest.patch} {moved = first.patch} {rest = rest} {left = left} (record {
               machine = oldest-moves now id first left is;
               process = process;
               waited = waited;
@@ -307,7 +312,7 @@ mod _ {Hides : ThreadId → Type 0} {known image : ℕ → Bool} {room : ThreadI
             → PassesToo {Hides = Hides id} {room = room id} older patch newer (now.buffers id)
             → PassesBeside (record { ram = patched patch own.ram; buffers = assigned own.buffers id (without older newer) })
         by_machine bytes process waited (PassesToo.has_none inside more) =
-            PassesBeside.only_there (together (record {
+            PassesBeside.only_there (together {patch = patch} {moved = no_patch} {rest = without older newer} {left = now.buffers id} (record {
               machine = stays-put now id;
               process = process;
               waited = waited;
@@ -323,7 +328,8 @@ mod _ {Hides : ThreadId → Type 0} {known image : ℕ → Bool} {room : ThreadI
                 | inl nothing ↦ absurd (false≢true (sym (ap (λ (patch : Patch). is_some (patch a)) nothing) ∙ writes))
                 | inr same ↦ behind a (apart a (ap (λ (patch : Patch). is_some (patch a)) (sym same) ∙ writes))
               ] in
-            PassesBeside.in_both before moved after is still_apart (together (record {
+            PassesBeside.in_both before moved after is still_apart (together
+              {patch = patch} {moved = moved} {rest = without older newer} {left = without before after} (record {
               machine = loose-moves now id before moved after is still_apart;
               process = process;
               waited = waited;

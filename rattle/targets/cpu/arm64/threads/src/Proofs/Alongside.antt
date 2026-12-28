@@ -121,12 +121,14 @@ mod _ {Hides : Type 0} {room : ℕ → Bool} where
   AllIn [] = Unit
   AllIn (it ∷ rest) = IsWithin it.patch room × AllIn rest
 
+  all-own : Hides → (more : List Store) → AllIn more → Alongside Hides room [] more
+  all-own _ [] _ = Alongside.both_empty
+  all-own may (it ∷ more) (inside, others) = Alongside.only_own may it inside (all-own may more others)
+
   -- What a block or a function writes in its room comes behind all others. The machine needs no step.
   pub adds-own : Hides → {now own : List Store} (more : List Store) → AllIn more → Alongside Hides room now own
       → Alongside Hides room now (own ++ more)
-  adds-own _ [] _ Alongside.both_empty = Alongside.both_empty
-  adds-own may (it ∷ more) (inside, others) Alongside.both_empty =
-      Alongside.only_own may it inside (adds-own may more others Alongside.both_empty)
+  adds-own may more are Alongside.both_empty = all-own may more are
   adds-own may more are (Alongside.same it rest) = Alongside.same it (adds-own may more are rest)
   adds-own may more are (Alongside.hidden _ patch loose inside rest) =
       Alongside.hidden may patch loose inside (adds-own may more are rest)
