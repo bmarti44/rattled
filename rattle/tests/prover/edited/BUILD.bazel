@@ -3,11 +3,17 @@
 
 load("//bazel:logic.bzl", "logic_test")
 
+exports_files(
+    ["edits.sh"],
+    visibility = ["//tests/release:__pkg__"],
+)
+
 logic_test(
     name = "edited_test",
     size = "large",
     compiler = "//bazel:rattle",
     data = [
+        "edits.sh",
         "forge.py",
         "//library/core:core_files",
         "//tests/prover:steps.sh",
