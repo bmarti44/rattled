@@ -4,23 +4,24 @@
 -- Which threads there are, and what follows from it: whatever speaks of every thread, or of every address that a call
 -- uses, is decided by a search that ends.
 
-from LinuxProcess.Proofs.Decided use implies, impossible
+from Arm64Threads.Order use waits_at
+use Arm64Threads.Proofs.Searches as Searches
+from Arm64Threads.Proofs.Searches use each-thread, some-thread
+from Arm64Threads.Proofs.Turns linux use IsDrained
 from LinuxProcess.Proofs.Fair use CanReply
 from LinuxThreads.Process use
-    AreApart, Doing, IsAlone, IsFilled, IsRead, Process, Thread, doing_of, fills_for, is_among, lent_to_fill, lent_to_read,
-    reads_for, stores_waiting, view
-from Arm64Threads.Order use waits_at
-from MacosProcess.Proofs.Decide use both, decide-as, decide-test, each-below, some-below
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from RattleLanguage.Bytes use Range, in_range
+    AreApart, Doing, IsAlone, IsFilled, IsRead, Process, Thread, doing_of, fills_for, lent_to_fill, lent_to_read,
+    reads_for, view
+from LinuxThreads.Runs use linux
+from MacosProcess.Proofs.Decide use both, decide-as, implies, impossible
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from RattleLanguage.Bytes use Range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Store
-from native.Bool use leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.Decide use dec_lt, ℕ_discrete
-from std.Bool use Bool, and-eq-true_iff, false, false≢true, true, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, subst, subst⁻¹, ◌≡◌
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌
+from std.Path use ap, refl, subst⁻¹, ◌≡◌
 
 -- ## What holds in each state
 
@@ -44,65 +45,6 @@ pub record AreWell (threads : ThreadId → Thread) (count : ℕ) (buffers : Thre
 
 abbrev pub IsWell : Process → Type 0
 IsWell p = AreWell p.threads p.count p.memory.buffers
-
--- Nowhere does a store wait.
-abbrev pub IsDrained : Process → Type 0
-IsDrained p = (id : ThreadId) → stores_waiting p id ≡ []
-
--- ## Tests
-
-pub split : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
-split true _ _ = inl refl
-split false _ is = inr is
-
-pub or-first : (a b : Bool) → a ≡ true → (a || b) ≡ true
-or-first true _ _ = refl
-or-first false _ never = absurd (false≢true never)
-
-pub or-second : (a b : Bool) → b ≡ true → (a || b) ≡ true
-or-second true _ _ = refl
-or-second false _ is = is
-
--- ## Every address of a range
-
-pub in-bounds : (part : Range) (address : ℕ) → in_range part address ≡ true
-    → (part.start ≤ address) × (address < part.start + part.size)
-in-bounds part address is =
-    let parts = (and-eq-true_iff (leb part.start address) (ltb address (part.start + part.size))).0 is in
-    ((leb-eq-true_iff part.start address).0 parts.0, (ltb-eq-true_iff address (part.start + part.size)).0 parts.1)
-
-pub from-bounds : (part : Range) (address : ℕ) → part.start ≤ address → address < part.start + part.size
-    → in_range part address ≡ true
-from-bounds part address low high =
-    (and-eq-true_iff (leb part.start address) (ltb address (part.start + part.size))).1
-      ((leb-eq-true_iff part.start address).1 low, (ltb-eq-true_iff address (part.start + part.size)).1 high)
-
-pub each-in : {P : ℕ → Type 0} (part : Range) → ((address : ℕ) → Dec (P address))
-    → Dec ((address : ℕ) → in_range part address ≡ true → P address)
-each-in {P} part decide =
-    decide-as
-      (λ holds address inside.
-        let (low, high) = in-bounds part address inside in
-        let same : part.start + (address - part.start) ≡ address = omega only low in
-        subst P same (holds (address - part.start) (omega only (low, high))))
-      (λ holds i low. holds (part.start + i) (from-bounds part (part.start + i) omega (omega only low)))
-      (each-below {P = λ i. P (part.start + i)} part.size λ i. decide (part.start + i))
-
-pub each-among : {P : ℕ → Type 0} (parts : List Range) → ((address : ℕ) → Dec (P address))
-    → Dec ((address : ℕ) → is_among parts address ≡ true → P address)
-each-among [] _ = yes λ _ never. absurd (false≢true never)
-each-among {P} (part ∷ rest) decide =
-    decide-as {P = ((address : ℕ) → in_range part address ≡ true → P address)
-        × ((address : ℕ) → is_among rest address ≡ true → P address)}
-      (λ holds address is.
-        elim (split (in_range part address) (is_among rest address) is) [
-          | inl here ↦ holds.0 address here
-          | inr there ↦ holds.1 address there
-        ])
-      (λ holds.
-        (λ address here. holds address (or-first (in_range part address) (is_among rest address) here),
-         λ address there. holds address (or-second (in_range part address) (is_among rest address) there)))
-      (both (each-in part decide) (each-among rest decide))
 
 -- ## Every thread
 
@@ -150,56 +92,29 @@ mod _ (p : Process) (well : IsWell p) where
       subst⁻¹ (λ (parts : List Range). parts ++ reads_if p id (doing_of p id) ≡ []) none_read
         (subst⁻¹ (λ doing. reads_if p id doing ≡ []) is_absent_there refl)
 
-  -- Only a thread that has started lends anything.
-  who-lends : (lent : ThreadId → List Range) → ((id : ThreadId) → p.count ≤ id → lent id ≡ [])
-      → (address : ℕ) (id : ThreadId)
-      → is_among (lent id) address ≡ true
-      → id < p.count
-  who-lends lent nothing address id is = elim (dec_lt id p.count) [
-    | yes low ↦ low
-    | no high ↦ absurd (false≢true (subst (λ parts. is_among parts address ≡ true) (nothing id (omega only high)) is))
-  ]
-
-  pub is-filled : (address : ℕ) → Dec (IsFilled p address)
-  is-filled address =
-      decide-as (λ found. (found.0, found.2))
-        (λ found. (found.0, who-lends (lent_to_fill p) fills-nothing address found.0 found.1, found.1))
-        (some-below {P = λ other. is_among (lent_to_fill p other) address ≡ true} p.count
-          λ other. decide-test (is_among (lent_to_fill p other) address))
-
   pub is-read : (id : ThreadId) (address : ℕ) → Dec (IsRead p id address)
-  is-read id address =
-      decide-as (λ found. (found.0, found.2.0, found.2.1))
-        (λ found. (found.0, who-lends (lent_to_read p) reads-nothing address found.0 found.2, (found.1, found.2)))
-        (some-below {P = λ other. (other ≡ id → ⊥) × (is_among (lent_to_read p other) address ≡ true)} p.count
-          λ other. both (implies (ℕ_discrete other id) impossible) (decide-test (is_among (lent_to_read p other) address)))
+  is-read = Searches.is-read p.count (lent_to_fill p) (lent_to_read p) fills-nothing reads-nothing
 
   pub not-filled : (address : ℕ) → Dec (IsFilled p address → ⊥)
-  not-filled address = implies (is-filled address) impossible
+  not-filled = Searches.not-filled p.count (lent_to_fill p) (lent_to_read p) fills-nothing reads-nothing
 
   pub not-used : (id : ThreadId) (address : ℕ) → Dec ((IsFilled p address → ⊥) × (IsRead p id address → ⊥))
-  not-used id address = both (not-filled address) (implies (is-read id address) impossible)
+  not-used = Searches.not-used p.count (lent_to_fill p) (lent_to_read p) fills-nothing reads-nothing
 
   pub is-alone : (id : ThreadId) → Dec (IsAlone p id)
   is-alone id =
-      decide-as
-        (λ below other differs.
-          elim (dec_lt other p.count) [
-            | yes low ↦ below other low differs
-            | no high ↦ (well.none_beyond other (omega only high)).0
-          ])
-        (λ all other _. all other)
-        (each-below {P = λ other. (other ≡ id → ⊥) → doing_of p other ≡ Doing.absent} p.count
-          λ other. implies (implies (ℕ_discrete other id) impossible) (absent-or-not (doing_of p other)))
+      each-thread p.count {P = λ other. (other ≡ id → ⊥) → doing_of p other ≡ Doing.absent}
+        (λ other beyond _. (well.none_beyond other beyond).0)
+        λ other. implies (implies (ℕ_discrete other id) impossible) (absent-or-not (doing_of p other))
 
   abbrev pub IsWith : ThreadId → Type 0
   IsWith id = (other : ThreadId) × (other ≡ id → ⊥) × (doing_of p other ≡ Doing.absent → ⊥)
 
   pub is-with : (id : ThreadId) → Dec (IsWith id)
   is-with id =
-      decide-as (λ found. (found.0, found.2.0, found.2.1))
-        (λ found. (found.0, has-started found.0 found.2, (found.1, found.2)))
-        (some-below {P = λ other. (other ≡ id → ⊥) × (doing_of p other ≡ Doing.absent → ⊥)} p.count
+      decide-as (λ found. (found.0, found.1.0, found.1.1)) (λ found. (found.0, (found.1, found.2)))
+        (some-thread p.count {P = λ other. (other ≡ id → ⊥) × (doing_of p other ≡ Doing.absent → ⊥)}
+          (λ other beyond is. is.1 (well.none_beyond other beyond).0)
           λ other.
             both (implies (ℕ_discrete other id) impossible)
               (implies (absent-or-not (doing_of p other)) impossible))
@@ -215,4 +130,4 @@ mod _ (p : Process) (well : IsWell p) where
               subst⁻¹ (λ (stores : List Store). waits_at stores address ≡ false) (drained other) refl;
         })
         (λ apart. (apart.reads_apart, apart.fills_apart))
-        (both (each-among reads not-filled) (each-among fills (not-used id)))
+        (Searches.none-shared p.count (lent_to_fill p) (lent_to_read p) fills-nothing reads-nothing id reads fills)
