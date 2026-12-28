@@ -1,0 +1,208 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The two pieces for threads, where the runtime's code has them: how their words lie, and that no program has their first one.
+
+from Arm64.Decode use Index, Instr, Size, decode
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Assembler use Label, Placement, RefersToLabel, label_address
+from Rattle.assembler.specs.Encoding use code_bytes, encode, words_of
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.assembler.types use
+    Alu, Cmp, Imm, Jump, JumpIf, LoadAddress, Mov, NotEqual, R10, Rax, Rdx, Reg, Rsi
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces
+from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout, are-words, block-layout, is-words, words-words
+from Rattle.macos_hosted.specs.Lemmas.Unrunnable use
+    StartsWith, block-starts, first-of, may-not-run, moves-sp, requests-are-not-run
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_hosted.specs.Threads use
+    AnswersThreads, ThreadPiece, ThreadPieces, bare_size, begins_after, leaves, start_size, starts, takes_size
+from Rattle.runtime.specs.Kernel use
+    AsksForThread, Calls, CallsHost, TakesWords, in_order, leave_record, room_for_handle, take_handle
+from Rattle.runtime.types use Any
+from RattleFunction.Processor use Cpu, Image, Rights
+from RattleIntegers.Integer use pos
+from RattleThreads.Kernel use Kernel
+from native.List use length
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## None may run
+
+pub data StartsThreadWith : ThreadPiece → (word : ℕ) → Type 0 where
+  for_start : StartsThreadWith starts 0xF81F_0FFF  -- `str xzr, [sp, #-16]!`
+  for_end : StartsThreadWith leaves 0xF818_0FE2  -- `str x2, [sp, #-128]!`, as any block
+
+start-word : decode 0xF81F_0FFF ≡ some (Instr.str Size.bits64 Index.pre 31 31 496)
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+start-word = refl
+
+mod _ {image : Image} {rights : Rights} {cpu : Cpu Registers} where
+  thread-may-not-run : {piece : ThreadPiece} {word : ℕ}
+      → StartsThreadWith piece word
+      → HasWord image cpu.registers.pc word
+      → arm64_program.MayRun image rights cpu
+      → ⊥
+  thread-may-not-run StartsThreadWith.for_start =
+      moves-sp (Instr.str Size.bits64 Index.pre 31 31 496) start-word (λ never. cc only never) (λ same. omega same)
+  thread-may-not-run StartsThreadWith.for_end = may-not-run (StartsWith.block Block.map)
+
+-- **As the machine with threads asks for it at its start.** The image has each piece's first word where the piece is.
+pub threads-are-not-run : {abi : Abi arm64_program} {image : Image} {pieces : Pieces} {threads : ThreadPieces}
+    {kernel : Kernel (processor_of arm64_program abi)}
+    → AnswersThreads {abi = abi} pieces threads kernel
+    → ((address : ℕ) (piece : Piece) → pieces address ≡ some piece
+        → (word : ℕ) × StartsWith piece word × HasWord image address word)
+    → ((address : ℕ) (piece : ThreadPiece) → threads address ≡ some piece
+        → (word : ℕ) × StartsThreadWith piece word × HasWord image address word)
+    → (rights : Rights) (cpu : Cpu Registers)
+    → arm64_program.MayRun image rights cpu
+    → kernel.service_at cpu.registers ≡ none
+threads-are-not-run {abi} {image} {pieces} {threads} answers laid thread_laid rights cpu may =
+    answers.elsewhere cpu.registers (no-piece (threads cpu.registers.pc) refl)
+    ∙ requests-are-not-run {abi = abi} {image = image} pieces laid rights cpu may
+  where
+    no-piece : (found : Option ThreadPiece) → threads cpu.registers.pc ≡ found → threads cpu.registers.pc ≡ none
+    no-piece none is = is
+    no-piece (some piece) is =
+        let (word, first, has) = thread_laid cpu.registers.pc piece is in
+        absurd (thread-may-not-run {image = image} {rights = rights} {cpu = cpu} first has may)
+
+-- ## A start's code
+
+abbrev taking : ℕ
+taking = 4 * length (in_order take_handle)
+
+-- From the first word on. Both blocks are `CallsHost`, as others.
+pub record StartLayout (image : Image) (at : Placement) (child done : Label) (from to : ℕ) : Type 0 where
+  pub makes_room : HasWords image from room_for_handle
+  pub keeps_region : HasWords image (from + 24) (words_of (Mov R10 (Reg Rdx)))
+  pub no_attributes : HasWords image (from + 28) (words_of (Mov Rsi (Imm (pos 0))))
+  pub names_child : RefersToLabel (LoadAddress Rdx) child at (from + 44) (from + 64)
+  pub creates : BlockLayout image at 18 [] Any (from + 64) (from + 64 + bare_size)
+  pub takes : HasWords image (from + 64 + bare_size) (in_order take_handle)
+  pub compares : HasWords image (from + 64 + bare_size + taking) (words_of (Alu Cmp Rax (Imm (pos 0))))
+  pub if_refused : RefersToLabel (JumpIf NotEqual) done at (from + 84 + bare_size + taking) (from + 108 + bare_size + taking)
+  pub names_handle : HasWords image (from + 108 + bare_size + taking) [ 0xAA17_03E7 ]
+  pub detaches :
+      BlockLayout image at 19 [] Any (from + 112 + bare_size + taking) (from + 112 + 2 * bare_size + taking)
+  pub forgets_handle : HasWords image (from + 112 + 2 * bare_size + taking) [ 0xAA13_03E7 ]
+  pub has_started : HasWords image (from + 116 + 2 * bare_size + taking) (words_of (Mov Rax (Imm (pos 1))))
+  pub goes_on : RefersToLabel Jump done at (from + 132 + 2 * bare_size + taking) (from + 152 + 2 * bare_size + taking)
+  pub is_child : label_address at child ≡ from + 152 + 2 * bare_size + taking
+  pub leaves_record : HasWords image (from + 152 + 2 * bare_size + taking) leave_record
+  pub begins : TakesWords done at (from + begins_after) to
+  pub is_done : label_address at done ≡ to
+  pub ends : to ≡ from + start_size
+
+pub bare-layout : {image : Image} {at : Placement} {slot from to : ℕ}
+    → HasCode image at.image → slot < 4096 → CallsHost slot [] Any at from to
+    → BlockLayout image at slot [] Any from to × (to ≡ from + bare_size)
+bare-layout {image} {at} code small fragment =
+    let it = block-layout {image = image} {at = at} {changes = []} {answer = Any} code small refl fragment in
+    (it, it.ends)
+
+-- `TakesWords` ends where both threads go on.
+takes-end : {image : Image} {at : Placement} {done : Label} {from to : ℕ}
+    → HasCode image at.image → TakesWords done at from to
+    → (to ≡ from + takes_size) × (label_address at done ≡ to)
+unfolding encode code_bytes Rattle.object.specs.Code.little_endian
+takes-end {image} {at} code fragment =
+    let loads = fragment.rest in
+    let e0 = fragment.first.ends in
+    let e1 = loads.first.ends in
+    let e2 = loads.rest.first.ends in
+    let e3 = loads.rest.rest.first.ends in
+    let e4 = loads.rest.rest.rest.first.ends in
+    let (e5, is_done) = loads.rest.rest.rest.rest in
+    (e5 ∙ e4 ∙ omega (e0, e1, e2, e3), is_done ∙ sym e5)
+
+pub start-layout : {image : Image} {at : Placement} {child done : Label} {from to : ℕ}
+    → HasCode image at.image → AsksForThread child done at from to
+    → StartLayout image at child done from to
+unfolding encode code_bytes Rattle.object.specs.Code.little_endian
+start-layout {image} {at} {child} {done} {from} {to} code fragment =
+    let f1 = fragment.rest in
+    let f2 = f1.rest in
+    let f3 = f2.rest in
+    let f4 = f3.rest in
+    let f5 = f4.rest in
+    let f6 = f5.rest in
+    let f7 = f6.rest in
+    let f8 = f7.rest in
+    let f9 = f8.rest in
+    let f10 = f9.rest in
+    let f11 = f10.rest in
+    let f12 = f11.rest in
+    let f13 = f12.rest in
+    let f14 = f13.rest in
+    let (w0, e0) = words-words {at = at} code (are-words room_for_handle refl) fragment.first in
+    let (w1, e1, _, _) = is-words {i = Mov R10 (Reg Rdx)} {at = at} code f1.first in
+    let (w2, e2, _, _) = is-words {i = Mov Rsi (Imm (pos 0))} {at = at} code f2.first in
+    let e3 = f3.first.1.ends in
+    let (w4, e4) = bare-layout {image = image} {at = at} {slot = 18} code omega f4.first in
+    let (w5, e5) = words-words {at = at} code (are-words (in_order take_handle) refl) f5.first in
+    let (w6, e6, _, _) = is-words {i = Alu Cmp Rax (Imm (pos 0))} {at = at} code f6.first in
+    let e7 = f7.first.1.ends in
+    let (w8, e8) = words-words {at = at} code (are-words [ 0xAA17_03E7 ] refl) f8.first in
+    let (w9, e9) = bare-layout {image = image} {at = at} {slot = 19} code omega f9.first in
+    let (w10, e10) = words-words {at = at} code (are-words [ 0xAA13_03E7 ] refl) f10.first in
+    let (w11, e11, _, _) = is-words {i = Mov Rax (Imm (pos 1))} {at = at} code f11.first in
+    let e12 = f12.first.1.ends in
+    let (e13, is_child) = f13.first in
+    let (w14, e14) = words-words {at = at} code (are-words leave_record refl) f14.first in
+    let (e15, is_done) = takes-end {image = image} {at = at} {done = done} code f14.rest in
+    let m0 : fragment.middle ≡ from + 24 = e0 in
+    let m1 : f1.middle ≡ from + 28 = e1 ∙ omega m0 in
+    let m2 : f2.middle ≡ from + 44 = e2 ∙ omega m1 in
+    let m3 : f3.middle ≡ from + 64 = e3 ∙ omega m2 in
+    let m4 : f4.middle ≡ from + 64 + bare_size = e4 ∙ omega m3 in
+    let m5 : f5.middle ≡ from + 64 + bare_size + taking = e5 ∙ omega m4 in
+    let m6 : f6.middle ≡ from + 84 + bare_size + taking = e6 ∙ omega m5 in
+    let m7 : f7.middle ≡ from + 108 + bare_size + taking = e7 ∙ omega m6 in
+    let m8 : f8.middle ≡ from + 112 + bare_size + taking = e8 ∙ omega m7 in
+    let m9 : f9.middle ≡ from + 112 + 2 * bare_size + taking = e9 ∙ omega m8 in
+    let m10 : f10.middle ≡ from + 116 + 2 * bare_size + taking = e10 ∙ omega m9 in
+    let m11 : f11.middle ≡ from + 132 + 2 * bare_size + taking = e11 ∙ omega m10 in
+    let m12 : f12.middle ≡ from + 152 + 2 * bare_size + taking = e12 ∙ omega m11 in
+    let m13 : f13.middle ≡ from + 152 + 2 * bare_size + taking = e13 ∙ m12 in
+    let m14 : f14.middle ≡ from + begins_after = e14 ∙ omega m13 in
+    record {
+      makes_room = w0;
+      keeps_region = subst (λ x. HasWords image x (words_of (Mov R10 (Reg Rdx)))) m0 w1;
+      no_attributes = subst (λ x. HasWords image x (words_of (Mov Rsi (Imm (pos 0))))) m1 w2;
+      names_child = subst (λ x. RefersToLabel (LoadAddress Rdx) child at x (from + 64)) m2
+        (subst (λ x. RefersToLabel (LoadAddress Rdx) child at f2.middle x) m3 f3.first);
+      creates = subst (λ x. BlockLayout image at 18 [] Any x (from + 64 + bare_size)) m3
+        (subst (λ x. BlockLayout image at 18 [] Any f3.middle x) m4 w4);
+      takes = subst (λ x. HasWords image x (in_order take_handle)) m4 w5;
+      compares = subst (λ x. HasWords image x (words_of (Alu Cmp Rax (Imm (pos 0))))) m5 w6;
+      if_refused = subst (λ x. RefersToLabel (JumpIf NotEqual) done at x (from + 108 + bare_size + taking)) m6
+        (subst (λ x. RefersToLabel (JumpIf NotEqual) done at f6.middle x) m7 f7.first);
+      names_handle = subst (λ x. HasWords image x [ 0xAA17_03E7 ]) m7 w8;
+      detaches = subst (λ x. BlockLayout image at 19 [] Any x (from + 112 + 2 * bare_size + taking)) m8
+        (subst (λ x. BlockLayout image at 19 [] Any f8.middle x) m9 w9);
+      forgets_handle = subst (λ x. HasWords image x [ 0xAA13_03E7 ]) m9 w10;
+      has_started = subst (λ x. HasWords image x (words_of (Mov Rax (Imm (pos 1))))) m10 w11;
+      goes_on = subst (λ x. RefersToLabel Jump done at x (from + 152 + 2 * bare_size + taking)) m11
+        (subst (λ x. RefersToLabel Jump done at f11.middle x) m12 f12.first);
+      is_child = is_child ∙ m12;
+      leaves_record = subst (λ x. HasWords image x leave_record) m13 w14;
+      begins = subst (λ x. TakesWords done at x to) m14 f14.rest;
+      is_done = is_done;
+      ends = e15 ∙ omega m14;
+    }
+
+-- ## The runtime's code starts so
+
+mod _ {image : Image} {at : Placement} (code : HasCode image at.image) {from to : ℕ} where
+  pub start-starts : {child done : Label} → AsksForThread child done at from to → HasWord image from 0xF81F_0FFF
+  start-starts fragment = first-of (words-words {at = at} code (are-words room_for_handle refl) fragment.first).0
+
+  pub end-starts : Calls 60 at from to → HasWord image from 0xF818_0FE2
+  end-starts fragment = block-starts {at = at} code {slot = 20} {changes = []} {answer = Any} fragment

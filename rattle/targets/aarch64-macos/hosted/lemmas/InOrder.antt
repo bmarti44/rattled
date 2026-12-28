@@ -10,7 +10,7 @@ from Arm64.Execute use Access, Bytes, access_of, execute
 from Arm64.State use Registers
 from MacosProcess.Process use Process, running_with
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌
-from Rattle.arm64_theory.specs.Chip use HasWord, IsFixed, IsNext, MayAccess, arm64_chip, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Chip use HasWord, IsFixed, IsNext, MayAccess, arm64_chip, cpu_of, machine_of as chip_machine
 from Rattle.arm64_theory.specs.Lemmas.Raw use next_one
 from Rattle.arm64_theory.specs.Lemmas.Steps use is_allowed, is_next
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, after_loads
@@ -54,7 +54,7 @@ mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word 
   pub own-step : {Then : Cpu Registers → Type 0}
       → MayAccess rights i now.registers (access_of i now.registers)
       → IsKept image now.registers (access_of i now.registers)
-      → Runs ordered_chip image rights Then (cpu_of (execute i (machine_of now)))
+      → Runs ordered_chip image rights Then (cpu_of (execute i (chip_machine now)))
       → Runs ordered_chip image rights Then now
   own-step {Then} allowed kept rest =
       let next = is_next {registers = now.registers} has_word is_aligned means is_usable in

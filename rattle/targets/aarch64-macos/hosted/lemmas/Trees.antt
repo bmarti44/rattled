@@ -1,0 +1,210 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A run of the runtime's own words that says how each step is taken.** With one thread, `ProcRuns` is enough. A thread among
+-- others takes the same steps, but only for reasons that the others can't take away. A `Tree` keeps them.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, Bytes, access_of, execute, load
+from Arm64.State use Registers
+from Arm64.Traps use aligns
+from MacosProcess.Process use
+    Callee, Own, Process, Returns, Step, can_write, machine_of, reads_errno, running, running_with, word_from
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess, cpu_of, machine_of as chip_machine
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Follows use Runs, advances, arrives
+from Rattle.macos_hosted.specs.Lemmas.Calling use last_size, last_words, wait_words
+from Rattle.macos_hosted.specs.Lemmas.InOrder use IsKept, ordered_chip
+from Rattle.macos_hosted.specs.Lemmas.Steps use
+    Agrees, HasRoom, ProcRuns, allows-of, errno-step, may_read, runs-step, stays, step-cases, still-along, then-runs, view
+from Rattle.macos_hosted.specs.Services use value
+from RattleFunction.Processor use Cpu, Image, Rights, plain
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+-- ## Steps
+
+abbrev pub after_word : Process → Instr → Process
+after_word p i = running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes
+
+-- **Why a step of the runtime's own words can't go wrong among other threads.** `rights` are the bytes that no other thread
+-- changes.
+pub data Moves (image : Image) (rights : Rights) (p : Process) : Type 0 where
+  by_instruction : (i : Instr)
+      → IsNext image p.registers i
+      → MayAccess rights i p.registers (access_of i p.registers)
+      → IsKept image p.registers (access_of i p.registers)
+      → Step p (after_word p i)
+      → Moves image rights p
+  -- The thread's own `errno`, which no rights speak of.
+  reads_number : (i : Instr)
+      → IsNext image p.registers i
+      → reads_errno p (access_of i p.registers) ≡ true
+      → elim (access_of i p.registers) [ some it ↦ aligns i p.registers it | none ↦ true ] ≡ true
+      → Step p (after_word p i)
+      → Moves image rights p
+
+-- The byte at SP is one that the thread saved for itself. So the frame of a function is below all that others may see.
+abbrev pub IsOnStack : (readable : ℕ → Bool) → Process → Type 0
+IsOnStack readable p =
+    (readable (p.registers.sp % 2 ^ 64) ≡ true) × (can_write p.pages (p.registers.sp % 2 ^ 64) ≡ true)
+
+-- `p` is right before the call of `__error`, which returns to `back`. X16 has the function's address.
+pub record AsksNumber (image : Image) (rights : Rights) (p : Process) (back : ℕ) : Type 0 where
+  pub is_at : p.registers.pc + last_size ≡ back
+  pub is_aligned : p.registers.pc % 4 ≡ 0
+  pub is_low : back + 4 < 2 ^ 47
+  pub words : HasWords image p.registers.pc last_words
+  pub waits : HasWords image back wait_words
+  pub is_number : p.bound (value p.registers 16) ≡ some (Callee.own Own.error_address)
+  pub has_room : HasRoom p
+  pub on_stack : IsOnStack (may_read rights) p
+
+-- And `a` is where it has returned.
+pub record IsNumbered (p : Process) (back : ℕ) (a : Process) : Type 0 where
+  pub there : Process  -- at the function's first instruction
+  pub is_back : there.registers.x 30 ≡ back
+  pub stack : there.registers.sp ≡ p.registers.sp
+  pub same : there ≡ running_with p there.registers p.bytes
+  pub returned : Returns there there.bytes (some (load 4 there.errno_at there.bytes)) a
+  pub word : word_from a ≡ there.errno_at
+  pub changes_only : a ≡ record there { registers = a.registers; bytes = a.bytes; activity = running }
+
+-- As `ProcRuns`, and each step on the way is one of these.
+pub data Tree (image : Image) (rights : Rights) (Along Then : Process → Type 0) : Process → Type 0 where
+  arrives : {p : Process} → Then p → Tree image rights Along Then p
+  killed : {p : Process} → p.killed ≡ true → Tree image rights Along Then p
+  advances : {p : Process} → Along p → Moves image rights p → (q : Process) × Step p q
+      → ((q : Process) → Step p q → Tree image rights Along Then q)
+      → Tree image rights Along Then p
+  -- The runtime's own words ask for the thread's `errno`. Among other threads the barrier before the call has to let the
+  -- thread's stores land first, so the call is one part with it.
+  asks_number : {p : Process} (back : ℕ) → AsksNumber image rights p back → ProcRuns Along (IsNumbered p back) p
+      → ((a : Process) → IsNumbered p back a → Tree image rights Along Then a)
+      → Tree image rights Along Then p
+
+mod _ {image : Image} {rights : Rights} {Along : Process → Type 0} where
+  -- With one thread no one asks for more.
+  pub forget : {Then : Process → Type 0} {p : Process} → Tree image rights Along Then p → ProcRuns Along Then p
+  forget (Tree.arrives here) = ProcRuns.arrives here
+  forget (Tree.killed dead) = ProcRuns.killed dead
+  forget (Tree.advances along _ may after) = ProcRuns.advances along may (λ q step. forget (after q step))
+  forget (Tree.asks_number _ _ runs after) = then-runs runs (λ a is. forget (after a is))
+
+  pub then-tree : {P Q : Process → Type 0} {p : Process} → Tree image rights Along P p
+      → ((q : Process) → P q → Tree image rights Along Q q) → Tree image rights Along Q p
+  then-tree (Tree.arrives here) more = more _ here
+  then-tree (Tree.killed dead) _ = Tree.killed dead
+  then-tree (Tree.advances along moves may after) more =
+      Tree.advances along moves may (λ q step. then-tree (after q step) more)
+  then-tree (Tree.asks_number back asks runs after) more =
+      Tree.asks_number back asks runs (λ a is. then-tree (after a is) more)
+
+  pub weaken-tree : {P Q : Process → Type 0} {p : Process} → ((q : Process) → P q → Q q)
+      → Tree image rights Along P p → Tree image rights Along Q p
+  weaken-tree less (Tree.arrives here) = Tree.arrives (less _ here)
+  weaken-tree _ (Tree.killed dead) = Tree.killed dead
+  weaken-tree less (Tree.advances along moves may after) =
+      Tree.advances along moves may (λ q step. weaken-tree less (after q step))
+  weaken-tree less (Tree.asks_number back asks runs after) =
+      Tree.asks_number back asks runs (λ a is. weaken-tree less (after a is))
+
+-- An access that these rights allow, those allow too.
+pub record AllowsMore (given has : Rights) : Type 0 where
+  pub accesses : (i : Instr) (s : Registers) (made : Option Access) → MayAccess given i s made → MayAccess has i s made
+  pub reads : (a : ℕ) → may_read given a ≡ true → may_read has a ≡ true
+
+pub no-more : {rights : Rights} → AllowsMore rights rights
+no-more = record { accesses = λ _ _ _ may. may; reads = λ _ may. may }
+
+pub more-tree : {image : Image} {given has : Rights} {Along Then : Process → Type 0} {p : Process} → AllowsMore given has
+    → Tree image given Along Then p → Tree image has Along Then p
+more-tree _ (Tree.arrives here) = Tree.arrives here
+more-tree _ (Tree.killed dead) = Tree.killed dead
+more-tree {has = has} allows (Tree.asks_number {p = p} back asks runs after) =
+    Tree.asks_number back
+      (record {
+        is_at = asks.is_at;
+        is_aligned = asks.is_aligned;
+        is_low = asks.is_low;
+        words = asks.words;
+        waits = asks.waits;
+        is_number = asks.is_number;
+        has_room = asks.has_room;
+        on_stack = (allows.reads (p.registers.sp % 2 ^ 64) asks.on_stack.0, asks.on_stack.1);
+      })
+      runs (λ a is. more-tree allows (after a is))
+more-tree {image} {given} {has} allows (Tree.advances {p = p} along moves may after) =
+    Tree.advances along (more moves) may (λ q step. more-tree allows (after q step))
+  where
+    more : Moves image given p → Moves image has p
+    more (Moves.by_instruction i next own kept step) =
+        Moves.by_instruction i next (allows.accesses i p.registers _ own) kept step
+    more (Moves.reads_number i next reading aligned step) = Moves.reads_number i next reading aligned step
+
+-- For words that write nothing.
+abbrev pub nothing : ℕ → Bool
+nothing _ = false
+
+pub reads-only : {readable writable : ℕ → Bool} → AllowsMore (plain readable nothing) (plain readable writable)
+reads-only {readable} {writable} = record { accesses = accesses; reads = λ _ may. may }
+  where
+    accesses : (i : Instr) (s : Registers) (made : Option Access) → MayAccess (plain readable nothing) i s made
+        → MayAccess (plain readable writable) i s made
+    accesses _ _ none may = may
+    accesses _ _ (some (Access.reads _ _)) may = may
+    accesses _ _ (some (Access.writes _ _)) may =
+        (record { each = λ a above below. absurd (false≢true (may.0.each a above below)); is_low = may.0.is_low },
+         may.1, may.2)
+    accesses _ _ (some (Access.updates _ _)) may = absurd may.0
+
+-- As `bridge-in-order`.
+pub tree-in-order : {image : Image} {given has : Rights} {Along : Process → Type 0} {Then : Cpu Registers → Type 0}
+    → AllowsMore given has
+    → (now : Cpu Registers) → Runs ordered_chip image given Then now → (p : Process) → view p ≡ now → Agrees image has p
+    → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+    → Tree image given Along (λ q. Agrees image has q × Then (view q) × (q ≡ running_with p q.registers q.bytes)) p
+tree-in-order {Then = Then} _ now (arrives there) p same agrees _ =
+    Tree.arrives (agrees, subst Then (sym same) there, ap (λ a. record p { activity = a }) agrees.is_running)
+tree-in-order {image} {given} {has} {Along} {Then} allows now (advances may after) p same agrees along =
+    let i = may.0 in
+    let next : IsNext image p.registers i = subst (λ c. IsNext image c.registers i) (sym same) may.1 in
+    let own : MayAccess given i p.registers (access_of i p.registers) =
+        subst (λ c. MayAccess given i c.registers (access_of i c.registers)) (sym same) may.2 in
+    let kept : IsKept image p.registers (access_of i p.registers) =
+        subst (λ c. IsKept image c.registers (access_of i c.registers)) (sym same) may.3 in
+    let allowed : MayAccess has i p.registers (access_of i p.registers) = allows.accesses i p.registers _ own in
+    let q0 = running_with p (execute i (chip_machine (view p))).registers (execute i (chip_machine (view p))).bytes in
+    let viewed : view q0 ≡ cpu_of (execute i (chip_machine now)) = ap (λ c. cpu_of (execute i (chip_machine c))) same in
+    let rest = tree-in-order allows (cpu_of (execute i (chip_machine now)))
+          (after (cpu_of (execute i (chip_machine now))) (i, may.1, refl)) q0 viewed
+          (stays has agrees i (allows-of has i p.registers _ allowed)) along in
+    let step = runs-step has agrees i next allowed in
+    Tree.advances (still-along {Along = Along} agrees along) (Moves.by_instruction i next own kept step) (q0, step)
+      (λ q step. elim (step-cases has agrees i next allowed step) [
+        | inl dead ↦ Tree.killed dead
+        | inr is ↦
+            subst (Tree image given Along
+                (λ q'. Agrees image has q' × Then (view q') × (q' ≡ running_with p q'.registers q'.bytes)))
+              (sym is) rest
+      ])
+
+-- As `errno-read`.
+pub tree-errno : {image : Image} {given has : Rights} {Along P : Process → Type 0} (p : Process) (agrees : Agrees image has p)
+    (i : Instr) (next : IsNext image p.registers i)
+    → reads_errno p (access_of i p.registers) ≡ true
+    → elim (access_of i p.registers) [ some it ↦ aligns i p.registers it | none ↦ true ] ≡ true
+    → Along p
+    → (Agrees image has (running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes)
+        → Tree image given Along P (running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes))
+    → Tree image given Along P p
+tree-errno {image} {given} {has} {Along} {P} p agrees i next reading aligned along rest =
+    let (after, step, only) = errno-step agrees i next reading aligned in
+    Tree.advances along (Moves.reads_number i next reading aligned step) (_, step)
+      (λ q step. elim (only q step) [
+        | inl dead ↦ Tree.killed dead
+        | inr is ↦ subst (Tree image given Along P) (sym is) (rest after)
+      ])

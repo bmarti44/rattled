@@ -3,27 +3,29 @@
 
 -- The rest of a call, from where the function has returned to the last word: the answer, and the restore.
 
-from Arm64.Execute use Bytes
+from Arm64.Execute use Bytes, wrap
 from Arm64.State use Registers
 from MacosProcess.Calls use in_frame
-from MacosProcess.Process use Callee, Own, Process, Writable, running_with, word_from
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from MacosProcess.Process use Callee, Own, Process, Writable, can_write, running_with, word_from
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
-from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, after_save, wait-words
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, after_save, return_size, wait-words
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
-from Rattle.macos_hosted.specs.Lemmas.Errors use Says, answers-behind
+from Rattle.macos_hosted.specs.Lemmas.Errors use Says, answers
 from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays
-from Rattle.macos_hosted.specs.Lemmas.Reply use replies
+from Rattle.macos_hosted.specs.Lemmas.Reply use replies, starts-aligned
 from Rattle.macos_hosted.specs.Lemmas.Request use ArrivedWith
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, then-runs, view, weaken-runs
-from Rattle.runtime.types use kernel-Answer as Answer
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, view
+from Rattle.macos_hosted.specs.Lemmas.Table use Behind
+from Rattle.macos_hosted.specs.Lemmas.Trees use IsOnStack, then-tree, weaken-tree
+from Rattle.runtime.types use Any, kernel-Answer as Answer
 from RattleFunction.Processor use Image, plain
 from RattleLanguage.Bytes use range
 from native.Bool use eqb
 from native.List use length
-from std.Bool use Bool, false
+from std.Bool use Bool, false, true
 from std.List use List
 from std.Logic use ◌⊎◌
 from std.Option use Option
@@ -60,8 +62,9 @@ pub ends-call : {image : Image} {at : Placement} {before_reads before_writes rea
     → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
         → expected c ≡ (after_save (view p)).bytes c)
     → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
-    → ProcRuns Along (Ended image readable writable answer p a expected to) a
-ends-call {image} {at} {readable = readable} {writable = writable} {Along = Along} {slot = slot} {from = from} answer p q a
+    → Behind image readable writable Along (Ended image readable writable answer p a expected to) a
+ends-call {image} {at} {readable = readable} {writable = writable} {Along = Along} {slot = slot} {from = from}
+    {changes = changes} answer p q a
     has_code reads_image laid is_aligned is_low reads writes reaches_error errno_outside arrived came frame saved along =
     let errno_q : q.errno_at ≡ p.errno_at = ap (λ (r : Process). r.errno_at) arrived.same in
     let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) arrived.same in
@@ -75,15 +78,30 @@ ends-call {image} {at} {readable = readable} {writable = writable} {Along = Alon
          omega only (sp_a, reads.is_aligned, reads.is_deep)) in
     let outside_a : (k : ℕ) → k < 4 → in_frame (a.registers.sp % 2 ^ 64) a.frame_room (a.errno_at + k) ≡ false =
         λ k early. rw (sp_a, frame_a, errno_a) (errno_outside k early) in
-    then-runs
-      (answers-behind {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
-        answer a came.agrees room_a outside_a
+    let saved_at = p.registers.sp % 2 ^ 64 - 128 in
+    let on_stack : IsOnStack readable a =
+        (ap readable sp_a ∙ reads.each saved_at omega (omega only reads.is_deep),
+         ap (can_write a.pages) sp_a
+         ∙ subst (λ (at : ℕ). can_write a.pages at ≡ true) {x = wrap saved_at} (omega only reads.is_low)
+             (came.agrees.writes saved_at (writes.each saved_at omega (omega only writes.is_deep))).0) in
+    record {
+      agrees = came.agrees;
+      along = along;
+      back = from + 108 + 4 * length changes + return_size;
+      is_at = came.keeps.returns_to ∙ arrived.back;
+      is_aligned = omega only is_aligned;
+      is_low = omega only (laid.ends, is_low);
+      waits = wait-words slot laid.calling;
+      goes_on = λ e agrees_e over.
+    then-tree
+      (answers {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
+        answer a e came.agrees room_a outside_a on_stack
         (subst (λ (bound : (address : ℕ) → Option Callee). Reaches image at bound 0 Own.error_address) (sym bound_a)
           reaches_error)
-        (wait-words slot laid.calling) laid.answers (came.keeps.returns_to ∙ arrived.back) (omega only)
-        (omega only is_aligned) (omega only (laid.ends, is_low)) (omega only (laid.ends, is_low)) along)
+        laid.answers agrees_e (record { is_at = over.is_at ∙ omega only; x = over.x; kept = over.kept })
+        (omega only (starts-aligned Any from (length changes) is_aligned)) (omega only (laid.ends, is_low)) along)
       λ b (goes, says).
-    weaken-runs
+    weaken-tree
       (λ f served. record {
         agrees = served.agrees;
         same = served.same;
@@ -94,4 +112,5 @@ ends-call {image} {at} {readable = readable} {writable = writable} {Along = Alon
         bytes = served.bytes;
       })
       (replies p q a b laid is_aligned is_low reads writes
-        (record { sp = arrived.sp; frame_room = frame_q; errno_at = errno_q; returns = arrived.back }) saved came goes along)
+        (record { sp = arrived.sp; frame_room = frame_q; errno_at = errno_q; returns = arrived.back }) saved came goes along);
+    }

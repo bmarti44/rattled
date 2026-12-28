@@ -5,29 +5,33 @@
 -- A call through the table of macOS's functions (`CallsSlot` of `aarch64-macos/runtime/specs/Kernel.antt`): the table's
 -- address in X11, the function's from its slot in X16, and the call.
 
-from Arm64.Decode use Instr
-from Arm64.Execute use Bytes, load
+from Arm64.Execute use Bytes, access_of, load
 from Arm64.State use Registers
 from MacosProcess.Calls use in_frame
 from MacosProcess.Process use Process, is_described, running_with
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use wanted
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
-from Rattle.assembler.specs.Encoding use ORDERS_LOADS
-from Rattle.assembler.specs.Follows use HasImage, ReadsImage, Runs
+from Rattle.assembler.specs.Assembler use Placement, RefersToSymbol
+from Rattle.assembler.specs.Follows use Allows, HasCode, HasImage, ReadsImage, Runs
+from Rattle.assembler.specs.Instructions use RelativeOp
 from Rattle.assembler.types use R10, R11, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp
 from Rattle.macos_hosted.specs.Lemmas.Calling use
-    IsSlotLoad, LoadsTable, after_slot_call, call_x16, chip-then, crossed, crosses, left, return_size, slot-call-runs,
-    slot_load, slot_words, wait_size, wait_words
-from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order, ordered_chip
-from Rattle.macos_hosted.specs.Lemmas.Memory use richer-load8
-from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, slot-loads
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, view, weaken-runs
-from Rattle.macos_hosted.specs.Lemmas.Words use cpu_at, set_x, words_at
+    IsSlotLoad, LoadsTable, call_x16, chip-then, crossed, crosses, last-runs, last-words, last_size, last_words, left,
+    return_size, slot-load-runs, slot_load, slot_words, wait_size, wait_words
+from Rattle.macos_hosted.specs.Lemmas.Fragments use table-of
+from Rattle.macos_hosted.specs.Lemmas.InOrder use ordered_chip
+from Rattle.macos_hosted.specs.Lemmas.Memory use load8, richer-load8
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, view
+from Rattle.macos_hosted.specs.Lemmas.Trees use
+    Tree, forget, more-tree, nothing, reads-only, then-tree, tree-in-order, weaken-tree
+from Rattle.macos_hosted.specs.Lemmas.Words use words_at
 from Rattle.macos_hosted.specs.Services use value
+from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbol
 from RattleFunction.Processor use Cpu, Image, Rights, plain
 from native.Bool use eqb, eqb-eq-false_iff
-from std.Bool use Bool, cond, false, true
-from std.List use [], ◌∷◌
+from std.Bool use Bool, false, true
+from std.Option use some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## The table's address
@@ -52,68 +56,6 @@ loads-keeps it (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))
 pub loads-table : {image : Image} {rights : Rights} {table land : ℕ} {before loaded : Cpu Registers}
     → LoadsTable image rights table land before loaded → value loaded.registers 11 ≡ table
 loads-table it = it.stands.register R11 refl
-
--- The registers at the function's first instruction.
-abbrev pub calling : (function : ℕ) → Registers → Registers
-calling function s = record s { x = set_x 30 (s.pc + return_size) (set_x 16 function s.x); pc = function }
-
--- What a slot's words leave.
-slot-call-left : (slot function : ℕ) (s : Registers) (bytes : Bytes) → s.pc + return_size < 2 ^ 64 → function < 2 ^ 64
-    → load 8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes ≡ function
-    → after_slot_call slot (cpu_at s bytes) ≡ cpu_at (calling function s) bytes
-slot-call-left slot function s bytes low small holds = by ORDERS_LOADS low
-  where
-    word : Arm64.RicherRuns.load_bytes 8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes ≡ function
-    word = richer-load8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes ∙ holds
-
-    there : function % 2 ^ 64 ≡ function
-    there = omega small
-
-    called : (x30 back : ℕ) → x30 ≡ back
-        → cpu_at
-            (record s {
-              x = set_x 30 x30
-                  (set_x 16 (Arm64.RicherRuns.load_bytes 8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes) s.x);
-              pc = Arm64.RicherRuns.load_bytes 8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes % 2 ^ 64;
-            }) bytes
-          ≡ cpu_at (record s { x = set_x 30 back (set_x 16 function s.x); pc = function }) bytes
-    called x30 back is_back =
-        ap (λ w. cpu_at (record s { x = set_x 30 x30 (set_x 16 w s.x); pc = w % 2 ^ 64 }) bytes) word
-        ∙ ap (λ a. cpu_at (record s { x = set_x 30 a (set_x 16 function s.x); pc = function % 2 ^ 64 }) bytes) is_back
-        ∙ ap (λ a. cpu_at (record s { x = set_x 30 back (set_x 16 function s.x); pc = a }) bytes) there
-
-    next : Cpu Registers
-    next = left (slot_load slot) (cpu_at s bytes)
-
-    by : (orders : Bool) → s.pc + cond orders 12 8 < 2 ^ 64
-        → left call_x16 (cond orders (left Instr.dmb_ish next) next)
-          ≡ cpu_at (record s { x = set_x 30 (s.pc + cond orders 12 8) (set_x 16 function s.x); pc = function }) bytes
-    by true low_there = called ((((s.pc + 4) % 2 ^ 64 + 4) % 2 ^ 64 + 4) % 2 ^ 64) (s.pc + 12) (omega low_there)
-    by false low_there = called (((s.pc + 4) % 2 ^ 64 + 4) % 2 ^ 64) (s.pc + 8) (omega low_there)
-
-slot-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0}
-    (table slot function : ℕ) (s : Registers) (bytes : Bytes)
-    → IsSlotLoad slot
-    → HasWords image s.pc (slot_words slot)
-    → value s 11 ≡ table → s.pc % 4 ≡ 0 → s.pc + return_size < 2 ^ 47
-    → table + 8 * slot + 8 < 2 ^ 47
-    → ((a : ℕ) → table + 8 * slot ≤ a → a < table + 8 * slot + 8 → readable a ≡ true)
-    → load 8 (table + 8 * slot) bytes ≡ function → function < 2 ^ 64
-    → Runs ordered_chip image (plain readable writable) Then (cpu_at (calling function s) bytes)
-    → Runs ordered_chip image (plain readable writable) Then (cpu_at s bytes)
-slot-runs {image} {readable} {writable} {Then} table slot function s bytes decodes words is_table aligned low table_low may
-    holds small rest =
-    let now = cpu_at s bytes in
-    let at : (table + 8 * slot) % 2 ^ 64 ≡ table + 8 * slot = omega table_low in
-    let there : (value s 11 + 8 * slot) % 2 ^ 64 ≡ table + 8 * slot = omega (is_table, table_low) in
-    let held : load 8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes ≡ function = ap (λ a. load 8 a bytes) there ∙ holds in
-    chip-then
-      (slot-call-runs {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_slot_call slot now} table
-        slot s.pc now decodes words refl is_table aligned low
-        (record { each = λ a above below. may a (omega (at, above)) (omega (at, below)); is_low = omega (at, table_low) }) refl)
-      (λ c is.
-        subst⁻¹ (Runs ordered_chip image (plain readable writable) Then)
-          (is ∙ slot-call-left slot function s bytes (omega low) small held) rest)
 
 -- ## As a step of the process
 
@@ -150,21 +92,39 @@ pub steady-here : {image : Image} {rights : Rights} {Along : Process → Type 0}
 steady-here {Along = Along} {a = a} agrees along =
     subst⁻¹ Along (ap (λ now. record a { activity = now }) agrees.is_running) (along a.registers a.bytes)
 
--- A run of the chip that leaves SP and memory as they were.
+-- A run of the chip that leaves SP and memory as they were, and so needs no byte to write.
 pub words-run : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (a : Process) (to : Cpu Registers)
     → Agrees image (plain readable writable) a → Steady Along a
-    → Runs ordered_chip image (plain readable writable) (λ c. c ≡ to) (view a)
+    → Runs ordered_chip image (plain readable nothing) (λ c. c ≡ to) (view a)
     → to.registers.sp % 2 ^ 64 ≡ a.registers.sp % 2 ^ 64 → to.bytes ≡ a.bytes
-    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × (view b ≡ to) × Kept a b) a
+    → Tree image (plain readable nothing) Along (λ b. Agrees image (plain readable writable) b × (view b ≡ to) × Kept a b) a
 words-run a to agrees along runs stack bytes =
-    weaken-runs (λ b arrived.
+    weaken-tree (λ b arrived.
         let (agrees_b, is, same) = arrived in
         (agrees_b, is, record {
           stack = ap (λ c. c.registers.sp % 2 ^ 64) is ∙ stack;
           memory = λ at _ _. ap (λ c. c.bytes at) is ∙ ap (λ f. f at) bytes;
           same = same;
         }))
-      (bridge-in-order (view a) runs a refl agrees along)
+      (tree-in-order reads-only (view a) runs a refl agrees along)
+
+-- The table's slot, among the image's bytes: it holds this address.
+pub record SlotHolds (image : Image) (address function : ℕ) : Type 0 where
+  pub is_low : address + 8 < 2 ^ 47
+  pub is_word : function < 2 ^ 64
+  pub byte : (k : ℕ) → k < 8 → image.bytes (address + k) ≡ some (function / 256 ^ k % 256)
+
+pub slot-loads : {image : Image} {address function : ℕ} (bytes : Bytes) → HasImage image bytes
+    → SlotHolds image address function → load 8 address bytes ≡ function
+slot-loads {image} {address} {function} bytes has slot =
+    let b : (k : ℕ) → k < 8 → bytes (address + k) ≡ function / 256 ^ k % 256 =
+        λ k early. has (address + k) _ (slot.byte k early) in
+    let first : bytes address ≡ function / 256 ^ 0 % 256 = ap bytes omega ∙ b 0 omega in
+    load8 address bytes
+    ∙ omega (first, b 1 omega, b 2 omega, b 3 omega, b 4 omega, b 5 omega, b 6 omega, b 7 omega, slot.is_word)
+
+abbrev pub table_at : Placement → ℕ
+table_at at = at.image.address (Symbol.Marker LocalsEnd)
 
 -- The image holds the address that macOS bound to a slot, and nothing changes the image.
 abbrev pub HoldsSlot : Image → (table slot function : ℕ) → Type 0
@@ -179,69 +139,199 @@ FindsTable image rights table from =
     (before : Cpu Registers) → before.registers.pc ≡ from → HasImage image before.bytes
     → (loaded : Cpu Registers) × LoadsTable image rights table (from + 20) before loaded
 
--- At a function's first instruction, called from the words that end at `back`.
-pub record AtFunction (function back : ℕ) (a b : Process) : Type 0 where
-  pub is_at : b.registers.pc ≡ function
-  pub returns : b.registers.x 30 ≡ back
-  pub arguments : (n : ℕ) → n < 11 → value b.registers n ≡ value a.registers n
-  pub stack : b.registers.sp ≡ a.registers.sp
-  pub bytes : b.bytes ≡ a.bytes
-  pub kept : Kept a b
+-- The linker's five words for it, near or through a stub.
+pub finds-table : {image : Image} {readable writable : ℕ → Bool} {at : Placement} {from to : ℕ}
+    → HasCode image at.image → ReadsImage image (plain readable writable)
+    → RefersToSymbol (RelativeOp.LoadAddress R11) (Symbol.Marker LocalsEnd) at from to
+    → to ≡ from + 20
+    → FindsTable image (plain readable writable) (table_at at) from
+finds-table {image} {readable} {writable} {at} code reads loads twenty before pc has =
+    let (loading, it) = table-of {image = image} {readable = readable} {writable = writable} {at = at}
+          before code loads has reads pc in
+    (loading before,
+     subst (λ land. LoadsTable image (plain readable writable) (table_at at) land before (loading before)) twenty it)
 
-calling-keeps : (function : ℕ) (s : Registers) (n : ℕ) → n < 11 → (calling function s).x n ≡ s.x n
-calling-keeps function s n early =
-    let not30 : eqb n 30 ≡ false = (eqb-eq-false_iff _ _).1 (omega early) in
-    let not16 : eqb n 16 ≡ false = (eqb-eq-false_iff _ _).1 (omega early) in
-    ap (λ b. cond b (s.pc + return_size) (set_x 16 function s.x n)) not30 ∙ ap (λ b. cond b function (s.x n)) not16
+-- ## The call
+--
+-- It is in two parts. Among other threads the full barrier before the call lets every store of the thread's land, and the
+-- function is a step of its own.
 
-pub calls-slot : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (table slot function from : ℕ)
-    (a : Process) → Agrees image (plain readable writable) a → Steady Along a → ReadsImage image (plain readable writable)
+-- `b` is where X16 has the function's address, and `back` where the function returns to. `there` is what the thread was
+-- before the table's address, and `p` the process that it all began with.
+pub record BeforeCall (image : Image) (function back : ℕ) (there : Cpu Registers) (p b : Process) : Type 0 where
+  pub is_at : b.registers.pc + last_size ≡ back
+  pub is_aligned : b.registers.pc % 4 ≡ 0
+  pub is_low : back < 2 ^ 47
+  pub words : HasWords image b.registers.pc last_words
+  pub finds : value b.registers 16 ≡ function
+  pub arguments : (n : ℕ) → n < 11 → value b.registers n ≡ value there.registers n
+  pub stack : b.registers.sp ≡ there.registers.sp
+  pub bytes : b.bytes ≡ there.bytes
+  pub same : b ≡ running_with p b.registers b.bytes
+
+-- At the function's first instruction.
+pub record AtFunction (function back : ℕ) (there : Cpu Registers) (p q : Process) : Type 0 where
+  pub is_at : q.registers.pc ≡ function
+  pub returns : q.registers.x 30 ≡ back
+  pub arguments : (n : ℕ) → n < 11 → value q.registers n ≡ value there.registers n
+  pub stack : q.registers.sp ≡ there.registers.sp
+  pub bytes : q.bytes ≡ there.bytes
+  pub same : q ≡ running_with p q.registers q.bytes
+
+pub loads-slot : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (table slot function from back : ℕ)
+    → from + 20 + return_size ≡ back → {there : Cpu Registers} {p : Process} (a : Process)
+    → view a ≡ there → a ≡ running_with p a.registers a.bytes
+    → Agrees image (plain readable writable) a → Steady Along a → ReadsImage image (plain readable writable)
     → HoldsSlot image table slot function
     → IsSlotLoad slot
-    → FindsTable image (plain readable writable) table from
+    → FindsTable image (plain readable nothing) table from
     → HasWords image (from + 20) (slot_words slot)
-    → a.registers.pc ≡ from → from % 4 ≡ 0 → from + 20 + return_size < 2 ^ 47
-    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × AtFunction function (from + 20 + return_size) a b) a
-calls-slot {image} {readable} {writable} table slot function from a agrees along reads slot_is decodes finds words at aligned low =
-    let R = plain readable writable in
+    → a.registers.pc ≡ from → from % 4 ≡ 0 → back < 2 ^ 47
+    → Tree image (plain readable nothing) Along (λ b. Agrees image (plain readable writable) b
+        × BeforeCall image function back there p b) a
+loads-slot {image} {readable} {writable} table slot function from back is_back a is_there same_a agrees along reads
+    slot_is decodes finds words
+    at aligned low =
+    let R = plain readable nothing in
     let (loaded, loads) = finds (view a) at (image-in-memory agrees) in
     let land : loaded.registers.pc ≡ from + 20 = loads.stands.is_at in
-    let to = cpu_at (calling function loaded.registers) loaded.bytes in
-    let Q = λ (c : Cpu Registers). c ≡ to in
-    let may : (b : ℕ) → table + 8 * slot ≤ b → b < table + 8 * slot + 8 → readable b ≡ true = λ b above below.
-        let k = b - (table + 8 * slot) in
-        subst (λ n. readable n ≡ true) {x = table + 8 * slot + k} (omega above) (reads _ _ (slot_is.byte k (omega (above, below)))) in
-    let holds : load 8 (table + 8 * slot) loaded.bytes ≡ function =
-        ap (load 8 (table + 8 * slot)) loads.bytes ∙ slot-loads a.bytes (image-in-memory agrees) slot_is in
-    let runs : Runs ordered_chip image R Q (view a) = chip-then loads.runs (λ d is.
-        subst⁻¹ (Runs ordered_chip image R Q) is
-          (slot-runs {image = image} {readable = readable} {writable = writable} {Then = Q} table slot function loaded.registers
-            loaded.bytes decodes
-            (words_at (sym land) words) (loads-table loads) (omega (land, aligned)) (omega (land, low)) slot_is.is_low may holds
-            slot_is.is_word (Runs.arrives refl))) in
-    weaken-runs (λ b arrived.
+    let to = left (slot_load slot) loaded in
+    let place : (value loaded.registers 11 + 8 * slot) % 2 ^ 64 ≡ table + 8 * slot =
+          omega (loads-table loads, slot_is.is_low) in
+    let may : Allows R (wanted (access_of (slot_load slot) loaded.registers)) = record {
+          each = λ b above below.
+              let k = b - (table + 8 * slot) in
+              subst (λ n. readable n ≡ true) {x = table + 8 * slot + k} (omega (place, above))
+                (reads _ _ (slot_is.byte k (omega (place, above, below))));
+          is_low = omega (place, slot_is.is_low);
+        } in
+    let word : value to.registers 16 ≡ function =
+        ap (λ v. v % 2 ^ 64)
+          (richer-load8 ((value loaded.registers 11 + 8 * slot) % 2 ^ 64) loaded.bytes
+            ∙ ap (λ n. load 8 n loaded.bytes) place ∙ ap (load 8 (table + 8 * slot)) loads.bytes
+            ∙ slot-loads a.bytes (image-in-memory agrees) slot_is)
+        ∙ omega slot_is.is_word in
+    let runs : Runs ordered_chip image R (λ c. c ≡ to) (view a) = chip-then loads.runs (λ d is.
+        subst⁻¹ (Runs ordered_chip image R (λ c. c ≡ to)) is
+          (slot-load-runs {image = image} {readable = readable} {writable = nothing} slot loaded decodes
+            (words_at (sym land) words)
+            (omega (land, aligned)) may)) in
+    weaken-tree (λ b arrived.
         let (agrees_b, is, kept) = arrived in
+        let pc : b.registers.pc ≡ from + 20 + 4 = ap (λ c. c.registers.pc) is ∙ omega (land, is_back, low) in
         (agrees_b, record {
-          is_at = ap (λ c. c.registers.pc) is;
-          returns = ap (λ c. c.registers.x 30) is ∙ omega land;
+          is_at = omega (pc, is_back);
+          is_aligned = omega (pc, aligned);
+          is_low = low;
+          words = words_at (sym pc) (last-words slot words);
+          finds = ap (λ c. value c.registers 16) is ∙ word;
           arguments = λ n early.
-              ap (λ c. value c.registers n) is ∙ ap (λ v. v % 2 ^ 64) (calling-keeps function loaded.registers n early)
-              ∙ loads-keeps loads n early;
-          stack = ap (λ c. c.registers.sp) is ∙ loads.sp;
-          bytes = ap (λ c. c.bytes) is ∙ loads.bytes;
-          kept = kept;
+              ap (λ c. value c.registers n) is
+              ∙ ap (λ v. v % 2 ^ 64) (load-keeps slot loaded n early)
+              ∙ loads-keeps loads n early
+              ∙ ap (λ c. value c.registers n) is_there;
+          stack = ap (λ c. c.registers.sp) is ∙ loads.sp ∙ ap (λ c. c.registers.sp) is_there;
+          bytes = ap (λ c. c.bytes) is ∙ loads.bytes ∙ ap (λ c. c.bytes) is_there;
+          same = kept.same ∙ ap (λ x. running_with x b.registers b.bytes) same_a;
         }))
       (words-run a to agrees along runs (ap (λ sp. sp % 2 ^ 64) loads.sp) loads.bytes)
+  where
+    load-keeps : (slot : ℕ) (now : Cpu Registers) (n : ℕ) → n < 11
+        → (left (slot_load slot) now).registers.x n ≡ now.registers.x n
+    load-keeps slot now n early =
+        let not16 : eqb n 16 ≡ false = (eqb-eq-false_iff _ _).1 (omega early) in
+        rw not16 refl
 
--- Over the barrier where the function returned to, if there is one. No register but PC changes.
+-- What the call leaves, for a thread that is right before it.
+pub after-call : {image : Image} {function back : ℕ} {there : Cpu Registers} {p b q : Process}
+    → BeforeCall image function back there p b
+    → view q ≡ left call_x16 (crossed (view b)) → q ≡ running_with b q.registers q.bytes
+    → AtFunction function back there p q
+after-call {p = p} {b = b} {q = q} before is same = record {
+  is_at = ap (λ c. c.registers.pc) is ∙ before.finds;
+  returns = ap (λ c. c.registers.x 30) is ∙ omega (before.is_at, before.is_low);
+  arguments = λ n early.
+      let not30 : eqb n 30 ≡ false = (eqb-eq-false_iff _ _).1 (omega early) in
+      let kept : (left call_x16 (crossed (view b))).registers.x n ≡ b.registers.x n = rw not30 refl in
+      ap (λ c. value c.registers n) is ∙ ap (λ v. v % 2 ^ 64) kept ∙ before.arguments n early;
+  stack = ap (λ c. c.registers.sp) is ∙ before.stack;
+  bytes = ap (λ c. c.bytes) is ∙ before.bytes;
+  same = same ∙ ap (λ x. running_with x q.registers q.bytes) before.same;
+}
+
+pub then-calls : {image : Image} {readable writable stores : ℕ → Bool} {Along : Process → Type 0} {function back : ℕ}
+    {there : Cpu Registers} {p a : Process}
+    → Steady Along p
+    → Tree image (plain readable stores) Along
+        (λ b. Agrees image (plain readable writable) b × BeforeCall image function back there p b) a
+    → Tree image (plain readable stores) Along
+        (λ q. Agrees image (plain readable writable) q × AtFunction function back there p q) a
+then-calls {image} {readable} {Along = Along} {p = p} along loads =
+    then-tree loads (λ b arrived.
+      let (agrees_b, before) = arrived in
+      more-tree reads-only
+        (weaken-tree (λ q called.
+            let (agrees_q, is, kept) = called in
+            (agrees_q, after-call before is kept.same))
+          (words-run b (left call_x16 (crossed (view b))) agrees_b
+            (steady-same {Along = Along} {a = p} {b = b} before.same along)
+            (last-runs {image = image} {readable = readable} {writable = nothing} (view b) before.words before.is_aligned
+              (omega (before.is_at, before.is_low)))
+            refl refl)))
+
+-- ## Back from a function
+
+-- Past the barrier where the function returned to, if there is one. No register but PC changes.
+pub record Crossed (a : Process) (to : ℕ) (e : Process) : Type 0 where
+  pub is_at : e.registers.pc ≡ to
+  pub x : e.registers.x ≡ a.registers.x
+  pub kept : Kept a e
+
 pub waits-run : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (from : ℕ) (a : Process)
     → Agrees image (plain readable writable) a → Steady Along a
     → HasWords image from wait_words → a.registers.pc ≡ from → from % 4 ≡ 0 → from + 4 < 2 ^ 47
-    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × (b.registers.pc ≡ from + wait_size)
-        × (b.registers.x ≡ a.registers.x) × Kept a b) a
+    → Tree image (plain readable nothing) Along (λ b. Agrees image (plain readable writable) b
+        × Crossed a (from + wait_size) b) a
 waits-run {image} {readable} {writable} from a agrees along words pc aligned low =
-    weaken-runs (λ b arrived.
+    weaken-tree (λ b arrived.
         let (agrees_b, is, kept) = arrived in
-        (agrees_b, ap (λ c. c.registers.pc) is ∙ omega (pc, low), ap (λ c. c.registers.x) is, kept))
+        (agrees_b, record {
+          is_at = ap (λ c. c.registers.pc) is ∙ omega (pc, low);
+          x = ap (λ c. c.registers.x) is;
+          kept = kept;
+        }))
       (words-run a (crossed (view a)) agrees along
-        (crosses {image = image} {readable = readable} {writable = writable} from (view a) words pc aligned) refl refl)
+        (crosses {image = image} {readable = readable} {writable = nothing} from (view a) words pc aligned) refl refl)
+
+-- What a thread does from where a function has returned, in two parts. Among other threads the barrier lets every store that
+-- the function made land, and no word after it stores.
+pub record Behind (image : Image) (readable writable : ℕ → Bool) (Along Then : Process → Type 0) (a : Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) a
+  pub along : Steady Along a
+  pub back : ℕ
+  pub is_at : a.registers.pc ≡ back
+  pub is_aligned : back % 4 ≡ 0
+  pub is_low : back + 4 < 2 ^ 47
+  pub waits : HasWords image back wait_words
+  pub goes_on : (e : Process) → Agrees image (plain readable writable) e → Crossed a (back + wait_size) e
+      → Tree image (plain readable nothing) Along Then e
+
+pub weaken-behind : {image : Image} {readable writable : ℕ → Bool} {Along P Q : Process → Type 0} {a : Process}
+    → ((q : Process) → P q → Q q) → Behind image readable writable Along P a → Behind image readable writable Along Q a
+weaken-behind less it = record {
+  agrees = it.agrees;
+  along = it.along;
+  back = it.back;
+  is_at = it.is_at;
+  is_aligned = it.is_aligned;
+  is_low = it.is_low;
+  waits = it.waits;
+  goes_on = λ e agrees_e over. weaken-tree less (it.goes_on e agrees_e over);
+}
+
+-- With one thread.
+pub from-return : {image : Image} {readable writable : ℕ → Bool} {Along Then : Process → Type 0} {a : Process}
+    → Behind image readable writable Along Then a → ProcRuns Along Then a
+from-return {a = a} it =
+    forget (then-tree (waits-run it.back a it.agrees it.along it.waits it.is_at it.is_aligned it.is_low)
+      (λ e arrived. it.goes_on e arrived.0 arrived.1))
