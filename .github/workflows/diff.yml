@@ -1,5 +1,6 @@
 # TRIAL. The race between Blood and Rattled (trial/race.py), on one machine. It builds no compiler, and installs the latest
-# release of each. With 1,000 lines it takes about 5 minutes.
+# release of each. With 1,000 lines it takes about 5 minutes, and with all sizes and Blood's own repository over two hours.
+# The status is red if a command that was for Blood's daemon didn't reach it.
 #
 # Blood's compiler is outside code. So this job has no secrets, a token that can only read, and a checkout without that
 # token. Blood is held to two hashes, and both sides run as a user of their own, who has no network, no way to sudo, an
@@ -25,7 +26,7 @@ defaults:
 jobs:
   race:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 300
     env:
       BLOOD_COMMIT: 427981f4d5a53da52eaa1f70b75170bd23c2de46
       BLOOD_VERSION: 0.0.25

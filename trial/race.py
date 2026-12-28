@@ -11,6 +11,9 @@ when the new executable has ended and has printed the new number. Both sides tak
 
 - Blood: `blood check`, `blood build --dev` and `blood run`, each a process of its own over Blood's store, as its documents
   say, and `blood build --dev` once more with the backend that it has for this processor, which a variable switches on.
+- Blood with its daemon: the same commands with BLOOD_DAEMON=1, which leaves a process running that serves them. A command that
+  it can't serve runs without it, and nobody is told. So a series counts only if the daemon's own numbers show each command of
+  it, and the script's status is 1 if they don't. It may hold as much memory as our session.
 - Rattled: `rattle build --unproved`, once with --watch, which has to notice the edit by itself, once with --incremental,
   which is told by a line, and once as a new process, which keeps nothing.
 
@@ -44,6 +47,7 @@ import sys
 import time
 from pathlib import Path
 from string import Template
+from types import SimpleNamespace
 
 RATTLED, BLOOD, WORK = (Path(it).resolve() for it in sys.argv[1:4])
 LINES, ROUNDS, EDITS = (int(it) for it in sys.argv[4:7])
@@ -418,6 +422,15 @@ def too_long(*_):
 signal.signal(signal.SIGALRM, too_long)
 
 
+def holding(pid):
+    """The MiB that a process holds now, and the most that it held."""
+    try:
+        text = Path(f"/proc/{pid}/status").read_text()
+        return [int(re.search(rf"{it}:\s+(\d+)", text)[1]) / 1024 for it in ("VmRSS", "VmHWM")]
+    except (OSError, TypeError):
+        return [0, 0]
+
+
 def memory_limit():
     """How much memory each side may use here, in words. The workflow sets it, for both the same."""
     try:
@@ -459,27 +472,43 @@ def has_to_print(executable, number):
     return time.perf_counter()
 
 
+OWN = {"BLOOD_DEV_BACKEND": "x64", "BLOOD_DEV_STRICT": "1"}  # with STRICT it fails where it would otherwise take LLVM without a word
+DAEMON = {"BLOOD_DAEMON": "1", "BLOOD_DAEMON_MAX_MB": str(14 * 1024)}  # as much as our session may have. It's 1 GiB if nothing is said
+
+
 class Blood:
     name = "Blood"
+    more = {}
 
     def __init__(self, copy):
         self.copy, self.executable = copy, WORK / "blood-app"
 
-    def check(self, *what):
-        return run([BLOOD, "check", *what], self.copy.folder)
+    def command(self, *words, check=True, more=None):
+        return run([BLOOD, *words], self.copy.folder, check=check, more={**self.more, **(more or {})})
+
+    def check(self, *what, check=True):
+        return self.command("check", *what, check=check)
+
+    def checks(self, *what):
+        ended = self.check(*what)
+        return time.perf_counter(), ended
 
     def executable_of(self, how):
-        return self.executable.with_name("blood-app-own") if how == "its own backend" else self.executable
+        return self.executable.with_name(f"{self.executable.name}-own") if how == "its own backend" else self.executable
 
     def build(self, how="build"):
-        # With STRICT it fails where it would otherwise take LLVM without a word.
-        more = {"BLOOD_DEV_BACKEND": "x64", "BLOOD_DEV_STRICT": "1"} if how == "its own backend" else None
-        return run([BLOOD, "build", "--dev", "app.main", "-o", self.executable_of(how)], self.copy.folder, more=more)
+        return self.command("build", "--dev", "app.main", "-o", self.executable_of(how), more=OWN if how == "its own backend" else None)
+
+    def status(self):
+        """Only its daemon has one."""
+
+    def had(self, before, commands):
+        """Only its daemon has to prove that it did the work."""
 
     def runs(self, how="build"):
         """Builds the program and has it print the right number. Gives the time at which it had, and what the build took."""
         if how == "run":
-            ended = run([BLOOD, "run", "app.main"], self.copy.folder)
+            ended = self.command("run", "app.main")
             if ended.said.split()[-1:] != [str(self.copy.number)]:
                 raise Problem(f"blood run printed {shown(ended.said + ended.errors)} and not {self.copy.number}")
             return time.perf_counter(), ended
@@ -523,6 +552,43 @@ class Blood:
     def forget_all():
         for it in ("v1/ws", "objs"):
             shutil.rmtree(Path(ENVIRONMENT["HOME"]) / ".cache/blood" / it, ignore_errors=True)
+
+
+class Resident(Blood):
+    """Blood with the process that BLOOD_DAEMON=1 leaves running. The first command starts it. It belongs to one set of variables,
+    so its own backend has one of its own."""
+
+    def __init__(self, copy, how="build"):
+        super().__init__(copy)
+        self.more = {**DAEMON, **(OWN if how == "its own backend" else {})}
+        self.executable = WORK / "blood-app-daemon"
+        self.pid = None
+
+    def status(self):
+        now = json.loads(self.command("daemon", "status", "--json").said)
+        self.pid = now["pid"]
+        return now
+
+    def had(self, before, commands):
+        """Compares its numbers with those from before. It has to be the same process, unless there was none before."""
+        now = self.status()
+        if before and now["pid"] != before["pid"]:
+            raise Problem(f"its daemon ended by itself, and another one began: {before} and then {now}")
+        grown = {it: now[it] - (before[it] if before else 0) for it in ("requests", "session_hits", "session_misses", "cache_hits", "cache_misses")}
+        # A command that it gives back counts as a request, and opens no session.
+        if grown["requests"] != commands or grown["session_hits"] + grown["session_misses"] < commands:
+            faults.append(f"{commands} commands were for Blood's daemon, and it had {grown}")
+            raise Problem(faults[-1])
+        return grown
+
+    def end(self):
+        """Ends it, so that it takes nothing from the next block."""
+        run([BLOOD, "daemon", "stop"], self.copy.folder, check=False, more=self.more)
+        for _ in range(1000):
+            if not self.pid or not Path(f"/proc/{self.pid}").exists():
+                return
+            time.sleep(0.01)
+        os.kill(self.pid, signal.SIGKILL)
 
 
 class Rattled:
@@ -578,8 +644,7 @@ class Session:
 
     def used(self):
         fields = Path(f"/proc/{self.process.pid}/stat").read_text().rpartition(")")[2].split()
-        most = re.search(r"VmHWM:\s+(\d+)", Path(f"/proc/{self.process.pid}/status").read_text())
-        return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK"), int(most[1]) / 1024
+        return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK"), holding(self.process.pid)[1]
 
     def end(self):
         self.process.kill()
@@ -591,7 +656,9 @@ class Session:
 
 samples = collections.defaultdict(list)  # (row, column) -> milliseconds
 used = collections.defaultdict(list)  # (row, column) -> processor milliseconds and MiB
+held = collections.defaultdict(list)  # what stays between two commands -> MiB at the end of its block, and the most
 reasons = {}
+faults = []  # each makes the script's status 1
 named = set()
 
 
@@ -616,6 +683,7 @@ ADDED, FIRST = "a comment line added at the top of a file", "the same, as the se
 MISTAKE, SCRATCH = "a mistake in one line, until it's reported", "from nothing"
 WAYS_OWN = "Blood, its own backend, runs"
 WAYS = {"build": "Blood, runs", "run": "Blood, `blood run`", "its own backend": WAYS_OWN}
+RESIDENT = {"build": "Blood, its daemon", "its own backend": "Blood, its daemon and own backend"}
 if LINES > 2000:
     del WAYS["run"]  # it took as long as the build in both rehearsals
 
@@ -651,24 +719,59 @@ def names_its_line(side, copy, build, executable):
     build()
 
 
+def series(blood, row, column, chosen, change, function):
+    """Blood's samples of one row and column. With its daemon they count only if that says that it had each command."""
+    function()  # so that the first sample has only its own edit to take in
+    before, aside, taken = blood.status(), blood.aside(), []
+    for place in within(chosen):
+        began = change(place)
+        done, ended = function()
+        taken.append((done - began, ended))
+    more = max(0, blood.aside() - aside) / len(taken)
+    blood.had(before, len(taken))
+    for seconds, ended in taken:
+        note(row, column, seconds, ended.processor + more, ended.mib)
+
+
+def mistakes(blood, column, chosen):
+    copy, taken, before = blood.copy, [], blood.status()
+    for place in within(chosen):
+        path, line = copy.where(place)
+        right = copy.current(place)
+        began = copy.put(place, "false")
+        ended = blood.check(check=False)
+        taken.append((time.perf_counter() - began, ended))
+        copy.put(place, right)
+        said = ended.said + ended.errors
+        if ended.status == 0 or path.name not in said or not re.search(rf"\b{line}\b", said):
+            raise Problem(f"the mistake in {path.name}:{line} wasn't reported: status {ended.status}\n{shown(said)}")
+        blood.check()
+    blood.had(before, 2 * len(taken))
+    for seconds, ended in taken:
+        note(MISTAKE, column, seconds, ended.processor, ended.mib)
+
+
+def rows_of(copy, turns):
+    five = places(copy.program, turns)
+    return (BODY, five, copy.edit), (ADDED, five, copy.add), (CONSTANT, ["rate"] * turns, copy.edit)
+
+
 def blood_block(blood, turns, alone=False):
     copy, five = blood.copy, places(blood.copy.program, turns)
-    for row, chosen, change in ((BODY, five, copy.edit), (ADDED, five, copy.add), (CONSTANT, ["rate"] * turns, copy.edit))[: 2 if alone else 3]:
-        blood.check()
-        for place in within(chosen):
-            began = change(place)
-            ended = blood.check()
-            note(row, "Blood, checked", time.perf_counter() - began, ended.processor, ended.mib)
+    for row, chosen, change in rows_of(copy, turns)[: 2 if alone else 3]:
+        series(blood, row, "Blood, checked", chosen, change, blood.checks)
+        if row == BODY and not alone:  # Blood's documents advise to check only the file. The page has the faster of the two
+            asked = {}
+
+            def edit(place):
+                asked["file"] = copy.offsets[place][0].relative_to(copy.folder)
+                return copy.edit(place)
+
+            edit(chosen[0])
+            series(blood, row, "Blood, that file checked", chosen, edit, lambda: blood.checks(asked["file"]))
         for how, column in list(WAYS.items())[: 1 if alone else None]:
             try:
-                blood.runs(how)  # so that the first sample has only its own edit to build
-                before, start = blood.aside(), len(used[row, column])
-                for place in within(chosen):
-                    began = change(place)
-                    done, ended = blood.runs(how)
-                    note(row, column, done - began, ended.processor, ended.mib)
-                more = max(0, blood.aside() - before) * 1000 / (len(used[row, column]) - start)
-                used[row, column][start:] = [(it + more, mib) for it, mib in used[row, column][start:]]
+                series(blood, row, column, chosen, change, lambda how=how: blood.runs(how))
                 if row == ADDED and how != "run":
                     names_its_line(column, copy, lambda how=how: blood.build(how), blood.executable_of(how))
             except Problem as problem:
@@ -686,20 +789,42 @@ def blood_block(blood, turns, alone=False):
         began = time.perf_counter()
         done, ended = blood.runs()
         note(NOTHING, "Blood, runs", done - began, ended.processor, ended.mib)
-    for place in within(five):
-        path, line = copy.where(place)
-        right = copy.current(place)
-        began = copy.put(place, "false")
-        ended = run([BLOOD, "check"], copy.folder, check=False)
-        took = time.perf_counter() - began
-        copy.put(place, right)
-        said = ended.said + ended.errors
-        if ended.status == 0 or path.name not in said or not re.search(rf"\b{line}\b", said):
-            raise Problem(f"the mistake in {path.name}:{line} wasn't reported: status {ended.status}\n{shown(said)}")
-        note(MISTAKE, "Blood, checked", took, ended.processor, ended.mib)
-        blood.check()
+    mistakes(blood, "Blood, checked", five)
     if blood.helpers():
         print("its processes that are left:", blood.helpers(), flush=True)
+        each = [holding(pid) for pid in blood.helpers()]
+        held["Blood, its own backend's processes"].append([sum(it) for it in zip(*each)])
+
+
+def resident_block(blood, turns):
+    """The same edits with its daemon, which lasts as long as our session does, for one round. The checks come first, so that a
+    build that needs too much memory leaves them their numbers."""
+    copy = blood.copy
+    for how, name in list(RESIDENT.items()):
+        side = Resident(copy, how)
+        try:
+            if how == "build":
+                for row, chosen, change in rows_of(copy, turns):
+                    series(side, row, f"{name}, checked", chosen, change, side.checks)
+                mistakes(side, f"{name}, checked", places(copy.program, turns))
+                print(f"{name}, after its checks: {side.status()}, holds {holding(side.pid)[0]:,.0f} MiB", flush=True)
+            for row, chosen, change in rows_of(copy, turns):
+                series(side, row, f"{name}, runs", chosen, change, lambda: side.runs(how))
+                if row == ADDED:
+                    names_its_line(name, copy, lambda: side.build(how), side.executable_of(how))
+            held[name].append(holding(side.pid))
+            print(f"{name}, at the end: {side.status()}, holds {held[name][-1][0]:,.0f} MiB, at most {held[name][-1][1]:,.0f}", flush=True)
+        except Problem as problem:
+            reasons[f"{name}, builds" if samples.get((MISTAKE, f"{name}, checked")) else name] = str(problem)
+            print(f"!! {name}: {problem}", flush=True)
+            if how != "build":
+                del RESIDENT[how]
+            elif LARGE and DAEMON["BLOOD_DAEMON_MAX_MB"] == str(14 * 1024):
+                # At half of its ceiling it begins to give memory back, and at all of it the kernel has ended it already.
+                DAEMON["BLOOD_DAEMON_MAX_MB"] = str(7 * 1024)
+                print("from now on its daemon may hold 7 GiB, so that it gives memory back in time", flush=True)
+        finally:
+            side.end()
 
 
 def session_block(rattled, option, turns):
@@ -732,6 +857,7 @@ def session_block(rattled, option, turns):
                 note(its, f"{column}, runs", has_to_print(rattled.executable, copy.number) - began)
             after, mib = session.used()
             used[row, f"{column}, runs"].append(((after - before) * 1000 / len(chosen), mib))
+            held[column].append(holding(session.process.pid))
             if row == ADDED:
                 session.quiet()
                 names_its_line(column, copy, build, rattled.executable)
@@ -762,9 +888,41 @@ def process_block(rattled, turns):
             ended = rattled.build()
             note(row, "Rattled, new process, checked", time.perf_counter() - began, ended.processor, ended.mib)
             note(row, "Rattled, new process, runs", has_to_print(rattled.executable, copy.number) - began)
+    for place in within(five):
+        path, line = copy.where(place)
+        right = copy.current(place)
+        began = copy.put(place, "false")
+        ended = run(rattled.command(), check=False)
+        took = time.perf_counter() - began
+        copy.put(place, right)
+        if ended.status == 0 or f"{path.name}:{line}:" not in ended.errors:
+            raise Problem(f"the mistake in {path.name}:{line} wasn't reported: status {ended.status}\n{shown(ended.errors)}")
+        note(MISTAKE, "Rattled, new process, checked", took, ended.processor, ended.mib)
 
 
-def from_nothing(blood, rattled):
+def first_of_daemon(blood, column, function):
+    """From nothing, and its daemon has to start too, as our session has in the row beside it."""
+    blood.forget()
+    side = Resident(blood.copy)
+    try:
+        began = time.perf_counter()
+        done, ended = function(side)
+        side.had(None, 1)
+        note(SCRATCH, column, done - began, ended.processor + side.aside(), holding(side.pid)[1])
+    finally:
+        side.end()
+
+
+def from_nothing(blood, rattled, turn):
+    if turn == 0 or not LARGE:
+        attempt("Blood's first check with its daemon", first_of_daemon, blood, f"{RESIDENT['build']}, checked", Resident.checks)
+        attempt("Blood's first build with its daemon", first_of_daemon, blood, f"{RESIDENT['build']}, runs", Resident.runs)
+    if WAYS_OWN not in reasons:
+        blood.forget()
+        began = time.perf_counter()
+        own = attempt(WAYS_OWN, blood.runs, "its own backend")
+        if own:
+            note(SCRATCH, WAYS_OWN, own[0] - began, own[1].processor + blood.aside(), own[1].mib)
     blood.forget()
     ended = blood.check()
     note(SCRATCH, "Blood, checked", ended.seconds, ended.processor, ended.mib)
@@ -951,34 +1109,43 @@ def claim(turns):
         os.close(file)
         return time.perf_counter()
 
+    blood, resident = (side(SimpleNamespace(folder=folder)) for side in (Blood, Resident))
+
     def compiler():
-        ended = run([BLOOD, "build", "--dev", "blood.drive.main", "-o", executable], folder)
+        ended = blood.command("build", "--dev", "blood.drive.main", "-o", executable)
         if "blood 0." not in run([executable, "--version"]).said:
             raise Problem("the compiler that it built doesn't say its version")
-        return ended
+        return time.perf_counter(), ended
 
-    def series(column, count, command):
+    def places_in_turn(side, column, count, command):
         first = time.perf_counter()
-        ended = command(offsets[0][0])
-        note("the same, for the first time", column, time.perf_counter() - first, ended.processor, ended.mib)
-        print(f"{column}, for the first time: {time.perf_counter() - first:.1f} s", flush=True)
+        done, ended = command(offsets[0][0])
+        note("the same, for the first time", column, done - first, ended.processor, ended.mib)
+        print(f"{column}, for the first time: {done - first:.1f} s", flush=True)
         for place, (name, _) in enumerate(offsets):
-            command(name)  # takes in the other place's edits
             for what, adds in (("one line of a function in", False), ("a comment line added at the top of", True)):
-                for _ in within(range(count)):
-                    began = edit(place, adds)
-                    ended = command(name)
-                    note(f"{what} {Path(name).name}, in Blood's own repository", column, time.perf_counter() - began, ended.processor, ended.mib)
+                row = f"{what} {Path(name).name}, in Blood's own repository"
+                series(side, row, column, range(count), lambda _: edit(place, adds), lambda: command(name))
 
     def parts():
-        first = run([BLOOD, "load", "--stage-only", "."], folder)
+        first = blood.command("load", "--stage-only", ".")
         note("the same, for the first time", "Blood, load --stage-only", first.seconds, first.processor, first.mib)
         yield
-        series("Blood, that file checked", turns, lambda name: run([BLOOD, "check", name], folder))
+        places_in_turn(blood, "Blood, that file checked", turns, blood.checks)
         yield
-        series("Blood, checked", turns, lambda _: run([BLOOD, "check"], folder))
+        try:
+            places_in_turn(resident, "Blood, its daemon, that file checked", turns, resident.checks)
+            held["Blood, its daemon"].append(holding(resident.pid))
+            print(f"its daemon, at the end: {resident.status()}", flush=True)
+        except Problem as problem:
+            reasons["Blood's own repository with its daemon"] = str(problem)
+            print(f"!! Blood's own repository with its daemon: {problem}", flush=True)
+        finally:
+            resident.end()
         yield
-        series("Blood, its new compiler runs", 3, lambda _: compiler())
+        places_in_turn(blood, "Blood, checked", turns, lambda _: blood.checks())
+        yield
+        places_in_turn(blood, "Blood, its new compiler runs", 3, lambda _: compiler())
 
     def all_parts():
         for _ in parts():
@@ -1053,21 +1220,28 @@ def table(title, rows, columns):
 def page():
     """For the page. A row that we lose reads like one that we win."""
     ours, alone = "Rattled, watching", "Rattled, new process"
-    print(f"\n== for the page, at {LINES:,} lines\n\n**Without proofs.** Rattled's `--watch` keeps a process running from edit to edit. Blood starts a new process for each "
-          "command, and finds its store on the disk. The last column is Rattled without the running process: it starts from nothing each time.\n")
+    theirs, both = "Blood, its daemon", "Blood, its daemon and own backend"
+    print(f"\n== for the page, at {LINES:,} lines\n\n**Without proofs.** Blood's daemon and Rattled's `--watch` keep a process running from edit to edit. Without its daemon Blood starts "
+          "a new process for each command, and finds its store on the disk. A new process of Rattled's starts from nothing each time.\n")
     table("ms until the program has run with the right answer", [BODY, FIRST, ADDED, CONSTANT, SCRATCH],
-          [("Blood", "Blood, runs"), ("Blood, its own backend¹", WAYS_OWN), ("Rattled, `--watch`", f"{ours}, runs"), ("Rattled, new process", f"{alone}, runs")])
+          [("Blood", "Blood, runs"), ("Blood, its own backend¹", WAYS_OWN), ("Blood, daemon²", f"{theirs}, runs"), ("Blood, daemon and own backend", f"{both}, runs"),
+           ("Rattled, `--watch`", f"{ours}, runs"), ("Rattled, new process", f"{alone}, runs")])
     table("ms until it's checked. Rattled also writes the executable in that time, and Blood doesn't", [BODY, FIRST, ADDED, CONSTANT, MISTAKE, SCRATCH],
-          [("Blood", "Blood, checked"), ("Rattled, `--watch`", f"{ours}, checked"), ("Rattled, new process", f"{alone}, checked")])
+          [("Blood", "Blood, checked"), ("Blood, daemon²", f"{theirs}, checked"), ("Rattled, `--watch`", f"{ours}, checked"), ("Rattled, new process", f"{alone}, checked")])
     print("¹ `BLOOD_DEV_BACKEND=x64` switches it on. Blood's documents don't mention it.\n"
-          "The first edit of a file is a case of its own only for the running process, so the other columns repeat their number.\n")
-    held, needed = (max((it[1] for (_, column), values in used.items() if column == name for it in values), default=0) for name in (f"{ours}, runs", "Blood, runs"))
-    if held and needed:
-        print(f"- memory: Rattled's running process held {held:,.0f} MiB from edit to edit. Blood's builds needed up to {needed:,.0f} MiB, and gave it back after each.")
+          "² `BLOOD_DAEMON=1` switches it on.\n"
+          "The first edit of a file is a case of its own only for our running process, so the other columns repeat their number.\n")
+    for what, values in held.items():
+        print(f"- {what} holds {max(it[0] for it in values):,.0f} MiB between two commands, and at most {max(it[1] for it in values):,.0f}.")
+    needed = max((it[1] for (_, column), values in used.items() if column == "Blood, runs" for it in values), default=0)
+    print(f"- Blood's builds without its daemon need up to {needed:,.0f} MiB, and give it back after each.")
     for row in (BODY, ADDED, CONSTANT):
         sentence(f"{row}, until the program has run", (row, f"{ours}, runs"), (row, "Blood, runs"))
         sentence(f"{row}, with Blood's own backend", (row, f"{ours}, runs"), (row, WAYS_OWN))
         sentence(f"{row}, without a running process", (row, f"{alone}, runs"), (row, "Blood, runs"))
+        sentence(f"{row}, with Blood's daemon", (row, f"{ours}, runs"), (row, f"{theirs}, runs"))
+        sentence(f"{row}, with Blood's daemon and own backend", (row, f"{ours}, runs"), (row, f"{both}, runs"))
+        sentence(f"{row}, checked with Blood's daemon", (row, f"{ours}, checked"), (row, f"{theirs}, checked"))
     sentence("one line of a function's body, as the session's first edit of that file", (FIRST, f"{ours}, runs"), (FIRST, "Blood, runs"))
     sentence(MISTAKE, (MISTAKE, f"{ours}, checked"), (MISTAKE, "Blood, checked"))
     sentence(f"{SCRATCH}, until the program has run", (SCRATCH, f"{alone}, runs"), (SCRATCH, "Blood, runs"))
@@ -1079,7 +1253,8 @@ def page():
 def raw():
     """All samples so far on one line, so that a stopped job leaves them."""
     print("\nRAW " + json.dumps({"lines": LINES, "samples": [[*key, [round(it, 3) for it in values]] for key, values in samples.items()],
-                                "used": [[*key, [[round(it, 1) for it in one] for one in values]] for key, values in used.items()]}), flush=True)
+                                "used": [[*key, [[round(it, 1) for it in one] for one in values]] for key, values in used.items()],
+                                "held": {what: [[round(it, 1) for it in one] for one in values] for what, values in held.items()}}), flush=True)
 
 
 def passed():
@@ -1097,6 +1272,8 @@ def report():
                 print(f"  {column:34} {middle(values)}{cost}")
     for what, reason in reasons.items():
         print(f"\nNot run: {what}: {reason}")
+    for it in faults:
+        print(f"\n!! A FAULT, so this isn't a result: {it}")
     raw()
 
 
@@ -1108,7 +1285,7 @@ def main():
     if CLAIM:
         claim(ROUNDS * EDITS)
         report()
-        return
+        sys.exit(1 if faults else 0)
     with multiprocessing.get_context("fork").Pool(1) as pool:
         copies = pool.apply(written, (LINES,))
     program = copies[0].program
@@ -1136,10 +1313,10 @@ def main():
         began = time.monotonic()
         for turn in range(REBUILDS):
             if turn == 0 or time.monotonic() - began < 10 * SERIES:
-                attempt(SCRATCH, from_nothing, blood, rattled)
+                attempt(SCRATCH, from_nothing, blood, rattled, turn)
     blocks = []
     if ready:
-        blocks.append(("Blood", blood_block, blood))
+        blocks += [("Blood", blood_block, blood), ("Blood with its daemon", resident_block, blood)]
     if ours:
         blocks += [("Rattled, watching", lambda it, turns: session_block(it, "--watch", turns), rattled),
                    ("Rattled, told by a line", lambda it, turns: session_block(it, "--incremental", turns), rattled),
@@ -1158,9 +1335,11 @@ def main():
         attempt("the contract", contract, ROUNDS * EDITS)
         attempt("the checks", checks, blood, rattled)
     page()
+    if ready and (BODY, f"{RESIDENT['build']}, checked") not in samples:
+        faults.append("Blood's daemon has no sample")
     report()
     print(f"{passed()} {LINES:,} lines are done")
-    sys.exit(0 if both else 3)
+    sys.exit(3 if not both else 1 if faults else 0)
 
 
 if __name__ == "__main__":
