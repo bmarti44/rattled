@@ -8,8 +8,7 @@
 -- `aarch64-linux/runtime/src/kernel.rt` says.
 --
 -- A call that isn't here isn't described, so a program that reaches one has no theorem:
--- - `preadv`, `pwritev`, `preadv2` and `pwritev2`, which have a list of buffers and an offset, and `sendmsg` and `recvmsg`, whose
---   list is in a structure
+-- - `sendmsg` and `recvmsg`, whose list of buffers is in a structure
 -- - `getxattrat` and `setxattrat`, whose structure has an address in it. Only std's raw functions of these names use them
 -- - `poll`, `dup2`, `open`, `lstat`, `readlink`, `mkdir`, `chmod`, `chown`, `lchown`, `rmdir` and `symlink`, which ARM64 has
 --   only as another call with more arguments
@@ -17,7 +16,7 @@
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
 from Prim.Native.String use String
-from RattleLinux.Vectored use Position, at_cursor
+from RattleLinux.Vectored use Position, at_cursor, at_offset, with_flags
 from native.List use drop, replicate, take
 from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
@@ -89,7 +88,11 @@ ListRow = Row × Bool × Position
 abbrev pub list_rows : List ListRow
 list_rows = [
   (record { name = "readv"; number = 65; form = Form.plain }, true, at_cursor),
-  (record { name = "writev"; number = 66; form = Form.plain }, false, at_cursor)
+  (record { name = "writev"; number = 66; form = Form.plain }, false, at_cursor),
+  (record { name = "preadv"; number = 69; form = Form.plain }, true, at_offset),
+  (record { name = "pwritev"; number = 70; form = Form.plain }, false, at_offset),
+  (record { name = "preadv2"; number = 286; form = Form.plain }, true, with_flags),
+  (record { name = "pwritev2"; number = 287; form = Form.plain }, false, with_flags)
 ]
 
 -- A file's flags for x86-64, from ARM64's. x86-64 has `O_DIRECT` and `O_LARGEFILE` in bits 14 and 15, and `O_DIRECTORY` and

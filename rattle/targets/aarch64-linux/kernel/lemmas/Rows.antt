@@ -12,8 +12,9 @@ from Rattle.linux_kernel.specs.Transfers use entry_of, has_row, is_for, is_in_ro
 from Rattle.runtime.specs.Kernel use same
 from RattleCallTable.Abi.Sysno use number, numbers
 from RattleLanguage.Options use all, any, is_some
-from RattleLinux.Proofs use Vectored
+from RattleLinux.Proofs use Vectored, vectored_row
 from RattleLinux.SystemCalls use Entry
+from RattleLinux.Vectored use at_cursor, at_offset, with_flags
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
@@ -99,12 +100,17 @@ from-list wanted is =
       ]
     ]
 
-serves-list : (wanted : ℕ) (it : Vectored) → list_for wanted ≡ some it → Served wanted
+each-list : (it : Vectored) → is_listed (vectored_row it).number ≡ true
 unfolding same
-serves-list wanted _ is = elim (which-list wanted is) [
-  | inl (reads, _) ↦ subst⁻¹ Served reads (from-list 19 refl)
-  | inr (writes, _) ↦ subst⁻¹ Served writes (from-list 20 refl)
-]
+each-list (true, at_cursor) = refl
+each-list (false, at_cursor) = refl
+each-list (true, at_offset) = refl
+each-list (false, at_offset) = refl
+each-list (true, with_flags) = refl
+each-list (false, with_flags) = refl
+
+serves-list : (wanted : ℕ) (it : Vectored) → list_for wanted ≡ some it → Served wanted
+serves-list wanted it is = subst⁻¹ Served (which-list wanted is) (from-list (vectored_row it).number (each-list it))
 
 pub serves-row : (wanted : ℕ) → has_row wanted ≡ true → Served wanted
 serves-row wanted is = go (list_for wanted) refl

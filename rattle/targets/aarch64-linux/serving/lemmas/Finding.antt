@@ -7,8 +7,8 @@ from Arm64.State use Registers
 from Prim.Native.Nat use ℕ
 from Rattle.linux_kernel.specs.Kernel use service_of_call
 from Rattle.linux_kernel.specs.Services use
-    advice_service, exit_service, futex_service, ignore_service, is_probe, limit_service, map_service, memory_service,
-    probe_service, remap_service, report_service, unmap_service
+    advice_service, exit_service, futex_service, ignore_service, is_probe, is_report as is_reported, limit_service, map_service,
+    memory_service, probe_service, remap_service, report_service, unmap_service
 from Rattle.linux_kernel.specs.Transfers use has_row, transfer_asked
 from RattleFunction.Processor use Image
 from RattleLanguage.Options use only_if
@@ -79,8 +79,8 @@ which image s number {service} found =
     chosen (eqb number 99) found (λ is it. own 99 is (IsOwn.is_memory it)) λ found.
     chosen (eqb number 202) found (λ is it. own 202 is (IsOwn.is_futex it)) λ found.
     chosen (eqb number 231) found (λ is it. own 231 is (IsOwn.is_exit it)) λ found.
-    chosen (eqb number 328) found
-      (λ is it. inr (subst⁻¹ (IsAsked s service) ((eqb-eq-true_iff number 328).0 is) (IsAsked.is_report it))) λ found.
+    chosen (eqb number 328 && is_reported s) found
+      (λ is it. inr (subst⁻¹ (IsAsked s service) ((eqb-eq-true_iff number 328).0 (both is).0) (IsAsked.is_report it))) λ found.
     let (has, same) = only-some (has_row number) found in
     inr (IsAsked.is_row has same)
   where

@@ -10,30 +10,67 @@ from LinuxProcess.Process use call_in, call_of, list_row
 from MacosProcess.Calls use Reading, list_reading
 from MacosProcess.Proofs.Decide use none-is-some, same-some
 from Prim.Native.Nat use ℕ
-from RattleLinux.Vectored use Position, at_cursor
+from RattleLinux.Vectored use Position, at_cursor, at_offset, with_flags
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Bool use Bool, cond, false, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-abbrev pub reads_list : ListRow
-reads_list = (record { name = "readv"; number = 65; form = Form.plain }, true, at_cursor)
+-- The number of each on ARM64.
+abbrev number_of : Bool × Position → ℕ
+number_of (fills, position) = elim position [
+  | at_cursor ↦ cond fills 65 66
+  | at_offset ↦ cond fills 69 70
+  | with_flags ↦ cond fills 286 287
+]
 
-abbrev pub writes_list : ListRow
-writes_list = (record { name = "writev"; number = 66; form = Form.plain }, false, at_cursor)
+-- Its row.
+abbrev pub list_of : Bool × Position → ListRow
+list_of (fills, position) = (record {
+  name = elim position [
+    | at_cursor ↦ cond fills "readv" "writev"
+    | at_offset ↦ cond fills "preadv" "pwritev"
+    | with_flags ↦ cond fills "preadv2" "pwritev2"
+  ];
+  number = number_of (fills, position);
+  form = Form.plain;
+}, fills, position)
 
--- **All the calls with a list.**
-pub which-list : (number : ℕ) {it : ListRow} → list_row number ≡ some it
-    → ((number ≡ 65) × (it ≡ reads_list)) ⊎ ((number ≡ 66) × (it ≡ writes_list))
-which-list number {it} = go (eqb 65 number) (eqb 66 number) refl refl
+pub in-list : (call : Bool × Position) → list_row (list_of call).0.number ≡ some (list_of call)
+in-list (true, at_cursor) = refl
+in-list (false, at_cursor) = refl
+in-list (true, at_offset) = refl
+in-list (false, at_offset) = refl
+in-list (true, with_flags) = refl
+in-list (false, with_flags) = refl
+
+abbrev IsCall : (number : ℕ) → ListRow → Type 0
+IsCall number it = (call : Bool × Position) × (number ≡ (list_of call).0.number) × (it ≡ list_of call)
+
+-- **All the calls with a list:** the row that a number has there is that of one of the six.
+pub which-list : (number : ℕ) {it : ListRow} → list_row number ≡ some it → IsCall number it
+which-list number {it} = go _ _ _ _ _ _ refl refl refl refl refl refl
   where
-    go : (is_read is_write : Bool) → eqb 65 number ≡ is_read → eqb 66 number ≡ is_write
-        → cond is_read (some reads_list) (cond is_write (some writes_list) none) ≡ some it
-        → ((number ≡ 65) × (it ≡ reads_list)) ⊎ ((number ≡ 66) × (it ≡ writes_list))
-    go true _ is _ same = inl (sym ((eqb-eq-true_iff 65 number).0 is), sym (same-some same))
-    go false true _ is same = inr (sym ((eqb-eq-true_iff 66 number).0 is), sym (same-some same))
-    go false false _ _ never = none-is-some never
+    its : (call : Bool × Position) → eqb (list_of call).0.number number ≡ true → some (list_of call) ≡ some it → IsCall number it
+    its call is same = (call, sym ((eqb-eq-true_iff _ _).0 is), sym (same-some same))
+    go : (a b c d e f : Bool)
+        → eqb 65 number ≡ a → eqb 66 number ≡ b → eqb 69 number ≡ c → eqb 70 number ≡ d → eqb 286 number ≡ e
+        → eqb 287 number ≡ f
+        → cond a (some (list_of (true, at_cursor))) (
+          cond b (some (list_of (false, at_cursor))) (
+          cond c (some (list_of (true, at_offset))) (
+          cond d (some (list_of (false, at_offset))) (
+          cond e (some (list_of (true, with_flags))) (
+          cond f (some (list_of (false, with_flags))) none))))) ≡ some it
+        → IsCall number it
+    go true _ _ _ _ _ is _ _ _ _ _ = its (true, at_cursor) is
+    go false true _ _ _ _ _ is _ _ _ _ = its (false, at_cursor) is
+    go false false true _ _ _ _ _ is _ _ _ = its (true, at_offset) is
+    go false false false true _ _ _ _ _ is _ _ = its (false, at_offset) is
+    go false false false false true _ _ _ _ _ is _ = its (true, with_flags) is
+    go false false false false false true _ _ _ _ _ is = its (false, with_flags) is
+    go false false false false false false _ _ _ _ _ _ = λ never. none-is-some never
 
 abbrev IsEither : (number : ℕ) → Registers → Bytes → Row → Reading → Type 0
 IsEither number s bytes row it =
