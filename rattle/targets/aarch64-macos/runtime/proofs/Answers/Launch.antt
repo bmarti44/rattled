@@ -13,6 +13,7 @@ launch-find_top-returns-clause-appends known =
     ▸ known.measure_strings.ensures.appends
     ▸ known.make_room.ensures.appends
     ▸ known.fill_copy.ensures.appends
+    ▸ known.land_stores.ensures.appends
 
 pub launch-find_stack-returns-clause-appends : goal.launch-find_stack-returns-clause-appends-goal
 launch-find_stack-returns-clause-appends known =

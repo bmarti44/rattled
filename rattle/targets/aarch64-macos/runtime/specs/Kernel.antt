@@ -63,6 +63,10 @@ in_order words = cond ORDERS_LOADS (with_barriers words) words
 abbrev pub calling : (load : ℕ) → List ℕ
 calling load = cond ORDERS_LOADS [ load, after_all, 0xD63F_0200, after_all ] [ load, 0xD63F_0200 ]
 
+-- With ordered loads, a thread's stores are there for all others behind this.
+abbrev pub until_landed : List ℕ
+until_landed = cond ORDERS_LOADS [ after_all ] []
+
 -- ## Calls
 
 -- A fragment that ends `size` bytes after it starts.
