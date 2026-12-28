@@ -18,5 +18,5 @@ weaker less = omega
 pub larger {𝓁} : needs.larger-needs {𝓁}
 larger = record {
   returns = λ known. elim known.if-x-y.branch [ inl way ↦ grind (weaker) | inr way ↦ grind (weaker) ];
-  returns-2 = λ known. elim known.if-x-y.branch [ inl way ↦ grind (weaker) | inr way ↦ grind (weaker) ];
+  returns-clause-unnamed-2 = λ known. elim known.if-x-y.branch [ inl way ↦ grind (weaker) | inr way ↦ grind (weaker) ];
 }

@@ -6,8 +6,9 @@
 # same verdict, the same errors and the same bytes. antt's own test of that (antt/crates/antt/tests/incremental_oracle.rs)
 # edits antt's text. This one edits crates, so it also asks for the modules that the compiler generates and their keys.
 #
-# `high` rests on `low`. Each edit is proved three times: from nothing, from the files of the crates as they are, and
-# from those of all the edits before it.
+# `high` rests on `mid`, which only passes things on, and on `low`, which has nearly all edits. Each is proved four times:
+# from nothing, from the files of the crates as they are, from those of all the edits before it, and from a mix of both, as
+# a store that is asked file by file could give one.
 source "$(dirname "$0")/../steps.sh"
 crates=$(cd "$(dirname "$0")" && pwd)
 core=$(cd "$crates/../../../library/core" && pwd)
@@ -20,7 +21,9 @@ for ((index = 1; index < ${#libraries[@]}; index += 2)); do
 done
 logic=(--logic-hashes "$LOGIC_HASHES" "${libraries[@]}")
 lem=(--axiom Prim.Axiom.lem)
-options=()
+
+# What `edited` gives to each proving step, and to those of `low` alone.
+options=() options_of_low=()
 
 step logic core "${logic[@]}" "${lem[@]}"
 step interface core "$core/src/lib.rt"
@@ -37,14 +40,16 @@ antt_files() {
 # said STEP CRATE ARGUMENT...: runs a step in the current folder, and keeps its status and what it says.
 said() {
   local status=0
-  "$RATTLE" "$1" --crate-name "$2" --library-crates core --threads 4 --output "out/$2.$1" "${@:3}" 2> "out/$2.$1.errors" ||
+  "$RATTLE" "$1" --proved --crate-name "$2" --library-crates core --threads 4 --output "out/$2.$1" "${@:3}" 2> "out/$2.$1.errors" ||
     status=$?
   echo $status > "out/$2.$1.status"
   return $status
 }
 
 proving() {
-  said "$@" "${logic[@]}" --checked-logic "$work/core.logic" "${options[@]}" --untracked
+  local own=()
+  [ "$2" != low ] || own=("${options_of_low[@]}")
+  said "$@" "${logic[@]}" --checked-logic "$work/core.logic" "${options[@]}" "${own[@]}" --untracked
 }
 
 # prove CRATE BELOW...
@@ -68,7 +73,10 @@ apply() {
   local index file text
   for ((index = 0; index < ${#edits[@]}; index += 3)); do
     file=${edits[index]}
-    if [ -z "${edits[index + 1]}" ]; then
+    if [ -z "${edits[index + 1]}${edits[index + 2]}" ]; then
+      rm -- "$file"
+      continue
+    elif [ -z "${edits[index + 1]}" ]; then
       printf '%s\n' "${edits[index + 2]}" > "$file"
       continue
     fi
@@ -78,16 +86,20 @@ apply() {
   done
 }
 
-# prove_in FOLDER [EARLIER]: proves the edited crates in a new folder, with antt's files of the proof in an earlier one.
+# prove_in FOLDER [EARLIER [OTHER]]: proves the edited crates in a new folder, with antt's files of the proof in EARLIER. For
+# about half of them, by their names and the edit's number, those in OTHER take their place.
 prove_in() (
   mkdir -p "$work/$1/out"
   cd "$work/$1"
-  cp -rL "$crates"/{low,high} .
-  chmod -R u+w low high
+  cp -rL "$crates"/{low,mid,high} .
+  chmod -R u+w low mid high
   apply
   [ -z "${2:-}" ] || cp -r "$work/$2"/out/*.cache out
+  [ -z "${3:-}" ] || files "$3" | while read -r it; do
+    (($(cksum <<< "$number $it" | cut -d ' ' -f 1) % 2)) || cp "$work/$3/$it" "$it" 2> /dev/null || true
+  done
   touch began
-  { prove low && prove high low; } || true
+  { prove low && prove mid low && prove high low mid; } || true
 )
 
 # Prints antt's files in a folder's `out`. Options of `find` choose among them.
@@ -101,50 +113,66 @@ wrong() {
   failed=1
 }
 
-# ended FOLDER CRATE EXPECTED: whether that proof ended so. `-` is a pass, and all else is a part of its errors.
+# passed FOLDER CRATE...
+passed() {
+  local it
+  for it in "${@:2}"; do
+    [ "$(cat "$work/$1/out/$it.theorem.status" 2> /dev/null)" = 0 ] || return 1
+  done
+}
+
+# ended FOLDER EXPECTED CRATE...: whether their proofs ended so. `-` is a pass, and all else is a part of the errors.
 ended() {
-  local out=$work/$1/out errors
-  errors=$(cat "$out/$2".*.errors 2> /dev/null) || true
-  if [ "$3" = - ]; then
-    [ "$(cat "$out/$2.theorem.status" 2> /dev/null)" = 0 ] || { wrong "$2 is refused"; echo "$errors"; }
-  elif [ "$(cat "$out/$2.theorem.status" 2> /dev/null)" = 0 ]; then
-    wrong "$2 is accepted"
-  elif ! grep -qF -- "$3" <<< "$errors"; then
-    wrong "$2 isn't refused with: $3"
-    echo "$errors"
+  local it errors
+  errors=$(for it in "${@:3}"; do cat "$work/$1/out/$it".*.errors 2> /dev/null || true; done)
+  if [ "$2" = - ]; then
+    passed "$1" "${@:3}" || { wrong "refused: ${*:3}"; head -c 3000 <<< "$errors"; }
+  elif passed "$1" "${@:3}"; then
+    wrong "accepted: ${*:3}"
+  elif ! grep -qF -- "$2" <<< "$errors"; then
+    wrong "not refused with $2: ${*:3}"
+    head -c 3000 <<< "$errors"
   fi
 }
 
 # same_as_clean TITLE CLEAN FOLDER
 same_as_clean() {
-  local others
+  local others more
   diff -r -x '*.cache' "$work/$2/out" "$work/$3/out" > "$work/differs" ||
     { wrong "the proof from $1 isn't the one from nothing"; head -c 3000 "$work/differs"; }
   others=$(files "$2" | while read -r it; do cmp -s "$work/$2/$it" "$work/$3/$it" || echo "$it"; done)
-  echo "from $1: made $(files "$3" -newer began | wc -l) of $(files "$2" | wc -l) files," \
-    "and $(grep -c . <<< "$others") have other bytes than from nothing" $(head -n 5 <<< "$others")
+  more=$(comm -13 <(files "$2") <(files "$3"))
+  echo "from $1: made $(files "$3" -newer "$work/$3/began" | wc -l) of $(files "$2" | wc -l) files," \
+    "$(grep -c . <<< "$others") have other bytes than from nothing" $(head -n 3 <<< "$others") \
+    "and $(grep -c . <<< "$more") are left over" $(head -n 3 <<< "$more")
 }
 
-# edited TITLE LOW HIGH [FILE OLD NEW]... LOW and HIGH say how each crate ends. With no OLD, the file is a new one.
+# edited TITLE LOW ABOVE [FILE OLD NEW]... LOW and ABOVE say how `low` and the crates above it end. With no OLD, the file is
+# a new one, and with no NEW either, it goes.
 number=0
 edited() {
-  local last=chain-$number
+  local last=chain-$number began=$SECONDS
   number=$((number + 1))
   edits=("${@:4}")
   echo "== $1"
   prove_in "clean-$number" &
   prove_in "kept-$number" base &
   prove_in "chain-$number" "$last" &
+  prove_in "mixed-$number" "$last" base &
   wait
 
-  ended "clean-$number" low "$2"
-  [ "$2" != - ] || ended "clean-$number" high "$3"
+  ended "clean-$number" "$2" low
+  [ "$2" != - ] || ended "clean-$number" "$3" mid high
   same_as_clean 'the first files' "clean-$number" "kept-$number"
   same_as_clean 'the last files' "clean-$number" "chain-$number"
+  same_as_clean 'a mix' "clean-$number" "mixed-$number"
+  echo "$((SECONDS - began)) s"
 }
 
 edits=()
 prove_in base
+ended base - low mid high
+[ $failed = 0 ] || exit 1
 prove_in chain-0 base
 
 source=low/src/lib.rt specs=low/specs/Lib.antt proofs=low/proofs/Lib.antt
@@ -183,9 +211,27 @@ edited 'a function less that is used' - 'grow' $source 'pub fn grow' 'pub fn gre
 edited 'a new name of a private one' - - $source one_more next_one
 edited 'a new function before the others' - - $source 'fn one_more' 'pub fn added(x: u8) -> u8 ensures { result ≡ x } { x } fn one_more'
 
+# What a text of `low` means to the texts above that name nothing of it. These are the shapes of upstream's rows C87, C107
+# and C112 (antt/docs/soundness-record.md), in which antt took a stale file.
+edited 'an operator that binds to the other side' - '`folded` has goals' low/specs/Folded.antt infixl infixr
+edited 'one that binds less than others' - - low/specs/Folded.antt 'infixl 65' 'infixl 45'
+edited 'another meaning of the operator' - '`folded_in_specs` has goals' low/specs/Folded.antt 'a + 2 * b' 'a + 3 * b'
+edited 'a set of lemmas with one less' - '`eight` has goals' $specs '(code_is, grown_is)' '(grown_is)'
+edited 'another instance' - '`six` has goals' $specs 'by = 2' 'by = 3'
+edited 'an instance less' - 'specs/Lib.antt' $specs 'instance abbrev' abbrev
+edited 'two instances' - - $specs 'abbrev pub scaled' $'instance abbrev pub unusual : Scale\nunusual = record { by = 3 }\n\nabbrev pub scaled'
+edited 'two lines that apply a module, the other way round' - - $specs \
+  $'from Taken 2 use kth as second\npub from Taken 1 use kth' $'pub from Taken 1 use kth\nfrom Taken 2 use kth as second'
+edited 'the same lines, each with the argument of the other' - '`one` has goals' $specs \
+  $'from Taken 2 use kth as second\npub from Taken 1 use kth' $'from Taken 1 use kth as second\npub from Taken 2 use kth'
+edited 'one of them less' - - $specs $'from Taken 2 use kth as second\n' ''
+edited 'two definitions with one name' 'proofs/Lib.antt' - $proofs $'\nweaker :' $'\nweaker : ℕ\nweaker = 3\n\nweaker :'
+
 # Which modules there are. The key of each file with an author's text has the names of all that are at the top.
 more=$'from Prim.Native.Nat use ℕ\npub more : ℕ\nmore = 3'
-edited 'a new module' - - $specs 'abbrev pub grown' $'pub mod Extra\nabbrev pub grown' low/specs/Extra.antt '' "$more"
+edited 'a new module' - - $specs 'abbrev pub grown' $'pub mod Another\nabbrev pub grown' low/specs/Another.antt '' "$more"
+edited 'a module less' - - $specs $'pub mod Extra\n' '' low/specs/Extra.antt '' ''
+edited 'a module less that is used' 'specs/Lib.antt' - low/specs/Folded.antt '' ''
 edited "a module with a library's name" "begins a library's path" - \
   $specs 'abbrev pub grown' $'pub mod RattleLanguage\nabbrev pub grown' low/specs/RattleLanguage.antt '' "$more"
 
@@ -197,6 +243,17 @@ edited 'an axiom that nothing uses' - -
 edited 'a proof with an axiom' - - $proofs 'weaker :' "$classically"
 options=()
 edited 'the same, where it is not allowed' 'rests on the axiom' - $proofs 'weaker :' "$classically"
+# `mid` only passes the lemma on, so it has to pass on that it rests on the axiom.
+by_lem=(
+  $specs 'from std.Path' $'from Prim.Axiom use lem\nfrom Prim.Native.Nat use ◌≤◌\nfrom native.Bridge use le_prop\nfrom std.Path'
+  $specs 'code_is n = refl' 'code_is n = elim (lem (1 ≤ 9) le_prop) [ yes _ ↦ refl | no _ ↦ refl ]'
+)
+options=("${lem[@]}")
+edited 'a lemma with an axiom' - - "${by_lem[@]}"
+options=() options_of_low=("${lem[@]}")
+edited 'the same, where only `low` may use it' - 'the axiom' "${by_lem[@]}"
+options_of_low=()
+edited 'the same, where nothing may' 'rests on the axiom' - "${by_lem[@]}"
 options=(--max-type-depth 64)
 edited 'another limit' - -
 options=()

@@ -12,6 +12,7 @@ logic_test(
         "//tests/prover:steps.sh",
         "//tests/prover/edited/high:high_files",
         "//tests/prover/edited/low:low_files",
+        "//tests/prover/edited/mid:mid_files",
     ],
     program = "check.sh",
 )
