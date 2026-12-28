@@ -40,7 +40,8 @@ from Rattle.macos_threads.specs.Beside use Onward, Reached
 from Rattle.macos_threads.specs.Lemmas.Found use
     IsCall, fills-miss, is-call, is-listed, low-fills, reads-where, request-is, row-apart, row-lends, its-frame, row-within
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
-from Rattle.macos_threads.specs.Lemmas.Rounds use follows-itself, no_list
+from Rattle.macos_threads.specs.Lemmas.Rounds use follows-itself, no_list, into-piece
+from Rattle.macos_threads.specs.Lemmas.Routines use routine-restores, routine-reads, routine-enters, routine-sp, routine-errno, routine-moves
 from Rattle.macos_threads.specs.Lemmas.Shifts use or-first, or-second
 from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in
 from Rattle.macos_threads.specs.Lemmas.Waiting use Waits, asks-it
@@ -101,9 +102,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
   abbrev IsServedIn : Phase → State {abi = abi} → Process → Type 0
   IsServedIn phase = IsServedAt host bound first id (task_at phase) p.frame_room
-
-  no-list-pinned : {task : Task (processor_of arm64_program abi)} (a : ℕ) → no_list a ≡ true → is_pinned task a ≡ true
-  no-list-pinned _ never = absurd (false≢true never)
 
   no-list-sent : (a : ℕ) → no_list a ≡ true → in_ranges found_there.sent a ≡ true
   no-list-sent _ never = absurd (false≢true never)
@@ -180,7 +178,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       is_doing = λ _ at_row. at_row.is_doing;
       settled = λ _ at_row. at_row.settled;
       stands = λ _ at_row. let stack = ap (λ sp. sp % 2 ^ 64) (row-stack at_row) in
-          (omega only (stack, routine-sp host.image can, can.is_deep), omega only (stack, routine-sp host.image can, can.is_deep));
+          let sp = routine-sp host.image can in
+          (omega only (stack, sp, can.is_deep), omega only (stack, sp, can.is_deep));
       returns = λ m q r shared sound_there has alone at_row framed heard.
           let phase : Phase = asking sent in
           let pins = pins-in phase (λ a is. or-first (in_ranges found_there.sent a) is) has in
@@ -218,9 +217,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       there = there;
       place = place-inside host Both first λ turn.
           let found = finds sound id {before = start} {task = task_at entered} refl refl (λ _. refl) p.frame_room no_list
-                no-list-pinned no-list-long there.shared served turn in
+                (λ _ never. absurd (false≢true never)) no-list-long there.shared served turn in
           let alone = alone-there sound id {before = start} {task = task_at entered} refl refl (λ _. refl) p.frame_room no_list
-                no-list-pinned no-list-long turn.shared found.served in
+                (λ _ never. absurd (false≢true never)) no-list-long turn.shared found.served in
           let still = still-at-row found.stays at_row in
           let has = found.served.has_task in
           let its = ap registers_in has in
@@ -254,7 +253,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   -- **A row's round.** This is `Simulates.from_ready` there.
   pub row-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
   row-there =
-      into-piece sound ordered it id reached at running asks no_list no-list-pinned no-list-long
+      into-piece sound ordered it id reached at running asks no_list
+        (λ _ never. absurd (false≢true never)) no-list-long
         (λ alone.
           row-reaches table here.slot form here.function symbol ordered (may-ask alone)
             (bound-there here.function ∙ here.is_bound) (follows-itself p id alone.agrees.holds_bytes it.is_alive) running)

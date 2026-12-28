@@ -12,7 +12,7 @@ from Arm64.State use Registers
 from Arm64Threads.Process use Mover, is_among
 from Arm64Threads.Proofs.Alongside use empty-too
 from Arm64Threads.Proofs.Buffers use assigned-own, assigned-twice
-from Arm64Threads.Proofs.Stores use inside, is-inside
+from Arm64Threads.Proofs.Stores use inside
 from Arm64Threads.Proofs.Trees macos lawful use
     Carries, Settles, begins, inside as place-inside, settled, stands-still, then-carries, then-reached
 from MacosProcess.Process use Callee, Own, Writable, can_write, page_bytes
@@ -59,13 +59,17 @@ from RattleThreads.Machine use
     Host, KernelStep, Label, ProcessStep, Task, UserStep, answered, entered, in_kernel, other_step, ready,
     sleeps_at as machine_sleeps_at
 from RattleThreads.Runs use IsSound, ProcessSteps, is_advance_of, is_being_filled, is_pinned
-from native.Bool use eqb-eq-true_iff
-from std.Bool use Bool, false, false≢true, true, ◌||◌
+from native.Bool use eqb-eq-true_iff, ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌, and-eq-true_iff, not
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Small ones
+
+pub not-false : (b : Bool) → not b ≡ true → b ≡ false
+not-false true never = absurd (false≢true never)
+not-false false _ = refl
 
 or-first : (a : Bool) {b : Bool} → a ≡ true → a || b ≡ true
 or-first true _ = refl
@@ -191,10 +195,13 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               (can.has_rights a (below a (omega only tt) (omega only (early, deep)))).0;
         errno_outside = λ k early. isn't-so _ λ within.
             let a = (p.threads id).errno_at + k in
-            let (above, under) = is-inside (sp - 128 - p.frame_room) p.frame_room a within in
+            let bottom = sp - 128 in
+            let (below_it, not_under) = (and-eq-true_iff (ltb a bottom) (not (ltb a (bottom - p.frame_room)))).0 within in
+            let under = (ltb-eq-true_iff a bottom).0 below_it in
+            let above = (ltb-eq-false_iff a (bottom - p.frame_room)).0 (not-false _ not_under) in
             let (aligned, system, _) = can.errno_word in
             let same : (p.threads id).errno_at / page_bytes ≡ a / page_bytes = omega (early, aligned) in
-            false≢true (sym (can.has_rights a (below a (omega only above) (omega only (under, deep)))).2
+            false≢true (sym (can.has_rights a (below a (omega only (above, low)) (omega only (under, deep, low)))).2
               ∙ ap p.system (sym same) ∙ system);
         is_ready = is_ready;
         reaches = subst (λ b. Reaches host.image here.at b (slot_of block) (own_of block)) (sym binds) here.reaches;

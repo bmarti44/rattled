@@ -31,7 +31,7 @@ from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone
 from Rattle.macos_threads.specs.Beside use IsKept
 from Rattle.macos_threads.specs.Lemmas.Inside use frame-filled, resumed-leaves
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
-from Rattle.macos_threads.specs.Lemmas.Rounds use Finishes, frame-inside, goes-back, no_list
+from Rattle.macos_threads.specs.Lemmas.Rounds use Finishes, frame-inside, goes-back, no_list, not-false
 from Rattle.macos_threads.specs.Lemmas.Shifts use IsShift, Shift, in_machine, in_process, isn't-so, shift-agrees, shift-kept
 from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, loads_in
 from Rattle.macos_threads.specs.Lemmas.Viewing use is_saved
@@ -49,10 +49,6 @@ from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
-
-pub not-false : (b : Bool) → not b ≡ true → b ≡ false
-not-false true never = absurd (false≢true never)
-not-false false _ = refl
 
 -- `errno` isn't in the function's frame: nobody has rights to its page.
 pub errno-off-frame : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
@@ -163,7 +159,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               written_there) in
       let whole = then-carries host Both up (stands-still host Both agrees kept) in
       let (behind, runs) =
-            follows-served {q = left} {readable = loads_in host.image start no_list} called.settled.landed
+            follows-served {q = left} called.settled.landed {readable = loads_in host.image start no_list}
               (record {
                 is_running = came.same.is_running;
                 system = came.same.system;

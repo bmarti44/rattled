@@ -32,7 +32,7 @@ from RattleLanguage.Bytes use Range, in_range, range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use seen_by
 from RattleThreads.Machine use Host, Task, sleeps_at as machine_sleeps_at
-from RattleThreads.Runs use is_pinned
+from RattleThreads.Runs use is_pinned, is_being_filled
 from std.Bool use Bool, false, false≢true, true, ◌||◌
 from std.List use List, [], ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -297,9 +297,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         (call-face {now = next} {p = q} id in_call awake (record {
           works = refl;
           fills = λ a is.
-              subst (λ s. room_at s q.frame_room (q.threads id).errno_at (q.threads id).own_pages a ≡ true) (sym same)
-                (framed a (only-one (frame_of q id) a
-                  (sym (ap (λ parts. is_among parts a) (only-frame shown id refl fills)) ∙ is)));
+              or-second (is_being_filled (to.tasks id) a)
+                (subst (λ s. room_at s q.frame_room (q.threads id).errno_at (q.threads id).own_pages a ≡ true) (sym same)
+                  (framed a (only-one (frame_of q id) a
+                    (sym (ap (λ parts. is_among parts a) (only-frame shown id refl fills)) ∙ is))));
           uses = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
         }))
 

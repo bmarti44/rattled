@@ -13,8 +13,7 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^�
 from Rattle.assembler.specs.Follows use ReadsImage
 from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, row-sp, row_sp
 from Rattle.macos_thread_calls.specs.Lemmas.ByRow use Restores
-from Rattle.macos_threads.specs.Lemmas.Behind use not-false
-from Rattle.macos_threads.specs.Lemmas.Rounds use no_list
+from Rattle.macos_threads.specs.Lemmas.Rounds use no_list, not-false
 from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, or-first, or-second
 from Rattle.macos_threads.specs.Lemmas.Trails use loads_in
 from Rattle.macos_threads.specs.Lemmas.Viewing use is_saved

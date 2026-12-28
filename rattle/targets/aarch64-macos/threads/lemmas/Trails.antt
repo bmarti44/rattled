@@ -46,7 +46,7 @@ from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌, subst⁻�
 
 -- The image, the bytes that the block saves, and for a report the list of what to write (`listed`).
 abbrev pub loads_in : Image → Registers → (listed : ℕ → Bool) → ℕ → Bool
-loads_in image before listed a = is_some (image.bytes a) || is_saved before a || listed a
+loads_in image before listed a = is_some (image.bytes a) || (is_saved before a || listed a)
 
 data Kind (image : Image) (before : Registers) (listed : ℕ → Bool) (a : ℕ) : Type 0 where
   of_image : (x : ℕ) → image.bytes a ≡ some x → Kind image before listed a
@@ -61,7 +61,7 @@ kind image before listed a = by_image (image.bytes a) refl
     by_saved true is _ = Kind.of_save is
     by_saved false _ last = Kind.of_list last
 
-    by_image : (found : Option ℕ) → image.bytes a ≡ found → is_some found || is_saved before a || listed a ≡ true
+    by_image : (found : Option ℕ) → image.bytes a ≡ found → is_some found || (is_saved before a || listed a) ≡ true
         → Kind image before listed a
     by_image (some x) is _ = Kind.of_image x is
     by_image none _ others = by_saved (is_saved before a) refl others

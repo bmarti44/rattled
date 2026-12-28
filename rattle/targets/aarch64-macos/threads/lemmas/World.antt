@@ -33,13 +33,13 @@ from Rattle.macos_join.specs.Lemmas.Fills use AreLow, fits-both
 from Rattle.macos_join.specs.Lemmas.Relation use is_known
 from Rattle.macos_join.specs.Lemmas.Reply use answer-memory
 from Rattle.macos_thread_calls.specs.Lemmas.Lent use fills-by
-from Rattle.macos_threads.specs.Lemmas.Behind use not-false
 from Rattle.macos_threads.specs.Lemmas.Copying use Copied, beside-writes, copies-all, for_machine, may-copy, written-where
 from Rattle.macos_threads.specs.Lemmas.Entry use
     Change, Fits, in_process, leaves-memory, on_machine, only_own, other-face, others-kept, still-agrees
 from Rattle.macos_threads.specs.Lemmas.Inside use call-face, entry, from-both, showing, works-running
 from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Rounds use not-false
 from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, one-of, or-first, or-second
 from Rattle.macos_threads.specs.Lemmas.Trails use Holds, seen-known
 from Rattle.macos_threads.specs.Lemmas.Viewing use errno-in-room, known-writable, room-unknown

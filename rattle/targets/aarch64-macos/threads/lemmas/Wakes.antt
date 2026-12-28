@@ -40,6 +40,7 @@ from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Places use IsPlaced, gets-up, places-agree, stays-put
 from Rattle.macos_threads.specs.Lemmas.Quiet use returns-by
 from Rattle.macos_threads.specs.Lemmas.Rounds use frame-inside, into-block, lends-nothing, no_list, returns-only
+from Rattle.macos_threads.specs.Lemmas.Shifts use or-second
 from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in
 from Rattle.macos_threads.specs.Relation use
     Agreeing, Agrees, Faces, State, is_below, is_calling, is_in_call, registers_in, room_at, room_of
@@ -225,9 +226,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         (call-face {now = after_it} {p = q} id (ap is_in_call own-task) (λ a. ap (machine_sleeps_at a) own-task) (record {
           works = refl;
           fills = λ a is.
-              subst (λ s. room_at s q.frame_room (q.threads id).errno_at (q.threads id).own_pages a ≡ true)
-                (ap registers_in at ∙ sym (ap registers_in own-task))
-                (framed a (only-one (frame_of q id) a (sym (ap (λ parts. is_among parts a) (only-frame shown id refl fills)) ∙ is)));
+              or-second (is_being_filled (tasks id) a)
+                (subst (λ s. room_at s q.frame_room (q.threads id).errno_at (q.threads id).own_pages a ≡ true)
+                  (ap registers_in at ∙ sym (ap registers_in own-task))
+                  (framed a (only-one (frame_of q id) a
+                    (sym (ap (λ parts. is_among parts a) (only-frame shown id refl fills)) ∙ is))));
           uses = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
         }))
 

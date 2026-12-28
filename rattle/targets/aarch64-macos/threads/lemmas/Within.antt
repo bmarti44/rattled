@@ -142,7 +142,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         ];
   }
     where
-      also : (open reads writes : Bool) → open && writes ≡ true → open && (reads || writes) ≡ true
+      also : (calls reads writes : Bool) → calls && writes ≡ true → calls && (reads || writes) ≡ true
       also true reads _ is = or-second reads is
       also false _ _ never = never
 
@@ -159,7 +159,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       (pinned : (a : ℕ) → listed a ≡ true → is_pinned (now.tasks id) a ≡ true)
       (short : (a : ℕ) → listed a ≡ true → listed (a + 16) ≡ true → ⊥) where
     abbrev pub may_load : ℕ → Bool
-    may_load a = is_some (host.image.bytes a) || is_saved before a || listed a
+    may_load a = is_some (host.image.bytes a) || (is_saved before a || listed a)
 
     abbrev pub may_store : ℕ → Bool
     may_store = is_below p.frame_room before
@@ -185,12 +185,12 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       of_list : listed a ≡ true → Kind a
 
     kind : (a : ℕ) → may_load a ≡ true → Kind a
-    kind a may = elim (one-of (is_some (host.image.bytes a) || is_saved before a) (listed a) may) [
-      | inl first ↦ elim (one-of (is_some (host.image.bytes a)) (is_saved before a) first) [
-          | inl image ↦ Kind.of_image image
-          | inr saved ↦ Kind.of_save saved
+    kind a may = elim (one-of (is_some (host.image.bytes a)) (is_saved before a || listed a) may) [
+      | inl image ↦ Kind.of_image image
+      | inr rest ↦ elim (one-of (is_saved before a) (listed a) rest) [
+          | inl saved ↦ Kind.of_save saved
+          | inr last ↦ Kind.of_list last
         ]
-      | inr last ↦ Kind.of_list last
     ]
 
     image-known : (a : ℕ) → is_some (host.image.bytes a) ≡ true → is_known host now a ≡ true

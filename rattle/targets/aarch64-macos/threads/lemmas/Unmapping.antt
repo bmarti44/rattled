@@ -332,7 +332,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       filled-pinned : (task : Task (processor_of arm64_program abi)) → is_being_filled task a ≡ true → is_pinned task a ≡ true
       filled-pinned task is =
           let calls = not (is_answered task) in
-          let (reads, writes) = (kernel_reads (service_of task) a, kernel_writes (service_of task) a) in
+          let reads = kernel_reads (service_of task) a in
+          let writes = kernel_writes (service_of task) a in
           let (busy, inside) = (and-eq-true_iff calls writes).0 is in
           (and-eq-true_iff calls (reads || writes)).1 (busy, or-second reads inside)
 

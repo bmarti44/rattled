@@ -49,7 +49,6 @@ from Rattle.macos_thread_calls.specs.Lemmas.Lent use reads-by, same-fills, same-
 from Rattle.macos_thread_calls.specs.Lemmas.Serving use Served, step-did
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Follows
 from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
-from Rattle.macos_threads.specs.Lemmas.Behind use not-false
 from Rattle.macos_threads.specs.Lemmas.Copying use beside-writes, copies-all, for_machine, may-copy, written-where, Copied
 from Rattle.macos_threads.specs.Lemmas.Entry use
     Change, Fits, in_process, on_machine, only_own, other-face, others-kept, still-agrees
@@ -58,7 +57,7 @@ from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Quiet use returns-home
 from Rattle.macos_threads.specs.Lemmas.Rounds use
-    frame-inside, goes-back, into-block, lends-nothing, no_list, returns-only
+    frame-inside, goes-back, into-block, lends-nothing, no_list, returns-only, not-false
 from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, one-of, or-first, or-second
 from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in, task-agrees, with_its
 from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, known-writable, room-unknown, saved-below, errno-in-room
@@ -205,9 +204,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   abbrev with_answer : Service → Task (processor_of arm64_program abi)
   with_answer service = in_kernel start service (answered (pos 0))
 
-  no-list-pinned : {task : Task (processor_of arm64_program abi)} (a : ℕ) → no_list a ≡ true → is_pinned task a ≡ true
-  no-list-pinned _ never = absurd (false≢true never)
-
   no-list-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
   no-list-long _ never _ = false≢true never
 
@@ -291,6 +287,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           }
 
       ignores : {r : Process} → Served q id Own.handle r → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+      unfolding sets
       ignores {r} did =
           let (returned, same) = handle-leaves did.step in
           let up = sets in
@@ -316,7 +313,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 settled = record { quiet = called.settled.quiet; landed = called.settled.landed };
               } in
           let alone = alone-there sound id {before = start} {task = last} refl refl (λ _. refl) p.frame_room no_list
-                no-list-pinned no-list-long up.shared served_up in
+                (λ _ never. absurd (false≢true never)) no-list-long up.shared served_up in
           let (framed, in_room) = frame-inside sound ordered up.shared (ap registers_in there)
                 (ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp) in
           let back : ComesBack (ignoring q) id (seen_by q.memory id) did.one did.writes = record {
@@ -354,15 +351,19 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     -- **`signal(SIGPIPE, SIG_IGN)`,** from the block's first word on.
     pub ignores-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
     ignores-there =
-        into-block sound ordered it id reached at running here asks no_list no-list-pinned no-list-long tt refl
-          (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list no-list-pinned no-list-long tt
+        into-block sound ordered it id reached at running here asks no_list
+          (λ _ never. absurd (false≢true never)) no-list-long tt refl
+          (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list
+            (λ _ never. absurd (false≢true never)) no-list-long tt
             lends_none)
           (λ stands _ _ _ there served called. record {
             there = there;
             place = place-inside host Both first λ turn.
-                let found = finds sound id refl refl (λ _. refl) p.frame_room no_list no-list-pinned no-list-long there.shared
+                let found = finds sound id refl refl (λ _. refl) p.frame_room no_list
+                      (λ _ never. absurd (false≢true never)) no-list-long there.shared
                       served turn in
-                let alone = alone-there sound id refl refl (λ _. refl) p.frame_room no_list no-list-pinned no-list-long
+                let alone = alone-there sound id refl refl (λ _. refl) p.frame_room no_list
+                      (λ _ never. absurd (false≢true never)) no-list-long
                       turn.shared found.served in
                 let still = still-called found.stays called in
                 let its : Registers = registers_of turn.before id in
@@ -595,7 +596,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             ∙ seen-alike beside m.memory.ram q.memory.ram a (place-off-room shared served_there called a is)
                 (shared.bytes a known)
             ∙ did.is_written.end_as a
-            ∙ returned-byte {q = view q id} {a = one} a plain_there.0 (writable-described one a there) off_frame
+            ∙ returned-byte {q = view q id} {a = one} {error = none} a plain_there.0 (writable-described one a there) off_frame
                 (outside (q.threads id).errno_at 4 a off_errno)
 
         abbrev own : Thread
@@ -685,8 +686,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                   shared = still-agrees shared id to after fresh fits;
                   kept = others-kept shared id to after fresh fits;
                 } in
-            let whole : Carries host Both id m q r = subst⁻¹ (Carries host Both id m q) is_after up in
-            let same_next : whole.next ≡ next = carries-next is_after up in
+            let (whole, same_next) = subst⁻¹
+                  (λ (r : Process). (there : Carries host Both id m q r) × (there.next ≡ next)) is_after (up, refl) in
             let (framed, _) = framed-there shared served_there called in
             let sp = sp-there shared served_there called in
             let has_room : HasRoom (view q id) =
@@ -698,7 +699,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             let (follows, runs) = subst⁻¹
                   (λ (r : Process). Follows (loads_in host.image start no_list) one r id × (doing_of r id ≡ Doing.running))
                   (did.is)
-                  (follows-served {q = q} {readable = loads_in host.image start no_list} called.settled.landed
+                  (follows-served {q = q} called.settled.landed {readable = loads_in host.image start no_list}
                     (same-of-plain plain_there)
                     (ap (λ (one : One.Process). one.killed) plain_there.1 ∙ shared.is_alive) are_bytes did.is_written) in
             let frame : Writable one.pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room) =
@@ -726,15 +727,12 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 (_, returns-only shared.goes_on.0 served.has_task
                   (resumes (pos 0) (ap (from_bits i64) word ∙ i64-low 0 omega)))),
              ap (λ (r : Process). r.fate) is_after ∙ shared.goes_on.1)
-          where
-            carries-next : {r left : Process} (is : r ≡ left) (up : Carries host Both id m q left)
-                → (subst⁻¹ (Carries host Both id m q) is up).next ≡ up.next
-            carries-next refl _ = refl
 
     -- **`getrlimit(RLIMIT_STACK, …)`,** from the block's first word on.
     pub tells-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
     tells-there =
-        into-block sound ordered it id reached at running here asks no_list no-list-pinned no-list-long tt refl
+        into-block sound ordered it id reached at running here asks no_list
+          (λ _ never. absurd (false≢true never)) no-list-long tt refl
           (λ m r shared served called. record {
             apart = place-apart shared served called (fills-by r id called.is_doing);
             fills = λ a is.
@@ -748,9 +746,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           (λ stands _ _ _ there served called. record {
             there = there;
             place = place-inside host Both first λ turn.
-                let found = finds sound id refl refl (λ _. refl) p.frame_room no_list no-list-pinned no-list-long there.shared
+                let found = finds sound id refl refl (λ _. refl) p.frame_room no_list
+                      (λ _ never. absurd (false≢true never)) no-list-long there.shared
                       served turn in
-                let alone = alone-there sound id refl refl (λ _. refl) p.frame_room no_list no-list-pinned no-list-long
+                let alone = alone-there sound id refl refl (λ _. refl) p.frame_room no_list
+                      (λ _ never. absurd (false≢true never)) no-list-long
                       turn.shared found.served in
                 let still = still-called found.stays called in
                 let only = only-one turn.shared (λ who. sound _ _ found.served.reached.1 turn.shared.goes_on.0 who) id

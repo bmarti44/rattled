@@ -499,7 +499,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           returns-shifted sound ordered {p = p} {id = id} refl here stands takes lends_none {task = before} {given = given_pages} refl refl refl
             (λ _. refl) shared served_there called alone to fits
             (grants shared id size served_there.has_task called.is_doing framed.1 called.settled.quiet all_sound fresh)
-            (assigned-own _ id given_pages)
+            (assigned-own (assigned m.tasks id (in_kernel start (maps size) working)) id given_pages)
             did.one did.writes
             (came {error = none} alone.agrees has_room leaves-all (fresh-kept granted_there) granted_there.returned
               (λ a x holds. stays-seen a (fits.stays a (inl (shared.image a x holds).0))))
@@ -565,7 +565,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             (λ _. refl) shared served_there called alone no_pages
             (denied-fits shared id size served_there.has_task called.is_doing framed.1 called.settled.quiet all_sound error)
             (denies shared id size served_there.has_task called.is_doing framed.1 called.settled.quiet all_sound error)
-            (assigned-own _ id given_error)
+            (assigned-own m.tasks id given_error)
             did.one did.writes
             (came {error = some refused.error} alone.agrees has_room leaves-all (same-of-refused refused) refused.returned
               (λ _ _ _. refl))
