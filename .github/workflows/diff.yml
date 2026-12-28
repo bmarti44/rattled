@@ -30,11 +30,6 @@ jobs:
 
       - run: tools/ci/make-room 8
 
-      - name: Build the new compiler, with an image that keeps its frame pointers as the old one's does
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler . trial
-
       - name: Get the old compiler, and the library that it proved
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,6 +39,21 @@ jobs:
           gh run download 52323454721 --repo "$GITHUB_REPOSITORY" --name packed-with-frames
           zstd -dc --long=27 packed.tar.zst | tar -x
           rm packed.tar.zst
+
+      - name: Give the new compiler the old one's stamp, for this measurement only
+        # Each file names the compiler that wrote it, and another one refuses it. Here both read one library, and the two
+        # differ in no format. The binary is thrown away with the machine.
+        run: |
+          stamp=$(head -n 1 old/build/release/library/core.rti | cut -d ' ' -f 2)
+          [[ $stamp =~ ^[0-9a-f]{16}$ ]]
+          sed -i "s/\$(cat)/\$(cat > \\/dev\\/null)$stamp/" rattle/compiler/cli/source-hash/quote.sh
+          tail -n 1 rattle/compiler/cli/source-hash/quote.sh
+          grep -q "$stamp" rattle/compiler/cli/source-hash/quote.sh
+
+      - name: Build the new compiler, with an image that keeps its frame pointers as the old one's does
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
 
       - name: Measure
         env:
