@@ -5,7 +5,7 @@
 
 //! Edits after which a session once differed from a clean build.
 
-use driver::{Session, Tests};
+use driver::{Key, Session, Tests};
 use engine::Mode;
 use files::Memory;
 use limits::{CompilationConfig, EffortConfig};
@@ -14,6 +14,11 @@ use pool::Pool;
 const ROOT: &str = "src/lib.rt";
 
 const INNER: &str = "src/inner.rt";
+
+/// What the compiler has to find for `str` and `[T]`.
+pub(crate) const UNSIZED: &str = "#[lang = \"non_null\"] pub struct NonNull<T>;
+    #[lang = \"ref_slice\"] pub struct RefSlice<'a, T> { start: NonNull<T>, len: usize }
+    #[lang = \"ref_str\"] pub struct RefStr<'a> { bytes: &'a [u8] }";
 
 #[derive(Drop)]
 struct Editor {
@@ -367,15 +372,12 @@ fn a_type_that_holds_itself_through_an_impl_becomes_send() {
 
 #[test]
 fn an_impl_for_text_or_a_slice_follows_its_trait() {
-    let library = "#[lang = \"non_null\"] pub struct NonNull<T>;
-        #[lang = \"ref_slice\"] pub struct RefSlice<'a, T> { start: NonNull<T>, len: usize }
-        #[lang = \"ref_str\"] pub struct RefStr<'a> { bytes: &'a [u8] }";
     let first = "pub trait Named { fn name(&self) -> u8; }";
 
     for subject in ["str", "[u8]"] {
         let mut editor = Editor::new();
         let user = format!("impl inner::Named for {subject} {{ fn name(&self) -> u8 {{ loop {{}} }} }}");
-        editor.save(ROOT, &format!("#![dialect(Rust)] mod inner; {library} {user}"));
+        editor.save(ROOT, &format!("#![dialect(Rust)] mod inner; {UNSIZED} {user}"));
 
         for (declared, compiles) in [
             (first, true),
@@ -390,6 +392,28 @@ fn an_impl_for_text_or_a_slice_follows_its_trait() {
             editor.save(INNER, declared);
             assert!(editor.compiles() == compiles, "{subject}: {declared}");
         }
+    }
+}
+
+/// A known cost. The subject of such an impl isn't a type of the crate, so all of the crate changes with it.
+/// An edit of a trait whose impls are for the crate's own types stays among those.
+#[test]
+fn an_edit_of_a_trait_for_text_or_a_number_checks_the_whole_crate_again() {
+    let others = "pub fn a() -> u8 { 1 } pub fn b() -> u8 { a() } pub fn c() -> u8 { b() }";
+    for (subject, count) in [("Own", 7), ("u8", 13), ("str", 13)] {
+        let mut editor = Editor::new();
+        editor.save(ROOT, &format!("#![dialect(Rust)] mod inner; {UNSIZED} {others}"));
+
+        let mut counts = Vec::new();
+        for result in ["u8", "u16"] {
+            let declared = format!("pub struct Own; pub trait Named {{ fn name(&self) -> {result}; }}");
+            let user = format!("impl Named for {subject} {{ fn name(&self) -> {result} {{ loop {{}} }} }}");
+            editor.save(INNER, &format!("{declared} {user} pub fn d(x: {result}) {{}}"));
+            assert!(editor.compiles(), "{subject}");
+            let executed = editor.session.executed().iter();
+            counts.push(executed.filter(|key| matches!(key, Key::Mir(_))).count());
+        }
+        assert_eq!(counts, [13, count], "{subject}");
     }
 }
 
