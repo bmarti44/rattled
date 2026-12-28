@@ -12,7 +12,7 @@ cd "$1"
 cp -L "$top/rattle-run" release
 ln -s "$rattle" release/build/rattle
 ln -s "$top/bazel/release" release/build/release
-export PATH=$PWD/release:$PATH
+export PATH=$PWD/release:$PATH XDG_CACHE_HOME=$PWD/cache
 
 # in_guide TEXT: the page has it, as whole lines.
 in_guide() {
@@ -84,14 +84,17 @@ runs 0 "3
 takes promises.rt src/main.rt
 refuses promises.txt
 takes keeps.rt src/main.rt
-in_guide "$(tail -n 1 <<< "$proved")
+again="rattle-run: takes the proofs of an earlier run that still hold. --disk-cache=off makes them all anew."
+in_guide "$again
+$(tail -n 1 <<< "$proved")
 4
 150"
+again+=$'\n'$proved
 runs 0 "4
-150" "$proved" rattle-run midpoint
+150" "$again" rattle-run midpoint
 sed -i 's/^fn midpoint/#[total]\n&/' midpoint/src/main.rt
 runs 0 "4
-150" "$proved" rattle-run midpoint
+150" "$again" rattle-run midpoint
 takes keeps.rt src/main.rt
 sed -i 's/midpoint(3, 5)/midpoint(5, 3)/' midpoint/src/main.rt
 refuses swapped.txt
