@@ -7,7 +7,10 @@
 # the tests that a part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that job if a
 # change touches one of upstream's folders, or what this runs through.
 #
-# With `machine`, all but the proofs of ARM64 and macOS and the last job runs side by side on one large
+# With everything, the tests may run with a compiler that an earlier run finished. Its SHA-256 goes to each job, and the
+# job same-compiler makes the compiler again and compares. The last job needs that one.
+#
+# With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
 # machine of our own. It has a runner with that label for each of these eight jobs. tools/ci/own-machine
 # sets it up, anew for each run.
 
@@ -38,7 +41,8 @@ jobs:
       actions: read # to find what an earlier run built
       contents: read
     outputs:
-      name: ${{ steps.build.outputs.name }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+      built_with: ${{ steps.build.outputs.built_with }}
       antt: ${{ steps.build.outputs.antt }}
       has_antt: ${{ steps.build.outputs.has_antt }}
     steps:
@@ -51,19 +55,37 @@ jobs:
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
+          # A release's evidence comes from main or from a tag, and there the compiler is made in this run. So it is if
+          # somebody starts all jobs again, since the finished one may be why the first attempt failed.
+          MODE: >-
+            ${{ inputs.targets && 'trial' || github.run_attempt == 1 && github.ref_type == 'branch'
+            && github.ref_name != 'main' && 'finished' || '' }}
         run: |
           image=$(tools/ci/compiler-inputs image)
           printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt=antt-$image" >> "$GITHUB_OUTPUT"
-          tools/ci/get-compiler . ${{ inputs.targets && 'trial' }}
+          tools/ci/get-compiler . "$MODE"
           [ ! -f rattle/build/antt ] || echo "has_antt=true" >> "$GITHUB_OUTPUT"
+          [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
+          [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
-      # A trial finds these by their names, which have a hash of the sources.
+      - name: Hand the compiler to the other jobs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: rattle/build/rattle
+          retention-days: 7
+
+      # Later runs find these by their names, which have a hash of the sources.
       - name: Keep the compiler
+        if: ${{ !steps.build.outputs.taken }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ steps.build.outputs.name }}
-          path: rattle/build/rattle
+          path: |
+            rattle/build/rattle
+            rattle/build/built-with
           retention-days: 7
 
       - name: Keep what Cargo built for it
@@ -81,6 +103,34 @@ jobs:
           name: ${{ steps.build.outputs.antt }}
           path: rattle/build/antt
           retention-days: 7
+
+  # Makes the compiler again from what is published and the commit alone. It takes no file from another job.
+  same-compiler:
+    if: ${{ !inputs.targets }}
+    needs: compiler
+    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make the compiler again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAST: ${{ needs.compiler.outputs.built_with }}
+        run: tools/ci/get-compiler . "" "$LAST"
+
+      - name: Compare it with the one that the tests run with
+        env:
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+        run: |
+          [ "$(sha256sum < rattle/build/rattle)" = "$SHA256  -" ] || {
+            echo "error: the tests ran with another, $SHA256. If you start all jobs again, the first makes its own"
+            exit 1
+          }
+          echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
 
   test:
     needs: compiler
@@ -102,11 +152,16 @@ jobs:
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.compiler.outputs.name }}
-          path: rattle/build
+          name: compiler
+          path: compiler
+
+      - name: Take it if it is the right one
+        env:
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+        run: tools/ci/take-compiler compiler
 
       - name: Get AnTT as an earlier run built it
-        if: ${{ needs.compiler.outputs.has_antt }}
+        if: ${{ inputs.targets && needs.compiler.outputs.has_antt }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.compiler.outputs.antt }}
@@ -118,7 +173,7 @@ jobs:
           PARTS: ${{ strategy.job-total }}
           TARGETS: ${{ inputs.targets }}
         run: |
-          chmod +x rattle/build/* # an artifact doesn't keep that
+          chmod +x rattle/build/* # an artifact doesn't keep that, and AnTT may be there
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
           read -rd '' -a targets <<< "$TARGETS" || true
           tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" "${targets[@]}"
@@ -248,13 +303,17 @@ jobs:
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.compiler.outputs.name }}
-          path: rattle/build
+          name: compiler
+          path: compiler
+
+      - name: Take it if it is the right one
+        env:
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+        run: tools/ci/take-compiler compiler
 
       - name: Build the one for macOS
         working-directory: rattle
         run: |
-          chmod +x build/rattle # an artifact doesn't keep that
           build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
           "${build[@]}" //compiler/cli/rattle:rattle_image
           install bazel-bin/compiler/cli/rattle/rattle_image build/image
@@ -333,20 +392,23 @@ jobs:
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.compiler.outputs.name }}
-          path: rattle/build
+          name: compiler
+          path: compiler
+
+      - name: Take it if it is the right one
+        env:
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+        run: tools/ci/take-compiler compiler
 
       - name: Build the small compiler for ARM64 Linux
         if: matrix.target == 'aarch64-linux' && matrix.loads == 'plain'
         working-directory: rattle
         run: |
-          chmod +x build/rattle # an artifact doesn't keep that
           target=//targets/aarch64-linux/tests:compiler
           bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
 
       - name: Prove
         run: |
-          chmod +x rattle/build/rattle
           options=(--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }})
           tools/ci/measure.py arm64 tools/ci/tests.py 1 1 "${options[@]}" ${{ matrix.targets }}
 
@@ -363,7 +425,7 @@ jobs:
   all-tests:
     name: all tests
     if: ${{ !inputs.targets }}
-    needs: [compiler, test, antt, model, macos-std, arm64] # and it is skipped if one of them fails
+    needs: [compiler, same-compiler, test, antt, model, macos-std, arm64] # and it is skipped if one of them fails
     runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
     timeout-minutes: 90
     steps:
@@ -375,8 +437,13 @@ jobs:
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.compiler.outputs.name }}
-          path: rattle/build
+          name: compiler
+          path: compiler
+
+      - name: Take it if it is the right one
+        env:
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+        run: tools/ci/take-compiler compiler
 
       - name: Get the results
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -387,7 +454,6 @@ jobs:
 
       - name: Run the tests that a part left, for lack of AVX-512
         run: |
-          chmod +x rattle/build/rattle # an artifact doesn't keep that
           tools/ci/tests.py rest found
           echo "Every test of upstream's passed at $GITHUB_SHA"
 
