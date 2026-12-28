@@ -3,16 +3,16 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod Names {𝓁} ⦃this_target : ThisTarget⦄ where
-from LinuxCalls.Table use Row, rows
+from LinuxCalls.Table use ListRow, Row, list_rows, rows
 from Prim.Native.Nat use ℕ
 from Rattle.mir.specs.Meaning use name_of
 from Rattle.plain_build.crate.contracts use calls-SERVED-value
 from RattleOwnership.References use RefValue
-from std.List use List, map, ◌∷◌
+from std.List use List, map, ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 
 -- Bazel took every name, in the table's order.
 one_for_each_row :
     map (λ (text : RefValue (List ℕ)). name_of text.now) (calls-SERVED-value {𝓁}).now
-    ≡ "report" ∷ "exit_group" ∷ map (λ (row : Row). row.name) rows
+    ≡ "report" ∷ "exit_group" ∷ map (λ (row : Row). row.name) rows ++ map (λ (it : ListRow). it.0.name) list_rows
 one_for_each_row = refl

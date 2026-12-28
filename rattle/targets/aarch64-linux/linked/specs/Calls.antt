@@ -4,7 +4,7 @@
 -- The system that programs are compiled for, which is Linux on ARM64: what its calls do, and which of them the proof
 -- of a build takes. The model of a process there has not every call.
 
-from LinuxCalls.Table use Row, rows
+from LinuxCalls.Table use ListRow, Row, list_rows, rows
 from Prim.Native.String use String
 from RattleDenotation.Platform use SystemCall
 from RattleLanguage.Options use any
@@ -15,7 +15,8 @@ from std.Option use Option
 abbrev pub the_calls : (name : String) → Option SystemCall
 the_calls = linux_calls
 
--- Whether a program may name this call: a row of the table, a panic's message, or the exit.
+-- Whether a program may name this call: one of the table's, a panic's message, or the exit.
 abbrev pub is_served : (name : String) → Bool
 is_served name =
     same_name name "report" || same_name name "exit_group" || any (λ (row : Row). same_name row.name name) rows
+    || any (λ (it : ListRow). same_name it.0.name name) list_rows

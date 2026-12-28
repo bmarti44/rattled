@@ -1,0 +1,58 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Which calls have a list of buffers, by x86-64 Linux's number.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌
+from Rattle.linux_kernel.specs.Transfers use list_for
+from RattleBufferLists.Listed use find_vectored, listed, may_be_listed
+from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Options use all, only_if
+from RattleLinux.Proofs use Vectored
+from RattleLinux.Vectored use at_cursor
+from RattleThreads.Kernel use Transfer
+from native.Bool use eqb, eqb-eq-true_iff, leb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use fun_ext, refl, sym, ◌≡◌
+
+-- **`readv` and `writev`, and no other.**
+pub which-list : (wanted : ℕ) {it : Vectored} → list_for wanted ≡ some it
+    → ((wanted ≡ 19) × (it ≡ (true, at_cursor))) ⊎ ((wanted ≡ 20) × (it ≡ (false, at_cursor)))
+which-list wanted {it} = go (eqb 19 wanted) (eqb 20 wanted) refl refl
+  where
+    go : (is_read is_write : Bool) → eqb 19 wanted ≡ is_read → eqb 20 wanted ≡ is_write
+        → cond is_read (some (true, at_cursor)) (cond is_write (some (false, at_cursor)) none) ≡ some it
+        → ((wanted ≡ 19) × (it ≡ (true, at_cursor))) ⊎ ((wanted ≡ 20) × (it ≡ (false, at_cursor)))
+    go true _ is _ same = inl (sym ((eqb-eq-true_iff 19 wanted).0 is), sym (some-injective _ _ same))
+    go false true _ is same = inr (sym ((eqb-eq-true_iff 20 wanted).0 is), sym (some-injective _ _ same))
+    go false false _ _ never = absurd (none-ne-some it never)
+
+-- ## The words of such a call
+
+-- `find_vectored`, by the four things that it takes from the words. The descriptor counts by its lower half.
+abbrev found_by : (fills : Bool) (bytes : ℕ → ℕ) (descriptor address count : ℕ) → Option Transfer
+found_by fills bytes descriptor address count =
+    let list = range address (16 * count) in
+    let buffers = listed bytes count address in
+    let loaded = cond (eqb (16 * count) 0) [] [ list ] in
+    only_if (leb count 1024 && all (may_be_listed fills list) buffers) (record {
+      name = cond fills "readv" "writev";
+      arguments = descriptor ∷ count ∷ map (λ (it : Range). it.size) buffers;
+      sent = loaded ++ (cond fills [] buffers ++ []);
+      unshown = length loaded;
+      filled = cond fills (buffers ++ []) [];
+      lent = none;
+    })
+
+-- So the routine may clear the descriptor's upper half.
+pub same-list : (fills : Bool) (word other : ℕ → ℕ)
+    → word 0 % 2 ^ 32 ≡ other 0 % 2 ^ 32
+    → word 1 ≡ other 1
+    → word 2 ≡ other 2
+    → find_vectored (fills, at_cursor) word ≡ find_vectored (fills, at_cursor) other
+same-list true _ _ descriptor address count = fun_ext λ bytes i. found_by true bytes (descriptor i) (address i) (count i)
+same-list false _ _ descriptor address count = fun_ext λ bytes i. found_by false bytes (descriptor i) (address i) (count i)
