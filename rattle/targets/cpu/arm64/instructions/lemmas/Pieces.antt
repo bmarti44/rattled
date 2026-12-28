@@ -177,11 +177,6 @@ has-read-more log got address byte has bytes (now_read, before) =
         (λ other. reads a n (rw other at is)),
       unchanged)
 
-has-new : (memory : Buffered) (id : ThreadId) (got : Patch) (address : ℕ)
-    → is_some (with_byte memory id got address address) ≡ true
-has-new memory id got address =
-    ap (λ b. is_some (cond b (some (seen_by memory id address)) (got address))) ((eqb-eq-true_iff address address).1 refl)
-
 -- ## A thread in the middle of a load
 
 abbrev part_of : Option Access → Range

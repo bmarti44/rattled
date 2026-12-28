@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 pub mod Missing
+pub mod Loading
 pub mod Allowed
 pub mod Acting
 pub mod Pieces
