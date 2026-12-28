@@ -1,0 +1,199 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- When a change of memory can be written byte by byte, as `AreWritten` says of what a call answers. That is decided if it
+-- changes only a few bytes: each of them has to be in what the call may fill, or to be the same as before.
+
+from Arm64.Execute use Bytes, stored, wrap
+from Arm64Threads.Order use each_byte
+from Arm64Threads.Process use AreWritten, is_among
+from MacosProcess.Proofs.Bytes use by_test
+from MacosProcess.Proofs.Decide use both, decide-as, decide-test, each-below, either
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from RattleLanguage.Bytes use Range
+use RattleLanguage.Options as Options
+from RattleThreads.Buffers use through
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Decide use dec_lt, ℕ_discrete
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Bytes that are written one after the other
+
+abbrev pub Writes : Type 0
+Writes = List (ℕ × ℕ)
+
+abbrev are_inside : List Range → Writes → Bool
+are_inside fills writes = Options.all (λ (it : ℕ × ℕ). is_among fills it.0 && ltb it.1 256) writes
+
+-- Memory after one of them.
+abbrev put : (address byte : ℕ) → Bytes → Bytes
+put address byte old = through (each_byte [ (address, byte) ]) old
+
+put-one : (here : Bool) (byte old : ℕ) → elim (cond here (some byte) none) [ some n ↦ n | none ↦ old ] ≡ cond here byte old
+put-one true _ _ = refl
+put-one false _ _ = refl
+
+put-here : (address byte : ℕ) (old : Bytes) (other : ℕ) → eqb other address ≡ true → put address byte old other ≡ byte
+put-here address byte old other is =
+    put-one (eqb other address) byte (old other) ∙ ap (λ here. cond here byte (old other)) is
+
+put-elsewhere : (address byte : ℕ) (old : Bytes) (other : ℕ) → eqb other address ≡ false
+    → put address byte old other ≡ old other
+put-elsewhere address byte old other is =
+    put-one (eqb other address) byte (old other) ∙ ap (λ here. cond here byte (old other)) is
+
+-- A byte that they change is in the buffers, and is a byte now.
+is-changed : (fills : List Range) (writes : Writes) (before : Bytes) (at : ℕ) → are_inside fills writes ≡ true
+    → (through (each_byte writes) before at ≡ before at)
+      ⊎ ((is_among fills at ≡ true) × (through (each_byte writes) before at < 256))
+is-changed _ [] _ _ _ = inl refl
+is-changed fills ((address, byte) ∷ rest) before at inside =
+    let (own, others) = (and-eq-true_iff (is_among fills address && ltb byte 256) (are_inside fills rest)).0 inside in
+    let (within, small) = (and-eq-true_iff (is_among fills address) (ltb byte 256)).0 own in
+    elim (is-changed fills rest (put address byte before) at others) [
+      | inr changed ↦ inr changed
+      | inl same ↦
+          by_test (eqb at address)
+            (λ here.
+              let now = same ∙ put-here address byte before at here in
+              inr (subst⁻¹ (λ it. is_among fills it ≡ true) ((eqb-eq-true_iff at address).0 here) within,
+                   subst⁻¹ (λ (n : ℕ). n < 256) now ((ltb-eq-true_iff byte 256).0 small)))
+            λ other. inl (same ∙ put-elsewhere address byte before at other)
+    ]
+
+-- Memory differs in these places at most. Can bytes that are written one after the other make the difference?
+mod _ (fills : List Range) (count : ℕ) (place : ℕ → ℕ) (before after : Bytes) where
+  abbrev pub Stays : ℕ → Type 0
+  Stays at = after at ≡ before at
+
+  abbrev pub Outside : Type 0
+  Outside = (at : ℕ) → ((i : ℕ) → i < count → place i ≡ at → Stays at) → Stays at
+
+  abbrev pub Fits : ℕ → Type 0
+  Fits i = Stays (place i) ⊎ ((is_among fills (place i) ≡ true) × (after (place i) < 256))
+
+  -- They bring each byte to where it has to be, but for some that stay.
+  abbrev AreRight : Writes → (limit : ℕ) → Type 0
+  AreRight writes limit =
+      (are_inside fills writes ≡ true)
+      × ((start : Bytes) (at : ℕ)
+          → (through (each_byte writes) start at ≡ after at)
+            ⊎ ((through (each_byte writes) start at ≡ start at)
+                × ((i : ℕ) → i < limit → place i ≡ at → Stays at)))
+
+  up-to : (limit at : ℕ) → (place limit ≡ at → Stays at) → ((i : ℕ) → i < limit → place i ≡ at → Stays at)
+      → (i : ℕ) → i < suc limit → place i ≡ at → Stays at
+  up-to limit at here lower i low is =
+      elim (ℕ_discrete i limit) [
+        | yes last ↦ here (subst (λ it. place it ≡ at) last is)
+        | no other ↦ lower i (omega only (low, other)) is
+      ]
+
+  one-more : (limit : ℕ) → Fits limit → (writes : Writes) → AreRight writes limit
+      → (more : Writes) × AreRight more (suc limit)
+  one-more limit (inl same) writes (inside, right) =
+      (writes,
+       (inside, λ start at.
+         elim (right start at) [
+           | inl done ↦ inl done
+           | inr rest ↦ inr (rest.0, up-to limit at (λ is. subst Stays is same) rest.1)
+         ]))
+  one-more limit (inr (within, small)) writes (inside, right) =
+      let own = (and-eq-true_iff (is_among fills (place limit)) (ltb (after (place limit)) 256)).1
+        (within, (ltb-eq-true_iff (after (place limit)) 256).1 small) in
+      ((place limit, after (place limit)) ∷ writes,
+       ((and-eq-true_iff (is_among fills (place limit) && ltb (after (place limit)) 256) (are_inside fills writes)).1
+          (own, inside),
+        λ start at.
+          elim (right (put (place limit) (after (place limit)) start) at) [
+            | inl done ↦ inl done
+            | inr rest ↦
+                by_test (eqb at (place limit))
+                  (λ here.
+                    inl (rest.0 ∙ put-here (place limit) (after (place limit)) start at here
+                      ∙ sym (ap after ((eqb-eq-true_iff at (place limit)).0 here))))
+                  λ other.
+                    inr (rest.0 ∙ put-elsewhere (place limit) (after (place limit)) start at other,
+                         up-to limit at (λ is. absurd ((eqb-eq-false_iff at (place limit)).0 other (sym is))) rest.1)
+          ]))
+
+  pick : (limit : ℕ) → ((i : ℕ) → i < limit → Fits i) → (writes : Writes) × AreRight writes limit
+  pick zero _ = ([], (refl, λ _ _. inr (refl, λ _ low. absurd (omega only low))))
+  pick (suc limit) each =
+      let (writes, right) = pick limit (λ i low. each i (omega only low)) in one-more limit (each limit omega) writes right
+
+  pub are-written : Outside → ((i : ℕ) → i < count → Fits i) → (writes : Writes) × AreWritten fills before after writes
+  are-written outside each =
+      let (writes, (inside, right)) = pick count each in
+      (writes, record {
+        are_inside = inside;
+        end_as = λ at. elim (right before at) [
+          | inl done ↦ done
+          | inr rest ↦ rest.0 ∙ sym (outside at rest.1)
+        ];
+      })
+
+  pub fits-of : (writes : Writes) → AreWritten fills before after writes → (i : ℕ) → Fits i
+  fits-of writes written i =
+      elim (is-changed fills writes before (place i) written.are_inside) [
+        | inl same ↦ inl (sym (written.end_as (place i)) ∙ same)
+        | inr changed ↦ inr (changed.0, subst (λ (n : ℕ). n < 256) (written.end_as (place i)) changed.1)
+      ]
+
+  pub written-or-not : Outside → Dec ((writes : Writes) × AreWritten fills before after writes)
+  written-or-not outside =
+      decide-as (are-written outside) (λ found i _. fits-of found.0 found.1 i)
+        (each-below {P = Fits} count λ i.
+          either (ℕ_discrete (after (place i)) (before (place i)))
+            (both (decide-test (is_among fills (place i))) (dec_lt (after (place i)) 256)))
+
+-- ## Stores
+
+pub stored-changes : (count start word : ℕ) (bytes : Bytes) (at : ℕ)
+    → (stored count start word bytes at ≡ bytes at) ⊎ ((i : ℕ) × (i < count) × (start + i ≡ at))
+unfolding stored
+stored-changes zero _ _ _ _ = inl refl
+stored-changes (suc count) start word bytes at =
+    by_test (eqb at start)
+      (λ here. let is = (eqb-eq-true_iff at start).0 here in inr (0, omega, omega only is))
+      λ other.
+        elim (stored-changes count (start + 1) (word / 256) bytes at) [
+          | inl same ↦ inl (rw other same)
+          | inr (i, low, is) ↦ inr (suc i, omega only low, omega only is)
+        ]
+
+-- Two words, one behind the other, of which the second starts at the first address again if there is no room for it: where
+-- each of their 16 bytes is.
+abbrev pub word_place : (start i : ℕ) → ℕ
+word_place start i = cond (ltb i 8) (start + i) (wrap (start + 8) + (i - 8))
+
+mod _ (start one other : ℕ) (before : Bytes) where
+  abbrev pub both_words : Bytes
+  both_words = stored 8 (wrap (start + 8)) other (stored 8 start one before)
+
+  first-word : (i : ℕ) → i < 8 → word_place start i ≡ start + i
+  first-word i low =
+      ap (λ is. cond is (start + i) (wrap (start + 8) + (i - 8))) ((ltb-eq-true_iff i 8).1 low)
+
+  second-word : (i : ℕ) → word_place start (8 + i) ≡ wrap (start + 8) + i
+  second-word i =
+      let back : 8 + i - 8 ≡ i = omega in
+      ap (λ is. cond is (start + (8 + i)) (wrap (start + 8) + (8 + i - 8)))
+        ((ltb-eq-false_iff (8 + i) 8).1 omega)
+      ∙ ap (λ it. wrap (start + 8) + it) back
+
+  -- They change nothing else.
+  pub words-outside : (fills : List Range) → Outside fills 16 (word_place start) before both_words
+  words-outside _ at only_there =
+      elim (stored-changes 8 (wrap (start + 8)) other (stored 8 start one before) at) [
+        | inr (i, low, is) ↦ only_there (8 + i) (omega only low) (second-word i ∙ is)
+        | inl same ↦
+            elim (stored-changes 8 start one before at) [
+              | inr (j, below_it, is) ↦ only_there j (omega only below_it) (first-word j below_it ∙ is)
+              | inl first ↦ same ∙ first
+            ]
+      ]

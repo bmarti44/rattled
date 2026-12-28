@@ -16,7 +16,7 @@ from LinuxProcess.Process use
 from MacosProcess.Calls use Reading, nothing_read, read_all
 from MacosProcess.Proofs.Bytes use by_test
 from MacosProcess.Proofs.Decide use
-    below, both, decide-as, decide-test, either, find-below, none-is-some, of-some
+    below, both, decide-as, decide-test, either, find-below, implies, impossible, none-is-some, of-some, three
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from RattleLanguage.Bytes use Range, range
 from RattleTarget.Target use user_end
@@ -30,12 +30,6 @@ from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Several conditions at once
-
-pub three : {A B C : Type 0} → Dec A → Dec B → Dec C → Dec (A × B × C)
-three (yes a) (yes b) (yes c) = yes (a, b, c)
-three (no never) _ _ = no λ it. never it.0
-three (yes _) (no never) _ = no λ it. never it.1
-three (yes _) (yes _) (no never) = no λ it. never it.2
 
 five : {A B C D E : Type 0} → Dec A → Dec B → Dec C → Dec D → Dec E → Dec (A × B × C × D × E)
 five {A} {B} {C} {D} {E} a b c d e = go (three a b c) (both d e)
@@ -55,14 +49,6 @@ six {A} {B} {C} {D} {E} {F} a b c d e f = go (three a b c) (three d e f)
 
 always : Dec (Unit {0})
 always = yes tt
-
-pub impossible : Dec ⊥
-impossible = no λ never. never
-
-pub implies : {P Q : Type 0} → Dec P → Dec Q → Dec (P → Q)
-implies _ (yes holds) = yes λ _. holds
-implies (yes holds) (no fails) = no λ gives. fails (gives holds)
-implies (no never) (no _) = yes λ holds. absurd (never holds)
 
 choose : {P Q : Type 0} (test : Bool) → Dec P → Dec Q → Dec (cond test P Q)
 choose true one _ = one

@@ -15,5 +15,6 @@ antt_library(
         "//logic/semantics/language",
         "//logic/semantics/memory",
         "//targets/cpu/arm64/model",
+        "//targets/os/macos/process",  # only for `src/Proofs`, which takes from its `Proofs` how to decide things
     ],
 )
