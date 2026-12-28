@@ -201,6 +201,7 @@ class Scripts(unittest.TestCase):
                 def build(where, checkout, work, name, seen=seen):
                     if not name.startswith("library"):
                         seen[name] = Path(where, "test").read_text()
+                        (work / f"results/{name}.log").write_text("")
                     return {"//a:b": {"status": "PASSED"}}
 
                 with (
@@ -281,6 +282,52 @@ class Scripts(unittest.TestCase):
                 self.assertEqual("x-upstream" in sides, bool(why))
                 self.assertEqual("library-upstream" in sides, bool(why))
 
+    def test_a_patch_with_which_a_test_does_nothing(self):
+        line = "=" * 20
+        log = f"{line} Test output for //a:v4:\nok      one\nnot run: no AVX-512\n{line * 4}\nnot run: by whom?\n"
+        project = {"repository": "x/y", "commit": "c", "patched": "why", "avx512": ["//a:v4"]}
+        for said_upstream, said_ours, lacks, expected in [
+            ("", "", False, True),
+            (log, log, False, False),  # it could have run
+            (log, log, True, True),
+            ("", "", True, False),  # it doesn't ask, or Bazel no longer shows it in this way
+            (log, "", True, False),
+            (log, log + log, True, False),
+            (log.replace("//a:v4", "//a:b"), "", True, False),  # nothing says that this one may
+        ]:
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+                Path(folder, "projects.json").write_text(json.dumps([project]))
+                Path(folder, "patches").mkdir()
+                Path(folder, "patches/x-y.patch").write_text("a patch")
+                Path(folder, "rattle/tests/outside").mkdir(parents=True)
+                work = Path(folder, "work")
+                work.mkdir()
+                shown = []
+
+                def build(where, checkout, work, name, logs=(said_upstream, said_ours), shown=shown):
+                    shown.append((name, (work / ".bazelrc").exists()))
+                    (work / f"results/{name}.log").write_text(logs[name.endswith("ours")])
+                    return {label: {"status": "PASSED"} for label in ("//a:b", "//a:v4")}
+
+                with (
+                    mock.patch.multiple(
+                        projects, build=build, fetch=mock.Mock(), patch=mock.Mock(), made_from=mock.Mock(return_value={})
+                    ),
+                    mock.patch.object(projects, "features", return_value=set() if lacks else projects.AVX512),
+                    contextlib.redirect_stdout(io.StringIO()) as said,
+                ):
+                    projects.build_group(0, 1, work, folder, folder)
+                    self.assertIs(projects.compare(work), expected, (said_upstream, said_ours, lacks))
+                    if expected:
+                        projects.keep(work, "8")
+                        kept = projects.kept_results()["projects"]["x/y"]
+                        self.assertEqual((kept["PASSED"], kept["whole"]), (["//a:b", *([] if lacks else ["//a:v4"])], not lacks))
+                self.assertEqual({name for name, all_shown in shown if all_shown}, {"0-upstream", "0-ours"})
+                self.assertEqual(
+                    "passed without running all of its tests" in said.getvalue(),
+                    bool(said_upstream) and (not lacks or "//a:b" in said_upstream),
+                )
+
     def compared(self, folder, project, kept, upstream, ours, made=None, **options):
         """Builds a patched project, where both compilers get these results. True if the comparison is green, and what it says."""
 
@@ -358,20 +405,24 @@ class Scripts(unittest.TestCase):
                         self.assertEqual("compiler and the patch: //a:c" in said, status != "PASSED")
 
     def test_a_test_that_needs_another_processor(self):
-        def ended(status, *lines):
-            return {"//a:b": {"status": "BUILT"}, "//a:v4": {"status": status, "log": ["Executing", *lines, "1 passed"]}}
+        def ended(status, not_run=0):
+            said = {projects.NOT_RUN: not_run} if not_run else {}
+            return {"//a:b": {"status": "BUILT"}, "//a:v4": {"status": status, **said}}
 
-        passed, one, two = ended("PASSED"), ended("FAILED", "FAILED  one: panicked"), ended("FAILED", "FAILED  two: panicked")
+        passed, one, two, failed = ended("PASSED"), ended("PASSED", 1), ended("PASSED", 2), ended("FAILED")
         kept = {"runs": ["7"], "BUILT": ["//a:b"], "PASSED": ["//a:v4"]}
         for lacks, upstream, ours, expected in [
             (False, passed, passed, True),
-            (False, one, one, False),  # with AVX-512 it's a test like any other
-            (False, passed, one, False),
+            (False, failed, failed, False),  # with AVX-512 it's a test like any other
+            (False, passed, failed, False),
             (True, one, one, True),
             (True, one, two, False),
             (True, passed, one, False),
             (True, one, passed, False),
-            (True, ended("FLAKY"), ended("FLAKY"), False),
+            (True, passed, passed, False),
+            (True, failed, failed, False),
+            (True, ended("FAILED", 1), ended("FAILED", 1), False),  # another function of the same test may be wrong
+            (True, ended("FLAKY", 1), ended("FLAKY", 1), False),
             (True, one, {"//a:b": {"status": "BUILT"}}, False),
             (True, {"//a:b": {"status": "BUILT"}}, {"//a:b": {"status": "BUILT"}}, False),
             (True, ended("NO RESULT"), ended("NO RESULT"), False),

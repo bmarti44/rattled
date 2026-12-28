@@ -19,8 +19,9 @@ without the patch has to pass with it, and so has each test that "mended" names,
 before, since the commit is another one too, the output says so. Somebody else has to read each new patch: nothing here
 sees a test that it lets return early, or that it has ignored.
 
-"avx512" names tests that need AVX-512 and don't ask for it. Not each of GitHub's machines has that. On one that lacks it
-they still run, and have to end in the same way with both compilers. They count as not run then, and never as passed.
+A test of a patched project may say "not run:" and pass, though it did nothing. That is a fault too, but for the tests that
+"avx512" names, which need AVX-512. Not each of GitHub's machines has that. On one that lacks it they have to pass and say
+"not run:", as often with both compilers. There they count as not run, never as passed, and aren't kept.
 
 projects-upstream.json keeps what passed with upstream's compiler, by project, and the run that showed it. A project of
 which all passed isn't built with that compiler again, unless the project's commit or patch, upstream's, its compiler,
@@ -55,6 +56,7 @@ NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
 # Bazel's, if a build or a test failed, or a query left something out. With any other it broke off, or was stopped.
 ENDED = ("EXIT CODE 1", "EXIT CODE 3")
 BROKE_OFF = 37  # Bazel's exit code if its own server was killed
+NOT_RUN = "not run"  # in a target's result, how many of its tests said so
 LACKS = "no AVX-512"  # on the machine that builds a project with "avx512"
 UNPATCHED = "passed before the patch"  # with the same commit
 UNKNOWN = ", and nothing shows what passed before the patch"
@@ -128,6 +130,17 @@ def patch(project, folder):
     """Changes the project's files if the list says so."""
     if "patched" in project:
         subprocess.run(["git", "-C", folder, "apply", patch_of(project)], check=True, capture_output=True, timeout=60)
+
+
+def note_not_run(found, log):
+    """Notes how often each target of a patched project says that it didn't run a test, from Bazel's output."""
+    label = None
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("====="):
+            start = re.search(r" Test output for (//\S*?):?( \(.*)?$", line)
+            label = start and start[1]
+        elif line.startswith("not run:") and label in found:
+            found[label][NOT_RUN] = found[label].get(NOT_RUN, 0) + 1
 
 
 def fetch(project, folder):
@@ -236,7 +249,12 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
                 fetch(project, work / "project")
                 patch(project, work / "project")
                 folder = work / "project" / project.get("folder", ".")
+                if "patched" in project:  # this is the home folder there, and only so does Bazel show what a good test says
+                    (work / ".bazelrc").write_text("test --test_output=all\n", encoding="utf-8")
                 result[side] = build(folder, checkout, work, f"{number}-{side}")
+                if "patched" in project:
+                    (work / ".bazelrc").unlink()
+                    note_not_run(result[side], work / f"results/{number}-{side}.log")
             except (OSError, subprocess.SubprocessError) as error:
                 result[side] = {NOT_THERE: {"status": f"NOT BUILT: {error} {getattr(error, 'stderr', '')}"}}
             # What the project added would fill the disk.
@@ -265,7 +283,7 @@ def keep(folder, run):
         built = result.get("upstream")
         if not built or NOT_THERE in built or "ours seconds" not in result:
             continue  # it is as it was, or has nothing to keep
-        targets = {label: found["status"] for label, found in built.items() if label.startswith("//")}
+        targets = {label: "" if NOT_RUN in found else found["status"] for label, found in built.items() if label.startswith("//")}
         whole = set(targets.values()) <= {*GOOD} and not any(step.startswith("bazelisk ") for step in built)
         old = kept.get(result["repository"], {})
         if any(old.get(name) != result.get(name) for name in WHICH):
@@ -287,12 +305,6 @@ def with_upstream(result):
     """What upstream's compiler gets, from this run and from what was kept. What passed once is never less than that."""
     kept = result.get("kept", {})
     return {**result.get("upstream", {}), **{label: {"status": word} for word in GOOD for label in kept.get(word, [])}}
-
-
-def end(result):
-    """How a test that ran has ended, with the line of each test in it."""
-    lines = [line for line in result.get("log", []) if line.startswith(("ok ", "FAILED "))]
-    return [result["status"], *lines] if result.get("status") in ("PASSED", *FAILED) else []
 
 
 def files(folder):
@@ -331,14 +343,17 @@ def compare(folder):
         first, new = result.get("upstream", {}), dict(result.get("ours", {}))
         old = with_upstream(result)
         idle = project.get("avx512", []) if result.get(LACKS) else []
-        ends = {label: [end(side.get(label, {})) for side in (first, new)] for label in idle}
-        unlike = [label for label, (one, other) in ends.items() if not one or one != other]
+        said = {label: [side.get(label, {}) for side in (first, new)] for label in idle}
+        said = {label: [end.get(NOT_RUN) for end in both if end.get("status") == "PASSED"] for label, both in said.items()}
+        # Without that line in both, the patch didn't ask, or nothing here sees the line.
+        unlike = [label for label, counts in said.items() if None in counts or len(counts) != 2 or counts[0] != counts[1]]
         for label in idle:
             old.pop(label, None)
             new.pop(label, None)
         not_run += [f"{name}: {label}" for label in idle]
         if "patched" in project:
             patched.append(f"{name}: {project['patched']}{UNKNOWN if result.get(UNPATCHED) == [] else ''}")
+        silent = sorted({label for side in (first, new) for label in side if NOT_RUN in side[label]} - {*idle})
         if "again" in result:
             again.append(f"{name}: {result['again']}")
         elif "kept" in result:
@@ -368,12 +383,24 @@ def compare(folder):
         chances = [{label for label in side if side[label]["status"] == "FLAKY"} for side in (first, new)]
         passed = {label for word in GOOD for label in result.get("kept", {}).get(word, [])}
         chances[0] |= {label for label in passed - {*idle} if first.get(label, {}).get("status") in FAILED}
-        if kind not in ("same", "differs") or bool(only) != ("differs" in project) or lost or hurt or any(chances) or unlike:
+        if (
+            kind not in ("same", "differs")
+            or bool(only) != ("differs" in project)
+            or lost
+            or hurt
+            or any(chances)
+            or unlike
+            or silent
+        ):
             wrong.append(f"{name}: {kind}" + (f', though the list says "{project["differs"]}"' if "differs" in project else ""))
             wrong += [f"    {side}: {it[NOT_THERE]['status']}" for side, it in zip(SIDES, (old, new)) if NOT_THERE in it]
             wrong += [f"    lost, and not in the list: {label}" for label in lost]
             wrong += [f"    not right with upstream's compiler and the patch: {label}" for label in hurt]
-            wrong += [f"    without AVX-512, not the same end with both compilers: {label}" for label in unlike]
+            wrong += [f"    passed without running all of its tests: {label}" for label in silent]
+            wrong += [
+                f"    without AVX-512, it has to pass and say as often with both compilers that it didn't run: {label}"
+                for label in unlike
+            ]
             wrong += [
                 f"    failed now and then, {side}: {label}" for side, labels in zip(SIDES, chances) for label in sorted(labels)
             ]
