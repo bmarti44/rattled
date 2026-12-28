@@ -1,0 +1,115 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Sees that no thread finds another's accesses in an order that x86-64 rules out. A compiler with ordered loads has to
+//! build it: with plain ones, the first two counts are in the thousands on a Neoverse N2.
+//!
+//! It can't show everything. There the last two counts stay 0 even without the barrier before a compare-exchange. So
+//! `../barriers.py` looks for each barrier in the finished file.
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering::{Acquire, Relaxed, Release, SeqCst};
+
+/// Alone in its lines of the cache.
+#[repr(align(256))]
+struct Line(AtomicU64);
+
+static DATA: Line = Line(AtomicU64::new(0));
+static FLAG: Line = Line(AtomicU64::new(0));
+static UNUSED: Line = Line(AtomicU64::new(0));
+static ROUND: Line = Line(AtomicU64::new(0));
+static DONE: Line = Line(AtomicU64::new(0));
+static LEFT: Line = Line(AtomicU64::new(0));
+static RIGHT: Line = Line(AtomicU64::new(0));
+
+const MESSAGES: u64 = 20_000_000;
+const ROUNDS: u64 = 1_000_000;
+
+/// One thread stores the data and then the flag. The other loads the flag and then the data. Counts how often the data
+/// was older.
+fn pass_messages(is_plain: bool) -> u64 {
+    DATA.0.store(0, SeqCst);
+    FLAG.0.store(0, SeqCst);
+    let mut wrong = 0;
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut n = 1;
+            while n <= MESSAGES {
+                DATA.0.store(n, Release);
+                FLAG.0.store(n, Release);
+                n += 1;
+            }
+        });
+        let flag = &FLAG.0 as *const AtomicU64 as *const u64;
+        let data = &DATA.0 as *const AtomicU64 as *const u64;
+        let mut seen = 0;
+        while seen < MESSAGES {
+            let (first, second) = if is_plain {
+                // A race, on purpose: these are the loads of ordinary code.
+                let first = unsafe { *flag };
+                (first, unsafe { *data })
+            } else {
+                let first = FLAG.0.load(Acquire);
+                (first, DATA.0.load(Relaxed))
+            };
+            seen = first;
+            if second < first {
+                wrong += 1;
+            }
+        }
+    });
+    wrong
+}
+
+/// In each round, stores in `own` and then loads `other`.
+fn take_part(has_exchange: bool, own: &AtomicU64, other: &AtomicU64, seen: &AtomicU64) {
+    let mut n = 1;
+    while n <= ROUNDS {
+        while ROUND.0.load(Acquire) != n {}
+        if has_exchange {
+            own.store(1, Release);
+            // It never finds a 7 there, so it stores nothing. On x86-64 it is a full fence all the same.
+            let _ = UNUSED.0.compare_exchange(7, 8, SeqCst, SeqCst);
+        } else {
+            own.store(1, SeqCst);
+        }
+        seen.store(other.load(SeqCst), Release);
+        DONE.0.fetch_add(1, SeqCst);
+        n += 1;
+    }
+}
+
+/// Each of two threads stores in a place of its own and then loads the other's. Counts the rounds where both missed the
+/// other's store.
+fn store_and_load(has_exchange: bool) -> u64 {
+    ROUND.0.store(0, SeqCst);
+    DONE.0.store(0, SeqCst);
+    let mut wrong = 0;
+    std::thread::scope(|scope| {
+        scope.spawn(move || take_part(has_exchange, &DATA.0, &FLAG.0, &LEFT.0));
+        scope.spawn(move || take_part(has_exchange, &FLAG.0, &DATA.0, &RIGHT.0));
+        let mut n = 1;
+        while n <= ROUNDS {
+            DATA.0.store(0, SeqCst);
+            FLAG.0.store(0, SeqCst);
+            ROUND.0.store(n, SeqCst);
+            while DONE.0.load(Acquire) != 2 * n {}
+            if LEFT.0.load(Acquire) == 0 && RIGHT.0.load(Acquire) == 0 {
+                wrong += 1;
+            }
+            n += 1;
+        }
+    });
+    wrong
+}
+
+fn main() {
+    let counts = [pass_messages(true), pass_messages(false), store_and_load(false), store_and_load(true)];
+    println!("out of order: {} plain messages, {} atomic ones, {} stores, {} exchanges", counts[0], counts[1], counts[2], counts[3]);
+    if counts != [0; 4] {
+        std::process::exit(1);
+    }
+}
