@@ -155,6 +155,10 @@ mod _ {abi : Abi arm64_program} where
       pub calls : (id : ThreadId) → is_calling (doing_of p id) ≡ true → now.is_set_up ≡ true
       pub limit : (p.stack_limit.0 ≡ host.stack_limit) × (p.stack_limit.0 < 2 ^ 64) × (p.stack_limit.1 < 2 ^ 64)
 
+  -- The relation, as `Simulates` takes it.
+  abbrev pub Agreeing : Host (processor_of arm64_program abi) → (bound : (address : ℕ) → Option Callee) → State → Process → Type 0
+  Agreeing host bound now = Agrees host now bound
+
   -- **What a thread finds as it was, besides what Linux's `IsKept` says.** On Linux this is nothing.
   pub record KeepsToo (id : ThreadId) (now : State) (p q : Process) : Type 0 where
     pub room : (a : ℕ) → room_of now p id a ≡ true

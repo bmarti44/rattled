@@ -1,0 +1,242 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A store that lands,** in its turn or ahead of older ones: `Simulates.from_store`, and `from_other` but for the world's kill.
+-- What everybody then sees is in `Arm64Threads.Proofs.Memories`. Where the store is one of the thread's room, the machine has an
+-- empty one in that place, or it does nothing.
+
+from Arm64Threads.Order use Lands, Passes, waits_at
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Memories use
+    Effect, Everyone, LandsBeside, Layout, May, Memories, PassesBeside, lands-beside, passes-beside, without
+from MacosProcess.Process use Callee
+from MacosThreads.Process use Process, Step
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_threads.specs.Beside use Beneath, IsKept, Reached
+from Rattle.macos_threads.specs.Lemmas.Standing use no-broken-pipe
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, Faces, KeepsToo, State, is_in_call, room_of
+from RattleInstances.Behavior use Source
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Store, assigned, patched
+from RattleThreads.Machine use Host, Label, ProcessStep, landing
+from RattleThreads.Runs use FollowsSource, IsSound, MayWrite, ProcessSteps, is_landing_of, is_pinned
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, false, false≢true, not, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+has-some : {A : Type 0} (it : Option A) → is_some it ≡ true → (a : A) × (it ≡ some a)
+has-some none never = absurd (false≢true never)
+has-some (some a) _ = (a, refl)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee} where
+  mod _ {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) where
+    -- ## The two memories
+
+    abbrev in_image : ℕ → Bool
+    in_image a = is_some (host.image.bytes a)
+
+    abbrev pinned_by : ThreadId → ℕ → Bool
+    pinned_by who = is_pinned (now.tasks who)
+
+    abbrev Hides : ThreadId → Type 0
+    Hides id = is_in_call (now.tasks id) ≡ true
+
+    layout : Layout (is_known host now) in_image (room_of now p)
+    layout = record {
+      rooms = it.rooms;
+      image_is_known = λ a there.
+          let (x, is) = has-some (host.image.bytes a) there in ap (λ b. b || now.mapped a) (it.image a x is).0;
+    }
+
+    memories : Memories Hides (is_known host now) (room_of now p) now.memory p.memory
+    memories = record { stores = it.stores; are_bytes = it.are_bytes; ram_is_bytes = it.ram_is_bytes; bytes = it.bytes }
+
+    -- The image lies where no program may write.
+    not-image : {id : ThreadId} {a : ℕ} → MayWrite host now id a → in_image a ≡ true → ⊥
+    not-image {a = a} may there =
+        let (x, is) = has-some (host.image.bytes a) there in false≢true (sym (it.image a x is).1.0 ∙ may.is_mapped)
+
+    may-wait : (id : ThreadId) → IsSound host now id → (a : ℕ) → waits_at (now.memory.buffers id) a ≡ true
+        → May layout pinned_by memories id a
+    may-wait id sound a waits =
+        let may = sound.buffer a waits in
+        record {
+          is_known = by_kind (host.is_loaded_writable a) refl may.is_mapped;
+          not_image = not-image may;
+          not_pinned = λ who differs pins. differs (may.no_race who pins);
+        }
+      where
+        or_last : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+        or_last true _ = refl
+        or_last false is = is
+
+        by_kind : (b : Bool) → host.is_loaded_writable a ≡ b → b || now.mapped a ≡ true → is_known host now a ≡ true
+        by_kind true writable _ = ap (λ b. b || now.mapped a) (it.writable_loaded a writable)
+        by_kind false _ mapped = or_last (host.is_loaded a) mapped
+
+    -- ## Both after it
+
+    mod _ {id : ThreadId} {after fresh : Buffered} (effect : Effect layout pinned_by memories id Everyone after fresh) where
+      abbrev next : State {abi = abi}
+      next = record now { memory = after }
+
+      abbrev left : Process
+      left = record p { memory = fresh }
+
+      -- What a thread shows doesn't depend on memory.
+      same-face : (who : ThreadId) → Faces next left who
+      same-face who =
+          let face = it.faces who in
+          record {
+            is_absent = face.is_absent;
+            sleeps = face.sleeps;
+            waits = face.waits;
+            fills = face.fills;
+            reads = face.reads;
+            rests = face.rests;
+          }
+
+      still-agrees : Agrees host next bound left
+      still-agrees = record {
+        count = it.count;
+        unused = λ who above.
+            let (gone, empty, no_child) = it.unused who above in (gone, effect.empties who tt empty, no_child);
+        faces = same-face;
+        stores = effect.memories.stores;
+        are_bytes = effect.memories.are_bytes;
+        rooms = it.rooms;
+        can_work = λ who s is.
+            let can = it.can_work who s is in
+            record {
+              has_rights = can.has_rights;
+              is_deep = can.is_deep;
+              is_aligned = can.is_aligned;
+              errno_word = can.errno_word;
+              on_its_own = can.on_its_own;
+            };
+        goes_on = it.goes_on;
+        is_alive = it.is_alive;
+        trace = it.trace;
+        ledger = record {
+          asked = it.ledger.asked;
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        };
+        bytes = effect.memories.bytes;
+        ram_is_bytes = effect.memories.ram_is_bytes;
+        readable = it.readable;
+        writable = it.writable;
+        writable_loaded = it.writable_loaded;
+        low = it.low;
+        apart = it.apart;
+        loaded_unmapped = it.loaded_unmapped;
+        none_leaving = it.none_leaving;
+        can_unmap = it.can_unmap;
+        image = λ a x is.
+            let (loaded, unwritable, no_write, sees) = it.image a x is in
+            (loaded, unwritable, no_write, λ who. effect.image_stays who a (ap is_some is) ∙ sees who);
+        code = it.code;
+        unclaimed = it.unclaimed;
+        binds = it.binds;
+        takes_traps = it.takes_traps;
+        ignores_pipes = it.ignores_pipes;
+        calls = it.calls;
+        limit = it.limit;
+      }
+
+      room-kept : (who : ThreadId) → KeepsToo who now p left
+      room-kept who = record {
+        room = λ a inside. (effect.rooms_stay who a tt inside, λ can. can);
+        functions = (refl, refl);
+        children = λ _ mine. (mine, refl);
+      }
+
+      still-kept : (who : ThreadId) → IsKept who now p next left
+      still-kept who =
+          IsKept.same refl refl (λ a pins. effect.pins_stay who a tt pins) (effect.empties who tt) (λ is. is) (λ has. has)
+            (room-kept who)
+
+  -- ## The steps
+
+  mod _ {first now : State {abi = abi}} {p : Process} (id : ThreadId) (it : Agrees host now bound p)
+      (sound : IsSound host now id) where
+    from-lands : {memory : Buffered} → Lands p.memory id memory
+        → Beneath host first (Agreeing host bound) now p (record p { memory = memory })
+          (λ labels. any (is_landing_of id) labels || eqb (length (now.memory.buffers id)) 0 ≡ true)
+    from-lands landed = elim (lands-beside (layout it) (pinned_by it) (memories it) id (may-wait it id sound) landed) [
+      | LandsBeside.in_both oldest rest are effect ↦ record {
+          next = record now {
+            memory = record { ram = patched oldest.patch now.memory.ram; buffers = assigned now.memory.buffers id rest };
+          };
+          labels = [ landing id ];
+          steps = ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.flushes oldest rest are) ProcessSteps.stays;
+          says = ap (λ b. b || false || eqb (length (now.memory.buffers id)) 0) ((eqb-eq-true_iff id id).1 refl);
+          shared = still-agrees it effect;
+          kept = still-kept it effect;
+        }
+      | LandsBeside.only_there none_waits effect ↦ record {
+          next = now;
+          labels = [];
+          steps = ProcessSteps.stays;
+          says = ap (λ (stores : List Store). eqb (length stores) 0) none_waits;
+          shared = still-agrees it effect;
+          kept = still-kept it effect;
+        }
+    ]
+
+    from-passes : {memory : Buffered} → Passes p.memory id memory
+        → Beneath host first (Agreeing host bound) now p (record p { memory = memory }) (λ _. Unit)
+    from-passes passed = elim (passes-beside (layout it) (pinned_by it) (memories it) id (may-wait it id sound) passed) [
+      | PassesBeside.in_both older patch newer are apart effect ↦ record {
+          next = record now {
+            memory = record {
+              ram = patched patch now.memory.ram;
+              buffers = assigned now.memory.buffers id (without older newer);
+            };
+          };
+          labels = [ Label.other_step ];
+          steps = ProcessSteps.then_steps id it.goes_on.0
+              (ProcessStep.flushes_early older patch newer false are (λ a there. ap not (apart a there))) ProcessSteps.stays;
+          says = tt;
+          shared = still-agrees it effect;
+          kept = still-kept it effect;
+        }
+      | PassesBeside.only_there effect ↦ record {
+          next = now;
+          labels = [];
+          steps = ProcessSteps.stays;
+          says = tt;
+          shared = still-agrees it effect;
+          kept = still-kept it effect;
+        }
+    ]
+
+  mod _ {first : State {abi = abi}} {source : Source} (follows : FollowsSource host source first) where
+    -- **`Simulates.from_store`.**
+    pub store-lands : {now : State {abi = abi}} {p q : Process} (id : ThreadId)
+        → Reached host first (Agreeing host bound) now
+        → Agrees host now bound p
+        → Step p (Mover.by_store id) q
+        → Beneath host first (Agreeing host bound) now p q
+          (λ labels. any (is_landing_of id) labels || eqb (length (now.memory.buffers id)) 0 ≡ true)
+    store-lands id (labels, before) it (Step.lands _ _ landed) =
+        from-lands id it (follows.is_sound labels _ before it.goes_on.0 id) landed
+
+    -- **`Simulates.from_other`.**
+    pub by-other : {now : State {abi = abi}} {p : Process} (q : Process)
+        → Reached host first (Agreeing host bound) now
+        → Agrees host now bound p
+        → Step p Mover.by_other q
+        → q.killed ≡ false
+        → Beneath host first (Agreeing host bound) now p q (λ _. Unit)
+    by-other _ (labels, before) it (Step.passes id _ passed) _ =
+        from-passes id it (follows.is_sound labels _ before it.goes_on.0 id) passed
+    by-other _ _ it (Step.breaks_pipe id _ _ _ calling heeds) _ = absurd (no-broken-pipe it id calling heeds)
+    by-other _ _ _ (Step.is_killed _ _) alive = absurd (false≢true (sym alive))
