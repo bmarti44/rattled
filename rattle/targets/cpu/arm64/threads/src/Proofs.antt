@@ -21,3 +21,5 @@ pub mod Beside
 pub mod Runs
 pub mod Absent
 pub mod WholeRuns
+pub mod Early
+pub mod Trees
