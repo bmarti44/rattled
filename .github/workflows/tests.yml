@@ -230,8 +230,8 @@ jobs:
           JOBS: ${{ inputs.machine && 16 || 4 }}
         run: tools/ci/measure.py reference-tests rattle/reference/tests/run.sh
 
-  # Has a compiler for macOS prove std with macOS's files. It takes no other compiler's logic, so that one is
-  # built first. It runs here, with this machine's image, and no proof covers it.
+  # Has a compiler for macOS prove std with macOS's files, and five programs. It takes no other compiler's logic, so
+  # that one is built first. It runs here, with this machine's image, and no proof covers it.
   macos-std:
     if: ${{ !inputs.targets }}
     needs: compiler
@@ -266,6 +266,10 @@ jobs:
           macos=(--define=target=aarch64-macos --define=library=macos)
           # The test has the list of folders that a reader has to trust, here with macOS's part. Elsewhere it runs with Linux's.
           targets=(//library/std //logic/generated:trusted_test)
+          # They have no expected output, so they can't stand in rattle/targets/aarch64-macos/tests/programs.txt.
+          targets+=(//tests/programs/save:save //tests/programs/replace:replace //tests/programs/replace/durable:durable
+            //compiler/cli/sparse/tests/whole_file:whole_file.proved
+            //tests/runner/headers:headers_test_harness //tests/runner/headers:headers_test_io_harness)
           tools/ci/measure.py macos-std tools/ci/tests.py 1 1 "${macos[@]}" "${targets[@]}"
 
       - name: Keep the results
