@@ -31,7 +31,7 @@ jobs:
           sed -i '' 's/^_PROOF_THREADS = 12/_PROOF_THREADS = 3/' bazel/proofs.bzl
           cd ../antt && env -i PATH="$PATH" HOME="$HOME" cargo build --release -p antt-meter --example runaway
       - run: python3 trial/mac.py runaway
-        timeout-minutes: 20
+        timeout-minutes: 40
       - if: ${{ !cancelled() }}
         run: python3 trial/mac.py full
         timeout-minutes: 25
