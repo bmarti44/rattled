@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- The MIR that a derivation proves. A function's own has to compute to it.
 mod Lowering {𝓁} where

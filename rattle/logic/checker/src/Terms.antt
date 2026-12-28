@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- Every name that a generated proof cites.
 mod Terms {𝓁} where
@@ -222,26 +223,26 @@ pub from RattleChecker.Starred {𝓁} use
     starred_by_name, all_starred_clauses, exchanging, first_rest, making_first_rest, no_clauses,
     no_rest, rest_after_call
 pub from RattleChecker.Steps {𝓁} use
-    IsU64, Opening, Steps, a_case, a_tie, any_literal, arm, assign, await, begin_lifetime, behind_mut, behind_shared,
-    binding, block, borrow, borrow_pinned, borrow_pinned_place, branch, branch_on_flag,
-    break_invariant, by_hand, call, call_in_place, call_with, close, construct, construct_valid,
-    convert_pin, copied, copied_slice, copy_dyn, copy_of, copy_slice, cut, discard, drop_call,
-    drop_pin_field, drop_pinned, drop_place, drop_with, each_one, end_lifetime, end_releasing, exit,
-    extracted, fail_if, find_again, finish_pin_field, finish_pinned, follow_dyn, follow_mut,
-    follow_slice, give_up_all, guard_reference, guard_slice, guarded_state, guarded_with, in_field,
-    in_local, in_slot, in_task, indexed, its_field, keep_polling, leave_to_caller, lend_dyn,
-    lend_slice, lent_slice, list_values, literal, loaded, loop, move_of, next, numbered,
-    of_seen_array, of_seen_slice, of_slice, of_struct, of_variant, on_stack, opening, operate,
-    operate_wide, otherwise, panic, pass_on, pass_on_pinned, pin_variable, pointing, reach_element,
-    read, read_constant, read_dyn, read_length, read_pinned_tag, read_seen, read_slice, read_tag,
-    reborrow, reborrow_pinned, recall_behind, recall_facts, recall_in_each, recall_invariant,
-    recall_pinned_shape, recall_shape, receiver_state, release, release_and_write, release_dyn,
-    release_of, release_part, release_pinning, release_slice, repeat_value, replace_pinned,
-    replace_place, replace_with, reside, resident, restore_in_each, restore_invariant, retire,
-    return, scope, seal_invariant, seen_slice, seen_tag, set_flag, shape_behind, share,
-    share_pinned_place, shorten, show_index, state, switch, take, tied_case, to_head, to_join,
-    to_slice, under_flag, under_loan, unguard_reference, unguard_slice, unpin_emptied,
-    unpin_variable, unreachable, vacate, whole_part, with_pin, write
+    IsU64, Opening, Steps, a_case, a_tie, any_literal, arm, assign, await, begin_lifetime,
+    behind_mut, behind_shared, binding, block, borrow, borrow_pinned, borrow_pinned_place, branch,
+    branch_on_flag, break_invariant, by_hand, call, call_in_place, call_with, close, construct,
+    construct_valid, convert_pin, copied, copied_slice, copy_dyn, copy_of, copy_slice, cut, discard,
+    drop_call, drop_pin_field, drop_pinned, drop_place, drop_with, each_one, end_lifetime,
+    end_releasing, exit, extracted, fail_if, find_again, finish_pin_field, finish_pinned,
+    follow_dyn, follow_mut, follow_slice, give_up_all, guard_reference, guard_slice, guarded_state,
+    guarded_with, in_field, in_local, in_slot, in_task, indexed, its_field, keep_polling,
+    leave_to_caller, lend_dyn, lend_slice, lent_slice, list_values, literal, loaded, loop, move_of,
+    next, numbered, of_seen_array, of_seen_slice, of_slice, of_struct, of_variant, on_stack,
+    opening, operate, operate_wide, otherwise, panic, pass_on, pass_on_pinned, pin_variable,
+    pointing, reach_element, read, read_constant, read_dyn, read_length, read_pinned_tag, read_seen,
+    read_slice, read_tag, reborrow, reborrow_pinned, recall_behind, recall_facts, recall_in_each,
+    recall_invariant, recall_pinned_shape, recall_shape, receiver_state, release, release_and_write,
+    release_dyn, release_of, release_part, release_pinning, release_slice, repeat_value,
+    replace_pinned, replace_place, replace_with, reside, resident, restore_in_each,
+    restore_invariant, retire, return, scope, seal_invariant, seen_slice, seen_tag, set_flag,
+    shape_behind, share, share_pinned_place, shorten, show_index, state, switch, take, tied_case,
+    to_head, to_join, to_slice, under_flag, under_loan, unguard_reference, unguard_slice,
+    unpin_emptied, unpin_variable, unreachable, vacate, whole_part, with_pin, write
 pub from RattleChecker.Tables {𝓁} use
     Tables, a_dyn_reference, a_flag, a_mut_slice, a_pinned_dyn, a_scratch, a_shared_slice, a_slot,
     a_value, an_address, an_array, an_unpin, behind_a_pin, both_regions, callee_info, char_info,

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- An opening's body is checked in a scene of its own, for each type that the `dyn` may hide.
 mod Openings {𝓁} where

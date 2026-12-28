@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- What a derivation leaves to prove. These are plain facts about models, with no separation logic.
 mod Goals {𝓁} where
@@ -41,7 +42,6 @@ from RattleChecker.Tables {𝓁} use
     HandInfo, Length, Slot, Starring, fixed_length, generic_length, hand_info, if_debts
 from RattleChecker.Tests use Table, find, nth
 from RattleLanguage.Options use is_some
-use RattleLanguage.Syntax as Mir
 from RattleLanguage.Target use Target, address_space
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Lifetime use Among
@@ -129,7 +129,7 @@ abbrev pub argument_model : Argument → Models → Model
 argument_model (copy_of x) all = all x
 argument_model (move_of x) all = all x
 argument_model (literal ty bits) _ = model_of_bits ty bits
-argument_model (any_literal bits _) _ = model_of_bits (Mir.Ty.int Mir.u64) bits
+argument_model (any_literal bits _) _ = number bits
 
 abbrev pub argument_models : List Argument → Models → Model
 argument_models [] _ = nil

@@ -1,0 +1,66 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Both ways to write a `u64` as an argument, at the end of its range and past it.
+mod Literals {𝓁} where
+from Prim.Native.Nat use ℕ
+from RattleChecker.Checking {𝓁} use check_body
+from RattleChecker.Proofs.Tests {𝓁} use never_both
+from RattleChecker.Steps {𝓁} use Argument, IsU64, any_literal, literal, numbered, return, state
+from RattleChecker.Tables {𝓁} use Kind, Tables, a_flag, no_frame, opaque_type
+from RattleChecker.Tests use one_item, refusal
+from RattleCheckerTests.Bytes {𝓁} use a_bool, a_byte, byte_ty
+use RattleLanguage.Syntax as Mir
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- Type 0 is `u64`, and type 1 is `u8`.
+abbrev tables : (result : Kind) → Tables
+tables result = record {
+  types = [ opaque_type (Mir.Ty.int Mir.u64) [] true, opaque_type byte_ty [] true ];
+  callees = [];
+  local_count = 1;
+  locals = one_item (a_flag 0);
+  has_wide_words = false;
+  lifetime_count = 1;
+  dangling = [];
+  first_retired_key = 100;
+  fixed_keys = [];
+  longest_path = 4;
+  most_guards = 1;
+  frame = no_frame;
+  hands = [];
+  starring = none;
+  bounds = [];
+  result = result;
+}
+
+-- The step that refuses a body which only returns this.
+abbrev returning : (result : Kind) → Argument → Option ℕ
+returning result it =
+    refusal 0 (check_body (tables result) (λ _. []) (numbered 1 (return it)) (state [] []))
+
+abbrev word : Kind
+word = a_bool
+
+greatest : returning word (literal (Mir.Ty.int Mir.u64) 0xffffffffffffffff) ≡ none
+greatest = refl
+
+past_the_end : returning word (literal (Mir.Ty.int Mir.u64) 0x10000000000000000) ≡ some 1
+past_the_end = refl
+
+-- One proof for each number. A `literal` has to be a number here.
+any_word : (bits : ℕ) (below : IsU64 bits) → returning word (any_literal bits below) ≡ none
+any_word _ _ = refl
+
+greatest_of_any : returning word (any_literal 0xffffffffffffffff refl) ≡ none
+greatest_of_any = refl
+
+-- So no `any_literal` can be written with such a number.
+none_past_the_end : IsU64 0x10000000000000000 → ⊥
+none_past_the_end below = never_both refl below
+
+as_a_byte : returning a_byte (any_literal 1 refl) ≡ some 1
+as_a_byte = refl

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- A derivation, as data: the rules that prove a body, in the order of its statements.
 --
@@ -15,8 +16,8 @@ from RattleOwnership.Stored.World {𝓁} use loans
 from RattleTyping.Loans {𝓁} use Key, Loans
 from RattleTyping.Rules.Marks {𝓁} use guarded
 from RattleTyping.Scalars {𝓁} use Wide
-from std.Bool use Bool, false, true
 from native.Bool use ltb
+from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -191,7 +192,7 @@ IsU64 bits = ltb bits (2 ^ 64) ≡ true
 pub data Argument : Type 0 where
   copy_of move_of : Variable → Argument
   literal : Mir.Ty → (bits : ℕ) → Argument
-  -- A `u64` that may be a variable, so that one proof holds for each.
+  -- A `u64` that may be a variable, so that one proof holds for each. `literal` needs a number.
   any_literal : (bits : ℕ) → IsU64 bits → Argument
 
 -- The call of a drop. Its first local gets the place's address, and its second the unit.

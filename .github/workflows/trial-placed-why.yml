@@ -15,23 +15,39 @@ defaults:
     shell: bash
 
 jobs:
-  names:
+  logic:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: packed-placed
-          path: packed
-          run-id: 52341144855
-          github-token: ${{ github.token }}
-      - run: |
-          sudo install -d -o "$USER" /mnt/r/rattle
-          zstd -dc --long=27 packed/packed.tar.zst | tar -x -C /mnt/r/rattle
-      - run: python3 -I -u trial/why.py /mnt/r/rattle
+          fetch-depth: 0
+      - run: tools/ci/make-room 8
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git checkout -q 57e9224c76
+          tools/ci/get-compiler . trial
+          git checkout -q "$GITHUB_SHA"
+      - name: Check the logic's checker
+        working-directory: rattle
+        run: |
+          bazelisk build --noshow_progress //logic/checker //logic/checker/tests
+          # A literal past the end has to be refused, so these two have to turn the library red.
+          at=logic/checker/tests/src/Literals.antt
+          for planted in 'planted : returning word (literal (Mir.Ty.int Mir.u64) 0x10000000000000000) ≡ none' \
+              'planted : returning word (any_literal 0x10000000000000000 refl) ≡ none'; do
+            git checkout -q -- "$at"
+            printf '\n%s\nplanted = refl\n' "$planted" >> "$at"
+            if bazelisk build --noshow_progress //logic/checker/tests 2> refused; then
+              echo "not refused: $planted"
+              exit 1
+            fi
+            echo "refused: $planted"
+            grep -A6 'planted\|error' refused | head -30
+          done
+          git checkout -q -- "$at"
   whole:
     runs-on: ubuntu-24.04
     timeout-minutes: 240

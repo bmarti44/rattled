@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- What a rule is, and those for arguments, places and whole variables.
 mod Rules {𝓁} where
@@ -38,6 +39,7 @@ from RattleChecker.Tables {𝓁} use
 from RattleChecker.Tests use Test, always, equal, for_every, is, isn't, nth, passes, ◌&◌
 from RattleDescriptions.Heads use Variance, covariant
 use RattleLanguage.Syntax as Mir
+from RattleOwnership.Model use number
 from RattleSpecs.Proofs.SepAssertion {𝓁} use first, second
 from RattleTyping.Context.Reserves {𝓁} use tally
 from RattleTyping.Loans {𝓁} use
@@ -219,9 +221,8 @@ mod _ (P : Tables) where
 
   abbrev pub is_any_literal_of : (type : ℕ) → (bits : ℕ) → Test
   is_any_literal_of type bits =
-      let ty = Mir.Ty.int Mir.u64 in
-      is_erased_to P type ty
-      & is (cond (info P type).is_char (is_a_char (model_of_bits ty bits)) true)
+      is_erased_to P type (Mir.Ty.int Mir.u64)
+      & is (cond (info P type).is_char (is_a_char (number bits)) true)
 
   abbrev pub argument_rule : Argument → (wanted : Kind) → State → Rule
   argument_rule (copy_of x) wanted s =

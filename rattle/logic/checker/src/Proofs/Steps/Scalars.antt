@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- Operators and ranges.
 mod Scalars {𝓁} where
@@ -15,10 +16,11 @@ from RattleChecker.Operators {𝓁} use
     result_ty, shift_on, unary_on
 from RattleChecker.Places {𝓁} use binding_of
 from RattleChecker.Proofs.Access {𝓁} use
-    Pushed, Sets, defining, pushing, pushing_literal, number_name, number_type, sets_now
+    Pushed, Sets, defining, pushing, pushing_any_literal, pushing_literal, number_name, number_type,
+    sets_now
 from RattleChecker.Proofs.Invariant {𝓁} use standing
 from RattleChecker.Proofs.Operators {𝓁} use
-    IsScalarTy, any_literal_fits, arithmetic_evaluates, byte_is_char, cast_evaluates, comparison_evaluates,
+    IsScalarTy, arithmetic_evaluates, byte_is_char, cast_evaluates, comparison_evaluates,
     is_scalar_ty, operates_on_one, operates_on_two, scalar_concrete, scalar_is, shift_evaluates,
     unary_evaluates
 from RattleChecker.Proofs.Regions {𝓁} use value_local
@@ -168,8 +170,9 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
             holds tt
       pushing_scalar (any_literal bits below) ty = λ holds test.
           let own = Mir.Ty.int Mir.u64 in
-          subst (λ t. PushesScalar (any_literal bits below) t (rule always s)) (scalar_is own ty test)
-            (λ _ _ next. pushing_literal laws own bits (any_literal_fits Z.tables.has_wide_words bits below) λ r found.
+          subst (λ t. PushesScalar (any_literal bits below) t (rule always s))
+            (scalar_is own ty test)
+            (λ _ _ next. pushing_any_literal laws bits below λ r found.
               next r (record { variables = W.variables; holds = holds })
                 (record {
                   is_scalar =
