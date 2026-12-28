@@ -48,6 +48,8 @@ mod thread;
 mod vdso;
 mod wanted;
 
+/// Whether the program's loads are in order, also where another thread can see them.
+pub use assembler::ORDERS_LOADS;
 use assembler::{Address, Assembler, Instruction, Register};
 use base::{ItemId, Name};
 pub use checks::check_processor;

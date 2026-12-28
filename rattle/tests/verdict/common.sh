@@ -14,6 +14,7 @@ mkdir "$work/bin"
 git clone -q "$tree" "$work/copy"
 mkdir "$work/copy/rattle/build"
 cp -L "$tree/rattle/build/rattle" "$work/copy/rattle/build"
+[ ! -f "$tree/rattle/build/rattle.ordered" ] || cp -L "$tree/rattle/build/rattle.ordered" "$work/copy/rattle/build"
 cd "$work/copy/rattle"
 git config user.name "The verdict's test"
 git config user.email test@example.invalid

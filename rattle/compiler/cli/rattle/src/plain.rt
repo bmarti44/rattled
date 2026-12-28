@@ -9,23 +9,14 @@ use executable_file::IS_LINKERS;
 use plain_build::IS_BASELINE;
 use plain_executable::Refused;
 
-/// Whether this target has the build at all. x86-64 Linux doesn't, and as a constant this tells the proof there that it
-/// never runs.
+/// Whether every proved program comes from this build: where the loader needs another file than the linker's, and where the
+/// theorem about a whole executable is of this build. On x86-64 Linux none does, and as a constant this tells the proof
+/// there that it never runs.
 pub const IS_THERE: bool = !IS_LINKERS || IS_BASELINE;
-
-/// Whether every proved program comes from it: where the loader needs another file than the linker's, and where the
-/// theorem about a whole executable is of this build.
-pub const IS_ONLY: bool = !IS_LINKERS || (IS_BASELINE && runtime::HAS_VERDICT);
 
 /// Whether a program with foreign code gets a verdict, which is about its MIR alone. It gets none where the
 /// theorem is about a whole executable, since nothing proves that one.
 pub const WITH_FOREIGN: bool = runtime::HAS_VERDICT && !IS_THERE;
-
-/// A compiler for ARM64 Linux that orders loads has no verdict, and makes it only with `--baseline`.
-#[never_panics]
-pub fn is_due(arguments: &Arguments<'_>) -> bool {
-    IS_ONLY || (IS_BASELINE && matches!(arguments.level(), Level::Baseline))
-}
 
 /// Refuses what only an optimized build takes, before anything is proved. No level is the default, which means this
 /// build here. It has one try, and never goes on with less, so `--no-fallback` holds anyway.
@@ -54,6 +45,11 @@ pub fn explained(arguments: &Arguments<'_>, refused: &Refused) -> String {
         plain_build::Refused::Call(function, call) => format!(
             "error: `{}` makes the system call `{call}`, which a verdict for this target doesn't allow; only a build \
              without a verdict can make it",
+            function.as_str()
+        ),
+        plain_build::Refused::Thread(function) if IS_LINKERS => format!(
+            "error: `{}` starts a thread, which a verdict by this compiler doesn't allow, since its programs don't load \
+             in order; `verdict.sh` takes the compiler for that by itself",
             function.as_str()
         ),
         plain_build::Refused::Thread(function) => format!(

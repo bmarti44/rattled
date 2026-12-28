@@ -36,7 +36,7 @@ The second command shows that our release workflow made the file, from `main`, a
 
 Then write [a first program](rattle/docs/FIRST_PROGRAM.md). Its three stages need no network. [Going back to an earlier release](rattle/README.md#versions) is one command.
 
-**ARM64 is tested, and a program with one thread can have a verdict. Threads run unproved.** Releases are for ARM64 too from 0.2 on. [That verdict](rattle/docs/THREAT_MODEL_DETAILS.md#arm64) assumes other things than the one for x86-64. It is refused if the program starts threads or other programs, has foreign code or an `asm fn`, makes a system call that our model of Linux lacks there, or is built with `-O3` or `--fuel`. Only the simple code generator is there, so programs are slower. The processor needs FEAT_LSE and FEAT_FlagM, and the kernel pages of 4 KiB. Our compiler on x86-64 builds the one for ARM64, which then builds itself there to the same bytes.
+**ARM64 is tested, and a program can have a verdict, also one with threads.** Releases are for ARM64 too from 0.2 on. For a verdict with threads you need a second compiler, which no release has and which a checkout builds, and a processor with FEAT_LRCPC2 too. [That verdict](rattle/docs/THREAT_MODEL_DETAILS.md#arm64) assumes other things than the one for x86-64. It is refused if the program starts other programs, has foreign code or an `asm fn`, makes a system call that our model of Linux lacks there, or is built with `-O3` or `--fuel`. Only the simple code generator is there, so programs are slower. The processor needs FEAT_LSE and FEAT_FlagM, and the kernel pages of 4 KiB. Our compiler on x86-64 builds the one for ARM64, which then builds itself there to the same bytes.
 
 # About Rattle
 
