@@ -1,0 +1,279 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The four functions that a start calls, by a thread that is alone.** It enters one once its stores have landed. No step of
+-- one thread's process says so, since that one calls the function at once. The function's own step is the same for both.
+
+from Arm64Threads.Process use Mover
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, Own, OwnStep
+use MacosProcess.Proofs.Fair as Fair
+from MacosProcess.Proofs.Fair use asks-well, step-asks
+from MacosThreads.Process use
+    Asks, Doing, IsHeld, Next, Process, Step, Thread, cleared_by, doing_of, fate_after, fills_for, frame_of, reads_for,
+    registers_of, stores_waiting, view, with_doing
+from MacosThreads.Proofs.Returning use serves-next
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use sees-written, served
+from Rattle.macos_thread_calls.specs.Lemmas.Calling use asleep-isn't, is_running
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use Did, Served, step-did
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use another's
+from Rattle.macos_threads.specs.Lemmas.FirstSteps use
+    IsAtFunction, IsFirst, IsForStart, IsStarting, NeverEnds, all-apart, alive, for_start, goes-on, isn't-one, narrowed,
+    nobody, one_of, starts-as
+from RattleThreads.Buffers use Store, seen_by
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, fun_ext, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+landed-or-not : (stores : List Store) → (stores ≡ []) ⊎ (stores ≡ [] → ⊥)
+landed-or-not [] = inl refl
+landed-or-not (_ ∷ _) = inr (λ same. false≢true (sym (ap has_one same)))
+  where
+    has_one : List Store → Bool
+    has_one [] = false
+    has_one (_ ∷ _) = true
+
+abbrev own_in : Option Callee → Option Own
+own_in (some (Callee.own which)) = some which
+own_in _ = none
+
+-- ## Into it
+
+mod _ {first now : Process} (is_first : IsFirst first) (here : IsStarting first now) {which : Own} (at : IsAtFunction now which)
+    (running : doing_of now 0 ≡ Doing.running) where
+  no-start : Callee.own which ≡ Callee.own Own.spawn → ⊥
+  no-start same = isn't-one at.starts refl (some-injective _ _ (ap (λ (it : Callee). own_in (some it)) same))
+
+  asks : stores_waiting now 0 ≡ [] → Asks now 0 (Callee.own which)
+  asks landed = record {
+    is_there = at.is_there;
+    has_room = at.has_room;
+    is_aligned = at.is_aligned;
+    none_waits = landed;
+    is_ordered = inr (nobody is_first here, no-start);
+  }
+
+  goes : ((after : Process) × Next now 0 after) ⊎ IsHeld now 0
+  goes = elim (landed-or-not (stores_waiting now 0)) [
+    | inl landed ↦
+        inl (_, Next.enters which running (asks landed) (starts-as which at.starts).0
+          (all-apart is_first here running (reads_for which now 0) (frame_of now 0 ∷ fills_for which now 0)))
+    | inr some_wait ↦ inr (IsHeld.at_call (Callee.own which) running at.is_there no-start (nobody is_first here) some_wait)
+  ]
+
+  not-free : {A : Type 0} → now.bound (registers_of now 0).pc ≡ none → A
+  not-free free = absurd (none-ne-some _ (sym free ∙ at.is_there))
+
+  elsewhere : {A : Type 0} {doing : Doing} → doing_of now 0 ≡ doing → is_running doing ≡ false → A
+  elsewhere is isn't = absurd (false≢true (sym isn't ∙ ap is_running (sym is ∙ running)))
+
+  same-function : {other : Callee} → now.bound (registers_of now 0).pc ≡ some other → own_in (some other) ≡ some which
+  same-function there = ap own_in (sym there ∙ at.is_there)
+
+  -- Its next step takes it into the function, and by then its stores have landed.
+  abbrev pub HasEntered : Process → Type 0
+  HasEntered after = (stores_waiting now 0 ≡ []) × (after ≡ with_doing now 0 (Doing.serving which))
+
+  enters-next : {after : Process} → Next now 0 after → HasEntered after
+  enters-next (Next.enters other _ there _ _) =
+      (there.none_waits,
+       ap (λ which. with_doing now 0 (Doing.serving which)) (some-injective _ _ (same-function there.is_there)))
+  enters-next (Next.runs _ _ can _) = not-free can.is_there.0
+  enters-next (Next.loads_byte _ _ _ _ _ _ can _ _ _ _) = not-free can.is_there.0
+  enters-next (Next.has_loaded _ _ _ _ _ can _ _) = not-free can.is_there.0
+  enters-next (Next.panics _ _ there) = not-free there.0
+  enters-next (Next.overflows _ _ there) = not-free there.0
+  enters-next (Next.asks _ _ _ _ there _ _ _) = absurd (none-ne-some _ (same-function there.is_there))
+  enters-next (Next.reports _ _ there _ _ _ _) =
+      absurd (isn't-one at.starts refl (sym (some-injective _ _ (same-function there.is_there))))
+  enters-next (Next.serves _ _ is _ _ _ _) = elsewhere is refl
+  enters-next (Next.refuses_unmap _ _ is _ _ _ _ _ _) = elsewhere is refl
+  enters-next (Next.starts_thread _ _ _ _ _ _ is _ _) = elsewhere is refl
+  enters-next (Next.start_returns _ _ is _ _) = elsewhere is refl
+  enters-next (Next.refuses_thread _ _ _ is _ _ _ _ _) = elsewhere is refl
+  enters-next (Next.detaches _ _ is _ _ _) = elsewhere is refl
+  enters-next (Next.ends _ is _ _ _ _ _) = elsewhere is refl
+  enters-next (Next.falls_asleep _ waits _ _) = elsewhere waits.is_there refl
+  enters-next (Next.returns_from_wait _ _ waits _) = elsewhere waits.is_there refl
+  enters-next (Next.stops_sleeping _ asleep _) =
+      elsewhere {doing = doing_of now 0} refl (asleep-isn't (doing_of now 0) asleep)
+  enters-next (Next.wakes _ _ _ wakes _ _) = elsewhere wakes.0 refl
+
+  pub enters-first : {after : Process} → Step now (Mover.by_thread 0) after → HasEntered after
+  enters-first (Step.moves _ _ next) = enters-next next
+  enters-first (Step.is_lost _ _ _ no_next not_held) = elim goes [
+    | inl (after, next) ↦ absurd (no_next after next)
+    | inr held ↦ absurd (not_held held)
+  ]
+  enters-first (Step.races _ _ is _ _) = elsewhere is refl
+  enters-first (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = elsewhere is refl
+
+-- ## What it does
+
+-- All that one of the four changes.
+abbrev Leaves : (v one : One.Process) → Type 0
+Leaves v one =
+    one ≡ record v {
+      registers = one.registers;
+      bytes = one.bytes;
+      blocks_traps = one.blocks_traps;
+      activity = One.Activity.running;
+    }
+
+blocks-as : {v one : One.Process} {blocks : Bool}
+    → one ≡ record v {
+        registers = one.registers;
+        bytes = one.bytes;
+        blocks_traps = blocks;
+        activity = One.Activity.running;
+      }
+    → Leaves v one
+blocks-as {v} {one} same =
+    same
+    ∙ ap
+        (λ blocks. record v {
+          registers = one.registers;
+          bytes = one.bytes;
+          blocks_traps = blocks;
+          activity = One.Activity.running;
+        })
+        (sym (ap (λ (it : One.Process). it.blocks_traps) same))
+
+own-leaves : (which : Own) → IsForStart which → {v one : One.Process} → OwnStep v which one
+    → Leaves v one × ((a : ℕ) → one.bytes a < 256) × OwnStep (narrowed v) which (narrowed one)
+own-leaves Own.unblock _ {v} (OwnStep.unblocks how old may apart signals returns zero same) =
+    (blocks-as {blocks = false} same, returns.3, OwnStep.unblocks how old may apart signals returns zero (ap narrowed same))
+own-leaves Own.self _ {v} (OwnStep.names_self returns word same) =
+    (blocks-as {blocks = v.blocks_traps} same, returns.3, OwnStep.names_self returns word (ap narrowed same))
+own-leaves Own.stack_address _ {v} (OwnStep.gives_stack_top its returns word same) =
+    (blocks-as {blocks = v.blocks_traps} same, returns.3, OwnStep.gives_stack_top its returns word (ap narrowed same))
+own-leaves Own.stack_size _ {v} (OwnStep.gives_stack_size its returns word same) =
+    (blocks-as {blocks = v.blocks_traps} same, returns.3, OwnStep.gives_stack_size its returns word (ap narrowed same))
+own-leaves _ never _ = absurd (none-ne-some _ never)
+
+did-serve : {now : Process} (which : Own) → IsForStart which → {after : Process} → Did now 0 which after
+    → Served now 0 which after
+did-serve Own.unblock _ did = did
+did-serve Own.self _ did = did
+did-serve Own.stack_address _ did = did
+did-serve Own.stack_size _ did = did
+did-serve _ never _ = absurd (none-ne-some _ never)
+
+asks-alike : (which : Own) → IsForStart which → (v : One.Process) → Fair.Asks (narrowed v) which → Fair.Asks v which
+asks-alike Own.unblock _ _ asks = asks
+asks-alike Own.self _ _ asks = asks
+asks-alike Own.stack_address _ _ asks = asks
+asks-alike Own.stack_size _ _ asks = asks
+asks-alike _ never _ _ = absurd (none-ne-some _ never)
+
+mod _ {first now : Process} (is_first : IsFirst first) (here : IsStarting first now) {which : Own} (at : IsAtFunction now which)
+    (landed : stores_waiting now 0 ≡ []) (serving : doing_of now 0 ≡ Doing.serving which) where
+  bound : (one_of now).bound (registers_of now 0).pc ≡ some (Callee.own which)
+  bound = ap for_start at.is_there ∙ at.starts
+
+  can-serve : NeverEnds (one_of now) → (after : Process) × Next now 0 after
+  can-serve never = elim (asks-well (one_of now) which) [
+    | yes asks ↦
+        serves-next now 0 here.holds_bytes landed which serving
+          (inr ((starts-as which at.starts).1, refl, nobody is_first here)) (asks-alike which at.starts (view now 0) asks)
+          (λ same. absurd (isn't-one at.starts refl same))
+    | no other ↦
+        absurd (never _
+          (One.Step.calls_unknown which refl bound (isn't-one at.starts refl) (λ _ step. other (step-asks step)))
+          (alive is_first here) refl)
+  ]
+
+  -- **The function is done, as with one thread.**
+  pub serves-first : {after : Process} → NeverEnds (one_of now) → Step now (Mover.by_thread 0) after
+      → One.Step (one_of now) (one_of after) × IsStarting first after × (doing_of after 0 ≡ Doing.running)
+  serves-first {after} never step =
+      let did = step-did serving (can-serve never) (λ same. absurd (isn't-one at.starts refl same)) step in
+      by-served (did-serve which at.starts did.1)
+    where
+      by-served : Served now 0 which after
+          → One.Step (one_of now) (one_of after) × IsStarting first after × (doing_of after 0 ≡ Doing.running)
+      by-served done =
+          subst⁻¹
+            (λ after. One.Step (one_of now) (one_of after) × IsStarting first after × (doing_of after 0 ≡ Doing.running))
+            done.is
+            (subst⁻¹ (One.Step (one_of now)) (ap narrowed same_view)
+              (One.Step.calls_own which (narrowed one) refl bound (own-leaves which at.starts done.step).2),
+             record {
+               same = same;
+               own = ap
+                   (λ (it : Thread). record it {
+                     registers = one.registers;
+                     doing = Doing.running;
+                     kernel_read = (left.threads 0).kernel_read;
+                   })
+                   here.own;
+               others = λ id other. another's now.threads 0 _ id other ∙ here.others id other;
+               others_landed = λ id other. another's now.memory.buffers 0 _ id other ∙ here.others_landed id other;
+               holds_bytes = λ a. subst⁻¹ (λ n. n < 256) (sees a) ((own-leaves which at.starts done.step).1 a);
+             },
+             refl)
+        where
+          one : One.Process
+          one = done.one
+
+          left : Process
+          left = served now 0 one (cleared_by now 0 which one) done.writes
+
+          leaves : Leaves (view now 0) one
+          leaves = (own-leaves which at.starts done.step).0
+
+          sees : (a : ℕ) → seen_by left.memory 0 a ≡ one.bytes a
+          sees = sees-written landed done.is_written
+
+          shape : One.Process → One.Process
+          shape it = record (view now 0) {
+            registers = it.registers;
+            bytes = it.bytes;
+            pages = it.pages;
+            can_unmap = it.can_unmap;
+            ignores_broken_pipes = it.ignores_broken_pipes;
+            blocks_traps = it.blocks_traps;
+            mapped = it.mapped;
+            unmappings = it.unmappings;
+            refused = it.refused;
+          }
+
+          same_view : view left 0 ≡ one
+          same_view =
+              ap (λ (bytes : ℕ → ℕ). record (view left 0) { bytes = bytes }) (fun_ext sees) ∙ ap shape leaves ∙ sym leaves
+
+          filled : One.Process → Process
+          filled it = record now {
+            threads = left.threads;
+            memory = left.memory;
+            pages = it.pages;
+            can_unmap = it.can_unmap;
+            ignores_broken_pipes = it.ignores_broken_pipes;
+            blocks_traps = it.blocks_traps;
+            fate = fate_after it.activity;
+            mapped = it.mapped;
+            unmappings = it.unmappings;
+            refused = it.refused;
+          }
+
+          same : left ≡ record first { threads = left.threads; memory = left.memory; blocks_traps = left.blocks_traps }
+          same =
+              ap filled leaves
+              ∙ ap
+                  (λ fate. record now {
+                    threads = left.threads;
+                    memory = left.memory;
+                    blocks_traps = one.blocks_traps;
+                    fate = fate;
+                  })
+                  (sym (goes-on is_first here))
+              ∙ ap
+                  (λ (it : Process). record it {
+                    threads = left.threads;
+                    memory = left.memory;
+                    blocks_traps = one.blocks_traps;
+                  })
+                  here.same
