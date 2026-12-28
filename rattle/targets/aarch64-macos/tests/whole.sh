@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Makes the whole compiler that runs on macOS. No theorem covers it. Only Apple's linker can make its library, so there
-# are two parts:
+# are two parts. A third makes the compilers for macOS that run on Linux, as ../../../verdict.sh takes them:
 #
+#   whole.sh linux     on Linux, with our own build/rattle for x86-64. Afterwards build/rattle is one for macOS, and so is
+#                      build/rattle.ordered, whose programs load in order, which the proof about threads needs.
 #   whole.sh build     on Linux, with a build/rattle that writes programs for macOS. It leaves these in build/whole:
 #                        rattle          the compiler, which loads the library beside it
 #                        rattle.imports  the arguments for the linker
@@ -49,6 +51,7 @@ library() {
 }
 
 case $part in
+  linux) exec targets/aarch64-linux/tests/whole.sh aarch64-macos ;;
   build | library) "$part" ;;
-  *) echo "error: the part is build or library"; exit 2 ;;
+  *) echo "error: the part is linux, build or library"; exit 2 ;;
 esac

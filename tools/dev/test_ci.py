@@ -1515,6 +1515,29 @@ esac
             beside = len(re.findall(r"^(?:package=\S+ )?beside ", scripts[name], re.MULTILINE))
             self.assertEqual(re.findall(r"^all_passed (\d+)$", scripts[name], re.MULTILINE), [str(beside)] if beside else [], name)
 
+    def test_a_mac_starts_the_file_that_has_the_verdict_for_counter(self):
+        workflow = (CI.parents[1] / ".github/workflows/macos.yml").read_text(encoding="utf-8")
+        job = workflow.split("\n  run-proved:\n")[1]
+        step = job.split("- name: Run the program with threads, if it is the file that has the verdict\n        run: |\n")[1]
+        script = textwrap.dedent(step.partition("\n      - ")[0])
+        for case in ("right", "other file", "other verdict", "wrong status", "newline"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                files = Path(folder, "threaded")
+                files.mkdir()
+                program = files / "counter"
+                extra = "echo" if case == "newline" else ""
+                program.write_text(f"#!/bin/sh\ntouch ran\n{extra}\nexit 200\n", encoding="utf-8")
+                digest = hashlib.sha256(program.read_bytes()).hexdigest()
+                if case == "other file":
+                    program.write_text("#!/bin/sh\ntouch ran\n# different bytes\nexit 200\n", encoding="utf-8")
+                name = "hello" if case == "other verdict" else "counter"
+                page = f"VERDICT for //tests/programs/{name}:{name}\nexecutable: /tmp/{name}, SHA-256 {digest}\n"
+                (files / "output").write_text(page, encoding="utf-8")
+                (files / "status").write_text("10\n" if case == "wrong status" else "200\n", encoding="utf-8")
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, capture_output=True)
+                self.assertEqual(done.returncode == 0, case == "right", done)
+                self.assertEqual(Path(folder, "ran").exists(), case not in ("other file", "other verdict"))
+
     def test_what_differs(self):
         old = "fn a::f\n  body:\n    Exit(0)\nfn a::g\n  body:\nfn main\n  1\nfn main\n  2\nfn same\n  body:\n"
         new = old.replace("Exit(0)", "Exit(1)").replace("fn a::g", "fn a::h").replace("  2\n", "  3\n")

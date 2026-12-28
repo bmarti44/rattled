@@ -51,9 +51,12 @@ pub const HAS_AVX512: bool = false;
 /// Whether the machine code of an `asm fn`, which is x86-64's, runs here.
 pub const HAS_ASM_FN: bool = false;
 
-/// Whether a theorem can cover a whole executable here. With ordered loads there is one too, but no
-/// verdict comes from it yet.
-pub const HAS_VERDICT: bool = !ORDERS_LOADS;
+/// Whether a theorem can cover a whole executable here. There are two: with plain loads it is about a program with one thread,
+/// and with ordered ones about any number of them.
+pub const HAS_VERDICT: bool = true;
+
+/// Whether a program with a verdict may start threads only because this compiler orders its loads.
+pub const LOADS_IN_ORDER: bool = ORDERS_LOADS;
 
 // The slots of the runtime's own functions, in the order of `IMPORTS`.
 const ERROR: u16 = 0;

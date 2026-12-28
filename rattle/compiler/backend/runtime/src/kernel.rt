@@ -37,6 +37,10 @@ pub const HAS_ASM_FN: bool = true;
 /// Whether a theorem can cover a whole executable here.
 pub const HAS_VERDICT: bool = true;
 
+/// Whether a program with a verdict may start threads only because this compiler orders its loads. This processor does that by
+/// itself.
+pub const LOADS_IN_ORDER: bool = false;
+
 /// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in
 /// `rax`, and overwrites `rcx` and `r11`.
 pub fn call(asm: &mut Assembler, number: u16)

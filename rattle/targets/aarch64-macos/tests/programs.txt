@@ -4,7 +4,7 @@ SPDX-License-Identifier: Apache-2.0
 Tests of proved programs. The workflow macos.yml builds each for macOS, on Linux and with the program's proofs, and then
 starts it on Macs. Each program has to give the output and the status that its test expects on Linux too.
 
-Below a line with `==` stand programs that can't be built with their proofs for macOS, and that line is a part of what
+Below a line with `==` stand programs that can't be built with their proofs and plain loads for macOS, with part of what
 the compiler says. It is an error if one can be built, or if the compiler says something else. no_verdict.txt has all such
 programs, and ../../verdicts.py builds all others, without starting them.
 
@@ -39,7 +39,9 @@ The model of a macOS process has none of these yet.
 //targets/aarch64-macos/tests/refused:recvmsg
 == makes the system call `start_process`, which a verdict for this target doesn't allow
 //targets/aarch64-macos/tests/refused:start_process
-== starts a thread, which a verdict for this target doesn't allow
+
+The job verdict builds this one with ordered loads instead, and run-proved starts that file on both Macs.
+== starts a thread, which a verdict by this compiler doesn't allow
 //tests/programs/counter:counter_test
 
 It says which system calls each of its modules makes, as Linux's library makes them. On macOS `TcpStream::connect` makes three

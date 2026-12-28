@@ -516,6 +516,9 @@ pub const HAS_ASM_FN: bool = false;
 /// and with ordered ones about any number of them.
 pub const HAS_VERDICT: bool = true;
 
+/// Whether a program with a verdict may start threads only because this compiler orders its loads.
+pub const LOADS_IN_ORDER: bool = ORDERS_LOADS;
+
 /// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in
 /// `rax`, and overwrites `rcx` and `r11`.
 pub fn call(asm: &mut Assembler, number: u16)
