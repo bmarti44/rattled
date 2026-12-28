@@ -47,3 +47,4 @@ pub mod Granting
 pub mod Claims
 pub mod Whole
 pub mod Joined
+pub mod Alone

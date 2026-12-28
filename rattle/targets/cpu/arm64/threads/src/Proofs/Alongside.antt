@@ -74,7 +74,7 @@ abbrev is-nothing : List Store → Bool
 is-nothing [] = true
 is-nothing (_ ∷ _) = false
 
-no-stores : (before : List Store) {it : Store} {after : List Store} → [] ≡ before ++ it ∷ after → ⊥
+pub no-stores : (before : List Store) {it : Store} {after : List Store} → [] ≡ before ++ it ∷ after → ⊥
 no-stores [] never = false≢true (sym (ap is-nothing never))
 no-stores (_ ∷ _) never = false≢true (sym (ap is-nothing never))
 

@@ -1,0 +1,120 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Before the machine starts, the first thread is alone.** Nobody else stores or asks for anything. So whatever happens between
+-- two of its steps (`Since`), only its own stores land, and it sees no change.
+
+from Arm64Threads.Order use Lands, Passes
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Alongside use no-stores
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own, passes-unseen
+from Arm64Threads.Proofs.Early macos lawful use IsEarly, Since
+from Arm64Threads.Proofs.Names macos use MayStay
+from MacosProcess.Calls use Reading
+from MacosThreads.Process use Doing, IsAlone, Process, Step, doing_of, snapshot, stores_waiting, view
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Threads use macos
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Store, assigned, seen_by, through
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, fun_ext, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- Only the first thread is there, and it doesn't wait for the world.
+pub record IsByItself (p : Process) : Type 0 where
+  pub alone : IsAlone p 0
+  pub others : (id : ThreadId) → (id ≡ 0 → ⊥) → stores_waiting p id ≡ []
+  pub asks_nothing : (row : Row) (it : Reading) → doing_of p 0 ≡ Doing.calling row it → ⊥
+
+pub record IsSame (p now : Process) : Type 0 where
+  pub same : now ≡ record p { memory = now.memory }
+  pub sees : (a : ℕ) → seen_by now.memory 0 a ≡ seen_by p.memory 0 a
+  pub empties : stores_waiting p 0 ≡ [] → stores_waiting now 0 ≡ []
+  pub others : (id : ThreadId) → (id ≡ 0 → ⊥) → stores_waiting now id ≡ []
+
+pub itself-same : {p : Process} → IsByItself p → IsSame p p
+itself-same by_itself = record { same = refl; sees = λ _. refl; empties = λ is. is; others = by_itself.others }
+
+mod _ {p now : Process} (is : IsSame p now) where
+  -- **It sees the same process.**
+  pub same-view : view now 0 ≡ view p 0
+  same-view =
+      ap (λ (it : Process). view it 0) is.same
+      ∙ ap (λ (bytes : ℕ → ℕ). record (view p 0) { bytes = bytes }) (fun_ext is.sees)
+
+  pub still-early : IsEarly p → IsEarly now
+  still-early early = record {
+    goes_on = ap (λ (it : Process). it.fate) is.same ∙ early.goes_on;
+    is_alive = ap (λ (it : Process). it.killed) is.same ∙ early.is_alive;
+    shows = ap snapshot is.same ∙ early.shows;
+    is_busy = λ may_hang. subst⁻¹ (λ (it : Process). MayStay may_hang it 0 → ⊥) is.same (early.is_busy may_hang);
+  }
+
+-- ## One step that isn't its own
+
+abbrev calls : Doing → Bool
+calls (Doing.calling _ _) = true
+calls _ = false
+
+not-calling : {row : Row} {it : Reading} → Doing.calling row it ≡ Doing.absent → ⊥
+not-calling never = false≢true (sym (ap calls never))
+
+no-more : {A : Type 0} {it : Store} {rest stores : List Store} → stores ≡ it ∷ rest → stores ≡ [] → A
+no-more has empty = absurd (no-stores [] (sym has ∙ empty))
+
+mod _ {p now : Process} (by_itself : IsByItself p) (is : IsSame p now) where
+  -- Only memory changes, and of the buffers only the first thread's.
+  after-memory : (memory : Buffered) (rest : List Store)
+      → memory.buffers ≡ assigned now.memory.buffers 0 rest
+      → ((a : ℕ) → through rest memory.ram a ≡ seen_by now.memory 0 a)
+      → (stores_waiting now 0 ≡ [] → ⊥)
+      → IsSame p (record now { memory = memory })
+  after-memory memory rest is_new sees waited = record {
+    same = ap (λ (it : Process). record it { memory = memory }) is.same;
+    sees = λ a.
+        ap (λ (buffers : ThreadId → List Store). through (buffers 0) memory.ram a) is_new
+        ∙ ap (λ (stores : List Store). through stores memory.ram a) (assigned-own now.memory.buffers 0 rest)
+        ∙ sees a ∙ is.sees a;
+    empties = λ empty. absurd (waited (is.empties empty));
+    others = λ id other.
+        ap (λ (buffers : ThreadId → List Store). buffers id) is_new
+        ∙ assigned-other now.memory.buffers 0 rest id other ∙ is.others id other;
+  }
+
+  after-lands : (id : ThreadId) {memory : Buffered} → Lands now.memory id memory → IsSame p (record now { memory = memory })
+  after-lands zero {memory} (Lands.lands oldest rest has) =
+      after-memory memory rest refl
+        (λ a. sym (ap (λ (stores : List Store). through stores now.memory.ram a) has)) (no-more has)
+  after-lands (suc n) (Lands.lands _ _ has) = no-more has (is.others (suc n) (λ never. omega only never))
+
+  after-passes : (id : ThreadId) {memory : Buffered} → Passes now.memory id memory → IsSame p (record now { memory = memory })
+  after-passes zero {memory} (Passes.passes older patch newer has apart) =
+      after-memory memory _ refl
+        (λ a.
+          passes-unseen older patch newer now.memory.ram a (apart a)
+          ∙ sym (ap (λ (stores : List Store). through stores now.memory.ram a) has))
+        (λ empty. no-stores older (sym has ∙ empty))
+  after-passes (suc n) (Passes.passes older _ _ has _) =
+      absurd (no-stores older (sym has ∙ is.others (suc n) (λ never. omega only never)))
+
+  after-step : {after : Process} {mover : Mover} → Step now mover after → (mover ≡ Mover.by_thread 0 → ⊥) → after.killed ≡ false
+      → IsSame p after
+  after-step {mover = Mover.by_thread zero} _ other _ = absurd (other refl)
+  after-step {mover = Mover.by_thread (suc n)} step _ _ =
+      absurd (lawful.absent_is_still step
+        (ap (λ (it : Process). doing_of it (suc n)) is.same ∙ by_itself.alone (suc n) (λ never. omega only never)))
+  after-step (Step.lands id _ landed) _ _ = after-lands id landed
+  after-step (Step.passes id _ passed) _ _ = after-passes id passed
+  after-step (Step.breaks_pipe zero row it _ calling _) _ _ =
+      absurd (by_itself.asks_nothing row it (sym (ap (λ (it : Process). doing_of it 0) is.same) ∙ calling))
+  after-step (Step.breaks_pipe (suc n) _ _ _ calling _) _ _ =
+      absurd (not-calling
+        (sym calling ∙ ap (λ (it : Process). doing_of it (suc n)) is.same ∙ by_itself.alone (suc n) (λ never. omega only never)))
+  after-step (Step.is_killed _ _) _ alive = absurd (false≢true (sym alive))
+
+-- **Whatever isn't its own step, it sees the same.**
+pub since-same : {p now : Process} → IsByItself p → Since p now → IsSame p now
+since-same by_itself Since.none = itself-same by_itself
+since-same by_itself (Since.then since step other alive) = after-step by_itself (since-same by_itself since) step other alive
