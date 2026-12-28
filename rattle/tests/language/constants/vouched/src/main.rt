@@ -1,0 +1,39 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The values of constants and statics that need evidence. Either a `const fn` makes one, and is proved, or
+//! `unsafe` vouches for it.
+
+#[derive(Clone, Copy)]
+struct Digit {
+    value: u8,
+    ghost is_digit: { value < 10 },
+}
+
+const fn digit(value: u8) -> Digit
+    requires { value < 10 }
+    ensures { result.value ≡ value }
+{
+    Digit { value }
+}
+
+const fn called() -> Digit {
+    digit(4)
+}
+
+const fn built() -> Digit {
+    Digit { value: 5 }
+}
+
+const CALLED: Digit = called();
+static BUILT: Digit = built();
+
+// SAFETY: 6 < 10.
+const VOUCHED_CALL: Digit = unsafe { digit(6) };
+// SAFETY: 7 < 10.
+static VOUCHED_VALUE: Digit = unsafe { Digit { value: 7 } };
+
+fn main() -> u8 {
+    let are_kept = CALLED.value == 4 && BUILT.value == 5 && VOUCHED_CALL.value == 6 && VOUCHED_VALUE.value == 7;
+    if are_kept { 0 } else { 1 }
+}
