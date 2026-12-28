@@ -4,6 +4,7 @@
 //! Throwaway: how often two threads see each other's accesses in another order than the program has them.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release, SeqCst};
 use std::sync::atomic::AtomicU64;
