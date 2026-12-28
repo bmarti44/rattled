@@ -7,13 +7,15 @@
 from Arm64.Execute use Bytes, load, wrap
 from Arm64.State use Registers, reg
 from MacosProcess.Calls use Reading, argument, nothing_read, on_stack, read_all, read_one, reading_of, typed
-from MacosProcess.Process use call_for, call_in, keeps_rules
+from MacosProcess.Process use call_for, call_in, keeps_rules, list_row
+from MacosProcess.Proofs.Listed use found_by
+from Rattle.arm64_operands.specs.Lemmas.Lists use same-reading
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.macos_hosted.specs.Services use value
 from RattleCallTable.Linux.External.Signature use Extent
 from RattleLinux.Translation use Kind
-from RattleMacos.Calls use Row, rows
+from RattleMacos.Calls use ListRow, Row, rows
 from RattleMacos.SystemCalls use same_name
 from native.Bool use eqb, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.List use length
@@ -125,4 +127,13 @@ mod _ (s t : Registers) (stack : s.sp ≡ t.sp) (same : (n : ℕ) → n < 8 → 
       ∙ ap (chosen r symbol (reading_of r t bytes)) (call_in-same rest parts.1 symbol)
 
   pub call-same : (symbol : String) → call_for symbol s bytes ≡ call_for symbol t bytes
-  call-same symbol = call_in-same rows rows-fit symbol
+  call-same symbol = go (list_row symbol)
+    where
+      go : (own : Option ListRow) → found_by symbol s bytes own ≡ found_by symbol t bytes own
+      go none = call_in-same rows rows-fit symbol
+      go (some it) =
+          ap (λ (found : Option Reading). elim found as (λ _. Option (Row × Reading)) [
+              | some reading ↦ some (it.0, reading)
+              | none ↦ none
+            ])
+            (same-reading it.1 it.2 s t bytes λ n early. ap (cond (eqb n 31) 0) (same n (omega early)))

@@ -19,6 +19,7 @@ from MacosProcess.Proofs.Bytes use IsBytes, instruction-keeps, nothing-filled, n
 use MacosProcess.Proofs.Decide as Decide
 from MacosProcess.Proofs.Decide use both, none-is-some, same-some
 from MacosProcess.Proofs.Ended use own_kills_none
+from MacosProcess.Proofs.Listed use Which, by-list-or-row, list_of
 use MacosProcess.Proofs.Rights as Rights
 from MacosProcess.Runs use CanWait, IsFair, IsNeverKilled, MayWait, Path, Reachable, Run
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
@@ -72,6 +73,12 @@ CanBeAnswered row = (trace : List Event) (request : SystemRequest) → may_give 
 rows-answered : (trace : List Event) (request : SystemRequest) → all (may_give trace request) rows ≡ true
 rows-answered _ _ = refl
 
+list-answered : (which : Which) → CanBeAnswered (list_of which).0
+list-answered (true, false) _ _ = refl
+list-answered (false, false) _ _ = refl
+list-answered (true, true) _ _ = refl
+list-answered (false, true) _ _ = refl
+
 report-answered : CanBeAnswered report_row
 report-answered _ _ = refl
 
@@ -112,8 +119,12 @@ called-in test (first ∷ rest) symbol s bytes row it holds found =
 call-answered : (symbol : String) (s : Registers) (bytes : Bytes) (row : Row) (it : Reading)
     → call_for symbol s bytes ≡ some (row, it)
     → CanBeAnswered row
-call-answered symbol s bytes row it found trace request =
-    called-in (may_give trace request) rows symbol s bytes row it (rows-answered trace request) found
+call-answered symbol s bytes row it found trace request = elim (by-list-or-row symbol s bytes found) [
+  | inl (which, _, is_row, _) ↦
+      subst⁻¹ (λ own. may_give trace request own ≡ true) is_row (list-answered which trace request)
+  | inr in_rows ↦
+      called-in (may_give trace request) rows symbol s bytes row it (rows-answered trace request) in_rows
+]
 
 allows-reply : (call : Option SystemCall) (trace : List Event) (reply : Exchange)
     → elim call [ some it ↦ it.allows trace reply | none ↦ true ] ≡ true

@@ -15,7 +15,8 @@
 -- thread, a function that dyld bound but that isn't here, a buffer that the thread can't read or write, and an
 -- instruction that the model doesn't have, or of which macOS or the processor leaves open what it does.
 
-from MacosProcess.Calls use AgreesOutside, Answers, Keeps, Reading, argument, nothing_read, read_all, reading_of, request_of
+from MacosProcess.Calls use
+    AgreesOutside, Answers, Keeps, Reading, argument, list_reading, nothing_read, read_all, reading_of, request_of
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, Bytes, Machine, access_of, execute, is_predictable, load, stored, wrap
 from Arm64.State use Registers, reg
@@ -27,9 +28,9 @@ from RattleBehavior.Budget use Resource, bytes_for
 from RattleDenotation.Platform use Event, Exchange
 from RattleCallTable.Linux.External.Signature use Extent, Result
 from RattleLanguage.Bytes use Range, in_range, overlap, range
-from RattleLanguage.Options use any
+from RattleLanguage.Options use any, find
 from RattleLinux.Translation use Kind, keeps_apart
-from RattleMacos.Calls use Row, Test, rows
+from RattleMacos.Calls use ListRow, Row, Test, list_rows, rows
 from RattleMacos.SystemCalls use macos_calls, meaning, same_name, test_for
 from native.Bool use eqb, leb, ltb
 from native.List use get_or
@@ -140,8 +141,15 @@ call_in (r ∷ rest) symbol s bytes =
         | none ↦ others
       ])
 
+-- A function that takes a list of buffers has no other row.
+abbrev pub list_row : (symbol : String) → Option ListRow
+list_row symbol = find (λ (it : ListRow). same_name it.0.symbol symbol) list_rows
+
 abbrev pub call_for : (symbol : String) → Registers → Bytes → Option (Row × Reading)
-call_for symbol s bytes = call_in rows symbol s bytes
+call_for symbol s bytes = elim (list_row symbol) [
+  | some it ↦ elim (list_reading it.1 it.2 s bytes) [ some reading ↦ some (it.0, reading) | none ↦ none ]
+  | none ↦ call_in rows symbol s bytes
+]
 
 -- ## The process
 
@@ -623,7 +631,7 @@ pub data Step (p : Process) : Process → Type 0 where
       → MayReply r p.trace reply
       → Answers r it reply (is_described p) p.errno_at p.frame_room p.registers p.bytes registers bytes
       → Step p (record (running_with p registers bytes) { trace = p.trace ++ [ Event.replied 0 reply ] })
-  -- A call that no row of `rows` is, such as one with a list of buffers, or one that breaks a rule of its row's.
+  -- A call that no row is, such as one for a message, or one that breaks a rule of its row's.
   calls_unlisted : (symbol : String)
       → p.activity ≡ running
       → p.bound p.registers.pc ≡ some (system symbol)

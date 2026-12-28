@@ -17,8 +17,8 @@
 -- Nothing changes the arguments on the stack, though Apple's convention would let a function do so. **Assumed**, and
 -- `../tests/frames.c` looks for one that does.
 --
--- This covers the rows of `logic/macos/calls`. The calls that `macos_calls` gives apart from its rows, those of a
--- list of buffers and of a message, aren't covered yet: `request_for` has nothing for them.
+-- This covers the rows of `logic/macos/calls`, and the functions with a list of buffers. Those of a message aren't covered
+-- yet: `call_for` has nothing for them.
 
 from Arm64.Execute use Bytes, load, stored, wrap
 from Arm64.State use Registers, reg
@@ -181,6 +181,12 @@ options_of with_flags s = [ int u64 (pos (reg s 3)), int u64 (pos (reg s 4)), in
 -- A call that breaks a rule isn't described, and neither is one with more than 1,024 buffers, which gives an error. Both
 -- systems take only the low half of X2 for the count (`nr_segs` of `import_iovec` in Linux's `lib/iov_iter.c` has 32 bits), so
 -- 2^32 + 1 is one buffer there. Here the count is all of X2, so that such a call isn't described either.
+--
+-- Two things that only macOS does:
+-- - An empty list gives an error there, and never 0. The reply may still be 0, which allows more than macOS does.
+-- - If a call fails after some bytes, the result is the error alone. What a read then left in its buffers is in the reply
+--   (`received_fit`). What a write sent is lost to the program: the trace has all bytes that it was asked to send, and an
+--   error, which doesn't say that none was sent. It is so for `write` too.
 abbrev pub list_reading : (fills : Bool) → Position → Registers → Bytes → Option Reading
 list_reading fills position s bytes =
     let count = reg s 2 in

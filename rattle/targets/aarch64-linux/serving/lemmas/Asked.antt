@@ -14,6 +14,7 @@ use LinuxProcess.Proofs.Listed as Listed
 from LinuxProcess.Proofs.Listed use list_of, only-rows
 from MacosProcess.Calls use Reading, list_reading, nothing_read, options_of, typed
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_operands.specs.Lemmas.Lists use ReadsAs, over_list, reads-list
 from Rattle.arm64_operands.specs.Lemmas.Matching use Follows, all_follow, all_read, are_near
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
@@ -23,7 +24,6 @@ from Rattle.linux_kernel.specs.Transfers use
     allows, asks_in, choose, entry_of, find_listed, has_its_numbers, has_row, is_for, is_in_rows, list_for, options_from,
     shown_by, transfer_asked
 from Rattle.linux_serving.specs.Lemmas.Finding use both, only-some
-from Rattle.linux_serving.specs.Lemmas.Lists use ReadsAs, over_list, reads-list
 from Rattle.linux_serving.specs.Serving use CanLend, Holds, form_of, operands, own_number
 from Rattle.runtime.specs.Kernel use same
 from RattleBufferLists.Listed use Extras, find_vectored, is_valid_list, listed, transfer_over
@@ -378,7 +378,7 @@ one-name (false, with_flags) = refl
 
 mod _ (before now : Registers) (bytes : Bytes) (it : Transfer) (plain : IsPlain bytes it) where
   -- The row that the model has for it, and the reading that `reads-list` gives.
-  is-list-call : (own : ListRow) (as_read : ReadsAs own.1 own.2 now bytes it) → own.0.name ≡ it.name
+  is-list-call : (own : ListRow) (as_read : ReadsAs own.1 own.2 now bytes bytes it) → own.0.name ≡ it.name
       → IsCall own.0.form bytes it
           (elim (list_reading own.1 own.2 now bytes) as (λ _. Option (Row × Reading)) [
             | some read ↦ some (own.0, read)
@@ -409,12 +409,12 @@ mod _ (before now : Registers) (bytes : Bytes) (it : Transfer) (plain : IsPlain 
 
   reads-its-list : (call : Vectored) → Passes 6 Form.plain
       → find_listed call (argument before) bytes ≡ some it
-      → ReadsAs call.0 call.1 now bytes it × ((vectored_row call).name ≡ it.name)
+      → ReadsAs call.0 call.1 now bytes bytes it × ((vectored_row call).name ≡ it.name)
   reads-its-list call passes = go (options_in call.0 call.1 (options_from call.1 (argument before))) refl
     where
       go : (own : Option (List ℕ)) → options_in call.0 call.1 (options_from call.1 (argument before)) ≡ own
           → elim own as (λ _. Option Transfer) [ some _ ↦ find_vectored call (argument before) bytes | none ↦ none ] ≡ some it
-          → ReadsAs call.0 call.1 now bytes it × ((vectored_row call).name ≡ it.name)
+          → ReadsAs call.0 call.1 now bytes bytes it × ((vectored_row call).name ≡ it.name)
       go none _ never = absurd (none-ne-some it never)
       go (some options) is found =
           let name = (vectored_row call).name in
@@ -423,8 +423,8 @@ mod _ (before now : Registers) (bytes : Bytes) (it : Transfer) (plain : IsPlain 
             ap (λ (extras : Extras).
                 transfer_over call.0 extras (argument before) (listed bytes (argument before 2) (argument before 1)))
               (sym (extras-are call (argument before) is)) ∙ same in
-          (subst (ReadsAs call.0 call.1 now bytes) whole
-            (reads-list call.0 call.1 name options (argument before) now bytes (λ index few. passes index (omega few))
+          (subst (ReadsAs call.0 call.1 now bytes bytes) whole
+            (reads-list call.0 call.1 name options (argument before) now bytes bytes (λ index few. passes index (omega few))
               (ap (options_in call.0 call.1) (same-options call.1 passes) ∙ is) valid (subst⁻¹ (IsPlain bytes) whole plain)),
             ap (λ (x : Transfer). x.name) whole)
 
