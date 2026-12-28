@@ -34,6 +34,12 @@ starts 0 2 '' '' 3:1 /bin/grep -cE '^SigBlk:.0{16}$|^SigIgn:.[0-9a-f]{12}[02468a
 starts 0 $'one\ntwo' '' '' '3:1 3:2' /bin/sh -c 'echo one; echo two >&2'
 starts 0 'inherited: one' '' '' '' /bin/echo one
 
+# The fifth word is the number of the process group, and the first the shell's own.
+# shellcheck disable=SC2016 # the shell that is started expands it
+leads='read -r own _ _ _ group _ < /proc/$$/stat; [ "$own" = "$group" ] && echo leads || echo follows'
+starts 0 follows '' '' 3:1 /bin/sh -c "$leads"
+starts 0 leads '' '' 'group 3:1' /bin/sh -c "$leads"
+
 # ENOENT twice, and EBADF.
 starts 127 '' '-2 3' '' 3:1 /bin/no-such-program
 starts 127 '' '-2 2' /no-such-folder 3:1 /bin/pwd
