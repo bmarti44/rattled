@@ -1,6 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a test of what an antt_library may rest on.
 
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:logic.bzl", "logic_test")
 load("//bazel:proofs.bzl", "rattle_logic")
 
@@ -27,4 +29,16 @@ logic_test(
         "//tests/prover:steps.sh",
     ],
     program = "refusals.sh",
+)
+
+sh_test(
+    name = "library_test",
+    size = "small",
+    srcs = ["library.sh"],
+    args = ["$(rootpath //bazel:antt)"],
+    data = [
+        "//bazel:antt",
+        "//bazel:check_antt.sh",
+        "//bazel:lay_out.sh",
+    ],
 )
