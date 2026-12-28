@@ -274,6 +274,10 @@ This phase adds no features. First it tries to show that the claim is wrong, whi
 
 **Exit test:** every row passes on the exact files that are published as 1.0, and no gap that blocks production is open. Otherwise the version stays below 1.0 and the report says what is missing.
 
+### After 1.0: version 2.0
+
+[The plan for 2.0](docs/VERSION_2.md) has its own page, and so have [its five rules](docs/VERSION_2_RULES.md), [those for services](docs/VERSION_2_SERVICES.md) and [the format of `spec.toml`](docs/VERSION_2_SPEC.md). In 2.0 each program has two parts: a pure one, which is proved, and a small one that names each use of the world, which the compiler tests hard and by itself. It also serves the ninth goal of [INTENT.md](INTENT.md), "Programs that stay up": a service can be replaced by its next version without closing a connection, and one part that fails leaves the rest running. Most of it goes out as 1.1 to 1.5. The new defaults are a breaking change and wait for 2.0, with a tool that moves code over. **Nothing of 2.0, the ninth goal included, is built before 1.0 is out.**
+
 ## Left out on purpose
 
 - **For users:** a package registry, editor plug-ins, container images, TLS, an async runtime, a website, Windows, cross-compiling, language features for their own sake, and certification. The community already works on the first five, and the README links to its projects.
