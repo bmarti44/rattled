@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits, and a goal's text has a mark for a line.
+// Changed by the Rattled project: it works on every target with 64 bits, a goal's text has a mark for a line,
+// and a proof can be kept for a later check.
 
 //! Builds a function's goals, and the term that proves the function from them.
 //!
@@ -213,6 +214,110 @@ pub struct Proof {
     pub doubt: Option<&'static str>,
 }
 
+impl Proof {
+    /// The same for a later check, in which the definitions come from elsewhere. The goals lack their claims,
+    /// which are among those definitions. It is `None` if the proof depends on its place in the source.
+    pub fn without_definitions(&self) -> Option<Proof> {
+        let Proof {
+            definitions: _,
+            shared: _,
+            has_goals,
+            each_goal,
+            shared_goals,
+            unpromised,
+            parameters,
+            answered_in,
+            goals,
+            given_text,
+            ungiven,
+            gives_claims,
+            hands,
+            hypotheses,
+            inferred: _,
+            doubt,
+        } = self;
+        if !hands.is_empty() || !hypotheses.is_empty() {
+            return None;
+        }
+
+        let (mut each, mut in_common) = (Vec::new(), Vec::new());
+        for it in each_goal {
+            each.push(it.without_claim()?);
+        }
+        for it in shared_goals {
+            in_common.push(it.copy()?);
+        }
+        Some(Proof {
+            definitions: Vec::new(),
+            shared: Vec::new(),
+            has_goals: *has_goals,
+            each_goal: each,
+            shared_goals: in_common,
+            unpromised: unpromised.clone(),
+            parameters: parameters.clone(),
+            answered_in: answered_in.clone(),
+            goals: goals.clone(),
+            given_text: given_text.clone(),
+            ungiven: ungiven.clone(),
+            gives_claims: *gives_claims,
+            hands: Vec::new(),
+            hypotheses: Vec::new(),
+            inferred: None,
+            doubt: *doubt,
+        })
+    }
+}
+
+impl Goal {
+    fn without_claim(&self) -> Option<Goal> {
+        let Goal {
+            name,
+            claim: _,
+            has_record,
+            by_default,
+            known_text,
+            text,
+        } = self;
+        let by_default = match by_default {
+            Some(term) => Some(term.copy()?),
+            None => None,
+        };
+        Some(Goal {
+            name: name.clone(),
+            claim: Term::Number(0),
+            has_record: *has_record,
+            by_default,
+            known_text: known_text.clone(),
+            text: text.clone(),
+        })
+    }
+}
+
+impl SharedGoal {
+    fn copy(&self) -> Option<SharedGoal> {
+        let SharedGoal {
+            goal,
+            subject,
+            answer,
+            parts,
+        } = self;
+        let mut all = Vec::new();
+        for claims in parts {
+            let mut each = Vec::new();
+            for (claim, text) in claims {
+                each.push((claim.copy()?, text.clone()));
+            }
+            all.push(each);
+        }
+        Some(SharedGoal {
+            goal: goal.clone(),
+            subject: *subject,
+            answer: answer.clone(),
+            parts: all,
+        })
+    }
+}
+
 /// The shared definitions that a crate has so far.
 #[derive(Drop)]
 pub struct Shared {
@@ -226,6 +331,11 @@ impl Shared {
             names: BTreeSet::new(),
             repeats: Vec::new(),
         }
+    }
+
+    /// Says that the crate has this one, and returns whether it is new.
+    pub fn add(&mut self, name: &str) -> bool {
+        self.names.insert(String::from(name))
     }
 
     /// Those that were left out since the last call, for the caller to free.
