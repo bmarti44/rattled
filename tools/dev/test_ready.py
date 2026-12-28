@@ -73,7 +73,8 @@ class Pretended:
         self.logs[COMPILED] += f"The compiler for commit {COMMIT}, with inputs 12, has"
         gate = [{"name": "Get the commit", "conclusion": "success"}, {"name": ready.GATE, "conclusion": "success"}]
         parts = {f"part-{part}": {f"results-{part}-of-2.json": results} for part in (1, 2)}
-        self.add(TESTS, "tests", "all tests", parts | {"arm64": {"results-1-of-1.json": results}})
+        arm64 = {f"arm64-aarch64-{system}": {"results-1-of-1.json": results} for system in ("linux", "macos")}
+        self.add(TESTS, "tests", "all tests", parts | arm64)
         self.jobs[TESTS] += [{"name": f"antt ({part})", "conclusion": "success", "steps": gate} for part in (1, 2, 3)]
         self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}})
         self.add(PROJECTS, "projects", "compare", {"projects-0": {"0.json": {}}})
@@ -259,7 +260,13 @@ class Ready(unittest.TestCase):
             ("no problems", nothing, {"problems": []}, {1}, "The list of problems is empty"),
             ("an unknown status", nothing, {"problems": [PROBLEMS[1] | {"status": "Open"}]}, {1}, "nobody knows: A2"),
             ("empty results", empty(TESTS, "part-1", "results-1-of-2.json"), {}, tests, "an empty result in `part-1`"),
-            ("empty results of the crates", empty(TESTS, "arm64", "results-1-of-1.json"), {}, {3}, "an empty result in `arm64`"),
+            (
+                "empty results of the crates",
+                empty(TESTS, "arm64-aarch64-macos", "results-1-of-1.json"),
+                {},
+                {3},
+                "in `arm64-aarch64-macos`",
+            ),
             ("an empty night", empty_night, {}, {7}, "116 of 120 machines compared anything"),
             ("another compiler", lambda it: it.logs.update({SPEED: f"{'b' * 64}  build/rattle"}), {}, {0}, "another compiler"),
             (
