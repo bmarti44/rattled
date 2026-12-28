@@ -98,7 +98,7 @@ mod _ {processor : Processor} where
         let own = it.remapping registers part size is in
         record { is_mapped = own.is_mapped; stays_low = own.stays_low };
     uses_delivered = λ a _. only-first {task = now.tasks id} (λ task. is_new task a) refl;
-    claims_alone = λ _ other _. only-one {task = now.tasks id} other;
+    starts_alone = λ other _. only-one {task = now.tasks id} other;
   }
 
   abbrev is_executing : Task processor → Bool

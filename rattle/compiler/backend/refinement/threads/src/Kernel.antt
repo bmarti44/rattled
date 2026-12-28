@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a page is as large as the target's.
+-- Changed by the Rattled project: a page is as large as the target's. `prepares_process` is ours.
 
 -- What code can ask of the kernel.
 
@@ -106,6 +106,13 @@ changes_pages (remaps _ _) = true
 changes_pages (advises _) = true
 changes_pages (discards _) = true
 changes_pages _ = false
+
+-- Only the start asks for these, while its thread is the only one.
+abbrev pub prepares_process : Service → Bool
+prepares_process (claims_stack _) = true
+prepares_process (sets_up _) = true
+prepares_process (reads_size _ _) = true
+prepares_process _ = false
 
 abbrev pub in_ranges : List Range → (address : ℕ) → Bool
 in_ranges parts address = any (λ part. in_range part address) parts

@@ -218,7 +218,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId)
               goes_on = it.goes_on;
               lets_go = it.lets_go;
               has_got = it.has_got;
-              is_no_claim = it.is_no_claim;
+              is_past_start = it.is_past_start;
             })
   living_dozes (in_kernel registers service (asleep may_retry)) it =
       has_one it.0 (is_some it.2)

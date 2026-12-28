@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: while a thread asks what only the start asks for, it's alone.
 
 -- A process is sound if its tidy form is, and then no other thread reads its junk.
 
@@ -12,7 +13,7 @@ from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use
     Action, Buffered, CanAct, IsWithin, Log, Patch, Permits, Store, lets_read, lets_write, loads,
     locks, read_by, seen_by, stores, written_by
-from RattleThreads.Kernel use Service, changes_pages, finds_transfer, found_in
+from RattleThreads.Kernel use Service, changes_pages, finds_transfer, found_in, prepares_process
 from RattleThreads.Machine use
     Host, MayBeAlone, Process, Task, entered, executing, in_kernel, ready, with_task
 from RattleThreads.Proofs.Lending use still_returns
@@ -298,9 +299,9 @@ mod _ {processor : Processor} (host : Host processor) {now : Process processor}
               | inr idle ↦ grind_qf only (used, same_pinned (now.tasks id) (will_retry id) address,
                   ap (λ (it : ℕ → Bool). it address) idle.0)
             ]));
-        claims_alone = λ probe other is_claim.
-            elim (sound.claims_alone probe other
-              ((same_answered (now.tasks id) (will_retry id)).1 ∙ is_claim)) [
+        starts_alone = λ other starts.
+            elim (sound.starts_alone other
+              (ap prepares_process (same_answered (now.tasks id) (will_retry id)).1 ∙ starts)) [
                 | inl same ↦ inl same
                 | inr gone ↦ inr (was_absent (now.tasks other) (will_retry other) gone)
               ];

@@ -1,7 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a page is as large as the target's, and no thread unmaps the main
--- stack. The target says where addresses end.
+-- stack. The target says where addresses end. A thread that asks for anything that only the start
+-- asks for is alone, not just one that claims the stack.
 
 -- What the theorem says of a process: each of its states is sound, and MIR allows each fair run.
 
@@ -19,8 +20,8 @@ from RattleThreads.Buffers use
     Buffered, CanAct, Holds, Log, Patch, Store, lets_read, lets_write, locks, replayed, seen_by
 from RattleThreads.Kernel use
     IsFound, Service, Transfer, changes_pages, claims_stack, discards, ends_thread, finds_transfer,
-    in_lent, in_ranges, kernel_reads, kernel_writes, remaps, sent_from, transfers, unmaps, waits,
-    whole_pages
+    in_lent, in_ranges, kernel_reads, kernel_writes, prepares_process, remaps, sent_from, transfers,
+    unmaps, waits, whole_pages
 from RattleThreads.Machine use
     HasReturn, Host, Label, MayBeAlone, MayRetire, Process, ProcessStep, Task, absent, advancing,
     answered, asking, asleep, entered, executing, holding, in_kernel, is_new, landing, working
@@ -210,8 +211,8 @@ mod _ {processor : Processor} (host : Host processor) where
     pub uses_delivered : (address : ℕ)
         → is_pinned (now.tasks id) address || is_waiting_on (now.tasks id) address ≡ true
         → IsDelivered now id address
-    pub claims_alone : (probe : ℕ) (other : ThreadId)
-        → service_of (now.tasks id) ≡ claims_stack probe
+    pub starts_alone : (other : ThreadId)
+        → prepares_process (service_of (now.tasks id)) ≡ true
         → (other ≡ id) ⊎ (now.tasks other ≡ absent)
 
   pub data ProcessSteps : Process processor → List Label → Process processor → Type 0 where

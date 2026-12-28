@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: soundness says it of all that only the start asks for.
 
 -- A thread keeps off the pages in the window of another's call.
 
@@ -32,7 +33,7 @@ from Rattle.x86_processor.specs.Lemmas.User.Thread use
 from RattleFunction.Processor use Cpu, Processor, Rights
 from RattleLanguage.Bytes use Range, in_range
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Kernel use claims_stack, discards, maps, remaps, whole_pages
+from RattleThreads.Kernel use claims_stack, discards, maps, prepares_process, remaps, whole_pages
 from RattleThreads.Machine use Task, absent, in_kernel, is_new, working
 from RattleThreads.Runs use IsDelivered, is_pinned, is_waiting_on, service_of
 from X86.Base.Address use Loc
@@ -111,7 +112,7 @@ mod _ {setup : Setup} {now : Scene setup} (scene : IsScene now) (sound : AllSoun
       let owner = window.0 in
       elim (window_cases (now.process.tasks owner) address (window.3 address inside).2) [
         | inl new ↦ differ (delivered owner new)
-        | inr (inl (probe, claims)) ↦ elim ((sound owner).claims_alone probe id claims) [
+        | inr (inl (_, claims)) ↦ elim ((sound owner).starts_alone id (ap prepares_process claims)) [
           | inl same ↦ differ (sym same)
           | inr gone ↦ is_there gone
         ]

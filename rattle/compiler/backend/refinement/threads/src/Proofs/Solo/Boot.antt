@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: while a thread asks what only the start asks for, it's alone.
 
 -- What holds of a process while it prepares its memory.
 
@@ -24,7 +25,8 @@ from RattleMachine.World use World
 from RattleMemory.Memory use Memory, ThreadId
 from RattleThreads.Buffers use Log, Store, seen_by
 from RattleThreads.Kernel use
-    Service, changes_pages, claims_stack, ends_process, maps, reads_size, remaps, sets_up, transfers
+    Service, changes_pages, claims_stack, ends_process, maps, prepares_process, reads_size, remaps,
+    sets_up, transfers
 from RattleThreads.Machine use
     Host, MayBeAlone, Process, Task, absent, answered, copying, entered, executing, in_kernel,
     is_new, working
@@ -274,13 +276,14 @@ mod _ {processor : Processor} {host : Host processor} (boot : MayBoot host) wher
     all_delivered _ address other new =
         absurd (gets_no_pages (now.tasks other) address (is_quiet other).keeps_pages new)
 
-    claims_alone : (id : ThreadId) (probe : ℕ) (other : ThreadId)
-        → service_of (now.tasks id) ≡ claims_stack probe
+    starts_alone : (id other : ThreadId)
+        → prepares_process (service_of (now.tasks id)) ≡ true
         → (other ≡ id) ⊎ (now.tasks other ≡ absent)
-    claims_alone zero _ zero _ = inl refl
-    claims_alone _ _ (suc n) _ = inr (booting.is_early.no_others n)
-    claims_alone (suc n) _ zero never =
-        absurd (cc only (ap service_of (sym (booting.is_early.no_others n)) ∙ never))
+    starts_alone zero zero _ = inl refl
+    starts_alone _ (suc n) _ = inr (booting.is_early.no_others n)
+    starts_alone (suc n) zero never =
+        absurd (false≢true (
+            ap (λ task. prepares_process (service_of task)) (sym (booting.is_early.no_others n)) ∙ never))
 
     pub booting_is_sound : (id : ThreadId) → IsSound host now id
     booting_is_sound id = record {
@@ -332,7 +335,7 @@ mod _ {processor : Processor} {host : Host processor} (boot : MayBoot host) wher
       futex = λ address never. absurd ((is_quiet id).waits_on_nothing address never);
       unmapping = λ address never. absurd ((is_quiet id).unmaps_no_byte address never);
       uses_delivered = λ address _. all_delivered id address;
-      claims_alone = claims_alone id;
+      starts_alone = starts_alone id;
     }
 
     main_asks_for_needs : (source : Source) (task : Task processor)

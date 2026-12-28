@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: no running thread asks for what only the start asks for.
 
 -- Mapping and unmapping, for MIR and for threads' regions.
 
@@ -21,7 +22,8 @@ from RattleMachine.World use World
 from RattleMemory.Memory use Memory, ThreadId, pointer_into
 from RattleThreads.Buffers use assigned
 from RattleThreads.Build use ArePages, pages_under, setting_of, source_in
-from RattleThreads.Kernel use Service, advises, claims_stack, discards, maps, unmaps, whole_pages
+from RattleThreads.Kernel use
+    Service, advises, discards, maps, prepares_process, unmaps, whole_pages
 from RattleThreads.Machine use
     Process, answered, charged, cost, in_kernel, pages_from, with_task, working
 from RattleThreads.Proofs.Foresight use Tags
@@ -116,7 +118,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
       → ((address : ℕ)
           → pages_from service result address ≡ true
           → HasGot (local_of it.region new_spare it.now) address)
-        × ((probe : ℕ) → ¬ (service ≡ claims_stack probe))
+        × ¬ (prepares_process service ≡ true)
       → Answers given id core it after service result
   changes_spare after service result _ new_spare none_left is_at has_spare same owes excused affords
         shared goes_on gives =
@@ -156,7 +158,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
           goes_on = λ new went. goes_on new (resumes_from given id core it went);
           lets_go = inl refl;
           has_got = gives.0;
-          is_no_claim = gives.1;
+          is_past_start = gives.1;
         }))
         (inr (inr (inr (sym it.has_delay, refl))))
 
@@ -261,7 +263,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
                       tries = omega;
                       paid = elim [ mapped_bytes ↦ omega | unmappings ↦ omega | _ ↦ omega ];
                     }))
-                    made.3 goes_on (refl, λ _ never. cc only never)
+                    made.3 goes_on (refl, false≢true)
               | false ↦ λ goes_on.
                   answers_with_mapping given id core it after (maps (max 1 size)) no_spare made.0
                     (range start size) is_at does.0 (refl, refl, refl)
@@ -273,7 +275,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
                       tries = omega;
                       paid = elim [ mapped_bytes ↦ omega | unmappings ↦ omega | _ ↦ omega ];
                     }))
-                    made.3 goes_on (refl, λ _ never. cc only never)
+                    made.3 goes_on (refl, false≢true)
             ]
         (continues reached start made.0 free.0 free.1 (omega free.2))
   follows_grant (for_reserve size _ _ _ is_at _ _ may _ goes_on) has_asked start free in_use =
@@ -286,7 +288,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
         ((plain_of given id (poised given id core it)).on_reserve part (ap region_of has_asked)
           is_region free)
         (λ new. goes_on start new is_region)
-        (λ _ inside. as_spare (fresh part) refl inside, λ _ never. cc only never)
+        (λ _ inside. as_spare (fresh part) refl inside, false≢true)
 
   pub follows_advice : {part : Range}
       → Offers given id core it (advises part)
@@ -523,7 +525,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
         (elim [ unmappings ↦ omega | _ ↦ omega ])
         ((plain_of given id (poised given id core it)).on_unreserve part removes
           (ap region_of has_spare) drained)
-        (goes_on result) (λ _ never. absurd (false≢true never), λ _ never. cc only never)
+        (goes_on result) (λ _ never. absurd (false≢true never), false≢true)
   follows_unmap (for_release part _ _ has_spare _ goes_on) removes result _ =
       let had = ap owed_by (it.is_in.has_spare ∙ ap some has_spare) in
       let is_own = it.is_in.own ∙ ap (λ spare. some (local_of it.region spare it.now)) has_spare in
@@ -544,7 +546,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
             (still_mapped removes part
               λ address inside. (core.owes.away id address (part, had, inside)).1)
             core.shared))
-        (goes_on result) (λ _ never. absurd (false≢true never), λ _ never. cc only never)
+        (goes_on result) (λ _ never. absurd (false≢true never), false≢true)
     where
       still_has : {A : Type 0} (table : ThreadId → Option A) (own : A)
           → table id ≡ some own
