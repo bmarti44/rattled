@@ -1,5 +1,5 @@
-# TRIAL. What an empty proved program does, function by function (trial/reads.py), with a compiler whose Rust part keeps its
-# frame pointers. It takes one machine for about 70 minutes.
+# TRIAL. Where a verdict's time goes after a body was edited, with calls (trial/edits.py). It takes one machine for about ten
+# minutes and builds nothing: it takes the compiler and the library of run 52323454721.
 
 name: Diff
 
@@ -28,29 +28,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - run: tools/ci/make-room 8
-
-      - name: Build the compiler, with an image that keeps its frame pointers
+      - name: Get the compiler with frame pointers, and the library that it proved
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler . trial
-
-      - name: Prove the library with it
         run: |
-          cd rattle
-          bazelisk build --//bazel:rattle=//:bootstrapped //bazel:release
-          cp -RL bazel-bin/bazel/release build/release
-          chmod -R u+w build/release
-          bazelisk shutdown
-          tar -c build/rattle build/release rattle-run | zstd -q -T0 -6 --long=27 > ../packed.tar.zst
-
-      - name: Keep both for other trials
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: packed-with-frames
-          path: packed.tar.zst
-          retention-days: 7
-          compression-level: 0
+          mkdir -p /mnt/r 2> /dev/null || sudo install -d -o "$USER" /mnt/r
+          gh run download 52323454721 --repo "$GITHUB_REPOSITORY" --name packed-with-frames --dir /mnt/r
+          cd /mnt/r
+          zstd -dc --long=27 packed.tar.zst | tar -x
+          rm packed.tar.zst
+          sha256sum build/rattle
 
       - name: Get perf and strace
         run: |
@@ -64,13 +51,13 @@ jobs:
         env:
           ROUNDS: ${{ inputs.target }}
           HOW: "fp"
-        run: python3 -I trial/reads.py "$PWD/rattle" out | tee said
+        run: python3 -I trial/edits.py /mnt/r out small | tee said
 
       - name: Keep the numbers
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: fixed-cost
+          name: edit-with-calls
           path: |
             out
             said
