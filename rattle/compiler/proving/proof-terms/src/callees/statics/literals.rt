@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static's number is never a panic's place.
 
 //! Goals see a promoted value, like `&[1, 2]`, as they would if the function built it.
 
@@ -125,6 +126,8 @@ impl<'a> Builder<'a> {
             Scalar::Int(IntTy::I128) if bits <= u128::MAX / 2 => integer(bits),
             Scalar::Int(IntTy::I128) => x.call("integer_neg", &[integer(0u128.wrapping_sub(bits))]),
             Scalar::Int(IntTy::Isize) => self.signed_term(IntTy::I64, u64::try_from(bits).ok()?),
+            // The static has this number itself, even if a panic's place is the same.
+            Scalar::Int(IntTy::U64) => x.add(Node::Number(u64::try_from(bits).ok()?)),
             _ => self.literal_term(scalar, u64::try_from(bits).ok()?).term,
         })
     }
