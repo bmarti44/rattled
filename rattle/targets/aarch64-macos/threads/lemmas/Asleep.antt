@@ -125,7 +125,7 @@ abbrev doing_so : Process → ThreadId → Doing → Process
 doing_so p id doing = record p { threads = λ _. record (p.threads id) { doing = doing } }
 
 -- Asleep or woken, its function has its frame,
-rests-in : (q : Process) (id : ThreadId) → sleeps (doing_of q id) ≡ true → lent_to_fill q id ≡ [ frame_of q id ]
+pub rests-in : (q : Process) (id : ThreadId) → sleeps (doing_of q id) ≡ true → lent_to_fill q id ≡ [ frame_of q id ]
 rests-in q id = so (doing_of q id)
   where
     so : (doing : Doing) → sleeps doing ≡ true → lent_to_fill (doing_so q id doing) id ≡ [ frame_of q id ]
@@ -235,7 +235,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     {before : Phase} (at : m.tasks id ≡ in_kernel start service before) (quiet : (q.threads id).kernel_read ≡ [])
     (framed : (a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true) where
   -- What others may know of it then.
-  resting-face : (after : Phase) (doing : Doing)
+  pub resting-face : (after : Phase) (doing : Doing)
       → is_gone doing ≡ false
       → sleeps doing ≡ true
       → ((a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a (in_kernel start service after)

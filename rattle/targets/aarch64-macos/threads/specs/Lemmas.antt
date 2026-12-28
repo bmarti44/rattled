@@ -12,7 +12,9 @@ pub mod Inside
 pub mod Settling
 pub mod Trails
 pub mod Rounds
-pub mod Asleep
 pub mod Quiet
+pub mod Asleep
+pub mod Places
+pub mod Wakes
 pub mod Own
 pub mod Loading

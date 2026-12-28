@@ -1,0 +1,127 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a step leaves that changes only what threads do,** of any number of them (`places-agree`). Their registers, their memory
+-- and their pages stay. A wake is such a step: it takes others out of their sleep.
+--
+-- `Lemmas/Entry.antt` is for steps that change one thread, with its registers and memory.
+
+from Arm64.State use Registers
+from Arm64Threads.Proofs.Alongside use widened
+from MacosProcess.Process use Callee
+from MacosThreads.Process use Doing, Process, doing_of, sleeps_at
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_thread_calls.specs.ThreadCalls use own_part
+from Rattle.macos_threads.specs.Beside use IsKept
+from Rattle.macos_threads.specs.Relation use
+    Agrees, CanWork, Faces, KeepsToo, State, is_calling, is_in_call, registers_in, room_at, room_of
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host, Task, woken_up
+from std.Bool use true
+from std.Option use Option, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p)
+    (tasks : ThreadId → Task (processor_of arm64_program abi)) (doings : ThreadId → Doing) where
+  abbrev pub after : State {abi = abi}
+  after = record now { tasks = tasks }
+
+  abbrev pub placed : Process
+  placed = record p { threads = λ who. record (p.threads who) { doing = doings who } }
+
+  -- What such a step owes.
+  pub record IsPlaced : Type 0 where
+    pub registers : (who : ThreadId) → registers_in (tasks who) ≡ registers_in (now.tasks who)
+    pub in_call : (who : ThreadId) → is_in_call (tasks who) ≡ is_in_call (now.tasks who)
+    pub faces : (who : ThreadId) → Faces after placed who
+    pub calls : (who : ThreadId) → is_calling (doings who) ≡ true → now.is_set_up ≡ true
+    pub gone : (who : ThreadId) → p.count ≤ who → doings who ≡ Doing.absent
+
+  mod _ (fits : IsPlaced) where
+    same-room : (who : ThreadId) (a : ℕ) → room_of after placed who a ≡ room_of now p who a
+    same-room who a =
+        ap (λ s. room_at s p.frame_room (p.threads who).errno_at (p.threads who).own_pages a) (fits.registers who)
+
+    can-work : (who : ThreadId) (s : Registers) → registers_in (tasks who) ≡ some s → CanWork placed who s
+    can-work who s is =
+        let can = it.can_work who s (sym (fits.registers who) ∙ is) in
+        record {
+          has_rights = can.has_rights;
+          is_deep = can.is_deep;
+          is_aligned = can.is_aligned;
+          is_low = can.is_low;
+          errno_word = can.errno_word;
+          on_its_own = can.on_its_own;
+          own_stay = can.own_stay;
+        }
+
+    -- **The two still agree.**
+    pub places-agree : Agrees host after bound placed
+    places-agree = record {
+      count = it.count;
+      unused = λ who above. let (_, empty, no_child) = it.unused who above in (fits.gone who above, empty, no_child);
+      faces = fits.faces;
+      stores = λ who. widened (λ hides. fits.in_call who ∙ hides) (λ a inside. same-room who a ∙ inside) (it.stores who);
+      are_bytes = it.are_bytes;
+      rooms = record {
+        unknown = λ who a inside. it.rooms.unknown who a (sym (same-room who a) ∙ inside);
+        apart = λ who other a differs inside.
+            same-room other a ∙ it.rooms.apart who other a differs (sym (same-room who a) ∙ inside);
+      };
+      can_work = can-work;
+      goes_on = it.goes_on;
+      is_alive = it.is_alive;
+      trace = it.trace;
+      ledger = record {
+        asked = it.ledger.asked;
+        refused_maps = it.ledger.refused_maps;
+        refused_threads = it.ledger.refused_threads;
+      };
+      bytes = it.bytes;
+      ram_is_bytes = it.ram_is_bytes;
+      readable = it.readable;
+      writable = it.writable;
+      writable_loaded = it.writable_loaded;
+      low = it.low;
+      apart = it.apart;
+      loaded_unmapped = it.loaded_unmapped;
+      none_leaving = it.none_leaving;
+      can_unmap = it.can_unmap;
+      system_bare = it.system_bare;
+      unmaps_mapped = it.unmaps_mapped;
+      image = it.image;
+      image_stays = it.image_stays;
+      code = it.code;
+      unclaimed = λ s before is. it.unclaimed s before (sym (fits.registers 0) ∙ is);
+      binds = it.binds;
+      takes_traps = it.takes_traps;
+      ignores_pipes = it.ignores_pipes;
+      calls = fits.calls;
+      limit = it.limit;
+    }
+
+  -- ## What each thread finds
+
+  keeps-too : (who : ThreadId) → KeepsToo who now p placed
+  keeps-too _ = record {
+    room = λ _ _. (refl, λ can. can);
+    functions = (refl, refl);
+    children = λ _ mine. (mine, refl);
+  }
+
+  -- One that does what it did,
+  pub stays-put : (who : ThreadId) → doings who ≡ doing_of p who → tasks who ≡ now.tasks who → IsKept who now p after placed
+  stays-put who same task =
+      IsKept.same (ap (λ doing. own_part (record (p.threads who) { doing = doing })) same) task (λ _ _. refl) (λ empty. empty)
+        (λ is. is) (λ has. has) (keeps-too who)
+
+  -- and one that has been woken.
+  pub gets-up : (who : ThreadId) (address : ℕ) → sleeps_at (doing_of p who) address ≡ true → doings who ≡ Doing.woken
+      → tasks who ≡ woken_up (now.tasks who)
+      → IsKept who now p after placed
+  gets-up who address asleep same task =
+      IsKept.is_woken address asleep (ap (λ doing. own_part (record (p.threads who) { doing = doing })) same) task
+        (λ empty. empty) (λ is. is) (λ has. has) (keeps-too who)

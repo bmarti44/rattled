@@ -1,0 +1,478 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A wake.** The function takes others out of their sleep and returns, and the machine's kernel wakes the same ones at the same
+-- step: all that sleep at the address, or one of them if there is one. The thread that wakes has its answer then, and each other
+-- one finds its own when it goes on (`Lemmas/Asleep.antt`).
+
+from Arm64.State use Registers
+from Arm64Threads.Process use AreWritten, Fate, Mover, is_among
+from Arm64Threads.Proofs.Alongside use empty-too
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
+from Arm64Threads.Proofs.Trees macos lawful use
+    Carries, Settles, inside as place-inside, settled, stands-still, then-carries, then-reached
+from MacosProcess.Process use Callee, Own
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    AreWoken, ComesBack, Doing, IsWritten, Process, Step, Thread, doing_of, fills_for, frame_of, is_report, lent_to_fill,
+    lent_to_read, reads_for, registers_of, resumed, sleeps, sleeps_at, view, wake_up
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use HasResult, Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt, comes_back
+from Rattle.macos_hosted.specs.Lemmas.Request use Ready
+from Rattle.macos_hosted.specs.Services use Block, answer_of
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use follows-waking
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone
+from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
+from Rattle.macos_threads.specs.Lemmas.Asleep use resting-face, rests-in
+from Rattle.macos_threads.specs.Lemmas.Entry use other-face
+from Rattle.macos_threads.specs.Lemmas.Fitting use same-or-not
+from Rattle.macos_threads.specs.Lemmas.Inside use call-face, entry, frame-filled, only-frame, resumed-leaves, showing
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Places use IsPlaced, gets-up, places-agree, stays-put
+from Rattle.macos_threads.specs.Lemmas.Quiet use returns-by
+from Rattle.macos_threads.specs.Lemmas.Rounds use frame-inside, into-block, lends-nothing, no_list, returns-only
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in
+from Rattle.macos_threads.specs.Relation use
+    Agreeing, Agrees, Faces, State, is_below, is_calling, is_in_call, registers_in, room_at, room_of
+from Rattle.macos_threads.specs.Threads use macos
+from Rattle.runtime.types use Any, kernel-Answer as Answer
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, seen_by
+from RattleThreads.Kernel use IsEnough, wakes, waits
+from RattleThreads.Machine use
+    Host, KernelStep, Label, ProcessStep, Task, answered, asleep, count_below, entered, in_kernel, other_step, ready,
+    sleeps_at as machine_sleeps_at, woken_up
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+isn't-so true never = absurd (never refl)
+isn't-so false _ = refl
+
+one-of : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one-of true _ _ = inl refl
+one-of false _ is = inr is
+
+alike : (one other : Bool) → (one ≡ true → other ≡ true) → (other ≡ true → one ≡ true) → one ≡ other
+alike true _ there _ = sym (there refl)
+alike false other _ back = sym (isn't-so other λ is. false≢true (back is))
+
+only-one : (part : Range) (a : ℕ) → is_among [ part ] a ≡ true → in_range part a ≡ true
+only-one part a is = elim (one-of (in_range part a) false is) [
+  | inl here ↦ here
+  | inr never ↦ absurd (false≢true never)
+]
+
+abbrev is_gone : Doing → Bool
+is_gone Doing.absent = true
+is_gone _ = false
+
+true-or-false : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+true-or-false true = inl refl
+true-or-false false = inr refl
+
+counts-one : (limit : ℕ) (test : ℕ → Bool) (one : ℕ) → one < limit → test one ≡ true → 1 ≤ count_below limit test
+counts-one zero _ _ never _ = absurd (omega never)
+counts-one (suc limit) test one below is = elim (true-or-false (eqb one limit)) [
+  | inl same ↦
+      let last : test limit ≡ true = subst (λ n. test n ≡ true) ((eqb-eq-true_iff one limit).0 same) is in
+      omega only (ap (λ b. cond b 1 0) last)
+  | inr differs ↦
+      let later : one < limit = omega (below, (eqb-eq-false_iff one limit).0 differs) in
+      omega only (counts-one limit test one later is)
+]
+
+-- ## What a wake's function does
+
+abbrev pub wanted : (wakes_all : Bool) → Option ℕ
+wanted true = none
+wanted false = some 1
+
+abbrev pub WakesOthers : Process → ThreadId → (address : ℕ) → (wakes_all : Bool) → Process → Type 0
+WakesOthers q id address wakes_all r =
+    (are : ThreadId → Bool) × AreWoken q address wakes_all are
+    × (one : One.Process) × (writes : List (ℕ × ℕ)) × ComesBack q id (seen_by q.memory id) one writes
+    × (r ≡ resumed (wake_up q are) id one.registers writes)
+
+-- ## A thread that sleeps
+
+mod _ {abi : Abi arm64_program} where
+  -- In the machine it is in its kernel, for a wait.
+  asleep-task : (task : Task (processor_of arm64_program abi)) {address : ℕ} → machine_sleeps_at address task ≡ true
+      → (before : Registers) × (own : ℕ) × (expected : ℕ) × (timeout : Option Range) × (may_retry : Bool)
+        × (task ≡ in_kernel before (waits own expected timeout) (asleep may_retry))
+  asleep-task (in_kernel before (waits own expected timeout) (asleep may_retry)) _ =
+      (before, own, expected, timeout, may_retry, refl)
+  asleep-task _ never = absurd (false≢true never)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) where
+  -- Its function's frame is in its room, since the machine's kernel fills nothing for it.
+  asleep-frame : (who : ThreadId) {before : Registers} {own expected : ℕ} {timeout : Option Range} {may_retry : Bool}
+      → m.tasks who ≡ in_kernel before (waits own expected timeout) (asleep may_retry)
+      → sleeps (doing_of q who) ≡ true
+      → (a : ℕ) → in_range (frame_of q who) a ≡ true → room_of m q who a ≡ true
+  asleep-frame who at rests a is =
+      let filled : is_among (lent_to_fill q who) a ≡ true =
+            ap (λ parts. is_among parts a) (rests-in q who rests) ∙ ap (λ first. first || false) is in
+      elim (one-of (is_being_filled (m.tasks who) a) (room_of m q who a) ((it.faces who).fills a filled)) [
+        | inl never ↦ absurd (false≢true (sym (ap (λ task. is_being_filled task a) at) ∙ never))
+        | inr inside ↦ inside
+      ]
+
+  sleeps-somewhere : (doing : Doing) (address : ℕ) → sleeps_at doing address ≡ true → sleeps doing ≡ true
+  sleeps-somewhere (Doing.sleeping _ _) _ _ = refl
+  sleeps-somewhere Doing.woken _ _ = refl
+  sleeps-somewhere _ _ never = absurd (false≢true never)
+
+  -- What others may know of it once it is woken.
+  woken-face : (who : ThreadId) (address : ℕ) → sleeps_at (doing_of q who) address ≡ true
+      → Faces {abi = abi} (record m { tasks = λ _. woken_up (m.tasks who) })
+          (showing q (record (q.threads who) { doing = Doing.woken })) who
+  woken-face who address sleeps_there =
+      let (before, own, expected, timeout, may_retry, at) =
+            asleep-task (m.tasks who) ((it.faces who).sleeps address ∙ sleeps_there) in
+      let rests = sleeps-somewhere (doing_of q who) address sleeps_there in
+      subst (λ (task : Task (processor_of arm64_program abi)). Faces {abi = abi} (record m { tasks = λ _. task })
+          (showing q (record (q.threads who) { doing = Doing.woken })) who)
+        (sym (ap woken_up at))
+        (resting-face it who at ((it.faces who).rests address sleeps_there) (asleep-frame who at rests) (answered (pos 0))
+          Doing.woken refl refl (λ _. refl) (λ _ never. absurd never))
+
+-- ## The wake, on both sides
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) (id : ThreadId) {start : Registers} {address : ℕ}
+    (wakes_all : Bool) (at : m.tasks id ≡ in_kernel start (wakes address (wanted wakes_all)) entered) {own : Own}
+    (serving : doing_of q id ≡ Doing.serving own)
+    (lends_none : (r : Process) → (reads_for own r id ≡ []) × (fills_for own r id ≡ []))
+    (framed : (a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
+    (quiet : (q.threads id).kernel_read ≡ []) (are : ThreadId → Bool) (woken : AreWoken q address wakes_all are) where
+  abbrev last : Task (processor_of arm64_program abi)
+  last = in_kernel start (wakes address (wanted wakes_all)) (answered (pos 0))
+
+  -- The thread itself doesn't sleep.
+  pub not-itself : are id ≡ false
+  not-itself = isn't-so (are id) λ is.
+      false≢true (sym (ap (λ doing. sleeps_at doing address) serving) ∙ woken.sleep id is)
+
+  abbrev up : ThreadId → Task (processor_of arm64_program abi)
+  up who = cond (are who) (woken_up (m.tasks who)) (m.tasks who)
+
+  abbrev tasks : ThreadId → Task (processor_of arm64_program abi)
+  tasks = assigned up id last
+
+  abbrev doings : ThreadId → Doing
+  doings who = cond (are who) Doing.woken (doing_of q who)
+
+  abbrev after_it : State {abi = abi}
+  after_it = record m { tasks = tasks }
+
+  abbrev with_doings : Process
+  with_doings = record q { threads = λ who. record (q.threads who) { doing = doings who } }
+
+  -- There are three kinds of threads.
+  data Kind (who : ThreadId) : Type 0 where
+    is_itself : who ≡ id → Kind who
+    gets_up : (who ≡ id → ⊥) → sleeps_at (doing_of q who) address ≡ true → tasks who ≡ woken_up (m.tasks who)
+        → doings who ≡ Doing.woken → Kind who
+    stays : (who ≡ id → ⊥) → tasks who ≡ m.tasks who → doings who ≡ doing_of q who → Kind who
+
+  kind : (who : ThreadId) → Kind who
+  kind who = elim (same-or-not who id) [
+    | inl same ↦ Kind.is_itself same
+    | inr differs ↦
+        let there = assigned-other up id last who differs in
+        elim (true-or-false (are who)) [
+          | inl is ↦ Kind.gets_up differs (woken.sleep who is)
+              (there ∙ ap (λ is. cond is (woken_up (m.tasks who)) (m.tasks who)) is)
+              (ap (λ is. cond is Doing.woken (doing_of q who)) is)
+          | inr isn't ↦ Kind.stays differs
+              (there ∙ ap (λ is. cond is (woken_up (m.tasks who)) (m.tasks who)) isn't)
+              (ap (λ is. cond is Doing.woken (doing_of q who)) isn't)
+        ]
+  ]
+
+  own-task : tasks id ≡ last
+  own-task = assigned-own up id last
+
+  own-doing : doings id ≡ Doing.serving own
+  own-doing = ap (λ is. cond is Doing.woken (doing_of q id)) not-itself ∙ serving
+
+  -- A task that is woken stays where it was called.
+  woken-registers : (who : ThreadId) → sleeps_at (doing_of q who) address ≡ true
+      → (registers_in (woken_up (m.tasks who)) ≡ registers_in (m.tasks who))
+        × (is_in_call (woken_up (m.tasks who)) ≡ is_in_call (m.tasks who))
+  woken-registers who asleep_there =
+      let (_, _, _, _, _, there) = asleep-task (m.tasks who) ((it.faces who).sleeps address ∙ asleep_there) in
+      (ap (λ task. registers_in (woken_up task)) there ∙ sym (ap registers_in there),
+       ap (λ task. is_in_call (woken_up task)) there ∙ sym (ap is_in_call there))
+
+  own-face : Faces after_it with_doings id
+  own-face =
+      let shown : Process = showing q (entry q id (registers_of q id) (Doing.serving own) (q.threads id).kernel_read) in
+      let (reads, fills) = lends_none shown in
+      let no_reads : lent_to_read shown id ≡ [] =
+            ap (λ (parts : List Range). parts ++ reads_for own shown id) quiet ∙ reads in
+      other-face {now = after_it} {next = after_it} {p = shown} {q = with_doings} id refl refl
+        (ap (λ doing. record (q.threads id) { doing = doing }) own-doing)
+        (call-face {now = after_it} {p = q} id (ap is_in_call own-task) (λ a. ap (machine_sleeps_at a) own-task) (record {
+          works = refl;
+          fills = λ a is.
+              subst (λ s. room_at s q.frame_room (q.threads id).errno_at (q.threads id).own_pages a ≡ true)
+                (ap registers_in at ∙ sym (ap registers_in own-task))
+                (framed a (only-one (frame_of q id) a (sym (ap (λ parts. is_among parts a) (only-frame shown id refl fills)) ∙ is)));
+          pins = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
+        }))
+
+  fits : IsPlaced it tasks doings
+  fits = record {
+    registers = λ who. elim (kind who) [
+      | Kind.is_itself same ↦ subst (λ who. registers_in (tasks who) ≡ registers_in (m.tasks who)) (sym same)
+          (ap registers_in own-task ∙ sym (ap registers_in at))
+      | Kind.gets_up _ there task _ ↦ ap registers_in task ∙ (woken-registers who there).0
+      | Kind.stays _ task _ ↦ ap registers_in task
+    ];
+    in_call = λ who. elim (kind who) [
+      | Kind.is_itself same ↦ subst (λ who. is_in_call (tasks who) ≡ is_in_call (m.tasks who)) (sym same)
+          (ap is_in_call own-task ∙ sym (ap is_in_call at))
+      | Kind.gets_up _ there task _ ↦ ap is_in_call task ∙ (woken-registers who there).1
+      | Kind.stays _ task _ ↦ ap is_in_call task
+    ];
+    faces = λ who. elim (kind who) [
+      | Kind.is_itself same ↦ subst (λ who. Faces after_it with_doings who) (sym same) own-face
+      | Kind.gets_up _ there task doing ↦
+          other-face {now = record m { tasks = λ _. woken_up (m.tasks who) }} {next = after_it}
+            {p = showing q (record (q.threads who) { doing = Doing.woken })} {q = with_doings} who refl task
+            (ap (λ doing. record (q.threads who) { doing = doing }) doing) (woken-face it who address there)
+      | Kind.stays _ task doing ↦
+          other-face {now = m} {next = after_it} {p = q} {q = with_doings} who refl task
+            (ap (λ doing. record (q.threads who) { doing = doing }) doing) (it.faces who)
+    ];
+    calls = λ who calls. elim (kind who) [
+      | Kind.is_itself same ↦
+          absurd (false≢true (sym (ap is_calling (ap doings same ∙ own-doing)) ∙ calls))
+      | Kind.gets_up _ _ _ doing ↦ absurd (false≢true (sym (ap is_calling doing) ∙ calls))
+      | Kind.stays _ _ doing ↦ it.calls who (sym (ap is_calling doing) ∙ calls)
+    ];
+    gone = λ who above.
+        let absent_there = (it.unused who above).0 in
+        elim (kind who) [
+          | Kind.is_itself same ↦
+              absurd (false≢true (sym (ap is_gone serving)
+                ∙ ap (λ who. is_gone (doing_of q who)) (sym same) ∙ ap is_gone absent_there))
+          | Kind.gets_up _ there _ _ ↦ absurd (false≢true (sym (ap (λ doing. sleeps_at doing address) absent_there) ∙ there))
+          | Kind.stays _ _ doing ↦ doing ∙ absent_there
+        ];
+  }
+
+  -- The machine's kernel is content with that number.
+  slept : (who : ThreadId) → are who ≡ true → machine_sleeps_at address (m.tasks who) ≡ true
+  slept who is = (it.faces who).sleeps address ∙ woken.sleep who is
+
+  those-asleep : ((who : ThreadId) → sleeps_at (doing_of q who) address ≡ true → are who ≡ true)
+      → (who : ThreadId) → are who ≡ machine_sleeps_at address (m.tasks who)
+  those-asleep all who = alike (are who) (machine_sleeps_at address (m.tasks who)) (slept who)
+      (λ is. all who (sym ((it.faces who).sleeps address) ∙ is))
+
+  is-enough : (wakes_all : Bool) → AreWoken q address wakes_all are
+      → IsEnough (wanted wakes_all) (some (count_below m.task_count are))
+        ⊎ ((who : ThreadId) → are who ≡ machine_sleeps_at address (m.tasks who))
+  is-enough true they = inr (those-asleep (they.are_all refl))
+  is-enough false they = elim (they.is_one refl) [
+    | inl (one, same) ↦
+        let there : are one ≡ true = same one ∙ (eqb-eq-true_iff one one).1 refl in
+        let below : one < m.task_count = elim (true-or-false (ltb one q.count)) [
+              | inl is ↦ omega (it.count, (ltb-eq-true_iff one q.count).0 is)
+              | inr isn't ↦
+                  let gone = (it.unused one ((ltb-eq-false_iff one q.count).0 isn't)).0 in
+                  absurd (false≢true (sym (ap (λ doing. sleeps_at doing address) gone) ∙ they.sleep one there))
+            ] in
+        inl (counts-one m.task_count are one below there)
+    | inr nobody ↦ inr (those-asleep λ who is. absurd (nobody who is))
+  ]
+
+  same-threads : (λ (who : ThreadId). record (q.threads who) { doing = doings who }) ≡ (wake_up q are).threads
+  same-threads = fun_ext λ who. by_kind (are who) (q.threads who)
+    where
+      by_kind : (is : Bool) (thread : Thread)
+          → record thread { doing = cond is Doing.woken thread.doing } ≡ cond is (record thread { doing = Doing.woken }) thread
+      by_kind true _ = refl
+      by_kind false _ = refl
+
+  -- **The same threads wake on both sides,** and the machine has its answer. The thread's function still has to return.
+  pub wakes-others : m.memory.buffers id ≡ []
+      → (there : Carries host (Agreeing host bound) id m q (wake_up q are)) × (there.next.tasks id ≡ last)
+  wakes-others empty =
+      let Both : (ThreadId → Thread) → Type 0 = λ threads.
+            Agrees host after_it bound (record q { threads = threads })
+            × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q after_it (record q { threads = threads })) in
+      let kept : (who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q after_it with_doings = λ who differs. elim (kind who) [
+            | Kind.is_itself same ↦ absurd (differs same)
+            | Kind.gets_up _ there task doing ↦ gets-up it tasks doings who address there doing task
+            | Kind.stays _ task doing ↦ stays-put it tasks doings who doing task
+          ] in
+      let (shared, kept_there) = subst Both same-threads (places-agree it tasks doings fits, kept) in
+      (record {
+        next = after_it;
+        labels = [ other_step ];
+        steps = ProcessSteps.then_steps id it.goes_on.0
+            (ProcessStep.by_kernel at
+              (KernelStep.wakes_some are (pos 0) (λ _ _. empty) slept (is-enough wakes_all woken)))
+            ProcessSteps.stays;
+        shared = shared;
+        kept = kept_there;
+      }, own-task)
+
+-- ## The return behind it
+
+-- The thread's own entry is as it was, so what it wrote is where it may write.
+mod _ (q : Process) (id : ThreadId) (are : ThreadId → Bool) (not_itself : are id ≡ false) where
+  pub same-entry : (wake_up q are).threads id ≡ q.threads id
+  same-entry = ap (λ is. cond is (record (q.threads id) { doing = Doing.woken }) (q.threads id)) not_itself
+
+  writes-too : {own : Own} (now : ℕ → ℕ) (writes : List (ℕ × ℕ))
+      → doing_of q id ≡ Doing.serving own
+      → ((r : Process) → (reads_for own r id ≡ []) × (fills_for own r id ≡ []))
+      → IsWritten q id now writes
+      → IsWritten (wake_up q are) id now writes
+  writes-too now writes serving lends_none written =
+      let w : Process = wake_up q are in
+      let parts : lent_to_fill q id ≡ lent_to_fill w id =
+            only-frame q id serving (lends_none q).1
+            ∙ ap (λ (it : Thread). [ range (it.registers.sp % 2 ^ 64 - q.frame_room) q.frame_room ]) (sym same-entry)
+            ∙ sym (only-frame w id (ap (λ (it : Thread). it.doing) same-entry ∙ serving) (lends_none w).1) in
+      subst (λ errno_at. AreWritten (range errno_at 4 ∷ lent_to_fill w id) (seen_by q.memory id) now writes)
+        (ap (λ (it : Thread). it.errno_at) (sym same-entry))
+        (subst (λ (parts : List Range). AreWritten (range (q.threads id).errno_at 4 ∷ parts) (seen_by q.memory id) now writes) parts
+          written)
+
+-- ## The whole block
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true)
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (reached : Reached host first (Agreeing host bound) now) (at : now.tasks id ≡ ready (registers_of p id))
+    (running : doing_of p id ≡ Doing.running) {block : Block} (here : IsBlockAt host.image bound (registers_of p id).pc block)
+    {address : ℕ} (wakes_all : Bool)
+    (asks : host.kernel.service_at (registers_of p id) ≡ some (wakes address (wanted wakes_all)))
+    (is_ready : Ready block (loads_in host.image (registers_of p id) no_list) (registers_of p id))
+    (comes : comes_back block ≡ true) (may_answer : answer_of block ≡ Any)
+    (takes : (result : ℤ) (after : Registers) → Resumes (Piece.block block) (registers_of p id) result after
+      → host.kernel.Resumes (registers_of p id) result after)
+    (is_silent : is_report (own_of block) ≡ false)
+    (lends_none : (r : Process) → (reads_for (own_of block) r id ≡ []) × (fills_for (own_of block) r id ≡ [])) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev start : Registers
+  start = registers_of p id
+
+  abbrev may_load : ℕ → Bool
+  may_load = loads_in host.image start no_list
+
+  abbrev may_store : ℕ → Bool
+  may_store = is_below p.frame_room start
+
+  abbrev before : Task (processor_of arm64_program abi)
+  before = in_kernel start (wakes address (wanted wakes_all)) entered
+
+  abbrev behind : Task (processor_of arm64_program abi)
+  behind = in_kernel start (wakes address (wanted wakes_all)) (answered (pos 0))
+
+  abbrev IsServedIn : Task (processor_of arm64_program abi) → State {abi = abi} → Process → Type 0
+  IsServedIn task = IsServedAt host bound first id task p.frame_room
+
+  abbrev pub IsWaking : Process → Type 0
+  IsWaking = IsCalled host.image may_load may_store block (own_of block) (view p id) id (Doing.serving (own_of block))
+
+  abbrev IsAlone : Process → Type 0
+  IsAlone q = IsLeftAlone host.image may_load may_store q id
+
+  nowhere : (a : ℕ) → no_list a ≡ true → is_pinned before a ≡ true
+  nowhere _ never = absurd (false≢true never)
+
+  nowhere-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
+  nowhere-long _ never _ = false≢true never
+
+  task-awake : (a : ℕ) → machine_sleeps_at a before ≡ false
+  task-awake _ = refl
+
+  -- **The function's one step.**
+  wakes-once : StandsAt host.image here.at may_load may_store block (own_of block) (view p id)
+      → {m : State {abi = abi}} {q r : Process} → Both m q → IsServedIn before m q → IsWaking q → IsAlone q
+      → WakesOthers q id address wakes_all r
+      → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+  wakes-once stands {m} {q} {r} shared served called alone (are, woken, one, writes, back, is) =
+      let sp = ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp in
+      let (framed, in_room) = frame-inside sound ordered shared (ap registers_in served.has_task) sp in
+      let not_itself = not-itself shared id wakes_all served.has_task called.is_doing lends_none in_room called.settled.quiet are
+            woken in
+      let (up, has_task) = wakes-others shared id wakes_all served.has_task called.is_doing lends_none in_room called.settled.quiet
+            are woken (empty-too (shared.stores id) called.settled.landed) in
+      let w : Process = wake_up q are in
+      let same = same-entry q id are not_itself in
+      let serving : doing_of w id ≡ Doing.serving (own_of block) = ap (λ (it : Thread). it.doing) same ∙ called.is_doing in
+      let in_call = ap is_in_call has_task in
+      let awake = λ (a : ℕ). ap (machine_sleeps_at a) has_task in
+      let (_, in_room_too) = frame-inside sound ordered up.shared (ap registers_in has_task)
+            (ap (λ (it : Thread). it.registers.sp % 2 ^ 64) same ∙ sp) in
+      let (agrees, kept) = subst⁻¹
+            (λ (r : Process). Agrees host up.next bound r
+              × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who up.next w up.next r)) is
+            (resumed-leaves up.shared id in_call awake one.registers writes
+              (frame-filled up.shared id in_call awake (own_of block) serving (lends_none w).1 in_room_too)
+              (writes-too q id are not_itself one.bytes writes called.is_doing lends_none back.is_written)) in
+      let whole = then-carries host Both up (stands-still host Both agrees kept) in
+      let leads = subst⁻¹ (λ (r : Process). Follows may_load one r id × (doing_of r id ≡ Doing.running)) is
+            (follows-waking called.settled.landed back are not_itself shared.is_alive) in
+      (returns-by sound ordered comes here stands takes {task = behind} refl refl (λ _. refl) called alone framed one writes back leads
+        whole
+        (record {
+          reached = then-reached host Both first served.reached whole.steps;
+          has_task = has_task;
+          has_room = ap (λ (r : Process). r.frame_room) is ∙ served.has_room;
+        })
+        (λ {m} {r} shared served _ _ resumes.
+          (_, returns-only shared.goes_on.0 served.has_task
+            (resumes (pos 0) (subst⁻¹
+              (λ (answer : Answer). elim answer [ Any ↦ Unit | _ ↦ HasResult (pos 0) (registers_of r id) ]) may_answer tt)))),
+       agrees.goes_on.1)
+
+  -- **From the block's first word,** if each step of the function's is a wake.
+  pub wakes-there : ({q r : Process} → IsWaking q → IsAlone q → q.fate ≡ Fate.goes_on → Step q (Mover.by_thread id) r
+        → WakesOthers q id address wakes_all r)
+      → {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+  wakes-there does =
+      into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready is_silent
+        (λ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready lends_none)
+        (λ stands there served called. record {
+          there = there;
+          place = place-inside host Both first λ turn.
+              let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served turn in
+              let alone = alone-there sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long turn.shared
+                    found.served in
+              let still = still-called found.stays called in
+              let (settles, goes_on) = wakes-once stands turn.shared found.served still alone
+                    (does still alone turn.shared.goes_on.1 turn.step) in
+              settled host Both first turn.step goes_on settles;
+        })
