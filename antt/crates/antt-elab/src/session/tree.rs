@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a run also keeps the names that the folders have.
 
 //! The tree of modules (docs/packaging.md §1): which beginning of a `use` path is a module, and
 //! who may name it.
@@ -717,6 +718,8 @@ pub struct Kept {
     missing: Map<(String, bool), String>,
     /// while texts are kept: what stood at a path when it was first looked at
     paths: Map<std::path::PathBuf, Option<std::fs::FileType>>,
+    /// likewise the names in the folders
+    listings: crate::project::Listings,
     pub(super) looked: crate::project::Looked,
     /// by the library that a path is written in, then by the path: what it names
     /// ([`crate::session::ProjectModules`]'s `resolve`)
@@ -798,6 +801,9 @@ impl Kept {
         self.missing.retain(|_, _| keeps);
         self.paths.retain(|_, _| keeps);
         if !keeps {
+            self.listings = Default::default();
+        }
+        if !keeps {
             self.forget_what_was_read_ahead();
         }
         did
@@ -822,9 +828,10 @@ impl Kept {
         if let Some(known) = self.paths.get(path) {
             return *known;
         }
-        let now = self.looked.at(module, path);
-        if self.sources.is_some() {
-            self.paths.insert(path.to_path_buf(), now);
+        let now = self.looked.at(module, path, &mut self.listings);
+        match self.sources {
+            Some(_) => _ = self.paths.insert(path.to_path_buf(), now),
+            None => self.listings = Default::default(),
         }
         now
     }

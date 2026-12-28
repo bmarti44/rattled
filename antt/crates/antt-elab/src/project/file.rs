@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a folder is named as the folder above it spells it.
 
 //! Reading a project file. It declares one project: its name, and which other projects it mounts, each by its folder.
 //!
@@ -11,8 +12,8 @@
 
 use super::{
     AXIOMS, Library, Mount, NATIVE_EXTENSIONS, PROJECT_FILE, Project, check_module_name,
-    check_module_segment, has_a_real_path, project_file_above, resolved, text_of, unreadable_name,
-    written_out,
+    check_module_segment, has_a_real_path, in_other_capitals, project_file_above, resolved,
+    text_of, unreadable_name, written_out,
 };
 use crate::hash::{Map, TextMap, TextSet};
 use serde_json::Value;
@@ -122,6 +123,14 @@ impl Declared {
                 None if file.as_os_str().len() + written.len() > 2048 => Err(bad(format!(
                     "in \"{key}\", the path, with that of this file, has more than 2,048 bytes: shorten it"
                 ))),
+                None if let Some((folder, name, there)) =
+                    in_other_capitals(folder_of(file), Path::new(written)) =>
+                {
+                    Err(bad(format!(
+                        "in \"{key}\", `{name}` is no name in {}, which has `{there}`: write it so, capitals too",
+                        folder.display()
+                    )))
+                }
                 // (with no `.` left inside the path)
                 None => Ok(file.with_file_name(written).components().collect()),
             }
