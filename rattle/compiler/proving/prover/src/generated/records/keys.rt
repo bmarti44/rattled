@@ -1,0 +1,120 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the generator reads for a function, as two numbers. If they are the same in the next check, so is
+//! what the generator makes of the function.
+//!
+//! A mistake here can't let a wrong proof pass, since antt checks a kept proof like a new one. It could only
+//! have a proof refused that would be right if it were made anew.
+
+use crate::Crate;
+use crate::generated::{AllWanted, SolvedItem, goals_of};
+use body::Positions;
+use codegen::Unit;
+use encoding::{Encode, to_payload};
+use goals::Plan;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+/// What all functions of one check have in common.
+#[derive(Clone, Copy)]
+pub struct Common(u64);
+
+fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
+    let bytes = to_payload(value);
+    hasher.write_usize(bytes.len());
+    hasher.write(&bytes);
+}
+
+impl Common {
+    /// `declared` and `mentioned` are what `Invariants.antt` exports, and what is `pub` in or below it.
+    #[never_panics]
+    pub fn new(
+        source: &Crate<'_>,
+        plan: &Plan<'_>,
+        whole: &Unit,
+        declared: &[String],
+        mentioned: &[String],
+    ) -> Self {
+        let mut hasher = DefaultHasher::new();
+        plan.add_common_to(&mut hasher);
+        crate::target::are_listed(source).hash(&mut hasher);
+        hasher.write_usize(whole.declarations().len());
+        for it in whole.declarations() {
+            it.id().hash(&mut hasher);
+            add(&mut hasher, it.item());
+        }
+        declared.hash(&mut hasher);
+        mentioned.hash(&mut hasher);
+        Common(hasher.finish())
+    }
+}
+
+/// The key of an item, in two parts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Key {
+    /// What the item is, wherever it is.
+    pub meaning: u64,
+    /// What its panics say of their places, which its proof is about. If only this changes, the item has moved.
+    /// A goal's text names its line only once it is printed.
+    pub place: u64,
+}
+
+/// The key of an item, which is a function with its closures. It leaves out the contracts that are read off
+/// closures' bodies. The borrows and the levels of its bodies follow from what is here.
+#[never_panics]
+pub fn key_of(
+    source: &Crate<'_>,
+    common: Common,
+    plan: &Plan<'_>,
+    wanted: &AllWanted<'_>,
+    solved: &SolvedItem<'_>,
+) -> Key {
+    let (mut meaning, mut place) = (DefaultHasher::new(), DefaultHasher::new());
+    let item = solved.item;
+    meaning.write_u64(common.0);
+    for some in [item.items(), item.exported()] {
+        meaning.write_usize(some.len());
+        for it in some {
+            add(&mut meaning, it);
+        }
+    }
+    meaning.write_usize(item.bodies().len());
+    for (id, body) in item.bodies() {
+        let mut positions = Positions::new();
+        id.hash(&mut meaning);
+        body.add_to(&mut meaning, &mut positions);
+
+        let goals = goals_of(wanted, *id);
+        for goal in goals {
+            goal.goal.hash(&mut meaning);
+            plan.add_row_to(&goal.function, &mut meaning);
+        }
+        positions.panics.hash(&mut place);
+        // A message names the macro that a statement is from. Only an expansion has macros, and it is a file of
+        // its own, so what is above the function doesn't move them.
+        if let Some(header) = goals.first().and_then(|it| it.location)
+            && let Some(file) = source.file(source.file_of_body(*id, header))
+            && !file.macros().is_empty()
+        {
+            for (name, span) in file.macros() {
+                name.as_str().hash(&mut meaning);
+                span.hash(&mut meaning);
+            }
+            positions.spans.hash(&mut meaning);
+        }
+    }
+    meaning.write_usize(item.closures().len());
+    for (id, _) in item.closures() {
+        id.hash(&mut meaning);
+    }
+    meaning.write_usize(item.clauses().len());
+    item.clauses().hash(&mut place);
+    item.strings().hash(&mut meaning);
+    item.in_const_blocks().hash(&mut meaning);
+    item.real_witnesses().hash(&mut meaning);
+    item.variant().hash(&mut meaning);
+    Key {
+        meaning: meaning.finish(),
+        place: place.finish(),
+    }
+}

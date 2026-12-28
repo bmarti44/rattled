@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what is hashed.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -24,12 +25,24 @@ allowances = [
   ("function::Node::impl-Clone::clone", no_more),
   ("function::Tables::impl-Drop::drop", fallible_allocations),
   ("handle::Arguments::impl-Clone::clone", no_more),
+  ("handle::Arguments::impl-Hash::hash", no_more),
+  ("handle::Arguments::impl-PartialEq::eq", no_more),
   ("handle::Arm::impl-Clone::clone", no_more),
   ("handle::Arms::impl-Clone::clone", no_more),
+  ("handle::Arms::impl-Hash::hash", no_more),
+  ("handle::Arms::impl-PartialEq::eq", no_more),
   ("handle::Body::impl-Clone::clone", no_more),
+  ("handle::Body::impl-Hash::hash", no_more),
+  ("handle::Body::impl-PartialEq::eq", no_more),
   ("handle::CalleeId::impl-Clone::clone", no_more),
+  ("handle::CalleeId::impl-Hash::hash", no_more),
+  ("handle::CalleeId::impl-PartialEq::eq", no_more),
   ("handle::Extent::impl-Clone::clone", no_more),
+  ("handle::Extent::impl-Hash::hash", no_more),
+  ("handle::Extent::impl-PartialEq::eq", no_more),
   ("handle::Operands::impl-Clone::clone", no_more),
+  ("handle::Operands::impl-Hash::hash", no_more),
+  ("handle::Operands::impl-PartialEq::eq", no_more),
   ("handle::Point::impl-Clone::clone", no_more),
   ("handle::Point::impl-Hash::hash", no_more),
   ("handle::Point::impl-Ord::cmp", no_more),
@@ -37,10 +50,14 @@ allowances = [
   ("handle::Point::impl-PartialOrd::partial_cmp", no_more),
   ("handle::Site::impl-Clone::clone", no_more),
   ("handle::Types::impl-Clone::clone", no_more),
+  ("handle::Types::impl-Hash::hash", no_more),
+  ("handle::Types::impl-PartialEq::eq", no_more),
   ("handle::Variable::impl-Clone::clone", no_more),
   ("handle::Variable::impl-Hash::hash", no_more),
   ("handle::Variable::impl-PartialEq::eq", no_more),
   ("handle::Variables::impl-Clone::clone", no_more),
+  ("handle::Variables::impl-Hash::hash", no_more),
+  ("handle::Variables::impl-PartialEq::eq", no_more),
   ("place::Entry::impl-Clone::clone", no_more),
   ("place::Place::impl-Clone::clone", no_more),
   ("place::Place::impl-Hash::hash", no_more),

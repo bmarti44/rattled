@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! Places. Equal places in one function have the same handle.
 
@@ -33,7 +34,7 @@ impl Place {
 }
 
 /// How a place is reached from its parent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Step {
     Deref,
     Field(u32),
@@ -60,7 +61,7 @@ impl Step {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Entry {
     pub(crate) root: Variable,
     pub(crate) ty: Ty,
@@ -71,7 +72,7 @@ pub(crate) struct Entry {
 }
 
 /// A function's places, as one tree for each variable.
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq, Hash)]
 pub struct Places {
     pub(crate) entries: Vec<Entry>,
     pub(crate) roots: Vec<Place>,
