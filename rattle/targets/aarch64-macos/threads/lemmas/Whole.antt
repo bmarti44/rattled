@@ -20,7 +20,7 @@ from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Pieces, Resumes, ResumesAt, service_of
 from Rattle.macos_hosted.specs.Threads use
     AreApart, BeginsFrom, ResumesThread, ThreadPiece, ThreadPieces, thread_service, threads_kernel
-from Rattle.macos_join.specs.Lemmas.Laid use IsAt, IsClaimAt
+from Rattle.macos_join.specs.Lemmas.Laid use IsAt
 from Rattle.macos_join.specs.Lemmas.Traps use IsTrap
 from Rattle.macos_threads.specs.Beside use IsBorn, Onward, Reached
 from Rattle.macos_threads.specs.Lemmas.Blocks use block-goes
