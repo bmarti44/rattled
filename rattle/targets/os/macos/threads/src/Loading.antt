@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- How macOS starts an executable that may have threads, and what is assumed of libSystem's functions for them. **This file is
--- trusted.** It is a draft.
+-- trusted.** No program's proof uses it yet.
 --
 -- macOS starts every program with one thread. So thread 0 has what `Starts` in `os/macos/process/src/Loading.antt` says, and
 -- nobody else is there. What that file assumes holds here too, but that the process may have more threads, which it starts itself.
@@ -14,7 +14,6 @@
 -- - A new thread sees all that its parent did before `pthread_create`. POSIX says so (4.12, "Memory Synchronization").
 -- - Each thread has an `errno` of its own, and no function changes another thread's.
 -- - A new thread's stack and record lie in pages that nobody else gets while it runs.
--- - If loads are ordered by `LDAPUR`, the processor has FEAT_LRCPC2. All of Apple's that macOS runs on have it.
 --
 -- Nothing that dyld wrote for the start waits here, such as the arguments.
 
