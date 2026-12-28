@@ -44,6 +44,32 @@ abbrev pub is_calling : Doing → Bool
 is_calling (Doing.calling _ _) = true
 is_calling _ = false
 
+-- Below SP.
+abbrev pub is_below : (frame_room : ℕ) → Registers → ℕ → Bool
+is_below frame_room s = in_range (range (s.sp % 2 ^ 64 - room_size frame_room) (room_size frame_room))
+
+abbrev pub room_at : Option Registers → (frame_room errno_at : ℕ) → (own_pages : Range) → ℕ → Bool
+room_at none _ _ _ _ = false
+room_at (some s) frame_room errno_at own_pages address =
+    is_below frame_room s address || in_range (range errno_at 4) address || in_range own_pages (address / page_bytes)
+
+-- Where a thread that is there can work.
+pub record CanWork (p : Process) (id : ThreadId) (s : Registers) : Type 0 where
+  pub has_rights : (address : ℕ) → is_below p.frame_room s address ≡ true
+      → (can_write p.pages address ≡ true) × (can_read p.pages address ≡ true) × (p.system (address / page_bytes) ≡ false)
+  pub is_deep : (room_size p.frame_room < s.sp % 2 ^ 64) × (s.sp % 2 ^ 64 < 2 ^ 47)
+  pub is_aligned : s.sp % 16 ≡ 0
+  -- SP itself, as a block gives it back.
+  pub is_low : s.sp < 2 ^ 64
+  pub errno_word : ((p.threads id).errno_at % 4 ≡ 0) × (p.system ((p.threads id).errno_at / page_bytes) ≡ true)
+      × ((p.threads id).errno_at + 4 ≤ 2 ^ 47)
+  -- So one that ends runs on pages of its own to the last. The first thread never ends by itself.
+  pub on_its_own : 0 < id → (address : ℕ) → is_below p.frame_room s address ≡ true
+      → in_range (p.threads id).own_pages (address / page_bytes) ≡ true
+  -- Nobody can unmap those, and none of them is free for somebody else.
+  pub own_stay : (page : ℕ) → in_range (p.threads id).own_pages page ≡ true
+      → (p.can_unmap page ≡ false) × (p.pages page ≡ none → p.system page ≡ true)
+
 mod _ {abi : Abi arm64_program} where
   abbrev pub State : Type 0
   State = Middle (processor_of arm64_program abi)
@@ -57,15 +83,6 @@ mod _ {abi : Abi arm64_program} where
   abbrev pub is_in_call : Task (processor_of arm64_program abi) → Bool
   is_in_call (in_kernel _ _ _) = true
   is_in_call _ = false
-
-  -- Below SP.
-  abbrev pub is_below : (frame_room : ℕ) → Registers → ℕ → Bool
-  is_below frame_room s = in_range (range (s.sp % 2 ^ 64 - room_size frame_room) (room_size frame_room))
-
-  abbrev pub room_at : Option Registers → (frame_room errno_at : ℕ) → (own_pages : Range) → ℕ → Bool
-  room_at none _ _ _ _ = false
-  room_at (some s) frame_room errno_at own_pages address =
-      is_below frame_room s address || in_range (range errno_at 4) address || in_range own_pages (address / page_bytes)
 
   -- **A thread's room.** One that isn't there has none, so its pages may be somebody else's again.
   abbrev pub room_of : State → Process → ThreadId → ℕ → Bool
@@ -83,23 +100,6 @@ mod _ {abi : Abi arm64_program} where
         → is_being_filled (now.tasks id) address || room_of now p id address ≡ true
     pub reads : (address : ℕ) → is_among (lent_to_read p id) address ≡ true → is_pinned (now.tasks id) address ≡ true
     pub rests : (address : ℕ) → sleeps_at (doing_of p id) address ≡ true → (p.threads id).kernel_read ≡ []
-
-  -- Where a thread that is there can work.
-  pub record CanWork (p : Process) (id : ThreadId) (s : Registers) : Type 0 where
-    pub has_rights : (address : ℕ) → is_below p.frame_room s address ≡ true
-        → (can_write p.pages address ≡ true) × (can_read p.pages address ≡ true) × (p.system (address / page_bytes) ≡ false)
-    pub is_deep : (room_size p.frame_room < s.sp % 2 ^ 64) × (s.sp % 2 ^ 64 < 2 ^ 47)
-    pub is_aligned : s.sp % 16 ≡ 0
-    -- SP itself, as a block gives it back.
-    pub is_low : s.sp < 2 ^ 64
-    pub errno_word : ((p.threads id).errno_at % 4 ≡ 0) × (p.system ((p.threads id).errno_at / page_bytes) ≡ true)
-        × ((p.threads id).errno_at + 4 ≤ 2 ^ 47)
-    -- So one that ends runs on pages of its own to the last. The first thread never ends by itself.
-    pub on_its_own : 0 < id → (address : ℕ) → is_below p.frame_room s address ≡ true
-        → in_range (p.threads id).own_pages (address / page_bytes) ≡ true
-    -- Nobody can unmap those, and none of them is free for somebody else.
-    pub own_stay : (page : ℕ) → in_range (p.threads id).own_pages page ≡ true
-        → (p.can_unmap page ≡ false) × (p.pages page ≡ none → p.system page ≡ true)
 
   mod _ (host : Host (processor_of arm64_program abi)) (now : State) where
     pub record IsWithin (p : Process) : Type 0 where

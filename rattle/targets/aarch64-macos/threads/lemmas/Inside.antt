@@ -225,8 +225,7 @@ mod _ {abi : Abi arm64_program} {now : State {abi = abi}} {p : Process} (id : Th
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
-    (in_call : is_in_call (now.tasks id) ≡ true) (awake : (a : ℕ) → machine_sleeps_at a (now.tasks id) ≡ false)
-    (writable : ℕ → Bool) (in_room : (a : ℕ) → writable a ≡ true → room_of now p id a ≡ true) where
+    (in_call : is_in_call (now.tasks id) ≡ true) (awake : (a : ℕ) → machine_sleeps_at a (now.tasks id) ≡ false) where
   -- ### In the process
 
   abbrev Left : Process → Type 0
@@ -298,38 +297,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               (sym ((eqb-eq-true_iff a address).0 (cond-some (eqb a address) is))) (good (address, byte) one).0,
             all-in rest others)
 
-  mod _ (i : Instr) (locks : is_updating (access_of i (registers_of p id)) ≡ false)
-      (within : (a : ℕ) → reaches (access_of i (registers_of p id)) a ≡ true → writable a ≡ true) where
-    new-small : (a : ℕ) → (execute i (machine_in (registers_of p id) p.memory id)).bytes a < 256
-    new-small a = keeps-bytes i (registers_of p id) (seen_by p.memory id) a small
-
-    writes-inside : (start size : ℕ) → access_of i (registers_of p id) ≡ some (Access.writes start size)
-        → (a : ℕ) → in_range (range start size) a ≡ true → room_of now p id a ≡ true
-    writes-inside start size made a is = in_room a (within a (ap (λ made. reaches made a) made ∙ is))
-
-    acts-adds : {fresh : Buffered} → Acts i (registers_of p id) p.memory id fresh → Adds fresh
-    acts-adds (Acts.computes _ _) = adds-nothing
-    acts-adds (Acts.loads _ _ _ _) = adds-nothing
-    acts-adds (Acts.stores start size made _) =
-        let new = (execute i (machine_in (registers_of p id) p.memory id)).bytes in
-        adds [ record { patch = bytes_of (range start size) new; is_unordered = not (releases i) } ]
-          (λ a is. writes-inside start size made a (cond-some (in_range (range start size) a) is), tt)
-          (λ a n is. subst (λ n. n < 256) (its-byte (in_range (range start size) a) is) (new-small a), tt)
-      where
-        its-byte : (b : Bool) {byte n : ℕ} → cond b (some byte) none ≡ some n → byte ≡ n
-        its-byte true is = some-injective _ _ is
-        its-byte false never = absurd (none-ne-some _ never)
-    acts-adds (Acts.stores_bytes start size writes made _ are) =
-        let new = (execute i (machine_in (registers_of p id) p.memory id)).bytes in
-        adds-bytes (λ (one : ℕ × ℕ). in_range (range start size) one.0 && eqb one.1 (new one.0)) writes
-          (λ one is.
-            let (inside, same) = (and-eq-true_iff (in_range (range start size) one.0) (eqb one.1 (new one.0))).0 is in
-            (writes-inside start size made one.0 inside,
-              subst (λ n. n < 256) (sym ((eqb-eq-true_iff one.1 (new one.0)).0 same)) (new-small one.0)))
-          are.are_new
-    acts-adds (Acts.updates _ _ made _) = absurd (false≢true (sym locks ∙ ap is_updating made))
-
-  -- ### Each step
+  -- ### A function's way in and back
 
   -- What was pinned for its calls still is.
   before-pins : IsPinned now id (p.threads id).kernel_read
@@ -385,29 +353,63 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           ]) serving
           ∙ ap (λ more. frame_of p id ∷ more) nothing
 
-  does-leaves : {q : Process} (i : Instr) → Does p id i q → is_updating (access_of i (registers_of p id)) ≡ false
-      → ((a : ℕ) → reaches (access_of i (registers_of p id)) a ≡ true → writable a ≡ true)
-      → Left q
-  does-leaves i (Does.whole _ _ acts) locks within = leaves (works-running (behind-pins i)) (acts-adds i locks within acts)
-  does-leaves _ (Does.one_byte _ _ _ _ _ _ _ _ _) _ _ = leaves (works-loading before-pins) adds-nothing
-  does-leaves i (Does.all_bytes _ _ _ _ _ _) _ _ = leaves (works-running (behind-pins i)) adds-nothing
+  -- ### Each step of the runtime's words
 
-  does-room : {q : Process} {i : Instr} → Does p id i q → q.frame_room ≡ p.frame_room
-  does-room (Does.whole _ _ _) = refl
-  does-room (Does.one_byte _ _ _ _ _ _ _ _ _) = refl
-  does-room (Does.all_bytes _ _ _ _ _ _) = refl
+  mod _ (writable : ℕ → Bool) (in_room : (a : ℕ) → writable a ≡ true → room_of now p id a ≡ true) where
+    mod _ (i : Instr) (locks : is_updating (access_of i (registers_of p id)) ≡ false)
+        (within : (a : ℕ) → reaches (access_of i (registers_of p id)) a ≡ true → writable a ≡ true) where
+      new-small : (a : ℕ) → (execute i (machine_in (registers_of p id) p.memory id)).bytes a < 256
+      new-small a = keeps-bytes i (registers_of p id) (seen_by p.memory id) a small
 
-  pub went-room : {q : Process} → Went writable id p q → q.frame_room ≡ p.frame_room
-  went-room (Went.by_word _ does _ _) = does-room does
-  went-room (Went.enters is _) = ap (λ (q : Process). q.frame_room) is
-  went-room (Went.returns _ _ _ _ is _) = ap (λ (q : Process). q.frame_room) is
+      writes-inside : (start size : ℕ) → access_of i (registers_of p id) ≡ some (Access.writes start size)
+          → (a : ℕ) → in_range (range start size) a ≡ true → room_of now p id a ≡ true
+      writes-inside start size made a is = in_room a (within a (ap (λ made. reaches made a) made ∙ is))
 
-  -- **Whatever the thread does in there, the two still agree, and every other thread finds what it needs.**
-  pub went-leaves : {q : Process} → Went writable id p q → Left q
-  went-leaves (Went.by_word i does locks within) = does-leaves i does locks within
-  went-leaves (Went.enters is framed) =
-      subst⁻¹ Left is (serving-leaves Own.error_address (λ a is. in_room a (framed a is)) (λ _ never. absurd (false≢true never))
-        (λ _ never. absurd (false≢true never)))
-  went-leaves (Went.returns registers writes serving framed is written) =
-      subst⁻¹ Left is (resumed-leaves registers writes
-        (frame-filled Own.error_address serving refl (λ a is. in_room a (framed a is))) written)
+      acts-adds : {fresh : Buffered} → Acts i (registers_of p id) p.memory id fresh → Adds fresh
+      acts-adds (Acts.computes _ _) = adds-nothing
+      acts-adds (Acts.loads _ _ _ _) = adds-nothing
+      acts-adds (Acts.stores start size made _) =
+          let new = (execute i (machine_in (registers_of p id) p.memory id)).bytes in
+          adds [ record { patch = bytes_of (range start size) new; is_unordered = not (releases i) } ]
+            (λ a is. writes-inside start size made a (cond-some (in_range (range start size) a) is), tt)
+            (λ a n is. subst (λ n. n < 256) (its-byte (in_range (range start size) a) is) (new-small a), tt)
+        where
+          its-byte : (b : Bool) {byte n : ℕ} → cond b (some byte) none ≡ some n → byte ≡ n
+          its-byte true is = some-injective _ _ is
+          its-byte false never = absurd (none-ne-some _ never)
+      acts-adds (Acts.stores_bytes start size writes made _ are) =
+          let new = (execute i (machine_in (registers_of p id) p.memory id)).bytes in
+          adds-bytes (λ (one : ℕ × ℕ). in_range (range start size) one.0 && eqb one.1 (new one.0)) writes
+            (λ one is.
+              let (inside, same) = (and-eq-true_iff (in_range (range start size) one.0) (eqb one.1 (new one.0))).0 is in
+              (writes-inside start size made one.0 inside,
+                subst (λ n. n < 256) (sym ((eqb-eq-true_iff one.1 (new one.0)).0 same)) (new-small one.0)))
+            are.are_new
+      acts-adds (Acts.updates _ _ made _) = absurd (false≢true (sym locks ∙ ap is_updating made))
+
+    does-leaves : {q : Process} (i : Instr) → Does p id i q → is_updating (access_of i (registers_of p id)) ≡ false
+        → ((a : ℕ) → reaches (access_of i (registers_of p id)) a ≡ true → writable a ≡ true)
+        → Left q
+    does-leaves i (Does.whole _ _ acts) locks within = leaves (works-running (behind-pins i)) (acts-adds i locks within acts)
+    does-leaves _ (Does.one_byte _ _ _ _ _ _ _ _ _) _ _ = leaves (works-loading before-pins) adds-nothing
+    does-leaves i (Does.all_bytes _ _ _ _ _ _) _ _ = leaves (works-running (behind-pins i)) adds-nothing
+
+    does-room : {q : Process} {i : Instr} → Does p id i q → q.frame_room ≡ p.frame_room
+    does-room (Does.whole _ _ _) = refl
+    does-room (Does.one_byte _ _ _ _ _ _ _ _ _) = refl
+    does-room (Does.all_bytes _ _ _ _ _ _) = refl
+
+    pub went-room : {q : Process} → Went writable id p q → q.frame_room ≡ p.frame_room
+    went-room (Went.by_word _ does _ _) = does-room does
+    went-room (Went.enters is _) = ap (λ (q : Process). q.frame_room) is
+    went-room (Went.returns _ _ _ _ is _) = ap (λ (q : Process). q.frame_room) is
+
+    -- **Whatever the thread does in there, the two still agree, and every other thread finds what it needs.**
+    pub went-leaves : {q : Process} → Went writable id p q → Left q
+    went-leaves (Went.by_word i does locks within) = does-leaves i does locks within
+    went-leaves (Went.enters is framed) =
+        subst⁻¹ Left is (serving-leaves Own.error_address (λ a is. in_room a (framed a is)) (λ _ never. absurd (false≢true never))
+          (λ _ never. absurd (false≢true never)))
+    went-leaves (Went.returns registers writes serving framed is written) =
+        subst⁻¹ Left is (resumed-leaves registers writes
+          (frame-filled Own.error_address serving refl (λ a is. in_room a (framed a is))) written)

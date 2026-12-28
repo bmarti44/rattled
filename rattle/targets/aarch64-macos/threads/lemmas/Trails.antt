@@ -355,7 +355,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
 -- ## Into the block
 
-mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee} where
+mod _ {abi : Abi arm64_program} where
   pub entered-awake : (registers : Registers) (service : Service) (a : ℕ)
       → machine_sleeps_at {processor = processor_of arm64_program abi} a (in_kernel registers service entered) ≡ false
   entered-awake _ (Service.waits _ _ _) _ = refl
@@ -365,6 +365,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   abbrev pub asked : State {abi = abi} → Process → ThreadId → Service → Task (processor_of arm64_program abi)
   asked now p id service = in_kernel (registers_of p id) (found_in (seen_by now.memory id) service) entered
 
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee} where
   -- **At the block's first word the machine asks its kernel,** which is the thread's advance.
   pub goes-in : {now : State {abi = abi}} {p : Process} {id : ThreadId} {service : Service}
       → Agrees host now bound p
