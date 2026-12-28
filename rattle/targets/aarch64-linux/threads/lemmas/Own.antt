@@ -1,0 +1,96 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **All that the proof about the program's own instructions asks of ARM64 Linux.** `arm64_instructions` has the rest.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of
+from Arm64.State use Registers
+from Arm64Threads.Order use is_whole
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Buffers use assigned-own
+from LinuxThreads.Process use CanRun, Doing, Process, Step, Thread, doing_of, registers_of, sleeps_at
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_instructions.specs.Lemmas.Own linux_shape use Does as BothDoes, IsBusy, Own
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Pages use neither
+from Rattle.linux_join.specs.Relation use is_known_writable
+from Rattle.linux_thread_calls.specs.Lemmas.Moving use Does, IsBusy as IsBusyHere, can-load, can-start, step-does
+from Rattle.linux_threads.specs.Lemmas.Fitting use can-run, known-writable
+from Rattle.linux_threads.specs.Lemmas.Remaining use layout, memories
+from Rattle.linux_threads.specs.Lemmas.Settling use step-leaves
+from Rattle.linux_threads.specs.Relation use Agrees
+from Rattle.linux_threads.specs.Threads use linux_shape
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch
+from RattleThreads.Machine use Host, Process as Middle
+from std.Bool use Bool, cond, false, true
+from std.List use []
+from std.Option use some
+from std.Path use ap, refl, ◌≡◌
+
+abbrev its_entry : Process → ThreadId → (clears : Bool) → Registers → Doing → Thread
+its_entry p id clears registers doing =
+    record { registers = registers; doing = doing; kernel_read = cond clears [] (p.threads id).kernel_read }
+
+awake : {doing : Doing} (address : ℕ) → IsBusy doing → sleeps_at doing address ≡ false
+awake _ IsBusy.runs = refl
+awake _ IsBusy.loads = refl
+
+does-too : {p : Process} {id : ThreadId} {i : Instr} {q : Process} → Does p id i q → BothDoes p id i q
+does-too (Does.whole running _ acts) = BothDoes.whole running acts
+does-too (Does.one_byte start size address got doing is parts inside is_new) =
+    BothDoes.one_byte start size address got doing is parts inside is_new
+does-too (Does.all_bytes start size got loads is has) = BothDoes.all_bytes start size got loads is has
+
+does-new : {p q : Process} {id : ThreadId} {i : Instr} → CanRun p id i → doing_of p id ≡ Doing.running
+    → Step p (Mover.by_thread id) q → BothDoes p id i q
+does-new can running step = does-too (step-does can.is_there can.means IsBusyHere.runs running (can-start can running) step)
+
+does-on : {p q : Process} {id : ThreadId} {i : Instr} → CanRun p id i → (start size : ℕ) (got : Patch)
+    → doing_of p id ≡ Doing.loading got
+    → access_of i (registers_of p id) ≡ some (Access.reads start size)
+    → is_whole (range start size) ≡ false
+    → Step p (Mover.by_thread id) q
+    → BothDoes p id i q
+does-on can start size got loads is parts step =
+    does-too (step-does can.is_there can.means IsBusyHere.loads loads (can-load can start size got loads is parts) step)
+
+mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) where
+  -- No byte of the image is where the program may write.
+  image-stays : {now : Middle (processor_of arm64_program abi)} {p : Process} → Agrees host now p → (a : ℕ)
+      → is_some (host.image.bytes a) ≡ true
+      → is_known_writable host now a ≡ false
+  image-stays {now = now} it a there =
+      let (loaded, unwritable) = it.image_is_loaded a there in
+      neither (host.is_loaded_writable a) (now.mapped a) unwritable (it.loaded_stays a loaded).0
+
+  pub linux-own : Own host (Agrees host)
+  linux-own = record {
+    own_registers = λ p id clears registers doing _.
+        ap (λ (it : Thread). it.registers) (assigned-own p.threads id (its_entry p id clears registers doing));
+    own_doing = λ p id clears registers doing _.
+        ap (λ (it : Thread). it.doing) (assigned-own p.threads id (its_entry p id clears registers doing));
+    own_memory = λ _ _ _ _ _ _. refl;
+    waiting = λ _ _. refl;
+    got_loading = λ _. refl;
+    got_running = refl;
+    busy_awake = awake;
+    does_new = does-new;
+    does_on = does-on;
+    Hides = λ _ _. ⊥;
+    room = λ _ _ _ _. false;
+    goes_on = λ it. it.goes_on.0;
+    writable_known = λ it a. known-writable it a;
+    image_stays = image-stays;
+    layout = λ it. layout it;
+    memories = λ it. memories it;
+    hides_none = λ _ _ never. never;
+    can_run = λ it sound id i rights user busy next may fits ordered empty.
+        can-run it sound id i rights user busy next may fits ordered empty;
+    leaves = λ it id user busy tasks stable others still _ clears registers is_busy effect.
+        step-leaves it id user busy tasks stable others still clears registers is_busy effect;
+  }
