@@ -216,6 +216,7 @@ impl Prover {
             source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth,
             records, pool,
         );
+        records.end_check(proved.is_ok());
 
         // If the step is about to end, freeing these would only waste time.
         if records.are_kept() {
@@ -315,7 +316,7 @@ impl Prover {
 
         let (exported, by_hand) = (authored.declared(), authored.public_functions());
         let wanted = not_by_hand(&plan, attempted, &by_hand, &headers);
-        records.compare(
+        records.find_keys(
             source, &plan, whole, &wanted, solved, &exported, &mentioned, pool,
         );
         let (of_closures, early) = read_all(
@@ -328,6 +329,7 @@ impl Prover {
             &headers,
             &exported,
             &mentioned,
+            &*records,
             &mut closures,
             pool,
         )?;
