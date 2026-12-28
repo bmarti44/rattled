@@ -11,7 +11,8 @@ from Arm64.Richer use Richer
 from Arm64.State use Registers, base, reg
 from MacosProcess.Calls use in_frame
 from MacosProcess.Process use
-    Callee, Own, Pages, Process, Writable, can_write, is_own, page_bytes, running, running_with, without_rights, word_from
+    Callee, Own, Pages, Process, Returns, Writable, can_write, int_from, is_own, page_bytes, running, running_with,
+    without_rights, word_from
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
@@ -28,27 +29,29 @@ from Rattle.assembler.types use
     Above, Add, Alu, Cmp, Imm, JumpIf, Lea, NotEqual, R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Reg, Rsi, Rsp,
     instruction-Register as Register
 from Rattle.macos_hosted.specs.Kernel use Claim, Resumes, claim, is_granted, is_refused
-from Rattle.macos_hosted.specs.Lemmas.Answer use Leaves, own-if, still-writes
+from Rattle.macos_hosted.specs.Lemmas.Answer use Leaves, nothing_gone, own-if, still-writes
 from Rattle.macos_hosted.specs.Lemmas.Calling use
-    HasBytes, IsSlotLoad, Means, after_all, all-pc, after_save, all-run, and_then, left, no_more, save-outside, split,
+    HasBytes, IsSlotLoad, MayAll, Means, after_all, all-pc, after_save, all-run, and_then, left, no_more, save-outside, split,
     stack-aligned
 from Rattle.macos_hosted.specs.Lemmas.Carry use
     HasStack, Reaches, carry-along, carry-slot, carry-stack, carry-stays, onward, words-low
 from Rattle.macos_hosted.specs.Lemmas.Ending use ends-call
 from Rattle.macos_hosted.specs.Lemmas.Errors use errno-says
-from Rattle.macos_hosted.specs.Lemmas.Finding use moves
-from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, block-layout, words-words
-from Rattle.macos_hosted.specs.Lemmas.Host use Stays, calls-protect
-from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
-from Rattle.macos_hosted.specs.Lemmas.Own use protected
+from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout, are-words, block-layout, words-words
+from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays, calls-protect
+from Rattle.macos_hosted.specs.Lemmas.Ordered use code_alone, has-code-alone, in_code, performs-tree, reads-alone
+from Rattle.macos_hosted.specs.Lemmas.Own use AsksProtect, after_protect, protected
 from Rattle.macos_hosted.specs.Lemmas.Paging use minus-small
 from Rattle.macos_hosted.specs.Lemmas.Pushing use value
 from Rattle.macos_hosted.specs.Lemmas.Reply use not-in-frame
-from Rattle.macos_hosted.specs.Lemmas.Request use alone, arrived-room, frame-apart, plain-arrives
+from Rattle.macos_hosted.specs.Lemmas.Request use
+    ArrivedWith, alone, arrived-room, frame-apart, moved, plain-arrives
 from Rattle.macos_hosted.specs.Lemmas.Results use minus_errno
-from Rattle.macos_hosted.specs.Lemmas.Table use from-return
+from Rattle.macos_hosted.specs.Lemmas.Table use Behind, Steady, from-return, then-behind
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
-from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
+from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, task_to
+from Rattle.macos_hosted.specs.Lemmas.Trees use
+    Tree, forget, nothing, reads-only, then-tree, tree-in-order, weaken-tree
 from Rattle.macos_hosted.specs.Lemmas.Unblocking use HasDepth, stack-of
 from Rattle.runtime.specs.Kernel use CallsHost
 from Rattle.runtime.specs.Launch use ClaimsStack, LeavesRoom, ProtectsPage
@@ -58,7 +61,7 @@ from RattleFunction.Processor use Cpu, Image, plain
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLanguage.Bytes use in_range, range
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
@@ -96,23 +99,23 @@ is-zero n same = cond-split (eqb n 0) (λ is. (eqb-eq-true_iff _ _).0 is) (λ ot
 -- `str x16, [sp, #-16]!`, and `ldr x16, [sp], #16` after it. They change nothing but the bytes there, and a program can't
 -- run the first, since it moves SP. No barrier follows the load in any compiler: the start is alone, and the thread has just
 -- stored what it loads. So these two run on `arm64_chip`.
-abbrev settle_words : List ℕ
+abbrev pub settle_words : List ℕ
 settle_words = [ 0xF81F_0FF0, 0xF841_07F0 ]
 
-abbrev settle_store : Instr
+abbrev pub settle_store : Instr
 settle_store = Instr.str Size.bits64 Index.pre 16 31 496
 
-abbrev settle_load : Instr
+abbrev pub settle_load : Instr
 settle_load = Instr.ldr Size.bits64 Index.post 16 31 16
 
-abbrev settles : List Instr
+abbrev pub settles : List Instr
 settles = [ settle_store, settle_load ]
 
-settle_store-decodes : decode 0xF81F_0FF0 ≡ some settle_store
+pub settle_store-decodes : decode 0xF81F_0FF0 ≡ some settle_store
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 settle_store-decodes = refl
 
-settle_load-decodes : decode 0xF841_07F0 ≡ some settle_load
+pub settle_load-decodes : decode 0xF841_07F0 ≡ some settle_load
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 settle_load-decodes = refl
 
@@ -122,7 +125,7 @@ settle-keeps now n small =
     rw ((eqb-eq-false_iff n 31).1 (omega only small), (eqb-eq-false_iff n 16).1 (omega only small)) refl
 
 -- The claim after them.
-abbrev Claims : (reserve : ℤ) (failed : Label) → Fragment
+abbrev pub Claims : (reserve : ℤ) (failed : Label) → Fragment
 Claims reserve failed = Is (Lea R13 (offset_from R14 (pos 16384))) ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
 
 -- ## Registers by their numbers
@@ -227,12 +230,12 @@ below-means : Means below_words looks_below
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 below-means = and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) no_more)
 
-slot-9 : IsSlotLoad 9
+pub slot-9 : IsSlotLoad 9
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 slot-9 = refl
 
 -- The code ends here.
-abbrev Ends : ℕ → Fragment
+abbrev pub Ends : ℕ → Fragment
 Ends to _ from _ = from ≡ to
 
 rounds_down : {task : Task} {Rest : Fragment} {s : Core} (page : ℕ)
@@ -245,6 +248,10 @@ rounds_down {task} {Rest} {s} page is_page next = record {
         subst⁻¹ (λ word. RunsFrom task code.middle (compute Rsi word (compute Rsi (s.register Rsi / 2 ^ 14) s))) is_page
           (next.from code.rest);
 }
+
+-- The words behind the call.
+abbrev pub Tests : Label → (to : ℕ) → Fragment
+Tests failed to = (Is (Alu Cmp Rax (Imm (pos 0))) ▹ RefersToLabel (JumpIf NotEqual) failed) ▹ Ends to
 
 -- The rights may differ from call to call, so this stands before the claim's own.
 mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
@@ -267,12 +274,12 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
 
   tests : (failed : Label) {from to : ℕ} (p : Process)
       → Agrees image (plain readable writable) p
-      → ((Is (Alu Cmp Rax (Imm (pos 0))) ▹ RefersToLabel (JumpIf NotEqual) failed) ▹ Ends to) at from to
+      → Tests failed to at from to
       → p.registers.pc ≡ from
-      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
-      → ProcRuns Along (Tested failed to p) p
+      → Steady Along p
+      → Tree image (plain readable nothing) Along (Tested failed to p) p
   tests failed {to = to} p agrees code is_at along =
-      weaken-runs
+      weaken-tree
         (λ f stands.
           let (same_bytes, same_registers, goes) = stands.there in
           record {
@@ -286,90 +293,97 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                 (λ pc. ((value p Rax ≡ 0 → ⊥) × (pc ≡ label_address at failed)) ⊎ ((value p Rax ≡ 0) × (pc ≡ to)))
                 (sym stands.shows.is_at) goes;
           })
-        (performs_code at has_code reads_image {Then = Testing failed to p} p agrees code is_at along
+        (performs-tree {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
+          {Then = Testing failed to p} p agrees code is_at along
           (plainly
             ◀ branches_to failed refl
               (λ differs. stops (refl, (λ _. refl), inl (not-zero _ differs, refl)))
               (λ same. record { from = λ ends. stops (refl, (λ _. refl), inr (is-zero _ same, ends)) })))
 
+-- ## The room
+
+-- From the call on.
+abbrev Asks : Label → Fragment
+Asks failed = CallsHost 9 [] Int ▹ Is (Alu Cmp Rax (Imm (pos 0))) ▹ RefersToLabel (JumpIf NotEqual) failed
+
+record HasProbe (probe : ℕ) (now : Process) (last : Core) : Type 0 where
+  pub bytes : last.bytes ≡ now.bytes
+  pub registers : (r : Register) → last.register r ≡ cond (eqb (number r) 13) probe (value now r)
+
+record HasLeft (bottom top : ℕ) (now : Process) (last : Core) : Type 0 where
+  pub bytes : last.bytes ≡ now.bytes
+  pub probe : last.register R13 ≡ bottom
+  pub top_is : last.register Rsp ≡ top - 16
+  pub arguments : (last.register Rdi ≡ top) × (last.register Rsi ≡ 16384) × (last.register Rdx ≡ 0)
+  pub registers : (r : Register) → is_kept (number r) ≡ true → last.register r ≡ value now r
+
+record HasTooLittle (now : Process) (last : Core) : Type 0 where
+  pub bytes : last.bytes ≡ now.bytes
+  pub registers : (r : Register) → is_kept (number r) ≡ true → last.register r ≡ value now r
+
+abbrev Leaving : Placement → Fragment → Label → (amount bottom top : ℕ) → (now : Process) → (pc : ℕ) → Core → Type 0
+Leaving at Rest failed amount bottom top now pc last =
+    ((pc ≡ label_address at failed) × HasTooLittle now last)
+    ⊎ ((bottom + amount + 32 ≤ top) × GoesOn at (Asks failed ▹ Rest) (HasLeft bottom top now) pc last)
+
+leaves-room : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    → (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable))
+    → {Rest : Fragment} (failed : Label) (amount bottom page : ℕ) (now : Process)
+    → wrap (value now Rsi / 2 ^ 14 * 2 ^ 14) ≡ page
+    → value now R13 ≡ bottom
+    → (16384 ≤ page) × (page < 2 ^ 47)
+    → bottom < 2 ^ 47
+    → amount < 2 ^ 31
+    → Performs
+        (task_to {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
+          (Leaving at Rest failed amount bottom (page - 16384) now))
+        ((RoundsDownToPages
+           ▹ Is (Lea Rdi (offset_from Rsi (negsuc 16383)))
+           ▹ Is (Lea Rcx (offset_from R13 (pos amount)))
+           ▹ Is (Alu Add Rcx (Imm (pos 32)))
+           ▹ Is (Alu Cmp Rcx (Reg Rdi))
+           ▹ RefersToLabel (JumpIf Above) failed)
+          ▹ ProtectsPage failed
+          ▹ Rest)
+        (core_of arm64_program (view now))
+leaves-room at has_code reads_image failed amount bottom page now is_page is_bottom some_page low few =
+    rounds_down page is_page
+    ◀ finds (page - 16384) (omega only some_page)
+    ◀ finds (bottom + amount) (omega only (is_bottom, low, few))
+    ◀ adds (bottom + amount + 32) refl (omega only (low, few))
+    ◀ λ _. plainly
+    ◀ branches_to failed refl
+        (λ _. stops (inl (refl, record {
+          bytes = refl;
+          registers = λ r kept.
+              rw (other-than (number r) 1 refl kept, other-than (number r) 7 refl kept, other-than (number r) 6 refl kept) refl;
+        })))
+        (λ fits.
+          let room : bottom + amount + 32 ≤ page - 16384 = (ltb-eq-false_iff _ _).0 fits in
+          finds (page - 16384 - 16) (omega only (some_page, room))
+          ◀ plainly
+          ◀ plainly
+          ◀ record {
+              from = λ code. stops (inr (
+                room,
+                record {
+                  to = _;
+                  code = code;
+                  holds = record {
+                    bytes = refl;
+                    probe = is_bottom;
+                    top_is = refl;
+                    arguments = (refl, refl, refl);
+                    registers = λ r kept.
+                        rw (other-than (number r) 2 refl kept, other-than (number r) 6 refl kept,
+                            other-than (number r) 4 refl kept, other-than (number r) 1 refl kept,
+                            other-than (number r) 7 refl kept) refl;
+                  };
+                }));
+            })
+
 mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
     (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
-  -- ## The room
-
-  -- From the call on.
-  abbrev Asks : Label → Fragment
-  Asks failed = CallsHost 9 [] Int ▹ Is (Alu Cmp Rax (Imm (pos 0))) ▹ RefersToLabel (JumpIf NotEqual) failed
-
-  record HasLeft (bottom top : ℕ) (now : Process) (last : Core) : Type 0 where
-    pub bytes : last.bytes ≡ now.bytes
-    pub probe : last.register R13 ≡ bottom
-    pub top_is : last.register Rsp ≡ top - 16
-    pub arguments : (last.register Rdi ≡ top) × (last.register Rsi ≡ 16384) × (last.register Rdx ≡ 0)
-    pub registers : (r : Register) → is_kept (number r) ≡ true → last.register r ≡ value now r
-
-  record HasTooLittle (now : Process) (last : Core) : Type 0 where
-    pub bytes : last.bytes ≡ now.bytes
-    pub registers : (r : Register) → is_kept (number r) ≡ true → last.register r ≡ value now r
-
-  abbrev Leaving : Fragment → Label → (amount bottom top : ℕ) → (now : Process) → (pc : ℕ) → Core → Type 0
-  Leaving Rest failed amount bottom top now pc last =
-      ((pc ≡ label_address at failed) × HasTooLittle now last)
-      ⊎ ((bottom + amount + 32 ≤ top) × GoesOn at (Asks failed ▹ Rest) (HasLeft bottom top now) pc last)
-
-  leaves-room : {Rest : Fragment} (failed : Label) (amount bottom page : ℕ) (now : Process)
-      → wrap (value now Rsi / 2 ^ 14 * 2 ^ 14) ≡ page
-      → value now R13 ≡ bottom
-      → (16384 ≤ page) × (page < 2 ^ 47)
-      → bottom < 2 ^ 47
-      → amount < 2 ^ 31
-      → Performs
-          (task_to {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
-            (Leaving Rest failed amount bottom (page - 16384) now))
-          ((RoundsDownToPages
-             ▹ Is (Lea Rdi (offset_from Rsi (negsuc 16383)))
-             ▹ Is (Lea Rcx (offset_from R13 (pos amount)))
-             ▹ Is (Alu Add Rcx (Imm (pos 32)))
-             ▹ Is (Alu Cmp Rcx (Reg Rdi))
-             ▹ RefersToLabel (JumpIf Above) failed)
-            ▹ ProtectsPage failed
-            ▹ Rest)
-          (core_of arm64_program (view now))
-  leaves-room failed amount bottom page now is_page is_bottom some_page low few =
-      rounds_down page is_page
-      ◀ finds (page - 16384) (omega only some_page)
-      ◀ finds (bottom + amount) (omega only (is_bottom, low, few))
-      ◀ adds (bottom + amount + 32) refl (omega only (low, few))
-      ◀ λ _. plainly
-      ◀ branches_to failed refl
-          (λ _. stops (inl (refl, record {
-            bytes = refl;
-            registers = λ r kept.
-                rw (other-than (number r) 1 refl kept, other-than (number r) 7 refl kept, other-than (number r) 6 refl kept) refl;
-          })))
-          (λ fits.
-            let room : bottom + amount + 32 ≤ page - 16384 = (ltb-eq-false_iff _ _).0 fits in
-            finds (page - 16384 - 16) (omega only (some_page, room))
-            ◀ plainly
-            ◀ plainly
-            ◀ record {
-                from = λ code. stops (inr (
-                  room,
-                  record {
-                    to = _;
-                    code = code;
-                    holds = record {
-                      bytes = refl;
-                      probe = is_bottom;
-                      top_is = refl;
-                      arguments = (refl, refl, refl);
-                      registers = λ r kept.
-                          rw (other-than (number r) 2 refl kept, other-than (number r) 6 refl kept,
-                              other-than (number r) 4 refl kept, other-than (number r) 1 refl kept,
-                              other-than (number r) 7 refl kept) refl;
-                    };
-                  }));
-              })
-
   -- ## The claim
 
   -- The page above the program's stack is protected.
@@ -421,33 +435,168 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
     keeps_stack = ap (λ (s : ℕ). s % 2 ^ 64) without.sp;
   }
 
-  claims-page : (failed : Label) {amount from to : ℕ} (p : Process)
-      → Reaches image at p.bound 9 Own.protect
-      → Reaches image at p.bound 0 Own.error_address
-      → Agrees image (plain readable writable) p
-      → HasDepth readable writable (value p R14) p.registers.sp
-      → value p R14 + 65536 ≤ p.registers.sp
-      -- The function runs above the page.
-      → p.frame_room + 128 ≤ 32768
+  -- ## What a claim needs
+
+  -- `p` is the process at the claim's first word, or at its third.
+  pub record CanClaim (p : Process) : Type 0 where
+    pub agrees : Agrees image (plain readable writable) p
+    pub protect : Reaches image at p.bound 9 Own.protect
+    pub error_address : Reaches image at p.bound 0 Own.error_address
+    pub depth : HasDepth readable writable (value p R14) p.registers.sp
+    pub deep : value p R14 + 65536 ≤ p.registers.sp
+    -- The function runs above the page.
+    pub room : p.frame_room + 128 ≤ 32768
+    pub code_apart : (a : ℕ) → in_range image.code a ≡ true → (a < value p R14) ⊎ (p.registers.sp ≤ a)
+
+  -- ## Its first two words
+
+  -- `q` is the process behind them.
+  pub record HasSettled (p q : Process) : Type 0 where
+    pub same : q ≡ running_with p q.registers q.bytes
+    pub sp : q.registers.sp ≡ p.registers.sp
+    pub registers : (n : ℕ) → n < 16 → q.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64
+    pub bytes : (c : ℕ) → (c < p.registers.sp - 128 - p.frame_room) ⊎ (p.registers.sp ≤ c) → q.bytes c ≡ p.bytes c
+
+  pub settle-may : {p : Process} → CanClaim p → MayAll readable writable settles (view p)
+  settle-may {p} can =
+      let low = can.depth.is_low in
+      let deep = can.deep in
+      ((record {
+          each = λ a above below. can.depth.writes a (omega only (low, deep, above)) (omega only (low, deep, below));
+          is_low = omega only (low, deep);
+        },
+        stack-aligned p.registers can.depth.is_aligned,
+        tt),
+       ((record {
+           each = λ a above below. can.depth.reads a (omega only (low, deep, above)) (omega only (low, deep, below));
+           is_low = omega only (low, deep);
+         },
+         stack-aligned (left settle_store (view p)).registers (omega only (can.depth.is_aligned, low, deep)),
+         tt),
+        tt))
+
+  pub has-settled : {p q : Process} → CanClaim p → q ≡ running_with p q.registers q.bytes
+      → view q ≡ after_all settles (view p)
+      → HasSettled p q
+  has-settled {p} can same is =
+      let low = can.depth.is_low in
+      let deep = can.deep in
+      record {
+        same = same;
+        sp = ap (λ (c : Cpu Registers). c.registers.sp) is ∙ omega only (low, deep);
+        registers = λ n small. ap (λ (c : Cpu Registers). c.registers.x n % 2 ^ 64) is ∙ settle-keeps (view p) n small;
+        bytes = λ c out.
+            ap (λ (it : Cpu Registers). it.bytes c) is
+            ∙ stored-outside 8 (wrap (base p.registers 31 + signed 9 496)) _ p.bytes c (omega only (out, low, deep));
+      }
+
+  -- So the claim after them is one of the process before.
+  mod _ {p q : Process} (settled : HasSettled p q) where
+    settled-frame : q.frame_room ≡ p.frame_room
+    settled-frame = ap (λ (r : Process). r.frame_room) settled.same
+
+    pub still-claims : Agrees image (plain readable writable) q → CanClaim p → CanClaim q
+    still-claims agrees can =
+        let sp = settled.sp in
+        let probe : value q R14 ≡ value p R14 = settled.registers 14 (omega only) in
+        record {
+          agrees = agrees;
+          protect = carry-slot {p = p} {q = q} settled.same can.protect;
+          error_address = carry-slot {p = p} {q = q} settled.same can.error_address;
+          depth =
+              subst (λ s. HasDepth readable writable (value q R14) s) (sym sp)
+                (subst (λ b. HasDepth readable writable b p.registers.sp) (sym probe) can.depth);
+          deep = omega only (probe, sp, can.deep);
+          room = omega only (settled-frame, can.room);
+          code_apart = λ a in_code. subst (λ s. (a < value q R14) ⊎ (s ≤ a)) (sym sp)
+              (subst (λ b. (a < b) ⊎ (p.registers.sp ≤ a)) (sym probe) (can.code_apart a in_code));
+        }
+
+    pub claimed-before : {amount to : ℕ} {f : Process} → HasClaimed amount to q f → HasClaimed amount to p f
+    claimed-before {amount = amount} {f = f} claimed =
+        let sp = settled.sp in
+        let top = claimed_top p.registers.sp in
+        let probe : value q R14 ≡ value p R14 = settled.registers 14 (omega only) in
+        record {
+          leaves =
+              subst (λ s. value p R14 + amount + 16416 ≤ claimed_top s) sp
+                (subst (λ v. v + amount + 16416 ≤ claimed_top q.registers.sp) probe claimed.leaves);
+          is_at = claimed.is_at;
+          agrees =
+              subst (λ s. Agrees image (plain (without_page readable (claimed_top s)) (without_page writable (claimed_top s))) f)
+                sp claimed.agrees;
+          same =
+              claimed.same
+              ∙ ap (λ s. protected_by q (claimed_top s) f.registers f.bytes) sp
+              ∙ ap (λ (r : Process). protected_by r top f.registers f.bytes) settled.same;
+          sp = claimed.sp ∙ sp;
+          probe = claimed.probe ∙ ap (λ (b : ℕ). b + 16384) probe;
+          top_is = claimed.top_is ∙ ap (λ s. claimed_top s - 16) sp;
+          registers = λ n small is. claimed.registers n small is ∙ settled.registers n small;
+          bytes = λ c small stays out.
+              claimed.bytes c small
+                (subst
+                  (λ s. Stays (plain (without_page readable (claimed_top s)) (without_page writable (claimed_top s)))
+                    q.errno_at c)
+                  (sym sp)
+                  (carry-stays {readable = without_page readable top} {writable = without_page writable top} {p = p} {q = q} c
+                    settled.same stays))
+                (omega only (out, sp, settled-frame))
+              ∙ settled.bytes c out;
+        }
+
+    pub without-before : {failed : Label} {f : Process} → IsWithout failed q f → IsWithout failed p f
+    without-before {f = f} without = record {
+      is_at = without.is_at;
+      agrees = without.agrees;
+      same = onward {p = p} {q = q} {last = f} settled.same without.same;
+      sp = without.sp ∙ settled.sp;
+      registers = λ n small is. without.registers n small is ∙ settled.registers n small;
+      bytes = λ c small stays out.
+          without.bytes c small
+            (carry-stays {readable = readable} {writable = writable} {p = p} {q = q} c settled.same stays)
+            (omega only (out, settled.sp, settled-frame))
+          ∙ settled.bytes c out;
+    }
+
+  -- ## Up to the call
+
+  -- `p` is the process at the claim's third word, and `c` the one right before the call that protects the page.
+  pub record IsAsking (failed : Label) (amount to : ℕ) (p c : Process) : Type 0 where
+    pub agrees : Agrees image (plain readable writable) c
+    pub same : c ≡ running_with p c.registers c.bytes
+    pub sp : c.registers.sp ≡ p.registers.sp
+    pub fits : value p R14 + 16384 + amount + 32 ≤ claimed_top p.registers.sp
+    pub probe : value c R13 ≡ value p R14 + 16384
+    pub top_is : value c Rsp ≡ claimed_top p.registers.sp - 16
+    pub arguments : (value c Rdi ≡ claimed_top p.registers.sp) × (value c Rsi ≡ 16384) × (value c Rdx ≡ 0)
+    pub registers : (n : ℕ) → n < 16 → is_kept n ≡ true → c.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64
+    pub bytes : (a : ℕ) → c.bytes a ≡ p.bytes a
+    pub end : ℕ
+    pub laid : BlockLayout image at 9 [] Int c.registers.pc end
+    pub is_aligned : c.registers.pc % 4 ≡ 0
+    pub is_low : end < 2 ^ 47
+    pub to_test : Tests failed to at end to
+
+  pub asks-page : (failed : Label) {amount from to : ℕ} (p : Process)
+      → CanClaim p
       → amount < 2 ^ 31
-      → ((a : ℕ) → in_range image.code a ≡ true → (a < value p R14) ⊎ (p.registers.sp ≤ a))
       → Claims (pos amount) failed at from to
       → p.registers.pc ≡ from
-      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
-      → ((registers : Registers) (bytes : Bytes) → Along (protected_by p (claimed_top p.registers.sp) registers bytes))
-      → ProcRuns Along (λ f. HasClaimed amount to p f ⊎ IsWithout failed p f) p
-  claims-page failed {amount} {from} {to} p protect error_address agrees depth deep room few code_apart code is_at along
-      along_after =
+      → Steady Along p
+      → Tree image (plain readable nothing) Along (λ c. IsAsking failed amount to p c ⊎ IsWithout failed p c) p
+  asks-page failed {amount} {from} {to} p can few code is_at along =
       let sp = p.registers.sp in
       let bottom = value p R14 in
       let page = (sp - 32768) / 16384 * 16384 in
-      let top = claimed_top sp in
-      let low = depth.is_low in
-      let (top_aligned, top_low, top_high) = top-is sp (omega only deep) in
-      then-runs
-        (moves {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
-          {Code = Is (Lea R13 (offset_from R14 (pos 16384))) ▹ (LeavesRoom (pos amount) failed ▹ ProtectsPage failed) ▹ Ends to}
-          {Rest = (LeavesRoom (pos amount) failed ▹ ProtectsPage failed) ▹ Ends to} {from = from} {to = to} R13 (bottom + 16384) p agrees
+      let low = can.depth.is_low in
+      let deep = can.deep in
+      then-tree
+        (performs-tree {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
+          {Code =
+            Is (Lea R13 (offset_from R14 (pos 16384))) ▹ (LeavesRoom (pos amount) failed ▹ ProtectsPage failed) ▹ Ends to}
+          {Then = GoesOn at ((LeavesRoom (pos amount) failed ▹ ProtectsPage failed) ▹ Ends to) (HasProbe (bottom + 16384) p)}
+          {from = from} {to = to} p can.agrees
           (record {
             middle = code.middle;
             first = code.first;
@@ -460,15 +609,22 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
             holds = record { bytes = refl; registers = λ _. refl };
           }) })))
         λ q1 one.
-      let looks = one.code.first.first in
+      let code1 : ((LeavesRoom (pos amount) failed ▹ ProtectsPage failed) ▹ Ends to) at q1.registers.pc one.there.to =
+            subst (λ pc. ((LeavesRoom (pos amount) failed ▹ ProtectsPage failed) ▹ Ends to) at pc one.there.to)
+              (sym one.shows.is_at) one.there.code in
+      let registers1 : (r : Register) → value q1 r ≡ cond (eqb (number r) 13) (bottom + 16384) (value p r) =
+            λ r. ap (λ (g : Register → ℕ). g r) one.shows.register ∙ one.there.holds.registers r in
+      let bytes1 : (c : ℕ) → q1.bytes c ≡ p.bytes c =
+            λ c. ap (λ (g : ℕ → ℕ). g c) (one.bytes ∙ one.there.holds.bytes) in
+      let looks = code1.first.first in
       let after_looks = looks.rest in
       let (words, words_end) = words-words {image = image} {at = at} has_code (are-words below_words refl) looks.first in
       let words_low = words-low {at = at} looks.first in
       let aligned1 : q1.registers.pc % 4 ≡ 0 = omega only (words_end, after_looks.first.first.is_aligned) in
       let kept = after_all looks_below (view q1) in
-      then-runs
-        (bridge-in-order (view q1)
-          (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ kept} below-means
+      then-tree
+        (tree-in-order reads-only (view q1)
+          (all-run {image = image} {readable = readable} {writable = nothing} {Then = λ c. c ≡ kept} below-means
             q1.registers.pc (view q1) words refl aligned1 (omega only (words_end, words_low)) (tt, (tt, tt)) refl)
           q1 refl one.agrees (carry-along {Along = Along} {p = p} {q = q1} one.same along))
         λ q2 (agrees2, is2, more2).
@@ -480,29 +636,19 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let rsi2 : value q2 Rsi ≡ sp - 32768 =
           ap (λ (c : Cpu Registers). c.registers.x 6 % 2 ^ 64) is2 ∙ omega only (one.sp, low, deep) in
       let probe2 : value q2 R13 ≡ bottom + 16384 =
-          ap (λ (c : Cpu Registers). c.registers.x 13 % 2 ^ 64) is2 ∙ one.registers R13 in
+          ap (λ (c : Cpu Registers). c.registers.x 13 % 2 ^ 64) is2 ∙ registers1 R13 in
       let kept2 : (r : Register) → is_kept (number r) ≡ true → value q2 r ≡ value p r = λ r is.
           ap (λ (c : Cpu Registers). c.registers.x (number r) % 2 ^ 64) is2
           ∙ rw (other-than (number r) 6 refl is) refl
-          ∙ one.registers r
+          ∙ registers1 r
           ∙ rw (other-than (number r) 13 refl is) refl in
-      let bytes2 : (c : ℕ) → q2.bytes c ≡ p.bytes c = λ c. ap (λ (it : Cpu Registers). it.bytes c) is2 ∙ one.bytes c in
-      then-runs
-        (performs_code at has_code reads_image
-          {Then = Leaving (Ends to) failed amount (bottom + 16384) (page - 16384) q2} {to = one.to} q2 agrees2
-          (record {
-            middle = one.code.first.middle;
-            first = after_looks;
-            rest = record { middle = one.code.middle; first = one.code.first.rest; rest = one.code.rest };
-          })
-          pc2 (carry-along {Along = Along} {p = p} {q = q2} same2 along)
-          (leaves-room {Rest = Ends to} failed amount (bottom + 16384) page q2 (omega only (rsi2, low)) probe2
-            (omega only (deep, low)) (omega only (deep, low)) few))
-        λ q3 stands. elim stands.there [
-          | inl (gives_up, little) ↦
-              let same3 : q3 ≡ running_with p q3.registers q3.bytes =
-                  onward {p = p} {q = q2} {last = q3} same2 stands.same in
-              ProcRuns.arrives (inr (record {
+      let bytes2 : (c : ℕ) → q2.bytes c ≡ p.bytes c = λ c. ap (λ (it : Cpu Registers). it.bytes c) is2 ∙ bytes1 c in
+      weaken-tree
+        (λ q3 stands.
+          let same3 : q3 ≡ running_with p q3.registers q3.bytes =
+              onward {p = p} {q = q2} {last = q3} same2 stands.same in
+          elim stands.there [
+            | inl (gives_up, little) ↦ inr (record {
                 is_at = stands.shows.is_at ∙ gives_up;
                 agrees = stands.agrees;
                 same = same3;
@@ -510,195 +656,298 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                 registers = by-number (λ n. is_kept n ≡ true → q3.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64)
                     (λ r is. ap (λ (g : Register → ℕ). g r) stands.shows.register ∙ little.registers r is ∙ kept2 r is);
                 bytes = λ c _ _ _. ap (λ (g : ℕ → ℕ). g c) (stands.bytes ∙ little.bytes) ∙ bytes2 c;
-              }))
-          | inr (fits, goes) ↦
-              let same3 : q3 ≡ running_with p q3.registers q3.bytes =
-                  onward {p = p} {q = q2} {last = q3} same2 stands.same in
-              let sp3 : q3.registers.sp ≡ sp = stands.sp ∙ sp2 in
-              let reads3 : (r : Register) → value q3 r ≡ stands.core.register r =
-                  λ r. ap (λ (g : Register → ℕ). g r) stands.shows.register in
-              let kept3 : (n : ℕ) → n < 16 → is_kept n ≡ true → q3.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64 =
-                  by-number (λ n. is_kept n ≡ true → q3.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64)
-                    (λ r is. reads3 r ∙ goes.holds.registers r is ∙ kept2 r is) in
-              let bytes3 : (c : ℕ) → q3.bytes c ≡ p.bytes c =
-                  λ c. ap (λ (g : ℕ → ℕ). g c) (stands.bytes ∙ goes.holds.bytes) ∙ bytes2 c in
-              let frame3 : q3.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) same3 in
-              let errno3 : q3.errno_at ≡ p.errno_at = ap (λ (r : Process). r.errno_at) same3 in
-              let along3 = carry-along {Along = Along} {p = p} {q = q3} same3 along in
-              let asks = goes.code.first in
-              let test = asks.rest.first in
-              let laid = block-layout {image = image} {at = at} {slot = 9} {changes = []} {answer = Int} has_code (omega only)
-                    refl asks.first in
-              let test_low : asks.middle < 2 ^ 47 = omega only test.has_text.in_user_space in
-              let pc_aligned : stands.pc % 4 ≡ 0 = omega only (laid.ends, test.is_aligned) in
-              let to_test : ((Is (Alu Cmp Rax (Imm (pos 0))) ▹ RefersToLabel (JumpIf NotEqual) failed) ▹ Ends to)
-                    at asks.middle to =
-                  record { middle = goes.code.middle; first = asks.rest; rest = goes.code.rest } in
-              let stack3 : HasStack readable writable q3.registers.sp q3.pages q3.frame_room =
-                  carry-stack {p = p} {q = q3} same3 sp3 (stack-of agrees depth (omega only (deep, room))) in
-              let writes3 = stack3.writes in
-              let base3 : q3.registers.sp % 2 ^ 64 ≡ sp = omega only (sp3, low) in
-              let room3 : q3.frame_room ≤ q3.registers.sp % 2 ^ 64 - 128 = omega only (base3, frame3, deep, room) in
-              let outside3 : (k : ℕ) → k < 4
-                    → in_frame (q3.registers.sp % 2 ^ 64 - 128) q3.frame_room (q3.errno_at + k) ≡ false =
-                  errno-outside bottom sp (q3.registers.sp % 2 ^ 64 - 128) q3.frame_room stands.agrees depth
-                    (omega only (base3, frame3, deep, room)) (omega only base3) in
-              plain-arrives {image = image} {readable = readable} {writable = writable} {Along = Along} {at = at} 9 Int
-                (carry-slot {p = p} {q = q3} same3 protect).function (Callee.own Own.protect) q3 stands.agrees has_code reads_image laid slot-9
-                stands.shows.is_at pc_aligned (omega only (laid.ends, test_low)) writes3 (carry-slot {p = p} {q = q3} same3 protect).holds
-                (carry-slot {p = p} {q = q3} same3 protect).is_bound along3
-                λ q arrived.
-              let same_q : q ≡ running_with p q.registers q.bytes =
-                  onward {p = p} {q = q3} {last = q} same3 arrived.same in
-              let x0 : reg q.registers 0 ≡ top = arrived.arguments 0 (omega only) ∙ reads3 Rdi ∙ goes.holds.arguments.0 in
-              let x1 : reg q.registers 1 ≡ 16384 = arrived.arguments 1 (omega only) ∙ reads3 Rsi ∙ goes.holds.arguments.1 in
-              let x2 : reg q.registers 2 ≡ 0 = arrived.arguments 2 (omega only) ∙ reads3 Rdx ∙ goes.holds.arguments.2 in
-              let frame_q : q.frame_room ≡ q3.frame_room = ap (λ (r : Process). r.frame_room) arrived.same in
-              let errno_q : q.errno_at ≡ q3.errno_at = ap (λ (r : Process). r.errno_at) arrived.same in
-              let pages_q : q.pages ≡ q3.pages = ap (λ (r : Process). r.pages) arrived.same in
-              let on_stack : (bottom ≤ top) × (top + 16384 ≤ sp) = omega only (fits, top_low) in
-              let leaves = leaves-page {p = q} bottom sp top arrived.agrees depth top_aligned on_stack code_apart in
-              let bytes_q : (c : ℕ) → q.bytes c ≡ (after_save (view q3)).bytes c =
-                  λ c. ap (λ (g : ℕ → ℕ). g c) arrived.bytes in
-              let before : (c : ℕ) → (c < sp - 128 - p.frame_room) ⊎ (sp ≤ c) → q.bytes c ≡ p.bytes c = λ c out.
-                  bytes_q c
-                  ∙ save-outside (view q3) c writes3.is_deep writes3.is_low (omega only (base3, out))
-                  ∙ bytes3 c in
-              calls-protect arrived.agrees
-                (arrived-room arrived stack3.frame) (subst Along (sym arrived.same) (along3 q.registers q.bytes))
-                {after = plain (without_page readable top) (without_page writable top)}
-                (record {
-                  is_aligned = ap (λ s. s % page_bytes) x0 ∙ top_aligned;
-                  is_page = x1;
-                  no_rights = ap (λ s. s % 2 ^ 32) x2;
-                  is_apart =
-                      rw (arrived.sp, frame_q, x0)
-                        (alone (frame-apart (q3.registers.sp % 2 ^ 64 - 128) q3.frame_room top page_bytes room3
-                          (inl (omega only (base3, frame3, top_low, room)))));
-                  is_ours = subst (λ a. is_own q (a / page_bytes) ≡ true) (omega only (x0, low, top_low))
-                      (own-if (λ it. it.write) (q.pages (wrap top / page_bytes))
-                        (arrived.agrees.writes top (depth.writes top on_stack.0 (omega only on_stack))).0);
+              })
+            | inr (fits, goes) ↦
+                let reads3 : (r : Register) → value q3 r ≡ stands.core.register r =
+                    λ r. ap (λ (g : Register → ℕ). g r) stands.shows.register in
+                let asks = goes.code.first in
+                let test = asks.rest.first in
+                let laid = block-layout {image = image} {at = at} {slot = 9} {changes = []} {answer = Int} has_code
+                      (omega only) refl asks.first in
+                inl (record {
+                  agrees = stands.agrees;
+                  same = same3;
+                  sp = stands.sp ∙ sp2;
+                  fits = omega only fits;
+                  probe = reads3 R13 ∙ goes.holds.probe;
+                  top_is = reads3 Rsp ∙ goes.holds.top_is;
+                  arguments = (reads3 Rdi ∙ goes.holds.arguments.0, reads3 Rsi ∙ goes.holds.arguments.1,
+                    reads3 Rdx ∙ goes.holds.arguments.2);
+                  registers = by-number (λ n. is_kept n ≡ true → q3.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64)
+                      (λ r is. reads3 r ∙ goes.holds.registers r is ∙ kept2 r is);
+                  bytes = λ c. ap (λ (g : ℕ → ℕ). g c) (stands.bytes ∙ goes.holds.bytes) ∙ bytes2 c;
+                  end = asks.middle;
+                  laid = subst (λ pc. BlockLayout image at 9 [] Int pc asks.middle) (sym stands.shows.is_at) laid;
+                  is_aligned = omega only (stands.shows.is_at, laid.ends, test.is_aligned);
+                  is_low = omega only test.has_text.in_user_space;
+                  to_test = record { middle = goes.code.middle; first = asks.rest; rest = goes.code.rest };
                 })
-                (subst
-                  (λ s. Leaves image (λ page. eqb page (s / page_bytes)) (plain readable writable)
-                    (plain (without_page readable top) (without_page writable top))) (sym x0) leaves)
-                arrived.is_bound
-                (λ a zero is came.
-                  let same_a : a ≡ protected_by p top a.registers a.bytes =
-                      is
-                      ∙ ap (λ (r : Process). protected_by r (reg q.registers 0) a.registers a.bytes) same_q
-                      ∙ ap (λ s. protected_by p s a.registers a.bytes) x0 in
-                  let reads_after : ReadsImage image (plain (without_page readable top) (without_page writable top)) =
-                      λ c x holds.
-                        let small = (arrived.agrees.fixed c x holds).1 in
-                        both _ _ (reads_image c x holds)
-                          (ap not (ap (λ d. eqb (d / page_bytes) (top / page_bytes)) {x = wrap c} (omega only small)
-                            ∙ leaves.holds c x holds)) in
-                  let still : (allows : ℕ → Bool) → HasBytes allows q3.registers.sp
-                        → HasBytes (without_page allows top) q3.registers.sp = λ allows has. record {
-                        is_deep = has.is_deep;
-                        is_low = has.is_low;
-                        is_aligned = has.is_aligned;
-                        each = λ c above under.
-                            both _ _ (has.each c above under)
-                              (ap not (off-page (wrap c) top top_aligned
-                                (inr (omega only (base3, top_low, above, under, low)))));
-                      } in
-                  then-runs
-                    (from-return (ends-call {image = image} {at = at} {readable = without_page readable top}
-                      {writable = without_page writable top} {Along = Along} Int q3 q a has_code reads_after laid pc_aligned
-                      test_low (still readable stack3.reads) (still writable writes3) (carry-slot {p = p} {q = q3} same3 error_address) outside3 arrived came
-                      (λ i inside.
-                        let place = wrap (q3.registers.sp % 2 ^ 64 - 128 - q3.frame_room + i) in
-                        still-writes came.same.pages place
-                          (ap (λ s. eqb (place / page_bytes) (s / page_bytes)) x0
-                            ∙ off-page place top top_aligned
-                                (inr (omega only (base3, frame3, top_low, room, inside, low))))
-                          (subst (λ (now : Pages). can_write now place ≡ true) (sym pages_q) (stack3.frame i inside)))
-                      (λ c _ _. bytes_q c)
-                      (λ registers bytes.
-                        subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same_a))
-                          (along_after registers bytes))))
-                    λ e ended.
-                  let same_e : e ≡ protected_by p top e.registers e.bytes =
-                      ended.same ∙ ap (λ (r : Process). running_with r e.registers e.bytes) same_a in
-                  let zero_e : word_from e ≡ 0 = ended.says.0 (omega only zero) ∙ zero in
-                  then-runs
-                    (tests {image = image} {readable = without_page readable top} {writable = without_page writable top}
-                      {Along = Along} at has_code reads_after failed e ended.agrees to_test ended.is_at
-                      (λ registers bytes.
-                        subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same_e))
-                          (along_after registers bytes)))
-                    λ f tested. elim tested.goes [
-                      | inl (differs, _) ↦ absurd (differs zero_e)
-                      | inr (_, at_end) ↦ ProcRuns.arrives (inl (record {
-                          leaves = omega only fits;
-                          is_at = at_end;
-                          agrees = tested.agrees;
-                          same = tested.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) same_e;
-                          sp = tested.sp ∙ ended.sp ∙ base3;
-                          probe = tested.registers 13 (omega only) ∙ ended.registers 13 (omega only) refl refl
-                              ∙ reads3 R13 ∙ goes.holds.probe;
-                          top_is = tested.registers 4 (omega only) ∙ ended.registers 4 (omega only) refl refl
-                              ∙ reads3 Rsp ∙ goes.holds.top_is;
-                          registers = λ n small is.
-                              tested.registers n small
-                              ∙ ended.registers n small (other-than n 0 refl is) (other-than n 11 refl is)
-                              ∙ kept3 n small is;
-                          bytes = λ c small stays out.
-                              tested.bytes c
-                              ∙ ended.bytes c small
-                                  (carry-stays {readable = without_page readable top} {writable = without_page writable top}
-                                    {p = p} {q = q3} c same3 stays)
-                                  (omega only (base3, frame3, out))
-                              ∙ before c out;
-                        }))
-                    ])
-                (λ a error is_error small returned minus is came.
-                  let same_a : a ≡ running_with p a.registers a.bytes =
-                      is ∙ ap (λ (r : Process). running_with r a.registers a.bytes) same_q in
-                  let pages_a : a.pages ≡ q3.pages = ap (λ (r : Process). r.pages) is ∙ pages_q in
-                  let number_a : load 4 a.errno_at a.bytes ≡ error =
-                      ap (λ e. load 4 e a.bytes) came.same.errno_at
-                      ∙ errno-says {q = q} {a = a} {expected = q.bytes} error returned came.same.errno_at
-                        (λ k early. rw (arrived.sp, frame_q, errno_q) (outside3 k early))
-                      ∙ omega only small in
-                  then-runs
-                    (from-return (ends-call {image = image} {at = at} {readable = readable} {writable = writable}
-                      {Along = Along} Int q3 q a
-                      has_code reads_image laid pc_aligned test_low stack3.reads writes3 (carry-slot {p = p} {q = q3} same3 error_address)
-                      outside3 arrived came
-                      (subst
-                        (λ now. Writable now (range (q3.registers.sp % 2 ^ 64 - 128 - q3.frame_room) q3.frame_room))
-                        (sym pages_a) stack3.frame)
-                      (λ c _ _. bytes_q c) (carry-along {Along = Along} {p = p} {q = a} same_a along)))
-                    λ e ended.
-                  let same_e : e ≡ running_with p e.registers e.bytes =
-                      onward {p = p} {q = a} {last = e} same_a ended.same in
-                  let word_e : word_from e ≡ 2 ^ 64 - error =
-                      ended.says.1 minus ∙ ap minus_errno number_a ∙ minus-small error is_error small in
-                  then-runs
-                    (tests {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
-                      failed e ended.agrees to_test ended.is_at (carry-along {Along = Along} {p = p} {q = e} same_e along))
-                    λ f tested. elim tested.goes [
-                      | inl (_, at_failed) ↦ ProcRuns.arrives (inr (record {
-                          is_at = at_failed;
-                          agrees = tested.agrees;
-                          same = onward {p = p} {q = e} {last = f} same_e tested.same;
-                          sp = tested.sp ∙ ended.sp ∙ base3;
-                          registers = λ n small_n is.
-                              tested.registers n small_n
-                              ∙ ended.registers n small_n (other-than n 0 refl is) (other-than n 11 refl is)
-                              ∙ kept3 n small_n is;
-                          bytes = λ c small_c stays out.
-                              tested.bytes c
-                              ∙ ended.bytes c small_c (carry-stays {readable = readable} {writable = writable} {p = p} {q = q3} c same3 stays)
-                                  (omega only (base3, frame3, out))
-                              ∙ before c out;
-                        }))
-                      | inr (zero, _) ↦ absurd (omega only (zero, word_e, small))
-                    ])
-        ]
+          ])
+        (performs-tree {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
+          {Then = Leaving at (Ends to) failed amount (bottom + 16384) (page - 16384) q2} {to = one.there.to} q2 agrees2
+          (record {
+            middle = code1.first.middle;
+            first = after_looks;
+            rest = record { middle = code1.middle; first = code1.first.rest; rest = code1.rest };
+          })
+          pc2 (carry-along {Along = Along} {p = p} {q = q2} same2 along)
+          (leaves-room {image = code_alone image} {readable = in_code image} {writable = nothing} {Along = Along} at
+            (has-code-alone has_code) reads-alone {Rest = Ends to} failed amount (bottom + 16384) page q2
+            (omega only (rsi2, low)) probe2 (omega only (deep, low)) (omega only (deep, low)) few))
+
+  -- ## The call
+
+  mod _ {failed : Label} {amount to : ℕ} {p c : Process} (can : CanClaim p) (asking : IsAsking failed amount to p c) where
+    abbrev pub page_top : ℕ
+    page_top = claimed_top p.registers.sp
+
+    pub asking-stack : HasStack readable writable c.registers.sp c.pages c.frame_room
+    asking-stack =
+        carry-stack {p = p} {q = c} asking.same asking.sp
+          (stack-of can.agrees can.depth (omega only (can.deep, can.room)))
+
+    asking-base : c.registers.sp % 2 ^ 64 ≡ p.registers.sp
+    asking-base = omega only (asking.sp, can.depth.is_low)
+
+    asking-frame : c.frame_room ≡ p.frame_room
+    asking-frame = ap (λ (r : Process). r.frame_room) asking.same
+
+    asking-outside : (k : ℕ) → k < 4 → in_frame (c.registers.sp % 2 ^ 64 - 128) c.frame_room (c.errno_at + k) ≡ false
+    asking-outside =
+        errno-outside (value p R14) p.registers.sp (c.registers.sp % 2 ^ 64 - 128) c.frame_room asking.agrees can.depth
+          (omega only (asking-base, asking-frame, can.deep, can.room)) (omega only asking-base)
+
+    page-place : (page_top % 16384 ≡ 0) × (page_top + 32768 + 16384 ≤ p.registers.sp) × (p.registers.sp < page_top + 65536)
+    page-place = top-is p.registers.sp (omega only can.deep)
+
+    on-stack : (value p R14 ≤ page_top) × (page_top + 16384 ≤ p.registers.sp)
+    on-stack = omega only (asking.fits, page-place.1)
+
+    -- The function's frame isn't on the page.
+    frame-off : (i : ℕ) → i < c.frame_room
+        → eqb (wrap (c.registers.sp % 2 ^ 64 - 128 - c.frame_room + i) / page_bytes) (page_top / page_bytes) ≡ false
+    frame-off i inside =
+        off-page (wrap (c.registers.sp % 2 ^ 64 - 128 - c.frame_room + i)) page_top page-place.0
+          (inr (omega only (asking-base, asking-frame, page-place.1, can.room, inside, can.depth.is_low)))
+
+    -- `q` is at the function's first instruction.
+    mod _ {q : Process}
+        (arrived : ArrivedWith image readable writable 0 (λ n. moved c.registers n) c.registers.pc (Callee.own Own.protect) c q)
+        where
+      asked-top : reg q.registers 0 ≡ page_top
+      asked-top = arrived.arguments 0 (omega only) ∙ asking.arguments.0
+
+      asked-frame : q.frame_room ≡ c.frame_room
+      asked-frame = ap (λ (r : Process). r.frame_room) arrived.same
+
+      asked-same : q ≡ running_with p q.registers q.bytes
+      asked-same = onward {p = p} {q = c} {last = q} asking.same arrived.same
+
+      before-call : (a : ℕ) → (a < p.registers.sp - 128 - p.frame_room) ⊎ (p.registers.sp ≤ a) → q.bytes a ≡ p.bytes a
+      before-call a out =
+          ap (λ (g : ℕ → ℕ). g a) arrived.bytes
+          ∙ save-outside (view c) a asking-stack.writes.is_deep asking-stack.writes.is_low (omega only (asking-base, out))
+          ∙ asking.bytes a
+
+      stack-page : Leaves image (λ page. eqb page (page_top / page_bytes)) (plain readable writable)
+          (plain (without_page readable page_top) (without_page writable page_top))
+      stack-page =
+          leaves-page {p = q} (value p R14) p.registers.sp page_top arrived.agrees can.depth page-place.0 on-stack can.code_apart
+
+      pub page-leaves : Leaves image (protected q) (plain readable writable)
+          (plain (without_page readable page_top) (without_page writable page_top))
+      page-leaves =
+          subst
+            (λ s. Leaves image (λ page. eqb page (s / page_bytes)) (plain readable writable)
+              (plain (without_page readable page_top) (without_page writable page_top)))
+            (sym asked-top) stack-page
+
+      pub asks-protect : AsksProtect q
+      asks-protect =
+          let x1 : reg q.registers 1 ≡ 16384 = arrived.arguments 1 (omega only) ∙ asking.arguments.1 in
+          let x2 : reg q.registers 2 ≡ 0 = arrived.arguments 2 (omega only) ∙ asking.arguments.2 in
+          let room_c : c.frame_room ≤ c.registers.sp % 2 ^ 64 - 128 =
+                omega only (asking-base, asking-frame, can.deep, can.room) in
+          record {
+            is_aligned = ap (λ s. s % page_bytes) asked-top ∙ page-place.0;
+            is_page = x1;
+            no_rights = ap (λ s. s % 2 ^ 32) x2;
+            is_apart =
+                rw (arrived.sp, asked-frame, asked-top)
+                  (alone (frame-apart (c.registers.sp % 2 ^ 64 - 128) c.frame_room page_top page_bytes room_c
+                    (inl (omega only (asking-base, asking-frame, page-place.1, can.room)))));
+            is_ours =
+                subst (λ a. is_own q (a / page_bytes) ≡ true) (omega only (asked-top, can.depth.is_low, page-place.1))
+                  (own-if (λ it. it.write) (q.pages (wrap page_top / page_bytes))
+                    (arrived.agrees.writes page_top (can.depth.writes page_top on-stack.0 (omega only on-stack))).0);
+          }
+
+      -- ## The way back
+
+      -- `a` is where the function has returned, and the page is protected.
+      pub page-granted : (a : Process)
+          → int_from a ≡ 0
+          → a ≡ after_protect q a
+          → Came image (protected q) (plain (without_page readable page_top) (without_page writable page_top)) q q.bytes a
+          → ((registers : Registers) (bytes : Bytes) → Along (protected_by p page_top registers bytes))
+          → Behind image (without_page readable page_top) (without_page writable page_top) Along (HasClaimed amount to p) a
+      page-granted a zero is came along_after =
+          let same_a : a ≡ protected_by p page_top a.registers a.bytes =
+                is
+                ∙ ap (λ (r : Process). protected_by r (reg q.registers 0) a.registers a.bytes) asked-same
+                ∙ ap (λ s. protected_by p s a.registers a.bytes) asked-top in
+          let pages_q : q.pages ≡ c.pages = ap (λ (r : Process). r.pages) arrived.same in
+          let reads_after : ReadsImage image (plain (without_page readable page_top) (without_page writable page_top)) =
+                λ d x holds.
+                  let small = (arrived.agrees.fixed d x holds).1 in
+                  both _ _ (reads_image d x holds)
+                    (ap not (ap (λ e. eqb (e / page_bytes) (page_top / page_bytes)) {x = wrap d} (omega only small)
+                      ∙ stack-page.holds d x holds)) in
+          let still : (allows : ℕ → Bool) → HasBytes allows c.registers.sp
+                → HasBytes (without_page allows page_top) c.registers.sp = λ allows has. record {
+                is_deep = has.is_deep;
+                is_low = has.is_low;
+                is_aligned = has.is_aligned;
+                each = λ d above under.
+                    both _ _ (has.each d above under)
+                      (ap not (off-page (wrap d) page_top page-place.0
+                        (inr (omega only (asking-base, page-place.1, above, under, can.depth.is_low)))));
+              } in
+          then-behind
+            (ends-call {image = image} {at = at} {readable = without_page readable page_top}
+              {writable = without_page writable page_top} {Along = Along} Int c q a has_code reads_after asking.laid
+              asking.is_aligned asking.is_low (still readable asking-stack.reads) (still writable asking-stack.writes)
+              (carry-slot {p = p} {q = c} asking.same can.error_address) asking-outside arrived came
+              (λ i inside.
+                let place = wrap (c.registers.sp % 2 ^ 64 - 128 - c.frame_room + i) in
+                still-writes came.same.pages place
+                  (ap (λ s. eqb (place / page_bytes) (s / page_bytes)) asked-top ∙ frame-off i inside)
+                  (subst (λ (now : Pages). can_write now place ≡ true) (sym pages_q) (asking-stack.frame i inside)))
+              (λ d _ _. ap (λ (g : ℕ → ℕ). g d) arrived.bytes)
+              (λ registers bytes.
+                subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same_a)) (along_after registers bytes)))
+            λ e ended.
+          let same_e : e ≡ protected_by p page_top e.registers e.bytes =
+                ended.same ∙ ap (λ (r : Process). running_with r e.registers e.bytes) same_a in
+          let zero_e : word_from e ≡ 0 = ended.says.0 (omega only zero) ∙ zero in
+          weaken-tree
+            (λ f tested. elim tested.goes [
+              | inl (differs, _) ↦ absurd (differs zero_e)
+              | inr (_, at_end) ↦ record {
+                  leaves = omega only asking.fits;
+                  is_at = at_end;
+                  agrees = tested.agrees;
+                  same = tested.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) same_e;
+                  sp = tested.sp ∙ ended.sp ∙ asking-base;
+                  probe = tested.registers 13 (omega only) ∙ ended.registers 13 (omega only) refl refl ∙ asking.probe;
+                  top_is = tested.registers 4 (omega only) ∙ ended.registers 4 (omega only) refl refl ∙ asking.top_is;
+                  registers = λ n small kept.
+                      tested.registers n small
+                      ∙ ended.registers n small (other-than n 0 refl kept) (other-than n 11 refl kept)
+                      ∙ asking.registers n small kept;
+                  bytes = λ d small stays out.
+                      tested.bytes d
+                      ∙ ended.bytes d small
+                          (carry-stays {readable = without_page readable page_top} {writable = without_page writable page_top}
+                            {p = p} {q = c} d asking.same stays)
+                          (omega only (asking-base, asking-frame, out))
+                      ∙ before-call d out;
+                }
+            ])
+            (tests {image = image} {readable = without_page readable page_top} {writable = without_page writable page_top}
+              {Along = Along} at has_code reads_after failed e ended.agrees asking.to_test ended.is_at
+              (λ registers bytes.
+                subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same_e)) (along_after registers bytes)))
+
+      -- Here macOS refused.
+      pub page-refused : (a : Process) (error : ℕ)
+          → 0 < error → error < 4096
+          → Returns q q.bytes (some error) a
+          → int_from a ≡ 2 ^ 32 - 1
+          → a ≡ record q { registers = a.registers; bytes = a.bytes; activity = running }
+          → Came image nothing_gone (plain readable writable) q q.bytes a
+          → Steady Along p
+          → Behind image readable writable Along (IsWithout failed p) a
+      page-refused a error is_error small returned minus is came along =
+          let same_a : a ≡ running_with p a.registers a.bytes =
+                is ∙ ap (λ (r : Process). running_with r a.registers a.bytes) asked-same in
+          let errno_q : q.errno_at ≡ c.errno_at = ap (λ (r : Process). r.errno_at) arrived.same in
+          let pages_a : a.pages ≡ c.pages =
+                ap (λ (r : Process). r.pages) is ∙ ap (λ (r : Process). r.pages) arrived.same in
+          let number_a : load 4 a.errno_at a.bytes ≡ error =
+                ap (λ e. load 4 e a.bytes) came.same.errno_at
+                ∙ errno-says {q = q} {a = a} {expected = q.bytes} error returned came.same.errno_at
+                  (λ k early. rw (arrived.sp, asked-frame, errno_q) (asking-outside k early))
+                ∙ omega only small in
+          then-behind
+            (ends-call {image = image} {at = at} {readable = readable} {writable = writable} {Along = Along} Int c q a has_code
+              reads_image asking.laid asking.is_aligned asking.is_low asking-stack.reads asking-stack.writes
+              (carry-slot {p = p} {q = c} asking.same can.error_address) asking-outside arrived came
+              (subst
+                (λ now. Writable now (range (c.registers.sp % 2 ^ 64 - 128 - c.frame_room) c.frame_room)) (sym pages_a)
+                asking-stack.frame)
+              (λ d _ _. ap (λ (g : ℕ → ℕ). g d) arrived.bytes) (carry-along {Along = Along} {p = p} {q = a} same_a along))
+            λ e ended.
+          let same_e : e ≡ running_with p e.registers e.bytes = onward {p = p} {q = a} {last = e} same_a ended.same in
+          let word_e : word_from e ≡ 2 ^ 64 - error =
+                ended.says.1 minus ∙ ap minus_errno number_a ∙ minus-small error is_error small in
+          weaken-tree
+            (λ f tested. elim tested.goes [
+              | inl (_, at_failed) ↦ record {
+                  is_at = at_failed;
+                  agrees = tested.agrees;
+                  same = onward {p = p} {q = e} {last = f} same_e tested.same;
+                  sp = tested.sp ∙ ended.sp ∙ asking-base;
+                  registers = λ n small_n kept.
+                      tested.registers n small_n
+                      ∙ ended.registers n small_n (other-than n 0 refl kept) (other-than n 11 refl kept)
+                      ∙ asking.registers n small_n kept;
+                  bytes = λ d small_d stays out.
+                      tested.bytes d
+                      ∙ ended.bytes d small_d
+                          (carry-stays {readable = readable} {writable = writable} {p = p} {q = c} d asking.same stays)
+                          (omega only (asking-base, asking-frame, out))
+                      ∙ before-call d out;
+                }
+              | inr (zero, _) ↦ absurd (omega only (zero, word_e, small))
+            ])
+            (tests {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image failed e
+              ended.agrees asking.to_test ended.is_at (carry-along {Along = Along} {p = p} {q = e} same_e along))
+
+  -- ## With one thread
+
+  claims-page : (failed : Label) {amount from to : ℕ} (p : Process)
+      → CanClaim p
+      → amount < 2 ^ 31
+      → Claims (pos amount) failed at from to
+      → p.registers.pc ≡ from
+      → Steady Along p
+      → ((registers : Registers) (bytes : Bytes) → Along (protected_by p (claimed_top p.registers.sp) registers bytes))
+      → ProcRuns Along (λ f. HasClaimed amount to p f ⊎ IsWithout failed p f) p
+  claims-page failed p can few code is_at along along_after =
+      then-runs (forget (asks-page failed p can few code is_at along)) λ c reached. elim reached [
+        | inr without ↦ ProcRuns.arrives (inr without)
+        | inl asking ↦
+            let along_c = carry-along {Along = Along} {p = p} {q = c} asking.same along in
+            let protect_c = carry-slot {p = p} {q = c} asking.same can.protect in
+            let stack = asking-stack can asking in
+            plain-arrives {image = image} {readable = readable} {writable = writable} {Along = Along} {at = at} 9 Int
+              protect_c.function (Callee.own Own.protect) c asking.agrees has_code reads_image asking.laid slot-9 refl
+              asking.is_aligned (omega only (asking.laid.ends, asking.is_low)) stack.writes protect_c.holds
+              protect_c.is_bound along_c
+              λ q arrived.
+            calls-protect arrived.agrees (arrived-room arrived stack.frame)
+              (subst Along (sym arrived.same) (along_c q.registers q.bytes))
+              {after = plain (without_page readable (claimed_top p.registers.sp))
+                (without_page writable (claimed_top p.registers.sp))}
+              (asks-protect can asking arrived) (page-leaves can asking arrived) arrived.is_bound
+              (λ a zero is came.
+                weaken-runs (λ _ claimed. inl claimed)
+                  (from-return (page-granted can asking arrived a zero is came along_after)))
+              (λ a error is_error small returned minus is came.
+                weaken-runs (λ _ without. inr without)
+                  (from-return (page-refused can asking arrived a error is_error small returned minus is came along)))
+      ]
 
   pub claims-stack : (failed : Label) {amount from to : ℕ} (p : Process)
       → Reaches image at p.bound 9 Own.protect
@@ -717,9 +966,15 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       → ProcRuns Along (λ f. HasClaimed amount to p f ⊎ IsWithout failed p f) p
   claims-stack failed {amount} {from} {to} p protect error_address agrees depth deep room few code_apart code is_at along
       along_after =
-      let sp = p.registers.sp in
-      let top = claimed_top sp in
-      let low = depth.is_low in
+      let can : CanClaim p = record {
+            agrees = agrees;
+            protect = protect;
+            error_address = error_address;
+            depth = depth;
+            deep = deep;
+            room = room;
+            code_apart = code_apart;
+          } in
       let now = view p in
       let first = left settle_store now in
       let settled = after_all settles now in
@@ -729,88 +984,28 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let (word1, others) = split words in
       let (word2, _) = split others in
       let second : first.registers.pc ≡ from + 4 = omega only (is_at, words_end, words_low) in
+      let (may_store, may_load, _) = settle-may can in
       then-runs
         (bridge-keeps {Then = λ c. c ≡ settled} now
-          (on (first_step (word_at is_at word1) (omega only (is_at, aligned)) settle_store-decodes refl
-            (record {
-                each = λ a above below. depth.writes a (omega only (low, deep, above)) (omega only (low, deep, below));
-                is_low = omega only (low, deep);
-              },
-              stack-aligned now.registers depth.is_aligned,
-              tt)
-            (on (first_step (word_at second word2) (omega only (second, aligned)) settle_load-decodes refl
-              (record {
-                 each = λ a above below. depth.reads a (omega only (low, deep, above)) (omega only (low, deep, below));
-                 is_low = omega only (low, deep);
-               },
-               stack-aligned first.registers (omega only (depth.is_aligned, low, deep)),
-               tt)
+          (on (first_step (word_at is_at word1) (omega only (is_at, aligned)) settle_store-decodes refl may_store
+            (on (first_step (word_at second word2) (omega only (second, aligned)) settle_load-decodes refl may_load
               (Runs.arrives refl)))))
           p refl agrees along)
         λ q (agrees_q, is_q, same_q).
-      let sp_q : q.registers.sp ≡ sp = ap (λ (c : Cpu Registers). c.registers.sp) is_q ∙ omega only (low, deep) in
+      let has : HasSettled p q = has-settled can same_q is_q in
       let pc_q : q.registers.pc ≡ code.middle =
           ap (λ (c : Cpu Registers). c.registers.pc) is_q
           ∙ omega only (is_at, words_end, words_low) in
-      let kept_q : (n : ℕ) → n < 16 → q.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64 =
-          λ n small. ap (λ (c : Cpu Registers). c.registers.x n % 2 ^ 64) is_q ∙ settle-keeps now n small in
-      let probe_q : value q R14 ≡ value p R14 = kept_q 14 (omega only) in
-      let bytes_q : (c : ℕ) → (c < sp - 128 - p.frame_room) ⊎ (sp ≤ c) → q.bytes c ≡ p.bytes c = λ c out.
-          ap (λ (it : Cpu Registers). it.bytes c) is_q
-          ∙ stored-outside 8 (wrap (base p.registers 31 + signed 9 496)) _ p.bytes c (omega only (out, low, deep)) in
-      let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) same_q in
       weaken-runs
         (λ f done. elim done [
-          | inl claimed ↦ inl (record {
-              leaves =
-                  subst (λ s. value p R14 + amount + 16416 ≤ claimed_top s) sp_q
-                    (subst (λ v. v + amount + 16416 ≤ claimed_top q.registers.sp) probe_q claimed.leaves);
-              is_at = claimed.is_at;
-              agrees =
-                  subst (λ s. Agrees image (plain (without_page readable (claimed_top s)) (without_page writable (claimed_top s))) f)
-                    sp_q claimed.agrees;
-              same =
-                  claimed.same
-                  ∙ ap (λ s. protected_by q (claimed_top s) f.registers f.bytes) sp_q
-                  ∙ ap (λ (r : Process). protected_by r top f.registers f.bytes) same_q;
-              sp = claimed.sp ∙ sp_q;
-              probe = claimed.probe ∙ ap (λ (b : ℕ). b + 16384) probe_q;
-              top_is = claimed.top_is ∙ ap (λ s. claimed_top s - 16) sp_q;
-              registers = λ n small is. claimed.registers n small is ∙ kept_q n small;
-              bytes = λ c small stays out.
-                  claimed.bytes c small
-                    (subst
-                      (λ s. Stays (plain (without_page readable (claimed_top s)) (without_page writable (claimed_top s))) q.errno_at c)
-                      (sym sp_q)
-                      (carry-stays {readable = without_page readable top} {writable = without_page writable top} {p = p} {q = q} c
-                        same_q stays))
-                    (omega only (out, sp_q, frame_q))
-                  ∙ bytes_q c out;
-            })
-          | inr without ↦ inr (record {
-              is_at = without.is_at;
-              agrees = without.agrees;
-              same = onward {p = p} {q = q} {last = f} same_q without.same;
-              sp = without.sp ∙ sp_q;
-              registers = λ n small is. without.registers n small is ∙ kept_q n small;
-              bytes = λ c small stays out.
-                  without.bytes c small
-                    (carry-stays {readable = readable} {writable = writable} {p = p} {q = q} c same_q stays)
-                    (omega only (out, sp_q, frame_q))
-                  ∙ bytes_q c out;
-            })
+          | inl claimed ↦ inl (claimed-before has claimed)
+          | inr without ↦ inr (without-before has without)
         ])
-        (claims-page failed {amount = amount} {to = to} q
-          (carry-slot {p = p} {q = q} same_q protect) (carry-slot {p = p} {q = q} same_q error_address) agrees_q
-          (subst (λ s. HasDepth readable writable (value q R14) s) (sym sp_q)
-            (subst (λ b. HasDepth readable writable b sp) (sym probe_q) depth))
-          (omega only (probe_q, sp_q, deep)) (omega only (frame_q, room)) few
-          (λ a in_code. subst (λ s. (a < value q R14) ⊎ (s ≤ a)) (sym sp_q)
-            (subst (λ b. (a < b) ⊎ (sp ≤ a)) (sym probe_q) (code_apart a in_code)))
-          code.rest pc_q (carry-along {Along = Along} {p = p} {q = q} same_q along)
+        (claims-page failed {amount = amount} {to = to} q (still-claims has agrees_q can) few code.rest pc_q
+          (carry-along {Along = Along} {p = p} {q = q} same_q along)
           (λ registers bytes.
             subst Along
               (sym
-                (ap (λ s. protected_by q (claimed_top s) registers bytes) sp_q
-                  ∙ ap (λ (r : Process). protected_by r top registers bytes) same_q))
+                (ap (λ s. protected_by q (claimed_top s) registers bytes) has.sp
+                  ∙ ap (λ (r : Process). protected_by r (claimed_top p.registers.sp) registers bytes) same_q))
               (along_after registers bytes)))

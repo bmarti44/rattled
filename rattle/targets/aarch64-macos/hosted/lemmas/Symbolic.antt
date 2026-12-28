@@ -38,7 +38,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
     pub agrees : Agrees image (plain readable writable) q
     pub same : q ≡ running_with p q.registers q.bytes
 
-  after : {Then : (pc : ℕ) → Core → Type 0} {p q last : Process}
+  pub after : {Then : (pc : ℕ) → Core → Type 0} {p q last : Process}
       → q ≡ running_with p q.registers q.bytes
       → q.registers.sp ≡ p.registers.sp
       → Stands Then q last
