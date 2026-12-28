@@ -17,7 +17,7 @@ from Arm64Threads.Proofs.Beside its use Matches, Simulates
 from Arm64Threads.Proofs.Names its use MayStay, Process, Step, fate_of, is_killed, snapshot
 from Arm64Threads.Proofs.WholeRuns its laws use followers-run, has-fair-run, is-by
 from Arm64Threads.Runs its.system use Defined, IsFair, IsNeverKilled, Path, Reachable, Run
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ
 from RattleBehavior.Behavior use Behavior, HangingCalls, Snapshot, Status
 from RattleInstances.Behavior use Allows, Source
 from RattleThreads.Machine use Host, Process as Middle
