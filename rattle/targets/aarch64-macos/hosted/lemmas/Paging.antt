@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the form of `Fresh`.
 
 -- The two blocks that change which pages the process has: `mmap` and `munmap`, each from its first word to its last.
 

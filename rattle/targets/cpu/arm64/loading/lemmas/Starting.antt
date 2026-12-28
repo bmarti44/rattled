@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Any image can be started: fill in every pointer, then say where the tables go.
 

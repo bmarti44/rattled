@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `reads-allowed` and `writes-allowed`.
 
 -- **The process describes what a sound thread does next.** `IsSound` holds of each state that threads' machine reaches, also of
 -- the one where the thread has begun this instruction. So the instruction may use what it touches, races with nobody, and keeps

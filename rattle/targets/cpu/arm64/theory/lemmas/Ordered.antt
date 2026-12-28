@@ -1,5 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `same_load`, `stored_at`, `same_store`, and much of the proofs of the loads and
+-- stores.
 
 -- Ordered loads and stores under any rights, at an aligned address: `STLR`, and `LDAR` or, where the build takes it, `LDAPUR`.
 -- `LDAPUR` may have an offset. The others' address is in X16.

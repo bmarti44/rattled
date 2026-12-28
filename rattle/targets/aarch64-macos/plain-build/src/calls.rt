@@ -1,5 +1,6 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
+// Parts are from roscopeco's port to ARM64: the list of calls.
 
 //! Which system calls a proved program may name on macOS, and whether it may start a thread. The model of a macOS process
 //! has no threads yet, and none of the calls whose buffers are in a list.

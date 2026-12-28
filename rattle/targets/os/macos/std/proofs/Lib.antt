@@ -1,5 +1,6 @@
 -- By the Rattled project: this is `library/std/proofs/Lib.antt` for macOS.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the list of names from `Wrappers`.
 
 mod proofs {𝓁} where
 pub mod Agreeing

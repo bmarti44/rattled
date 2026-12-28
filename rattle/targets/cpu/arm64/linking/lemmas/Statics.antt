@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: another import, and one more fact for the constants' addresses.
 
 -- What the constants hold once their pointers are filled in.
 

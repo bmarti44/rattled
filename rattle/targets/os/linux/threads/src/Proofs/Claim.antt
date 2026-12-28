@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `RunsAs`.
 
 -- The executable of a verified program with threads for ARM64 Linux keeps `main`'s contract. It is
 -- `os/linux/process/src/Proofs/Claim.antt` for threads. What the compiler proves of a file (`IsCompiledFrom`) is only a step on

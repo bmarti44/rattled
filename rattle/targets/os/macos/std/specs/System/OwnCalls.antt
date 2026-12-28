@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `listed_attributes`, `telling_status`, and some requests and lists of calls.
 
 -- The calls that std's contracts name and that another system names or asks in another way, as macOS has them.
 

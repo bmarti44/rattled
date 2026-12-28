@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: what measures the strings, and what looks at the stack's limit.
 
 -- The code that starts the process on macOS.
 

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the lemmas about loads of four bytes are new.
 
 -- A load after a store: of the same bytes, what was stored; of others, what was there.
 

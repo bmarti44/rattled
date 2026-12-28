@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `stored-outside`.
 
 -- Lists of bytes in memory: how a store writes a number's, what a part of a list that was read is, and that writing back what
 -- is there changes nothing.

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `cache_growth` is in `specs/Setting.antt`.
 
 -- The same as `Runtime.antt` in `x64_linking`, which can't be checked along with an arm64 assembler.
 

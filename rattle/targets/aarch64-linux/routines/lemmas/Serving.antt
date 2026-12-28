@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the steps of `long-is`.
 
 -- **ARM64 Linux supplies what the proofs about the runtime's routines ask of a target.**
 --

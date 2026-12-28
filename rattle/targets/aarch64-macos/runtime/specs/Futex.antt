@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: most of the code that sleeps and wakes.
 
 -- The code that sleeps and wakes, with macOS's functions.
 

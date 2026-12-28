@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `left`, `set_x`, and part of the proof of one step.
 
 -- What the processor does with words that touch no memory, each of which goes on to the next. The words before a call's `svc`
 -- are such, and most of those after it.

@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `cond-split`.
 
 -- What a thread sees of its own stores is the same, whether they still wait or not. Nothing here has to be trusted.
 

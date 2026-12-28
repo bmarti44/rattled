@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `steps-append`, `reads-allowed` and `writes-allowed`.
 
 -- **An instruction of the program's own:** `OwesInstructions`. The process has no other step, but for the world's kill, and
 -- threads' machine begins it, retires it with its one action, and flushes what it stored.

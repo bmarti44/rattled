@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the words that save and restore, and `CallsSlot`.
 
 -- How macOS answers the runtime's calls, and how it starts a program. `src/kernel.rt` says what each word is.
 

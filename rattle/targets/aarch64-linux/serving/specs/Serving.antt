@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the form of `Goes`.
 
 -- What a process of ARM64 Linux does in the runtime's words that answer a call. `Kernel.antt` says which service a piece of
 -- them is. This says that the process does just that service, gets to the word after the piece, and does nothing else.

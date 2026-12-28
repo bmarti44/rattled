@@ -1,5 +1,5 @@
--- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is about the target `aarch64_macos`.
 
 -- macOS on ARM64, as the logic sees it. A program's theorem names only its target, limits and table.
 

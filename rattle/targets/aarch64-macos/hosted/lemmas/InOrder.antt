@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the form of `MayRun`, what is given about one step, and the statement of the bridge.
 
 -- **What orders the loads of the runtime's own words.** `arm64_chip` lets them load without any order, since one thread can't
 -- tell. Among other threads each such load needs a barrier as the next word, or what it reads must never change. `ordered_chip`

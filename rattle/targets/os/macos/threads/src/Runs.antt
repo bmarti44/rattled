@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `Run`, `Path`, `Reachable`, `Defined` and `IsNeverKilled`.
 
 -- The runs of a process with threads on macOS. **This file is trusted.** It is a draft.
 --

@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the form of the processor's first state.
 
 -- A call of `add_checked(19, 23)` in the sample program, with the inputs that Linux gives for the arguments `["p"]` in
 -- memory. The program is made up: it has no start code, and its layout isn't the linker's.

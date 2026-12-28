@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the form of `image_in`.
 
 -- A process that has the linker's image has an `Image`, whichever system loaded it.
 

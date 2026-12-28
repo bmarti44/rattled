@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `steps-append`.
 
 -- From the relation to the theorem about a program: `RunsAs`, if the process follows threads' machine from its start.
 

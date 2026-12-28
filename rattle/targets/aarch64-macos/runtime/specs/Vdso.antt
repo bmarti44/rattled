@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: words of `enter`, `leave` and `ChangesArguments`.
 
 -- A program's calls on macOS, and reading a clock, which is a call like any other.
 

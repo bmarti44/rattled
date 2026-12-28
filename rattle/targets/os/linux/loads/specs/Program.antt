@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the rights of pages, and the form of `LinuxHas`.
 
 -- A program of ours in a process that ARM64 Linux has just started: what of it is where, and where it starts.
 

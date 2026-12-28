@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the form of `image_from`.
 
 -- `Mapped.antt`'s program as ARM64's loading takes it: the same image, whose memory is as macOS first left it.
 

@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: its definitions are in `specs/Setting.antt`.
 
 -- A load as the backend and the table runtime see it.
 --

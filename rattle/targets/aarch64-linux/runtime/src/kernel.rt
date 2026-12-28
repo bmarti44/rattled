@@ -1,5 +1,6 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
+// Parts are from roscopeco's port to ARM64: `raw` and `bytes_of`.
 
 //! How ARM64 Linux answers a program's calls, how it starts a program, and what else of the runtime's
 //! code is this target's.

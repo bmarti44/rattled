@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `code-length`.
 
 -- **Where the runtime's code of a call lies, the map has that call.** `Calls` in the runtime's specification says what the
 -- code is, as fragments one after another, and the map goes by the words.

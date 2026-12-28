@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `count-snoc` and `bounds-of`.
 
 -- A region in both machines: its addresses are those of the pages that Linux takes it to have.
 

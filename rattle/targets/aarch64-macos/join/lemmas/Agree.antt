@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `off-its-page`.
 
 -- Where a process matches threads' machine, it agrees with the image in the way that `macos_hosted` asks for, under any rights
 -- within the memory that the program may use and the room below SP.

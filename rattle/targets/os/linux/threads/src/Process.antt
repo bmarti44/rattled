@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: what is shown of a process.
 
 -- A process with threads, on ARM64 Linux with pages of 4 KiB. **This file is trusted.**
 --

@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the form of `pointers_alike`.
 
 -- A loaded program as ARM64's linking takes it. The backend's theorem for ARM64 is about an image that has been `Started`, and
 -- the shared proofs are about `Mapped`. This shows that memory which the start has prepared is `Started`, and that the

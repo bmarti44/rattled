@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `one-word`.
 
 -- No instruction of the program's stands where one of the runtime's pieces starts. So the machine with threads never has
 -- to choose whether to run a word or to take it for a request, as `requests_are_not_run` asks.

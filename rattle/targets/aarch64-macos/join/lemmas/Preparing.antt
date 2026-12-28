@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the code that looks at the stack's limit.
 
 -- **The start in the machine with threads,** from the copied arguments up to the call of `main`, or it gives up.
 --
