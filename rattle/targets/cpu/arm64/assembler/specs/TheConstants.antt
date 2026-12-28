@@ -5,4 +5,4 @@
 pub from Rattle.assembler.types use
     encode-AFTER_ALL, encode-AFTER_LOADS, encode-JUMP, encode-POP, encode-PUSH, encode-X16, encode-X17, encode-XZR,
     fields-JUMP_SIZE as JUMP_SIZE, fields-SIZE_FACTOR as SIZE_FACTOR,
-    fields-order-ORDERS_LOADS as ORDERS_LOADS
+    fields-order-ACQUIRES_LOADS as ACQUIRES_LOADS, fields-order-ORDERS_LOADS as ORDERS_LOADS

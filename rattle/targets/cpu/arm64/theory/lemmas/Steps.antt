@@ -13,7 +13,7 @@ from Rattle.arm64_theory.specs.Chip use
     HasWord, IsNext, IsNextStep, IsInOrder, KeepsOrder, MayAccessInOrder, acquires, arm64_program, behind, cpu_of,
     has_barrier, is_in_build, is_ordered, machine_of, past
 from Rattle.arm64_theory.specs.Lemmas.Decoding use is_full_barrier, number-lt
-from Rattle.assembler.specs.Encoding use ORDERS_LOADS, code_bytes, condition_code, number, xmm_number
+from Rattle.assembler.specs.Encoding use ACQUIRES_LOADS, ORDERS_LOADS, code_bytes, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, HasCode, Runs, Shows, advances
 from Rattle.assembler.specs.Lemmas.Appends use split_text
 from Rattle.assembler.specs.Lemmas.Running use register_number-injective
@@ -121,7 +121,7 @@ ordered_by image (plain _ _) {made} registers i _ is_ordered_so = by_access made
   where
     also_acquires : (i : Instr) {place : Range} → is_ordered (Processor.reads place) i ≡ true → acquires i ≡ true
     also_acquires (richer (load_acquire log t _)) so = (both_are {a = leb log 3} {b = not (eqb t 31)} so).1
-    also_acquires (ldapur _ t _ _) so = (both_are {a = ORDERS_LOADS} {b = not (eqb t 31)} so).1
+    also_acquires (ldapur _ t _ _) so = (both_are {a = ACQUIRES_LOADS} {b = not (eqb t 31)} so).1
     also_acquires _ never = absurd (cc only never)
 
     by_access : (made : Processor.Access) → is_ordered made i ≡ true → KeepsOrder image registers i made
@@ -191,6 +191,15 @@ has_none _ _ = refl
 pub no_barrier : (i : Instr) → ORDERS_LOADS ≡ false → has_barrier i ≡ false
 no_barrier (casal _ _ _ _) plainly = plainly
 no_barrier _ _ = refl
+
+both_off : (acquires orders : Bool) → acquires && not orders ≡ false → orders ≡ false → acquires ≡ false
+both_off false _ _ _ = refl
+both_off true true _ never = never
+both_off true false never _ = never
+
+-- Nor is there an `LDAPUR`.
+pub no_ldapur : ORDERS_LOADS ≡ false → ACQUIRES_LOADS ≡ false
+no_ldapur = both_off ACQUIRES_LOADS ORDERS_LOADS refl
 
 -- Where the instruction itself runs from.
 pub past_none : (i : Instr) (registers : Registers) → has_barrier i ≡ false → past i registers ≡ registers

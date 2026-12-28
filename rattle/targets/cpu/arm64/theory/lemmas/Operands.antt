@@ -18,9 +18,9 @@ from Rattle.arm64_theory.specs.Lemmas.Steps use
     is_no_stack, isn't_x18, no_hole, no_words, on, opens, reads_register, register-lt, then, word_at,
     writes_aside
 from Rattle.assembler.specs.Encoding use
-    IsI32, ORDERS_LOADS, SourceFitsTypes, address_words, after_loads, constant_words, is_even, is_even_base,
+    ACQUIRES_LOADS, IsI32, ORDERS_LOADS, SourceFitsTypes, address_words, after_loads, constant_words, is_even, is_even_base,
     is_near_base, load_words, low_bits, memory_word, move_word, number, offset_word, ordered_load_words, place_word,
-    remainder_word, sign_extended, source_words, three_registers
+    remainder_word, sign_extended, source_words, tested_load_words, three_registers
 from Rattle.assembler.specs.Follows use AllPass, Allows, Runs
 from Rattle.assembler.specs.Instructions use
     Address, Bits16, Bits32, Bits64, Bits8, Imm, Mem, Reg, Register, Source, Width
@@ -295,6 +295,11 @@ both_true {a = true} {b = true} _ = (refl, refl)
 both_true {a = true} {b = false} never = absurd (cc only never)
 both_true {a = false} never = absurd (cc only never)
 
+-- `ordered_load_words` for either way to order a load.
+abbrev words_by : (acquires : Bool) → Width → (t n imm9 : ℕ) → List ℕ
+words_by acquires w t n imm9 =
+    cond acquires (tested_load_words w t n imm9) [ offset_word 0x38400000 w t n imm9, after_loads ]
+
 mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu Registers → Type 0} {s : Core}
     {more : List ℕ} where
   -- What is left to do after a load, from wherever it ends.
@@ -331,7 +336,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
 
   -- A load that acquires, from an aligned address.
   acquires_there : {now : Cpu Registers} {left : List ℕ} (w : Width) (t n imm9 pc address : ℕ)
-      → ORDERS_LOADS ≡ true
+      → ACQUIRES_LOADS ≡ true
       → (t < 18) × (n < 18) × (imm9 < 512)
       → Execute.access_address unscaled n imm9 now.registers % byte_count (size_for w) ≡ 0
       → (pc % 4 ≡ 0) × (pc + 4 < 2 ^ 64)
@@ -358,7 +363,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
 
   -- The six words, which look at the base's lowest bits.
   loads_by_base : {now : Cpu Registers} (w : Width) (t n imm9 pc address : ℕ)
-      → ORDERS_LOADS ≡ true
+      → ACQUIRES_LOADS ≡ true
       → (t < 18) × (n < 17) × (imm9 < 512)
       → is_even w imm9 ≡ true
       → (pc % 4 ≡ 0) × (pc + 24 < 2 ^ 64)
@@ -453,8 +458,51 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
           is_at : target ≡ pc + 4 + 4 + 4 + 4
           is_at = rw are_some (grind_qf only (looked.is_at, sizes))
 
+  tested : {now : Cpu Registers} (w : Width) (t n imm9 pc address : ℕ)
+      → ACQUIRES_LOADS ≡ true
+      → (t < 18) × (n < 17) × (imm9 < 512)
+      → is_even w imm9 ≡ true
+      → (pc % 4 ≡ 0) × (pc + 24 < 2 ^ 64)
+      → AllPass readable (range address (Small.byte_count w))
+      → HasWords image pc (tested_load_words w t n imm9 ++ more)
+      → Stands no_hole s pc now
+      → Execute.access_address unscaled n imm9 now.registers ≡ address
+      → ((last : ℕ) → last ≡ pc + 4 * length (tested_load_words w t n imm9) → Rest w t address last)
+      → Goes image (plain readable writable) Then now
+  tested Bits8 t n imm9 pc address is_built numbers _ sizes allowed words old same rest =
+      acquires_there Bits8 t n imm9 pc address is_built (omega only numbers) (omega only) (omega only sizes) allowed words old same
+        (rest (pc + 4) refl)
+  tested Bits16 t n imm9 pc address is_built numbers is_even sizes allowed words old same rest =
+      loads_by_base Bits16 t n imm9 pc address is_built numbers is_even sizes allowed words old same (rest (pc + 24) refl)
+  tested Bits32 t n imm9 pc address is_built numbers is_even sizes allowed words old same rest =
+      loads_by_base Bits32 t n imm9 pc address is_built numbers is_even sizes allowed words old same (rest (pc + 24) refl)
+  tested Bits64 t n imm9 pc address is_built numbers is_even sizes allowed words old same rest =
+      loads_by_base Bits64 t n imm9 pc address is_built numbers is_even sizes allowed words old same (rest (pc + 24) refl)
+
+  -- A plain load, and the barrier behind it.
+  loads_and_waits : {now : Cpu Registers} (w : Width) (t n imm9 pc address : ℕ)
+      → (t < 18) × (n < 17) × (imm9 < 512)
+      → (pc % 4 ≡ 0) × (pc + 8 < 2 ^ 64)
+      → AllPass readable (range address (Small.byte_count w))
+      → HasWords image pc (offset_word 0x38400000 w t n imm9 ∷ after_loads ∷ more)
+      → Stands no_hole s pc now
+      → Execute.access_address unscaled n imm9 now.registers ≡ address
+      → Rest w t address (pc + 8)
+      → Goes image (plain readable writable) Then now
+  loads_and_waits {now} w t n imm9 pc address numbers sizes allowed (then first (then second left)) old same rest =
+      loads_plainly {now = now} w t n imm9 _ pc address (omega only numbers) (loads w t n imm9 (omega only numbers))
+        (inr (word_at (omega only (old.is_at, sizes)) second)) (omega only sizes) allowed (then first (then second ends)) old same
+        λ after loaded _.
+        on (first_step (word_at loaded.stands.is_at second) (omega only (loaded.stands.is_at, sizes))
+          is_ordered_load.2 refl refl tt
+          (rest _
+            (record {
+              stands = goes_to (pc + 8) _ (omega only (loaded.stands.is_at, sizes)) loaded.stands;
+              has_word = loaded.has_word;
+            })
+            (subst (λ at. HasWords image at more) (omega only) left)))
+
   pub ordered : {now : Cpu Registers} (w : Width) (t n imm9 pc address : ℕ)
-      → ORDERS_LOADS ≡ true
       → (t < 18) × (n < 17) × (imm9 < 512)
       → is_even w imm9 ≡ true
       → (pc % 4 ≡ 0) × (pc + 24 < 2 ^ 64)
@@ -464,15 +512,18 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
       → Execute.access_address unscaled n imm9 now.registers ≡ address
       → ((last : ℕ) → last ≡ pc + 4 * length (ordered_load_words w t n imm9) → Rest w t address last)
       → Goes image (plain readable writable) Then now
-  ordered Bits8 t n imm9 pc address is_built numbers _ sizes allowed words old same rest =
-      acquires_there Bits8 t n imm9 pc address is_built (omega only numbers) (omega only) (omega only sizes) allowed words old same
-        (rest (pc + 4) refl)
-  ordered Bits16 t n imm9 pc address is_built numbers is_even sizes allowed words old same rest =
-      loads_by_base Bits16 t n imm9 pc address is_built numbers is_even sizes allowed words old same (rest (pc + 24) refl)
-  ordered Bits32 t n imm9 pc address is_built numbers is_even sizes allowed words old same rest =
-      loads_by_base Bits32 t n imm9 pc address is_built numbers is_even sizes allowed words old same (rest (pc + 24) refl)
-  ordered Bits64 t n imm9 pc address is_built numbers is_even sizes allowed words old same rest =
-      loads_by_base Bits64 t n imm9 pc address is_built numbers is_even sizes allowed words old same (rest (pc + 24) refl)
+  ordered {now} w t n imm9 pc address numbers is_even sizes allowed words old same rest =
+      by_kind ACQUIRES_LOADS refl words rest
+    where
+      by_kind : (acquires : Bool)
+          → ACQUIRES_LOADS ≡ acquires
+          → HasWords image pc (words_by acquires w t n imm9 ++ more)
+          → ((last : ℕ) → last ≡ pc + 4 * length (words_by acquires w t n imm9) → Rest w t address last)
+          → Goes image (plain readable writable) Then now
+      by_kind true is_built words rest =
+          tested w t n imm9 pc address is_built numbers is_even sizes allowed words old same rest
+      by_kind false _ words rest =
+          loads_and_waits w t n imm9 pc address numbers (omega only sizes) allowed words old same (rest (pc + 8) refl)
 
   -- The whole load, for either kind of code.
   pub run_load : {now : Cpu Registers} (orders : Bool)
@@ -508,7 +559,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
             on (loads_plainly w t 16 0 _ last (effective a s) (omega only is_number)
               (is_load_there t (omega only is_number) w) (inl is_alone) (omega only (is_last, sizes)) allowed words stands
               (there after.registers address) (rest (last + 4) (omega only is_last)))
-  run_load {now} true is_built w t a pc is_number fits sizes allowed words old rest =
+  run_load {now} true _ w t a pc is_number fits sizes allowed words old rest =
       by_even (is_even_base w a) refl words rest
     where
       by_even : (b : Bool)
@@ -524,13 +575,13 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
           → Goes image (plain readable writable) Then now
       by_even true is_so words rest =
           let (is_near, is_even_offset) = both_true {a = is_near_base a} {b = is_even w (low_bits a.offset)} is_so in
-          ordered w t (number a.base) (low_bits a.offset % 2 ^ 9) pc (effective a s) is_built
+          ordered w t (number a.base) (low_bits a.offset % 2 ^ 9) pc (effective a s)
             (omega only (is_number, number-lt a.base)) (even_field w (low_bits a.offset) is_even_offset) (omega only sizes)
             allowed words old (near_address a fits is_near old (is_no_hole a.base)) rest
       by_even false _ words rest =
           run_address {more = ordered_load_words w t 16 0 ++ more} a pc fits (omega only sizes) words old
             λ after last is_last stands address words.
-            on (ordered w t 16 0 last (effective a s) is_built (omega only is_number) (even_zero w) (omega only (is_last, sizes))
+            on (ordered w t 16 0 last (effective a s) (omega only is_number) (even_zero w) (omega only (is_last, sizes))
               allowed words stands (there after.registers address)
               λ final is_final. rest final
                 (omega only (is_last, is_final, length-append (address_words a) (ordered_load_words w t 16 0))))

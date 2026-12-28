@@ -13,7 +13,7 @@ from Rattle.assembler.specs.Loaded use Linked, sign_extend
 from Rattle.assembler.specs.Machine use
     Core, Flags, bit_count, compared, effective, flip_sign, immediate_word, load, set_bytes,
     set_flags, set_register, source_access, source_word, stored, wrap
-from Rattle.assembler.specs.TheConstants use ORDERS_LOADS
+from Rattle.assembler.specs.TheConstants use ACQUIRES_LOADS
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol
 from Rattle.x64_refinement.specs.Convention use bytes_from, padded, type_of, type_size
 from Rattle.x64_refinement.specs.Instructions use
@@ -493,7 +493,7 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
       → CanRead this h (effective address s) 8
       → At aim tree h to (set_register r (load 8 (effective address s) s.bytes) s)
       → At aim tree h from s
-  run_home_load r address code is_aligned can_read rest = by_order ORDERS_LOADS code
+  run_home_load r address code is_aligned can_read rest = by_order ACQUIRES_LOADS code
     where
       by_order : (orders : Bool)
           → Is (cond orders (LoadAcquire r Bits64 address) (Mov r (Mem address))) at from to

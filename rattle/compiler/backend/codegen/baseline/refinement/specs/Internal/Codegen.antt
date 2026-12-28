@@ -10,7 +10,7 @@ from Rattle.assembler.specs.Assembler use
     Binds, Fragment, Given, Is, Label, Nothing, Placement, RefersToLabel, RefersToSymbol, When,
     WithLabel, ◌▹◌
 from Rattle.assembler.specs.Machine use bit_count, byte_count, register_number, wrap
-from Rattle.assembler.specs.TheConstants use ORDERS_LOADS
+from Rattle.assembler.specs.TheConstants use ACQUIRES_LOADS
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol
 from Rattle.x64_refinement.specs.Instructions use
     Add, Address, Alu, Below, Bits16, Bits32, Bits64, Bits8, Call, Cmp, Condition, Imm, Imul, Instruction, Jump,
@@ -51,7 +51,7 @@ StoreWord to from = Is (Store Bits64 to from)
 
 -- Loads a whole word of the frame. Such a word is aligned, and says so where that makes an ordered load cheaper.
 abbrev pub home_load : Register → Address → Instruction
-home_load to from = cond ORDERS_LOADS (LoadAcquire to Bits64 from) (Mov to (Mem from))
+home_load to from = cond ACQUIRES_LOADS (LoadAcquire to Bits64 from) (Mov to (Mem from))
 
 abbrev pub LoadHome : Register → Address → Fragment
 LoadHome to from = Is (home_load to from)

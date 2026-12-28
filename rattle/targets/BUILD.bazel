@@ -64,6 +64,17 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
+# Apple's processors take longer for `LDAPUR` than for a barrier. It says more than `orders_loads`, so a `select` with
+# both takes this one.
+config_setting(
+    name = "orders_loads_on_macos",
+    flag_values = {
+        ":loads": "ordered",
+        ":target": "aarch64-macos",
+    },
+    visibility = ["//visibility:public"],
+)
+
 # The code being built runs on that system, as `runs_on_macos`. It says more than the target's own setting, so a `select` with
 # both takes this one.
 [

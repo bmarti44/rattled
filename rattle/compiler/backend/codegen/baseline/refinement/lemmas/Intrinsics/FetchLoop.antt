@@ -18,7 +18,7 @@ from Rattle.assembler.specs.Loaded use IsUserAddress, Linked, displace, sign_ext
 from Rattle.assembler.specs.Machine use
     CanExecute, Core, access_of, bit_count, byte_count, compared, destination, effective, exchanged,
     execute, is_known, load, set_register, source_access, source_word, test
-from Rattle.assembler.specs.TheConstants use ORDERS_LOADS
+from Rattle.assembler.specs.TheConstants use ACQUIRES_LOADS
 from Rattle.x64_refinement.specs.Instructions use
     Address, Below, Bits64, Instruction, JumpIf, Less, LoadAcquire, Mem, Mov, MovAbs, NotEqual, R8,
     Rax, Rcx, Rdi, Rdx, Reg, Register, Relative, SignExtend, Source, ZeroExtend
@@ -137,7 +137,7 @@ mod _ {at : Placement} {readable : ℕ → Bool} {goal : ℕ} {Then : Core → T
       → Nears at readable goal Then count to
           (set_register r (load 8 (effective address u) u.bytes) u)
       → Nears at readable goal Then (suc count) pc u
-  onward_home {to} r address code is_aligned is_allowed rest = by_order ORDERS_LOADS code
+  onward_home {to} r address code is_aligned is_allowed rest = by_order ACQUIRES_LOADS code
     where
       by_order : (orders : Bool)
           → Is (cond orders (LoadAcquire r Bits64 address) (Mov r (Mem address))) at pc to
