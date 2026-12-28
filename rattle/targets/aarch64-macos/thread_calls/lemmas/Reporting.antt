@@ -87,8 +87,8 @@ report-asks-world {image} {readable} {writable} {p = p} {q} {id} reading ordered
             copy = here.copy;
             arrived = here.arrived;
             follows = asked-follows report_row reading here.follows;
-            is_doing = asked-doing report_row reading;
-            settled = asked-settled report_row reading here.settled;
+            is_doing = asked-doing {q = q} report_row reading;
+            settled = asked-settled {q = q} report_row reading here.settled;
           } in
     (can, λ r step.
       let is = only r step in

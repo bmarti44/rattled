@@ -307,8 +307,8 @@ row-asks-world {image} {readable} {writable} {form = form} {function} {symbol} {
             called = here.called;
             is_bound = here.is_bound;
             follows = asked-follows row reading here.follows;
-            is_doing = asked-doing row reading;
-            settled = asked-settled row reading here.settled;
+            is_doing = asked-doing {q = q} row reading;
+            settled = asked-settled {q = q} row reading here.settled;
           } in
     (can, λ r step.
       let is = only r step in
