@@ -120,10 +120,14 @@ mod _ {first : Process} (is_first : IsFirst first) {Goal : Process → Type 0} {
         so_far = on.so_far;
       })
 
-  loads : (left : ℕ) {i : Instr} {start size : ℕ} {got : Patch} {now : Process} → missing size start got ≤ left
-      → IsLoading i start size got now
+  -- One step of it, if the way is known from each load that lacks fewer bytes.
+  load-step : {i : Instr} {start size : ℕ} {got : Patch} {now : Process} → IsLoading i start size got now
+      → ((first count : ℕ) (new : Patch) (after : Process)
+          → suc (missing count first new) ≤ missing size start got
+          → IsLoading i first count new after
+          → Early Goal after)
       → Early Goal now
-  loads left {i} {start} {size} {got} {now} few loading =
+  load-step {i} {start} {size} {got} loading again =
       Early.early
         (λ later since.
           let (beside, _) = since-beside loading.beside refl since in is-early is_first beside.starting beside.is_doing refl)
@@ -141,18 +145,18 @@ mod _ {first : Process} (is_first : IsFirst first) {Goal : Process → Type 0} {
             | inr on ↦
                 let same_start : on.start ≡ start = ap start_of (sym on.made ∙ made) in
                 let same_size : on.size ≡ size = ap size_of (sym on.made ∙ made) in
-                let fewer : suc (missing on.size on.start on.got) ≤ missing size start got =
-                      subst (λ n. suc (missing on.size on.start on.got) ≤ missing n start got) same_size
-                        (subst (λ n. suc (missing on.size on.start on.got) ≤ missing on.size n got) same_start on.fewer_left) in
-                further left few fewer (begins-load beside at on)
+                again on.start on.size on.got after
+                  (subst (λ n. suc (missing on.size on.start on.got) ≤ missing n start got) same_size
+                    (subst (λ n. suc (missing on.size on.start on.got) ≤ missing on.size n got) same_start on.fewer_left))
+                  (begins-load beside at on)
           ])
-    where
-      further : (left : ℕ) {i : Instr} {start size before : ℕ} {got : Patch} {now : Process} → before ≤ left
-          → suc (missing size start got) ≤ before
-          → IsLoading i start size got now
-          → Early Goal now
-      further zero few fewer _ = absurd (omega only (few, fewer))
-      further (suc left) few fewer loading = loads left (omega only (few, fewer)) loading
+
+  loads : (left : ℕ) {i : Instr} {start size : ℕ} {got : Patch} {now : Process} → missing size start got ≤ left
+      → IsLoading i start size got now
+      → Early Goal now
+  loads zero few loading = load-step loading λ _ _ _ _ fewer _. absurd (omega only (few, fewer))
+  loads (suc left) few loading =
+      load-step loading λ _ _ _ _ fewer further. loads left (omega only (few, fewer)) further
 
   -- ## In a function
 

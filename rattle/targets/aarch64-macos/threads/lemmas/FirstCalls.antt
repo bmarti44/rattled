@@ -190,7 +190,7 @@ mod _ {first now : Process} (is_first : IsFirst first) (here : IsStarting first 
   pub serves-first : {after : Process} → NeverEnds (one_of now) → Step now (Mover.by_thread 0) after
       → One.Step (one_of now) (one_of after) × IsStarting first after × (doing_of after 0 ≡ Doing.running)
   serves-first {after} never step =
-      let did = step-did serving (can-serve never) (λ same. absurd (isn't-one at.starts refl same)) step in
+      let did = step-did now 0 serving (can-serve never) (λ same. absurd (isn't-one at.starts refl same)) step in
       by-served (did-serve which at.starts did.1)
     where
       by-served : Served now 0 which after
