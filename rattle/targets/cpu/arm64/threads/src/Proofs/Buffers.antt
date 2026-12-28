@@ -119,7 +119,7 @@ assigned-own table id new = ap (λ b. cond b new (table id)) ((eqb-eq-true_iff i
 -- Only the last one counts.
 pub assigned-twice : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (one last : A)
     → assigned (assigned table id one) id last ≡ assigned table id last
-assigned-twice table id one last = fun_ext λ who. last-counts (eqb who id) (table who)
+assigned-twice {A = A} table id one last = fun_ext λ who. last-counts (eqb who id) (table who)
   where
     last-counts : (b : Bool) (old : A) → cond b last (cond b one old) ≡ cond b last old
     last-counts true _ = refl
