@@ -11,7 +11,11 @@ rattle_logic(
     tags = ["manual"],
     visibility = ["//targets:__subpackages__"],
     base = "//compiler:logic",
-    libraries = {"//targets/os/macos/process": "MacosProcess"},
+    libraries = {
+        "//targets/os/macos/process": "MacosProcess",
+        "//targets/cpu/arm64/threads": "Arm64Threads",
+        "//targets/os/macos/threads": "MacosThreads",  # after the libraries that it imports
+    },
 )
 
 # It holds only for a compiler with `--define=target=aarch64-macos`.

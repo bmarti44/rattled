@@ -1,0 +1,47 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A build of ours can start on macOS as a process that may have threads, and has fair runs from there** (`begins`). So a
+-- theorem about each fair run of such a process speaks of something.
+--
+-- It holds of each file that `IsFileFor` describes. That says the same whether the program starts threads or not, and
+-- whether its loads are ordered or not: every file names the same functions of macOS, those that start a thread too.
+
+from Arm64Threads.Proofs.Turns macos use FairlyThrough
+from MacosProcess.Loading use Launch
+from MacosThreads.Loading use Starts
+from MacosThreads.Process use Process
+from MacosThreads.Proofs.Begins use one-starts, start-is-new
+from MacosThreads.Proofs.Fair use IsNew, fair-run-exists
+from MacosThreads.Runs use Path, Reachable, macos
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_macho_reads.specs.CanStart use FitsLaunch
+from Rattle.executable_file.specs.File use IsFileFor
+from Rattle.macos_program.specs.Lemmas.Theorem use has-a-start
+from RattleBehavior.Behavior use HangingCalls
+from std.Bool use false
+from std.List use List
+from std.Path use ◌≡◌
+
+-- A start of this file. From it a fair run goes through each state that it can reach, unless the world has killed it there.
+pub record Begins (file : List ℕ) (launch : Launch) (frame_room : ℕ) (start : Process) : Type 0 where
+  pub starts : Starts file launch frame_room start
+  pub is_new : IsNew start
+  pub goes_through : (may_hang : HangingCalls) (now : Process) → Reachable start now → now.killed ≡ false
+      → FairlyThrough may_hang start now
+  pub has_a_run : (may_hang : HangingCalls) → FairlyThrough may_hang start start
+
+pub begins : {linked file : List ℕ}
+    → IsFileFor linked file
+    → (launch : Launch) → FitsLaunch launch → (frame_room : ℕ)
+    → (start : Process) × Begins file launch frame_room start
+begins is_file launch fits frame_room =
+    let (one, one_starts) = has-a-start is_file launch fits frame_room in
+    let starts = one-starts one one_starts in
+    let is_new = start-is-new starts in
+    (_, record {
+      starts = starts;
+      is_new = is_new;
+      goes_through = λ may_hang now. fair-run-exists may_hang _ is_new now;
+      has_a_run = λ may_hang. fair-run-exists may_hang _ is_new _ (0, Path.here) starts.first.is_new.1;
+    })
