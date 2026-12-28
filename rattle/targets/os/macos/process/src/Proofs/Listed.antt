@@ -1,0 +1,106 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The functions with a list of buffers beside those of the table's rows: a function has either the one or the other.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Calls use Reading, list_reading
+from MacosProcess.Process use call_for, call_in, list_row
+from MacosProcess.Proofs.Decide use none-is-some, same-some
+from Prim.Native.String use String
+from RattleLinux.Translation use Kind
+from RattleLinux.Vectored use Position, at_cursor, at_offset
+from RattleMacos.Calls use ListRow, Row, rows, with_list
+from RattleMacos.SystemCalls use same_name
+from std.Bool use Bool, cond, false, true
+from std.List use []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Which of the four it is: whether it fills its buffers, and whether it takes an offset.
+abbrev pub Which : Type 0
+Which = Bool × Bool
+
+abbrev pub position_of : (has_offset : Bool) → Position
+position_of has_offset = cond has_offset at_offset at_cursor
+
+abbrev pub list_of : Which → ListRow
+list_of (fills, has_offset) = (
+  with_list
+    (cond has_offset (cond fills "preadv" "pwritev") (cond fills "readv" "writev"))
+    (cond has_offset [ Kind.wide ] []),
+  fills, position_of has_offset)
+
+pub in-list : (which : Which) → list_row (list_of which).0.symbol ≡ some (list_of which)
+in-list (true, false) = refl
+in-list (false, false) = refl
+in-list (true, true) = refl
+in-list (false, true) = refl
+
+abbrev pub IsList : (symbol : String) → ListRow → Type 0
+IsList symbol it = (which : Which) × (same_name (list_of which).0.symbol symbol ≡ true) × (it ≡ list_of which)
+
+-- **All the functions with a list:** the row that a name has there is that of one of the four.
+pub which-list : (symbol : String) {it : ListRow} → list_row symbol ≡ some it → IsList symbol it
+which-list symbol {it} = go _ _ _ _ refl refl refl refl
+  where
+    its : (which : Which) → same_name (list_of which).0.symbol symbol ≡ true → some (list_of which) ≡ some it
+        → IsList symbol it
+    its which is same = (which, is, sym (same-some same))
+    go : (a b c d : Bool)
+        → same_name "readv" symbol ≡ a → same_name "writev" symbol ≡ b
+        → same_name "preadv" symbol ≡ c → same_name "pwritev" symbol ≡ d
+        → cond a (some (list_of (true, false))) (
+          cond b (some (list_of (false, false))) (
+          cond c (some (list_of (true, true))) (
+          cond d (some (list_of (false, true))) none))) ≡ some it
+        → IsList symbol it
+    go true _ _ _ is _ _ _ = its (true, false) is
+    go false true _ _ _ is _ _ = its (false, false) is
+    go false false true _ _ _ is _ = its (true, true) is
+    go false false false true _ _ _ is = its (false, true) is
+    go false false false false _ _ _ _ = λ never. none-is-some never
+
+abbrev pub IsEither : (symbol : String) → Registers → Bytes → Row → Reading → Type 0
+IsEither symbol s bytes row it =
+    ((which : Which) × (same_name (list_of which).0.symbol symbol ≡ true) × (row ≡ (list_of which).0)
+      × (list_reading which.0 (position_of which.1) s bytes ≡ some it))
+    ⊎ (call_in rows symbol s bytes ≡ some (row, it))
+
+abbrev found_by : (symbol : String) → Registers → Bytes → Option ListRow → Option (Row × Reading)
+found_by symbol s bytes own = elim own as (λ _. Option (Row × Reading)) [
+  | some it ↦ elim (list_reading it.1 it.2 s bytes) [ some reading ↦ some (it.0, reading) | none ↦ none ]
+  | none ↦ call_in rows symbol s bytes
+]
+
+-- What a thread asks is what the list has, or a row.
+pub by-list-or-row : (symbol : String) (s : Registers) (bytes : Bytes) {row : Row} {it : Reading}
+    → call_for symbol s bytes ≡ some (row, it)
+    → IsEither symbol s bytes row it
+by-list-or-row symbol s bytes {row} {it} = go (list_row symbol) refl
+  where
+    read : (which : Which) (found : Option Reading)
+        → same_name (list_of which).0.symbol symbol ≡ true
+        → list_reading which.0 (position_of which.1) s bytes ≡ found
+        → elim found as (λ _. Option (Row × Reading)) [ some reading ↦ some ((list_of which).0, reading) | none ↦ none ]
+          ≡ some (row, it)
+        → IsEither symbol s bytes row it
+    read _ none _ _ never = none-is-some never
+    read which (some reading) named reads same =
+        let both : ((list_of which).0, reading) ≡ (row, it) = same-some same in
+        inl (which, named, ap (λ (pair : Row × Reading). pair.0) (sym both),
+          reads ∙ ap (λ (pair : Row × Reading). some pair.1) both)
+    go : (own : Option ListRow) → list_row symbol ≡ own → found_by symbol s bytes own ≡ some (row, it)
+        → IsEither symbol s bytes row it
+    go none _ is = inr is
+    go (some own) has is =
+        let (which, named, same) = which-list symbol has in
+        read which (list_reading which.0 (position_of which.1) s bytes) named refl
+          (sym (ap (λ (one : ListRow). found_by symbol s bytes (some one)) same) ∙ is)
+
+-- A function that isn't in the list of its own has only its rows.
+pub only-rows : {symbol : String} → list_row symbol ≡ none → (s : Registers) (bytes : Bytes)
+    → call_for symbol s bytes ≡ call_in rows symbol s bytes
+only-rows {symbol} no_list s bytes = ap (found_by symbol s bytes) no_list
