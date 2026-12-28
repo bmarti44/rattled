@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import runaway
-from runaway import RATTLE, bazel, say, watched
+from runaway import RATTLE, WATCH, WRONG, bazel, expect, finish, say, watched
 
 HARSH = str(RATTLE.parent / "antt/target/release/examples/runaway")
 FILL = Path.home() / "fill"
@@ -54,7 +54,7 @@ def both(name):
         other.start()
         try:
             if part == "harsh":
-                watched(f"harsh, {name}", [HARSH])
+                expect(f"harsh, {name}", watched(f"harsh, {name}", [HARSH]), 1, WATCH)
             else:
                 runaway.theorem(f"theorem, {name}, 12 threads", "12")
                 runaway.theorem(f"theorem, {name}, 3 threads", "3")
@@ -83,7 +83,7 @@ def filling():
         state("before the disk fills up:")
         other = threading.Thread(target=later)
         other.start()
-        watched("harsh, the disk fills up meanwhile", [HARSH])
+        expect("harsh, the disk fills up", watched("harsh, the disk fills up meanwhile", [HARSH]), 1, WATCH)
         other.join()
         state("after the disk filled up:")
     finally:
@@ -102,9 +102,11 @@ def timed():
                 own = [str(RATTLE / "build" / which / "rattle"), *words[1:]]
                 own[own.index("--output") + 1] = out = folder + "/" + Path(words[words.index("--output") + 1]).name
                 own[own.index("--threads") + 1] = "3"
-                watched(f"alloc, {which}", own, cwd=root)
+                expect(f"alloc, {which}", watched(f"alloc, {which}", own, cwd=root), 0)
                 made.append(Path(out).read_bytes() if Path(out).exists() else None)
-    say("alloc's outputs are all the same:", made[0] is not None and len(set(made)) == 1)
+    if made[0] is None or len(set(made)) != 1:
+        WRONG.append("alloc's outputs differ, or there are none")
 
 
 {"runaway": lambda: both("the disk as it is"), "full": full, "time": timed, "filling": filling}[sys.argv[1]]()
+finish()
