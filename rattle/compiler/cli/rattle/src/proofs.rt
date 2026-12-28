@@ -3,7 +3,7 @@
 // Changed by the Rattled project: reading the arguments refuses `--checked-logic` where a logic is made.
 // A verdict can take whole crates, and then lists what their theorems leave out. A trial can explain clauses.
 // Where no theorem covers an executable, `verdict` says so, and its notes speak of proofs instead. A target may take no
-// optimized one.
+// optimized one. The theorem step can run again for each line of its standard input.
 
 //! What each proving step reads and writes.
 
@@ -12,6 +12,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 mod beside;
 
 use crate::{axioms, plain};
+use crate::build::incremental;
 use crate::ids::{Ids, StoredIds};
 use crate::inputs::{Inputs, StoredInputs};
 use crate::sources::Sources;
@@ -322,6 +323,35 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         return disk::write(arguments.output, &[]);
     }
 
+    if !arguments.is_incremental {
+        return check_once(arguments, pool);
+    }
+    if !antt::hold() {
+        return Err(String::from("error: a theorem step can't take `--incremental` on this system"));
+    }
+    loop {
+        let outcome = check_once(arguments, pool);
+        if !answer_and_wait(&outcome)
+            .map_err(|error| format!("error: can't use a standard stream: {error}"))?
+        {
+            return outcome.map_err(|_| String::from("error: the last check failed"));
+        }
+    }
+}
+
+/// Gives `false` once the input has ended.
+#[never_panics]
+#[unconfined]
+fn answer_and_wait(outcome: &Result<(), String>) -> std::io::Result<bool> {
+    incremental::answer(outcome)?;
+    incremental::wait_for_line()
+}
+
+/// Reads the sources anew.
+#[unconfined]
+fn check_once(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
     let (prover, known) = start(arguments)?;
     let (mut session, summed) = open_for_proofs(arguments, pool)?;
     let batches = session.check(pool).map_err(
@@ -409,9 +439,14 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             { sources.render(&errors) },
         );
 
-    // The process is about to exit, so freeing these would only waste time.
-    std::mem::forget(sources);
-    std::mem::forget((bodies, mir, batches, session));
+    // If the process is about to exit, freeing these would only waste time.
+    if arguments.is_incremental {
+        drop(sources);
+        drop((bodies, mir, batches, session));
+    } else {
+        std::mem::forget(sources);
+        std::mem::forget((bodies, mir, batches, session));
+    }
     match proved? {
         Some((theorem, interface)) => write_theorem(
             &known,
