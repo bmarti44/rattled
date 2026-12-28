@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: the form of `RunsSo`.
 
 -- From the relation to a program: what follows for a process with threads if it goes beside the machine from its start. It is
 -- `specs/Runs.antt` of each system's join for threads, and names nothing of a `Relation`.

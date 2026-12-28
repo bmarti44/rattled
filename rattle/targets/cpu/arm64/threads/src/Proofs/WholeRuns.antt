@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Parts are from roscopeco's port to ARM64: `steps-append`.
 
 -- **If the process goes beside threads' machine from its start, it runs as the source says:** `HasFairRun` and
 -- `FollowersRun`.

@@ -94,7 +94,8 @@ Apache-2.0. It is a changed version of this product, and its files keep the head
   Fragments, Request and Start, and parts of Gives, Host, Own and Table; in hosted/specs, parts of Kernel and
   Services. In join/lemmas, most of Fills, Limits, Maps and Reply is, and parts of Ordinary, Relation and Traps.
 - In targets/os/linux/process, most of Runs is, half of Theorem, and parts of Process and Loading. In
-  targets/os/linux/threads and targets/os/macos/threads, parts of Runs, Process and Proofs/Claim are.
+  targets/os/linux/threads and targets/os/macos/threads, parts of Process and Proofs/Claim are, and in
+  targets/cpu/arm64/threads parts of src/Runs, Proofs/Runs, Proofs/Stores and Proofs/WholeRuns.
 - In targets/aarch64-linux, much of serving/lemmas/Fills is, and parts of some other proofs.
 - In targets/os/macos/std, parts of the calls, of fs and of their specifications and proofs are.
 - In compiler/backend, parts of link, of runtime/specs/Inputs and of x86/assembler/specs are.
