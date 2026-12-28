@@ -17,8 +17,8 @@
 # --only can stand there several times. A PREFIX has - for ::, as in lists-find. It also proves the functions that those
 # call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
 #
-# It keeps AnTT's files of the proof of the program's functions, for the next run of the same program with the same compiler
-# and options. AnTT takes those again whose text and all that they read is as it was, and no kernel checks them a second
+# It keeps AnTT's files of the proof of the program's functions, for the next run of the same program with the same compiler,
+# also with -O3 after one without, since that only changes what comes after this proof. AnTT takes those again whose text and all that they read is as it was, and no kernel checks them a second
 # time. They lie in ~/.cache/rattled/kept, or below $XDG_CACHE_HOME, and only you may have a right to that folder: whoever
 # writes there can have a false contract accepted. With --disk-cache=off it reads and writes none. `auto`, which it does
 # by itself, and `on` are the same for now.
@@ -36,6 +36,9 @@ set -euo pipefail
 for it in 0 1 2; do [ -e "/dev/fd/$it" ] || eval "exec $it<> /dev/null"; done
 
 build=$(dirname "$(realpath "$0")")/build
+# In a checkout these are links, and a build can have them point elsewhere while this runs. So each step goes by one path.
+rattle=$(realpath "$build/rattle")
+release=$(realpath "$build/release")
 usage() {
   echo "usage: rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]
        rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM" >&2
@@ -95,8 +98,11 @@ command -v sha256sum > /dev/null || hash=(shasum -a 256)
 # sum_of PATH...: one hash of all files there, with their names.
 sum_of() { find -L "$@" -type f -print0 | LC_ALL=C sort -z | xargs -0 "${hash[@]}" | "${hash[@]}" | cut -d ' ' -f 1; }
 
-# state_of FILE...: what tells that one was replaced, without reading it: also the time of its last change, which nobody can set.
-state_of() { stat -Lc '%n %i %s %y %z' "$@" 2> /dev/null || stat -Lf '%N %i %z %Fm %Fc' "$@"; } # Linux's, macOS's
+# state_of PATH...: what tells that a file or folder there was replaced, moved or is new, without reading any: also the time of
+# its last change, which nobody can set.
+state=(stat -Lc '%n %i %s %y %z')
+stat --version > /dev/null 2>&1 || state=(stat -Lf '%N %i %z %Fm %Fc') # macOS has another one
+state_of() { find -L "$@" \( -type f -o -type d \) -print0 | LC_ALL=C sort -z | xargs -0 "${state[@]}"; }
 
 # enter FOLDER: goes there, if it and the one around it are no links, the user's own and closed to all others. On Linux the
 # mode shows that for access lists too, and on macOS `ls` prints a line for each entry of one. It leaves a mark, and its time.
@@ -130,8 +136,8 @@ keep_proofs() (
   rmdir lock
 ) 2> /dev/null
 
-read -ra library < "$build/release/crates"
-of_library=$build/release/library
+read -ra library < "$release/crates"
+of_library=$release/library
 # An old program can't pass for a new one after a build that fails, nor can half of one: the last step renames it in its own folder.
 if [ -n "$output" ]; then
   rm -f -- "${output:?}"
@@ -144,7 +150,7 @@ trap 'rm -rf -- "${work:?}"' EXIT
 if [ -z "$proved" ]; then
   crates=()
   for it in "${library[@]}"; do crates+=("$it=$of_library/$it.rti"); done
-  "$build/rattle" build --unproved ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" \
+  "$rattle" build --unproved ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" \
     --library-crates "$(IFS=,; echo "${library[*]}")" "${crates[@]}" "$name=$root,core,std"
 else
   # sources PATH...: the .antt files at and below these, but no hidden ones, such as an editor's.
@@ -164,8 +170,8 @@ else
     while IFS= read -rd '' file; do files+=(--antt "${file#"$program/proofs/"}=$file"); done < <(sources "$program/proofs")
   fi
 
-  steps=(--threads "$(nproc 2> /dev/null || getconf _NPROCESSORS_ONLN)" --logic-hashes "$build/release/logic.hashes" --checked-logic "$build/release/logic.checked")
-  while read -r it _; do steps+=(--logic "$it=$build/release/logic/$it"); done < "$build/release/logic.hashes"
+  steps=(--threads "$(nproc 2> /dev/null || getconf _NPROCESSORS_ONLN)" --logic-hashes "$release/logic.hashes" --checked-logic "$release/logic.checked")
+  while read -r it _; do steps+=(--logic "$it=$release/logic/$it"); done < "$release/logic.hashes"
   below=() theorems=() bodies=()
   for it in core std; do below+=(--interface "$of_library/$it.rti" --codegen-interface "$of_library/$it.rtc"); done
   for it in "${library[@]}"; do
@@ -181,12 +187,15 @@ else
   for it in specs proofs lemmas; do [ ! -d "$program/$it" ] || sources+=("$program/$it"); done
   folder=${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}
   [[ $folder == /* && -z ${explain[*]:-} ]] || keeps=
+  # The compiler, which is two files on macOS, and all of the release, so that no file that the step reads can be missing here.
+  # If a folder above them moves away during a proof and comes back, nothing here tells it.
+  tools=("$rattle" "$release")
+  [ ! -e "$rattle.dylib" ] || tools+=("$rattle.dylib")
   if [ -n "$keeps" ]; then
-    key=$({
-      printf '%s\n' 1 "$(realpath "$program")" "$name" "${level[*]:-}" "${only[*]:-}" "$(uname -sm)" "${steps[@]}"
+    tools_before=$(state_of "${tools[@]}" | "${hash[@]}") && before=$(sum_of "${sources[@]}") && key=$({
+      printf '%s\n' "$(realpath "$program")" "${only[*]:-}" "${steps[@]}" "$tools_before"
       ulimit -a
-      state_of "$build"/rattle* "$build/release/logic.hashes" "$of_library"/*.{rti,rtc,contracts} # on macOS the compiler is two files
-    } | "${hash[@]}" | cut -d ' ' -f 1) && before=$(sum_of "${sources[@]}") || keeps=
+    } | "${hash[@]}" | cut -d ' ' -f 1) || keeps=
   fi
   if [ -n "$keeps" ]; then
     folder+=/rattled/kept/$key
@@ -200,16 +209,18 @@ link or somebody else's, or gives others a right" >&2
     ! take_kept "$folder" "$(cd "$work" && pwd)/$name.theorem.cache" ||
       echo "rattle-run: takes the proofs of an earlier run that still hold. --disk-cache=off makes them all anew." >&2
   fi
-  # Another text may have been saved meanwhile. The verdict's step writes into these files, so they are kept before it.
+  # Another text may have been saved meanwhile, or another release built. The verdict's step writes into these files, so they
+  # are kept before it.
   keep() {
     [ -z "$keeps" ] || [ "$(sum_of "${sources[@]}")" != "$before" ] ||
+      [ "$(state_of "${tools[@]}" | "${hash[@]}")" != "$tools_before" ] ||
       keep_proofs "$folder" "$(cd "$work" && pwd)/$name.theorem.cache" || true
   }
 
   # prove OPTION...: does the step for the theorem. If it fails, that may be because the crate has another name here.
   prove() {
     local others
-    "$build/rattle" theorem "$@" --crate-name "$name" --output "$work/$name.theorem" "${steps[@]}" "${below[@]}" \
+    "$rattle" theorem "$@" --crate-name "$name" --output "$work/$name.theorem" "${steps[@]}" "${below[@]}" \
       ${files[@]+"${files[@]}"} "$root" && return
     [ ${#files[@]} = 0 ] || others=$(printf '%s\n' "${files[@]}" | sed -n 's/^[^=]*=//p' | tr '\n' '\0' |
       xargs -0 grep -hoE '\bRattle\.[A-Za-z0-9_]+' | sort -u |
@@ -238,7 +249,7 @@ proofs of its library for a Mac, so it makes no proved program. --unproved makes
       exit 1
     }
   done
-  "$build/rattle" verdict ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" "${steps[@]}" "${bodies[@]}" \
+  "$rattle" verdict ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" "${steps[@]}" "${bodies[@]}" \
     "${theorems[@]}" "$work/$name.theorem"
   echo "rattle-run: proved that each function of $name is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts." >&2
 fi
