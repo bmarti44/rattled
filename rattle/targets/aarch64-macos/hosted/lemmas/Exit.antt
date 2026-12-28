@@ -6,23 +6,26 @@
 -- calls `_exit`, and the process ends.
 
 from Arm64.Decode use Instr, decode
-from Arm64.State use reg
+from Arm64.State use Registers, reg
 from MacosProcess.Process use Activity, Callee, Own, Process, running_with, with_activity
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Follows use ReadsImage, Runs
 from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, left, return_size, slot_words, split
-from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order, ordered_chip, own-step
+from Rattle.macos_hosted.specs.Lemmas.InOrder use ordered_chip, own-step
 from Rattle.macos_hosted.specs.Lemmas.Own use exit-leaves, exit-step
 from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, enter-runs, entered, entered-called, row_sp
 from Rattle.macos_hosted.specs.Lemmas.Rows use Beside, lending, room-at
 from Rattle.macos_hosted.specs.Lemmas.Steps use
     Agrees, HasRoom, ProcRuns, own-call, own_index, then-runs, view
-from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable, HoldsSlot, calls-slot, steady-same
+from Rattle.macos_hosted.specs.Lemmas.Table use
+    AtFunction, BeforeCall, FindsTable, HoldsSlot, loads-slot, steady-same, then-calls
+from Rattle.macos_hosted.specs.Lemmas.Trees use
+    Tree, forget, more-tree, no-more, nothing, reads-only, then-tree, tree-in-order
 from Rattle.macos_hosted.specs.Lemmas.Words use cpu_at
 from Rattle.macos_hosted.specs.Services use rdi, saved_by_row, value
 from Rattle.runtime.specs.Vdso use enter
-from RattleFunction.Processor use Image, Rights, plain
+from RattleFunction.Processor use Cpu, Image, Rights, plain
 from std.Bool use Bool
 from std.List use [], ◌∷◌
 from std.Option use some
@@ -48,51 +51,76 @@ cuts_status-decodes = refl
 pub record MayExit (image : Image) (readable writable : ℕ → Bool) (table slot function : ℕ) (p : Process) : Type 0 where
   pub agrees : Agrees image (plain readable writable) p
   pub reads : ReadsImage image (plain readable writable)
-  pub words : ExitWords image (plain readable writable) table slot p.registers.pc
+  pub words : ExitWords image (plain readable nothing) table slot p.registers.pc
   pub low : p.registers.pc + 76 + return_size < 2 ^ 47
   pub enters : MayEnter writable p.registers
   pub slot_is : HoldsSlot image table slot function
   pub bound : p.bound function ≡ some (Callee.own Own.exit)
   pub room : HasRoom (lending p)
 
--- **A program's `exit`.** The process ends with the low byte of `rdi`, having shown nothing on the way.
-pub exit-ends : {image : Image} {readable writable : ℕ → Bool} (table slot function : ℕ) (p : Process)
+-- Where the table's address has yet to be loaded.
+abbrev pub before_exit : Process → Cpu Registers
+before_exit p = left cuts_status (cpu_at (entered p.registers) (saved_by_row p.registers (row_sp p.registers) p.bytes))
+
+-- Up to where X16 has the function's address.
+pub exit-loads : {image : Image} {readable writable : ℕ → Bool} (table slot function : ℕ) (p : Process)
     → MayExit image readable writable table slot function p
-    → ProcRuns (Beside p) (λ w. (q : Process) × (q ≡ running_with p q.registers q.bytes)
-        × (w ≡ with_activity q (Activity.exited (rdi p.registers % 256)))) p
-exit-ends {image} {readable} {writable} table slot function p may =
-    let R = plain readable writable in
+    → Tree image (plain readable writable) (Beside p) (λ b. Agrees image (plain readable writable) b
+        × BeforeCall image function (p.registers.pc + 76 + return_size) (before_exit p) p b) p
+exit-loads {image} {readable} {writable} table slot function p may =
     let s = p.registers in
     let at = s.pc in
     let words = may.words in
     let aligned = may.enters.aligned in
     let low = may.low in
-    let bytes = saved_by_row s (row_sp s) p.bytes in
-    let to = left cuts_status (cpu_at (entered s) bytes) in
+    let to = before_exit p in
     let (word, _) = split words.cuts in
-    let entering : Runs ordered_chip image R (λ c. c ≡ to) (view p) =
+    let entering : Runs ordered_chip image (plain readable writable) (λ c. c ≡ to) (view p) =
         enter-runs {image = image} {readable = readable} {writable = writable} s p.bytes words.enters may.enters (omega low)
           (own-step word (omega aligned) cuts_status-decodes refl tt tt (Runs.arrives refl)) in
-    let status : value to.registers 0 % 2 ^ 32 ≡ rdi s % 256 =
-        let entered_0 : value (entered s) 0 ≡ rdi s % 2 ^ 64 = entered-called s 0 omega in
-        omega entered_0 in
-    then-runs (bridge-in-order (view p) entering p refl may.agrees (λ _ _. refl)) (λ a arrived.
+    then-tree
+      (tree-in-order (no-more {rights = plain readable writable}) (view p) entering p refl may.agrees (λ _ _. refl))
+      (λ a arrived.
       let (agrees_a, is, same_a) = arrived in
       let there : at + 56 + 20 ≡ at + 76 = omega in
-      then-runs
-        (calls-slot table slot function (at + 56) a agrees_a
+      more-tree reads-only
+        (loads-slot table slot function (at + 56) (at + 76 + return_size) omega {there = to} {p = p} a is same_a agrees_a
           (steady-same {Along = Beside p} {a = p} {b = a} same_a (λ _ _. refl)) may.reads may.slot_is words.decodes words.finds
           (subst⁻¹ (λ n. HasWords image n (slot_words slot)) there words.calls)
-          (ap (λ c. c.registers.pc) is ∙ omega low) (omega aligned) (omega low))
-        (λ q finished.
-          let (agrees_q, it) = finished in
-          let same_q : q ≡ running_with p q.registers q.bytes =
-              it.kept.same ∙ ap (λ x. running_with x q.registers q.bytes) same_a in
-          let x0 : reg q.registers 0 % 2 ^ 32 ≡ rdi s % 256 =
-              ap (λ v. v % 2 ^ 32) (it.arguments 0 omega ∙ ap (λ c. value c.registers 0) is) ∙ status in
-          let bound_q : q.bound q.registers.pc ≡ some (Callee.own Own.exit) =
-              ap q.bound it.is_at ∙ ap (λ x. x.bound function) same_q ∙ may.bound in
-          let room_q = room-at {p = p} {q = q} (it.stack ∙ ap (λ c. c.registers.sp) is) same_q may.room in
-          own-call Own.exit agrees_q.is_running bound_q room_q same_q (λ is. omega (ap own_index is)) (exit-step q (omega x0))
-            (λ w step. ProcRuns.arrives (q, same_q,
-              exit-leaves step ∙ ap (λ status. with_activity q (Activity.exited status)) x0))))
+          (ap (λ c. c.registers.pc) is ∙ omega low) (omega aligned) low))
+
+-- At `_exit`, with the low byte of `rdi`.
+pub record AtExit (p q : Process) : Type 0 where
+  pub is_bound : q.bound q.registers.pc ≡ some (Callee.own Own.exit)
+  pub room : HasRoom q
+  pub same : q ≡ running_with p q.registers q.bytes
+  pub status : reg q.registers 0 % 2 ^ 32 ≡ rdi p.registers % 256
+
+pub exit-called : {image : Image} {readable writable : ℕ → Bool} {table slot function back : ℕ} {p q : Process}
+    → MayExit image readable writable table slot function p
+    → AtFunction function back (before_exit p) p q
+    → AtExit p q
+exit-called {function = function} {p = p} {q = q} may called = record {
+  is_bound = ap q.bound called.is_at ∙ ap (λ x. x.bound function) called.same ∙ may.bound;
+  room = room-at {p = p} {q = q} called.stack called.same may.room;
+  same = called.same;
+  status =
+      let entered_0 : value (entered p.registers) 0 ≡ rdi p.registers % 2 ^ 64 = entered-called p.registers 0 omega in
+      let cut : value (before_exit p).registers 0 % 2 ^ 32 ≡ rdi p.registers % 256 = omega entered_0 in
+      ap (λ v. v % 2 ^ 32) (called.arguments 0 omega) ∙ cut;
+}
+
+-- **A program's `exit`.** The process ends with the low byte of `rdi`, having shown nothing on the way.
+pub exit-ends : {image : Image} {readable writable : ℕ → Bool} (table slot function : ℕ) (p : Process)
+    → MayExit image readable writable table slot function p
+    → ProcRuns (Beside p) (λ w. (q : Process) × (q ≡ running_with p q.registers q.bytes)
+        × (w ≡ with_activity q (Activity.exited (rdi p.registers % 256)))) p
+exit-ends table slot function p may =
+    then-runs (forget (then-calls {Along = Beside p} {p = p} (λ _ _. refl) (exit-loads table slot function p may)))
+      (λ q arrived.
+      let (agrees_q, called) = arrived in
+      let at_exit = exit-called may called in
+      own-call Own.exit agrees_q.is_running at_exit.is_bound at_exit.room at_exit.same (λ is. omega (ap own_index is))
+        (exit-step q (omega at_exit.status))
+        (λ w step. ProcRuns.arrives (q, at_exit.same,
+          exit-leaves step ∙ ap (λ status. with_activity q (Activity.exited status)) at_exit.status)))

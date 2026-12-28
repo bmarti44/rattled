@@ -1,0 +1,446 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What macOS supplies for the routine that starts a thread.**
+--
+-- `threads_kernel` is a kernel as the shared proofs want one: it answers at the blocks as `macos_kernel` does, and at two
+-- pieces more. What they want beside that is in `HasThreads`: how the code gets to its request, and what the new thread finds.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Leaving use passes-by
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
+from Rattle.assembler.specs.Assembler use Fragment, Is, Label, Placement, WithLabel, label_address, ◌▹◌
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use AllPass, HasCode, core_of
+from Rattle.assembler.specs.Lemmas.Runs use Runs, Task, loads, plainly, stops, ◌◁◌
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core, load, set_register
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.assembler.types use Bits64, R8, R9, Rax, Rsi, StoreRelease, instruction-Register as Register
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces
+from Rattle.macos_hosted.specs.Lemmas.Starts use
+    StartsThreadWith, bare-layout, end-starts, start-layout, start-starts, threads-are-not-run
+from Rattle.macos_hosted.specs.Services use Block, rdx, rsi, service_of_block, value
+from Rattle.macos_hosted.specs.Threads use
+    AnswersThreads, AreApart, Begins, BeginsFrom, ThreadPiece, ThreadPieces, bare_size, begins_after, leaves, start_size,
+    starts
+from Rattle.macos_join.specs.Lemmas.Placing use AsksNothing, IsAsked
+from Rattle.macos_join.specs.Lemmas.Reports use find-report, finds-report
+from Rattle.macos_join.specs.Lemmas.Serving use
+    IsRequest, Knows, MeansHere, Own, asks_for, at-word, ends-in-overflow, ends-in-panic, gets-there, goes-by, is-map,
+    map-asks, resumes-request, serves-request, survivor
+from Rattle.runtime.specs.Kernel use AsksForThread, Calls, StartsThread, TakesWords, in_region
+from Rattle.runtime_routines.specs.Kernel use HasKernel, IsSkipped, Names, Wants, survives_call
+from Rattle.runtime_routines.specs.Lemmas.Requests use and_then
+from Rattle.runtime_routines.specs.Threads use AreLaid, GetsToStart, HasForked, HasThreads
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleThreads.Build use Build
+from RattleThreads.Kernel use Kernel, Service, maps, starts_thread
+from RattleThreads.Stubs use Leaves, has_left
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Where the two pieces are
+
+-- The runtime's code for a start, from the request on.
+pub record IsStartAt (image : Image) (address : ℕ) : Type 0 where
+  pub at : Placement
+  pub has_code : HasCode image at.image
+  pub child : Label
+  pub done : Label
+  pub to : ℕ
+  pub code : AsksForThread child done at address to
+
+pub record IsEndAt (image : Image) (address : ℕ) : Type 0 where
+  pub at : Placement
+  pub has_code : HasCode image at.image
+  pub to : ℕ
+  pub code : Calls 60 at address to
+
+abbrev pub IsThreadPieceAt : Image → (address : ℕ) → ThreadPiece → Type 0
+IsThreadPieceAt image address starts = IsStartAt image address
+IsThreadPieceAt image address leaves = IsEndAt image address
+
+-- What the map of these pieces owes.
+pub record KnowsThreads (image : Image) (pieces : Pieces) (threads : ThreadPieces) : Type 0 where
+  pub apart : AreApart pieces threads
+  pub is_there : (address : ℕ) (piece : ThreadPiece) → threads address ≡ some piece
+      → IsThreadPieceAt image address piece
+
+pub first-word : {image : Image} (address : ℕ) (piece : ThreadPiece) → IsThreadPieceAt image address piece
+    → (word : ℕ) × StartsThreadWith piece word × HasWord image address word
+first-word address starts it = (_, StartsThreadWith.for_start, start-starts {at = it.at} it.has_code it.code)
+first-word address leaves it = (_, StartsThreadWith.for_end, end-starts {at = it.at} it.has_code it.code)
+
+-- ## The calls
+
+-- By x86-64 Linux's number.
+abbrev pub thread_call : ThreadPiece → ℕ
+thread_call starts = 56
+thread_call leaves = 60
+
+abbrev pub thread_size : ThreadPiece → ℕ
+thread_size starts = start_size
+thread_size leaves = bare_size
+
+pub data OwnThread (pieces : Pieces) (threads : ThreadPieces) (n : ℕ) (at : Placement) (from to : ℕ) : Type 0 where
+  as_before : Own pieces n at from to → OwnThread pieces threads n at from to
+  ends_it : n ≡ 60 → Calls 60 at from to → threads from ≡ some leaves → OwnThread pieces threads n at from to
+
+pub data IsThreadCall (pieces : Pieces) (threads : ThreadPieces) (words : List ℕ) (pc next : ℕ)
+    (register : Register → ℕ) : Type 0 where
+  of_block : IsRequest pieces words pc next register → IsThreadCall pieces threads words pc next register
+  of_thread : (piece : ThreadPiece)
+      → threads pc ≡ some piece
+      → next ≡ pc + thread_size piece
+      → Names words (λ other. cond (eqb (number other) (number Rax)) (thread_call piece) (register other))
+      → IsThreadCall pieces threads words pc next register
+
+pub data MeansForThreads : (words : List ℕ) → Service → Type 0 where
+  as_before : {words : List ℕ} {service : Service} → MeansHere words service → MeansForThreads words service
+  -- With Linux's flag for a stack, which macOS doesn't have. The block sets its own flags.
+  maps_a_stack : {size : ℕ} → 0 < size → MeansForThreads [ 9, 0, size, 0x3, 0x2_0022, 2 ^ 64 - 1, 0 ] (maps size)
+  starts_one : {stack : ℕ} → MeansForThreads [ 56, 0x5_0f00, stack ] starts_thread
+
+is-thread's : (piece : ThreadPiece) → (thread_call piece ≡ 56) ⊎ (thread_call piece ≡ 60)
+is-thread's starts = inl refl
+is-thread's leaves = inr refl
+
+-- No other request has one of these numbers.
+isn't-thread's : {words : List ℕ} {service : Service} (n : ℕ) → (n ≡ 56) ⊎ (n ≡ 60) → MeansHere words service
+    → {register : Register → ℕ} → Names words (λ other. cond (eqb (number other) (number Rax)) n (register other)) → ⊥
+isn't-thread's _ one (MeansHere.as_wanted (Wants.to_map _)) names = omega (one, at-word 0 names)
+isn't-thread's _ one (MeansHere.as_wanted (Wants.to_unmap _ _)) names = omega (one, at-word 0 names)
+isn't-thread's _ one (MeansHere.as_wanted (Wants.to_remap _)) names = omega (one, at-word 0 names)
+isn't-thread's _ one (MeansHere.as_wanted (Wants.to_advise _ _ _)) names = omega (one, at-word 0 names)
+isn't-thread's _ one (MeansHere.as_wanted (Wants.to_discard _ _)) names = omega (one, at-word 0 names)
+isn't-thread's _ one (MeansHere.as_wanted Wants.to_exit) names = omega (one, at-word 0 names)
+isn't-thread's _ one (MeansHere.to_report _) names = omega (one, at-word 0 names)
+
+no-block-starts : {n : ℕ} {it : Block} → IsAsked n it → n ≡ 56 → ⊥
+no-block-starts IsAsked.maps_pages is = omega is
+no-block-starts IsAsked.unmaps_pages is = omega is
+no-block-starts IsAsked.ends is = omega is
+no-block-starts IsAsked.sends_report is = omega is
+
+no-block-ends : {pieces : Pieces} {at : Placement} {from to : ℕ} → Own pieces 60 at from to → ⊥
+no-block-ends own = none-is own refl
+  where
+    none-is : {n : ℕ} {pieces : Pieces} {at : Placement} {from to : ℕ} → Own pieces n at from to → n ≡ 60 → ⊥
+    none-is (Own.has_block IsAsked.maps_pages _ _) is = omega is
+    none-is (Own.has_block IsAsked.unmaps_pages _ _) is = omega is
+    none-is (Own.has_block IsAsked.ends _ _) is = omega is
+    none-is (Own.has_block IsAsked.sends_report _ _) is = omega is
+    none-is (Own.has_nothing AsksNothing.remaps_pages _) is = omega is
+    none-is (Own.has_nothing AsksNothing.advises_kernel _) is = omega is
+
+-- ## The kernel
+
+mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {pieces : Pieces} {threads : ThreadPieces}
+    (it : Knows image linked pieces) (more : KnowsThreads image pieces threads)
+    {kernel : Kernel (processor_of arm64_program abi)} (answers : AnswersThreads {abi = abi} pieces threads kernel) where
+  pub gets-to-thread's : (at : Placement) (scratch : ℕ → Bool) (n from to : ℕ) (words : List ℕ) (s : Core)
+      → HasCode image at.image
+      → OwnThread pieces threads n at from to
+      → asks_for n ≡ true
+      → Names words (set_register Rax n s).register
+      → Runs image scratch scratch
+          (λ pc now. IsThreadCall pieces threads words pc to now.register × ((now ≡ s) ⊎ (now ≡ set_register Rax n s)))
+          from s
+  gets-to-thread's at scratch n from to words s has_code (OwnThread.as_before own) asks names =
+      and_then (gets-there {abi = abi} pieces it at scratch n from to words s has_code own asks names)
+        λ _ _ (call, same). stops (IsThreadCall.of_block call, same)
+  gets-to-thread's at _ n from _ words s has_code (OwnThread.ends_it is code there) _ names =
+      stops (IsThreadCall.of_thread leaves there
+          (bare-layout {image = image} {at = at} {slot = 20} has_code omega code).1
+          (subst (λ (n : ℕ). Names words (λ other. cond (eqb (number other) (number Rax)) n (s.register other))) is names),
+        inl refl)
+
+  pub goes-by-thread's : (at : Placement) (scratch : ℕ → Bool) (n from to : ℕ) (s : Core)
+      → HasCode image at.image
+      → OwnThread pieces threads n at from to
+      → asks_for n ≡ false
+      → Runs image scratch scratch (λ pc after. (pc ≡ to) × IsSkipped n s after) from s
+  goes-by-thread's at scratch n from to s has_code (OwnThread.as_before own) never_asks =
+      goes-by {abi = abi} pieces it at scratch n from to s has_code own never_asks
+  goes-by-thread's _ _ _ _ _ _ _ (OwnThread.ends_it is _ _) never_asks =
+      absurd (false≢true (sym never_asks ∙ ap asks_for is))
+
+  pub serves-thread's : {words : List ℕ} {pc next : ℕ} {service : Service} (s : Registers)
+      → IsThreadCall pieces threads words pc next (arm64_program.register s)
+      → s.pc ≡ pc
+      → MeansForThreads words service
+      → kernel.service_at s ≡ some service
+  serves-thread's s (IsThreadCall.of_block call) at_pc (MeansForThreads.as_before wanted) =
+      serves-request {abi = abi} it answers.at_others s call at_pc wanted
+  serves-thread's s (IsThreadCall.of_block call) at_pc (MeansForThreads.maps_a_stack {size} positive) =
+      answers.at_others.serves s (Piece.block call.block) (ap pieces at_pc ∙ call.is_there)
+      ∙ subst (λ (block : Block). service_of_block block s ≡ some (maps size))
+          (sym (is-map call.is_asked (at-word 0 call.names)))
+          (map-asks s positive (at-word 2 call.names) (at-word 3 call.names) (at-word 5 call.names) (at-word 6 call.names))
+  serves-thread's _ (IsThreadCall.of_block call) _ MeansForThreads.starts_one =
+      absurd (no-block-starts call.is_asked (at-word 0 call.names))
+  serves-thread's s (IsThreadCall.of_thread piece _ _ names) _ (MeansForThreads.as_before wanted) =
+      absurd (isn't-thread's (thread_call piece) (is-thread's piece) wanted {register = arm64_program.register s} names)
+  serves-thread's _ (IsThreadCall.of_thread piece _ _ names) _ (MeansForThreads.maps_a_stack _) =
+      absurd (omega (at-word 0 names, is-thread's piece))
+  serves-thread's s (IsThreadCall.of_thread starts there _ _) at_pc MeansForThreads.starts_one =
+      answers.serves s starts (ap threads at_pc ∙ there)
+  serves-thread's _ (IsThreadCall.of_thread leaves _ _ names) _ MeansForThreads.starts_one =
+      absurd (omega (at-word 0 names))
+
+  pub resumes-thread's : {words : List ℕ} {pc next : ℕ} (before after : Registers) (result : ℤ)
+      → IsThreadCall pieces threads words pc next (arm64_program.register before)
+      → before.pc ≡ pc
+      → kernel.Resumes before result after
+      → (after.pc ≡ next)
+        × (from_bits i64 (arm64_program.register after Rax) ≡ result)
+        × ((r : Register) → survives_call r ≡ true → arm64_program.register after r ≡ arm64_program.register before r)
+  resumes-thread's before after result (IsThreadCall.of_block call) at_pc resumed =
+      resumes-request {abi = abi} it answers.at_others before after result call at_pc resumed
+  resumes-thread's before after result (IsThreadCall.of_thread starts there goes_on _) at_pc resumed =
+      let started = answers.resumes before after result starts (ap threads at_pc ∙ there) resumed in
+      (started.goes_on ∙ ap (λ n. n + start_size) at_pc ∙ sym goes_on,
+       started.has_result,
+       λ r survives.
+         let (small, is_kept) = survivor Block.map r survives in
+         started.keeps_others (number r) small is_kept)
+  resumes-thread's before after result (IsThreadCall.of_thread leaves there _ _) at_pc resumed =
+      absurd (answers.resumes before after result leaves (ap threads at_pc ∙ there) resumed)
+
+  abbrev pub threads_have_kernel : HasKernel arm64_program abi kernel image linked
+  threads_have_kernel = record {
+    Calls = OwnThread pieces threads;
+    IsCall = IsThreadCall pieces threads;
+    Means = MeansForThreads;
+    knows = λ wanted. MeansForThreads.as_before (MeansHere.as_wanted wanted);
+    reports = λ list text size _ may.
+        (find-report list, MeansForThreads.as_before (MeansHere.to_report list),
+          λ bytes _ has. finds-report list text size bytes may has);
+    asks = asks_for;
+    always_asks = (refl, refl, refl, refl);
+    calls = λ at scratch n from to words s has_code call is_asking names.
+        gets-to-thread's at scratch n from to words s has_code call is_asking names;
+    skips = λ at scratch n from to s has_code call never_asks.
+        goes-by-thread's at scratch n from to s has_code call never_asks;
+    serves = λ s pc next words service call at_pc wanted. serves-thread's s call at_pc wanted;
+    resumes = λ before after pc next words result call at_pc resumed.
+        resumes-thread's before after result call at_pc resumed;
+    is_not_run = threads-are-not-run {abi = abi} {image = image} answers it.starts
+        λ address piece is. first-word {image = image} address piece (more.is_there address piece is);
+    panics = λ s pc is_at at_pc. ends-in-panic {abi = abi} it answers.at_others s pc is_at at_pc;
+    overflows = λ s at_pc. ends-in-overflow {abi = abi} it answers.at_others s at_pc;
+  }
+
+-- ## The new thread
+
+-- `TakesWords` puts the region's start and the three words where the shared proof wants them.
+mod _ {image : Image} (readable writable : ℕ → Bool) (r8 r9 rsi : ℕ) where
+  abbrev Took : (next : ℕ) → Core → (pc : ℕ) → Core → Type 0
+  Took next s = HasForked next r8 r9 rsi (s.register Rax) s.bytes
+
+  takes-words : {at : Placement} {done : Label} {from to : ℕ} (s : Core)
+      → HasCode image at.image
+      → s.register Rax + 24 < 2 ^ 64
+      → AllPass readable (range (s.register Rax) 24)
+      → load 8 (s.register Rax) s.bytes ≡ r8
+      → load 8 (s.register Rax + 8) s.bytes ≡ r9
+      → load 8 (s.register Rax + 8 + 8) s.bytes ≡ rsi
+      → TakesWords done at from to
+      → Runs image readable writable (Took to s) from s
+  takes-words {at = at} {done = done} {from = from} {to = to} s has_code is_low may_read first second third code =
+      let region = s.register Rax in
+      let task : Task = record {
+        site = record { image = image; at = at; has_code = has_code };
+        readable = readable;
+        writable = writable;
+        Then = Took (label_address at done) s;
+      } in
+      let may_load : (start : ℕ) → region ≤ start → start ≤ region + 16 → AllPass readable (range start 8) =
+        λ start above below. record {
+          each = λ a low high. may_read.each a (omega only (above, low)) (omega only (below, high));
+          is_low = omega only (below, may_read.is_low);
+        } in
+      let ends = code.rest.rest.rest.rest.rest in
+      subst (λ next. Runs image readable writable (Took next s) from s) (ends.1 ∙ sym ends.0) ((plainly {task = task}
+        ◁ loads region (omega only is_low) (may_load region omega omega) first
+        ◁ loads (region + 8) (omega only is_low) (may_load (region + 8) omega omega) second
+        ◁ loads (region + 8 + 8) (omega only is_low) (may_load (region + 8 + 8) omega omega) third
+        ◁ plainly
+        ◁ record {
+          from = λ bound. stops (record {
+            goes_on = sym bound.1;
+            same_bytes = refl;
+            has_zero = refl;
+            keeps = (refl, refl, refl, refl);
+          });
+        }).from code)
+
+-- ## The code that starts a thread
+
+-- `StartsThread`, whose request is on the map (`starts-on-map`).
+abbrev pub StartsOnMap : ThreadPieces → Fragment
+StartsOnMap threads = WithLabel λ child. WithLabel λ done.
+    Is (StoreRelease Bits64 (in_region (pos 0)) R8)
+    ▹ Is (StoreRelease Bits64 (in_region (pos 8)) R9)
+    ▹ Is (StoreRelease Bits64 (in_region (pos 16)) Rsi)
+    ▹ λ at from to. AsksForThread child done at from to × (threads from ≡ some starts)
+
+-- What the runtime's file promises is that code, if the map has its request. So the three stores here are the runtime's own.
+pub starts-on-map : {threads : ThreadPieces} (at : Placement) (from to : ℕ)
+    → ((child done : Label) (request : ℕ) → AsksForThread child done at request to → threads request ≡ some starts)
+    → StartsThread at from to
+    → StartsOnMap threads at from to
+starts-on-map _ _ _ is_there code =
+    let stores = code.code.code in
+    record {
+      label = code.label;
+      code = record {
+        label = code.code.label;
+        code = record {
+          middle = stores.middle;
+          first = stores.first;
+          rest = record {
+            middle = stores.rest.middle;
+            first = stores.rest.first;
+            rest = record {
+              middle = stores.rest.rest.middle;
+              first = stores.rest.rest.first;
+              rest = (stores.rest.rest.rest, is_there code.label code.code.label stores.rest.rest.middle stores.rest.rest.rest);
+            };
+          };
+        };
+      };
+    }
+
+-- It stores the three words, and is at its request then.
+pub gets-to-start : (image : Image) (pieces : Pieces) (threads : ThreadPieces)
+    → GetsToStart image (IsThreadCall pieces threads) true (StartsOnMap threads)
+gets-to-start image pieces threads at scratch from to words s has_code code names is_low =
+    let stores = code.code.code in
+    let (asks, there) = stores.rest.rest.rest in
+    stops (record {
+      at = at;
+      has_code = has_code;
+      place = in_region (pos 0);
+      register = R8;
+      next = stores.middle;
+      is = stores.first;
+      is_at = omega only is_low;
+      has_value = refl;
+      after = stops (record {
+        at = at;
+        has_code = has_code;
+        place = in_region (pos 8);
+        register = R9;
+        next = stores.rest.middle;
+        is = stores.rest.first;
+        is_at = omega only is_low;
+        has_value = refl;
+        after = stops (record {
+          at = at;
+          has_code = has_code;
+          place = in_region (pos 16);
+          register = Rsi;
+          next = stores.rest.rest.middle;
+          is = stores.rest.rest.first;
+          is_at = omega only is_low;
+          has_value = refl;
+          after = stops
+            (IsThreadCall.of_thread starts there (start-layout {image = image} {at = at} has_code asks).ends names, inl refl);
+        });
+      });
+    })
+
+-- **`HasThreads` for macOS.**
+mod _ {interface : Interface} {linked : Linked}
+    {build : Build (processor_of arm64_program (abi_for arm64_program interface))} {pieces : Pieces} {threads : ThreadPieces}
+    (it : Knows build.host.image linked pieces) (more : KnowsThreads build.host.image pieces threads)
+    (answers : AnswersThreads {abi = abi_for arm64_program interface} pieces threads build.host.kernel)
+    (has_bytes : (address n : ℕ) → build.host.image.bytes address ≡ some n → n < 256) where
+  abbrev kernel : HasKernel arm64_program (abi_for arm64_program interface) build.host.kernel build.host.image linked
+  kernel = threads_have_kernel {abi = abi_for arm64_program interface} it more answers
+
+  -- The new thread is behind the piece, and at `TakesWords`.
+  pub forks-there : (parent child : Registers) (bytes : ℕ → ℕ) (pc next : ℕ) (words : List ℕ)
+      → IsThreadCall pieces threads words pc next (arm64_program.register parent)
+      → parent.pc ≡ pc
+      → BeginsFrom (threads parent.pc) parent child
+      → rdx parent + 24 < 2 ^ 64
+      → AreLaid [ value parent 8, value parent 9, rsi parent ] (rdx parent) bytes
+      → (readable writable : ℕ → Bool)
+      → AllPass readable (range (rdx parent) 24)
+      → Runs build.host.image readable writable
+          (HasForked next (value parent 8) (value parent 9) (rsi parent) (rdx parent) bytes)
+          child.pc
+          (core_of arm64_program (record { registers = child; bytes = bytes }))
+  forks-there parent child bytes pc next words (IsThreadCall.of_block call) at_pc forks _ _ _ _ _ =
+      absurd (subst (λ (found : Option ThreadPiece). BeginsFrom found parent child)
+        (ap threads at_pc ∙ more.apart pc (Piece.block call.block) call.is_there) forks)
+  forks-there parent child bytes pc next words (IsThreadCall.of_thread leaves there _ _) at_pc forks _ _ _ _ _ =
+      absurd (subst (λ (found : Option ThreadPiece). BeginsFrom found parent child) (ap threads at_pc ∙ there) forks)
+  forks-there parent child bytes pc next words (IsThreadCall.of_thread starts there goes_on _) at_pc forks is_low
+      laid_there readable writable may_read =
+      let begins : Begins parent child =
+        subst (λ (found : Option ThreadPiece). BeginsFrom found parent child) (ap threads at_pc ∙ there) forks in
+      let start = more.is_there pc starts there in
+      let laid = start-layout {image = build.host.image} {at = start.at} start.has_code start.code in
+      let s : Core = core_of arm64_program (record { registers = child; bytes = bytes }) in
+      let region : s.register Rax ≡ rdx parent = begins.has_region in
+      let same_end : start.to ≡ next = laid.ends ∙ sym goes_on in
+      let same_start : pc + begins_after ≡ child.pc = sym (begins.goes_on ∙ ap (λ n. n + begins_after) at_pc) in
+      let runs : Runs build.host.image readable writable
+            (HasForked start.to (value parent 8) (value parent 9) (rsi parent) (s.register Rax) bytes) (pc + begins_after) s =
+          takes-words {image = build.host.image} readable writable (value parent 8) (value parent 9) (rsi parent)
+            {at = start.at} s start.has_code
+            (rw region is_low)
+            (rw region may_read)
+            (rw region (omega only laid_there.0))
+            (rw region (omega only laid_there.1.0))
+            (rw region (omega only laid_there.1.1.0))
+            laid.begins in
+      subst (λ rdx.
+          Runs build.host.image readable writable
+            (HasForked next (value parent 8) (value parent 9) (rsi parent) rdx bytes) child.pc s) region
+        (subst (λ from.
+            Runs build.host.image readable writable
+              (HasForked next (value parent 8) (value parent 9) (rsi parent) (s.register Rax) bytes) from s) same_start
+          (subst (λ to.
+              Runs build.host.image readable writable
+                (HasForked to (value parent 8) (value parent 9) (rsi parent) (s.register Rax) bytes) (pc + begins_after) s)
+            same_end runs))
+
+  -- The end's request is its first word.
+  pub ends-there : (at : Placement) (from to : ℕ) (registers : Registers)
+      → OwnThread pieces threads 60 at from to
+      → registers.pc ≡ from
+      → Leaves build registers
+  ends-there _ _ _ _ (OwnThread.as_before own) _ = absurd (no-block-ends own)
+  ends-there _ _ _ registers (OwnThread.ends_it _ _ there) at_pc =
+      has_left (answers.serves registers leaves (ap threads at_pc ∙ there))
+
+  unfoldable pub has-threads : HasThreads arm64_program interface linked build kernel
+  has-threads = record {
+    Starts = StartsOnMap threads;
+    hands_over = true;
+    has_room = omega;
+    gets_to_start = gets-to-start build.host.image pieces threads;
+    maps_stack = λ some_size. MeansForThreads.maps_a_stack some_size;
+    clones = λ _. MeansForThreads.starts_one;
+    forks = λ parent child bytes pc next words call at_pc forks is_low are_laid readable writable may_read.
+        forks-there parent child bytes pc next words call at_pc (answers.forks parent child forks) is_low are_laid
+          readable writable may_read;
+    passes = λ at i _ _ registers s has_code is aside can shows next.
+        passes-by {build = build} kernel has_bytes at registers s has_code shows i is aside can next;
+    ends = λ at from to registers _ _ code shows. ends-there at from to registers code shows.is_at;
+  }
