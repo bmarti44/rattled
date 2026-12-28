@@ -24,7 +24,7 @@ from RattleLinux.Vectored use at_offset, options_in
 from RattleMacos.Calls use ListRow, rows
 from RattleThreads.Kernel use Transfer
 from std.Bool use Bool, cond, false, true
-from std.List use List, []
+from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 

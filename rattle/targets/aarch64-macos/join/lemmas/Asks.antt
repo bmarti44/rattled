@@ -151,7 +151,7 @@ pub reply-is-allowed : {r : Row} {it : Reading} {trace : List Event} {reply : Ex
     → reply.request ≡ request_of r it
     → MayReply r trace reply
     → call.allows trace reply ≡ true
-reply-is-allowed {call = call} is_call accepted asked may =
+reply-is-allowed {reply = reply} {call = call} is_call accepted asked may =
     let sent : call.accepts reply.request.sent ≡ true =
       ap (λ (request : SystemRequest). call.accepts request.sent) asked ∙ accepted in
     rw (is_call, sent) at may
@@ -475,64 +475,63 @@ buffers-start (suc count) address b =
 abbrev KeepsList : Bytes → Reading → Type 0
 KeepsList b it = Sends b [] it × Starts it.reads × Starts it.fills
 
-list-keeps : (fills : Bool) (position : Position) (s : Registers) (b : Bytes) {it : Reading}
-    → list_reading fills position s b ≡ some it
-    → KeepsList b it
-list-keeps fills position s b {it} = go (options_in fills position (options_of position s))
-  where
-    abbrev count : ℕ
-    count = reg s 2
+mod _ (fills : Bool) (position : Position) (s : Registers) (b : Bytes) {it : Reading} where
+  abbrev count : ℕ
+  count = reg s 2
 
-    abbrev list : Range
-    list = range (reg s 1) (16 * count)
+  abbrev list : Range
+  list = range (reg s 1) (16 * count)
 
-    abbrev buffers : List Range
-    buffers = listed count (reg s 1) b
+  abbrev buffers : List Range
+  buffers = listed count (reg s 1) b
 
-    abbrev the_list : List Range
-    the_list = cond (eqb count 0) [] [ list ]
+  abbrev the_list : List Range
+  the_list = cond (eqb count 0) [] [ list ]
 
-    abbrev reading : List ℕ → Reading
-    reading options = record {
-      arguments = reg s 0 % 2 ^ 32 ∷ count ∷ options ++ map (λ (it : Range). it.size) buffers;
-      sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start b) buffers);
-      reads = the_list ++ cond fills [] buffers;
-      fills = cond fills buffers [];
-    }
+  abbrev reading : List ℕ → Reading
+  reading options = record {
+    arguments = reg s 0 % 2 ^ 32 ∷ count ∷ options ++ map (λ (it : Range). it.size) buffers;
+    sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start b) buffers);
+    reads = the_list ++ cond fills [] buffers;
+    fills = cond fills buffers [];
+  }
 
-    same-bytes : (fills : Bool)
-        → cond fills [] (map (λ (it : Range). bytes_at it.size it.start b) buffers) ≡ sent_bytes b (cond fills [] buffers)
-    same-bytes true = refl
-    same-bytes false = refl
+  same-bytes : (fills : Bool)
+      → cond fills [] (map (λ (it : Range). bytes_at it.size it.start b) buffers) ≡ sent_bytes b (cond fills [] buffers)
+  same-bytes true = refl
+  same-bytes false = refl
 
-    list-starts : (none_there : Bool) → Starts (cond none_there [] [ list ])
-    list-starts true = refl
-    list-starts false =
-        let small : reg s 1 < 2 ^ 64 = omega in (and-eq-true_iff _ _).1 ((ltb-eq-true_iff _ _).1 small, refl)
+  list-starts : (none_there : Bool) → Starts (cond none_there [] [ list ])
+  list-starts true = refl
+  list-starts false =
+      let small : reg s 1 < 2 ^ 64 = omega in (and-eq-true_iff _ _).1 ((ltb-eq-true_iff _ _).1 small, refl)
 
-    either-starts : (fills : Bool) → Starts (cond fills [] buffers) × Starts (cond fills buffers [])
-    either-starts true = (refl, buffers-start count (reg s 1) b)
-    either-starts false = (buffers-start count (reg s 1) b, refl)
+  either-starts : (fills : Bool) → Starts (cond fills [] buffers) × Starts (cond fills buffers [])
+  either-starts true = (refl, buffers-start count (reg s 1) b)
+  either-starts false = (buffers-start count (reg s 1) b, refl)
 
-    keeps : (options : List ℕ) → KeepsList b (reading options)
-    keeps _ =
-        ((the_list, cond fills [] buffers, refl, same-bytes fills),
-         starts-both the_list (cond fills [] buffers) (list-starts (eqb count 0)) (either-starts fills).0,
-         (either-starts fills).1)
+  keeps : (options : List ℕ) → KeepsList b (reading options)
+  keeps _ =
+      ((the_list, cond fills [] buffers, refl, same-bytes fills),
+       starts-both the_list (cond fills [] buffers) (list-starts (eqb count 0)) (either-starts fills).0,
+       (either-starts fills).1)
 
-    by-test : (test : Bool) (options : List ℕ) → cond test (some (reading options)) none ≡ some it → KeepsList b it
-    by-test true options is = subst (KeepsList b) (some-injective _ _ is) (keeps options)
-    by-test false _ never = absurd (none-ne-some it never)
+  by-test : (test : Bool) (options : List ℕ) → cond test (some (reading options)) none ≡ some it → KeepsList b it
+  by-test true options is = subst (KeepsList b) (some-injective _ _ is) (keeps options)
+  by-test false _ never = absurd (none-ne-some it never)
 
-    go : (own : Option (List ℕ))
-        → elim own as (λ _. Option Reading) [
-            | some options ↦
-                cond (leb count 1024 && all buffers (may_be_listed fills list)) (some (reading options)) none
-            | none ↦ none
-          ] ≡ some it
-        → KeepsList b it
-    go (some options) is = by-test (leb count 1024 && all buffers (may_be_listed fills list)) options is
-    go none never = absurd (none-ne-some it never)
+  go : (own : Option (List ℕ))
+      → elim own as (λ _. Option Reading) [
+          | some options ↦
+              cond (leb count 1024 && all buffers (may_be_listed fills list)) (some (reading options)) none
+          | none ↦ none
+        ] ≡ some it
+      → KeepsList b it
+  go (some options) is = by-test (leb count 1024 && all buffers (may_be_listed fills list)) options is
+  go none never = absurd (none-ne-some it never)
+
+  list-keeps : list_reading fills position s b ≡ some it → KeepsList b it
+  list-keeps = go (options_in fills position (options_of position s))
 
 -- **What the model finds,** whichever kind of row it is.
 pub record IsFoundCall (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : Reading) : Type 0 where
@@ -550,12 +549,12 @@ pub found-call : (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : R
     → IsFoundCall symbol s b r it
 found-call symbol s b r it found = elim (by-list-or-row symbol s b found) [
   | inl (which, named, is_row, reads) ↦
-      let (sends, starts) = list-keeps which.0 (position_of which.1) s b reads in
+      let (sends, reads_start, fills_start) = list-keeps which.0 (position_of which.1) s b reads in
       subst⁻¹ (λ (own : Row). IsFoundCall symbol s b own it) is_row (record {
         is_in = is-listed which;
         named = named;
         sends = sends;
-        starts = starts;
+        starts = (reads_start, fills_start);
         meant = vectored which.0 (position_of which.1);
         is_meant = list-is-named which;
         accepted = refl;

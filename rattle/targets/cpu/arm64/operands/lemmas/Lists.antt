@@ -42,7 +42,7 @@ behind _ [] _ = refl
 behind f (_ ∷ first) rest = behind f first rest
 
 pub length-both : {A : Type 0} (first rest : List A) → length (first ++ rest) ≡ length first + length rest
-length-both [] _ = refl
+length-both [] _ = omega
 length-both (_ ∷ first) rest = let more = length-both first rest in omega more
 
 pub length-each : {A : Type 0} (f : Range → A) (list : List Range) → length (map f list) ≡ length list
@@ -117,7 +117,7 @@ mod _ (seen bytes : Bytes) where
   are-sent [] _ = refl
   are-sent (part ∷ rest) plain =
       ap₂ (λ (first : List ℕ) (others : List (List ℕ)). first ∷ others)
-        (bytes-seen 0 (λ _. 0) (λ _. 0) (λ _ _. refl) seen bytes part.size part.start (part-plain part rest plain))
+        (bytes-seen 0 (λ _. 0) (λ _. 0) (λ _ _. refl) bytes seen part.size part.start (part-plain part rest plain))
         (are-sent rest λ address inside. plain address (in_second [ part ] rest address inside))
 
 -- ## The call
@@ -264,7 +264,7 @@ mod _ (fills : Bool) (position : Position) (name : String) (options : List ℕ) 
           → length (cond (eqb (word 2) 0) [] [ the_list ] ++ cond fills [] buffers)
               - length (cond fills [] (map (λ (part : Range). bytes_in bytes part.start part.size) buffers))
             ≡ length (cond (eqb (word 2) 0) [] [ the_list ])
-      unshown-by true = ap length (append-nil (cond (eqb (word 2) 0) [] [ the_list ]))
+      unshown-by true = omega (ap length (append-nil (cond (eqb (word 2) 0) [] [ the_list ])))
       unshown-by false = omega (
           length-both (cond (eqb (word 2) 0) [] [ the_list ]) buffers,
           length-each (λ (part : Range). bytes_in bytes part.start part.size) buffers)

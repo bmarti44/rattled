@@ -47,6 +47,15 @@ passes_by form r =
           (eqb fixed 2 && eqb form 3 && leb (length r.kinds) 4) || (eqb fixed 3 && eqb form 4 && leb (length r.kinds) 5)
     ]
 
+abbrev bytes_of : Bytes → Range → List ℕ
+bytes_of bytes part = bytes_in bytes part.start part.size
+
+-- What a call sends beside its numbers on the stack, if it has some there.
+abbrev own_ranges : (now : Registers) (kinds : ℕ) → List Range → (fixed : Option ℕ) → List Range
+own_ranges now kinds sent fixed =
+    drop (elim fixed [ some _ ↦ 1 | none ↦ 0 ])
+      (elim fixed [ some count ↦ [ range (wrap now.sp) (8 * (kinds - count)) ] | none ↦ [] ] ++ sent)
+
 mod _ (s : Registers) (bytes : Bytes) (deep : 96 ≤ s.sp % 2 ^ 64) where
   -- The routine writes only into its own room.
   abbrev floor : ℕ
@@ -277,24 +286,15 @@ mod _ (s : Registers) (bytes : Bytes) (deep : 96 ≤ s.sp % 2 ^ 64) where
         by_test true is = (refl, some-injective _ _ is)
         by_test false never = absurd (none-ne-some it never)
 
-        abbrev bytes_of : Range → List ℕ
-        bytes_of part = bytes_in bytes part.start part.size
-
-        all_shown : length shown.sent - length (map bytes_of shown.sent) ≡ 0
-        all_shown = omega (length-each bytes_of shown.sent)
-
-        abbrev own_ranges : (fixed : Option ℕ) → List Range
-        own_ranges fixed =
-            drop (elim fixed [ some _ ↦ 1 | none ↦ 0 ])
-              (elim fixed [
-                | some count ↦ [ range (wrap (called_registers s).sp) (8 * (length r.kinds - count)) ]
-                | none ↦ []
-              ] ++ shown.sent)
+        all_shown : length shown.sent - length (map (bytes_of bytes) shown.sent) ≡ 0
+        all_shown = omega (length-each (bytes_of bytes) shown.sent)
 
         same_transfer : (fixed : Option ℕ)
             → record (as_transfer r.name shown) {
-                sent = own_ranges fixed;
-                unshown = length (own_ranges fixed) - length (map bytes_of shown.sent);
+                sent = own_ranges (called_registers s) (length r.kinds) shown.sent fixed;
+                unshown =
+                  length (own_ranges (called_registers s) (length r.kinds) shown.sent fixed)
+                  - length (map (bytes_of bytes) shown.sent);
               }
               ≡ as_transfer r.name shown
         same_transfer (some _) = λ i. record (as_transfer r.name shown) { unshown = all_shown i }
