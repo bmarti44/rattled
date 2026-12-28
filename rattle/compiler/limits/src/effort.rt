@@ -12,7 +12,7 @@ use crate::{
 /// so crates may differ in them. The one exception that we know of is the limit on implied bounds, which
 /// can silently change how a `for<'a>` bound is stated. An interpreted program that reaches one is cut
 /// off, or is refused memory or stack. Any value is valid.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EffortConfig {
     search_depth: u32,
     /// How deeply macros' calls may nest, and how many rounds that expand one a crate gets.

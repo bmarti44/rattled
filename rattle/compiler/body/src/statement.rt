@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! Statements, as `specs/Syntax.antt` has them.
 
@@ -8,7 +9,7 @@ use base::ItemId;
 use types::{Access, Ty, Variance, WideBits};
 
 /// An operand's variable lives in a local, as does a statement's destination.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Operand {
     Copy(Variable),
     Move(Variable),
@@ -16,13 +17,13 @@ pub enum Operand {
     Constant(Ty, u64),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UnaryOp {
     Neg,
     Not,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BinaryOp {
     Add,
     Sub,
@@ -43,7 +44,7 @@ pub enum BinaryOp {
 }
 
 /// A method's `arguments` are only its own.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Callee {
     Function(ItemId, Arguments),
     Method {
@@ -63,7 +64,7 @@ pub enum Callee {
     Indirect(Variable),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Rvalue {
     Operand(Operand),
     /// A copy.
@@ -101,7 +102,7 @@ pub enum Rvalue {
 }
 
 /// A step of the source that does nothing at run time.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Note {
     /// The clause with this number.
     Prove(u32),
@@ -123,7 +124,7 @@ pub enum Note {
 }
 
 /// Polls `future` until it is ready, and finishes it, which leaves it empty.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Await {
     pub destination: Variable,
     pub future: Variable,
@@ -136,7 +137,7 @@ pub struct Await {
     pub kept: Variables,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Statement {
     Assign(Variable, Rvalue),
     Call(Variable, CalleeId, Operands),

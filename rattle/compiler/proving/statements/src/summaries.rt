@@ -4,6 +4,8 @@
 
 //! The summaries that a crate's statements read.
 
+mod hashed;
+
 ghost {
   from Rattle.statements.specs.Summaries use AreSummarized, HasSummary, IsSummarized, KeepsSummaries
 };
@@ -20,7 +22,7 @@ use base::{ItemId, Name};
 use std::collections::{BTreeMap, BTreeSet};
 use types::{ClosedItems, FullName, FunctionRef, Item, ItemKind, ItemRef, Items, KindRef};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Conjuncts {
     OnlyTriples,
     /// Its author has to prove some by hand.

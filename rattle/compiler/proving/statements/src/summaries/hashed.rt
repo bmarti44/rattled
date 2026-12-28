@@ -1,0 +1,124 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Hashes the summaries, to tell whether an edit has changed what other functions' proofs read of them.
+
+use super::Summaries;
+use crate::closures::paths::{PathBody, PathCall};
+use base::ItemId;
+use encoding::{Encode, to_payload};
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
+    let bytes = to_payload(value);
+    hasher.write_usize(bytes.len());
+    hasher.write(&bytes);
+}
+
+fn add_each<T: Encode>(hasher: &mut DefaultHasher, all: &BTreeMap<ItemId, T>) {
+    hasher.write_usize(all.len());
+    for (id, value) in all {
+        id.hash(hasher);
+        add(hasher, value);
+    }
+}
+
+impl Summaries {
+    /// It is taken apart whole, so a new field can't be left out unseen.
+    pub fn add_to(&self, hasher: &mut DefaultHasher) {
+        let Summaries {
+            by_id,
+            specs,
+            needed,
+            unseen,
+            in_rings,
+            carriers,
+            marker_rules,
+            private_fields,
+            unvarying,
+            one_integer,
+            constrained,
+            invariant_texts,
+            path_bodies,
+            inferred_members,
+            unused_bounds,
+            outliving,
+            changed_captures,
+            kept,
+            by_fields,
+            impls,
+            failures,
+            specified,
+            counted_impls,
+            namesakes,
+        } = self;
+        add_each(hasher, by_id);
+        specs.hash(hasher);
+        hasher.write_usize(needed.len());
+        for (id, all) in needed {
+            id.hash(hasher);
+            hasher.write_usize(all.len());
+            for name in all {
+                add(hasher, name);
+            }
+        }
+        unseen.hash(hasher);
+        in_rings.hash(hasher);
+        carriers.hash(hasher);
+        marker_rules.hash(hasher);
+        hasher.write_usize(private_fields.len());
+        for (id, all) in private_fields {
+            id.hash(hasher);
+            hasher.write_usize(all.len());
+            for name in all {
+                add(hasher, name);
+            }
+        }
+        unvarying.hash(hasher);
+        one_integer.hash(hasher);
+        constrained.hash(hasher);
+        invariant_texts.hash(hasher);
+        hasher.write_usize(path_bodies.len());
+        for (id, body) in path_bodies {
+            id.hash(hasher);
+            body.add_to(hasher);
+        }
+        inferred_members.hash(hasher);
+        unused_bounds.hash(hasher);
+        outliving.hash(hasher);
+        changed_captures.hash(hasher);
+        kept.hash(hasher);
+        by_fields.hash(hasher);
+        impls.hash(hasher);
+        // Its text says all of an error, and there is hardly ever one.
+        format!("{failures:?}").hash(hasher);
+        hasher.write_usize(specified.len());
+        for name in specified {
+            add(hasher, name);
+        }
+        add_each(hasher, counted_impls);
+        namesakes.hash(hasher);
+    }
+}
+
+impl PathBody {
+    fn add_to(&self, hasher: &mut DefaultHasher) {
+        let PathCall {
+            header,
+            callee,
+            levels,
+            witness,
+            arguments,
+        } = match self {
+            PathBody::Calls(it) => it,
+            PathBody::Unreachable => return hasher.write_u8(0),
+        };
+        hasher.write_u8(1);
+        add(hasher, header);
+        callee.hash(hasher);
+        levels.hash(hasher);
+        witness.hash(hasher);
+        arguments.hash(hasher);
+    }
+}
