@@ -27,11 +27,11 @@ mod _ (start : Process) where
   run-from run = record { state = run.state; mover = run.mover; starts = run.starts; steps = run.steps }
 
   run-there : (run : Old.Run start) → run-from (run-to run) ≡ run
-  unfolding run-to, run-from
+  unfolding run-to run-from
   run-there _ = refl
 
   run-back : (run : New.Run start) → run-to (run-from run) ≡ run
-  unfolding run-to, run-from
+  unfolding run-to run-from
   run-back _ = refl
 
   fair-to : (h : HangingCalls) (run : Old.Run start) → Old.IsFair h run → New.IsFair h (run-to run)
