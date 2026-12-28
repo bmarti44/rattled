@@ -12,7 +12,7 @@ from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## One patch
 
@@ -115,6 +115,15 @@ passes-unseen older patch newer ram a apart =
 
 pub assigned-own : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) → assigned table id new id ≡ new
 assigned-own table id new = ap (λ b. cond b new (table id)) ((eqb-eq-true_iff id id).1 refl)
+
+-- Only the last one counts.
+pub assigned-twice : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (one last : A)
+    → assigned (assigned table id one) id last ≡ assigned table id last
+assigned-twice {A = A} table id one last = fun_ext λ who. last-counts (eqb who id) (table who)
+  where
+    last-counts : (b : Bool) (old : A) → cond b last (cond b one old) ≡ cond b last old
+    last-counts true _ = refl
+    last-counts false _ = refl
 
 pub assigned-other : {A : Type 0} (table : ThreadId → A) (own : ThreadId) (new : A) (id : ThreadId) → (id ≡ own → ⊥)
     → assigned table own new id ≡ table id
