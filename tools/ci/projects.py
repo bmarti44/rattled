@@ -14,16 +14,19 @@ gets right, or didn't get to before its build broke off. Another one is a fault.
 fault too, with either compiler, even if it passes then.
 
 "patched" says why a project is changed before it is built: a test of its own fails now and then, also with upstream's
-compiler, and patches/OWNER-NAME.patch mends that. Both compilers build the same patched files.
+compiler, and patches/OWNER-NAME.patch mends that. Both compilers build the same patched files. What passed with upstream's
+without the patch has to pass with it, and so has each test that "mended" names, in every run. If nothing shows what passed
+before, since the commit is another one too, the output says so. Somebody else has to read each new patch: nothing here
+sees a test that it lets return early, or that it has ignored.
 
 "avx512" names tests that need AVX-512 and don't ask for it. Not each of GitHub's machines has that. On one that lacks it
 they still run, and have to end in the same way with both compilers. They count as not run then, and never as passed.
 
 projects-upstream.json keeps what passed with upstream's compiler, by project, and the run that showed it. A project of
 which all passed isn't built with that compiler again, unless the project's commit or patch, upstream's, its compiler,
-Bazel or what builds here is another one, or `fresh` asks for it. Only what passed is kept. The rest may have failed by
-chance, so the whole project is built again each time, and what was kept still counts beside that. So what is kept can
-only ask more of ours.
+Bazel or what builds here is another one, or `fresh` asks for it. Only what passed is kept, and only of a green run. The
+rest may have failed by chance, so the whole project is built again each time, and what was kept still counts beside that.
+So what is kept can only ask more of ours.
 
 This runs other people's code, so it belongs on a machine that nobody needs afterwards. What that code writes goes to
 files, since GitHub obeys some lines that a step prints. It can still change the results, its own and those of others, so
@@ -53,6 +56,8 @@ NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
 ENDED = ("EXIT CODE 1", "EXIT CODE 3")
 BROKE_OFF = 37  # Bazel's exit code if its own server was killed
 LACKS = "no AVX-512"  # on the machine that builds a project with "avx512"
+UNPATCHED = "passed before the patch"  # with the same commit
+UNKNOWN = ", and nothing shows what passed before the patch"
 TWICE = "a second build"  # beside the targets, if a proof or that server was killed in the first
 # Bazel runs a test that fails again, and calls it FLAKY if it passes then. That is a fault too, but shows that it's chance.
 # A proof is no test but part of a build, so it has one try.
@@ -164,9 +169,21 @@ def why_again(project, before, now):
         return "nothing is kept"
     if other := [name for name in now if before["made from"].get(name) != now[name]]:
         return f"another {', '.join(other)}"
-    if any(kept.get(name) != project.get(name) for name in WHICH):
-        return "another commit, folder or patch"
+    if other := [name for name in WHICH if kept.get(name) != project.get(name)]:
+        return f"another {', '.join(other)}"
     return "" if kept["whole"] else NOT_ALL
+
+
+def before_patch(project, before):
+    """What passed with upstream's compiler before this patch, or nothing if what is kept has the same patch.
+
+    The list is empty if nothing shows it, since another commit or folder is kept, or none.
+    """
+    kept = before["projects"].get(project["repository"], {})
+    other = [name for name in WHICH if kept.get(name) != project.get(name)]
+    if not other:
+        return None
+    return [label for word in GOOD for label in kept[word]] if other == ["patch"] else []
 
 
 def parts(groups, before):
@@ -204,9 +221,11 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
         result = {**project, LACKS: lacks[number]}
         if again[number]:
             result["again"] = again[number]
+        kept = before["projects"].get(project["repository"], {})
         if again[number] in ("", NOT_ALL, LACKS):
-            kept = before["projects"][project["repository"]]
             result["kept"] = {word: kept[word] for word in ("runs", *GOOD)}
+        if (passed := before_patch(project, before)) is not None:
+            result[UNPATCHED] = passed
         for side, checkout in checkouts.items():
             if side == "upstream" and not again[number]:
                 continue
@@ -231,11 +250,14 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
 def keep(folder, run):
     """Keeps what passed with upstream's compiler in the results below the folder, which are those of the run.
 
-    What an earlier run showed of the same files stays, so a failure by chance takes nothing away.
+    What an earlier run showed of the same files stays, so a failure by chance takes nothing away. A red run isn't kept, or it
+    would take the place of what shows that it is red.
     """
     made = {file.read_text(encoding="utf-8") for file in Path(folder).rglob("made-from.json")}
     if len(made) != 1:
         raise SystemExit(f"error: {len(made)} accounts of what the results were made from, not 1")
+    if not compare(folder):
+        raise SystemExit("error: nothing is kept, since the comparison is red")
     now, before = json.loads(made.pop()), kept_results()
     kept = before["projects"] if before["made from"] == now else {}
     for file in Path(folder).rglob("[0-9]*.json"):
@@ -302,7 +324,7 @@ def compare(folder):
     built = [json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("[0-9]*.json")]
     found = {result["repository"]: result for result in built}
     kinds, ours, wrong = {"same": [], "differs": [], "upstream can't": [], "not finished": []}, Counter(), []
-    twice, broke_off, by_chance, again, kept, not_run = [], [], [], [], [], []
+    twice, broke_off, by_chance, again, kept, not_run, patched = [], [], [], [], [], [], []
     for project in listed():
         name = project["repository"]
         result = found.get(name, {})
@@ -315,6 +337,8 @@ def compare(folder):
             old.pop(label, None)
             new.pop(label, None)
         not_run += [f"{name}: {label}" for label in idle]
+        if "patched" in project:
+            patched.append(f"{name}: {project['patched']}{UNKNOWN if result.get(UNPATCHED) == [] else ''}")
         if "again" in result:
             again.append(f"{name}: {result['again']}")
         elif "kept" in result:
@@ -336,14 +360,19 @@ def compare(folder):
         kinds[kind].append(f"{name}: upstream {count(old)}, ours {count(new)}")
         kinds[kind] += [f"    only {SIDES[label in good[1]]}: {label}" for label in only[:10]]
         lost = sorted(good[0] - good[1] - {*project.get("lost", [])})
+        # Each run has to show these, so a build that broke off isn't enough, nor what was kept if this run built it again.
+        asked = {*project.get("mended", []), *project.get("avx512", []), *result.get(UNPATCHED, [])} - {*idle}
+        shown = {label for label, target in (first or old).items() if target["status"] in GOOD}
+        hurt = sorted(asked - shown) if kind != "not finished" else []
         # Code of ours that is wrong only now and then looks like this, and so does a test that needs a patch.
         chances = [{label for label in side if side[label]["status"] == "FLAKY"} for side in (first, new)]
         passed = {label for word in GOOD for label in result.get("kept", {}).get(word, [])}
         chances[0] |= {label for label in passed - {*idle} if first.get(label, {}).get("status") in FAILED}
-        if kind not in ("same", "differs") or bool(only) != ("differs" in project) or lost or any(chances) or unlike:
+        if kind not in ("same", "differs") or bool(only) != ("differs" in project) or lost or hurt or any(chances) or unlike:
             wrong.append(f"{name}: {kind}" + (f', though the list says "{project["differs"]}"' if "differs" in project else ""))
             wrong += [f"    {side}: {it[NOT_THERE]['status']}" for side, it in zip(SIDES, (old, new)) if NOT_THERE in it]
             wrong += [f"    lost, and not in the list: {label}" for label in lost]
+            wrong += [f"    not right with upstream's compiler and the patch: {label}" for label in hurt]
             wrong += [f"    without AVX-512, not the same end with both compilers: {label}" for label in unlike]
             wrong += [
                 f"    failed now and then, {side}: {label}" for side, labels in zip(SIDES, chances) for label in sorted(labels)
@@ -360,9 +389,7 @@ def compare(folder):
     kinds["broken off with upstream's compiler, so each target of theirs has to be right with ours or in the list"] = broke_off
     kinds["built only with ours, since all of it passed with upstream's compiler in an earlier run"] = kept
     kinds["built with upstream's compiler again"] = again
-    kinds["patched for both compilers"] = [
-        f"{project['repository']}: {project['patched']}" for project in listed() if "patched" in project
-    ]
+    kinds["patched for both compilers"] = patched
     kinds["skipped"] = [f"{project['repository']}: {project['skipped']}" for project in listed(skipped=True)]
     kinds["not as projects.json says"] = wrong
     for kind, lines in kinds.items():
