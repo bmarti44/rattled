@@ -1,0 +1,114 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Definitions that an earlier check of this process has rewritten.
+
+use super::{Hiding, Revealed, hash, key};
+use base::{ItemPath, Name};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+fn add_path(path: &ItemPath, hasher: &mut DefaultHasher) {
+    format!("{path}").hash(hasher);
+}
+
+fn add_name(name: &Name, hasher: &mut DefaultHasher) {
+    name.as_str().hash(hasher);
+}
+
+impl Hiding {
+    /// The parts that a definition takes, by number.
+    #[never_panics]
+    pub fn numbers_of(&self, library: &ItemPath, name: &str) -> Vec<usize> {
+        match self.taken.get(&key(library, name)) {
+            Some(numbers) => numbers.clone(),
+            None => Vec::new(),
+        }
+    }
+
+    /// As if this definition had been rewritten here, and took these parts.
+    #[never_panics]
+    pub fn enter(&mut self, library: &ItemPath, name: &Name, numbers: &[usize]) {
+        if !numbers.is_empty() {
+            self.hashes.insert(hash(library, name), 0);
+            self.taken
+                .insert(key(library, name.as_str()), numbers.to_vec());
+        }
+    }
+
+    /// Adds all that decides how a definition is rewritten. It is taken apart whole, so a new field can't be
+    /// left out unseen.
+    #[never_panics]
+    pub fn add_to(&self, hasher: &mut DefaultHasher) {
+        let Hiding {
+            parts,
+            numbers,
+            taken,
+            hashes: _,
+            own,
+            restated,
+        } = self;
+        hasher.write_usize(parts.len());
+        for part in parts {
+            add_name(&part.key, hasher);
+            add_name(&part.krate, hasher);
+            add_name(&part.name, hasher);
+        }
+        hasher.write_usize(numbers.len());
+        for (key, number) in numbers {
+            add_name(key, hasher);
+            number.hash(hasher);
+        }
+        hasher.write_usize(taken.len());
+        for (key, numbers) in taken {
+            add_name(key, hasher);
+            numbers.hash(hasher);
+        }
+        own.is_some().hash(hasher);
+        if let Some(own) = own {
+            own.add_to(hasher);
+        }
+        hasher.write_usize(restated.len());
+        for (library, krate) in restated {
+            add_path(library, hasher);
+            add_name(krate, hasher);
+        }
+    }
+}
+
+impl Revealed {
+    #[never_panics]
+    fn add_to(&self, hasher: &mut DefaultHasher) {
+        let Revealed {
+            krate,
+            real,
+            laws,
+            contracts,
+            moved,
+            proofs,
+            invariants,
+            offered,
+            named,
+            reader_laws,
+        } = self;
+        add_name(krate, hasher);
+        hasher.write_usize(real.len());
+        for (number, name) in real {
+            number.hash(hasher);
+            add_name(name, hasher);
+        }
+        hasher.write_usize(laws.len());
+        for name in laws {
+            add_name(name, hasher);
+        }
+        add_path(contracts, hasher);
+        hasher.write_usize(moved.len());
+        for name in moved {
+            add_name(name, hasher);
+        }
+        add_path(proofs, hasher);
+        add_path(invariants, hasher);
+        offered.hash(hasher);
+        named.hash(hasher);
+        reader_laws.hash(hasher);
+    }
+}

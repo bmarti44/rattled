@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a comment says what a size may depend on.
+// Changed by the Rattled project: a comment says what a size may depend on, and kept.rs is new.
 
 //! Keeps a type's private fields out of its crate's contracts.
 //!
@@ -16,6 +16,7 @@
 //! `Hiding::add`, `add_on` and `rewrite_on` rewrite the descriptions, their checks and the goals, so every
 //! contract and the verdict trust them to lose and change nothing else.
 
+mod kept;
 mod taking;
 mod visitors;
 
