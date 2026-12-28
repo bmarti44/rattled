@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Sees that no thread finds another's accesses in an order that x86-64 rules out. A compiler with ordered loads has to
-//! build it: with plain ones, the first two counts are in the thousands on a Neoverse N2. On a virtual Apple M1 only the first
-//! one is, between 1,800 and 25,000 of 20 million, so there this says nothing about the other three. No other processor of
-//! Apple's was measured.
+//! build it. With the usual one, whose plain loads have no order, the first count is above 0: thousands to millions of 20
+//! million on a Neoverse N2, and hundreds to tens of thousands on a virtual Apple M1. No other processor of Apple's was
+//! measured. The other three stay 0 on both, since both compilers write atomic loads that acquire. The second was in the
+//! thousands on the N2 only with a compiler that had a planted fault: it wrote its atomic loads as plain ones.
 //!
 //! It shows that plain loads aren't enough, and can't show that ordered ones are. On ARM64 Linux a proof says that, if our
 //! model of Arm's rules is right. The one for macOS isn't finished.
