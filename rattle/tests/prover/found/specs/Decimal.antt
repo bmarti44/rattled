@@ -1,0 +1,35 @@
+-- Copyright (c) 2026 Max Proske
+-- Copyright (c) 2026 Mikola Lysenko
+-- SPDX-License-Identifier: MIT
+-- Changed by the Rattled project: what `adc_decimal` needs of rattle-dragster's `cpu/specs/Ops.antt`, whose layout is ratnes's, with
+-- other names. The license is in `src/third_party/dragster`.
+
+-- A sum of two decimal digits in a byte.
+
+from RattleGenerated.Prelude use
+    Bool, cond, eqb, leb, ltb, not, pos, ℕ, ℤ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌+ℤ◌, ◌-ℤ◌, ◌/◌
+from Rattle.found.types use third_party-dragster-decimal-Digits as Digits
+from RattleIntegers.Integer use ltb_ℤ
+
+abbrev pub one_if : Bool → ℕ
+one_if it = cond it 1 0
+
+abbrev pub signed : ℕ → ℤ
+signed byte = cond (ltb byte 128) (pos byte) (pos byte -ℤ pos 256)
+
+abbrev pub fits : ℤ → Bool
+fits sum = not (ltb_ℤ sum (pos 0 -ℤ pos 128)) && not (ltb_ℤ (pos 127) sum)
+
+abbrev pub added : Digits → ℕ → Digits
+added digits more =
+    let ones = digits.both % 16 + more % 16 + one_if digits.over in
+    let fixed = cond (leb 10 ones) ((ones + 6) % 16 + 16) ones in
+    let all = digits.both / 16 * 16 + more / 16 * 16 + fixed in
+    let tens = cond (leb 160 all) (all + 96) all in
+    record digits {
+      both = tens % 256;
+      over = leb 256 tens;
+      empty = eqb ((digits.both + more + one_if digits.over) % 256) 0;
+      high = leb 128 (all % 256);
+      wraps = not (fits (signed (digits.both / 16 * 16) +ℤ signed (more / 16 * 16) +ℤ pos fixed))
+    }
