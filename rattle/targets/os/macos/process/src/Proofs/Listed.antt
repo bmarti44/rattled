@@ -14,7 +14,7 @@ from RattleLinux.Vectored use Position, at_cursor, at_offset
 from RattleMacos.Calls use ListRow, Row, rows, with_list
 from RattleMacos.SystemCalls use same_name
 from std.Bool use Bool, cond, false, true
-from std.List use []
+from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
