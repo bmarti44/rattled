@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a crate can be for every target with 64 bits.
+// Changed by the Rattled project: a crate can be for every target with 64 bits, and a line is a mark that is
+// read when the text is printed.
 
 //! Goals as text, for their author. Nothing reads it back.
 
@@ -12,7 +13,7 @@ use crate::builder::Builder;
 use crate::handles::{Point, Statement};
 use crate::items::Callable;
 use crate::terms::expr::{Braces, Expr, Field, Node, Word};
-use crate::terms::refusals::Flaw;
+use crate::terms::lines::LineMark;
 use crate::terms::text::Piece::{Atom, Fixed, Term, Words};
 use crate::terms::text::futures::is_opaque_method;
 use crate::terms::text::known::Printed;
@@ -142,7 +143,7 @@ impl<'a> Builder<'a> {
                 claim = inside;
             }
 
-            let line = self.line_text(goal.point)?;
+            let line = self.line_text(goal.point);
             let mut hint = match &goal.known {
                 Some(_) => self.passed_guard_text(&x.text(name.name))?,
                 None => self.bound_text(&x.text(name.name)),
@@ -180,7 +181,7 @@ impl<'a> Builder<'a> {
         let mut text = String::new();
         if let Some(call) = self.call_given_guard(goal) {
             text.push_str("  -- the guard goes to another function");
-            text.push_str(&self.line_text(call)?);
+            text.push_str(&self.line_text(call));
             text.push_str(", which can't pay the lock's debt\n");
             text.push_str("  -- if the lock has a level, call `unlock()` on the guard, ");
             text.push_str("or let it go out of scope\n");
@@ -196,21 +197,17 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub(crate) fn line_text(&self, point: Point<'a>) -> Result<String, Unsupported> {
+    /// `, line N` once it is printed.
+    pub(crate) fn line_text(&self, point: Point<'a>) -> String {
         // A derived function's statements have no place.
         let span = self.function.site(point).span();
         match self.written {
-            Some(it) if span.start() != 0 => {
-                let below = match self.function.statement(point) {
-                    Statement::Return(_) => lines_to_tail(self.found(
-                        it.file.find_snippet(0, span),
-                        Flaw::NoText,
-                    )?),
-                    _ => 0,
-                };
-                Ok(format!(", line {}", it.line_below(span, below)))
-            }
-            _ => Ok(String::new()),
+            Some(it) if span.start() != 0 => LineMark {
+                body: it.body,
+                statement: point.index(),
+                is_return: matches!(self.function.statement(point), Statement::Return(_)),
+            }.text(),
+            _ => String::new(),
         }
     }
 
@@ -452,12 +449,4 @@ pub(crate) fn mentions(text: &str, name: &str) -> bool {
         }
     }
     word.as_str() == name
-}
-
-/// The return at a body's end has the whole body as its place. This finds where the last expression ends.
-fn lines_to_tail(text: &str) -> usize {
-    match text.strip_suffix("}") {
-        Some(open) if open.starts_with("{") => open.trim_end().lines().count().saturating_sub(1),
-        _ => 0,
-    }
 }

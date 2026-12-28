@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a line is a mark that is read when the text is printed.
 
 //! Collects a closure's goals and returns during its walk, and proves it from them.
 
@@ -393,7 +394,7 @@ impl<'a> Builder<'a> {
         let mut printed = Printed::new();
         for it in &reading.shown {
             text.push_str(&self.changes_text(&mut printed, &it.known));
-            let line = self.line_text(it.point)?;
+            let line = self.line_text(it.point);
             text.push_str(&format!("{}{line} : {}\n", it.label, self.text(it.term)));
             text.push_str(&it.advice);
             for part in &it.lost {
