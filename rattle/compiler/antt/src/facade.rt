@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what tells an operator's word from an argument, `describe`,
-// a model's binders, antt's own names and its build, and kept definitions.
+// a model's binders, antt's own names and its build, kept definitions, and that a cache can be emptied.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or ends the process. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -495,6 +495,10 @@ unsafe extern "Rust" {
         panics_only_if { AnttMayPanic };
 
     pub safe fn check(project: Project, cache: &str, threads: usize) -> Report
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn empty_cache(cache: &str) -> bool
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
