@@ -1,5 +1,5 @@
-# TRIAL. What an empty proved program reads and does, step by step (trial/reads.py). It takes one machine for about 20
-# minutes and builds nothing: it takes the compiler and the library that the run of release 0.2.0 packed.
+# TRIAL. What an empty proved program does, function by function (trial/reads.py), with a compiler whose Rust part keeps its
+# frame pointers. It takes one machine for about 70 minutes.
 
 name: Diff
 
@@ -21,27 +21,36 @@ defaults:
 jobs:
   fixed-cost:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get the packed release
+      - run: tools/ci/make-room 8
+
+      - name: Build the compiler, with an image that keeps its frame pointers
         env:
           GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+
+      - name: Prove the library with it
         run: |
-          mkdir -p /mnt/r 2> /dev/null || sudo install -d -o "$USER" /mnt/r
-          cd /mnt/r
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18047079244/zip" > packed.zip
-          unzip -q packed.zip rattled-0.2.0-x86_64-linux.tar.zst
-          rm packed.zip
-          echo "504733315ea7999ec4366656d3dfe56b14916fb565373e19c604303405e0390a  rattled-0.2.0-x86_64-linux.tar.zst" | sha256sum --check
-          zstd -dc --long=27 rattled-0.2.0-x86_64-linux.tar.zst | tar -x --strip-components=1
-          rm rattled-0.2.0-x86_64-linux.tar.zst
-          cat rattle/build/VERSION
-          df -h /mnt/r
+          cd rattle
+          bazelisk build --//bazel:rattle=//:bootstrapped //bazel:release
+          cp -RL bazel-bin/bazel/release build/release
+          chmod -R u+w build/release
+          bazelisk shutdown
+          tar -c build/rattle build/release rattle-run | zstd -q -T0 -6 --long=27 > ../packed.tar.zst
+
+      - name: Keep both for other trials
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: packed-with-frames
+          path: packed.tar.zst
+          retention-days: 7
+          compression-level: 0
 
       - name: Get perf and strace
         run: |
@@ -54,8 +63,8 @@ jobs:
       - name: Measure
         env:
           ROUNDS: ${{ inputs.target }}
-          HOW: ";dwarf,65528"
-        run: python3 -I trial/reads.py /mnt/r/rattle out | tee said
+          HOW: "fp"
+        run: python3 -I trial/reads.py "$PWD/rattle" out | tee said
 
       - name: Keep the numbers
         if: always()
