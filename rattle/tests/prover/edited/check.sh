@@ -25,6 +25,9 @@ lem=(--axiom Prim.Axiom.lem)
 # What `edited` gives to each proving step, and to those of `low` alone.
 options=() options_of_low=()
 
+# How many files the next edit may have antt make again, if it starts from the first files. `edited` forgets it.
+most=
+
 step logic core "${logic[@]}" "${lem[@]}"
 step interface core "$core/src/lib.rt"
 step codegen-interface core "$core/src/lib.rt"
@@ -137,12 +140,15 @@ ended() {
 
 # same_as_clean TITLE CLEAN FOLDER
 same_as_clean() {
-  local others more
+  local others more made
   diff -r -x '*.cache' "$work/$2/out" "$work/$3/out" > "$work/differs" ||
     { wrong "the proof from $1 isn't the one from nothing"; head -c 3000 "$work/differs"; }
   others=$(files "$2" | while read -r it; do cmp -s "$work/$2/$it" "$work/$3/$it" || echo "$it"; done)
   more=$(comm -13 <(files "$2") <(files "$3"))
-  echo "from $1: made $(files "$3" -newer "$work/$3/began" | wc -l) of $(files "$2" | wc -l) files," \
+  made=$(files "$3" -newer "$work/$3/began" | wc -l)
+  [ "$1" != 'the first files' ] || [ "$made" -le "${most:-$made}" ] || wrong "$made files were made, and no more than $most should be"
+  [ -z "$others" ] || wrong 'files have other bytes than from nothing'
+  echo "from $1: made $made of $(files "$2" | wc -l) files," \
     "$(grep -c . <<< "$others") have other bytes than from nothing" $(head -n 3 <<< "$others") \
     "and $(grep -c . <<< "$more") are left over" $(head -n 3 <<< "$more")
 }
@@ -167,6 +173,7 @@ edited() {
   same_as_clean 'the last files' "clean-$number" "chain-$number"
   same_as_clean 'a mix' "clean-$number" "mixed-$number"
   echo "$((SECONDS - began)) s"
+  most=
 }
 
 edits=()
@@ -177,21 +184,25 @@ prove_in chain-0 base
 
 source=low/src/lib.rt specs=low/specs/Lib.antt proofs=low/proofs/Lib.antt
 
+most=0
 edited 'nothing' - -
 
 # Bodies, proofs and definitions, each with its statement as it was.
+most=12
 edited 'another private body' - - $source 'x + 1' '1 + x'
 edited 'a wrong private body' '`one_more` has goals' - $source 'x + 1' 'x + 2'
 edited 'the same, one line further down' '`one_more` has goals' - $source 'x + 1' $'\n    x + 2'
+most=4
 edited 'another proof' - - $proofs 'weaker less = omega' 'weaker less = grind'
 edited 'a wrong proof' 'proofs/Lib.antt' - $proofs 'weaker less = omega' 'weaker less = less'
 edited 'a wrong invariant' '`count` has goals' - low/proofs/Invariants.antt 'now.i ≤ now.limit' 'now.i ≤ now.i'
 edited 'a tactic with a lemma less' '`coded` has goals' - $proofs '(auto, code_is)' '(auto)'
-edited 'another spelling of what proofs see into' - - $specs 'grown n = n + 1' 'grown n = 1 + n'
-edited 'another meaning of it' '`one_more` has goals' - $specs 'grown n = n + 1' 'grown n = n + 2'
+edited 'another spelling of what proofs see into' - - $specs 'grown n = n + 1' 'grown n = (λ m. m + 1) n'
+edited 'another meaning of it' '`one_more` has goals' - $specs 'grown n = n + 1' 'grown n = n + 2' \
+  $specs 'grown n ≡ n + 1' 'grown n ≡ n + 2'
 edited 'another meaning of what they see by a lemma' 'specs/Lib.antt' - $specs 'code n = n + 3' 'code n = n + 4'
 edited 'the same, with the lemma' '`coded` has goals' - $specs 'n + 3' 'n + 4'
-edited 'the same, with the function' - - $specs 'n + 3' 'n + 4' $source 'x + 3' 'x + 4'
+edited 'the same, with the function' - '`eight` has goals' $specs 'n + 3' 'n + 4' $source 'x + 3' 'x + 4'
 
 # What `high` rests on.
 edited 'a weaker contract' - '`grown` has goals' $source '{ x < result }' '{ x ≤ result }'
@@ -200,7 +211,7 @@ edited 'another constant' - '`limit` has goals' $source 'LIMIT: u8 = 10' 'LIMIT:
 edited 'a wider field that is used' - 'u16' $source 'pub first: u8' 'pub first: u16'
 edited 'a wider field that is not' - - $source 'pub second: u8' 'pub second: u16'
 edited 'two fields in the other order' - - $source $'pub first: u8,\n    pub second: u8' $'pub second: u8,\n    pub first: u8'
-edited 'a new private field' - 'side' $source 'pub struct Square {}' 'pub struct Square { side: u8 }'
+edited 'a new private field' - 'private fields' $source 'pub struct Square {}' 'pub struct Square { side: u8 }'
 edited 'an impl for another type' - - $source 'fn one_more' 'impl Shape for bool { fn sides(&self) -> u8 { 2 } } fn one_more'
 edited 'a wrong one' 'impl-Shape-for-bool-sides' - $source 'fn one_more' \
   'impl Shape for bool { fn sides(&self) -> u8 { 9 } } fn one_more'
@@ -224,6 +235,7 @@ edited 'two lines that apply a module, the other way round' - - $specs \
   $'from Taken 2 use kth as second\npub from Taken 1 use kth' $'pub from Taken 1 use kth\nfrom Taken 2 use kth as second'
 edited 'the same lines, each with the argument of the other' - '`one` has goals' $specs \
   $'from Taken 2 use kth as second\npub from Taken 1 use kth' $'from Taken 1 use kth as second\npub from Taken 2 use kth'
+most=4
 edited 'one of them less' - - $specs $'from Taken 2 use kth as second\n' ''
 edited 'two definitions with one name' 'proofs/Lib.antt' - $proofs $'\nweaker :' $'\nweaker : ℕ\nweaker = 3\n\nweaker :'
 
@@ -236,13 +248,16 @@ edited "a module with a library's name" "begins a library's path" - \
   $specs 'abbrev pub grown' $'pub mod RattleLanguage\nabbrev pub grown' low/specs/RattleLanguage.antt '' "$more"
 
 # The step's options. The last files are then of a proof that had them.
-classically=$'from Prim.Axiom use lem\nfrom native.Bridge use le_prop\nclassically : 1 ≤ 9\n'
-classically+=$'classically = elim (lem (1 ≤ 9) le_prop) [ yes it ↦ it | no _ ↦ omega ]\n\nweaker :'
+classically=(
+  $proofs 'from std.Logic use inl, inr' $'from std.Logic use inl, inr\nfrom Prim.Axiom use lem\nfrom native.Bridge use le_prop'
+  $proofs 'weaker :' $'classically : 1 ≤ 9\nclassically = elim (lem (1 ≤ 9) le_prop) [ yes it ↦ it | no _ ↦ omega ]\n\nweaker :'
+)
 options=("${lem[@]}")
+most=0
 edited 'an axiom that nothing uses' - -
-edited 'a proof with an axiom' - - $proofs 'weaker :' "$classically"
+edited 'a proof with an axiom' - - "${classically[@]}"
 options=()
-edited 'the same, where it is not allowed' 'rests on the axiom' - $proofs 'weaker :' "$classically"
+edited 'the same, where it is not allowed' 'rests on the axiom' - "${classically[@]}"
 # `mid` only passes the lemma on, so it has to pass on that it rests on the axiom.
 by_lem=(
   $specs 'from std.Path' $'from Prim.Axiom use lem\nfrom Prim.Native.Nat use ◌≤◌\nfrom native.Bridge use le_prop\nfrom std.Path'
@@ -258,5 +273,18 @@ options=(--max-type-depth 64)
 edited 'another limit' - -
 options=()
 
+most=0
 edited 'nothing, after all that' - -
+
+# TRIAL. Is a file believed that says what antt found for the stronger contract, under the key of the weaker one?
+echo '== a forged store'
+edits=($source '{ x < result }' '{ x ≤ result }')
+prove_in weaker
+cp -r "$work/base" "$work/store"
+chmod -R u+w "$work/store"
+python3 -B "$crates/forge.py" "$work/base/out" "$work/weaker/out" "$work/store/out"
+prove_in forged store
+for it in weaker forged; do
+  if passed $it low mid high; then echo "$it: ACCEPTED"; else echo "$it: refused"; cat "$work/$it"/out/*.errors | head -n 5; fi
+done
 exit $failed

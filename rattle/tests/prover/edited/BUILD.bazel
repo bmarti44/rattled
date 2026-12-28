@@ -8,6 +8,7 @@ logic_test(
     size = "large",
     compiler = "//bazel:rattle",
     data = [
+        "forge.py",
         "//library/core:core_files",
         "//tests/prover:steps.sh",
         "//tests/prover/edited/high:high_files",
