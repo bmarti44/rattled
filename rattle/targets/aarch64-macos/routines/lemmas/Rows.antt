@@ -17,7 +17,7 @@ from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use Ret
-from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, macos_kernel, size_of
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, size_of
 from Rattle.macos_hosted.specs.Lemmas.Derived use asks-as-mir
 from Rattle.macos_hosted.specs.Lemmas.Fragments use row-ends, row-layout
 from Rattle.macos_hosted.specs.Lemmas.Lists use asks_by_list
@@ -25,7 +25,7 @@ from Rattle.macos_hosted.specs.Transfers use transfer_asked, words
 from Rattle.macos_join.specs.Lemmas.Asks use IsIn, in-all, is-listed, number-of
 from Rattle.macos_join.specs.Lemmas.Routines use call_address
 from Rattle.macos_join.specs.Lemmas.Tabled use slot_for
-from Rattle.macos_routines.specs.Lemmas.Pieces use finds-service, returns-after
+from Rattle.macos_routines.specs.Lemmas.Pieces use Answered, returns-after
 from Rattle.runtime.specs.Calls use form_of
 from Rattle.runtime.specs.Vdso use CallCode
 from Rattle.runtime_routines.specs.Kernel use IsAt
@@ -92,7 +92,7 @@ mod _ {interface : Interface} {linked : Linked}
     {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
     (supplied : Supplied arm64_program interface linked build) (region : Region)
     (known : Knowledge build) (start : Cpu Registers) (is_region : IsRegion build region)
-    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) where
+    {pieces : Pieces} (answers : Answered {interface = interface} build pieces) where
   from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use Described, IsCalledAs, first
 
   same-word : (k : ℕ) → k < 6 → held supplied region known start is_region k ≡ words start.registers k
@@ -140,9 +140,9 @@ mod _ {interface : Interface} {linked : Linked}
           transfer_asked row.symbol (form_of row) start.registers,
           (λ bytes _ in_header in_list accepted. asks bytes in_header in_list accepted),
           λ _ _ _ _. has_run (λ _ _. refl,
-            (finds-service {interface = interface} build {pieces = pieces} has_kernel start.registers piece at_pc,
+            (answers.serves start.registers piece at_pc,
               ((λ _ never. absurd (false≢true never)), tt, λ result may after resumes same_bytes.
-                returns-after supplied region known start is_region has_kernel
+                returns-after supplied region known start is_region answers
                   (signature_by word_passing values (scalar Ty.unit)).parameters piece start after result at_pc
                   (refl, refl, refl, refl, refl, refl, refl) at_return
                   (has_whole_frame supplied region known start is_region row.name values called)

@@ -217,6 +217,21 @@ stays {image} {p} rights agrees i fine =
       errno_low = agrees.errno_low;
     }
 
+-- Other registers change none of it.
+pub agrees-anywhere : {image : Image} {rights : Rights} {p : Process} → Agrees image rights p → (registers : Registers)
+    → Agrees image rights (running_with p registers p.bytes)
+agrees-anywhere agrees _ = record {
+  is_running = refl;
+  holds_bytes = agrees.holds_bytes;
+  code = agrees.code;
+  fetch = agrees.fetch;
+  reads = agrees.reads;
+  writes = agrees.writes;
+  fixed = agrees.fixed;
+  errno_apart = agrees.errno_apart;
+  errno_low = agrees.errno_low;
+}
+
 pub panic-unknown : decode panic_word ≡ none
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 panic-unknown = refl
@@ -313,65 +328,99 @@ aligned-read : (i : Instr) (s : Registers) (made : Option Access) → elim made 
 aligned-read _ _ none _ _ = refl
 aligned-read _ _ (some _) aligned plain_address = rw (aligned, plain_address) refl
 
--- An instruction of the image's that reads `errno`, which the chip's rights don't reach: the process takes it, and
--- agrees after it.
-pub errno-read : {image : Image} {rights : Rights} {Along P : Process → Type 0} (p : Process) (agrees : Agrees image rights p)
+-- ## The instruction at PC
+
+-- The process may take this instruction, and nothing about it is left open.
+pub record Takes (p : Process) (i : Instr) : Type 0 where
+  pub is_free : p.bound p.registers.pc ≡ none
+  pub can_fetch : CanFetch p
+  pub means : decode (word_at p) ≡ some i
+  pub is_certain : is_sure p i ≡ true
+  pub may_reach : may_reach p (access_of i p.registers)
+
+mod _ {image : Image} {rights : Rights} {p : Process} (agrees : Agrees image rights p) (i : Instr)
+    (next : IsNext image p.registers i) where
+  pub is-free : p.bound p.registers.pc ≡ none
+  is-free =
+      (agrees.fetch p.registers.pc
+        (subst (λ a. in_range image.code a ≡ true) {x = p.registers.pc + 0} omega (next.has_word.is_code 0 omega))).3
+
+  pub is-there : decode (word_at p) ≡ some i
+  is-there = ap decode (fetches agrees next) ∙ next.means
+
+  -- Where the chip may run it, so may the process.
+  pub takes : MayAccess rights i p.registers (access_of i p.registers) → Takes p i
+  takes may = record {
+    is_free = is-free;
+    can_fetch = can_fetch agrees next;
+    means = is-there;
+    is_certain = sure rights agrees i next may;
+    may_reach =
+        may-reach {p = p} _
+          (allowed rights agrees (access_of i p.registers) (access-has_bytes i p.registers)
+            (allows-of rights i p.registers _ may)).0;
+  }
+
+  -- One that reads `errno`, which the chip's rights don't reach.
+  pub takes-number : reads_errno p (access_of i p.registers) ≡ true
+      → elim (access_of i p.registers) [ some it ↦ aligns i p.registers it | none ↦ true ] ≡ true
+      → Takes p i
+  takes-number reading aligned =
+      let made = access_of i p.registers in
+      let untagged = errno-untagged p made agrees.errno_low (access-has_bytes i p.registers) reading in
+      record {
+        is_free = is-free;
+        can_fetch = can_fetch agrees next;
+        means = is-there;
+        is_certain = rw (next.is_predictable, aligned-read i p.registers made aligned untagged, next.leaves_x18) refl;
+        may_reach = subst⁻¹ (λ b. cond b Unit (may_access p.pages made)) reading tt;
+      }
+
+-- An instruction of the image's that reads `errno`, which the chip's rights don't reach: the process may take it, agrees after
+-- it, and takes no other step but where the world kills it.
+pub errno-step : {image : Image} {rights : Rights} {p : Process} (agrees : Agrees image rights p)
     (i : Instr) (next : IsNext image p.registers i)
     → reads_errno p (access_of i p.registers) ≡ true
     → elim (access_of i p.registers) [ some it ↦ aligns i p.registers it | none ↦ true ] ≡ true
-    → Along p
-    → (Agrees image rights (running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes)
-        → ProcRuns Along P (running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes))
-    → ProcRuns Along P p
-errno-read {image} {rights} {Along} {P} p agrees i next reading aligned along rest =
-    let made = access_of i p.registers in
-    let untagged = errno-untagged p made agrees.errno_low (access-has_bytes i p.registers) reading in
-    let certain : is_sure p i ≡ true =
-        rw (next.is_predictable, aligned-read i p.registers made aligned untagged, next.leaves_x18) refl in
+    → Agrees image rights (running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes)
+      × Step p (running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes)
+      × ((q : Process) → Step p q
+          → (q.killed ≡ true) ⊎ (q ≡ running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes))
+errno-step {image} {rights} {p} agrees i next reading aligned =
+    let it = takes-number agrees i next reading aligned in
     let pc = p.registers.pc in
-    let mine : decode (word_at p) ≡ some i = ap decode (fetches agrees next) ∙ next.means in
     let zero_more : pc + 0 ≡ pc = omega in
     let at0 : in_range image.code pc ≡ true = subst (λ a. in_range image.code a ≡ true) zero_more (next.has_word.is_code 0 omega) in
     let f0 = agrees.fetch pc at0 in
     let f3 = agrees.fetch (pc + 3) (next.has_word.is_code 3 omega) in
-    let reach : may_reach p (access_of i p.registers) =
-        subst⁻¹ (λ b. cond b Unit (may_access p.pages (access_of i p.registers))) reading tt in
-    let q0 = running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes in
-    let after : Agrees image rights q0 = record {
-      is_running = refl;
-      holds_bytes = λ a. keeps-bytes i p.registers p.bytes a agrees.holds_bytes;
-      code = λ a x holds.
-          ap (λ b. b % 256) (set_bytes-outside i p.registers p.bytes a (errno-writes-nothing p _ a reading)) ∙ agrees.code a x holds;
-      fetch = agrees.fetch;
-      reads = agrees.reads;
-      writes = agrees.writes;
-      fixed = agrees.fixed;
-      errno_apart = agrees.errno_apart;
-      errno_low = agrees.errno_low;
-    } in
-    ProcRuns.advances along (q0, Step.runs i agrees.is_running f0.3 (can_fetch agrees next) mine certain reach)
-      (λ q step. elim (cases i mine (λ j decoded. some-injective _ _ (sym decoded ∙ mine)) f0.1 f3.2
-          (errno-quiet p _ reading) (can_fetch agrees next) reach certain (λ c bound. some-ne-none c (sym bound ∙ f0.3))
-          (λ a is. not-running (sym is ∙ agrees.is_running)) step) [
-        | inl dead ↦ ProcRuns.killed dead
-        | inr is ↦ subst (ProcRuns Along P) (sym is) (rest after)
-      ])
+    (record {
+       is_running = refl;
+       holds_bytes = λ a. keeps-bytes i p.registers p.bytes a agrees.holds_bytes;
+       code = λ a x holds.
+           ap (λ b. b % 256) (set_bytes-outside i p.registers p.bytes a (errno-writes-nothing p _ a reading))
+           ∙ agrees.code a x holds;
+       fetch = agrees.fetch;
+       reads = agrees.reads;
+       writes = agrees.writes;
+       fixed = agrees.fixed;
+       errno_apart = agrees.errno_apart;
+       errno_low = agrees.errno_low;
+     },
+     Step.runs i agrees.is_running it.is_free it.can_fetch it.means it.is_certain it.may_reach,
+     λ q step. cases i it.means (λ j decoded. some-injective _ _ (sym decoded ∙ it.means)) f0.1 f3.2
+         (errno-quiet p _ reading) it.can_fetch it.may_reach it.is_certain (λ c bound. some-ne-none c (sym bound ∙ it.is_free))
+         (λ a is. not-running (sym is ∙ agrees.is_running)) step)
 
 -- Where the chip may run, so may the process, by the same instruction.
 pub runs-step : {image : Image} {p : Process} (rights : Rights) (agrees : Agrees image rights p) (i : Instr)
     (next : IsNext image p.registers i) (may : MayAccess rights i p.registers (access_of i p.registers))
     → Step p (running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes)
-runs-step {image} {p} rights agrees i next may =
-    let pc = p.registers.pc in
-    let zero_more : pc + 0 ≡ pc = omega in
-    let at0 : in_range image.code pc ≡ true = subst (λ a. in_range image.code a ≡ true) zero_more (next.has_word.is_code 0 omega) in
-    let fine = allows-of rights i p.registers _ may in
-    let checked = allowed rights agrees (access_of i p.registers) (access-has_bytes i p.registers) fine in
-    Step.runs i agrees.is_running (agrees.fetch pc at0).3 (can_fetch agrees next) (ap decode (fetches agrees next) ∙ next.means)
-      (sure rights agrees i next may) (may-reach {p = p} _ checked.0)
+runs-step rights agrees i next may =
+    let it = takes agrees i next may in
+    Step.runs i agrees.is_running it.is_free it.can_fetch it.means it.is_certain it.may_reach
 
 -- The process itself is one that runs on with its own registers and bytes.
-still-along : {image : Image} {rights : Rights} {Along : Process → Type 0} {p : Process} → Agrees image rights p
+pub still-along : {image : Image} {rights : Rights} {Along : Process → Type 0} {p : Process} → Agrees image rights p
     → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes)) → Along p
 still-along {Along} {p} agrees along =
     subst Along (sym (ap (λ a. record p { activity = a }) agrees.is_running)) (along p.registers p.bytes)
@@ -444,7 +493,7 @@ own_of (Callee.own which) = some which
 own_of (Callee.system _) = none
 
 -- The cases of a step there.
-pub own-cases : {Along P : Process → Type 0} {p q : Process} (which : Own)
+pub own-cases : {p q : Process} (which : Own)
     → ((w : Own) → p.bound p.registers.pc ≡ some (Callee.own w) → w ≡ which)
     → ((s : String) → p.bound p.registers.pc ≡ some (Callee.system s) → ⊥)
     → (p.bound p.registers.pc ≡ none → ⊥)
@@ -452,31 +501,47 @@ pub own-cases : {Along P : Process → Type 0} {p q : Process} (which : Own)
     → HasRoom p
     → (which ≡ Own.write → ⊥)
     → (after : Process) × OwnStep p which after
-    → ((after : Process) → OwnStep p which after → ProcRuns Along P after)
-    → Step p q → ProcRuns Along P q
-own-cases which same _ _ _ _ _ _ rest (Step.calls_own w after _ bound step) =
-    rest after (subst (λ o. OwnStep _ o after) (same w bound) step)
-own-cases which _ _ free _ _ _ _ _ (Step.runs _ _ unbound _ _ _ _) = absurd (free unbound)
-own-cases which _ _ free _ _ _ _ _ (Step.panics _ unbound _ _ _) = absurd (free unbound)
-own-cases which _ _ free _ _ _ _ _ (Step.overflows _ unbound _ _ _) = absurd (free unbound)
-own-cases which _ _ free _ _ _ _ _ (Step.strays _ unbound _) = absurd (free unbound)
-own-cases which _ _ free _ _ _ _ _ (Step.faults _ _ _ unbound _ _ _ _) = absurd (free unbound)
-own-cases which _ _ free _ _ _ _ _ (Step.hangs _ unbound _ _) = absurd (free unbound)
-own-cases which _ _ free _ _ _ _ _ (Step.is_unknown _ unbound _ _) = absurd (free unbound)
-own-cases which _ system _ _ _ _ _ _ (Step.calls s _ _ _ bound _ _) = absurd (system s bound)
-own-cases which _ system _ _ _ _ _ _ (Step.calls_badly s _ _ _ bound _ _) = absurd (system s bound)
-own-cases which _ _ _ calling _ _ _ _ (Step.replies _ _ _ _ _ is _ _) = absurd (calling _ is)
-own-cases which _ system _ _ _ _ _ _ (Step.calls_unlisted s _ bound _) = absurd (system s bound)
-own-cases which _ _ _ _ room _ _ _ (Step.lacks_room _ _ _ no_room) = absurd (no_room room.0 room.1)
-own-cases which _ _ _ calling _ _ _ _ (Step.breaks_pipe _ _ is _) = absurd (calling _ is)
-own-cases which same _ _ _ _ not_write _ _ (Step.reports _ _ bound _ _ _) = absurd (not_write (sym (same Own.write bound)))
-own-cases which same _ _ _ _ not_write _ _ (Step.reports_badly _ bound _) = absurd (not_write (sym (same Own.write bound)))
-own-cases which same _ _ _ _ _ some_step _ (Step.calls_unknown w _ bound _ none_here) =
+    → Step p q → (q.killed ≡ true) ⊎ OwnStep p which q
+own-cases which same _ _ _ _ _ _ (Step.calls_own w after _ bound step) =
+    inr (subst (λ o. OwnStep _ o after) (same w bound) step)
+own-cases which _ _ free _ _ _ _ (Step.runs _ _ unbound _ _ _ _) = absurd (free unbound)
+own-cases which _ _ free _ _ _ _ (Step.panics _ unbound _ _ _) = absurd (free unbound)
+own-cases which _ _ free _ _ _ _ (Step.overflows _ unbound _ _ _) = absurd (free unbound)
+own-cases which _ _ free _ _ _ _ (Step.strays _ unbound _) = absurd (free unbound)
+own-cases which _ _ free _ _ _ _ (Step.faults _ _ _ unbound _ _ _ _) = absurd (free unbound)
+own-cases which _ _ free _ _ _ _ (Step.hangs _ unbound _ _) = absurd (free unbound)
+own-cases which _ _ free _ _ _ _ (Step.is_unknown _ unbound _ _) = absurd (free unbound)
+own-cases which _ system _ _ _ _ _ (Step.calls s _ _ _ bound _ _) = absurd (system s bound)
+own-cases which _ system _ _ _ _ _ (Step.calls_badly s _ _ _ bound _ _) = absurd (system s bound)
+own-cases which _ _ _ calling _ _ _ (Step.replies _ _ _ _ _ is _ _) = absurd (calling _ is)
+own-cases which _ system _ _ _ _ _ (Step.calls_unlisted s _ bound _) = absurd (system s bound)
+own-cases which _ _ _ _ room _ _ (Step.lacks_room _ _ _ no_room) = absurd (no_room room.0 room.1)
+own-cases which _ _ _ calling _ _ _ (Step.breaks_pipe _ _ is _) = absurd (calling _ is)
+own-cases which same _ _ _ _ not_write _ (Step.reports _ _ bound _ _ _) = absurd (not_write (sym (same Own.write bound)))
+own-cases which same _ _ _ _ not_write _ (Step.reports_badly _ bound _) = absurd (not_write (sym (same Own.write bound)))
+own-cases which same _ _ _ _ _ some_step (Step.calls_unknown w _ bound _ none_here) =
     absurd (none_here some_step.0 (subst (λ o. OwnStep _ o some_step.0) (sym (same w bound)) some_step.1))
-own-cases which _ _ _ _ _ _ _ _ (Step.is_killed _ _) = ProcRuns.killed refl
+own-cases which _ _ _ _ _ _ _ (Step.is_killed _ _) = inl refl
 
 -- Where PC is one of the runtime's own functions, with room for its frame and a step that the model describes, the
 -- process makes the call, or the world kills it.
+pub own-only : {p : Process} (which : Own)
+    → p.activity ≡ running → p.bound p.registers.pc ≡ some (Callee.own which)
+    → HasRoom p
+    → (which ≡ Own.write → ⊥)
+    → (after : Process) × OwnStep p which after
+    → (q : Process) → Step p q → (q.killed ≡ true) ⊎ OwnStep p which q
+own-only {p} which active bound room not_write some_step q step =
+    let is_own : (c : Callee) → p.bound p.registers.pc ≡ some c → own_of c ≡ some which =
+        λ c other. ap (λ o. elim o [ some c' ↦ own_of c' | none ↦ none ]) (sym other ∙ bound) in
+    let same_own : (w : Own) → p.bound p.registers.pc ≡ some (Callee.own w) → w ≡ which =
+        λ w other. some-injective _ _ (is_own (Callee.own w) other) in
+    let not_system : (s : String) → p.bound p.registers.pc ≡ some (Callee.system s) → ⊥ =
+        λ s other. none-ne-some which (is_own (Callee.system s) other) in
+    let not_free : p.bound p.registers.pc ≡ none → ⊥ = λ free. none-ne-some (Callee.own which) (sym free ∙ bound) in
+    let not_calling : (a : Activity) → p.activity ≡ a → runs_now a = λ a is. not-running (sym is ∙ active) in
+    own-cases which same_own not_system not_free not_calling room not_write some_step step
+
 pub own-call : {Along P : Process → Type 0} {p : Process} (which : Own)
     → p.activity ≡ running → p.bound p.registers.pc ≡ some (Callee.own which)
     → HasRoom p
@@ -486,16 +551,11 @@ pub own-call : {Along P : Process → Type 0} {p : Process} (which : Own)
     → ((after : Process) → OwnStep p which after → ProcRuns Along P after)
     → ProcRuns Along P p
 own-call {Along} {P} {p} which active bound room along not_write some_step rest =
-    let is_own : (c : Callee) → p.bound p.registers.pc ≡ some c → own_of c ≡ some which =
-        λ c other. ap (λ o. elim o [ some c' ↦ own_of c' | none ↦ none ]) (sym other ∙ bound) in
-    let same_own : (w : Own) → p.bound p.registers.pc ≡ some (Callee.own w) → w ≡ which =
-        λ w other. some-injective _ _ (is_own (Callee.own w) other) in
-    let not_system : (s : String) → p.bound p.registers.pc ≡ some (Callee.system s) → ⊥ =
-        λ s other. none-ne-some which (is_own (Callee.system s) other) in
-    let not_free : p.bound p.registers.pc ≡ none → ⊥ = λ free. none-ne-some (Callee.own which) (sym free ∙ bound) in
-    let not_calling : (a : Activity) → p.activity ≡ a → runs_now a = λ a is. not-running (sym is ∙ active) in
     ProcRuns.advances along (some_step.0, Step.calls_own which some_step.0 active bound some_step.1)
-      (λ q step. own-cases which same_own not_system not_free not_calling room not_write some_step rest step)
+      (λ q step. elim (own-only which active bound room not_write some_step q step) [
+        | inl dead ↦ ProcRuns.killed dead
+        | inr went ↦ rest q went
+      ])
 
 -- ## A call of one of libSystem's functions
 

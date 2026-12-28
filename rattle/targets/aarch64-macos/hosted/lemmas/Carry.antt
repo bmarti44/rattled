@@ -10,7 +10,7 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^�
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes
 from Rattle.macos_hosted.specs.Lemmas.Host use Stays
-from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, table_at
+from Rattle.macos_hosted.specs.Lemmas.Table use SlotHolds, table_at
 from Rattle.runtime.specs.Kernel use Words
 from RattleFunction.Processor use Image, plain
 from RattleLanguage.Bytes use range

@@ -13,7 +13,7 @@ from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.macos_hosted.specs.Lemmas.Calling use slot_load
 from Rattle.macos_hosted.specs.Lemmas.Fragments use row-layout
-from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, table_at
+from Rattle.macos_hosted.specs.Lemmas.Table use SlotHolds, table_at
 from Rattle.macos_hosted.specs.Services use Block
 from Rattle.macos_join.specs.Lemmas.Asks use IsIn, in-all
 from Rattle.macos_join.specs.Lemmas.Laid use IsExitAt, IsRowAt
