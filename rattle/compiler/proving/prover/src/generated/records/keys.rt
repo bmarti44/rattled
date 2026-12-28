@@ -9,10 +9,13 @@
 
 use crate::Crate;
 use crate::generated::{AllWanted, SolvedItem, goals_of};
+use base::ItemId;
 use body::Positions;
-use codegen::Unit;
+use codegen::{Named, Unit};
 use encoding::{Encode, to_payload};
 use goals::Plan;
+use mir::{Declaration, PackedDeclaration};
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// What all functions of one check have in common.
@@ -25,6 +28,66 @@ fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
     hasher.write(&bytes);
 }
 
+/// The statics that nobody named and that lie in one function, such as its strings. No other function's proof
+/// reads them. If one did, antt would refuse it after an edit, and it would be made anew.
+#[derive(Drop)]
+pub struct Statics<'a> {
+    all: BTreeSet<ItemId>,
+    /// By the position of the item that has them.
+    by_item: BTreeMap<usize, Vec<&'a Named<PackedDeclaration>>>,
+}
+
+impl<'a> Statics<'a> {
+    #[never_panics]
+    pub fn among(whole: &'a Unit, solved: &[SolvedItem<'_>]) -> Self {
+        let mut functions = BTreeSet::new();
+        for it in whole.functions() {
+            functions.insert(it.id());
+        }
+        let mut owners: BTreeMap<ItemId, Vec<usize>> = BTreeMap::new();
+        for (position, it) in solved.iter().enumerate() {
+            let (item, mut inside) = (it.item, BTreeSet::new());
+            for own in item.items() {
+                inside.insert(own.id());
+            }
+            for (id, _) in item.strings() {
+                inside.insert(*id);
+            }
+            // A constant's may be reached from wherever the constant is used.
+            let is_function = item
+                .bodies()
+                .iter()
+                .any(|it| functions.contains(&it.0) && !inside.contains(&it.0));
+            if is_function {
+                for id in inside {
+                    owners.entry(id).or_insert_with(Vec::new).push(position);
+                }
+            }
+        }
+
+        let (mut all, mut by_item) = (BTreeSet::new(), BTreeMap::new());
+        for it in whole.declarations() {
+            if matches!(it.item().get(), Declaration::Static(_))
+                && let Some(positions) = owners.get(&it.id())
+            {
+                all.insert(it.id());
+                for position in positions {
+                    by_item.entry(*position).or_insert_with(Vec::new).push(it);
+                }
+            }
+        }
+        Statics { all, by_item }
+    }
+
+    #[never_panics]
+    fn of(&self, position: usize) -> &[&'a Named<PackedDeclaration>] {
+        match self.by_item.get(&position) {
+            Some(all) => all.as_slice(),
+            None => &[],
+        }
+    }
+}
+
 impl Common {
     /// `declared` and `mentioned` are what `Invariants.antt` exports, and what is `pub` in or below it.
     #[never_panics]
@@ -32,16 +95,18 @@ impl Common {
         source: &Crate<'_>,
         plan: &Plan<'_>,
         whole: &Unit,
+        statics: &Statics<'_>,
         declared: &[String],
         mentioned: &[String],
     ) -> Self {
         let mut hasher = DefaultHasher::new();
-        plan.add_common_to(&mut hasher);
+        plan.add_common_to(&statics.all, &mut hasher);
         crate::target::are_listed(source).hash(&mut hasher);
-        hasher.write_usize(whole.declarations().len());
         for it in whole.declarations() {
-            it.id().hash(&mut hasher);
-            add(&mut hasher, it.item());
+            if !statics.all.contains(&it.id()) {
+                it.id().hash(&mut hasher);
+                add(&mut hasher, it.item());
+            }
         }
         declared.hash(&mut hasher);
         mentioned.hash(&mut hasher);
@@ -67,6 +132,8 @@ pub fn key_of(
     common: Common,
     plan: &Plan<'_>,
     wanted: &AllWanted<'_>,
+    statics: &Statics<'_>,
+    position: usize,
     solved: &SolvedItem<'_>,
 ) -> Key {
     let (mut meaning, mut place) = (DefaultHasher::new(), DefaultHasher::new());
@@ -77,6 +144,12 @@ pub fn key_of(
         for it in some {
             add(&mut meaning, it);
         }
+    }
+    let own = statics.of(position);
+    meaning.write_usize(own.len());
+    for it in own {
+        plan.add_owned_to(it.id(), &mut meaning);
+        add(&mut meaning, it.item());
     }
     meaning.write_usize(item.bodies().len());
     for (id, body) in item.bodies() {
