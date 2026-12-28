@@ -3,14 +3,21 @@
 # SPDX-License-Identifier: Apache-2.0
 """Builds other people's Rattle projects with two compilers, runs their tests, and compares.
 
-    projects.py build GROUP GROUPS WORK UPSTREAM OURS    builds every GROUPS-th project of projects.json
-    projects.py compare FOLDER                           says what differs in the results below FOLDER
+    projects.py build GROUP GROUPS WORK UPSTREAM OURS [fresh]    builds one of GROUPS parts of projects.json
+    projects.py compare FOLDER                                   says what differs in the results below FOLDER
+    projects.py keep FOLDER RUN                                  keeps what passed with upstream's compiler in RUN's results
 
 UPSTREAM and OURS are checkouts with their compiler in rattle/build/rattle. Each project is at the commit in the list,
 and only Rattle itself is replaced. In the list, "skipped" says why a project isn't built, "differs" why it may differ, and
 "unread" why Bazel can't read each of its packages. Beside "differs", "lost" names the targets that only upstream's compiler
 gets right, or didn't get to before its build broke off. Another one is a fault. A test that fails runs again. If it passes
 then with ours, and passed at once with upstream's, that is a fault too, unless "by chance" names it.
+
+projects-upstream.json keeps what passed with upstream's compiler, by project, and the run that showed it. A project of
+which all passed isn't built with that compiler again, unless the project's commit, upstream's, its compiler, Bazel or
+what builds here is another one, or `fresh` asks for it. Only what passed is kept. The rest may have failed by chance, so
+the whole project is built again each time, and what was kept still counts beside that. So what is kept can only ask more
+of ours.
 
 This runs other people's code, so it belongs on a machine that nobody needs afterwards. What that code writes goes to
 files, since GitHub obeys some lines that a step prints. It can still change the results, its own and those of others, so
@@ -19,7 +26,10 @@ targets that are lost already. And "same" only means that both compilers get the
 with both.
 """
 
+import hashlib
+import inspect
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -28,7 +38,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from tests import is_good, results
+from tests import all_events, is_good, lines_of, results
 
 HERE = Path(__file__).resolve().parent
 SIDES = ("upstream", "ours")
@@ -41,6 +51,8 @@ TWICE = "a second build"  # beside the targets, if a proof or that server was ki
 # no test but part of a build, so it has one try.
 TRIES = 5
 MINUTES = 90  # for one project with one compiler
+GOOD = ("BUILT", "PASSED")  # a FLAKY test passed too, but not at once
+NOT_ALL = "not all of it passed"
 ALL_MINUTES = 310  # GitHub ends a job after 360
 # As in Rattle's own folder, a wildcard passes over what is `manual`.
 WANTED = "let all = //... in tests($all) + (kind(' rule$', $all) except attr(tags, '\\bmanual\\b', $all))"
@@ -107,20 +119,74 @@ def fetch(project, folder):
     git("checkout", "--quiet", "FETCH_HEAD")
 
 
-def build_group(group, groups, work, upstream, ours):
+def made_from(upstream):
+    """All that decides what passes with upstream's compiler, but for the projects themselves and GitHub's machine."""
+    script = [*map(inspect.getsource, (bazel, build, fetch, results, all_events, lines_of)), WANTED, TRIES, MINUTES]
+    return {
+        "upstream": (upstream / ".git/HEAD").read_text(encoding="utf-8").strip(),
+        "compiler": hashlib.sha256((upstream / "rattle/build/rattle").read_bytes()).hexdigest(),
+        "bazel": os.environ["USE_BAZEL_VERSION"],
+        "script": hashlib.sha256(json.dumps(script).encode()).hexdigest(),
+    }
+
+
+def kept_results():
+    file = HERE / "projects-upstream.json"
+    return json.loads(file.read_text(encoding="utf-8")) if file.exists() else {"made from": {}, "projects": {}}
+
+
+def why_again(project, before, now):
+    """Why the project has to be built with upstream's compiler again, or nothing if all that it has is kept."""
+    kept = before["projects"].get(project["repository"])
+    if kept is None:
+        return "nothing is kept"
+    if other := [name for name in now if before["made from"].get(name) != now[name]]:
+        return f"another {', '.join(other)}"
+    if [kept["commit"], kept.get("folder")] != [project["commit"], project.get("folder")]:
+        return "another commit or folder"
+    return "" if kept["whole"] else NOT_ALL
+
+
+def parts(groups, before):
+    """The projects of each group, with their numbers in the list. By the time that each took, the groups take as long."""
+    found, taken, times = [[] for _ in range(groups)], [0] * groups, []
+    for number, project in enumerate(listed()):
+        kept = before["projects"].get(project["repository"], {"seconds": [300, 300], "whole": False})
+        times.append((kept["seconds"][1] + (0 if kept["whole"] else kept["seconds"][0]), number, project))
+    for seconds, number, project in sorted(times, key=lambda each: (-each[0], each[1])):
+        least = taken.index(min(taken))
+        taken[least] += seconds
+        found[least].append((number, project))
+    return found
+
+
+def build_group(group, groups, work, upstream, ours, fresh=False):
     started, checkouts = time.monotonic(), {"upstream": Path(upstream), "ours": Path(ours)}
     (work / "results").mkdir()
+    before, now = kept_results(), made_from(checkouts["upstream"])
+    (work / "results/made-from.json").write_text(json.dumps(now, indent=1), encoding="utf-8")
+    mine = parts(groups, before)[group]
+    again = {number: "asked for" if fresh else why_again(project, before, now) for number, project in mine}
     # This proves the library first, so that no project's time goes into it. The others find it in the cache.
     for side, checkout in checkouts.items():
+        if side == "upstream" and not any(again.values()):
+            continue
         shutil.copytree(checkout / "rattle/tests/outside", work / f"library-{side}")
         found = build(work / f"library-{side}", checkout, work, f"library-{side}")
         print("library", side, *(result["status"] for result in found.values()), flush=True)
     library = set(files(work / "cache"))
-    for number, project in list(enumerate(listed()))[group::groups]:
+    for number, project in mine:
         result = dict(project)
+        if again[number]:
+            result["again"] = again[number]
+        if again[number] in ("", NOT_ALL):
+            kept = before["projects"][project["repository"]]
+            result["kept"] = {word: kept[word] for word in ("runs", *GOOD)}
         for side, checkout in checkouts.items():
-            before = time.monotonic()
-            if (before - started) / 60 > ALL_MINUTES - MINUTES:
+            if side == "upstream" and not again[number]:
+                continue
+            begun = time.monotonic()
+            if (begun - started) / 60 > ALL_MINUTES - MINUTES:
                 break
             try:
                 fetch(project, work / "project")
@@ -131,9 +197,48 @@ def build_group(group, groups, work, upstream, ours):
             # What the project added would fill the disk.
             for file in set(files(work / "cache")) - library:
                 file.unlink()
-            result[f"{side} seconds"] = round(time.monotonic() - before)
+            result[f"{side} seconds"] = round(time.monotonic() - begun)
             print(number, side, result[f"{side} seconds"], "seconds,", count(result[side]), flush=True)
             (work / f"results/{number}.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+
+
+def keep(folder, run):
+    """Keeps what passed with upstream's compiler in the results below the folder, which are those of the run.
+
+    What an earlier run showed of the same commit stays, so a failure by chance takes nothing away.
+    """
+    made = {file.read_text(encoding="utf-8") for file in Path(folder).rglob("made-from.json")}
+    if len(made) != 1:
+        raise SystemExit(f"error: {len(made)} accounts of what the results were made from, not 1")
+    now, before = json.loads(made.pop()), kept_results()
+    kept = before["projects"] if before["made from"] == now else {}
+    for file in Path(folder).rglob("[0-9]*.json"):
+        result = json.loads(file.read_text(encoding="utf-8"))
+        built = result.get("upstream")
+        if not built or NOT_THERE in built or "ours seconds" not in result:
+            continue  # it is as it was, or has nothing to keep
+        targets = {label: found["status"] for label, found in built.items() if label.startswith("//")}
+        whole = set(targets.values()) <= {*GOOD} and not any(step.startswith("bazelisk ") for step in built)
+        old = kept.get(result["repository"], {})
+        if [old.get("commit"), old.get("folder")] != [result["commit"], result.get("folder")]:
+            old = {}
+        passed = {word: {label for label, status in targets.items() if status == word} for word in GOOD}
+        kept[result["repository"]] = {
+            **{name: result[name] for name in ("commit", "folder") if name in result},
+            "runs": sorted({*old.get("runs", []), run}),
+            "seconds": [result[f"{side} seconds"] for side in SIDES],
+            "whole": whole or old.get("whole", False),
+            **{word: sorted(passed[word] | {*old.get(word, [])}) for word in GOOD},
+        }
+    projects = {project["repository"]: kept[project["repository"]] for project in listed() if project["repository"] in kept}
+    text = json.dumps({"made from": now, "projects": projects}, indent=1)
+    (HERE / "projects-upstream.json").write_text(text + "\n", encoding="utf-8")
+
+
+def with_upstream(result):
+    """What upstream's compiler gets, from this run and from what was kept. What passed once is never less than that."""
+    kept = result.get("kept", {})
+    return {**result.get("upstream", {}), **{label: {"status": word} for word in GOOD for label in kept.get(word, [])}}
 
 
 def files(folder):
@@ -165,10 +270,15 @@ def compare(folder):
     built = [json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("[0-9]*.json")]
     found = {result["repository"]: result for result in built}
     kinds, ours, wrong = {"same": [], "differs": [], "upstream can't": [], "not finished": []}, Counter(), []
-    twice, broke_off, by_chance = [], [], []
+    twice, broke_off, by_chance, again, kept = [], [], [], [], []
     for project in listed():
         name = project["repository"]
-        old, new = (found.get(name, {}).get(side, {}) for side in SIDES)
+        result = found.get(name, {})
+        old, new = with_upstream(result), result.get("ours", {})
+        if "again" in result:
+            again.append(f"{name}: {result['again']}")
+        elif "kept" in result:
+            kept.append(f"{name}: run {', '.join(result['kept']['runs'])}")
         targets = [{label for label in side if label.startswith("//")} for side in (old, new)]
         good = [{label for label in labels if is_right(side[label])} for labels, side in zip(targets, (old, new))]
         # What upstream's compiler had no time or memory for may be right with it, so ours has to answer for that too.
@@ -202,6 +312,8 @@ def compare(folder):
     kinds["built twice, since a proof or Bazel itself was killed"] = twice
     kinds["passed only when they ran again"] = by_chance
     kinds["broken off with upstream's compiler, so each target of theirs has to be right with ours or in the list"] = broke_off
+    kinds["built only with ours, since all of it passed with upstream's compiler in an earlier run"] = kept
+    kinds["built with upstream's compiler again"] = again
     kinds["skipped"] = [f"{project['repository']}: {project['skipped']}" for project in listed(skipped=True)]
     kinds["not as projects.json says"] = wrong
     for kind, lines in kinds.items():
@@ -213,9 +325,11 @@ def compare(folder):
 
 if __name__ == "__main__":
     verb, *words = sys.argv[1:] or [""]
-    if verb == "build" and len(words) == 5:
-        build_group(int(words[0]), int(words[1]), Path(words[2]), *words[3:])
+    if verb == "build" and (len(words) == 5 or words[5:] == ["fresh"]):
+        build_group(int(words[0]), int(words[1]), Path(words[2]), *words[3:5], fresh=len(words) == 6)
     elif verb == "compare" and len(words) == 1:
         sys.exit(not compare(words[0]))
+    elif verb == "keep" and len(words) == 2:
+        keep(*words)
     else:
         sys.exit(__doc__)
