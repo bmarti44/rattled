@@ -54,7 +54,7 @@ use lines::Lines;
 use parallel::cuts;
 use pool::Pool;
 use proof_terms::{Admitted, Contracts, Proof, Shared, Unread, Unsupported, Written};
-use records::{Fresh, KeptGoal, Records, View, name_of, to_keep};
+use records::{Fresh, KeptGoal, Records, View, name_of, shows_future, to_keep};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use trimming::Trimming;
@@ -349,7 +349,8 @@ fn prove_all<'a, 'k>(
 
             for (index, mut outcome) in outcomes.into_iter().enumerate() {
                 let (goal, is_proved) = (outcome.goal, proved.contains_key(&outcome.body));
-                let kept = if keeps { to_keep(&outcome) } else { None };
+                let shows = shows_future(plan, goal.function.id());
+                let kept = if keeps && !shows { to_keep(&outcome) } else { None };
                 // What is kept has marks for them.
                 if let Ok(proof) = &mut outcome.proof {
                     lines.put_into(proof);
@@ -390,6 +391,11 @@ fn prove_all<'a, 'k>(
                 let (_, start) = out.counts();
                 let (given, needs) = (&mut out.given, &mut out.needs);
                 add_proof(plan, goal, proof, given, needs, &mut shared, &mut theorems);
+                if shows {
+                    for it in out.needs.definitions().iter().skip(first.1) {
+                        fresh.note_shown(it.name.as_str());
+                    }
+                }
                 if let Some(mut kept) = kept {
                     let place = (making.len(), kept_goals.len());
                     match out.mark(place, first, start, &kept.shared, goal.location) {

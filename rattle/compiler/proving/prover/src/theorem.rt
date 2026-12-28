@@ -477,6 +477,12 @@ impl Prover {
         if let Some(mentions) = mentions {
             project.drop_unmentioned(mentions, pool);
         }
+        // A statement that later steps read gets its meaning from what this check has made, and never from
+        // what an earlier one made. A process that keeps nothing has only the first kind.
+        if records.has_taken() {
+            project.hold_back(&Library::Needs.path(krate), records.shown());
+            project.hold_back(&Library::Given.path(krate), &[]);
+        }
         let outcome = check_and_assemble(
             self,
             project,

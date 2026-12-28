@@ -6,7 +6,7 @@
 //! A function whose key is as it was gets the definitions that antt had of it, and antt checks them as it
 //! checks new ones. The claims of its goals and the hidden parts of its future are among them. The crate's
 //! code, its contracts, its final statement and what a closure promises are made anew in each check.
-//! Nothing checks yet whether the final statement reaches a definition that is kept.
+//! No statement that a later step reads may mention what is kept (`Project::hold_back`).
 //!
 //! If only the places of a function's panics have changed, `NAME-placed` is made anew, and the rest is kept. antt
 //! may refuse a proof that leaves the places open. Then the check runs again, with a proof about just these.
@@ -180,6 +180,8 @@ pub struct Fresh {
     fixed: Vec<String>,
     /// Those whose proofs leave places open that their panics have.
     placed: Vec<String>,
+    /// The definitions of this check that the crate's theorem may mention. See [`shows_future`].
+    shown: Vec<String>,
     /// Where antt reports a fault of each goal's proof, with the item, and whether that proof is open.
     locations: Vec<(Location, String, bool)>,
 }
@@ -242,8 +244,14 @@ impl Fresh {
             made: Vec::new(),
             fixed: Vec::new(),
             placed: Vec::new(),
+            shown: Vec::new(),
             locations: Vec::new(),
         }
+    }
+
+    #[never_panics]
+    pub fn note_shown(&mut self, name: &str) {
+        self.shown.push(String::from(name));
     }
 
     /// `maker` is the item's number, by which its ids are noted.
@@ -435,6 +443,21 @@ impl Records {
         self.misplaced_bodies.contains(&body)
     }
 
+    /// Whether the check at hand has a proof from an earlier one.
+    #[never_panics]
+    pub(crate) fn has_taken(&self) -> bool {
+        matches!(&self.fresh, Some(it) if !it.taken.is_empty())
+    }
+
+    /// What of the check at hand its statements may mention, though it stands with the proofs.
+    #[never_panics]
+    pub(crate) fn shown(&self) -> &[String] {
+        match &self.fresh {
+            Some(it) => it.shown.as_slice(),
+            None => &[],
+        }
+    }
+
     /// Finds those among a failed check's errors that another run may mend, and says whether there are any. Each
     /// takes away a kept proof or leaves one function fewer open, so the runs come to an end.
     pub(crate) fn blame(&mut self, errors: &[Error]) -> bool
@@ -443,6 +466,18 @@ impl Records {
         let Some(fresh) = &self.fresh else {
             return false;
         };
+        // Then the next attempt has nothing from an earlier check. If a kind of definition always led there, each
+        // check would run twice, so the tests compare the names of `again`.
+        if let [Error::Antt(error)] = errors
+            && let Some(name) = error.held_back()
+        {
+            self.again.push(String::from(name));
+            self.items = BTreeMap::new();
+            self.shared = BTreeMap::new();
+            self.has_to_repeat = true;
+            return true;
+        }
+
         let is_at = |place: Location| errors.iter().any(|it| rejection_at(place, it).is_some());
         // Something that the author states is wrong, and that may be the cause of the rest.
         if fresh.locations.iter().any(|it| is_at(it.0)) {
@@ -511,6 +546,7 @@ impl Records {
             made: _,
             fixed: _,
             placed: _,
+            shown: _,
             locations: _,
         } = fresh;
         let old = std::mem::replace(&mut self.items, new_items);
@@ -714,6 +750,16 @@ pub(super) fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option
         }
     }
     None
+}
+
+/// Whether the crate's theorem shows what the future of this `async fn` hides. It does if that has levels of its
+/// own, since a verdict's instances have to agree with it.
+#[never_panics]
+pub(super) fn shows_future(plan: &Plan<'_>, function: ItemId) -> bool {
+    match plan.items().find_child(function, "future") {
+        Some(ty) => plan.level_count(ty.id()) != 0,
+        None => false,
+    }
 }
 
 /// What is kept of a new proof but for its definitions, which `Libraries` adds. It is `None` if the proof
