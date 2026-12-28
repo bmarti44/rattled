@@ -8,10 +8,10 @@
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, access_of
 from Arm64Threads.Order use with_byte
-from Arm64Threads.Process use Mover
+from Arm64Threads.Process use Fate, Mover
 from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
 from MacosThreads.Process use
-    Doing, Fate, IsAtWord, Next, Process, Step, Thread, doing_of, registers_of, resumed, sleeps_at, view, wake_up, with_detached,
+    Doing, IsAtWord, Next, Process, Step, Thread, doing_of, registers_of, resumed, sleeps_at, view, wake_up, with_detached,
     with_doing
 from MacosThreads.Runs use MayStay, Run
 from Prim.Native.Nat use ℕ, ◌≤◌

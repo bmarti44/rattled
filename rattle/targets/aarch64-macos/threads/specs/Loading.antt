@@ -11,7 +11,8 @@
 
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, access_of
-from MacosThreads.Process use Doing, Fate, IsAtWord, Process, doing_of, registers_of, view
+from Arm64Threads.Process use Fate
+from MacosThreads.Process use Doing, IsAtWord, Process, doing_of, registers_of, view
 from MacosThreads.Runs use IsFair, Run
 from Prim.Native.Nat use ℕ, ◌≤◌
 from RattleBehavior.Behavior use HangingCalls
