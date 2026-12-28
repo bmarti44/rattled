@@ -10,8 +10,13 @@ file: 18 b700
 Bazel's options for it:
 options: --define=target=aarch64-linux
 
+A program that can start a thread is built by another compiler, build/rattle.ordered, whose programs load in order. Such a
+program has a theorem of its own. These options come besides:
+options with ordered loads: --define=loads=ordered
+
 What the program runs on:
 processor: a 64-bit ARM processor with FEAT_LSE and FEAT_FlagM, and Linux with pages of 4 KiB
+processor with ordered loads: a 64-bit ARM processor with FEAT_LSE, FEAT_FlagM and FEAT_LRCPC2, and Linux with pages of 4 KiB
 system: Linux
 
 Whether a program with a verdict may start others:
@@ -31,3 +36,13 @@ page: nothing is promised of a start without room for the stack, on a kernel wit
 page:   limit of the stack, or none; with many terabytes in `stack_guard_gap` or `vm.mmap_min_addr`; or on Linux older than
 page:   6.11, if the program has a constant that is aligned to more than a page.
 page: less than for x86-64 Linux: nothing here says that a new file never gets the number of one that is still open.
+
+What it says after that if the program's loads are in order:
+page with ordered loads: this program may start threads, so the compiler that orders loads made it, and it has the theorem about a
+page with ordered loads:   process with all its threads. That assumes besides:
+page with ordered loads:   The processor has FEAT_LRCPC2, whose loads keep their order. A program with a verdict doesn't check that.
+page with ordered loads:   Threads share memory as our model of a process with threads says. A store may reach the others late, and after
+page with ordered loads:   later ones to other addresses, but it reaches all of them at once. We ran 3,990 small programs through Arm's model
+page with ordered loads:   of memory, and none had a result that ours rules out. That is a test and no proof.
+page with ordered loads:   No thread is starved: each one that can go on gets its turns. A real-time or deadline policy can break that.
+page with ordered loads:   Without that, the program still does nothing wrong, but it may never finish.

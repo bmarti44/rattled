@@ -129,7 +129,7 @@ else
 fi
 read -ra for_target <<< "$(of_target options)"
 options+=(--define checked=off "${for_target[@]}")
-copy=$PWD
+copy=$PWD in_order=
 
 kind=$("${bazel[@]}" query "${common[@]}" --output=label_kind "$target") || refuse "Bazel finds no such target"
 case $kind in
@@ -153,6 +153,28 @@ all_from_commit() {
 }
 all_from_commit
 
+# On ARM64 Linux only a compiler whose programs load in order gives a verdict to one that can start a thread, and those
+# are slower, so it is another compiler. The usual one says before any proof whether the program needs that. A wrong answer
+# here can't give a wrong verdict: the last step of the build tests it again, and says which kind of program it made.
+read -ra for_threads <<< "$(of_target "options with ordered loads")"
+if [ "${#for_threads[@]}" != 0 ]; then
+  "${bazel[@]}" build "${options[@]}" --norun_validations --output_groups=mir "//$package:$program" ||
+    refuse "it doesn't build, or a proof of it fails"
+  listed=$("${bazel[@]}" cquery "${options[@]}" --output=files --output_groups=mir "//$package:$program") ||
+    refuse "Bazel doesn't say where the program's MIR is"
+  mapfile -t mir <<< "$listed"
+  (cd "$("${bazel[@]}" info "${options[@]}" execution_root)" &&
+    "$rattled/build/rattle" refused --crate-name "${program%%.*}" --output "$work/refused" "${mir[@]}") ||
+    refuse "the compiler doesn't say whether the program can start a thread"
+  if grep -q " starts a thread, which a verdict by this compiler doesn't allow" "$work/refused"; then
+    [ -f "$here/build/rattle.ordered" ] ||
+      refuse "it can start a thread, which takes the compiler build/rattle.ordered, and there is none. No release has it. \
+In a checkout, targets/$compiled_for/tests/whole.sh makes it"
+    cp -L "$here/build/rattle.ordered" "$rattled/build/rattle"
+    options+=("${for_threads[@]}")
+  fi
+fi
+
 "${bazel[@]}" build "${options[@]}" --norun_validations --output_groups=+verdict --build_event_publish_all_actions \
   --build_event_json_file="$work/events" "//$package:$program" ||
   refuse "it doesn't build, or a proof of it fails"
@@ -173,6 +195,7 @@ if [[ $step == *'"stderr":'* ]]; then
   notes=$(sed -nE 's|.*"stderr":\{[^}]*"uri":"file://([^"]*)".*|\1|p' <<< "$step")
   [ -r "$notes" ] || refuse "what the compiler said can't be read"
   ! grep -q "^note: this is no verdict" "$notes" || refuse "the compiler says that this is no verdict"
+  ! grep -q "^note: the program loads in order, " "$notes" || in_order=" with ordered loads"
 fi
 mapfile -t rests_on < "$made.verdict.rests_on"
 # What the rules of the program and of the crates in it chose. No option can, since this command takes none.
@@ -311,13 +334,14 @@ of=", if the machine does what docs/THREAT_MODEL.md assumes"
       echo "  assume that they don't harm this one."
     }
     of_target page
+    [ -z "$in_order" ] || of_target "page$in_order"
   else
     echo "executable: none, since the proof is of an empty program that links all of the library"
     echo "  Some of its contracts may be false for some callers. Only rely on them from a program with its own verdict."
   fi
   echo "proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
   echo "  $(sed -n 's/^checked: //p' "$work/checked") of the files that it rests on. That it says what the source does is the compiler's word."
-  echo "settings: $(of_target processor), no crate's tests, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
+  echo "settings: $(of_target "processor$in_order"), no crate's tests, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
   [ -z "$settings" ] || echo "$settings"
   axioms=$({ cat "$listed.names"; [ -z "$foreign" ] || echo "$foreign"; } | paste -sd' ')
   echo "axioms: ${axioms:-none}"
