@@ -1,0 +1,8 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+mod Taken (k : ℕ) where
+
+abbrev pub kth : ℕ
+kth = k
