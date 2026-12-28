@@ -273,7 +273,7 @@ pub record Touches (readable : ℕ → Bool) (p : One.Process) (i : Instr) : Typ
   pub shown : (a : ℕ) → reads_at (access_of i p.registers) a ≡ true → IsShown readable p.errno_at a
   pub updates_nothing : is_updating (access_of i p.registers) ≡ false
 
-safe-touches : {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {i : Instr}
+pub safe-touches : {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {i : Instr}
     → IsSafe image readable writable p i → Touches readable p i
 safe-touches safe = record { shown = reads-shown safe; updates_nothing = updates-nothing safe }
 

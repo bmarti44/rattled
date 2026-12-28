@@ -49,7 +49,7 @@ from Rattle.macos_hosted.specs.Lemmas.Request use
 from Rattle.macos_hosted.specs.Lemmas.Results use minus_errno
 from Rattle.macos_hosted.specs.Lemmas.Table use Behind, Steady, from-return, then-behind
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
-from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, task_to
+from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, Stands, task_to
 from Rattle.macos_hosted.specs.Lemmas.Trees use
     Tree, forget, nothing, reads-only, then-tree, tree-in-order, weaken-tree
 from Rattle.macos_hosted.specs.Lemmas.Unblocking use HasDepth, stack-of
@@ -280,6 +280,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       → Tree image (plain readable nothing) Along (Tested failed to p) p
   tests failed {to = to} p agrees code is_at along =
       weaken-tree
+        {P = Stands {image = image} {readable = readable} {writable = writable} {Along = Along} (Testing failed to p) p}
         (λ f stands.
           let (same_bytes, same_registers, goes) = stands.there in
           record {
@@ -592,6 +593,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let low = can.depth.is_low in
       let deep = can.deep in
       then-tree
+        {P = Stands {image = image} {readable = readable} {writable = writable} {Along = Along}
+          (GoesOn at ((LeavesRoom (pos amount) failed ▹ ProtectsPage failed) ▹ Ends to) (HasProbe (bottom + 16384) p)) p}
         (performs-tree {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
           {Code =
             Is (Lea R13 (offset_from R14 (pos 16384))) ▹ (LeavesRoom (pos amount) failed ▹ ProtectsPage failed) ▹ Ends to}
@@ -644,6 +647,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
           ∙ rw (other-than (number r) 13 refl is) refl in
       let bytes2 : (c : ℕ) → q2.bytes c ≡ p.bytes c = λ c. ap (λ (it : Cpu Registers). it.bytes c) is2 ∙ bytes1 c in
       weaken-tree
+        {P = Stands {image = image} {readable = readable} {writable = writable} {Along = Along}
+          (Leaving at (Ends to) failed amount (bottom + 16384) (page - 16384) q2) q2}
         (λ q3 stands.
           let same3 : q3 ≡ running_with p q3.registers q3.bytes =
               onward {p = p} {q = q2} {last = q3} same2 stands.same in
@@ -692,7 +697,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
           })
           pc2 (carry-along {Along = Along} {p = p} {q = q2} same2 along)
           (leaves-room {image = code_alone image} {readable = in_code image} {writable = nothing} {Along = Along} at
-            (has-code-alone has_code) reads-alone {Rest = Ends to} failed amount (bottom + 16384) page q2
+            (has-code-alone {image = image} {linked = at.image} has_code) (reads-alone {image = image}) {Rest = Ends to} failed amount (bottom + 16384) page q2
             (omega only (rsi2, low)) probe2 (omega only (deep, low)) (omega only (deep, low)) few))
 
   -- ## The call
@@ -984,7 +989,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let (word1, others) = split words in
       let (word2, _) = split others in
       let second : first.registers.pc ≡ from + 4 = omega only (is_at, words_end, words_low) in
-      let (may_store, may_load, _) = settle-may can in
+      let (may_store, (may_load, _)) = settle-may can in
       then-runs
         (bridge-keeps {Then = λ c. c ≡ settled} now
           (on (first_step (word_at is_at word1) (omega only (is_at, aligned)) settle_store-decodes refl may_store

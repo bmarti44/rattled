@@ -13,7 +13,7 @@
 -- Until the call returns, `p` is the thread's copy at the claim's first word. Then it is the process as it is, with the
 -- registers of that word.
 
-from Arm64.Decode use Instr
+from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, Bytes, access_of
 from Arm64.State use Registers
 from Arm64Threads.Order use is_whole
@@ -168,9 +168,9 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
       (is_aligned : p.registers.pc % 4 ≡ 0) (is_low : p.registers.pc + 8 < 2 ^ 47) where
     pub claims-store : {q : Process} → Follows readable p q id → doing_of q id ≡ Doing.running
         → Path image readable writable id (IsAtLoad p id) q
-    claims-store follows running =
+    claims-store follows is_running =
         then-path
-          (words-path {given = writable} false ordered no-more (λ never. absurd (false≢true never)) can.agrees follows running
+          (words-path {given = writable} false ordered no-more (λ never. absurd (false≢true never)) can.agrees follows is_running
             tt store-means (HasWords.then (split words).0 HasWords.ends) is_aligned (omega only is_low)
             ((settle-may {Along = λ _. Unit} at has_code reads_image can).0, tt))
           λ _ (there, _). Path.arrives there
@@ -182,7 +182,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
         let c = here.copy in
         let low = can.depth.is_low in
         let deep = can.deep in
-        let (_, may_load, _) = settle-may {Along = λ _. Unit} at has_code reads_image can in
+        let (_, (may_load, _)) = settle-may {Along = λ _. Unit} at has_code reads_image can in
         let may : MayAccess (plain readable writable) settle_load c.registers (access_of settle_load c.registers) =
               subst
                 (λ (now : Cpu Registers).
@@ -209,7 +209,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
           let (does, leaves) = leads r step in
           (Went.by_word settle_load does refl (λ _ never. absurd (false≢true never)),
            elim leaves [
-             | inl (follows, running) ↦ record {
+             | inl (follows, is_running) ↦ record {
                  copy = after_word c settle_load;
                  there = record {
                    agrees =
@@ -221,7 +221,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
                          running_with it (after_word c settle_load).registers (after_word c settle_load).bytes) here.there.same;
                  };
                  follows = follows;
-                 is_running = running;
+                 is_running = is_running;
                }
              | inr (_, _, middle, _) ↦ absurd (false≢true (sym (takes-whole whole middle)))
            ]))
@@ -433,7 +433,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
                           (λ _ _ _. refl))
                         (λ _ _. tt) in
                   let (follows, runs) =
-                        follows-served {readable = without_page readable (claimed_top here.third.registers.sp)} landed gone
+                        follows-served landed {readable = without_page readable (claimed_top here.third.registers.sp)} gone
                           (ap (λ (it : One.Process). it.killed) same ∙ is_alive) are_bytes did.is_written in
                   inl
                     (record {
@@ -474,7 +474,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
                         (came {error = some error} alone.agrees room-now leaves-all kept returned (λ _ _ _. refl))
                         (λ _ _. tt) in
                   let (follows, runs) =
-                        follows-served {readable = readable} landed kept
+                        follows-served landed {readable = readable} kept
                           (ap (λ (it : One.Process). it.killed) same ∙ is_alive) are_bytes did.is_written in
                   inr
                     (record {

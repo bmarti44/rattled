@@ -205,13 +205,13 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
             ∙ omega only (agrees.holds_bytes address, agrees.code address n (holds-there image address n found).1) in
       let (may_run, goes) =
             arm64_follows.executes (code_alone image) at (in_code image) nothing i pc to p.registers s has_code is shows
-              are_bytes has_image reads-alone can allowed in
+              are_bytes has_image (reads-alone {image = image}) can allowed in
       let now : Cpu Registers = record { registers = p.registers; bytes = s.bytes } in
       let viewed : view p ≡ now =
             ap (λ bytes. record { registers = p.registers; bytes = bytes }) same in
       then-tree
-        (more-tree (code-more {writable = nothing} reads_image)
-          (tree-in-order (code-more {writable = writable} reads_image) now
+        (more-tree (code-more {image = image} {readable = readable} {writable = nothing} reads_image)
+          (tree-in-order (code-more {image = image} {readable = readable} {writable = writable} reads_image) now
             (in-order p.registers.sp (Runs.advances may_run goes) refl) p viewed agrees along))
         λ q (agrees_there, (executed, sp), same_but).
           weaken-tree
@@ -230,7 +230,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
       → Performs
           (task_to {image = code_alone image} {readable = in_code image} {writable = nothing} {Along = Along} at
-            (has-code-alone has_code) reads-alone Then)
+            (has-code-alone {image = image} {linked = at.image} has_code) (reads-alone {image = image}) Then)
           Code (core_of arm64_program (view p))
       → Tree image (plain readable nothing) Along
           (Stands {image = image} {readable = readable} {writable = writable} {Along = Along} Then p) p
