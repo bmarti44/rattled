@@ -23,7 +23,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::thread::Builder;
 
-use antt_elab::session::CheckOptions;
+use antt_elab::plugin::Plugin;
 use antt_elab::session::Job;
 use antt_elab::session::Served;
 use antt_elab::session::ToLoad;
