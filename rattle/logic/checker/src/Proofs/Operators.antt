@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- Symbolic evaluation of a literal or an operator, at any type.
 mod Operators {𝓁} where
@@ -254,6 +255,20 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
         λ large e.
           let both = each_of has_wide_words (is_wide_word ty bits) e in
           wide_is (is_wide both.0) ty bits large both.1
+
+  pub any_literal_fits : (has_wide_words : Bool) (bits : ℕ)
+      → ltb bits (2 ^ 64) ≡ true
+      → is_literal has_wide_words (Mir.Ty.int Mir.u64) bits ≡ true
+  any_literal_fits has_wide_words bits below i = cond (below i) true (has_wide_words && false)
+
+  -- With a variable for its bits, a `u64`'s model computes only by this.
+  pub any_literal_model : (bits : ℕ)
+      → ltb bits (2 ^ 64) ≡ true
+      → model_of_bits (Mir.Ty.int Mir.u64) bits ≡ number bits
+  any_literal_model bits below =
+      let bound = is_less bits (2 ^ 64) below in
+      ap (λ n. scalar_model (Value.int Mir.u64 n))
+        (same_bits Mir.u64 bits ((fits_iff Mir.u64 (pos bits)).1 (omega, omega)))
 
   pub keys_fit_sort : (has_wide_words : Bool)
       → (has_wide_words ≡ true → S.declarations.target.pointer_size ≡ bits64)

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- The checker's theorem.
 mod Soundness {𝓁} where
@@ -36,7 +37,7 @@ from RattleChecker.Proofs.Invariant {𝓁} use standing
 from RattleChecker.Proofs.Invariant.Retyping {𝓁} use safe_arriving
 from RattleChecker.Proofs.Invariant.Slots {𝓁} use Taken, taking_slots, value_in
 from RattleChecker.Proofs.Locking.Debts {𝓁} use after_starred
-from RattleChecker.Proofs.Operators {𝓁} use keys_fit_sort, literal_is
+from RattleChecker.Proofs.Operators {𝓁} use any_literal_fits, keys_fit_sort, literal_is
 from RattleChecker.Proofs.Regions {𝓁} use live_of
 from RattleChecker.Proofs.Soundness.Checks {𝓁} use check_is_sound
 from RattleChecker.Proofs.Soundness.Loops {𝓁} use
@@ -90,12 +91,12 @@ from RattleChecker.Rules.Flags {𝓁} use flag_tested, may_test_flag
 from RattleChecker.Rules.Joins {𝓁} use joined
 from RattleChecker.Rules.StepRules {𝓁} use has_ghost, step_rule
 from RattleChecker.Steps {𝓁} use
-    Argument, Arms, Jump, Label, State, Step, Steps, TaskStep, Variable, a_case, arm, assign, await,
-    begin_lifetime, binding, block, borrow, branch, branch_on_flag, break_invariant, by_hand, call,
-    call_in_place, call_with, close, construct, construct_valid, copy_dyn, copy_of, copy_slice, cut,
-    discard, drop_place, drop_with, end_lifetime, end_releasing, exit, fail_if, follow_dyn,
-    follow_mut, follow_slice, give_up_all, guard_reference, guard_slice, guarded_state, in_task,
-    keys_of, leave_to_caller, lend_dyn, lend_slice, list_values, literal, loop, move_of,
+    Argument, Arms, Jump, Label, State, Step, Steps, TaskStep, Variable, a_case, any_literal, arm,
+    assign, await, begin_lifetime, binding, block, borrow, branch, branch_on_flag, break_invariant,
+    by_hand, call, call_in_place, call_with, close, construct, construct_valid, copy_dyn, copy_of,
+    copy_slice, cut, discard, drop_place, drop_with, end_lifetime, end_releasing, exit, fail_if,
+    follow_dyn, follow_mut, follow_slice, give_up_all, guard_reference, guard_slice, guarded_state,
+    in_task, keys_of, leave_to_caller, lend_dyn, lend_slice, list_values, literal, loop, move_of,
     new_resident, next, numbered, opening, operate, operate_wide, otherwise, panic, pass_on,
     reach_element, read, read_constant, read_dyn, read_length, read_seen, read_slice, read_tag,
     reborrow, recall_behind, recall_facts, recall_in_each, recall_invariant, recall_shape, release,
@@ -251,6 +252,14 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {Z : Scene} (l
   at_hand (move_of x) = local_at_hand x
   at_hand (literal ty bits) = λ type _ _ W _ test.
       let it = literal_is laws.words ty bits test.1.0 in
+      let same =
+        erased laws W.atoms (kind type [])
+        ∙ (number_name laws W.atoms (kind type []) (info Z.tables type).is_char ty test.0).1 in
+      (it.value, it.found ∙ λ i. some (sym same i, it.value))
+  at_hand (any_literal bits below) = λ type _ _ W _ test.
+      let ty = Mir.Ty.int Mir.u64 in
+      let fits = any_literal_fits Z.tables.has_wide_words bits below in
+      let it = literal_is laws.words ty bits fits in
       let same =
         erased laws W.atoms (kind type [])
         ∙ (number_name laws W.atoms (kind type []) (info Z.tables type).is_char ty test.0).1 in
