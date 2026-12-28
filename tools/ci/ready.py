@@ -314,7 +314,8 @@ class Report:
         self.count(row, "tests of what a verdict says", found, r"^//tests/verdict\b")
         self.count(row, "tests of programs, the proved ones among them, on x86-64 Linux", found, r"^//tests/programs\b")
         run = self.run(row, "tests.yml")
-        if run and (crates := self.results(row, run, ["arm64"])):
+        if run and (crates := self.results(row, run, ["arm64-aarch64-linux", "arm64-aarch64-macos"])):
+            crates = [label for label in crates if "/verified" not in label]  # a small compiler is a whole program
             row.facts.append(f"{len(crates)} targets with the proofs of ARM64's crates passed, which cover parts of a program only")
 
     def row_4(self, row):
