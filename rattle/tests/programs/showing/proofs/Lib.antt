@@ -1,14 +1,18 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call writes.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.showing.crate.needs as needs
+from Prim.Native.Nat use ℕ
 from Rattle.std.contracts use string-String-read-Hidden
 from Rattle.std.specs.Lemmas.Fmt use weakened, writes_some
-from std.Path use ◌≡◌
-from std.List use [], append-nil, append_assoc, ◌∷◌
+from Rattle.std.specs.System.Io use Writes
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
+from std.Path use subst, ◌≡◌
+from std.List use List, [], append-nil, append_assoc, ◌∷◌
 from RattleStatements.Proofs.OwnCalls use own_steps
 
 pub impl-Display-for-Id-fmt_to-returns {𝓁} :
@@ -29,4 +33,5 @@ main-write-always it =
     let (_, fits, appends) = it.write!write_fmt.ensures.shows (grind) (grind) (grind) in
     let is : it.as_bytes.result.now ≡ [ 35, 55, 62, 35, 49, 50 ] =
       grind (fits, appends [] (grind), append-nil) in
-    own_steps λ _ writes. rw (← is) writes
+    -- Six bytes are few enough for one call on every system.
+    own_steps λ after writes. subst (λ (bytes : List ℕ). Writes 1 (asked_bytes bytes) it.io.old after) is writes
