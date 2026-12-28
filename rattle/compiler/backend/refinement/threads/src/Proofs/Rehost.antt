@@ -14,7 +14,8 @@ from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Action, Holds, Log, assigned, lets_write, locks, seen_by
 from RattleThreads.Kernel use
-    Service, changes_pages, claims_stack, discards, found_in, remaps, unmaps, whole_pages
+    Service, changes_pages, claims_stack, discards, found_in, prepares_process, remaps, unmaps,
+    whole_pages
 from RattleThreads.Machine use
     Host, KernelStep, Label, MayBeAlone, MayRetire, Phase, Process, ProcessStep, Task, UserStep,
     abandons, absent, acts, answered, begins, by_kernel, by_user, charged, clobbers, clobbers_early,
@@ -545,8 +546,8 @@ mod _ {processor : Processor} (host : Host processor) (cache : Cache processor.T
           uses_delivered = λ address does. delivered_outside address (
               sound.uses_delivered address
                 ((λ i. alike.pinning i address || alike.waiting i address) ∙ does));
-          claims_alone = λ probe other is_claim.
-              elim (sound.claims_alone probe other (alike.service ∙ is_claim)) [
+          starts_alone = λ other starts.
+              elim (sound.starts_alone other (ap prepares_process alike.service ∙ starts)) [
                 | inl same ↦ inl same
                 | inr gone ↦ inr ((alike_at cache pages view other).missing gone)
               ];

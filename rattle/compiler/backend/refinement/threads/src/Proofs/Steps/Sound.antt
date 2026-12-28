@@ -24,8 +24,8 @@ from RattleThreads.Buffers use
     Holds, Log, lets_read, lets_write, locks, patched, replayed, seen_by, through
 from RattleThreads.Build use Region, pages_under, setting_of
 from RattleThreads.Kernel use
-    Service, Transfer, claims_stack, discards, kernel_reads, kernel_writes, remaps, transfers,
-    waits, whole_pages
+    Service, Transfer, claims_stack, discards, kernel_reads, kernel_writes, prepares_process,
+    reads_size, remaps, sets_up, transfers, waits, whole_pages
 from RattleThreads.Machine use
     Phase, Process, Task, abandoned, absent, answered, asking, asleep, copying, entered, executing,
     in_kernel, is_new, withdrawn, working
@@ -411,41 +411,69 @@ mod _ {processor : Processor} (given : Premises processor) {now : Process proces
       absurd (cc only never)
   waits_on_delivered _ _ _ never = absurd (false≢true never)
 
-  living_never_claims : (registers : processor.Registers) (probe : ℕ) (phase : Phase)
+  never_served : {region : Region} {sequel : Sequel given.build} {spare : Spare} {state : State processor}
+      (service : Service)
+      → prepares_process service ≡ true
+      → ¬ Serves given.build id region sequel spare state service
+  never_served (claims_stack _) _ it = elim it [ ]
+  never_served (sets_up _) _ it = elim it [ ]
+  never_served (reads_size _ _) _ it = elim it [ ]
+  never_served _ never _ = false≢true never
+
+  never_awaited :
+      {region : Region} {spare : Spare} {registers : processor.Registers} {state : State processor}
+      {sent : List (List ℕ)} (service : Service)
+      → prepares_process service ≡ true
+      → ¬ Awaits given id region spare registers state sent service
+  never_awaited (claims_stack _) _ it = elim it [ ]
+  never_awaited (sets_up _) _ it = elim it [ ]
+  never_awaited (reads_size _ _) _ it = elim it [ ]
+  never_awaited _ never _ = false≢true never
+
+  -- A service that is this one isn't one of the start's.
+  isn't_starts : {service other : Service} → service ≡ other → prepares_process other ≡ false
+      → ¬ (prepares_process service ≡ true)
+  isn't_starts is isn't starts = false≢true (sym isn't ∙ ap prepares_process (sym is) ∙ starts)
+
+  living_is_past_start : (registers : processor.Registers) (service : Service) (phase : Phase)
+      → prepares_process service ≡ true
       → ¬ IsLiving given id
           (delays id)
           (slice_of ghost id)
           (now.stable id)
-          (in_kernel registers (claims_stack probe) phase)
-  living_never_claims _ _ entered it = elim it.serves [ ]
-  living_never_claims _ _ working (inl it) = elim it.4 [ ]
-  living_never_claims _ _ working (inr it) = cc only it.1
-  living_never_claims _ _ (asleep _) it = cc only it.3
-  living_never_claims _ _ (Phase.holding _) it = cc only it.1
-  living_never_claims _ _ withdrawn it = cc only it.1.1
-  living_never_claims _ _ (copying _ _) it = cc only it.is_transfer.1
-  living_never_claims _ _ (asking _) it = elim it.has_asked [ ]
-  living_never_claims _ _ abandoned it = elim it.1.has_asked [ ]
-  living_never_claims _ probe (answered _) it = it.is_no_claim probe refl
+          (in_kernel registers service phase)
+  living_is_past_start _ service entered starts it = never_served service starts it.serves
+  living_is_past_start _ service working starts (inl it) = never_served service starts it.4
+  living_is_past_start _ _ working starts (inr it) = isn't_starts it.1 refl starts
+  living_is_past_start _ _ (asleep _) starts it = isn't_starts it.3 refl starts
+  living_is_past_start _ _ (Phase.holding _) starts it = isn't_starts it.1 refl starts
+  living_is_past_start _ _ withdrawn starts it = isn't_starts it.1.1 refl starts
+  living_is_past_start _ _ (copying _ _) starts it = isn't_starts it.is_transfer.1 refl starts
+  living_is_past_start _ service (asking _) starts it = never_awaited service starts it.has_asked
+  living_is_past_start _ service abandoned starts it = never_awaited service starts it.1.has_asked
+  living_is_past_start _ _ (answered _) starts it = it.is_past_start starts
 
-  not_in_claim : (registers : processor.Registers) (probe : ℕ) (phase : Phase)
+  serving_is_past_start : (registers : processor.Registers) (service : Service) (phase : Phase)
+      → prepares_process service ≡ true
       → ¬ Behaves given id
-          (in_kernel registers (claims_stack probe) phase)
+          (in_kernel registers service phase)
           (delays id)
           (now.stable id)
           (slice_of ghost id)
-  not_in_claim registers probe phase (living it) = living_never_claims registers probe phase it
-  not_in_claim _ _ entered (leaving _ _ _ _ never) = cc only never
-  not_in_claim _ _ (answered _) (leaving _ _ _ _ never) = false≢true never.0
-  not_in_claim _ _ _ (leaving _ _ _ _ never) = never
-  not_in_claim _ _ _ (unborn _ _ _ _ never _) = cc only never
+  serving_is_past_start registers service phase starts (living it) =
+      living_is_past_start registers service phase starts it
+  serving_is_past_start _ _ entered starts (leaving _ _ _ _ is) = isn't_starts is refl starts
+  serving_is_past_start _ service (answered result) starts (leaving _ _ _ _ it) =
+      (gives_no_pages service result it.0).1 starts
+  serving_is_past_start _ _ _ _ (leaving _ _ _ _ never) = never
+  serving_is_past_start _ _ _ _ (unborn _ _ _ _ never _) = cc only never
 
-  never_claims : (task : Task processor)
+  is_past_start : (task : Task processor)
       → Behaves given id task (delays id) (now.stable id) (slice_of ghost id)
-      → (probe : ℕ) → ¬ (service_of task ≡ claims_stack probe)
-  never_claims (in_kernel registers _ phase) it probe is_claim =
-      not_in_claim registers probe phase (rw is_claim at it)
-  never_claims _ _ _ never = cc only never
+      → ¬ (prepares_process (service_of task) ≡ true)
+  is_past_start (in_kernel registers service phase) it starts =
+      serving_is_past_start registers service phase starts it
+  is_past_start _ _ never = false≢true never
 
   fills_are_sound : (address : ℕ)
       → is_being_filled (now.tasks id) address ≡ true
@@ -769,6 +797,5 @@ mod _ {processor : Processor} (given : Premises processor) {now : Process proces
     uses_delivered = λ address used.
         by_test (is_pinned (now.tasks id) address) (pins_are_delivered address) λ unpinned.
           waits_on_delivered (now.tasks id) address (core.behaves id) (rw unpinned at used);
-    claims_alone =
-        λ probe _ is_claim. absurd (never_claims (now.tasks id) (core.behaves id) probe is_claim);
+    starts_alone = λ _ starts. absurd (is_past_start (now.tasks id) (core.behaves id) starts);
   }
