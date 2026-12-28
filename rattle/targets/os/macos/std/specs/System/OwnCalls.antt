@@ -11,12 +11,13 @@ from Rattle.std.specs.System.Io use decode
 from Rattle.std.specs.System.OwnNumbers use AT_FDCWD
 from RattleDenotation.Platform use SystemRequest
 from RattleGenerated.Prelude use Err, Ok, Result
+from RattleGuarantees.Calls use is_named
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLanguage.Options use bind, only_if
 from native.Bool use leb
 from native.List use drop, length, take
-from std.Bool use ◌&&◌
-from std.List use List, [], ◌∷◌
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -97,6 +98,11 @@ by_path_calls = [ "renameat", "unlinkat", "fstatat", "mkdirat" ]
 
 abbrev pub no_file_calls : List String
 no_file_calls = [ "clock_gettime", "nanosleep", "getentropy" ]
+
+-- What a call by path says by numbers: its directories, and then one that is no directory. macOS's rename has neither flags
+-- nor a mode, so this puts a 0 at its end.
+abbrev pub numbers_by_path : SystemRequest → List ℕ
+numbers_by_path it = cond (is_named "renameat" it.name) (it.arguments ++ [ 0 ]) it.arguments
 
 -- Those that a `File` makes. A proof's log keeps a call as its place here.
 abbrev pub session_calls : List String
