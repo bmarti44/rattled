@@ -42,7 +42,7 @@ use goals::{Library, Plan, Planned};
 use handles::Subject;
 pub use inferred::{Contract, Contracts, Unread};
 use items::Mentioned;
-pub use places::values_of;
+pub use places::{misplaced, values_of};
 use std::collections::BTreeSet;
 use terms::expr::Exprs;
 pub use terms::lines::LineMark;
@@ -78,6 +78,8 @@ pub struct Written<'a> {
     pub mir: Option<&'a mir::PackedFunction>,
     /// The places that its panics name, each once. With none, the proof is about just this MIR.
     pub places: &'a [u64],
+    /// For a test: the proof has to say other places than those.
+    pub is_misplaced: bool,
 }
 
 impl Written<'_> {

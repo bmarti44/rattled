@@ -136,32 +136,44 @@ impl SolvedItem<'_> {
         }
         &[]
     }
+
+    #[never_panics]
+    fn has_places(&self) -> bool {
+        self.places.iter().any(|(_, places)| matches!(places, Some(it) if !it.is_empty()))
+    }
 }
 
 /// The MIR of the functions whose proofs may leave the places of their panics open, as `src` has it.
 #[derive(Drop)]
-pub struct Open<'a>(BTreeMap<ItemId, &'a mir::PackedFunction>);
+pub struct Open<'a> {
+    functions: BTreeMap<ItemId, &'a mir::PackedFunction>,
+    /// Those whose places a test wants to be wrong.
+    misplaced: BTreeSet<ItemId>,
+}
 
 impl<'a> Open<'a> {
     #[never_panics]
     pub fn new(whole: &'a codegen::Unit, records: &Records) -> Self {
-        let mut all = BTreeMap::new();
+        let (mut functions, mut misplaced) = (BTreeMap::new(), BTreeSet::new());
         for function in whole.functions() {
             if !records.is_fixed(function.id()) {
-                all.insert(function.id(), function.item());
+                functions.insert(function.id(), function.item());
+            }
+            if records.is_misplaced(function.id()) {
+                misplaced.insert(function.id());
             }
         }
-        Open(all)
+        Open { functions, misplaced }
     }
 
     #[never_panics]
     pub fn none() -> Self {
-        Open(BTreeMap::new())
+        Open { functions: BTreeMap::new(), misplaced: BTreeSet::new() }
     }
 
     #[never_panics]
     fn mir(&self, id: ItemId) -> Option<&'a mir::PackedFunction> {
-        self.0.get(&id).copied()
+        self.functions.get(&id).copied()
     }
 }
 
@@ -327,6 +339,9 @@ fn prove_all<'a, 'k>(
             );
             if let Some(last) = outcomes.last() {
                 fresh.note(last.goal_name(), kept_item.is_some(), is_open);
+                if is_open && solved.is_some_and(|it| it.has_places()) {
+                    fresh.note_placed(last.goal_name());
+                }
                 for it in &outcomes {
                     fresh.note_location(it.goal.location, last.goal_name(), it.is_open());
                 }
@@ -357,6 +372,8 @@ fn prove_all<'a, 'k>(
                         Some(solved) => solved.places_of(before.body),
                         None => &[],
                     };
+                    let wrong = records.misplaces_kept(position).then(|| proof_terms::misplaced(places));
+                    let places = wrong.as_deref().unwrap_or(places);
                     out.add_kept(before, records, &mut shared, goal.location, places);
                     continue;
                 }
@@ -807,6 +824,7 @@ fn written<'a>(
         unread,
         mir: open.mir(id),
         places: solved.places_of(id),
+        is_misplaced: open.misplaced.contains(&id),
     })
 }
 
