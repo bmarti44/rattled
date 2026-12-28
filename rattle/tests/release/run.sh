@@ -5,11 +5,12 @@
 # Checks ../../rattle-run in a folder that has only what a release has, so neither Bazel nor a network helps it.
 set -euo pipefail
 
-top=$PWD rattle=$(realpath -s "$RATTLE")
+top=$PWD
+[[ $RATTLE == /* ]] || RATTLE=$PWD/$RATTLE
 mkdir -p "$1/release/build" "$1/programs"
 cd "$1"
 cp -L "$top/rattle-run" release
-ln -s "$rattle" release/build/rattle
+ln -s "$RATTLE" release/build/rattle
 ln -s "$top/bazel/release" release/build/release
 cp -RL "$top/tests/programs/cat" programs/cat
 export PATH=$PWD/release:$PATH
@@ -40,10 +41,10 @@ refuses() {
   fi
 }
 
-# proved NAME: what it says of a program that it proved. On ARM64 the compiler notes one thing first.
+# proved NAME: what it says of a program that it proved. On ARM64, macOS too, the compiler notes one thing first.
 all="note: this target has no optimizing generator yet, so \`-O3\` optimizes only the intermediate code"
 proved() {
-  if [ "$(uname -m)" = aarch64 ]; then
+  if [ "$(uname -m)" != x86_64 ]; then
     echo "note: the baseline generator compiled this program, and no optimization ran"
   fi
   echo "rattle-run: proved that each function of $1 is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts."
@@ -99,13 +100,13 @@ rattle-run: deep ended with status 133, as a proved program does if it runs out 
 echo 'fn main() { panic!("on purpose") }' > panics.rs
 status=0
 rattle-run panics.rs > out 2> err || status=$?
-said=$(tail -n 2 err | cut -c 1-12 | paste -sd'|')
-if [ "$status $said" != "132 panicked at |on purpose" ] || [ "$(head -n -2 err)" != "$(proved panics)" ]; then
+said=$(tail -n 2 err | cut -c 1-12 | paste -sd'|' -)
+if [ "$status $said" != "132 panicked at |on purpose" ] || [ "$(sed '$d' err | sed '$d')" != "$(proved panics)" ]; then
   fails "panics.rs: status $status"
 fi
 
 # An optimized program does the same, with and without a proof. On ARM64 no proof covers an optimized one.
-if [ "$(uname -m)" = aarch64 ]; then
+if [ "$(uname -m)" != x86_64 ]; then
   refuses "on this target a verdict goes only with the baseline generator" rattle-run -O3 programs/cat
   optimized="$all"$'\n'$note
 else
@@ -166,7 +167,8 @@ runs 0 "$(< store/expected.txt)" "$(proved store)" rattle-run store
 passes="store passes its trial, given --only command-parse --only store-impl-Store-set. Only a run without --only checks the rest."
 runs 0 "" "rattle-run: $passes" rattle-run --only command-parse --only store-impl-Store-set store
 refuses "its unsafe code and contracts need \`#[allow(unproved_code)]\`" rattle-run --unproved store
-sed -i '1i #![allow(unproved_code)]' store/src/main.rt
+{ echo '#![allow(unproved_code)]' && cat store/src/main.rt; } > allowed.rt
+mv -f allowed.rt store/src/main.rt
 runs 0 "$(< store/expected.txt)" "$note" rattle-run --unproved store
 
 cat > sleeps.rt << 'END'
