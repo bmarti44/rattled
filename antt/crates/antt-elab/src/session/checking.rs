@@ -1016,6 +1016,12 @@ impl<'a> Checking<'a, '_> {
         use crate::trial::mark;
         mark("the library's modules have had their turns");
         if let Some(&last) = graph.order.last() {
+            // (Nothing imports these modules here, so nobody else hands them to the loader.)
+            graph.opens_all = true;
+            let handed = self.open_what_it_reaches(graph, last, Opens::NOT_ITS_IMPORTS);
+            graph.opens_all = false;
+            handed?;
+            mark("all is handed to the loader");
             let place = |it: &String| graph.index.get(it).copied();
             let opened = Vec::from_iter(park.loaded.opened.iter().filter_map(place));
             self.enter_by_need(graph, last, Vec::new(), opened.into_iter())?;
@@ -5297,7 +5303,7 @@ impl<'a> Checking<'a, '_> {
         }: Opens,
     ) -> Goes<()> {
         self.wants_the_loader(graph)?;
-        if graph.leave_unopened {
+        if graph.leave_unopened && !graph.opens_all {
             self.table
                 .by_need_mut()
                 .is_at_hand(&graph.mods[k].text.name);

@@ -1834,7 +1834,10 @@ impl DepGraph {
         let mut met = self.met_for_opening.borrow_mut();
         met.resize(self.mods.len(), false);
         let mut wanted = Vec::new();
-        let mut todo: Vec<usize> = self.imports(k).collect();
+        let mut todo: Vec<usize> = match self.opens_all {
+            true => self.order.clone(),
+            false => self.imports(k).collect(),
+        };
         while let Some(j) = todo.pop() {
             if std::mem::replace(&mut met[j], true) {
                 continue;
@@ -2515,6 +2518,7 @@ impl DepGraph {
             for_turns: None,
             below: Lower::default(),
             park: None,
+            opens_all: false,
         }
     }
 

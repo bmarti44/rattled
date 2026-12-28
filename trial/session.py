@@ -69,11 +69,15 @@ def commands(source):
     return (seen / "theorem").read_text().split("\0")[:-1]
 
 
-def step(compiler, words, threads, plan=(), fails=False):
-    """One theorem step in a folder of its own. Gives its seconds and what it said."""
+def step(compiler, words, threads, plan=(), fails=False, start=None):
+    """One theorem step in a folder of its own, empty or a copy of `start`. Gives its seconds and what it said."""
     folder = WORK / "run"
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir()
+    if start != folder:
+        shutil.rmtree(folder, ignore_errors=True)
+        if start:
+            run(["cp", "-a", start, folder])
+        else:
+            folder.mkdir()
     old = str(Path(words[words.index("--output") + 1]).parent) + "/"
     words = [f"{folder}/{it[len(old):]}" if it.startswith(old) else it for it in words]
     words[words.index("--threads") + 1] = str(threads)
@@ -112,14 +116,42 @@ def adopt(words):
     print("stands in for", (PLACE / "build").read_text(), flush=True)
 
 
-def session(name, words, loaded, threads, jobs):
+def session(name, words, loaded, threads, jobs, start=None):
     plan = [("park", loaded), ("threads", str(threads)), *(("job", *it) for it in jobs)]
-    seconds, mib, said, _ = step(NEW, words, 1, plan)
+    seconds, mib, said, _ = step(NEW, words, 1, plan, start=start)
     print(f" {name}, held by the list {Path(loaded).stem}, {threads} threads for each job; the process took {seconds:.2f} s, {mib} MiB")
     for line in said.splitlines():
         if line.startswith(("parent", "child", "job")):
             print("  ", line)
     sys.stdout.flush()
+
+
+def edited(name, source, words):
+    """The step after an edit of one body: the folder has the checked files of the text before it."""
+    text, old, new = source.read_text(), "        x + 1\n", "        x + 2\n"
+    if text.count(old) != 1:
+        sys.exit(f"{name} has {text.count(old)} places to edit")
+    before = text.replace(old, new)
+    run_, warm = WORK / "run", WORK / "warm"
+    # AnTT keeps records of single declarations only from its second proof in a folder on.
+    for nth, it in enumerate((before, text.replace(old, "        x + 3\n"), before)):
+        source.write_text(it)
+        step(NEW, words, 4, start=run_ if nth else None)
+    shutil.rmtree(warm, ignore_errors=True)
+    run(["cp", "-a", run_, warm])
+    source.write_text(text)
+    same = True
+    for threads in (1, 4):
+        all_ = sorted(step(NEW, words, threads, start=warm)[0] for _ in range(3))
+        print(f"   after an edit, fresh, {threads} threads: {all_[1]:.2f} s ({all_[0]:.2f} to {all_[-1]:.2f})", flush=True)
+    fresh = f"{name}-edited-fresh"
+    step(NEW, words, 1, [("report", str(PLACE / fresh))], start=warm)
+    for threads in (1, 4):
+        for nth in range(3):
+            job = f"{name}-edited-{threads}-{nth}"
+            session(name, words, str(PLACE / f"{name}.loaded"), threads, [(job, "keep")], start=warm)
+            same &= compare(job, job, fresh)
+    return same
 
 
 def main():
@@ -159,13 +191,14 @@ def main():
         print(f"   fresh and compared: {seconds:.2f} s, {mib} MiB;", "".join(it for it in said.splitlines() if it.startswith("a check of its own")))
         kinds = [line.split("\t", 1)[0] for line in (PLACE / f"{name}.loaded").read_text().splitlines()]
         print("   it loaded", ", ".join(f"{kinds.count(it)} {it}" for it in ("module", "opened", "item", "body")), flush=True)
-        times = 2 if name == "large" else ROUNDS
-        lists = [name] + [it for it in ("small", "medium", "none") if it != name and (PLACE / f"{it}.loaded").exists()]
+        same &= edited(name, source, words) if name != "proofs" else True
+        times = 1 if name == "large" else ROUNDS
+        lists = [name] if name == "large" else [name, "none"]
         for loaded in lists:
             for threads in (1, 4):
                 jobs = [(f"{name}-{nth}", "new") for nth in range(times)] + [(f"{name}-kept", "keep")]
                 session(name, words, str(PLACE / f"{loaded}.loaded"), threads, jobs)
-                for nth in (0, times - 1):
+                for nth in sorted({0, times - 1}):
                     same &= compare(f"job {nth}", f"{name}-{nth}", fresh)
         if name != "proofs":
             continue

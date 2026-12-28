@@ -901,6 +901,8 @@ struct DepGraph {
     below: Lower,
     /// TRIAL: where the loop is to park
     park: Option<crate::trial::Park>,
+    /// TRIAL: whether all that was visited is handed to the loader, and not what one module reaches
+    opens_all: bool,
 }
 
 /// The places of the graph's modules: hashed for a look-up, which it derefs to, and in the order of the names.
