@@ -74,6 +74,28 @@ class Scripts(unittest.TestCase):
         seen = [(part["part"], part["memory_gib"]) for part in meter.parts]
         self.assertEqual(seen, [("before the first part", 3.0), ("short", 5.0), ("last", 4.0)])
 
+    def test_the_largest_proof_comes_at_a_quiet_moment(self):
+        proof = "bazel-out/k8-fastbuild/bin/rattle theorem --crate-name {} --output {}.theorem"
+        looks = [
+            [(6.0, "rustc"), (2.0, proof.format("small", "small"))],
+            [(9.0, "linux-sandbox -- " + proof.format("large", "large")), (5.0, proof.format("large", "large"))],
+        ]
+        for cost, largest in [
+            (0.0, "5.0 GiB: " + proof.format("large", "large")),
+            (1.0, "2.0 GiB: " + proof.format("small", "small")),
+        ]:
+            with (
+                self.subTest(cost=cost),  # a look that takes a second of a processor isn't taken again so soon
+                mock.patch.object(measure, "used_gib", side_effect=[8.0, 7.0]),
+                mock.patch.object(measure, "processes", side_effect=looks),
+                mock.patch.object(measure.time, "thread_time", side_effect=[0.0, cost, 0.0, cost]),
+            ):
+                meter = measure.Meter()
+                meter.sample()
+                meter.sample()
+            self.assertEqual(measure.said(meter.proof), largest)
+            self.assertEqual(meter.parts[0]["largest"], "6.0 GiB: rustc")
+
     def test_disk_that_make_room_still_clears(self):
         used = mock.patch.object(measure, "used_gib", return_value=1.0)
         with used, mock.patch.object(measure, "disk_gib", side_effect=[91.0, 75.0, 62.0, 70.5]):
@@ -192,7 +214,10 @@ class Scripts(unittest.TestCase):
                 Path(proc, str(number), "status").write_text(status)
                 Path(proc, str(number), "cmdline").write_text(words)
             Path(proc, "4").mkdir()  # it ends while we look
-            self.assertEqual(measure.largest(proc), "5.0 GiB: rattle build")
+            Path(proc, "5").mkdir()  # one of the kernel's own
+            Path(proc, "5", "status").write_text("Name:\tkthreadd\n")
+            found = measure.processes(proc)
+            self.assertEqual((len(found), measure.said(max(found))), (3, "5.0 GiB: rattle build"))
 
     def test_one_hash_under_any_settings_of_git(self):
         def printed(quoting):

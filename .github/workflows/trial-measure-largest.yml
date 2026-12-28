@@ -1,0 +1,41 @@
+name: Trial measure-largest
+on:
+  push:
+    branches: [trial/measure-largest]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: lscpu | grep 'Model name'; ulimit -u; python3 trial/cost.py
+  own:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial; chmod +x rattle/build/*; sha256sum rattle/build/rattle
+      - name: Build the three programs, and a small proof
+        run: |
+          sudo sysctl --quiet --write kernel.core_pattern=core
+          python3 trial/own.py /tmp/done > /tmp/own.txt & own=$!
+          status=0
+          tools/ci/measure.py trial tools/ci/tests.py 1 1 //tests/config:large_code.baseline_test //tests/config:large_code_test //tests/config:large_code_optimized_test //tests/library/slots:large_elements_test || status=$?
+          touch /tmp/done; wait $own; cat /tmp/own.txt trial.json; exit $status
+      - if: always()
+        run: sudo dmesg | grep -i 'out of memory\|oom-kill\|killed process' || echo "the kernel killed nothing"
