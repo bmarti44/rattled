@@ -19,7 +19,8 @@ logic_test(
     tags = ["runs_program"],
 )
 
-# The second runs all of kept.sh. The workflow macOS does that each week, and it and ARM64 Linux do before each release.
+# The second runs all of kept.sh. The workflow macOS does that each week, but on Linux, and before each release, as ARM64 Linux
+# does. What rattle-run does otherwise on a Mac is in kept_on_macos.sh, which that workflow runs on one, just as often.
 [logic_test(
     name = name,
     size = size,
@@ -28,6 +29,7 @@ logic_test(
     data = [
         "//:rattle-run",
         "//bazel:release",
+        "//library/std:std_files",
         "//tests/prover/edited:edits.sh",
         "//tests/prover/edited/low:low_files",
     ],

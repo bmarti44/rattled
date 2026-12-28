@@ -155,6 +155,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/get-compiler .
+      - name: Get what tells which files a step reads
+        run: sudo apt-get install --yes --no-install-recommends strace
       - name: Prove many edits with the files that rattle-run keeps, and from nothing
         working-directory: rattle
         run: |
@@ -239,6 +241,13 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: rattle
         run: time bazelisk test --noshow_progress --norun_validations //targets/aarch64-macos/tests:heap_theorem_test
+      - name: Have rattle-run keep the proofs of a program for its next run
+        if: ${{ !cancelled() }}
+        working-directory: rattle
+        run: |
+          time bazelisk build --noshow_progress //bazel:release
+          ln -s ../bazel-bin/bazel/release build/release
+          time tests/release/kept_on_macos.sh
       - name: Have it build itself, which has to give the same files
         if: ${{ !cancelled() }}
         working-directory: rattle
