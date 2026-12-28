@@ -14,11 +14,11 @@ from Rattle.assembler.specs.Lemmas.Runs use branches, here, labeled, later, plai
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use R10, Rdi, Rdx, Rsi, instruction-Register as Register
-from Rattle.macos_hosted.specs.Kernel use Pieces, macos_kernel
+from Rattle.macos_hosted.specs.Kernel use Pieces
 from Rattle.macos_hosted.specs.Services use Block, r10, rdi, rdx, rsi, service_of_block
 from Rattle.macos_join.specs.Lemmas.Routines use BlockThere
 from Rattle.macos_join.specs.Lemmas.Sleeping use WaitBy, WakeBy
-from Rattle.macos_routines.specs.Lemmas.Pieces use asks-last, asks-then, requests-only
+from Rattle.macos_routines.specs.Lemmas.Pieces use Answered, asks-last, asks-then, requests-only
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
 from Rattle.runtime.types use Any
 from Rattle.runtime_routines.specs.Lemmas.Operands use is_shared
@@ -86,7 +86,7 @@ mod _ {interface : Interface} {linked : Linked}
     {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
     (supplied : Supplied arm64_program interface linked build) (region : Region)
     (known : Knowledge build) (start : Cpu Registers) (is_region : IsRegion build region)
-    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) where
+    {pieces : Pieces} (answers : Answered {interface = interface} build pieces) where
   from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
       Described, IsCalledAs, first, has_frame, has_pointer, has_u32, has_u64, starts
 
@@ -110,7 +110,7 @@ mod _ {interface : Interface} {linked : Linked}
           passed.has_arguments.1.1.0 in
       (is_shared (Described known) known.memory p is_public,
         inl (none, refl, λ _ never. absurd (false≢true never),
-          requests-only supplied region known start is_region has_kernel [ in_word, in_word, in_word, in_word ]
+          requests-only supplied region known start is_region answers [ in_word, in_word, in_word, in_word ]
             (has_frame passed refl)
             (starts has (sym entry ∙ is_at)
               (labeled λ _. labeled λ _.
@@ -120,7 +120,8 @@ mod _ {interface : Interface} {linked : Linked}
                 ◁ plainly
                 ◁ plainly
                 ◁ branches (later (later (later (later (later (later here)))))) refl
-                    (λ _. asks-then supplied region known start is_region has_kernel Block.wait (λ _ _ _ resumed. resumed.answers.0)
+                    (λ _. asks-then supplied region known start is_region answers Block.wait
+                      (λ _ _ _ resumed. resumed.answers.0)
                       (λ now same.
                         let at : (r : Register) → arm64_program.register now r ≡ _ =
                           λ r. ap (λ (register : Register → ℕ). register r) same in
@@ -134,7 +135,7 @@ mod _ {interface : Interface} {linked : Linked}
           passed.has_arguments.1.1.0 in
       (is_shared (Described known) known.memory p is_public,
         inr (refl,
-          requests-only supplied region known start is_region has_kernel [ in_word, in_word, in_word, in_word ]
+          requests-only supplied region known start is_region answers [ in_word, in_word, in_word, in_word ]
             (has_frame passed refl)
             (starts has (sym entry ∙ is_at)
               (labeled λ _. labeled λ _.
@@ -148,12 +149,12 @@ mod _ {interface : Interface} {linked : Linked}
                     λ _.
                       plainly
                       ◁ branches (later (later (later (later (later (later (later here))))))) refl
-                          (λ _. asks-last supplied region known start is_region has_kernel (Block.yield Any)
+                          (λ _. asks-last supplied region known start is_region answers (Block.yield Any)
                             (λ _ _ _ resumed. resumed.answers.0) (λ _ _. refl) (refl, refl, refl))
                           λ _.
                             plainly
                             ◁ plainly
-                            ◁ asks-then supplied region known start is_region has_kernel Block.wait_at_most
+                            ◁ asks-then supplied region known start is_region answers Block.wait_at_most
                                 (λ _ _ _ resumed. resumed.answers.0)
                                 (λ now same.
                                   wait-at-most-serves now (ap (λ (register : Register → ℕ). register Rdx) same)
@@ -179,7 +180,7 @@ mod _ {interface : Interface} {linked : Linked}
       let has_count = has_u32 Rsi passed.has_arguments.1.0 in
       by-number (wake_count count) 1
         (λ is_one. (some 1, one-is-enough count is_one,
-          requests-only supplied region known start is_region has_kernel [ in_word, in_word ] frame
+          requests-only supplied region known start is_region answers [ in_word, in_word ] frame
             (starts has (sym entry ∙ is_at)
               (labeled λ _.
                 plainly
@@ -187,7 +188,7 @@ mod _ {interface : Interface} {linked : Linked}
                 ◁ plainly
                 ◁ plainly
                 ◁ branches (later (later here)) refl
-                    (λ _. asks-last supplied region known start is_region has_kernel Block.wake_one
+                    (λ _. asks-last supplied region known start is_region answers Block.wake_one
                       (λ _ _ _ resumed. resumed.answers.0)
                       (λ now same.
                         wake-one-serves now (ap (λ (register : Register → ℕ). register Rsi) same)
@@ -196,7 +197,7 @@ mod _ {interface : Interface} {linked : Linked}
                       (refl, refl, refl))
                     λ another. absurd (grind_qf only (another, has_count, is_one))))))
         λ another. (none, tt,
-          requests-only supplied region known start is_region has_kernel [ in_word, in_word ] frame
+          requests-only supplied region known start is_region answers [ in_word, in_word ] frame
             (starts has (sym entry ∙ is_at)
               (labeled λ _.
                 plainly
@@ -205,7 +206,7 @@ mod _ {interface : Interface} {linked : Linked}
                 ◁ plainly
                 ◁ branches (later (later here)) refl
                     (λ is_one. absurd (grind_qf only (another, has_count, is_one)))
-                    λ _. asks-then supplied region known start is_region has_kernel Block.wake_all
+                    λ _. asks-then supplied region known start is_region answers Block.wake_all
                       (λ _ _ _ resumed. resumed.answers.0)
                       (λ now same.
                         wake-all-serves now (ap (λ (register : Register → ℕ). register Rsi) same)

@@ -46,6 +46,7 @@ from Rattle.macos_hosted.specs.Lemmas.Pushing use value
 from Rattle.macos_hosted.specs.Lemmas.Reply use not-in-frame
 from Rattle.macos_hosted.specs.Lemmas.Request use alone, arrived-room, frame-apart, plain-arrives
 from Rattle.macos_hosted.specs.Lemmas.Results use minus_errno
+from Rattle.macos_hosted.specs.Lemmas.Table use from-return
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
 from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
 from Rattle.macos_hosted.specs.Lemmas.Unblocking use HasDepth, stack-of
@@ -604,7 +605,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                                 (inr (omega only (base3, top_low, above, under, low)))));
                       } in
                   then-runs
-                    (ends-call {image = image} {at = at} {readable = without_page readable top}
+                    (from-return (ends-call {image = image} {at = at} {readable = without_page readable top}
                       {writable = without_page writable top} {Along = Along} Int q3 q a has_code reads_after laid pc_aligned
                       test_low (still readable stack3.reads) (still writable writes3) (carry-slot {p = p} {q = q3} same3 error_address) outside3 arrived came
                       (λ i inside.
@@ -617,7 +618,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                       (λ c _ _. bytes_q c)
                       (λ registers bytes.
                         subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same_a))
-                          (along_after registers bytes)))
+                          (along_after registers bytes))))
                     λ e ended.
                   let same_e : e ≡ protected_by p top e.registers e.bytes =
                       ended.same ∙ ap (λ (r : Process). running_with r e.registers e.bytes) same_a in
@@ -663,13 +664,14 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                         (λ k early. rw (arrived.sp, frame_q, errno_q) (outside3 k early))
                       ∙ omega only small in
                   then-runs
-                    (ends-call {image = image} {at = at} {readable = readable} {writable = writable} {Along = Along} Int q3 q a
+                    (from-return (ends-call {image = image} {at = at} {readable = readable} {writable = writable}
+                      {Along = Along} Int q3 q a
                       has_code reads_image laid pc_aligned test_low stack3.reads writes3 (carry-slot {p = p} {q = q3} same3 error_address)
                       outside3 arrived came
                       (subst
                         (λ now. Writable now (range (q3.registers.sp % 2 ^ 64 - 128 - q3.frame_room) q3.frame_room))
                         (sym pages_a) stack3.frame)
-                      (λ c _ _. bytes_q c) (carry-along {Along = Along} {p = p} {q = a} same_a along))
+                      (λ c _ _. bytes_q c) (carry-along {Along = Along} {p = p} {q = a} same_a along)))
                     λ e ended.
                   let same_e : e ≡ running_with p e.registers e.bytes =
                       onward {p = p} {q = a} {last = e} same_a ended.same in

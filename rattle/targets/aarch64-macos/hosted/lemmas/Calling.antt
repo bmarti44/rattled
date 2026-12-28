@@ -24,13 +24,13 @@ from Rattle.assembler.types use R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, 
 from Rattle.macos_hosted.specs.Kernel use restore_size
 from Rattle.macos_hosted.specs.Lemmas.InOrder use HasWait, IsKept, ordered_chip, own-step
 from Rattle.macos_hosted.specs.Lemmas.Memory use
-    load-outside, load-stored8, load8-same, richer-load-outside, richer-load-stored8, richer-load8
+    load-stored8, load8-same, richer-load-outside, richer-load-stored8, richer-load8
 from Rattle.runtime.specs.Kernel use arguments, calling as calling_words, in_order, restore, save
 use RattleFunction.Processor as Processor
 from RattleFunction.Processor use Cpu, Image, Rights, plain
 from RattleLanguage.Bytes use range
 from native.Bits use zero-bit_or
-from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff
 from native.List use length
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -593,9 +593,6 @@ pub is_call_x16 : decode 0xD63F_0200 ≡ some call_x16
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 is_call_x16 = refl
 
-abbrev pub after_slot_call : ℕ → Cpu Registers → Cpu Registers
-after_slot_call slot now = left call_x16 (crossed (left (slot_load slot) now))
-
 -- How far behind the slot's load the function returns to, and what is left of the four words there: its barrier.
 abbrev pub return_size : ℕ
 return_size = cond ORDERS_LOADS 12 8
@@ -623,6 +620,15 @@ wait-words {image} slot {address} words = by ORDERS_LOADS words
     by false _ = ends
 
 -- The barrier behind a call, if there is one.
+pub is-waited : {image : Image} {address : ℕ} → HasWords image address wait_words
+    → (ORDERS_LOADS ≡ false) ⊎ HasWord image address full_barrier
+is-waited {image} {address} words = by ORDERS_LOADS refl words
+  where
+    by : (orders : Bool) → ORDERS_LOADS ≡ orders → HasWords image address (cond orders [ full_barrier ] [])
+        → (ORDERS_LOADS ≡ false) ⊎ HasWord image address full_barrier
+    by true _ there = inr (split there).0
+    by false is _ = inl is
+
 pub crosses : {image : Image} {readable writable : ℕ → Bool} (from : ℕ) (now : Cpu Registers)
     → HasWords image from wait_words → now.registers.pc ≡ from → from % 4 ≡ 0
     → Runs ordered_chip image (plain readable writable) (λ c. c ≡ crossed now) now
@@ -635,72 +641,59 @@ crosses {image} {readable} {writable} from now words at aligned = by ORDERS_LOAD
           Instr.dmb_ish (word_at at (split there).0) (omega (at, aligned)) is_full_barrier_word refl tt tt (Runs.arrives refl)
     by false _ = Runs.arrives refl
 
--- X16 holds what the slot holds, X30 the address after the call, and PC is X16.
-pub slot-call-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0}
-    (table slot pc : ℕ) (now : Cpu Registers)
-    → IsSlotLoad slot
-    → HasWords image pc (slot_words slot)
-    → now.registers.pc ≡ pc → now.registers.x 11 % 2 ^ 64 ≡ table → pc % 4 ≡ 0 → pc + return_size < 2 ^ 47
-    → Allows (plain readable writable) (wanted (some (Access.reads ((table + 8 * slot) % 2 ^ 64) 8)))
-    → Then (after_slot_call slot now)
-    → Runs ordered_chip image (plain readable writable) Then now
-slot-call-runs {image} {readable} {writable} {Then} table slot pc now decodes words at in_x11 aligned low allowed done =
-    let fine : Allows (plain readable writable) (wanted (access_of (slot_load slot) now.registers)) =
-        subst (λ v. Allows (plain readable writable) (wanted (some (Access.reads ((v + 8 * slot) % 2 ^ 64) 8))))
-          (sym in_x11) allowed in
-    by fine ORDERS_LOADS refl words low done
+-- The slot's load. With ordered loads the barrier behind it is the one before the call.
+pub slot-load-runs : {image : Image} {readable writable : ℕ → Bool} (slot : ℕ) (now : Cpu Registers)
+    → IsSlotLoad slot → HasWords image now.registers.pc (slot_words slot) → now.registers.pc % 4 ≡ 0
+    → Allows (plain readable writable) (wanted (access_of (slot_load slot) now.registers))
+    → Runs ordered_chip image (plain readable writable) (λ c. c ≡ left (slot_load slot) now) now
+slot-load-runs {image} {readable} {writable} slot now decodes words aligned may = by ORDERS_LOADS refl words
   where
-    next : Cpu Registers
-    next = left (slot_load slot) now
-
-    by : Allows (plain readable writable) (wanted (access_of (slot_load slot) now.registers))
-        → (orders : Bool) → ORDERS_LOADS ≡ orders
-        → HasWords image pc
+    by : (orders : Bool) → ORDERS_LOADS ≡ orders
+        → HasWords image now.registers.pc
             (cond orders [ 0xF940_0170 + slot * 1024, full_barrier, 0xD63F_0200, full_barrier ]
               [ 0xF940_0170 + slot * 1024, 0xD63F_0200 ])
-        → pc + cond orders 12 8 < 2 ^ 47
-        → Then (left call_x16 (cond orders (left Instr.dmb_ish next) next))
-        → Runs ordered_chip image (plain readable writable) Then now
-    by fine true _ there low_there last =
-        let w0 = split there in
-        let w1 = split w0.1 in
-        let w2 = split w1.1 in
-        let second : next.registers.pc ≡ pc + 4 = omega (at, low_there) in
-        let past = left Instr.dmb_ish next in
-        let third : past.registers.pc ≡ pc + 4 + 4 = omega (at, low_there) in
-        runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} now (slot_load slot)
-          (word_at at w0.0) (omega (at, aligned)) decodes refl (fine, refl, tt)
-          (inr (inl (inr (word_at (omega at) w1.0))))
-          (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} next Instr.dmb_ish
-            (word_at second w1.0) (omega (second, aligned)) is_full_barrier_word refl tt tt
-            (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} past call_x16
-              (word_at third w2.0) (omega (third, aligned)) is_call_x16 refl tt tt (Runs.arrives last)))
-    by fine false plainly there low_there last =
-        let w0 = split there in
-        let w1 = split w0.1 in
-        runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} now (slot_load slot)
-          (word_at at w0.0) (omega (at, aligned)) decodes refl (fine, refl, tt) (inl plainly)
-          (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} next call_x16
-            (word_at (omega (at, low_there)) w1.0) (omega (at, aligned, low_there)) is_call_x16 refl tt tt
-            (Runs.arrives last))
+        → Runs ordered_chip image (plain readable writable) (λ c. c ≡ left (slot_load slot) now) now
+    by true _ there =
+        let (first, others) = split there in
+        let (waits, _) = split others in
+        own-step first aligned decodes refl (may, refl, tt) (inr (inl (inr waits))) (Runs.arrives refl)
+    by false plainly there = own-step (split there).0 aligned decodes refl (may, refl, tt) (inl plainly) (Runs.arrives refl)
 
-pub slot-call-pc : (slot : ℕ) (now : Cpu Registers)
-    → (after_slot_call slot now).registers.pc
-      ≡ Arm64.RicherRuns.load_bytes 8 ((now.registers.x 11 % 2 ^ 64 + 8 * slot) % 2 ^ 64) now.bytes % 2 ^ 64
-slot-call-pc slot now = refl
+-- What is left of the slot's words then, up to the call.
+abbrev pub last_words : List ℕ
+last_words = cond ORDERS_LOADS [ full_barrier, 0xD63F_0200 ] [ 0xD63F_0200 ]
 
-pub slot-call-x30 : (slot : ℕ) (now : Cpu Registers) → now.registers.pc + return_size < 2 ^ 64
-    → (after_slot_call slot now).registers.x 30 ≡ now.registers.pc + return_size
-slot-call-x30 slot now low = omega low
+abbrev pub last_size : ℕ
+last_size = cond ORDERS_LOADS 8 4
 
--- But for X16 and X30 the registers are as they were, and memory.
-pub slot-call-x : (slot : ℕ) (now : Cpu Registers) (n : ℕ) → eqb n 16 ≡ false → eqb n 30 ≡ false
-    → (after_slot_call slot now).registers.x n ≡ now.registers.x n
-slot-call-x slot now n not16 not30 = rw (not16, not30) refl
+pub last-words : {image : Image} (slot : ℕ) {address : ℕ} → HasWords image address (slot_words slot)
+    → HasWords image (address + 4) last_words
+last-words {image} slot {address} words = by ORDERS_LOADS words
+  where
+    by : (orders : Bool)
+        → HasWords image address
+            (cond orders [ 0xF940_0170 + slot * 1024, full_barrier, 0xD63F_0200, full_barrier ]
+              [ 0xF940_0170 + slot * 1024, 0xD63F_0200 ])
+        → HasWords image (address + 4) (cond orders [ full_barrier, 0xD63F_0200 ] [ 0xD63F_0200 ])
+    by true there =
+        let (waits, others) = split (split there).1 in
+        then waits (then (split others).0 ends)
+    by false there = (split there).1
 
-pub slot-call-keeps : (slot : ℕ) (now : Cpu Registers)
-    → ((after_slot_call slot now).registers.sp ≡ now.registers.sp) × ((after_slot_call slot now).bytes ≡ now.bytes)
-slot-call-keeps slot now = (refl, refl)
+pub last-runs : {image : Image} {readable writable : ℕ → Bool} (now : Cpu Registers)
+    → HasWords image now.registers.pc last_words → now.registers.pc % 4 ≡ 0 → now.registers.pc + last_size < 2 ^ 47
+    → Runs ordered_chip image (plain readable writable) (λ c. c ≡ left call_x16 (crossed now)) now
+last-runs {image} {readable} {writable} now words aligned low = by ORDERS_LOADS words
+  where
+    by : (orders : Bool)
+        → HasWords image now.registers.pc (cond orders [ full_barrier, 0xD63F_0200 ] [ 0xD63F_0200 ])
+        → Runs ordered_chip image (plain readable writable)
+            (λ c. c ≡ left call_x16 (cond orders (left Instr.dmb_ish now) now)) now
+    by true there =
+        let (waits, others) = split there in
+        own-step waits aligned is_full_barrier_word refl tt tt
+          (own-step (word_at (omega low) (split others).0) (omega (aligned, low)) is_call_x16 refl tt tt (Runs.arrives refl))
+    by false there = own-step (split there).0 aligned is_call_x16 refl tt tt (Runs.arrives refl)
 
 -- ## The table's address
 
@@ -811,49 +804,29 @@ near-table {image} {readable} {writable} distance pc now words has reads at alig
       bytes = refl;
     }
 
--- ## A request: the save, the arguments, the service's own words, the table's address, and the call
+-- ## A request, up to the table's address: the save, the arguments, and the service's own words
 
 -- Where the table's load starts.
 abbrev pub before_table : (changing : List Instr) → Cpu Registers → Cpu Registers
 before_table changing now = after_all changing (after_arguments (after_save now))
 
--- Where the slot's load starts, once the table is in R11.
-abbrev pub before_slot :
-    (loading : Cpu Registers → Cpu Registers) (changing : List Instr) → Cpu Registers → Cpu Registers
-before_slot loading changing now = loading (before_table changing now)
-
-pub request-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} {changes : List ℕ}
-    {changing : List Instr}
-    (loading : Cpu Registers → Cpu Registers) (table slot start : ℕ) (now : Cpu Registers)
+pub request-runs : {image : Image} {readable writable : ℕ → Bool} {changes : List ℕ} {changing : List Instr}
+    (start : ℕ) (now : Cpu Registers)
     → Means changes changing
-    → IsSlotLoad slot
     → HasWords image start save_words → HasWords image (start + 68) argument_words → HasWords image (start + 88) changes
-    → HasWords image (start + 108 + 4 * length changes) (slot_words slot)
-    → now.registers.pc ≡ start → start % 4 ≡ 0 → start + 108 + 4 * length changes + return_size < 2 ^ 47
+    → now.registers.pc ≡ start → start % 4 ≡ 0 → start + 108 + 4 * length changes < 2 ^ 47
     → HasBytes writable now.registers.sp
     → MayAll readable writable changing (after_arguments (after_save now))
-    → LoadsTable image (plain readable writable) table (start + 108 + 4 * length changes) (before_table changing now)
-        (before_slot loading changing now)
-    → Allows (plain readable writable) (wanted (some (Access.reads ((table + 8 * slot) % 2 ^ 64) 8)))
-    → Then (after_slot_call slot (before_slot loading changing now))
-    → Runs ordered_chip image (plain readable writable) Then now
-request-runs {image} {readable} {writable} {Then} {changes} {changing} loading table slot start now means decodes saving moving
-    changed calling at aligned low room may loads_it allowed done =
-    let R = Runs ordered_chip image (plain readable writable) Then in
+    → Runs ordered_chip image (plain readable writable) (λ c. c ≡ before_table changing now) now
+request-runs {image} {readable} {writable} {changes} {changing} start now means saving moving changed at aligned low room may =
+    let R = Runs ordered_chip image (plain readable writable) (λ c. c ≡ before_table changing now) in
     let saved = after_save now in
     let moved = after_arguments saved in
-    let L = before_slot loading changing now in
     let at_saved : saved.registers.pc ≡ start + 68 = all-pc save-means start now at (omega low) in
     let at_moved : moved.registers.pc ≡ start + 88 = all-pc argument-means (start + 68) saved at_saved (omega low) ∙ omega in
-    let in_x11 : L.registers.x 11 % 2 ^ 64 ≡ table = loads_it.stands.register R11 refl in
-    let at_L : R L =
-        slot-call-runs {image = image} {readable = readable} {writable = writable} {Then = Then} table slot
-          (start + 108 + 4 * length changes) L decodes calling loads_it.stands.is_at in_x11 (omega aligned) (omega low) allowed
-          done in
-    let loaded : R (before_table changing now) = chip-then loads_it.runs (λ d is. subst R (sym is) at_L) in
     let changing_runs : R moved =
         chip-then (all-run {image = image} {readable = readable} {writable = writable} {Then = R} means (start + 88) moved
-          changed at_moved (omega aligned) (omega low) may loaded) (λ _ inner. inner) in
+          changed at_moved (omega aligned) (omega low) may (Runs.arrives refl)) (λ _ inner. inner) in
     let moving_runs : R saved =
         chip-then (all-run {image = image} {readable = readable} {writable = writable} {Then = R} argument-means (start + 68)
           saved moving at_saved (omega aligned) (omega low) (tt, (tt, (tt, (tt, (tt, tt))))) changing_runs) (λ _ inner. inner) in

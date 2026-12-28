@@ -1,0 +1,149 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What macOS does for a program with threads, as the machine sees it: `Kernel.antt`, and two pieces more. One starts a
+-- thread, and the other ends one.
+--
+-- This is a step of the proof and no part of what the theorem says. If it says something wrong, a proof fails.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Answers use AnswersPieces, macos-answers
+from Rattle.macos_hosted.specs.Kernel use HasResult, Piece, Pieces, Resumes, call_size, macos_host, macos_kernel, restore_size
+from Rattle.macos_hosted.specs.Services use rdx
+from Rattle.runtime.specs.Kernel use in_order, take_handle
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range
+from RattleThreads.Kernel use Kernel, Service, ends_thread, starts_thread
+from RattleThreads.Machine use Host
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Option use Option, none, some
+from std.Path use ap, subst, ◌∙◌, ◌≡◌
+
+pub data ThreadPiece : Type 0 where
+  -- `AsksForThread`: `pthread_create`, and `pthread_detach` behind it. The parent is in it up to `done`, and the new thread
+  -- up to `TakesWords`, which it runs as the program's own instructions.
+  starts : ThreadPiece
+  -- `Calls 60`: `pthread_exit`, which never comes back.
+  leaves : ThreadPiece
+
+-- A block without words of its own, whose answer nobody reads.
+abbrev pub bare_size : ℕ
+bare_size = 108 + call_size + restore_size
+
+-- From the first word to where the new thread leaves the piece. That is past both blocks, `take_handle` and 43 words more, of
+-- which the last five are `leave_record`.
+abbrev pub begins_after : ℕ
+begins_after = 172 + 2 * bare_size + 4 * length (in_order take_handle)
+
+-- `TakesWords`: three loads, and five words more.
+abbrev pub takes_size : ℕ
+takes_size = cond ORDERS_LOADS 44 32
+
+abbrev pub start_size : ℕ
+start_size = begins_after + takes_size
+
+-- Which of them starts at an address of the loaded program.
+abbrev pub ThreadPieces : Type 0
+ThreadPieces = (address : ℕ) → Option ThreadPiece
+
+abbrev pub thread_service : ThreadPiece → Service
+thread_service starts = starts_thread
+thread_service leaves = ends_thread
+
+-- A start changes only `rax` and `r11`, as a block does.
+abbrev pub keeps_in_start : (number : ℕ) → Bool
+keeps_in_start n = cond (eqb n 0 || eqb n 11) false true
+
+-- What the parent has afterwards. As in `Resumes`, the vector registers and the flags may be anything.
+pub record HasStarted (before : Registers) (result : ℤ) (after : Registers) : Type 0 where
+  pub goes_on : after.pc ≡ before.pc + start_size
+  pub has_result : HasResult result after
+  pub keeps_others : (n : ℕ) → n < 16 → keeps_in_start n ≡ true → after.x n % 2 ^ 64 ≡ before.x n % 2 ^ 64
+  pub keeps_stack : after.sp % 2 ^ 64 ≡ before.sp % 2 ^ 64
+
+-- **How a new thread is when it leaves the piece.** macOS gives it one word, the start of its region, and a stack of its own at
+-- SP. All else may be anything.
+pub record Begins (parent child : Registers) : Type 0 where
+  pub goes_on : child.pc ≡ parent.pc + begins_after
+  pub has_region : child.x 0 % 2 ^ 64 ≡ rdx parent
+
+abbrev pub ResumesThread : ThreadPiece → (before : Registers) (result : ℤ) (after : Registers) → Type 0
+ResumesThread starts before result after = HasStarted before result after
+ResumesThread leaves _ _ _ = ⊥
+
+abbrev pub BeginsFrom : Option ThreadPiece → (parent child : Registers) → Type 0
+BeginsFrom (some starts) parent child = Begins parent child
+BeginsFrom _ _ _ = ⊥
+
+-- **It differs from `macos_kernel` in two pieces only,** where that one has none.
+abbrev pub threads_kernel : {abi : Abi arm64_program} → Pieces → ThreadPieces → Kernel (processor_of arm64_program abi)
+threads_kernel {abi} pieces threads =
+    let one : Kernel (processor_of arm64_program abi) = macos_kernel pieces in
+    record {
+      service_at = λ s. elim (threads s.pc) [ some piece ↦ some (thread_service piece) | none ↦ one.service_at s ];
+      Resumes = λ before result after. elim (threads before.pc) [
+        | some piece ↦ ResumesThread piece before result after
+        | none ↦ one.Resumes before result after
+      ];
+      Forks = λ parent. BeginsFrom (threads parent.pc) parent;
+    }
+
+-- No address has a piece of both kinds.
+abbrev pub AreApart : Pieces → ThreadPieces → Type 0
+AreApart pieces threads = (address : ℕ) (piece : Piece) → pieces address ≡ some piece → threads address ≡ none
+
+-- What the proofs about the routines take of a kernel that has threads.
+pub record AnswersThreads {abi : Abi arm64_program} (pieces : Pieces) (threads : ThreadPieces)
+    (kernel : Kernel (processor_of arm64_program abi)) : Type 0 where
+  pub at_others : AnswersPieces {abi = abi} pieces kernel
+  pub serves : (s : Registers) (piece : ThreadPiece) → threads s.pc ≡ some piece
+      → kernel.service_at s ≡ some (thread_service piece)
+  pub elsewhere : (s : Registers) → threads s.pc ≡ none
+      → kernel.service_at s ≡ (macos_kernel {abi = abi} pieces).service_at s
+  pub resumes : (before after : Registers) (result : ℤ) (piece : ThreadPiece) → threads before.pc ≡ some piece
+      → kernel.Resumes before result after
+      → ResumesThread piece before result after
+  pub forks : (parent child : Registers) → kernel.Forks parent child → BeginsFrom (threads parent.pc) parent child
+
+mod _ {abi : Abi arm64_program} (pieces : Pieces) where
+  abbrev served_by : Registers → Option ThreadPiece → Option Service
+  served_by s found = elim found [
+    | some piece ↦ some (thread_service piece)
+    | none ↦ (macos_kernel {abi = abi} pieces).service_at s
+  ]
+
+  abbrev ResumedBy : (before : Registers) (result : ℤ) (after : Registers) → Option ThreadPiece → Type 0
+  ResumedBy before result after found = elim found [
+    | some piece ↦ ResumesThread piece before result after
+    | none ↦ (macos_kernel {abi = abi} pieces).Resumes before result after
+  ]
+
+  pub threads-answer : (threads : ThreadPieces) → AreApart pieces threads
+      → AnswersThreads {abi = abi} pieces threads (threads_kernel pieces threads)
+  threads-answer threads apart =
+      let same = macos-answers {abi = abi} pieces in
+      record {
+        at_others = record {
+          serves = λ s piece is. ap (served_by s) (apart s.pc piece is) ∙ same.serves s piece is;
+          resumes = λ before after result piece is resumed.
+              same.resumes before after result piece is
+                (subst (ResumedBy before result after) (apart before.pc piece is) resumed);
+        };
+        serves = λ s _ is. ap (served_by s) is;
+        elsewhere = λ s is. ap (served_by s) is;
+        resumes = λ before after result _ is resumed. subst (ResumedBy before result after) is resumed;
+        forks = λ _ _ begins. begins;
+      }
+
+abbrev pub threads_host :
+    {abi : Abi arm64_program} → Pieces → ThreadPieces → Image → (is_loaded is_loaded_writable : ℕ → Bool)
+    (stack_limit : ℕ) (room : Range) → Host (processor_of arm64_program abi)
+threads_host pieces threads image is_loaded is_loaded_writable stack_limit room =
+    record (macos_host pieces image is_loaded is_loaded_writable stack_limit room) { kernel = threads_kernel pieces threads }

@@ -19,7 +19,7 @@ from Rattle.assembler.types use
 from Rattle.macos_hosted.specs.Kernel use Claim, call_size, restore_size
 from Rattle.macos_hosted.specs.Lemmas.Calling use restore_words
 from Rattle.macos_hosted.specs.Lemmas.Fragments use block-layout, is-words
-from Rattle.macos_hosted.specs.Lemmas.Request use table_at
+from Rattle.macos_hosted.specs.Lemmas.Table use table_at
 from Rattle.macos_hosted.specs.Lemmas.Unrunnable use one-word
 from Rattle.macos_hosted.specs.Services use Block
 from Rattle.macos_join.specs.Lemmas.Gathering use

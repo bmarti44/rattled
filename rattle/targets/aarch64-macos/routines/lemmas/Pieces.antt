@@ -18,7 +18,8 @@ from Rattle.assembler.specs.Machine use Core
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use
     R12, R13, R14, R15, Rbp, Rbx, Ret, Rsp, instruction-Register as Register
-from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, Resumes, keeps, macos_kernel, service_of, size_of
+from Rattle.macos_hosted.specs.Answers use AnswersPieces
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, Resumes, keeps, size_of
 from Rattle.macos_hosted.specs.Services use Block, service_of_block
 from Rattle.macos_join.specs.Lemmas.Placing use block-ends
 from Rattle.macos_join.specs.Lemmas.Routines use BlockThere
@@ -32,7 +33,6 @@ from Rattle.x64_refinement.specs.Convention use HasReturned, Holds, Passing, cal
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from RattleFunction.Processor use Cpu, Image
 from RattleIntegers.Integer use ℤ
-from RattleLanguage.Options use bind
 from RattleLanguage.Value use Value, unit
 from RattleThreads.Build use Build, IsRegion, Region, setting_of
 from RattleThreads.Kernel use Service
@@ -41,7 +41,7 @@ from RattleThreads.Stubs use
     IsPublicIn, Knowledge, OnResult, Requests, RunsWithin, encoding_in, has_run, provenance_of
 from std.Bool use Bool, false, true
 from std.List use List, map
-from std.Option use Option, none, some
+from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- A piece leaves the registers that C's convention keeps.
@@ -55,33 +55,16 @@ same-saved : (a b : Register → ℕ)
     → map a callee_saved ≡ map b callee_saved
 same-saved _ _ (rbx, rbp, r12, r13, r14, r15) = rw (rbx, rbp, r12, r13, r14, r15) refl
 
--- Threads' machine finds the piece's service. The statement says of the build only what its kernel does, so a caller names it.
-pub finds-service : {interface : Interface}
-    (build : Build (processor_of arm64_program (abi_for arm64_program interface)))
-    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) (s : Registers) (piece : Piece)
-    → pieces s.pc ≡ some piece
-    → build.host.kernel.service_at s ≡ service_of piece s
-finds-service _ has_kernel s piece is =
-    ap (λ kernel. kernel.service_at s) has_kernel ∙ ap (λ found. bind found (λ piece. service_of piece s)) is
-
-pub has-resumed : {interface : Interface}
-    (build : Build (processor_of arm64_program (abi_for arm64_program interface)))
-    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) (before after : Registers) (result : ℤ)
-    (piece : Piece)
-    → pieces before.pc ≡ some piece
-    → build.host.kernel.Resumes before result after
-    → Resumes piece before result after
-has-resumed _ has_kernel before after result piece is resumed =
-    subst (λ (found : Option Piece). elim found [
-        | some piece ↦ Resumes piece before result after
-        | none ↦ ⊥
-      ]) is (subst (λ kernel. kernel.Resumes before result after) has_kernel resumed)
+-- Threads' machine answers at each of these pieces, whether or not it can start threads.
+abbrev pub Answered : {interface : Interface} → Build (processor_of arm64_program (abi_for arm64_program interface)) → Pieces
+    → Type 0
+Answered {interface} build pieces = AnswersPieces {abi = abi_for arm64_program interface} pieces build.host.kernel
 
 mod _ {interface : Interface} {linked : Linked}
     {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
     (supplied : Supplied arm64_program interface linked build) (region : Region)
     (known : Knowledge build) (start : Cpu Registers) (is_region : IsRegion build region)
-    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) where
+    {pieces : Pieces} (answers : Answered {interface = interface} build pieces) where
   from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
       Described, first, returns_at, scratch
 
@@ -116,9 +99,7 @@ mod _ {interface : Interface} {linked : Linked}
       → RunsWithin build area (λ _. false) (HasGiven parameters value) after
   returns-after {area} {value} parameters piece before after result is_there saved at_return frame intact resumes
       same_bytes gives =
-      let resumed =
-        has-resumed {interface = interface} build {pieces = pieces} has_kernel before.registers after.registers result piece
-          is_there resumes in
+      let resumed = answers.resumes before.registers after.registers result piece is_there resumes in
       let (ends_at, is_result) = gives resumed in
       let (k3, k4, k5, k12, k13, k14, k15) = saved in
       let same = λ (n : ℕ) (small : n < 16) (is_kept : keeps piece n ≡ true). resumed.keeps_others n small is_kept in
@@ -213,7 +194,7 @@ mod _ {interface : Interface} {linked : Linked}
           let same : (r : Register) → arm64_program.register registers r ≡ last.register r =
             λ r. ap (λ (register : Register → ℕ). register r) shows.register in
           let (same_top, same_registers, same_word_there) = it.intact in
-          (finds-service {interface = interface} build {pieces = pieces} has_kernel registers (Piece.block it.block) at_pc
+          (answers.serves registers (Piece.block it.block) at_pc
             ∙ it.serves registers shows.register,
             λ result after resumes same_bytes.
               returns-after parameters (Piece.block it.block) (record { registers = registers; bytes = last.bytes }) after

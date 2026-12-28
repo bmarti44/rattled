@@ -60,7 +60,16 @@ pub record Came (image : Image) (gone : ℕ → Bool) (after : Rights) (q : Proc
       → in_frame (q.registers.sp % 2 ^ 64) q.frame_room c ≡ false
       → a.bytes c ≡ expected c
 
-came : {image : Image} {gone : ℕ → Bool} {before after : Rights} {q a : Process} {expected : Bytes} {error : Option ℕ}
+pub stays-described : {image : Image} {rights : Rights} {a : Process} {errno_at : ℕ} (c : ℕ) → Agrees image rights a
+    → c < 2 ^ 64 → Stays rights errno_at c → is_described a c ≡ true
+stays-described {a = a} c now small stays =
+    let same_place : wrap c ≡ c = omega only small in
+    elim stays [
+      | inl may ↦ writable-described a c (subst (λ at. can_write a.pages at ≡ true) same_place (now.writes c may).0)
+      | inr (may, _) ↦ readable-described a c (subst (λ at. can_read a.pages at ≡ true) same_place (now.reads c may).0)
+    ]
+
+pub came : {image : Image} {gone : ℕ → Bool} {before after : Rights} {q a : Process} {expected : Bytes} {error : Option ℕ}
     → Agrees image before q
     → HasRoom q
     → Leaves image gone before after
@@ -94,6 +103,25 @@ is_silent which = own_code which ≡ 15 → ⊥
 
 not-write : (which : Own) → is_silent which → which ≡ Own.write → ⊥
 not-write which silent is = silent (ap own_code is)
+
+-- What the thread knows where `__error` has returned.
+pub error-came : {image : Image} {rights : Rights} {q a : Process}
+    → Agrees image rights q
+    → HasRoom q
+    → Returns q q.bytes (some (load 4 q.errno_at q.bytes)) a
+    → a ≡ record q { registers = a.registers; bytes = a.bytes; activity = running }
+    → Came image nothing_gone rights q q.bytes a
+error-came {q} agrees room returned same =
+    came {error = some (load 4 q.errno_at q.bytes)} agrees room leaves-all
+      (same-as same (record {
+        is_running = refl;
+        system = refl;
+        bound = refl;
+        errno_at = refl;
+        frame_room = refl;
+        pages = λ _ _ _. refl;
+      }))
+      returned (λ _ _ _. refl)
 
 mod _ {image : Image} {rights : Rights} {Along P : Process → Type 0} {q : Process} (agrees : Agrees image rights q)
     (room : HasRoom q) (along : Along q) where
@@ -187,22 +215,12 @@ mod _ {image : Image} {rights : Rights} {Along P : Process → Type 0} {q : Proc
   pub calls-error : q.bound q.registers.pc ≡ some (Callee.own Own.error_address)
       → ((a : Process) → Returns q q.bytes (some (load 4 q.errno_at q.bytes)) a → word_from a ≡ q.errno_at
           → a ≡ record q { registers = a.registers; bytes = a.bytes; activity = running }
-          → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+          → ProcRuns Along P a)
       → ProcRuns Along P q
   calls-error bound rest =
       own-call Own.error_address agrees.is_running bound room along (not-write Own.error_address (λ is. omega is))
         (error-step q agrees.holds_bytes (omega only agrees.errno_low)) λ a step.
-          let (returned, is, same) = error-leaves step in
-          rest a returned is same (came {error = some (load 4 q.errno_at q.bytes)} agrees room leaves-all
-            (same-as same (record {
-              is_running = refl;
-              system = refl;
-              bound = refl;
-              errno_at = refl;
-              frame_room = refl;
-              pages = λ _ _ _. refl;
-            }))
-            returned (λ _ _ _. refl))
+          let (returned, is, same) = error-leaves step in rest a returned is same
 
   -- The limits' 16 bytes are where the thread may write, so no byte of the image's is there.
   pub calls-stack-limit : reg q.registers 0 % 2 ^ 32 ≡ 3

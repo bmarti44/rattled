@@ -70,7 +70,7 @@ unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 claim-word = refl
 
 mod _ {image : Image} {rights : Rights} {cpu : Cpu Registers} where
-  moves-sp : {word : ℕ} (i : Instr)
+  pub moves-sp : {word : ℕ} (i : Instr)
       → decode word ≡ some i
       → (dmb_ish ≡ i → ⊥)
       → ((execute i (machine_of cpu)).registers.sp ≡ cpu.registers.sp → ⊥)
@@ -129,7 +129,7 @@ requests-are-not-run {image = image} pieces laid rights cpu may =
 
 -- ## The runtime's code starts so
 
-first-of : {image : Image} {from word : ℕ} {rest : List ℕ} → HasWords image from (word ∷ rest) → HasWord image from word
+pub first-of : {image : Image} {from word : ℕ} {rest : List ℕ} → HasWords image from (word ∷ rest) → HasWord image from word
 first-of (HasWords.then one _) = one
 
 mod _ {image : Image} {at : Placement} (code : HasCode image at.image) {from to : ℕ} where

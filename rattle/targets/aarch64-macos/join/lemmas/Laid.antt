@@ -15,7 +15,7 @@ from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, restore_words
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
 from Rattle.macos_hosted.specs.Lemmas.Fragments use
     AnswerLayout, RowLayout, answer-layout, are-words, form_words, words-words
-from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, table_at
+from Rattle.macos_hosted.specs.Lemmas.Table use SlotHolds, table_at
 from Rattle.macos_hosted.specs.Lemmas.Unrunnable use claim-starts
 from Rattle.macos_hosted.specs.Services use Block, answer_of, slot_of
 from Rattle.macos_join.specs.Lemmas.Apart use
