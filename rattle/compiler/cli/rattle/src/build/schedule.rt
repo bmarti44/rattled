@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a source's last step also knows the limits that an export records.
 
 //! Starts each step of a crate as soon as what it needs is there.
 //!
@@ -250,11 +251,15 @@ impl<'a> Schedule<'a> {
     /// The largest goes first, so that the threads end at about the same time.
     #[never_panics]
     fn add_finish(&mut self, input: Input<'a>, size: usize, position: usize) {
-        let level = self.level;
+        let (limits, level) = (self.limits, self.level);
         add_step(
             &mut self.ready,
             (FINISHING, usize::MAX - size, position),
-            Step::Finish(Finish { input, level }),
+            Step::Finish(Finish {
+                input,
+                limits,
+                level,
+            }),
         );
     }
 
@@ -276,7 +281,7 @@ impl<'a> Schedule<'a> {
                 }
                 self.publish(listed.name, interfaces.clone());
                 self.start_bases();
-                let input = Input::Built(listed.position, stem, self.limits, interfaces);
+                let input = Input::Built(listed.position, stem, interfaces);
                 self.add_finish(input, usize::MAX, listed.position);
             }
         }

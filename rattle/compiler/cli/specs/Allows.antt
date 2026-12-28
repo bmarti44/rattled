@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: reading the arguments looks at the files that they name.
+-- Changed by the Rattled project: reading the arguments looks at the files that they name, and an export may be
+-- one that this process holds.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -33,6 +34,7 @@ allowances = [
       calls_named
         [ "close", "fstat", "newfstatat", "openat", "read", "renameat2", "statx", "unlinkat" ]),
   ("disk::identity", calls_named [ "newfstatat", "statx" ]),
+  ("disk::impl-Opened::at", calls_named [ "openat" ]),
   ("disk::impl-Opened::len", calls_named [ "fstat", "statx" ]),
   ("disk::impl-Opened::new", calls_named [ "openat" ]),
   ("disk::impl-Opened::read_at", calls_named [ "pread64" ]),
@@ -68,8 +70,10 @@ allowances = [
   ("disk::write_object", unrestricted),
   ("disk::write_with_limits", calls_named [ "close", "openat", "write" ]),
   ("disk::write_with_tail", calls_named [ "close", "openat", "write" ]),
+  ("exports::impl-Export::made", calls_named [ "close", "fstat", "openat", "pread64", "statx" ]),
   ("exports::impl-Export::open",
       calls_named [ "close", "fstat", "openat", "pread64", "read", "statx" ]),
+  ("exports::impl-Export::read", calls_named [ "close", "fstat", "openat", "read" ]),
   ("exports::finish", calls_named [ "close", "openat", "pread64" ]),
   ("exports::impl-Listed::read_pieces", calls_named [ "close", "openat", "pread64" ]),
   ("exports::read_all", calls_named [ "close", "fstat", "openat", "read" ]),
