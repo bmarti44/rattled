@@ -112,10 +112,13 @@ fn midpoint(low: u8, high: u8) -> u8
 
 ```
 $ rattle-run midpoint
+rattle-run: takes the proofs of an earlier run that still hold. --disk-cache=off makes them all anew.
 rattle-run: proved that each function of midpoint is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts.
 4
 150
 ```
+
+The first line is new, because an earlier version was proved already. [What the next run takes from this one](RELEASE_ALONE.md#what-the-next-run-takes-from-this-one) says more.
 
 Each caller has to prove the `requires`. Write `midpoint(5, 3)` in `main`, and the error points there:
 

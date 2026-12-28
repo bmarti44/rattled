@@ -40,6 +40,25 @@ If a goal stays open, the message has its name, the facts that you may use, and 
 
 If all is proved, `rattle-run` says so in one line on standard error, before the program starts. Without that line, you have no proof of the whole program. It says nothing of `#[test]` functions, which `rattle-run` leaves out. Only Bazel builds, proves and runs those.
 
+## What the next run takes from this one
+
+After an edit, most proofs of a program are as they were. So `rattle-run` keeps AnTT's files of the program's own proofs, and AnTT takes those whose text and all that they read is still the same. The first line on standard error then says so, and `--disk-cache=off` makes them all anew.
+
+- **Where they are.** In `~/.cache/rattled/kept`, or below `$XDG_CACHE_HOME`, with a folder for each program's path, compiler, library, number of processors, limits of the shell and set of options. You can delete it at any time. Each takes 5 MiB for a program of 91 lines and 221 MiB for one of 11,305. `rattle-run` deletes those that nobody used for two weeks, and nothing else there. To have them on another disk, set `$XDG_CACHE_HOME`, since it takes no link for `kept`.
+- **Who can write there.** AnTT believes these files, and no kernel checks them again. Somebody who can write there could have a false contract accepted, so only you have a right to the folder. If others have one, `rattle-run` says so, and takes and keeps nothing. That doesn't stop what runs with your own rights: any program that you start can write there, also one that `rattle-run` has just built.
+- **What isn't kept.** Nothing of a run that was refused, or during which you saved another text. Nor anything of a program of one file that has others by `mod name;`. As a folder with `src/main.rt`, it is kept.
+- **What isn't faster.** The step that puts the whole program together starts from nothing each time. And a new line above other functions moves them, so more of their proofs are made again.
+
+How long `rattle-run --output` took with 0.2.0's compiler on an Intel Xeon 8573C, with 4 threads:
+
+| Lines of the program | First run | After an edit of one body | Of that, putting it together |
+|---|---|---|---|
+| 91 | 6.0 s | 5.8 s | 3.8 s |
+| 1,153 | 12.8 s | 10.6 s | 7.2 s |
+| 11,305 | 42.4 s | 20.5 s | 9.0 s |
+
+AnTT calls its cache its weakest part, and [some known faults](THREAT_MODEL_DETAILS.md#how-it-has-been-tested) need files of an earlier text. If a proof surprises you, run it with `--disk-cache=off`. `verdict.sh` never reads these files.
+
 ## Trying a program before it is proved
 
 `rattle-run --unproved store` proves nothing. The program then checks its arithmetic, its indexes and its casts while it runs. **It checks no contract.** Three things can stand in the way:

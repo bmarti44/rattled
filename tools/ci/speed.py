@@ -83,7 +83,14 @@ def builds(upstream, ours):
         "ours, dev": rattle(ours),
         "ours": rattle(ours, "-O3"),
         "ours, unchecked": rattle(ours, "-O3", "--unchecked"),
-        "ours, proved, checks stay": lambda source, output: [f"{ours}/rattle/rattle-run", "-O3", "--output", output, source],
+        "ours, proved, checks stay": lambda source, output: [
+            f"{ours}/rattle/rattle-run",
+            "--disk-cache=off",  # or each build but the first would take proofs of the one before
+            "-O3",
+            "--output",
+            output,
+            source,
+        ],
         RUST: rust("-O"),
         RUST_CHECKED: rust("-O", "-Coverflow-checks=on"),
         RUST_DEBUG: rust(),
@@ -106,6 +113,8 @@ def measure(command, folder, given=None):
         seconds, used = time.perf_counter() - began, processor() - used
     if done.returncode:
         raise RuntimeError(f"{shlex.join(map(str, command))}\nstatus {done.returncode}\n{done.stderr.decode()[-6000:]}")
+    if b"takes the proofs of an earlier run" in done.stderr:
+        raise RuntimeError("rattle-run took kept proofs, so this isn't the time from nothing")
     printed = hashlib.sha256((folder / "output").read_bytes()).hexdigest()
     return {"seconds": seconds, "processor": used, "mib": int(numbers.read_text()) / 1024}, printed
 
@@ -281,7 +290,12 @@ def main():
 
     ways = builds(upstream, ours) | {FREE: None}
     measured = Measured(work, ways)
+    os.environ["XDG_CACHE_HOME"] = str(work / "cache")
     measured.compile(rounds[0])
+    if (work / "cache/rattled").exists():
+        measured.wrong.append("rattle-run kept proofs, so its later builds may not be from nothing")
+    else:
+        print("rattle-run took and kept no proofs", flush=True)
     for (program, build), file in READY.items():
         shutil.copy(ours / file, measured.executable(program, build))
         measured.results[program][build] = {"cold": [], "warm": [], "run": []}
