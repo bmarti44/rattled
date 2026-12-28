@@ -188,6 +188,18 @@ def made(folder, since):
     return [sum(new.values()), sum(kinds.values()), size]
 
 
+def count_placed(folder, text):
+    """Ends red unless the proofs of as many functions as expected are for any places."""
+    names = set()
+    for it in folder.rglob("*"):
+        if it.is_file():
+            names |= set(re.findall(rb"([A-Za-z_][A-Za-z0-9_-]*)-placed", it.read_bytes()))
+    functions = len(re.findall(r"^ *(?:pub )?fn ", text, re.M))
+    print(f"{SIZE}: {len(names)} functions of {functions} are proved for any places", flush=True)
+    if len(names) < {"small": 1, "medium": 30, "large": 300}[SIZE]:
+        sys.exit(f"too few functions used the form: {sorted(names)[:40]}")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(WORK, ignore_errors=True)
@@ -244,6 +256,7 @@ def main():
         measure(placed(steps["theorem"], folder, 4))
     warm = fresh("warm")
     said("cp", "-a", f"{folder}/.", warm)
+    count_placed(warm, text)
 
     cases = {
         "nothing": text,

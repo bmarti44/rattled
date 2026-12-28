@@ -125,6 +125,8 @@ impl<'a> Builder<'a> {
             Scalar::Int(IntTy::I128) if bits <= u128::MAX / 2 => integer(bits),
             Scalar::Int(IntTy::I128) => x.call("integer_neg", &[integer(0u128.wrapping_sub(bits))]),
             Scalar::Int(IntTy::Isize) => self.signed_term(IntTy::I64, u64::try_from(bits).ok()?),
+            // The static has this number itself, even if it is a place that the function names too.
+            Scalar::Int(IntTy::U64) => x.add(Node::Number(u64::try_from(bits).ok()?)),
             _ => self.literal_term(scalar, u64::try_from(bits).ok()?).term,
         })
     }
