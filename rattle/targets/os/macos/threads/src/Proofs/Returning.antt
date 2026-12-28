@@ -38,6 +38,10 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 abbrev pub Fills : Process → ThreadId → List Range
 Fills p id = range (p.threads id).errno_at 4 ∷ lent_to_fill p id
 
+pub neither : {P A B : Type 0} → (false ≡ true) ⊎ ((false ≡ true) × A × B) → P
+neither (inl never) = absurd (false≢true never)
+neither (inr never) = absurd (false≢true never.0)
+
 mod _ (p : Process) (id : ThreadId) where
   abbrev errno_at : ℕ
   errno_at = (p.threads id).errno_at
@@ -45,11 +49,11 @@ mod _ (p : Process) (id : ThreadId) where
   abbrev seen : ℕ → ℕ
   seen = seen_by p.memory id
 
-  errno-there : (address : ℕ) → in_range (range errno_at 4) address ≡ true → is_among (Fills p id) address ≡ true
+  pub errno-there : (address : ℕ) → in_range (range errno_at 4) address ≡ true → is_among (Fills p id) address ≡ true
   errno-there _ is = in-first {part = range errno_at 4} {rest = lent_to_fill p id} is
 
   -- What `lent_to_fill` gives a thread that does this.
-  abbrev lent_as : Doing → List Range
+  abbrev pub lent_as : Doing → List Range
   lent_as doing = elim doing [
     | Doing.serving which ↦ frame_of p id ∷ fills_for which p id
     | Doing.started _ ↦ [ frame_of p id, handle_word p id ]
@@ -59,7 +63,7 @@ mod _ (p : Process) (id : ThreadId) where
     | _ ↦ []
   ]
 
-  lent-there : {doing : Doing} → doing_of p id ≡ doing → (address : ℕ) → is_among (lent_as doing) address ≡ true
+  pub lent-there : {doing : Doing} → doing_of p id ≡ doing → (address : ℕ) → is_among (lent_as doing) address ≡ true
       → is_among (Fills p id) address ≡ true
   lent-there is address within =
       in-rest {part = range errno_at 4} {rest = lent_to_fill p id}
@@ -72,6 +76,10 @@ mod _ (p : Process) (id : ThreadId) where
       lent-there is address
         (subst⁻¹ (λ it. is_among it address ≡ true) same
           (in-rest {part = frame_of p id} {rest = [ part ]} (in-first {part = part} {rest = []} within)))
+
+  -- When a function does here what it does with one thread.
+  abbrev pub MayServe : Own → Type 0
+  MayServe which = (is_served which ≡ true) ⊎ ((is_for_start which ≡ true) × (id ≡ 0) × IsAlone p id)
 
   -- ## A function that returns
 
@@ -191,13 +199,6 @@ mod _ (p : Process) (id : ThreadId) where
         (_, Next.refuses_unmap 12 more {one = one} is
           (record { is_aligned = aligned; has_some = some_bytes; is_off_frame = off_frame; are_its = are_its })
           omega omega (returns-as (view p id) one (2 ^ 64 - 1) 12 (some 12) seen refl are_bytes refl refl refl) refl are)
-
-    abbrev MayServe : Own → Type 0
-    MayServe which = (is_served which ≡ true) ⊎ ((is_for_start which ≡ true) × (id ≡ 0) × IsAlone p id)
-
-    neither : {P A B : Type 0} → (false ≡ true) ⊎ ((false ≡ true) × A × B) → P
-    neither (inl never) = absurd (false≢true never)
-    neither (inr never) = absurd (false≢true never.0)
 
     abbrev is_unmap : Own → Bool
     is_unmap Own.unmap = true
