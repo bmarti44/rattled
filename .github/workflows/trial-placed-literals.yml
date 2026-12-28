@@ -15,6 +15,24 @@ defaults:
     shell: bash
 
 jobs:
+  logic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tools/ci/make-room 8
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git checkout -q 57e9224c76
+          tools/ci/get-compiler . trial
+          git checkout -q "$GITHUB_SHA"
+      - name: Check the logic's checker
+        working-directory: rattle
+        run: bazelisk build --noshow_progress //logic/checker
   pack:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
@@ -28,9 +46,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/get-compiler . trial
-      - name: Check the logic's checker
-        working-directory: rattle
-        run: bazelisk build --noshow_progress //logic/checker
       - name: Prove the library
         run: |
           cd rattle

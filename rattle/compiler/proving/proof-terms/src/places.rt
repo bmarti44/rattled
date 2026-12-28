@@ -136,7 +136,7 @@ impl<'a> Builder<'a> {
         self.import(&self.own_planned().cite(Library::Src, ""), &[])
     }
 
-    fn with_places(&self, body: Expr<'a>, new: impl Fn(usize) -> Expr<'a>) -> Expr<'a> {
+    fn with_places(&self, body: Expr<'a>, new: impl Fn(usize) -> Expr<'a> + Copy) -> Expr<'a> {
         let (x, mut copy) = (self.exprs, Rewrite::of(self.exprs, body));
         while let Some(part) = copy.next() {
             if let Node::Number(bits) = x.node(part)
