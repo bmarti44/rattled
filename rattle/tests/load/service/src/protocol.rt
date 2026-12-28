@@ -1,0 +1,169 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The protocol: what a line means, and how a command is written.
+
+
+
+/// What a client can ask for.
+#[derive(Drop)]
+pub enum Command {
+    Get(Vec<u8>),
+    Set(Vec<u8>, Vec<u8>),
+    Del(Vec<u8>),
+    Count,
+    Quit,
+}
+
+/// Why a line is no command.
+#[derive(Clone, Copy)]
+pub enum Fault {
+    Unknown,
+    NoKey,
+    LongKey,
+    SpaceInKey,
+    NoValue,
+    LongValue,
+    NotText,
+    LongLine,
+}
+
+/// The text after a word that the line begins with.
+#[total]
+fn after<'a>(line: &'a [u8], word: &[u8]) -> Option<&'a [u8]>
+    ensures { specs.referent result ≡ specs.after line.now word.now }
+{
+    line.strip_prefix(word)
+}
+
+/// Where the first space is.
+#[total]
+fn first_space(text: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.first_space text.now }
+{
+    let mut index = 0;
+    for &byte in text {
+        if byte == b' ' {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+#[total]
+fn key_fault(key: &[u8]) -> Option<Fault>
+    ensures { result ≡ specs.key_fault key.now }
+{
+    if key.len() == 0 {
+        return Some(Fault::NoKey);
+    }
+    if key.len() > 1000 {
+        return Some(Fault::LongKey);
+    }
+    match first_space(key) {
+        Some(_) => Some(Fault::SpaceInKey),
+        None => None,
+    }
+}
+
+#[total]
+pub fn copy(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ bytes.now }
+{
+    let mut all = Vec::new();
+    all.extend_from_bytes(bytes);
+    all
+}
+
+#[total]
+fn read_set(rest: &[u8]) -> Result<Command, Fault>
+    ensures { result ≡ specs.read_set rest.now }
+{
+    let Some(at) = first_space(rest) else { return Err(Fault::NoValue) };
+    prove! { at < length rest.now };
+    let key = &rest[..at];
+    let value = &rest[at + 1..];
+    if let Some(fault) = key_fault(key) {
+        return Err(fault);
+    }
+    if value.len() > 1000 {
+        return Err(Fault::LongValue);
+    }
+    Ok(Command::Set(copy(key), copy(value)))
+}
+
+#[total]
+fn read(line: &[u8]) -> Result<Command, Fault>
+    ensures { result ≡ specs.read line.now }
+{
+    if let Some(key) = after(line, b"GET ") {
+        return match key_fault(key) {
+            Some(fault) => Err(fault),
+            None => Ok(Command::Get(copy(key))),
+        };
+    }
+    if let Some(key) = after(line, b"DEL ") {
+        return match key_fault(key) {
+            Some(fault) => Err(fault),
+            None => Ok(Command::Del(copy(key))),
+        };
+    }
+    if let Some(rest) = after(line, b"SET ") {
+        return read_set(rest);
+    }
+    if let Some(rest) = after(line, b"COUNT") {
+        return if rest.len() == 0 { Ok(Command::Count) } else { Err(Fault::Unknown) };
+    }
+    if let Some(rest) = after(line, b"QUIT") {
+        return if rest.len() == 0 { Ok(Command::Quit) } else { Err(Fault::Unknown) };
+    }
+    Err(Fault::Unknown)
+}
+
+/// A line is a command exactly if it is text and some valid command is written like that.
+#[total]
+pub fn parse(line: &[u8]) -> Result<Command, Fault>
+    ensures { specs.Parses line.now result }
+{
+    match str::from_utf8(line) {
+        Ok(_) => read(line),
+        Err(_) => Err(Fault::NotText),
+    }
+}
+
+/// The command as a line, without the line's end.
+#[total]
+pub fn write(command: &Command) -> Vec<u8>
+    ensures { result ≡ specs.written command.now }
+{
+    let mut line = Vec::new();
+    match command {
+        Command::Get(key) => {
+            line.extend_from_bytes(b"GET ");
+            line.extend_from_bytes(key);
+        }
+        Command::Set(key, value) => {
+            line.extend_from_bytes(b"SET ");
+            line.extend_from_bytes(key);
+            line.push(b' ');
+            line.extend_from_bytes(value);
+        }
+        Command::Del(key) => {
+            line.extend_from_bytes(b"DEL ");
+            line.extend_from_bytes(key);
+        }
+        Command::Count => line.extend_from_bytes(b"COUNT"),
+        Command::Quit => line.extend_from_bytes(b"QUIT"),
+    }
+    line
+}
+
+/// What is written is read as the same command. Only its contract is of use.
+#[total]
+pub fn again(command: &Command) -> Result<Command, Fault>
+    requires { specs.IsValid command.now × specs.IsText (specs.written command.now) }
+    ensures { result ≡ Ok command.now }
+{
+    parse(&write(command))
+}

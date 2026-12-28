@@ -1,0 +1,193 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from Rattle.std.specs.Collections.Hashed use referent
+from RattleOwnership.References use RefValue
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from native.List use
+    drop_left, length-append, length-drop, take-append-drop, take_left
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.service.specs.Protocol use
+    HasNo, IsKey, IsText, IsValid, Parses, after, alone, count_word, del_word, first_space, get_word, if_after, key_fault,
+    no_space, one_more, quit_word, read, read_set, set_word, split_set, unless, written
+from Rattle.service.types use
+    Count, Del, Get, LongKey, LongValue, NoKey, NoValue, Quit, Set, SpaceInKey, Unknown,
+    protocol-Command as Command, protocol-Fault as Fault
+
+pub after_prefix : (word rest : List ℕ) → after (word ++ rest) word ≡ Some rest
+after_prefix [] _ = refl
+after_prefix (w ∷ word) rest = grind (after_prefix word rest)
+
+pub after_is : (line word rest : List ℕ) → after line word ≡ Some rest → line ≡ word ++ rest
+after_is line [] rest e = grind only e
+after_is [] (_ ∷ _) _ e = absurd (grind only e)
+after_is (x ∷ line) (w ∷ word) rest e = grind (e, after_is line word rest)
+
+pub not_after : (line word : List ℕ) → ((rest : List ℕ) → line ≢ word ++ rest) → after line word ≡ None
+not_after line [] never = absurd (never line refl)
+not_after [] (_ ∷ _) _ = refl
+not_after (x ∷ line) (w ∷ word) never =
+    by_bool (eqb x w)
+      (λ e. grind (e, not_after line word λ rest same. never rest (grind (e, same))))
+      λ e. grind only e
+
+pub first_within : (text : List ℕ) (at : ℕ) → first_space text ≡ Some at → at < length text
+first_within [] _ e = absurd (grind only e)
+first_within (x ∷ rest) at e = elim (by_option (first_space rest)) [
+      | inl none ↦ grind (e, none)
+      | inr (k, is) ↦ grind (e, is, first_within rest k is)
+    ]
+
+pub space_free : (text : List ℕ) → first_space text ≡ None → HasNo 32 text
+space_free [] _ = tt
+space_free (x ∷ rest) e = (grind e, space_free rest (grind e))
+
+pub no_first : (text : List ℕ) → HasNo 32 text → first_space text ≡ None
+no_first [] _ = refl
+no_first (x ∷ rest) (here, later) = grind (here, no_first rest later)
+
+pub first_at_end : (key value : List ℕ) → HasNo 32 key → first_space (key ++ (32 ∷ value)) ≡ Some (length key)
+first_at_end [] _ _ = grind
+first_at_end (x ∷ key) value (here, later) = grind (here, first_at_end key value later)
+
+pub good_key : (key : List ℕ) → IsKey key → key_fault key ≡ None
+good_key key (some, short, free) = grind (some, short, no_first key free)
+
+from_unless : (fault : Option Fault) (it : Result Command Fault) (command : Command)
+    → unless fault it ≡ Ok command → (fault ≡ None) × (it ≡ Ok command)
+from_unless None _ _ e = (refl, e)
+from_unless (Some _) _ _ e = absurd (cc only e)
+
+pub key_is : (key : List ℕ) → key_fault key ≡ None → IsKey key
+key_is key e = elim (by_option (first_space key)) [
+      | inl none ↦ (grind only e, grind only e, space_free key none)
+      | inr (_, is) ↦ absurd (grind only (e, is))
+    ]
+
+-- What is around the first space.
+pub cut : (text : List ℕ) (at : ℕ) → first_space text ≡ Some at
+    → text ≡ take at text ++ (32 ∷ drop (at + 1) text)
+cut [] _ e = absurd (grind only e)
+cut (x ∷ rest) at e =
+    by_bool (eqb x 32)
+      (λ is. let here : at ≡ 0 = grind only (e, is) in grind only (is, here))
+      λ not. elim (by_option (first_space rest)) [
+        | inl none ↦ absurd (grind only (e, not, none))
+        | inr (k, is) ↦
+            let there : suc k ≡ at = grind only (e, not, is) in
+            let next : suc k + 1 ≡ suc (k + 1) = omega in
+            let step : drop (suc k + 1) (x ∷ rest) ≡ drop (k + 1) rest = ap (λ n. drop n (x ∷ rest)) next in
+            let whole : x ∷ rest ≡ take (suc k) (x ∷ rest) ++ (32 ∷ drop (suc k + 1) (x ∷ rest)) =
+              grind only (cut rest k is, step) in
+            subst (λ n. x ∷ rest ≡ take n (x ∷ rest) ++ (32 ∷ drop (n + 1) (x ∷ rest))) there whole
+      ]
+
+Means : List ℕ → Command → Type 0
+Means line command = IsValid command × (line ≡ written command)
+
+by_key : (line key : List ℕ) (it command : Command)
+    → (IsKey key → Means line it)
+    → unless (key_fault key) (Ok it) ≡ Ok command
+    → Means line command
+unfolding Means
+by_key line key it command means e =
+    let (good, same) = from_unless (key_fault key) (Ok it) command e in
+    let is : it ≡ command = cc only same in
+    subst (λ c. IsValid c × (line ≡ written c)) is (means (key_is key good))
+
+by_set : (line rest : List ℕ) (command : Command)
+    → line ≡ set_word ++ rest → read_set rest ≡ Ok command → Means line command
+unfolding Means
+by_set line rest command whole e = elim (by_option (first_space rest)) [
+      | inl none ↦ absurd (grind only (e, none))
+      | inr (at, is) ↦
+          let key = take at rest in
+          let value = drop (at + 1) rest in
+          let split : unless (key_fault key) (cond (ltb 1000 (length value)) (Err LongValue) (Ok (Set key value))) ≡ Ok command = grind only (e, is) in
+          let (good, later) = from_unless (key_fault key) _ command split in
+          let short : length value ≤ 1000 = grind only later in
+          let same : Set key value ≡ command = grind only (later, short) in
+          subst (λ c. IsValid c × (line ≡ written c)) same
+            ((key_is key good, short), whole ∙ ap (λ it. set_word ++ it) (cut rest at is))
+    ]
+
+by_alone : (line word rest : List ℕ) (it command : Command)
+    → line ≡ word ++ rest → written it ≡ word → IsValid it → alone it rest ≡ Ok command → Means line command
+unfolding Means
+by_alone line word [] it command whole is valid e =
+    subst (λ c. IsValid c × (line ≡ written c)) (cc only e) (valid, whole ∙ append-nil word ∙ sym is)
+by_alone _ _ (_ ∷ _) _ _ _ _ _ e = absurd (cc only e)
+
+pub sound : (line : List ℕ) (command : Command) → read line ≡ Ok command → IsValid command × (line ≡ written command)
+unfolding Means
+sound line command e = elim (by_option (after line get_word)) [
+  | inr (key, is) ↦ by_key line key (Get key) command (λ good. (good, after_is line get_word key is)) (grind only (e, is))
+  | inl a ↦ elim (by_option (after line del_word)) [
+    | inr (key, is) ↦ by_key line key (Del key) command (λ good. (good, after_is line del_word key is)) (grind only (e, a, is))
+    | inl b ↦ elim (by_option (after line set_word)) [
+      | inr (rest, is) ↦ by_set line rest command (after_is line set_word rest is) (grind only (e, a, b, is))
+      | inl c ↦ elim (by_option (after line count_word)) [
+        | inr (rest, is) ↦ by_alone line count_word rest Count command (after_is line count_word rest is) refl tt (grind only (e, a, b, c, is))
+        | inl d ↦ elim (by_option (after line quit_word)) [
+          | inr (rest, is) ↦ by_alone line quit_word rest Quit command (after_is line quit_word rest is) refl tt (grind only (e, a, b, c, d, is))
+          | inl f ↦ absurd (grind only (e, a, b, c, d, f))
+        ]
+      ]
+    ]
+  ]
+]
+
+drop_past : (key value : List ℕ) → drop (length key + 1) (key ++ (32 ∷ value)) ≡ value
+drop_past [] _ = refl
+drop_past (_ ∷ key) value = grind (drop_past key value)
+
+pub complete : (command : Command) → IsValid command → read (written command) ≡ Ok command
+complete (Get key) valid = grind (good_key key valid, after_prefix get_word key)
+complete (Del key) valid = grind (good_key key valid, after_prefix del_word key)
+complete (Set key value) (valid, short) =
+    grind (first_at_end key value valid.2, take_left key (32 ∷ value), drop_past key value, good_key key valid, short)
+complete Count _ = refl
+complete Quit _ = refl
+
+pub reads : (line : List ℕ) → IsText line → Parses line (read line)
+reads line text = go (read line) refl
+  where
+    go : (result : Result Command Fault) → read line ≡ result → Parses line result
+    go (Ok command) e = (text, (sound line command e).0, (sound line command e).1)
+    go (Err fault) e = λ _ command valid is.
+        absurd (cc only (ap read is ∙ complete command valid, e))
+
+-- ---- The library's `strip_prefix`
+
+abbrev same_byte : ℕ → ℕ → Bool
+same_byte x y = is_eq (nat_cmp x y)
+
+itself : (x : ℕ) → same_byte x x ≡ true
+itself x = grind_qf
+
+same : (x y : ℕ) → same_byte x y ≡ true → x ≡ y
+same x y e = grind_qf
+
+pub stripped : (line word : List ℕ) (result : Option (RefValue (List ℕ)))
+    → Gets ((length word ≤ length line) × (list_eq same_byte (take (length word) line) word ≡ true))
+        (λ rest. rest.now ≡ drop (length word) line) result
+    → referent result ≡ after line word
+stripped line word None never = sym (not_after line word λ rest is.
+    never (grind (is, length-append word rest),
+      subst (λ front. list_eq same_byte front word ≡ true)
+        (sym (ap (take (length word)) is ∙ take_left word rest)) (list_eq_itself same_byte word itself)))
+stripped line word (Some rest) ((_, front), is) =
+    let begins : take (length word) line ≡ word = same_if_list_eq same_byte _ word front same in
+    let whole : line ≡ word ++ rest.now =
+      sym (take-append-drop (length word) line) ∙ (λ i. begins i ++ sym is i) in
+    sym (ap (λ it. after it word) whole ∙ after_prefix word rest.now)

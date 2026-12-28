@@ -1,0 +1,70 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Counting the words of one piece, and adding counts up.
+
+use std::collections::HashMap;
+use crate::cut::is_letter;
+
+pub type Counts<'t> = HashMap<&'t [u8], usize>;
+
+pub fn add<'t>(counts: &mut Counts<'t>, word: &'t [u8], more: usize)
+    requires { specs.count_of counts.old word.now + more < 2 ^ 64 }
+    ensures {
+        (w : specs.Bytes)
+        → specs.count_of counts.new w ≡ specs.count_of counts.old w + cond (specs.same w word.now) more 0
+    }
+{
+    *counts.entry(word).or_insert(0) += more;
+}
+
+/// A simple loop. It also is what each thread does with a piece.
+pub fn count<'t>(piece: &'t [u8]) -> Counts<'t>
+    ensures { specs.Counted piece.now result }
+{
+    let mut counts: Counts<'t> = HashMap::new();
+    let mut start = 0;
+    let mut i = 0;
+    'scan: while i < piece.len() {
+        if is_letter(piece[i]) {
+            i += 1;
+        } else {
+            if start < i {
+                add(&mut counts, &piece[start..i], 1);
+            }
+            i += 1;
+            start = i;
+        }
+    }
+    if start < i {
+        add(&mut counts, &piece[start..i], 1);
+    }
+    counts
+}
+
+/// Adds the counts of a part to a total.
+pub fn add_all<'t>(total: &mut Counts<'t>, part: &Counts<'t>)
+    requires {
+        (w : specs.Bytes) → specs.count_of total.old w + specs.count_of part.now w < 2 ^ 64
+    }
+    ensures {
+        (w : specs.Bytes)
+        → specs.count_of total.new w ≡ specs.count_of total.old w + specs.count_of part.now w
+    }
+{
+    // Its contract says that the keys are distinct.
+    let _len = part.len();
+    'adding: for (word, n) in part.iter() {
+        add(total, *word, *n);
+    }
+}
+
+/// How often the word was counted.
+pub fn look_up(counts: &Counts<'_>, word: &[u8]) -> usize
+    ensures { result ≡ specs.count_of counts.now word.now }
+{
+    match counts.get(word) {
+        Some(n) => *n,
+        None => 0,
+    }
+}

@@ -1,0 +1,34 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.service.specs use AnswersAll, AnswersLine, Entries, goes_on, reply_line
+from Rattle.service.types use answers-Reply as Reply, lines-Line as Line
+from std.List use append-nil
+from std.Path use subst, sym
+
+mod _ (line : Line) (rest : List Line) (reply : Reply) (old middle : Entries)
+    (did : AnswersLine line old middle reply) where
+  pub then_more : (new : Entries) (later : List ℕ) (is_open : Bool)
+      → goes_on reply ≡ true
+      → AnswersAll rest middle new later is_open
+      → AnswersAll (line ∷ rest) old new (reply_line reply ++ later) is_open
+  then_more new later is_open e more =
+      (reply, middle, later, did, refl,
+        subst (λ on. elim on [
+            | true ↦ AnswersAll rest middle new later is_open
+            | false ↦ (new ≡ middle) × (later ≡ []) × (is_open ≡ false)
+          ]) (sym e) more)
+
+  pub then_none : goes_on reply ≡ false → AnswersAll (line ∷ rest) old middle (reply_line reply) false
+  then_none e =
+      let nothing : List ℕ = [] in
+      (reply, middle, nothing, did, sym (append-nil (reply_line reply)),
+        subst (λ on. elim on [
+            | true ↦ AnswersAll rest middle middle nothing false
+            | false ↦ (middle ≡ middle) × (nothing ≡ []) × (false ≡ false)
+          ]) (sym e) (refl, refl, refl))

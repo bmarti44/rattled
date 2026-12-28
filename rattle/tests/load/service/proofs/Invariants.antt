@@ -1,0 +1,41 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.service.crate.given as given
+use Rattle.service.specs as specs
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+
+abbrev pub plus : ℕ → Option ℕ → Option ℕ
+plus _ None = None
+plus n (Some k) = Some (n + k)
+
+abbrev pub protocol-first_space {𝓁} : given.protocol-first_space-given {𝓁, _}
+protocol-first_space = record {
+  loop-byte = λ now.
+      (plus now.index (specs.first_space now.byte-iterator) ≡ specs.first_space now.text.now)
+      × (now.index + length now.byte-iterator ≡ length now.text.now);
+}
+
+abbrev pub lines-impl-Partial-feed {𝓁} : given.lines-impl-Partial-feed-given {𝓁, _}
+lines-impl-Partial-feed = record {
+  loop-byte = λ now.
+      (now.lines ++ specs.lines now.self.old now.byte-iterator ≡ specs.lines now.args.self.old now.bytes.now)
+      × (specs.left now.self.old now.byte-iterator ≡ specs.left now.args.self.old now.bytes.now);
+}
+
+-- Whatever answers the lines that are left also completes the answers so far.
+abbrev pub answers-answer_all {𝓁} : given.answers-answer_all-given {𝓁, _}
+answers-answer_all = record {
+  loop-line = λ now.
+      (so_far : List ℕ) × (now.out.old ≡ now.args.out.old ++ so_far)
+      × ((new : specs.Entries) (later : List ℕ) (is_open : Bool)
+          → specs.AnswersAll now.line-iterator now.store.old new later is_open
+          → specs.AnswersAll now.args.lines.now now.args.store.old new (so_far ++ later) is_open);
+}

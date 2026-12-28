@@ -1,0 +1,29 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Counts the words of a large text with several threads that take its pieces from a shared queue.
+
+#![targets("64-bit")]
+#![total]
+
+mod count;
+mod cut;
+mod show;
+mod threads;
+
+#[unconfined]
+#[partial]
+fn main() -> u8 {
+    let mut args = std::env::args();
+    args.next();
+    let Some(text) = args.next() else {
+        eprintln!("usage: words SECONDS");
+        return 2;
+    };
+    let Ok(seconds) = text.parse::<u64>() else {
+        eprintln!("no number of seconds: {text}");
+        return 2;
+    };
+    show::run(seconds);
+    0
+}

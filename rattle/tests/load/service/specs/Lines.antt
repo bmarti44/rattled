@@ -1,0 +1,31 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.service.types use TooLong, Whole, lines-Line as Line, lines-Partial as Partial
+
+abbrev pub start : Partial
+start = record { text = []; is_long = false }
+
+-- One more byte, that doesn't end the line. What is too long isn't kept.
+abbrev pub add : Partial → ℕ → Partial
+add it byte =
+    cond (it.is_long || leb 2005 (length it.text)) (record { text = []; is_long = true })
+      (record { text = it.text ++ (byte ∷ []); is_long = false })
+
+abbrev pub finished : Partial → Line
+finished it = cond it.is_long TooLong (Whole it.text)
+
+-- The lines that these bytes end, and what is left after them.
+abbrev pub lines : Partial → List ℕ → List Line
+lines _ [] = []
+lines it (byte ∷ rest) = cond (eqb byte 10) (finished it ∷ lines start rest) (lines (add it byte) rest)
+
+abbrev pub left : Partial → List ℕ → Partial
+left it [] = it
+left it (byte ∷ rest) = cond (eqb byte 10) (left start rest) (left (add it byte) rest)

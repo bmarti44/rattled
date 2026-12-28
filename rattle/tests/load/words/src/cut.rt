@@ -1,0 +1,33 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Cutting a text into pieces.
+
+#[inline]
+pub fn is_letter(b: u8) -> bool
+    ensures { result ≡ specs.is_letter b }
+{
+    (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z')
+}
+
+/// Pieces of at least `size` bytes, but for the last. Each goes on to the end of a word that it would cut.
+pub fn cut<'t>(text: &'t [u8], size: usize) -> Vec<&'t [u8]>
+    requires { 0 < size }
+    ensures whole { specs.joined result ≡ text.now }
+    ensures uncut { specs.CutsNoWord result }
+{
+    let mut pieces: Vec<&'t [u8]> = Vec::new();
+    let mut start = 0;
+    'cutting: while start < text.len() {
+        let mut end = if text.len() - start <= size { text.len() } else { start + size };
+        'moving: while end < text.len() {
+            if !is_letter(text[end]) {
+                break;
+            }
+            end += 1;
+        }
+        pieces.push(&text[start..end]);
+        start = end;
+    }
+    pieces
+}

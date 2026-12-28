@@ -1,0 +1,28 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.service.specs.Lines use add, finished, left, lines, start
+from Rattle.service.types use TooLong, Whole, lines-Line as Line, lines-Partial as Partial
+
+-- However the bytes are cut into pieces, the lines are the same.
+pub lines-append : (it : Partial) (one other : List ℕ)
+    → lines it (one ++ other) ≡ lines it one ++ lines (left it one) other
+lines-append _ [] _ = refl
+lines-append it (byte ∷ rest) other =
+    by_bool (eqb byte 10)
+      (λ e. grind (e, lines-append start rest other))
+      λ e. grind (e, lines-append (add it byte) rest other)
+
+pub left-append : (it : Partial) (one other : List ℕ) → left it (one ++ other) ≡ left (left it one) other
+left-append _ [] _ = refl
+left-append it (byte ∷ rest) other =
+    by_bool (eqb byte 10)
+      (λ e. grind (e, left-append start rest other))
+      λ e. grind (e, left-append (add it byte) rest other)
