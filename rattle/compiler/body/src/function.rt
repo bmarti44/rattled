@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a statement's place can be asked for by its number.
 
 //! Reading a function.
 
@@ -15,7 +16,7 @@ use crate::{
     Arm, Await, Body, Callee, CalleeId, Operand, Place, Places, Point, Site, Slots, Statement,
     Variable,
 };
-use base::checked::to_u32;
+use base::{Span, checked::to_u32};
 use types::{Generics, LevelArguments, Lifetime, Table, Ty};
 
 /// Where a variable is stored.
@@ -128,6 +129,11 @@ pub struct Function {
 }
 
 impl Function {
+    /// Where the statement with this number is written, if there is one.
+    pub fn span_of(&self, statement: u32) -> Option<Span> {
+        Some(self.tables.sites.get(statement as usize)?.span)
+    }
+
     pub(crate) fn new(
         table: Table,
         generics: Generics,
