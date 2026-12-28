@@ -1,0 +1,27 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+It has lines of https://github.com/Kayyo321/amber, which has the same license.
+
+A `with` on a connection of Python's sqlite3 ends the transaction and doesn't close the connection. So the garbage collector
+closes it at some later time, also while the program reads the same database. To close the last one, SQLite locks the
+database for a moment, and the program then takes its failed read for a workspace that changed.
+
+--- a/tests/regression_test.sh
++++ b/tests/regression_test.sh
+@@ -3,6 +3,7 @@
+ set -eu
+ python3 - "$1" <<'PY'
+ import json, os, re, sqlite3, subprocess, sys, tempfile, time
++from contextlib import closing
+ from pathlib import Path
+ 
+ binary = Path(sys.argv[1]).resolve(strict=True)
+@@ -33,7 +34,7 @@
+         return amber("experiment", "new", name, "--dir", dest, *args, **kw)
+ 
+     def query(sql, *args):
+-        with sqlite3.connect(db) as conn:
++        with closing(sqlite3.connect(db)) as conn, conn:
+             return conn.execute(sql, args).fetchall()
+ 
+     def token():
