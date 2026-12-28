@@ -1,28 +1,57 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! What is left after a word that a line begins with.
+//! What follows a known beginning. The guide names one pair of lemmas for bytes and another for a `str`.
+//! `auto` proves `png_chunks` without them too, since its prefix is a constant. The other two need theirs.
 
+/// What each PNG file starts with.
+const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 13, 10, 26, 10];
+
+#[derive(Clone, Copy)]
+pub struct NotPng;
+
+/// The part of an image file that holds its chunks.
 #[total]
-pub fn after<'a>(line: &'a [u8], word: &[u8]) -> Option<&'a [u8]>
-    ensures found { (rest : specs.RefValue (List ℕ)) → result ≡ Some rest → line.now ≡ word.now ++ rest.now }
-    ensures none { result ≡ None → (rest : List ℕ) → line.now ≢ word.now ++ rest }
+pub fn png_chunks(file: &[u8]) -> Result<&[u8], NotPng>
+    ensures {
+        elim result [
+          | Ok chunks ↦ file.now ≡ types.prefixes-SIGNATURE ++ chunks.now
+          | Err _ ↦ (chunks : List ℕ) → file.now ≢ types.prefixes-SIGNATURE ++ chunks
+        ]
+    }
 {
-    line.strip_prefix(word)
+    let Some(chunks) = file.strip_prefix(&SIGNATURE) else {
+        return Err(NotPng);
+    };
+    Ok(chunks)
 }
 
+/// A store that several users share puts the user's name before each key. This is the key as `user` knows it, unless
+/// it belongs to somebody else.
 #[total]
-pub fn key(line: &[u8]) -> Option<&[u8]>
-    ensures found { (key : specs.RefValue (List ℕ)) → result ≡ Some key → line.now ≡ (71 ∷ 69 ∷ 84 ∷ 32 ∷ []) ++ key.now }
-    ensures none { result ≡ None → (rest : List ℕ) → line.now ≢ (71 ∷ 69 ∷ 84 ∷ 32 ∷ []) ++ rest }
+pub fn own_key<'a>(stored: &'a [u8], user: &[u8]) -> Option<&'a [u8]>
+    ensures {
+        elim result [
+          | Some key ↦ stored.now ≡ user.now ++ key.now
+          | None ↦ (key : List ℕ) → stored.now ≢ user.now ++ key
+        ]
+    }
 {
-    line.strip_prefix(b"GET ")
+    stored.strip_prefix(user)
 }
 
+/// Where a link leads: to a page of this site, or to the whole address if that is elsewhere.
 #[total]
-pub fn after_text<'a>(line: &'a str, word: &str) -> Option<&'a str>
-    ensures found { (rest : specs.RefValue (List ℕ)) → result ≡ Some rest → line.now ≡ word.now ++ rest.now }
-    ensures none { result ≡ None → (rest : List ℕ) → line.now ≢ word.now ++ rest }
+pub fn follow<'a>(address: &'a str, site: &str) -> Result<&'a str, &'a str>
+    ensures {
+        elim result [
+          | Ok page ↦ address.now ≡ site.now ++ page.now
+          | Err other ↦ (other.now ≡ address.now) × ((page : List ℕ) → address.now ≢ site.now ++ page)
+        ]
+    }
 {
-    line.strip_prefix(word)
+    match address.strip_prefix(site) {
+        Some(page) => Ok(page),
+        None => Err(address),
+    }
 }
