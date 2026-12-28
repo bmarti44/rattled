@@ -3,7 +3,8 @@
 # Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
 # program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, no edition
 # before 2021 is taken, a rattle_test takes data, a crate can have other files for a target,
-# a program for another target than x86-64 needs a compiler for that one, and macOS has foreign code in a library.
+# a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, and a test
+# program's variants share its proof.
 
 """Rules for the crates that this compiler builds.
 
@@ -53,6 +54,16 @@ CrateInfo = provider(
         "whole_program_object": "The File of one object at O3, for it and all the crates below it.",
         "test_list": "The File that lists its tests.",
         "unchecked": "The same crate without checks, as another CrateInfo, or None if this one has none.",
+    },
+)
+
+_ProgramInfo = provider(
+    doc = "What a program shares with another that has it as `same_crate_as`.",
+    fields = {
+        "checks": "The checks of its tests' proofs.",
+        "crate": "Its CrateInfo.",
+        "made_from": "All that those are made from, by the attribute's name.",
+        "proof": "Its ProofInfo, or None if it isn't proved.",
     },
 )
 
@@ -265,9 +276,9 @@ def _prove(ctx, is_program):
     is_shared = not (is_program or ctx.attr.keeps_tests)
     return prove_crate(ctx, _interfaces_for_proofs(ctx), _for_constants(ctx, _UNCHECKED), is_shared)
 
-def _verdict(ctx, options, bodies, listed):
+def _verdict(ctx, proof, options, bodies, listed):
     interfaces = _interfaces_for_proofs(ctx) if is_io_harness(ctx) else []
-    return prove_and_compile(ctx, _prove(ctx, is_program = True), options + if_io_tests(ctx, interfaces), bodies, interfaces + _profile(ctx), listed)
+    return prove_and_compile(ctx, proof, options + if_io_tests(ctx, interfaces), bodies, interfaces + _profile(ctx), listed)
 
 def _publish(ctx, linked):
     executable = ctx.actions.declare_file(ctx.label.name)
@@ -309,16 +320,32 @@ def _build_whole(ctx, crate):
     inputs = depset([interface for _, interface in crates] + _profile(ctx), transitive = [crate.bodies])
     return _run_step(ctx, _mode(ctx), "build", "unproved", ctx.actions.args().add_all(words), inputs)
 
+def _program(ctx):
+    """The program's crate and proof, or those of the same crate in another program."""
+    made_from = {name: str(getattr(ctx.attr, name)) for name in _ATTRIBUTES if name not in _NOT_SHARED}
+    if ctx.attr.same_crate_as:
+        first = ctx.attr.same_crate_as[_ProgramInfo]
+        for name, value in made_from.items():
+            if first.made_from[name] != value:
+                fail("%s and %s differ in `%s`, so they aren't the same crate" % (ctx.label, ctx.attr.same_crate_as.label, name))
+        return first
+
+    return _ProgramInfo(
+        checks = ctx.attr.with_tests[ProofInfo].checks if ctx.attr.proved and ctx.attr.with_tests else [],
+        crate = _compile(ctx, _mode(ctx)),
+        made_from = made_from,
+        proof = _prove(ctx, is_program = True) if ctx.attr.proved else None,
+    )
+
 def _binary_impl(ctx):
     if ctx.attr.whole_crates and not ctx.attr.proved:
         fail("`whole_crates` is about the verdict, which `proved = False` leaves out")
     if foreign_info(ctx).shims:
         fail("a crate below this program calls foreign code, so the program needs `cc_deps = []`")
 
-    crate, listed, checks, rests_on = _compile(ctx, _mode(ctx)), [], [], None
+    program, listed, rests_on = _program(ctx), [], None
+    crate = program.crate
     if ctx.attr.proved:
-        checks = ctx.attr.with_tests[ProofInfo].checks if ctx.attr.with_tests else []
-
         # An IO harness with no test writes no list, so only the plain harness declares one. The two would be equal.
         if ctx.attr.axioms and not is_io_harness(ctx):
             listed.append(ctx.actions.declare_file(ctx.label.name + ".verdict.axioms"))
@@ -326,7 +353,7 @@ def _binary_impl(ctx):
         if ctx.attr.whole_crates:
             options.append("--whole-crates")
             listed.append(ctx.actions.declare_file(ctx.label.name + ".verdict.left_out"))
-        executable, rests_on = _verdict(ctx, options, _hints(ctx, crate), listed)
+        executable, rests_on = _verdict(ctx, program.proof, options, _hints(ctx, crate), listed)
     elif ctx.attr.o3:
         executable = _build_whole(ctx, crate)
     else:
@@ -334,7 +361,7 @@ def _binary_impl(ctx):
     published = _publish(ctx, executable)
     files = depset([published] + listed)
     groups = {"verdict": depset(transitive = [files, rests_on])} if rests_on else {}
-    return [crate, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = checks, listed = depset(listed), mir = crate.mir, **groups)]
+    return [crate, program, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = program.checks, listed = depset(listed), mir = crate.mir, **groups)]
 
 def _test_impl(ctx):
     crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
@@ -433,6 +460,9 @@ _ATTRIBUTES = _STEP_ATTRIBUTES | _FUEL | FOREIGN_ATTRIBUTES | PROOF_ATTRIBUTES |
     "with_tests": attr.label(doc = "Its NAME.tests, which is proved with it."),
 }
 
+# `fuel` is only for the dev build that a program is linked from, and NAME.tests isn't in the program.
+_NOT_SHARED = ["fuel", "with_tests"]
+
 # The executable's default sizes in bytes. They are strings, since Bazel's integer attributes have 32 bits.
 _RUNTIME_CONFIG = {
     "foreign_stack": attr.string(doc = "How much stack foreign code can count on."),
@@ -444,6 +474,7 @@ _library = rule(implementation = _library_impl, attrs = _ATTRIBUTES)
 _binary = rule(
     implementation = _binary_impl,
     attrs = _ATTRIBUTES | _RUNTIME_CONFIG | _LEVEL | _FALLBACK | {
+        "same_crate_as": attr.label(doc = "Only for our own tests: the same crate as another program, whose code and proof this one takes. It has its own verdict, and only that may differ, as for another code generator.", providers = [_ProgramInfo]),
         "whole_crates": attr.bool(doc = "Whether its verdict takes all of the `sliced` crates below it too, and not only what it reaches. NAME.verdict.left_out then lists what the crates' theorems leave out."),
     },
     executable = True,
