@@ -9,8 +9,8 @@ It takes docs/READY.md, which has the claim and its nine conditions, computes a 
 every limit. Nothing is filled in by hand. Its status is 0 if every condition holds, 1 if not, and 2 if it couldn't tell.
 Each RUN has to be green, of exactly this commit, and with the compiler that was built from source. Give one run of each
 of these workflows, and as many of Random tests as it takes: compiler.yml (from source), tests.yml, release.yml,
-projects.yml, speed.yml, arm64-linux.yml and macos.yml. VERSION is that of the draft whose files are compared, and NUMBER
-is the issue of the exercise in condition 9.
+projects.yml, speed.yml, arm64-linux.yml, macos.yml and faults.yml (with the files of that run of release.yml). VERSION is
+that of the draft whose files are compared, and NUMBER is the issue of the exercise in condition 9.
 
 It needs `gh`, logged in, and only reads. Only an account that may write sees a draft.
 
@@ -41,6 +41,7 @@ from tests import NOT_RUN, gathered, is_good
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = "bmarti44/rattled"
 NIGHTS = 30
+LOAD = 300  # minutes
 KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and nothing here reads it.
 GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
@@ -61,10 +62,6 @@ LATER = {
     8: [
         "No public project runs on ARM64 (Phase 11, step 1)",
         "Nothing here reads whether the way to adapt to each breaking change is written down and tested (Phase 11, step 1)",
-    ],
-    9: [
-        "No service has run under load for 5 hours on each target (Phase 11, step 2)",
-        "Lost memory, a full disk, killed builds and flipped bits haven't been tried as a whole (Phase 11, step 3)",
     ],
 }
 
@@ -107,7 +104,7 @@ class Run:
         said = self.said = github.get(f"actions/runs/{number}")
         self.file, self.attempt = PurePosixPath(said["path"].partition("@")[0]).name, said["run_attempt"]
         self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
-        self.wrong = []
+        self.wrong, self.archives = [], {}
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
         if said["event"] not in ("workflow_dispatch", "push", "schedule") or said["head_repository"]["full_name"] != REPOSITORY:
@@ -131,6 +128,8 @@ class Run:
             self.wrong.append(f"{self.name} has no log any more")
             return
         self.compilers = set(re.findall(r"\b([0-9a-f]{64})  (?:rattle/)?build/rattle\s*$", log, re.MULTILINE))
+        for digest, name in re.findall(r"\b([0-9a-f]{64})  (rattled-\S+)\s*$", log, re.MULTILINE):
+            self.archives.setdefault(name, set()).add(digest)
         self.built = set(re.findall(r"The compiler for commit ([0-9a-f]{40}), with inputs", log))
 
     def artifact(self, name):
@@ -177,7 +176,8 @@ class Report:
                 continue
             self.runs.append(run)
             run.folder.mkdir(parents=True)  # GitHub forgets a run after 90 days
-            kept = {"run": run.said, "jobs": run.jobs, "compilers": sorted(run.compilers)}
+            archives = {name: sorted(digests) for name, digests in run.archives.items()}
+            kept = {"run": run.said, "jobs": run.jobs, "compilers": sorted(run.compilers), "archives": archives}
             (run.folder / "run.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
         # Those that nobody gave are named, so that none can be left out in silence.
         self.others = [it for it in github.all(f"actions/runs?head_sha={commit}", "workflow_runs") if it["id"] not in numbers]
@@ -190,6 +190,8 @@ class Report:
             row.needs(False, trouble)
         if run.wrong:
             return False
+        if run.file == "faults.yml":  # it takes the release's files, and `on_each_target` compares those
+            return True
         same = not self.compiler or run.compilers == self.compiler
         return row.needs(same, f"{run.name} had another compiler than the one that was built from source")
 
@@ -265,15 +267,44 @@ class Report:
         row.needs(counted, "No night was given that counts")
         return counted
 
+    def packed(self, run):
+        """The files of the release that this run packed, each with its hash."""
+        sums = run.artifact("sums-2") / "SHA256SUMS"  # from the machine whose files aren't in the draft
+        text = sums.read_text(encoding="utf-8")
+        files = {PurePosixPath(name.lstrip("*")).name: digest for digest, name in (line.split() for line in text.splitlines())}
+        return files | {"SHA256SUMS": hashlib.sha256(sums.read_bytes()).hexdigest()}
+
+    def on_each_target(self, row):
+        """Faults and hours of load, with the very files of the release, on each target that it has an archive for."""
+        run, release = self.run(row, "faults.yml"), self.run(row, "release.yml")
+        if not run or not release:
+            return
+        # As for a night: the first attempt could have found something.
+        row.needs(run.attempt == 1, f"{run.name} was started again, so it doesn't count")
+        files = self.packed(release)
+        targets = {it[1]: it[0] for it in (re.fullmatch(r"rattled-.+-(\w+-\w+)\.tar\.\w+", name) for name in files) if it}
+        row.needs(targets, f"{release.name} packed no archive for any target")
+        passed = {job for job, ended in run.jobs.items() if ended == "success"}
+        done = []
+        for target, archive in sorted(targets.items()):
+            minutes = [re.fullmatch(rf"load for (\d+) minutes on {target}", job) for job in passed]
+            shown = {
+                "the faults": f"faults on {target}" in passed,
+                f"{LOAD // 60} hours of load": any(it and int(it[1]) >= LOAD for it in minutes),
+                "the release's own archive": run.archives.get(archive) == {files[archive]},
+            }
+            lacks = [what for what, holds in shown.items() if not holds]
+            if row.needs(not lacks, f"{run.name} lacks this on {target}: {', '.join(lacks)}"):
+                done.append(target)
+        if done:
+            row.facts.append(f"the release's files passed the faults and {LOAD // 60} hours of load on {', '.join(done)}")
+
     def released(self, row):
         """The run that packed the release. The draft has to have exactly its files."""
         run = self.run(row, "release.yml")
         if not run:
             return None
-        sums = run.artifact("sums-2") / "SHA256SUMS"  # from the machine whose files aren't in the draft
-        text = sums.read_text(encoding="utf-8")
-        wanted = {PurePosixPath(name.lstrip("*")).name: digest for digest, name in (line.split() for line in text.splitlines())}
-        wanted["SHA256SUMS"] = hashlib.sha256(sums.read_bytes()).hexdigest()
+        wanted = self.packed(run)
         if not row.needs(self.version, "No version was given, so no draft's files were compared"):
             return run
         drafts = [it for it in self.github.all("releases") if it["tag_name"] == f"v{self.version}"]
@@ -402,6 +433,7 @@ class Report:
 
     def row_9(self, row):
         self.count(row, "tests of errors", self.tests(row), r"^//tests/errors\b")
+        self.on_each_target(row)
         if not row.needs(
             self.issue, "No issue was given of a bug that the project found, fixed and released alone (Phase 11, step 4)"
         ):

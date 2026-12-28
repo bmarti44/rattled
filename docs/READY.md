@@ -93,6 +93,6 @@ Public Rattle programs work as they do with upstream's compiler, except for brea
 
 When something goes wrong, users get a clear error, and the project finds, fixes and releases the repair by itself.
 
-- **Evidence:** tests of the compiler's errors, and one exercise whose traces are public. Somebody files a bug, a commit names it, and a prerelease has that commit, in this order.
-- **It doesn't show** that no person helped, nor that the next bug goes as well.
-- **Check it:** `bazelisk test //tests/errors/...` in `rattle`, and the issue that the result names
+- **Evidence:** tests, of three kinds. The first are those of the compiler's errors. The second is [a workflow](../.github/workflows/faults.yml) that takes the release's own files on each target. It kills installations and builds, fills the disk and the memory, and flips bits, and each time there has to be an error or the right result. It also runs a network service and a program with threads for 5 hours, and checks each answer. The third is one exercise whose traces are public. Somebody files a bug, a commit names it, and a prerelease has that commit, in this order.
+- **It doesn't show** what happens after a power cut, nor in a run of `verdict.sh` that is killed or finds the disk full. On ARM64 Linux those two programs run without proofs, since no release proves one with threads there. Nor does it show that no person helped with the exercise, or that the next bug goes as well.
+- **Check it:** `bazelisk test //tests/errors/...` in `rattle`, `tools/ci/faults.sh` and `tools/ci/load.py` on a machine that you can lose, and the issue that the result names
