@@ -222,7 +222,7 @@ pub from RattleChecker.Starred {𝓁} use
     starred_by_name, all_starred_clauses, exchanging, first_rest, making_first_rest, no_clauses,
     no_rest, rest_after_call
 pub from RattleChecker.Steps {𝓁} use
-    Opening, Steps, a_case, a_tie, any_literal, arm, assign, await, begin_lifetime, behind_mut, behind_shared,
+    IsU64, Opening, Steps, a_case, a_tie, any_literal, arm, assign, await, begin_lifetime, behind_mut, behind_shared,
     binding, block, borrow, borrow_pinned, borrow_pinned_place, branch, branch_on_flag,
     break_invariant, by_hand, call, call_in_place, call_with, close, construct, construct_valid,
     convert_pin, copied, copied_slice, copy_dyn, copy_of, copy_slice, cut, discard, drop_call,
