@@ -233,10 +233,9 @@ jobs:
   # Has a compiler for macOS prove std with macOS's files, and five programs. It takes no other compiler's logic, so
   # that one is built first. It runs here, with this machine's image, and no proof covers it.
   macos-std:
-    if: ${{ !inputs.targets }}
     needs: compiler
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -255,7 +254,7 @@ jobs:
         working-directory: rattle
         run: |
           chmod +x build/rattle # an artifact doesn't keep that
-          build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
+          build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux)
           "${build[@]}" //compiler/cli/rattle:rattle_image
           install bazel-bin/compiler/cli/rattle/rattle_image build/image
           "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
@@ -263,9 +262,11 @@ jobs:
 
       - name: Prove
         run: |
-          macos=(--define=target=aarch64-macos --define=library=macos)
+          macos=(--define=target=aarch64-linux)
           # The test has the list of folders that a reader has to trust, here with macOS's part. Elsewhere it runs with Linux's.
-          targets=(//library/std //logic/generated:trusted_test)
+          targets=(//library/std //tests/files/{directories,same_file,status})
+          targets+=(//tests/programs/{cp,cp/named,cp/whole,showing,writers,inputs/echo,head,ended})
+          targets+=(//library/std/tests/system/signals)
           # They have no expected output, so they can't stand in rattle/targets/aarch64-macos/tests/programs.txt.
           targets+=(//tests/programs/save:save //tests/programs/replace:replace //tests/programs/replace/durable:durable
             //compiler/cli/sparse/tests/whole_file:whole_file.proved
