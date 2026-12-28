@@ -325,7 +325,15 @@ all in //compiler/backend/codegen/quick/...
 //tests/library/net:unix_names.baseline_test
 //tests/library/net:unix_names_test
 
-== they expect that a new mapping ends where the last one starts. Here most of the heap's mappings of 2 MiB are twice as long
+== it makes a file whose name isn't UTF-8, which macOS refuses, and prints Linux's number for a loop of links
+//tests/library/paths:tree.baseline_test
+//tests/library/paths:tree_test
+
+== it sends to a group from a socket at 127.0.0.1. macOS does that only once the socket has been given an interface to send from
+//tests/library/net:options.baseline_test
+//tests/library/net:options_test
+
+== they expect that a new mapping ends where the last one starts. On macOS it doesn't, so the heap maps 4 MiB for each 2 MiB
 //tests/library/pointers/heap:rebuild.baseline_test
 //tests/library/pointers/heap:rebuild_test
 
