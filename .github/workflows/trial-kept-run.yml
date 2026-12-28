@@ -1,7 +1,8 @@
 # TRIAL. rattle-run with the files that it keeps, over the published release 0.2.0. It builds nothing.
 name: Trial of kept proofs in rattle-run
 on:
-  workflow_dispatch:
+  push:
+    branches: [trial/kept-run-2]
 permissions:
   contents: read
   actions: read
