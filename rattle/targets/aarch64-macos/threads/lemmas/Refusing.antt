@@ -1,0 +1,116 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Both count a start that was refused** (`refusal`). The function has returned to the thread by then, so the thread's own
+-- memory has what it wrote, and here only the machine's answer is new.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Buffers use assigned-all, assigned-other, assigned-own
+from Arm64Threads.Proofs.Trees macos lawful use Carries
+from MacosProcess.Process use Callee
+from MacosThreads.Process use Doing, Process, Thread, doing_of
+from Prim.Native.Nat use suc, ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_threads.specs.Beside use IsKept
+from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, leaves-memory, only_own, other-face, others-kept, still-agrees
+from Rattle.macos_threads.specs.Lemmas.Inside use running-face
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, Faces, State, is_in_call, registers_in
+from Rattle.macos_threads.specs.Threads use macos
+from RattleBehavior.Budget use Resource
+from RattleIntegers.Integer use negsuc
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from RattleThreads.Kernel use starts_thread
+from RattleThreads.Machine use
+    Host, KernelStep, ProcessStep, Task, answered, charged, entered, in_kernel, other_step, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use ProcessSteps
+from std.Bool use false, false≢true, true
+from std.List use [], ◌∷◌
+from std.Logic use inl
+from std.Option use Option
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub counted : Process → Process
+counted q = record q { starts = suc q.starts; refused_starts = suc q.refused_starts }
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) (id : ThreadId) {start : Registers}
+    (at : m.tasks id ≡ in_kernel start starts_thread entered) (running : doing_of q id ≡ Doing.running)
+    (quiet : (q.threads id).kernel_read ≡ []) (error : ℕ) where
+  abbrev pub refused : Task (processor_of arm64_program abi)
+  refused = in_kernel start starts_thread (answered (negsuc error))
+
+  abbrev next : State {abi = abi}
+  next = record m {
+    tasks = assigned m.tasks id refused;
+    ledger = record (charged m.ledger starts_thread) { refused_threads = suc m.ledger.refused_threads };
+  }
+
+  abbrev to : Change {abi = abi}
+  to = record (only_own m q (assigned m.tasks id refused) (q.threads id)) {
+    ledger = next.ledger;
+    starts = suc q.starts;
+    refused_starts = suc q.refused_starts;
+  }
+
+  abbrev same : ThreadId → Thread
+  same = assigned q.threads id (q.threads id)
+
+  own : next.tasks id ≡ refused
+  own = assigned-own m.tasks id refused
+
+  face : Faces next q id
+  face = running-face {now = next} {p = q} id (ap is_in_call own) (λ a. ap (machine_sleeps_at a) own) running
+      (λ a is. absurd (false≢true (sym (ap (λ reads. is_among reads a) quiet) ∙ is)))
+
+  fits : Fits it id to m.memory q.memory
+  fits = record {
+    others = λ who differs. assigned-other m.tasks id refused who differs;
+    before = start;
+    behind = start;
+    was = ap registers_in at;
+    is = ap registers_in own;
+    same_sp = refl;
+    errno_at = refl;
+    own_pages = refl;
+    detacher = refl;
+    handle = refl;
+    face = other-face {now = next} {next = next} {p = q} {q = record (counted q) { threads = same }} id refl refl
+        (assigned-own q.threads id (q.threads id)) face;
+    calls = it.calls id;
+    hides = inl (λ _. ap is_in_call own);
+    traces = it.trace;
+    within = record {
+      asked = elim [
+        | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+        | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+        | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+      ];
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = omega it.ledger.refused_threads;
+    };
+    effect = leaves-memory it id;
+  }
+
+  -- **The machine refuses with the same error.**
+  pub refusal : (there : Carries host (Agreeing host bound) id m q (counted q)) × (there.next.tasks id ≡ refused)
+  refusal =
+      let Both : (ThreadId → Thread) → Type 0 = λ threads.
+            Agrees host next bound (record (counted q) { threads = threads })
+            × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q next (record (counted q) { threads = threads })) in
+      let same_threads : same ≡ q.threads = fun_ext
+            (assigned-all (λ who (thread : Thread). thread ≡ q.threads who) q.threads id (q.threads id) refl (λ _ _. refl)) in
+      let (shared, kept) = subst Both same_threads
+            (still-agrees it id to m.memory q.memory fits, others-kept it id to m.memory q.memory fits) in
+      (record {
+        next = next;
+        labels = [ other_step ];
+        steps =
+            ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at (KernelStep.refuses_thread error))
+              ProcessSteps.stays;
+        shared = shared;
+        kept = kept;
+      }, own)

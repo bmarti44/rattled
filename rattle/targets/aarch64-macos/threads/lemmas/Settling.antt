@@ -130,17 +130,17 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     (same_sp : sp_of (tasks id) ≡ sp_of (now.tasks id)) (clears : Bool) (registers : Registers) {doing : Doing}
     {after fresh : Buffered} (is_busy : IsBusy doing)
     (effect : BothEffect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id (Others id) after fresh) where
-  abbrev entry : Thread
+  abbrev pub entry : Thread
   entry = record (p.threads id) {
     registers = registers;
     doing = doing;
     kernel_read = cond clears [] (p.threads id).kernel_read;
   }
 
-  abbrev to : Change {abi = abi}
+  abbrev pub to : Change {abi = abi}
   to = record (only_own now p tasks entry) { stable = stable }
 
-  fits : Fits it id to after fresh
+  pub fits : Fits it id to after fresh
   fits =
       let (before, was) = user-registers user in
       let (behind, is) = user-registers still in

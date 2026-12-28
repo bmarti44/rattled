@@ -506,7 +506,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         (λ (there : IsThere Doing.running p). omega only (sp-there there, can.is_deep.0))
         (λ alone _ _ _ there served called.
           enters-own sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room Own.end_thread {At = IsThere}
-            (λ _ _ stays there. still-called stays there)
+            (λ _ _ _ stays there. still-called stays there)
             (λ q there. bounds q there)
             (λ _ _ _ _ _. (λ _ never. absurd (false≢true never), λ _ never. absurd (false≢true never)))
             (λ _ q r _ _ there alone_there step.

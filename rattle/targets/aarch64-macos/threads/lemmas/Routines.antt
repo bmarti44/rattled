@@ -14,6 +14,7 @@ from Rattle.assembler.specs.Follows use ReadsImage
 from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes
 from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, row-sp, row_sp
 from Rattle.macos_thread_calls.specs.Lemmas.ByRow use Restores
+from Rattle.macos_thread_calls.specs.Lemmas.Starting use HasDeepRoom
 from Rattle.macos_threads.specs.Lemmas.Rounds use no_list, not-false
 from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, or-first, or-second
 from Rattle.macos_threads.specs.Lemmas.Trails use loads_in
@@ -70,6 +71,26 @@ mod _ (image : Image) {p : Process} {id : ThreadId} (can : CanWork p id (registe
 
   pub routine-stores : HasBytes (is_below p.frame_room start) start.sp
   routine-stores = record {
+    is_deep = omega only can.is_deep.0;
+    is_low = can.is_deep.1;
+    is_aligned = can.is_aligned;
+    each = λ a above under.
+        inside (top - room_size p.frame_room) (room_size p.frame_room) a (omega only above) (omega only (under, can.is_deep.0));
+  }
+
+  -- And for a thread's start, which has the new one's handle above that.
+  pub routine-deep-loads : HasDeepRoom (loads_in image start no_list) start.sp
+  routine-deep-loads = record {
+    is_deep = omega only can.is_deep.0;
+    is_low = can.is_deep.1;
+    is_aligned = can.is_aligned;
+    each = λ a above under.
+        or-second (is_some (image.bytes a))
+          (or-first (is_saved start a) {b = no_list a} (inside (top - 144) 144 a above (omega only (under, can.is_deep.0))));
+  }
+
+  pub routine-deep-stores : HasDeepRoom (is_below p.frame_room start) start.sp
+  routine-deep-stores = record {
     is_deep = omega only can.is_deep.0;
     is_low = can.is_deep.1;
     is_aligned = can.is_aligned;

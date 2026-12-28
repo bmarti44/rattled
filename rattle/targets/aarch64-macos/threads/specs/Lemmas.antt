@@ -37,3 +37,8 @@ pub mod Exits
 pub mod Rows
 pub mod Births
 pub mod Detaching
+pub mod Handles
+pub mod Newborn
+pub mod Refusing
+pub mod Returned
+pub mod Starts

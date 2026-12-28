@@ -8,6 +8,7 @@ from Arm64.State use Registers, reg
 from Arm64Threads.Process use is_among
 from Arm64Threads.Proofs.Alongside use widened
 from Arm64Threads.Proofs.Buffers use assigned-all
+use MacosProcess.Process as One
 from MacosProcess.Process use Callee, Own, page_bytes
 from MacosThreads.Process use Doing, Process, Thread, doing_of, lent_to_fill, lent_to_read, with_detached, sleeps_at
 from MacosThreads.Runs use MayStay
@@ -15,7 +16,7 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌�
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_thread_calls.specs.Lemmas.Lent use fill_as, fills-by, read_as, reads-by
-from Rattle.macos_thread_calls.specs.ThreadCalls use own_part
+from Rattle.macos_thread_calls.specs.ThreadCalls use own_part, Follows
 from Rattle.macos_threads.specs.Beside use IsKept
 from Rattle.macos_threads.specs.Relation use
     Agrees, Faces, State, is_calling, is_in_use, registers_in, room_at, room_of, CanWork, is_in_call
@@ -23,7 +24,7 @@ from RattleLanguage.Bytes use Range, in_range, range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Machine use Host
 from RattleThreads.Runs use is_being_filled, is_pinned
-from std.Bool use true, ◌||◌, false, ◌&&◌
+from std.Bool use true, ◌||◌, false, ◌&&◌, Bool
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use none, some, Option, some-injective
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
@@ -84,6 +85,28 @@ mod _ (p : Process) (threads : ThreadId → Thread) (id : ThreadId)
       where
         in-use : (a : ℕ) → is_in_use now other id a ≡ is_in_use now p id a
         in-use a = ap (λ inside. is_pinned (now.tasks id) a || is_in_call (now.tasks id) && inside) (same_room a)
+
+-- ## What the thread itself sees of it
+
+mod _ (p : Process) (other id : ThreadId) where
+  pub detached-entry : {A : Type 0} (look : Thread → A)
+      → look (record (p.threads other) { detacher = none }) ≡ look (p.threads other)
+      → look ((with_detached p other).threads id) ≡ look (p.threads id)
+  detached-entry look same =
+      assigned-all (λ who (thread : Thread). look thread ≡ look (p.threads who)) p.threads other
+        (record (p.threads other) { detacher = none }) same (λ _ _. refl) id
+
+  pub detached-follows : {readable : ℕ → Bool} {one : One.Process} → Follows readable one p id
+      → Follows readable one (with_detached p other) id
+  detached-follows follows = record {
+    registers = detached-entry (λ (thread : Thread). thread.registers) refl ∙ follows.registers;
+    shows = follows.shows;
+    are_bytes = follows.are_bytes;
+    errno_at = detached-entry (λ (thread : Thread). thread.errno_at) refl ∙ follows.errno_at;
+    frame_room = follows.frame_room;
+    bound = follows.bound;
+    is_alive = follows.is_alive;
+  }
 
 -- ## The detach
 

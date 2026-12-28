@@ -87,7 +87,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     (quiet : (q.threads id).kernel_read ≡ [])
     (framed : (a : ℕ) → is_among [ frame_of q id, handle_word q id ] a ≡ true → room_of m q id a ≡ true)
     (is : Started q id r) where
-  abbrev new : ThreadId
+  abbrev pub new : ThreadId
   new = q.count
 
   abbrev parent : Thread
@@ -103,7 +103,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     starts = suc q.starts;
   }
 
-  abbrev begun : Registers
+  abbrev pub begun : Registers
   begun = begun_from is.child.registers
 
   abbrev last : Task (processor_of arm64_program abi)
@@ -112,7 +112,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   abbrev with_new : ThreadId → Task (processor_of arm64_program abi)
   with_new = assigned m.tasks m.task_count (ready begun)
 
-  abbrev next : State {abi = abi}
+  abbrev pub next : State {abi = abi}
   next = record m {
     tasks = assigned with_new id last;
     task_count = suc m.task_count;
@@ -128,7 +128,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   is-old who here = omega λ (above : new ≤ who).
       none-ne-some _ (sym (ap registers_in ((it.faces who).is_absent.0 (it.unused who above).0)) ∙ here)
 
-  id-old : id ≡ new → ⊥
+  pub id-old : id ≡ new → ⊥
   id-old same = omega only (is-old id there, same)
 
   -- A thread is the parent, the new one, or another.
@@ -192,11 +192,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   abbrev on_new : ℕ → Bool
   on_new a = in_pages is.first is.count (a / page_bytes)
 
-  known-old : (a : ℕ) → is_known host m a ≡ true → on_new a ≡ false
+  pub known-old : (a : ℕ) → is_known host m a ≡ true → on_new a ≡ false
   known-old a known =
       not-free-read {pages = q.pages} {first = is.first} {count = is.count} a is.is_born.is_free (it.readable a known)
 
-  room-old : (who : ThreadId) (a : ℕ) → room_of m q who a ≡ true → on_new a ≡ false
+  pub room-old : (who : ThreadId) (a : ℕ) → room_of m q who a ≡ true → on_new a ≡ false
   room-old who a inside = isn't-so _ λ on.
       false≢true
         (sym (free-off-rooms it a (is.is_born.is_free (a / page_bytes) on) (is.is_born.is_not_system (a / page_bytes) on) who)

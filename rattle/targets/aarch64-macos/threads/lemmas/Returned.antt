@@ -1,0 +1,60 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Where a call without words of its own has returned,** with the function's own changes to the process. `HasReturned` is for
+-- the words behind it. Between the call's first word and here other threads have run, so what the call saved is read in memory as the
+-- thread sees it now.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+use MacosProcess.Process as One
+from MacosProcess.Process use Own, Writable
+from MacosThreads.Process use ComesBack, Doing, Process, frame_of, registers_of
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.macos_hosted.specs.Lemmas.Reply use not-in-frame
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use came-back
+from Rattle.macos_thread_calls.specs.Lemmas.Bare use HasReturned, IsBareCall, KeepsFour, StandsBare, bare-arrived
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone
+from RattleFunction.Processor use Image
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from std.Bool use Bool, true
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+mod _ {image : Image} {at : Placement} {readable writable : ℕ → Bool} {slot : ℕ} {own : Own} {a : One.Process} {q : Process}
+    {id : ThreadId} {doing : Doing} (ordered : ORDERS_LOADS ≡ true) (stands : StandsBare image at readable writable slot own a)
+    (called : IsBareCall image readable writable own a id doing q) (keeps : KeepsFour a.registers (registers_of q id))
+    (alone : IsLeftAlone image readable writable q id) (framed : Writable q.pages (frame_of q id)) where
+  -- `expected` is what the function leaves in memory. The image's bytes and those of the save are as they were.
+  pub bare-comes : {expected : Bytes} {one : One.Process} {writes : List (ℕ × ℕ)}
+      → ComesBack q id expected one writes
+      → ((c x : ℕ) → image.bytes c ≡ some x → expected c ≡ seen_by q.memory id c)
+      → ((c : ℕ) → a.registers.sp % 2 ^ 64 - 128 ≤ c → c < a.registers.sp % 2 ^ 64 → expected c ≡ seen_by q.memory id c)
+      → HasReturned image readable writable a one
+        -- The rest of its memory is as expected too, where the thread may write.
+        × ((c : ℕ) → writable c ≡ true → a.registers.sp % 2 ^ 64 - 128 ≤ c → c < 2 ^ 64 → one.bytes c ≡ expected c)
+  bare-comes back in_image in_save =
+      let arrived = bare-arrived ordered called.arrived in
+      let same = called.follows.registers in
+      let sp : (registers_of q id).sp % 2 ^ 64 ≡ a.registers.sp % 2 ^ 64 - 128 =
+            ap (λ (s : Registers). s.sp % 2 ^ 64) same ∙ arrived.sp in
+      let aligned : (registers_of q id).sp % 16 ≡ 0 = ap (λ (s : Registers). s.sp % 16) same ∙ arrived.sp_aligned in
+      let came = came-back called.settled.landed back alone.agrees (framed, aligned) in_image in
+      let rest = λ (c : ℕ) (may : writable c ≡ true) (above : a.registers.sp % 2 ^ 64 - 128 ≤ c) (small : c < 2 ^ 64).
+            came.memory c small (inl may)
+              (not-in-frame ((registers_of q id).sp % 2 ^ 64) q.frame_room c (inr (omega only (sp, above)))) in
+      (record {
+        agrees = came.agrees;
+        is_at = came.keeps.returns_to ∙ ap (λ (s : Registers). s.x 30 % 2 ^ 64) same ∙ arrived.back ∙ omega only;
+        sp = came.keeps.stack ∙ sp;
+        keeps = (came.keeps.saved 19 refl ∙ keeps.0, came.keeps.saved 20 refl ∙ keeps.1, came.keeps.saved 21 refl ∙ keeps.2,
+          came.keeps.saved 22 refl ∙ keeps.3);
+        bytes = λ c above below.
+            rest c (stands.writes.each c above below) above (omega only (below, stands.writes.is_low)) ∙ in_save c above below
+            ∙ called.follows.shows c (inl (stands.reads.each c above below)) ∙ ap (λ (b : Bytes). b c) arrived.bytes;
+      }, rest)

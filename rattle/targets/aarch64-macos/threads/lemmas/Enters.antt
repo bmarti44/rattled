@@ -54,9 +54,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   pub none-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
   none-long _ never _ = false≢true never
 
-  -- `At` is what is known of the thread at the function, whatever others do.
+  -- `At` is what is known of the thread at the function, whatever others do. Most of it follows from what they leave of the thread
+  -- (`Stays`), and the rest from what they leave of what it needs later (`IsKept`).
   mod _ (own : Own) {At : Doing → Process → Type 0}
-      (still : {doing : Doing} (q now : Process) → Stays may_load id q now → At doing q → At doing now)
+      (still : {doing : Doing} {m next : State {abi = abi}} (q now : Process) → IsKept id m q next now → Stays may_load id q now
+        → At doing q → At doing now)
       (stands : (q : Process) → At Doing.running q
         → (start.sp % 2 ^ 64 - 144 ≤ (registers_of q id).sp % 2 ^ 64) × ((registers_of q id).sp % 2 ^ 64 ≤ start.sp % 2 ^ 64))
       (lends : (m : State {abi = abi}) (q : Process) → Both m q → IsServed m q → At Doing.running q
@@ -79,7 +81,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 there.shared served turn in
           let alone = alone-there sound id {before = start} {task = task} has in_call awake frame_room no_list none-pinned
                 none-long turn.shared found.served in
-          let here = still _ turn.before found.stays at_function in
+          let here = still _ turn.before turn.kept found.stays at_function in
           let has_task = found.served.has_task in
           let its = ap registers_in has_task ∙ has in
           let (above, under) = stands turn.before here in

@@ -241,6 +241,8 @@ pub record HasDone (image : Image) (readable writable : ℕ → Bool) (p b : One
     : Type 0 where
   pub agrees : Agrees image (plain readable writable) d
   pub same : d ≡ running_with b d.registers d.bytes
+  -- SP itself, as a block gives it back.
+  pub stack : d.registers.sp ≡ p.registers.sp % 2 ^ 64
   pub has_started : HasStarted p.registers result d.registers
 
 -- `HasReturned` speaks of the call, and this of the whole piece: Linux's arguments are back, and X0 has Linux's answer.
@@ -248,6 +250,7 @@ record IsTaken (image : Image) (readable writable : ℕ → Bool) (p b : One.Pro
   pub agrees : Agrees image (plain readable writable) t
   pub same : t ≡ running_with b t.registers t.bytes
   pub sp : t.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64
+  pub stack : t.registers.sp ≡ p.registers.sp % 2 ^ 64
   pub word : t.registers.x 23 ≡ load 8 (p.registers.sp % 2 ^ 64 - 16) b.bytes
   pub answer : value t.registers 0 ≡ negated (value b.registers 0)
   pub flag : t.registers.z ≡ eqb (value t.registers 0) 0
@@ -390,6 +393,8 @@ mod _ {image : Image} {at : Placement} {readable writable : ℕ → Bool} {child
               sp = ap (λ (c : Cpu Registers). c.registers.sp % 2 ^ 64) is
                   ∙ ap (λ (n : ℕ). n % 2 ^ 64) (taken-sp (view f) (omega only (place, reads.is_low)))
                   ∙ omega only (place, reads.is_deep, reads.is_low);
+              stack = ap (λ (c : Cpu Registers). c.registers.sp) is ∙ taken-sp (view f) (omega only (place, reads.is_low))
+                  ∙ omega only (place, reads.is_deep);
               word = ap (λ (c : Cpu Registers). c.registers.x 23) is ∙ taken-word (view f)
                   ∙ ap (λ (x : ℕ). load 8 x f.bytes) place ∙ same_word;
               answer = ap (λ (c : Cpu Registers). value c.registers 0) is ∙ taken-answer (view f)
@@ -448,6 +453,7 @@ mod _ {image : Image} {at : Placement} {readable writable : ℕ → Bool} {child
              there = record {
                agrees = last.there.agrees;
                same = last.there.same ∙ ap (λ (r : One.Process). running_with r d.registers d.bytes) it.same;
+               stack = ap (λ (c : Cpu Registers). c.registers.sp) is ∙ it.stack;
                has_started = record {
                  goes_on = ap (λ (c : Cpu Registers). c.registers.pc) is ∙ lands ∙ laid.is_done ∙ laid.ends;
                  has_result =
@@ -607,6 +613,7 @@ mod _ {image : Image} {at : Placement} {readable writable : ℕ → Bool} {child
                  last.there.same
                  ∙ ap (λ (r : One.Process). running_with r d.registers d.bytes)
                      (ends.there.same ∙ ap (λ (r : One.Process). running_with r t.registers t.bytes) it.same);
+             stack = ap (λ (c : Cpu Registers). c.registers.sp) whole ∙ it.sp ∙ holds.sp;
              has_started = record {
                goes_on = lands;
                has_result = ap (λ (c : Cpu Registers). from_bits i64 (value c.registers 0)) whole ∙ i64-low 1 (omega only);

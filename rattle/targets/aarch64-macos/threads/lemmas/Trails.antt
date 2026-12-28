@@ -343,7 +343,34 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   -- **The thread gets through the path to its end, whatever others do.** The machine stands still meanwhile. `home` says how it
   -- goes on from there.
   --
-  -- What the machine's kernel has filled for the call (`held`) stays as it is too, since nobody else writes there.
+  -- `Keeps` is what else is known of the two on the way. The others may not change that, nor may the thread's own words.
+  pub along-keeping : {Then : Process → Type 0} (Keeps : State {abi = abi} → Process → Type 0)
+      → ({m next : State {abi = abi}} {r q : Process} → Both m r → IsServed m r → IsKept id m r next q → Keeps m r → Keeps next q)
+      → ({m : State {abi = abi}} {r after : Process} → Went (is_below frame_room before) id r after → Keeps m r → Keeps m after)
+      → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r
+          → Keeps there.next r → Then r → Settles host Both first id m q r)
+      → {r : Process}
+      → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then r
+      → {m : State {abi = abi}} {q : Process} (there : Carries host Both id m q r)
+      → IsServed there.next r
+      → Keeps there.next r
+      → Settles host Both first id m q r
+  along-keeping _ _ _ home (Path.arrives then) there served keeps = home _ _ _ there served keeps then
+  along-keeping Keeps others own home (Path.goes _ went later) there served keeps = record {
+    there = there;
+    place = inside host Both first λ turn.
+        let it = finds there.shared served turn in
+        let alone = alone-there turn.shared it.served in
+        let passed = went turn.before it.stays alone turn.after turn.step in
+        let one = steps-on turn.shared it.served passed in
+        let still = subst⁻¹ (λ (m : State {abi = abi}). Keeps m turn.after) one.stood
+              (own passed (others there.shared served turn.kept keeps)) in
+        settled host Both first turn.step one.goes_on
+          (along-keeping Keeps others own home (later turn.before it.stays alone turn.after turn.step) one.carries one.served
+            still);
+  }
+
+  -- What the machine's kernel has filled for the call (`held`) stays as it is, since nobody else writes there.
   pub along-holding : {Then : Process → Type 0} (held : ℕ → Bool) (wanted : ℕ → ℕ)
       → ((a : ℕ) → held a ≡ true → is_pinned task a ≡ true)
       → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r
@@ -354,18 +381,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → IsServed there.next r
       → Holds id held wanted there.next
       → Settles host Both first id m q r
-  along-holding _ _ _ home (Path.arrives then) there served holds = home _ _ _ there served holds then
-  along-holding held wanted pins home (Path.goes _ went later) there served holds = record {
-    there = there;
-    place = inside host Both first λ turn.
-        let it = finds there.shared served turn in
-        let alone = alone-there turn.shared it.served in
-        let one = steps-on turn.shared it.served (went turn.before it.stays alone turn.after turn.step) in
-        let still = subst⁻¹ (Holds id held wanted) one.stood (still-holds there.shared served pins turn.kept holds) in
-        settled host Both first turn.step one.goes_on
-          (along-holding held wanted pins home (later turn.before it.stays alone turn.after turn.step) one.carries one.served
-            still);
-  }
+  along-holding held wanted pins =
+      along-keeping (λ m _. Holds id held wanted m) (λ shared served kept holds. still-holds shared served pins kept holds)
+        (λ _ holds. holds)
 
   pub along : {Then : Process → Type 0}
       → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r → Then r

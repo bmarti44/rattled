@@ -1,0 +1,710 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's start,** `Simulates.from_ready` at that piece (`starts-there`). The parent goes to `pthread_create`, which starts
+-- a thread or refuses, and then on to `pthread_detach` with the handle that it got.
+--
+-- The machine's kernel answers beside `pthread_create`'s first step. With a start the new thread is there on both sides from
+-- then on, and may run before its parent has the answer. The words behind that and `pthread_detach` are the process's alone, and
+-- the machine's parent is back in the program at the last of them.
+
+from Arm64.Execute use load, stored, wrap
+from Arm64.State use Registers
+from Arm64Threads.Process use Fate, Mover, is_among
+from Arm64Threads.Proofs.Buffers use assigned-own
+from Arm64Threads.Proofs.Stores use inside, is-inside
+from Arm64Threads.Proofs.Trees macos lawful use
+    Answer, Carries, Settles, inside as place-inside, not-born, settled, stands-still, then-carries, then-reached
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, Own, Writable, can_write, in_pages, page_bytes
+from MacosThreads.Process use
+    AsksForThread, Doing, Process, Step, Thread, argument, doing_of, frame_of, handle_word, lent_to_fill, registers_of, resumed,
+    view, with_detached, lent_to_read, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Assembler use Label, Placement
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Memory use load-stored8, load8-same
+from Rattle.macos_hosted.specs.Lemmas.Request use alone as off, frame-apart
+from Rattle.macos_hosted.specs.Lemmas.Starts use StartLayout, start-layout
+from Rattle.macos_hosted.specs.Services use rdx
+from Rattle.macos_hosted.specs.Threads use Begins, HasStarted, begins_after
+from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use follows-back
+from Rattle.macos_thread_calls.specs.Lemmas.Bare use KeepsFour, bare-enters
+from Rattle.macos_thread_calls.specs.Lemmas.Beginning use begins, begun_from
+from Rattle.macos_thread_calls.specs.Lemmas.Creating use
+    child-there, detaches, parent-stays, sees-same, start-returned, starts-or-refuses, stores-stay
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use fills-by, reads-by
+from Rattle.macos_thread_calls.specs.Lemmas.Parting use
+    HasDone, IsDetaching, detach-path, detaches-handle, refused-path, started-path
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use Detached, RefusedThread, Started
+from Rattle.macos_thread_calls.specs.Lemmas.Starting use
+    IsCreating, creates-at, creates-below, creates-child, creates-plainly, creates-with, starts-path
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone, IsShown, Stays
+from Rattle.macos_threads.specs.Beside use IsBorn, IsKept, Leaves, Onward, Place, Reached, Turn
+from Rattle.macos_threads.specs.Lemmas.Births use id-old, is-born, known-old, next, room-old
+from Rattle.macos_threads.specs.Lemmas.Detaching use detached-agrees, detached-kept, detached-entry, detached-follows
+from Rattle.macos_threads.specs.Lemmas.Enters use enters-own
+from Rattle.macos_threads.specs.Lemmas.Fitting use same-or-not
+from Rattle.macos_threads.specs.Lemmas.Handles use IsChild, child-doing, child-kept, child-resumed, child-went
+from Rattle.macos_threads.specs.Lemmas.Inside use frame-filled, resumed-leaves
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Newborn use five-downs, newborn-place, downs, five-copies
+from Rattle.macos_threads.specs.Lemmas.Refusing use counted, refusal
+from Rattle.macos_threads.specs.Lemmas.Returned use bare-comes
+from Rattle.macos_threads.specs.Lemmas.Rounds use follows-itself, into-piece, no_list, returns-only
+from Rattle.macos_threads.specs.Lemmas.Routines use routine-deep-loads, routine-deep-stores, routine-reads
+from Rattle.macos_threads.specs.Lemmas.Shifts use one-of, or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, along, along-keeping, alone-there, comes-home, finds, loads_in
+from Rattle.macos_threads.specs.Lemmas.Viewing use
+    below-in-room, errno-in-room, frame-within, is_saved, room-unknown, saved-below
+from Rattle.macos_threads.specs.Lemmas.Within use room-landed, room-unfilled, room-unread
+from Rattle.macos_threads.specs.Relation use
+    Agreeing, Agrees, CanWork, State, is_below, is_in_call, registers_in, room_of, room_size
+from Rattle.macos_threads.specs.Threads use macos
+from Rattle.runtime.specs.Kernel use AsksForThread as AsksHere, leave_record, in_order, take_handle
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use starts_thread
+from RattleThreads.Machine use
+    Host, Label as Event, Task, answered, entered, in_kernel, other_step, ready, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some, none-ne-some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+-- Nothing is in no list.
+no-one : {A : Type 0} (a : ℕ) → no_list a ≡ true → A
+no-one _ never = absurd (false≢true never)
+
+no-more : {A : Type 0} (a : ℕ) → is_among [] a ≡ true → A
+no-more _ never = absurd (false≢true never)
+
+off-range : (start size a : ℕ) → (in_range (range start size) a ≡ true → ⊥) → (a < start) ⊎ (start + size ≤ a)
+off-range start size a isn't = cond-split (ltb a start)
+    (λ is. inl ((ltb-eq-true_iff a start).0 is))
+    (λ above. cond-split (ltb a (start + size))
+      (λ below. absurd (isn't
+        (inside start size a ((ltb-eq-false_iff a start).0 above) ((ltb-eq-true_iff a (start + size)).0 below))))
+      (λ past. inr ((ltb-eq-false_iff a (start + size)).0 past)))
+
+has-byte : (found : Option ℕ) → is_some found ≡ true → (x : ℕ) × (found ≡ some x)
+has-byte none never = absurd (false≢true never)
+has-byte (some x) _ = (x, refl)
+
+abbrev is_serving : Doing → Bool
+is_serving (Doing.serving _) = true
+is_serving _ = false
+
+serving-there : {own : Own} → Doing.serving own ≡ Doing.absent → ⊥
+serving-there same = false≢true (sym (ap is_serving same))
+
+-- Barriers don't matter for where a word is.
+barriers : (4 * length (in_order take_handle)) % 4 ≡ 0
+barriers = omega only tt
+
+-- ## The piece
+
+-- Where the program's start of a thread stands. The runtime's words before it are the program's own stores to the region.
+pub record IsStartAt (image : Image) (bound : (address : ℕ) → Option Callee) (a : ℕ) : Type 0 where
+  pub at : Placement
+  pub has_code : HasCode image at.image
+  pub child : Label
+  pub done : Label
+  pub to : ℕ
+  pub piece : AsksHere child done at a to
+  pub is_aligned : a % 4 ≡ 0
+  pub is_low : to < 2 ^ 47
+  pub creates : Reaches image at bound 18 Own.spawn
+  pub detaches : Reaches image at bound 19 Own.detach
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Event) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true)
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (reached : Reached host first (Agreeing host bound) now) (at : now.tasks id ≡ ready (registers_of p id))
+    (running : doing_of p id ≡ Doing.running) (here : IsStartAt host.image bound (registers_of p id).pc)
+    (asks : host.kernel.service_at (registers_of p id) ≡ some starts_thread)
+    (takes : (result : ℤ) (after : Registers) → HasStarted (registers_of p id) result after
+      → host.kernel.Resumes (registers_of p id) result after)
+    (forks : (child : Registers) → Begins (registers_of p id) child → host.kernel.Forks (registers_of p id) child) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev start : Registers
+  start = registers_of p id
+
+  abbrev may_load : ℕ → Bool
+  may_load = loads_in host.image start no_list
+
+  abbrev may_store : ℕ → Bool
+  may_store = is_below p.frame_room start
+
+  abbrev asked_task : Task (processor_of arm64_program abi)
+  asked_task = in_kernel start starts_thread entered
+
+  abbrev has_answer : ℤ → Task (processor_of arm64_program abi)
+  has_answer result = in_kernel start starts_thread (answered result)
+
+  -- The machine stands at `task` while the process does the rest.
+  abbrev IsServed : Task (processor_of arm64_program abi) → State {abi = abi} → Process → Type 0
+  IsServed task = IsServedAt host bound first id task p.frame_room
+
+  abbrev IsAlone : Process → Type 0
+  IsAlone q = IsLeftAlone host.image may_load may_store q id
+
+  -- The thread at `pthread_create`, or in it.
+  abbrev IsThere : Doing → Process → Type 0
+  IsThere = IsCreating host.image here.at may_load may_store (view p id) id
+
+  can : CanWork p id start
+  can = it.can_work id start (ap registers_in at)
+
+  deep : 144 ≤ start.sp % 2 ^ 64
+  deep = omega only can.is_deep.0
+
+  laid : StartLayout host.image here.at here.child here.done start.pc here.to
+  laid = start-layout {image = host.image} {at = here.at} here.has_code here.piece
+
+  all-sound : {m : State {abi = abi}} {q : Process} → Both m q → Reached host first Both m → (who : ThreadId) → IsSound host m who
+  all-sound shared (labels, steps) who = sound labels _ steps shared.goes_on.0 who
+
+  -- ## Its turns
+
+  mod _ {task : Task (processor_of arm64_program abi)} (has : registers_in task ≡ some start) (in_call : is_in_call task ≡ true)
+      (awake : (a : ℕ) → machine_sleeps_at a task ≡ false) where
+    at-turn : {m : State {abi = abi}} {q : Process} → Both m q → IsServed task m q → (turn : Turn host first Both id m q)
+        → IsServed task turn.middle turn.before × Stays may_load id q turn.before × IsAlone turn.before
+    at-turn shared served turn =
+        let found = finds sound id {before = start} {task = task} has in_call awake p.frame_room no_list
+              (λ a never. no-one a never) (λ a never _. no-one a never) shared served turn in
+        (found.served, found.stays,
+          alone-there sound id {before = start} {task = task} has in_call awake p.frame_room no_list (λ a never. no-one a never)
+            (λ a never _. no-one a never) turn.shared found.served)
+
+    -- What is below SP at a function of its is in its room, and so is the handle's word.
+    its-frame : {m : State {abi = abi}} {q : Process} → Both m q → IsServed task m q
+        → start.sp % 2 ^ 64 - 144 ≤ (registers_of q id).sp % 2 ^ 64 → (registers_of q id).sp % 2 ^ 64 ≤ start.sp % 2 ^ 64
+        → Writable q.pages (frame_of q id) × ((a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
+    its-frame shared served above under =
+        let its = ap registers_in served.has_task ∙ has in
+        let (writes, below) = frame-within shared id its above under in
+        (writes, λ a is. below-in-room shared id its a (below a is))
+
+  -- ## At `pthread_create`
+
+  still-there : {doing : Doing} {q now : Process} → Stays may_load id q now → IsThere doing q → IsThere doing now
+  still-there stays there = record {
+    at_call = there.at_call;
+    ready = there.ready;
+    stands = there.stands;
+    called = still-called stays there.called;
+    keeps = subst⁻¹ (KeepsFour there.at_call.registers) (ap (λ (it : Thread). it.registers) stays.thread) there.keeps;
+  }
+
+  bounds : {doing : Doing} {q : Process} → IsThere doing q
+      → (start.sp % 2 ^ 64 - 144 ≤ (registers_of q id).sp % 2 ^ 64) × ((registers_of q id).sp % 2 ^ 64 ≤ start.sp % 2 ^ 64)
+  bounds there = let sp = creates-below there deep in (omega only sp, omega only sp)
+
+  -- The handle comes right below the SP that the program had.
+  handle-below : (room : ℕ) {doing : Doing} {q : Process} → IsThere doing q
+      → (a : ℕ) → is_among [ handle_word q id ] a ≡ true → is_below room start a ≡ true
+  handle-below room {q = q} there a is = elim (one-of (in_range (handle_word q id) a) false is) [
+    | inl on ↦
+        let (from, to) = is-inside (argument q id 0) 8 a on in
+        let place = creates-at there in
+        inside (start.sp % 2 ^ 64 - room_size room) (room_size room) a (omega only (from, place, deep))
+          (omega only (to, place, deep))
+    | inr never ↦ absurd (false≢true never)
+  ]
+
+  mod _ {task : Task (processor_of arm64_program abi)} (has : registers_in task ≡ some start) (in_call : is_in_call task ≡ true)
+      (awake : (a : ℕ) → machine_sleeps_at a task ≡ false) where
+    handle-in-room : {m : State {abi = abi}} {q : Process} {doing : Doing} → Both m q → IsServed task m q → IsThere doing q
+        → (a : ℕ) → is_among [ handle_word q id ] a ≡ true → room_of m q id a ≡ true
+    handle-in-room {q = q} shared served there a is =
+        below-in-room shared id (ap registers_in served.has_task ∙ has) a (handle-below q.frame_room there a is)
+
+    lent-in-room : {m : State {abi = abi}} {q : Process} {doing : Doing} → Both m q → IsServed task m q → IsThere doing q
+        → (a : ℕ) → is_among [ frame_of q id, handle_word q id ] a ≡ true → room_of m q id a ≡ true
+    lent-in-room {q = q} shared served there a is =
+        elim (one-of (in_range (frame_of q id) a) (is_among [ handle_word q id ] a) is) [
+          | inl frame ↦ (its-frame has in_call awake shared served (bounds there).0 (bounds there).1).1 a frame
+          | inr handle ↦ handle-in-room shared served there a handle
+        ]
+
+    -- What `pthread_create` leaves in memory, but for the handle, is what the thread saw before.
+    stored-beside : {m : State {abi = abi}} {q : Process} {doing : Doing} (word : ℕ) → Both m q → IsServed task m q
+        → IsThere doing q
+        → ((c x : ℕ) → host.image.bytes c ≡ some x
+            → stored 8 (argument q id 0) word (seen_by q.memory id) c ≡ seen_by q.memory id c)
+          × ((there : IsThere doing q) (c : ℕ) → c < there.at_call.registers.sp % 2 ^ 64
+            → stored 8 (argument q id 0) word (seen_by q.memory id) c ≡ seen_by q.memory id c)
+    stored-beside {q = q} word shared served there =
+        (λ c x holds. stored-outside 8 (argument q id 0) word (seen_by q.memory id) c
+            (off-range (argument q id 0) 8 c λ on.
+              room-unknown shared id c (handle-in-room shared served there c (or-first (in_range (handle_word q id) c) on))
+                (or-first (host.is_loaded c) (shared.image c x holds).0)),
+         λ there c below. stored-outside 8 (argument q id 0) word (seen_by q.memory id) c
+            (inl (omega only (below, there.ready.sp, creates-at there))))
+
+  -- **The thread goes into it.**
+  enters-create : {m : State {abi = abi}} {q r : Process} → Both m q → IsServed asked_task m q → IsThere Doing.running q
+      → IsAlone q → Step q (Mover.by_thread id) r
+      → (r ≡ with_doing q id (Doing.serving Own.spawn)) × IsThere (Doing.serving Own.spawn) r
+  enters-create {q = q} {r = r} shared served there alone step =
+      let every = all-sound shared served.reached in
+      let idle : lent_to_fill q id ≡ [] = fills-by q id there.called.is_doing in
+      let in_room = handle-in-room {task = asked_task} refl refl (λ _. refl) shared served there in
+      let (is, called) =
+            (bare-enters ordered there.stands there.called alone refl (record {
+              reads_apart = λ a never. no-more a never;
+              fills_apart = λ a is.
+                  (room-unfilled shared every id a idle (in_room a is), room-unread shared every id a (in_room a is));
+              none_waits = λ other a differs is. room-landed shared every id other a differs (in_room a is);
+            })).1 r step in
+      let same : registers_of r id ≡ registers_of q id =
+            ap (λ (r : Process). registers_of r id) is
+            ∙ ap (λ (it : Thread). it.registers)
+                (assigned-own q.threads id (record (q.threads id) { doing = Doing.serving Own.spawn })) in
+      (is, record {
+        at_call = there.at_call;
+        ready = there.ready;
+        stands = there.stands;
+        called = called;
+        keeps = subst⁻¹ (KeepsFour there.at_call.registers) same there.keeps;
+      })
+
+  -- What macOS asks of the call.
+  asks-create : {m : State {abi = abi}} {q : Process} {doing : Doing} → Both m q → IsServed asked_task m q → IsThere doing q
+      → AsksForThread q id
+  asks-create {q = q} shared served there =
+      let its = ap registers_in served.has_task in
+      let work = shared.can_work id start its in
+      let place = creates-at there in
+      let sp = creates-below there deep in
+      record {
+        has_no_attributes = creates-plainly there;
+        may_fill = λ i early.
+            let a = argument q id 0 + i in
+            let on = inside (argument q id 0) 8 a (omega only tt) (omega only early) in
+            subst (λ a. can_write q.pages a ≡ true) {x = a} {y = wrap a} (omega only (early, place, work.is_deep.1))
+              (work.has_rights a (handle-below q.frame_room there a (or-first (in_range (handle_word q id) a) on))).0;
+        is_off_frame =
+            off (frame-apart ((registers_of q id).sp % 2 ^ 64) q.frame_room (argument q id 0) 8
+              (omega only (sp, work.is_deep.0)) (inr (omega only (sp, place))));
+      }
+
+  -- ## Home
+
+  -- **The machine goes back to the program,** with the answer that it got.
+  goes-home : (result : ℤ) {b : One.Process} {m : State {abi = abi}} {x r : Process} (there : Carries host Both id m x r)
+      → IsServed (has_answer result) there.next r
+      → Ends may_load id (HasDone host.image may_load may_store (view p id) b result) r
+      → IsSettled r id
+      → Settles host Both first id m x r
+  goes-home result {r = r} there served ends quiet =
+      let same : registers_of r id ≡ ends.copy.registers = ends.follows.registers in
+      let same_sp : start.sp ≡ (registers_of r id).sp =
+            omega (can.is_low, ends.there.stack, ap (λ (s : Registers). s.sp) same) in
+      let last = comes-home there.shared (ap registers_in served.has_task) same_sp ends.is_running quiet.quiet quiet.landed
+            (returns-only there.shared.goes_on.0 served.has_task
+              (takes result (registers_of r id) (subst⁻¹ (HasStarted start result) same ends.there.has_started))) in
+      record { there = then-carries host Both there last.there; place = last.place }
+
+  -- ## It refuses
+
+  refuses-there : {m : State {abi = abi}} {q r : Process} → Both m q → IsServed asked_task m q
+      → IsThere (Doing.serving Own.spawn) q → IsAlone q → RefusedThread q id r
+      → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+  refuses-there {m} {q} {r} shared served there alone did =
+      let doing = there.called.is_doing in
+      let (landed, quiet) = (there.called.settled.landed, there.called.settled.quiet) in
+      let after : Process = resumed q id did.one.registers did.writes in
+      let calls = ap is_in_call served.has_task in
+      let awake = λ (a : ℕ). ap (machine_sleeps_at a) served.has_task in
+      let framed = its-frame {task = asked_task} refl refl (λ _. refl) shared served (bounds there).0 (bounds there).1 in
+      let (agrees, kept) = resumed-leaves shared id calls awake did.one.registers did.writes
+            (λ a is. lent-in-room {task = asked_task} refl refl (λ _. refl) shared served there a
+              (ap (λ parts. is_among parts a) (sym (fills-by q id doing)) ∙ is)) did.back.is_written in
+      let own = assigned-own q.threads id (record (q.threads id) {
+            registers = did.one.registers;
+            doing = Doing.running;
+            kernel_read = lent_to_read q id;
+          }) in
+      let (other, has_answer_there) = refusal agrees id served.has_task (ap (λ (it : Thread). it.doing) own)
+            (ap (λ (it : Thread). it.kernel_read) own ∙ reads-by q id doing ∙ ap (λ reads. reads ++ []) quiet) (did.error - 1) in
+      let whole : Carries host Both id m q (counted after) = then-carries host Both (stands-still host Both agrees kept) other in
+      let beside = stored-beside {task = asked_task} refl refl (λ _. refl) did.word shared served there in
+      let returned = (bare-comes ordered there.stands there.called there.keeps alone framed.0 did.back beside.0
+            (λ c _ below. beside.1 there c below)).0 in
+      let (follows, runs) = follows-back {readable = may_load} landed did.back shared.is_alive in
+      let follows_last : Follows may_load did.one (counted after) id = record {
+            registers = follows.registers;
+            shows = follows.shows;
+            are_bytes = follows.are_bytes;
+            errno_at = follows.errno_at;
+            frame_room = follows.frame_room;
+            bound = follows.bound;
+            is_alive = follows.is_alive;
+          } in
+      let path = refused-path {image = host.image} {at = here.at} {readable = may_load} {writable = may_store} {p = view p id}
+            ordered here.has_code (routine-reads host.image can) here.piece here.is_aligned here.is_low
+            (routine-deep-loads host.image can) (routine-deep-stores host.image can) there.ready there.stands returned did.answer
+            did.is_error.0 did.is_error.1 follows_last runs in
+      subst⁻¹ (λ (r : Process). Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)) did.is
+        (along sound id {before = start} {task = has_answer (negsuc (did.error - 1))} refl refl (λ _. refl) p.frame_room no_list
+          (λ a never. no-one a never) (λ a never _. no-one a never)
+          (λ _ _ _ there served (ends, quiet). goes-home (negsuc (did.error - 1)) there served ends quiet) path whole
+          (record {
+            reached = then-reached host Both first served.reached whole.steps;
+            has_task = has_answer_there;
+            has_room = served.has_room;
+          }),
+         whole.shared.goes_on.1)
+
+  -- ## It starts one
+
+  -- The parent has to detach the new thread, and will know it by this handle.
+  mod _ (child : ThreadId) (handle : ℕ) (small : handle < 2 ^ 64) where
+    abbrev IsMine : Process → Type 0
+    IsMine = IsChild id child handle
+
+    -- ### In `pthread_detach`
+
+    -- `b` is the thread's process where `pthread_create` has returned, with the handle in memory.
+    mod _ (b : One.Process) (held : load 8 (start.sp % 2 ^ 64 - 16) b.bytes ≡ handle) where
+      abbrev IsParting : Doing → Process → Type 0
+      IsParting doing q = IsDetaching host.image here.at may_load may_store (view p id) b id doing q × IsMine q
+
+      still-parting : {doing : Doing} {m next : State {abi = abi}} {q now : Process} → IsKept id m q next now
+          → Stays may_load id q now → IsParting doing q → IsParting doing now
+      still-parting kept stays (there, mine) = (record {
+        at_call = there.at_call;
+        holds = there.holds;
+        stands = there.stands;
+        called = still-called stays there.called;
+        keeps = subst⁻¹ (KeepsFour there.at_call.registers) (ap (λ (it : Thread). it.registers) stays.thread) there.keeps;
+      }, child-kept kept mine)
+
+      sp-parting : {doing : Doing} {q : Process} → IsParting doing q
+          → (start.sp % 2 ^ 64 - 144 ≤ (registers_of q id).sp % 2 ^ 64)
+            × ((registers_of q id).sp % 2 ^ 64 ≤ start.sp % 2 ^ 64)
+      sp-parting (there, _) =
+          let sp = ap (λ (s : Registers). s.sp % 2 ^ 64) there.called.follows.registers ∙ there.called.arrived.sp in
+          (omega only (sp, there.holds.sp), omega only (sp, there.holds.sp))
+
+      enters-detach : {q r : Process} → IsParting Doing.running q → IsAlone q → Step q (Mover.by_thread id) r
+          → (r ≡ with_doing q id (Doing.serving Own.detach)) × IsParting (Doing.serving Own.detach) r
+      enters-detach {q} {r} (there, mine) alone step =
+          let (is, called) =
+                (bare-enters ordered there.stands there.called alone refl (record {
+                  reads_apart = λ a never. no-more a never;
+                  fills_apart = λ a never. no-more a never;
+                  none_waits = λ _ a _ never. no-more a never;
+                })).1 r step in
+          let same : registers_of r id ≡ registers_of q id =
+                ap (λ (r : Process). registers_of r id) is
+                ∙ ap (λ (it : Thread). it.registers)
+                    (assigned-own q.threads id (record (q.threads id) { doing = Doing.serving Own.detach })) in
+          (is, record {
+            at_call = there.at_call;
+            holds = there.holds;
+            stands = there.stands;
+            called = called;
+            keeps = subst⁻¹ (KeepsFour there.at_call.registers) same there.keeps;
+          }, subst⁻¹ IsMine is (child-doing q id (Doing.serving Own.detach) mine))
+
+      -- **It lets the thread go,** which the machine doesn't know.
+      parts : {m : State {abi = abi}} {q r : Process} → Both m q → IsServed (has_answer (pos 1)) m q
+          → IsParting (Doing.serving Own.detach) q → IsAlone q → Step q (Mover.by_thread id) r
+          → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+      parts {m} {q} {r} shared served (there, mine) alone step =
+          let doing = there.called.is_doing in
+          let did : Detached q id r = detaches {q = q} {id = id} alone.agrees.holds_bytes {other = child} doing (record {
+                is_named = detaches-handle there ∙ ap (λ (n : ℕ). n % 2 ^ 64) held ∙ omega only small ∙ sym mine.1;
+                is_its = mine.0;
+              }) r step in
+          let after : Process = resumed q id did.one.registers did.writes in
+          let calls = ap is_in_call served.has_task in
+          let awake = λ (a : ℕ). ap (machine_sleeps_at a) served.has_task in
+          let (above, under) = sp-parting (there, mine) in
+          let framed = its-frame {task = has_answer (pos 1)} refl refl (λ _. refl) shared served above under in
+          let (agrees, kept) = resumed-leaves shared id calls awake did.one.registers did.writes
+                (frame-filled shared id calls awake Own.detach doing refl framed.1) did.back.is_written in
+          let its = (child-resumed {id = id} {child = did.other} {handle = (q.threads did.other).handle} q id did.one.registers
+                did.writes (did.asks.is_its, refl)).0 in
+          let left : Process = with_detached after did.other in
+          let whole : Carries host Both id m q left =
+                then-carries host Both (stands-still host Both agrees kept)
+                  (stands-still host Both (detached-agrees agrees id did.other its) (detached-kept agrees id did.other its)) in
+          let returned =
+                (bare-comes ordered there.stands there.called there.keeps alone framed.0 did.back (λ _ _ _. refl)
+                  (λ _ _ _. refl)).0 in
+          let (follows, runs) = follows-back {readable = may_load} there.called.settled.landed did.back shared.is_alive in
+          let path = started-path {image = host.image} {at = here.at} {readable = may_load} {writable = may_store}
+                {p = view p id} ordered here.has_code (routine-reads host.image can) here.piece here.is_aligned here.is_low
+                (routine-deep-loads host.image can) (routine-deep-stores host.image can) there.holds there.stands returned
+                (detached-follows after did.other id follows)
+                (detached-entry after did.other id (λ (thread : Thread). thread.doing) refl ∙ runs) in
+          subst⁻¹ (λ (r : Process). Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)) did.is
+            (along sound id {before = start} {task = has_answer (pos 1)} refl refl (λ _. refl) p.frame_room no_list
+              (λ a never. no-one a never) (λ a never _. no-one a never)
+              (λ _ _ _ there served (ends, quiet). goes-home (pos 1) there served ends quiet) path whole
+              (record { reached = served.reached; has_task = served.has_task; has_room = served.has_room }),
+             whole.shared.goes_on.1)
+
+      at-detach : {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r)
+          → IsServed (has_answer (pos 1)) there.next r → IsParting Doing.running r → Settles host Both first id m q r
+      at-detach =
+          enters-own sound id {start = start} {task = has_answer (pos 1)} refl refl (λ _. refl) p.frame_room Own.detach
+            {At = IsParting}
+            (λ _ _ kept stays there. still-parting kept stays there)
+            (λ _ there. sp-parting there)
+            (λ _ _ _ _ _. (λ a never. no-more a never, λ a never. no-more a never))
+            (λ _ _ _ _ _ there alone step. enters-detach there alone step)
+            (λ _ _ _ there served parting. record {
+              there = there;
+              place = place-inside host Both first λ turn.
+                  let (still_served, stays, alone) =
+                        at-turn {task = has_answer (pos 1)} refl refl (λ _. refl) there.shared served turn in
+                  let (settles, goes_on) =
+                        parts turn.shared still_served (still-parting turn.kept stays parting) alone turn.step in
+                  settled host Both first turn.step goes_on settles;
+            })
+
+    -- ### Back from `pthread_create`
+
+    returns-there : {m : State {abi = abi}} {q r : Process} → Both m q → IsServed (has_answer (pos 1)) m q
+        → IsThere (Doing.started child) q → IsMine q → IsAlone q → Step q (Mover.by_thread id) r
+        → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+    returns-there {m} {q} {r} shared served there mine alone step =
+        let doing = there.called.is_doing in
+        let (one, writes, back, answer, is) = start-returned doing alone.agrees.holds_bytes r step in
+        let after : Process = resumed q id one.registers writes in
+        let calls = ap is_in_call served.has_task in
+        let awake = λ (a : ℕ). ap (machine_sleeps_at a) served.has_task in
+        let framed = its-frame {task = has_answer (pos 1)} refl refl (λ _. refl) shared served (bounds there).0
+              (bounds there).1 in
+        let (agrees, kept) = resumed-leaves shared id calls awake one.registers writes
+              (λ a is. lent-in-room {task = has_answer (pos 1)} refl refl (λ _. refl) shared served there a
+                (ap (λ parts. is_among parts a) (sym (fills-by q id doing)) ∙ is)) back.is_written in
+        let beside = stored-beside {task = has_answer (pos 1)} refl refl (λ _. refl) (q.threads child).handle shared served
+              there in
+        let (returned, rest) = bare-comes ordered there.stands there.called there.keeps alone framed.0 back beside.0
+              (λ c _ below. beside.1 there c below) in
+        let place = creates-at there in
+        let held : load 8 (start.sp % 2 ^ 64 - 16) one.bytes ≡ handle =
+              load8-same (start.sp % 2 ^ 64 - 16) one.bytes
+                (stored 8 (argument q id 0) (q.threads child).handle (seen_by q.memory id))
+                (λ c above below.
+                  rest c ((routine-deep-stores host.image can).each c (omega only above) (omega only (below, deep)))
+                    (omega only (above, there.ready.sp, deep)) (omega only (below, can.is_deep.1)))
+              ∙ ap (λ (a : ℕ). load 8 a (stored 8 (argument q id 0) (q.threads child).handle (seen_by q.memory id))) (sym place)
+              ∙ load-stored8 (argument q id 0) (q.threads child).handle (seen_by q.memory id)
+              ∙ ap (λ (n : ℕ). n % 2 ^ 64) mine.1 ∙ omega only small in
+        let bound_is : one.bound ≡ bound = ap (λ (r : One.Process). r.bound) back.changes_only ∙ shared.binds in
+        let (follows, runs) = follows-back {readable = may_load} there.called.settled.landed back shared.is_alive in
+        let path = detach-path {image = host.image} {at = here.at} {readable = may_load} {writable = may_store} {p = view p id}
+              ordered here.has_code (routine-reads host.image can) here.piece here.is_aligned here.is_low
+              (routine-deep-loads host.image can) (routine-deep-stores host.image can) there.ready there.stands returned answer
+              (subst⁻¹ (λ bound. Reaches host.image here.at bound 19 Own.detach) bound_is here.detaches) follows runs in
+        subst⁻¹ (λ (r : Process). Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)) is
+          (along-keeping sound id {before = start} {task = has_answer (pos 1)} refl refl (λ _. refl) p.frame_room no_list
+            (λ a never. no-one a never) (λ a never _. no-one a never) (λ _ r. IsMine r)
+            (λ _ _ kept mine. child-kept kept mine) (λ went mine. child-went went mine)
+            (λ _ _ _ there served mine parting. at-detach one held there served (parting, mine)) path
+            (stands-still host Both agrees kept)
+            (record { reached = served.reached; has_task = served.has_task; has_room = served.has_room })
+            (child-resumed q id one.registers writes mine),
+           agrees.goes_on.1)
+
+    -- **Where the parent is once the thread is started,** whatever that one does already.
+    started-place : {m : State {abi = abi}} {q : Process} → Both m q → IsServed (has_answer (pos 1)) m q
+        → IsThere (Doing.started child) q → IsMine q → Place host first Both id false m q
+    started-place shared served there mine = place-inside host Both first λ turn.
+        let (still_served, stays, alone) = at-turn {task = has_answer (pos 1)} refl refl (λ _. refl) shared served turn in
+        let (settles, goes_on) =
+              returns-there turn.shared still_served (still-there stays there) (child-kept turn.kept mine) alone turn.step in
+        settled host Both first turn.step goes_on settles
+
+  -- ### The first step
+
+  -- What the parent looks at is as it was, since the new thread's pages were free.
+  still-created : {m : State {abi = abi}} {q r : Process} (shared : Both m q) (served : IsServed asked_task m q)
+      (there : IsThere (Doing.serving Own.spawn) q) (is : Started q id r) → IsThere (Doing.started q.count) r
+  still-created {m} {q} {r} shared served there is =
+      let its : m.tasks id ≡ asked_task = served.has_task in
+      let old : id ≡ q.count → ⊥ = λ same.
+            none-ne-some start
+              (sym (ap registers_in ((shared.faces id).is_absent.0 (shared.unused id (omega only same)).0))
+                ∙ ap registers_in its) in
+      let parent = parent-stays is old in
+      let same = sym (ap (λ (it : Thread). it.registers) parent) in
+      let called = there.called in
+      let follows = called.follows in
+      let off_room : (a : ℕ) → room_of m q id a ≡ true → in_pages is.first is.count (a / page_bytes) ≡ false =
+            room-old shared id its called.settled.landed called.settled.quiet
+              (lent-in-room {task = asked_task} refl refl (λ _. refl) shared served there) is id in
+      let off_known : (a : ℕ) → is_known host m a ≡ true → in_pages is.first is.count (a / page_bytes) ≡ false =
+            known-old shared id its called.settled.landed called.settled.quiet
+              (lent-in-room {task = asked_task} refl refl (λ _. refl) shared served there) is in
+      let off_pages : (a : ℕ) → IsShown may_load called.copy.errno_at a
+            → in_pages is.first is.count (a / page_bytes) ≡ false = λ a. elim [
+              | inr errno ↦ off_room a (errno-in-room shared id (ap registers_in its) a
+                    (subst⁻¹ (λ at. in_range (range at 4) a ≡ true) follows.errno_at errno))
+              | inl may ↦ elim (one-of (is_some (host.image.bytes a)) (is_saved start a || no_list a) may) [
+                  | inl image ↦
+                      let (x, holds) = has-byte (host.image.bytes a) image in
+                      off_known a (or-first (host.is_loaded a) (shared.image a x holds).0)
+                  | inr other ↦ elim (one-of (is_saved start a) (no_list a) other) [
+                      | inl saved ↦
+                          off_room a (below-in-room shared id (ap registers_in its) a
+                            (saved-below shared id (ap registers_in its) a saved))
+                      | inr never ↦ no-one a never
+                    ]
+                ]
+            ] in
+      record {
+        at_call = there.at_call;
+        ready = there.ready;
+        stands = there.stands;
+        called = record {
+          copy = called.copy;
+          arrived = called.arrived;
+          follows = record {
+            registers = sym same ∙ follows.registers;
+            shows = λ a shown. sees-same is id old a (off_pages a shown) ∙ follows.shows a shown;
+            are_bytes = follows.are_bytes;
+            errno_at = ap (λ (it : Thread). it.errno_at) parent ∙ follows.errno_at;
+            frame_room = ap (λ (r : Process). r.frame_room) is.is ∙ follows.frame_room;
+            bound = ap (λ (r : Process). r.bound) is.is ∙ follows.bound;
+            is_alive = follows.is_alive;
+          };
+          is_doing = ap (λ (it : Thread). it.doing) parent;
+          settled = record {
+            landed = stores-stay is id old ∙ called.settled.landed;
+            quiet = ap (λ (it : Thread). it.kernel_read) parent ∙ called.settled.quiet;
+          };
+        };
+        keeps = subst (KeepsFour there.at_call.registers) same there.keeps;
+      }
+
+  bears-there : {m : State {abi = abi}} {q r : Process} → Both m q → IsServed asked_task m q
+      → IsThere (Doing.serving Own.spawn) q → Started q id r
+      → Answer host Both first id m q r
+  bears-there {m} {q} {r} shared served there is =
+      let its = served.has_task in
+      let landed = there.called.settled.landed in
+      let quiet = there.called.settled.quiet in
+      let framed = lent-in-room {task = asked_task} refl refl (λ _. refl) shared served there in
+      let born = is.child.registers in
+      let is_low : start.pc + begins_after < 2 ^ 47 = omega only (laid.ends, here.is_low) in
+      let at_code : born.pc ≡ start.pc + begins_after - 20 = is.is_born.at_code ∙ creates-child there in
+      let has_region : born.x 0 % 2 ^ 64 ≡ rdx start = omega only (is.is_born.has_argument, creates-with there) in
+      let borne = is-born shared id its landed quiet framed is
+            (forks (begun_from born) (begins at_code (omega only tt) is_low has_region)) in
+      let child : ThreadId = q.count in
+      let old : id ≡ child → ⊥ = id-old shared id its landed quiet framed is in
+      let there_too : (next shared id its landed quiet framed is).tasks id ≡ has_answer (pos 1) = borne.parent_has in
+      let entry = child-there is in
+      let runs : doing_of r child ≡ Doing.running = ap (λ (it : Thread). it.doing) entry ∙ is.is_born.is_new.0 in
+      let place : (registers_of r child).pc ≡ start.pc + begins_after - 20 =
+            ap (λ (it : Thread). it.registers.pc) entry ∙ at_code in
+      let child_place : Place host first Both child false (next shared id its landed quiet framed is) r =
+            newborn-place {bound = bound} sound ordered child {begun = begun_from born} 5 (record {
+              has_task = borne.new_has;
+              words = subst (λ words. HasWords host.image (registers_of r child).pc words) (sym five-copies)
+                  (subst (λ a. HasWords host.image a leave_record) (omega only place) laid.leaves_record);
+              is_aligned = omega only (place, here.is_aligned, barriers);
+              is_low = omega only (place, is_low);
+              becomes = ap (λ (it : Thread). downs 5 it.registers) entry ∙ five-downs born;
+              is_running = runs;
+            }) in
+      record {
+        next = next shared id its landed quiet framed is;
+        labels = [ other_step ];
+        steps = borne.steps;
+        leaves = Leaves.goes_on borne.shared.goes_on.1 borne.shared (λ other differs. elim (same-or-not other child) [
+          | inl same ↦ inr (subst⁻¹ (λ who. IsBorn who q r) same borne.is_born)
+          | inr isn't ↦ inl (borne.kept other differs isn't)
+        ]);
+        place = λ _.
+            started-place child is.child.handle is.is_born.is_new.4 borne.shared
+              (record {
+                reached = then-reached host Both first served.reached borne.steps;
+                has_task = there_too;
+                has_room = ap (λ (r : Process). r.frame_room) is.is ∙ served.has_room;
+              })
+              (still-created shared served there is) borne.knows;
+        born = λ who _ birth. elim (same-or-not who child) [
+          | inl same ↦
+              subst⁻¹ (λ who. Place host first Both who false (next shared id its landed quiet framed is) r) same child_place
+          | inr isn't ↦ elim (same-or-not who id) [
+              | inl same ↦
+                  absurd (serving-there (sym there.called.is_doing
+                    ∙ subst (λ who. doing_of q who ≡ Doing.absent) same birth.was_absent))
+              | inr differs ↦ absurd (not-born (borne.kept who differs isn't) birth)
+            ]
+        ];
+      }
+
+  -- ## The whole piece
+
+  at-create : {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServed asked_task there.next r
+      → IsThere Doing.running r → Settles host Both first id m q r
+  at-create =
+      enters-own sound id {start = start} {task = asked_task} refl refl (λ _. refl) p.frame_room Own.spawn {At = IsThere}
+        (λ _ _ _ stays there. still-there stays there)
+        (λ _ there. bounds there)
+        (λ m q shared served there.
+          (λ a is. or-second (is_being_filled (m.tasks id) a)
+              (handle-in-room {task = asked_task} refl refl (λ _. refl) shared served there a is),
+            λ a never. no-more a never))
+        (λ _ _ _ shared served there alone step. enters-create shared served there alone step)
+        (λ _ _ _ there served creating. record {
+          there = there;
+          place = place-inside host Both first λ turn.
+              let (still_served, stays, alone) = at-turn {task = asked_task} refl refl (λ _. refl) there.shared served turn in
+              let still = still-there stays creating in
+              elim (starts-or-refuses alone.agrees.holds_bytes still.called.is_doing (asks-create turn.shared still_served still)
+                turn.after turn.step) [
+                | inl started ↦ bears-there turn.shared still_served still started
+                | inr refused ↦
+                    let (settles, goes_on) = refuses-there turn.shared still_served still alone refused in
+                    settled host Both first turn.step goes_on settles
+              ];
+        })
+
+  -- **From the piece's first word on.** This is `Simulates.from_ready` there.
+  pub starts-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+  starts-there =
+      into-piece sound ordered it id reached at running asks no_list (λ a never. no-one a never) (λ a never _. no-one a never)
+        (λ alone.
+          starts-path {image = host.image} {at = here.at} {readable = may_load} {writable = may_store} {p = view p id}
+            ordered here.has_code (routine-reads host.image can) here.piece alone.agrees here.is_aligned here.is_low
+            (routine-deep-loads host.image can) (routine-deep-stores host.image can)
+            (subst⁻¹ (λ bound. Reaches host.image here.at bound 18 Own.spawn) it.binds here.creates)
+            (follows-itself p id alone.agrees.holds_bytes it.is_alive) running)
+        (λ (there : IsThere Doing.running p). omega only (creates-below there deep, deep))
+        (λ _ _ _ _ there served creating. at-create there served creating)
