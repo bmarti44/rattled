@@ -1,0 +1,103 @@
+-- By the Rattled project. A throwaway: proofs that take memory without end.
+mod Runaway where
+
+data Count : Type 0 where
+  none : Count
+  more : Count → Count
+
+data State : Type 0 where
+  s0 : State
+  s1 : State
+  s2 : State
+
+abbrev plus : Count → Count → Count
+plus none n = n
+plus (more m) n = more (plus m n)
+
+abbrev pow2 : Count → Count
+pow2 none = more none
+pow2 (more n) = plus (pow2 n) (pow2 n)
+
+abbrev step : State → State
+step s0 = s1
+step s1 = s2
+step s2 = s0
+
+abbrev run : Count → State → State
+run none s = s
+run (more n) s = run n (step s)
+
+abbrev long : Count
+long = pow2 (more (more none))
+
+long0 : Id State (run long s0) s1
+long0 = refl
+
+long1 : Id State (run long s0) s1
+long1 = refl
+
+long2 : Id State (run long s0) s1
+long2 = refl
+
+long3 : Id State (run long s0) s1
+long3 = refl
+
+long4 : Id State (run long s0) s1
+long4 = refl
+
+long5 : Id State (run long s0) s1
+long5 = refl
+
+long6 : Id State (run long s0) s1
+long6 = refl
+
+long7 : Id State (run long s0) s1
+long7 = refl
+
+long8 : Id State (run long s0) s1
+long8 = refl
+
+long9 : Id State (run long s0) s1
+long9 = refl
+
+long10 : Id State (run long s0) s1
+long10 = refl
+
+long11 : Id State (run long s0) s1
+long11 = refl
+
+long12 : Id State (run long s0) s1
+long12 = refl
+
+long13 : Id State (run long s0) s1
+long13 = refl
+
+long14 : Id State (run long s0) s1
+long14 = refl
+
+long15 : Id State (run long s0) s1
+long15 = refl
+
+long16 : Id State (run long s0) s1
+long16 = refl
+
+long17 : Id State (run long s0) s1
+long17 = refl
+
+long18 : Id State (run long s0) s1
+long18 = refl
+
+long19 : Id State (run long s0) s1
+long19 = refl
+
+long20 : Id State (run long s0) s1
+long20 = refl
+
+long21 : Id State (run long s0) s1
+long21 = refl
+
+long22 : Id State (run long s0) s1
+long22 = refl
+
+long23 : Id State (run long s0) s1
+long23 = refl

@@ -1,0 +1,46 @@
+# By the Rattled project. A throwaway: AnTT counts swap on a Mac.
+name: Swap on a Mac
+on:
+  push:
+    branches: [trial/mac-swap]
+permissions:
+  actions: read
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: library, run-id: "52219919538", github-token: "${{ github.token }}", path: rattle/build }
+      - name: Link the compiler with the change
+        run: |
+          sw_vers; sysctl hw.memsize hw.ncpu vm.swapusage; df -h /System/Volumes/Data
+          cd rattle
+          chmod +x build/rattle build/whole/rattle
+          mkdir build/before build/after
+          cp build/rattle build/rattle.dylib build/before
+          time targets/aarch64-macos/tests/whole.sh library
+          cp build/rattle build/rattle.dylib build/after
+          shasum -a 256 build/{before,after}/*
+          sed -i '' 's/^_PROOF_THREADS = 12/_PROOF_THREADS = 3/' bazel/proofs.bzl
+          cd ../antt && env -i PATH="$PATH" HOME="$HOME" cargo build --release -p antt-meter --example runaway
+      - run: python3 trial/mac.py runaway
+        timeout-minutes: 20
+      - if: ${{ !cancelled() }}
+        run: python3 trial/mac.py full
+        timeout-minutes: 25
+      - if: ${{ !cancelled() }}
+        run: python3 trial/mac.py time
+        timeout-minutes: 15
+      - if: ${{ !cancelled() }}
+        run: cd rattle && time bazelisk build --noshow_progress //library/std:std
+        timeout-minutes: 45
+      - if: ${{ !cancelled() }}
+        run: python3 trial/mac.py filling
+        timeout-minutes: 10
