@@ -10,5 +10,6 @@ pub mod Walking
 pub mod Around
 pub mod Anew
 pub mod InBlock
+pub mod Entering
 pub mod Answered
 pub mod Serving

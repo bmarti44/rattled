@@ -118,6 +118,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               has_rights = can.has_rights;
               is_deep = can.is_deep;
               is_aligned = can.is_aligned;
+              is_low = can.is_low;
               errno_word = can.errno_word;
               on_its_own = can.on_its_own;
               own_stay = can.own_stay;

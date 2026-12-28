@@ -90,6 +90,8 @@ mod _ {abi : Abi arm64_program} where
         → (can_write p.pages address ≡ true) × (can_read p.pages address ≡ true) × (p.system (address / page_bytes) ≡ false)
     pub is_deep : (room_size p.frame_room < s.sp % 2 ^ 64) × (s.sp % 2 ^ 64 < 2 ^ 47)
     pub is_aligned : s.sp % 16 ≡ 0
+    -- SP itself, as a block gives it back.
+    pub is_low : s.sp < 2 ^ 64
     pub errno_word : ((p.threads id).errno_at % 4 ≡ 0) × (p.system ((p.threads id).errno_at / page_bytes) ≡ true)
         × ((p.threads id).errno_at + 4 ≤ 2 ^ 47)
     -- So one that ends runs on pages of its own to the last. The first thread never ends by itself.

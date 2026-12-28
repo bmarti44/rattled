@@ -6,19 +6,19 @@
 -- tree (`Beside`'s `Place`). `comes-home` is the end: the block is done, and the machine goes back to the program too.
 
 from Arm64.State use Registers
-from Arm64Threads.Process use is_among
+from Arm64Threads.Process use Fate, Mover, is_among
 from Arm64Threads.Proofs.Alongside use empty-too, seen-alike
 from Arm64Threads.Proofs.Buffers use assigned-all, assigned-other, assigned-own
 from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, inside, settled, stands-still
 from MacosProcess.Process use Callee
-from MacosThreads.Process use Doing, Process, Thread, doing_of, registers_of, stores_waiting
+from MacosThreads.Process use Doing, Process, Step, Thread, doing_of, registers_of, stores_waiting
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.arm64_instructions.specs.Own macos_shape use IsBusy, IsUser
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_join.specs.Lemmas.Relation use is_known
-from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, IsShown, Path, Stays
-from Rattle.macos_threads.specs.Beside use IsKept, Place, Reached
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, IsShown, Path, Stays, Went
+from Rattle.macos_threads.specs.Beside use IsKept, Place, Reached, Turn
 from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, leaves-memory, only_own, other-face, others-kept, still-agrees
 from Rattle.macos_threads.specs.Lemmas.Inside use among-first, running-face, went-leaves, went-room
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
@@ -198,6 +198,76 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   listed-known shared reached at a is =
       ((is-sound shared reached id).pins a (ap (λ task. is_pinned task a) at ∙ pinned a is)).is_mapped
 
+  -- ### One step
+
+  -- The thread has taken it, and the machine has stood still.
+  pub record Stepped (m : State {abi = abi}) (r after : Process) : Type 0 where
+    pub alone : IsLeftAlone host.image (loads_in host.image before listed) (is_below frame_room before) r id
+    pub carries : Carries host Both id m r after
+    pub served : IsServed carries.next after
+    pub goes_on : after.fate ≡ Fate.goes_on
+
+  pub steps-on : {m : State {abi = abi}} {r after : Process} → Both m r → IsServed m r
+      → (IsLeftAlone host.image (loads_in host.image before listed) (is_below frame_room before) r id
+        → Went (is_below frame_room before) id r after)
+      → Stepped m r after
+  steps-on {m} {r} {after} shared served went =
+      let at = served.has_task in
+      let room = served.has_room in
+      let here : registers_in (m.tasks id) ≡ some before = ap registers_in at ∙ was in
+      let alone : IsLeftAlone host.image (loads_in host.image before listed) (is_below frame_room before) r id =
+            subst (λ room. IsLeftAlone host.image (loads_in host.image before listed) (is_below room before) r id) room
+              (left-alone shared (is-sound shared served.reached) id here listed
+                (λ a is. ap (λ task. is_pinned task a) at ∙ pinned a is) short) in
+      let in_room = λ (a : ℕ) (is : is_below frame_room before a ≡ true).
+            below-in-room shared id here a (ap (λ room. is_below room before a) room ∙ is) in
+      let its_call = ap is_in_call at ∙ in_call in
+      let its_awake = λ (a : ℕ). ap (machine_sleeps_at a) at ∙ awake a in
+      let passed = went alone in
+      let (still, kept) = went-leaves shared id its_call its_awake (is_below frame_room before) in_room passed in
+      record {
+        alone = alone;
+        carries = stands-still host Both still kept;
+        served = record {
+          reached = served.reached;
+          has_task = at;
+          has_room = went-room shared id its_call its_awake (is_below frame_room before) in_room passed ∙ room;
+        };
+        goes_on = still.goes_on.1;
+      }
+
+  -- ### Whatever others do in between
+
+  -- The machine and the process as the thread finds them at its next turn.
+  pub record Finds {m : State {abi = abi}} {r : Process} (turn : Turn host Both first id m r) : Type 0 where
+    pub served : IsServed turn.middle turn.before
+    pub stays : Stays (loads_in host.image before listed) id r turn.before
+
+  pub finds : {m : State {abi = abi}} {r : Process} → Both m r → IsServed m r → (turn : Turn host Both first id m r) → Finds turn
+  finds {m} {r} shared served turn =
+      let (tasks, stays) =
+            stays-there shared turn.shared (ap registers_in served.has_task ∙ was)
+              (λ a. ap (machine_sleeps_at a) served.has_task ∙ awake a)
+              (λ a is. (
+                listed-known shared served.reached served.has_task a is,
+                listed-known turn.shared turn.is_reached (same-task turn.kept) a is,
+                ap (λ task. is_pinned task a) served.has_task ∙ pinned a is))
+              turn.kept in
+      record {
+        served = record {
+          reached = turn.is_reached;
+          has_task = tasks ∙ served.has_task;
+          has_room = stays.frame_room ∙ served.has_room;
+        };
+        stays = stays;
+      }
+    where
+      -- The others can't wake a thread that doesn't sleep.
+      same-task : {next : State {abi = abi}} {q : Process} → IsKept id m r next q → next.tasks id ≡ task
+      same-task (IsKept.same _ tasks _ _ _ _ _) = tasks ∙ served.has_task
+      same-task (IsKept.is_woken a asleep _ _ _ _ _ _) =
+          absurd (false≢true (sym (ap (machine_sleeps_at a) served.has_task ∙ awake a) ∙ (shared.faces id).sleeps a ∙ asleep))
+
   -- **The thread gets through the path to its end, whatever others do.** The machine stands still meanwhile. `home` says how it
   -- goes on from there.
   pub along : {Then : Process → Type 0}
@@ -209,43 +279,34 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → IsServed there.next r
       → Settles host Both first id m q r
   along home (Path.arrives then) there served = home there served then
-  along home {r = r} (Path.goes _ went later) there served = record {
+  along home (Path.goes _ went later) there served = record {
     there = there;
     place = inside host Both first λ turn.
-        let (tasks, stays) =
-              stays-there there.shared turn.shared (ap registers_in served.has_task ∙ was)
-                (λ a. ap (machine_sleeps_at a) served.has_task ∙ awake a)
-                (λ a is. (
-                  listed-known there.shared served.reached served.has_task a is,
-                  listed-known turn.shared turn.is_reached (same-task turn.kept) a is,
-                  ap (λ task. is_pinned task a) served.has_task ∙ pinned a is))
-                turn.kept in
-        let at : turn.middle.tasks id ≡ task = tasks ∙ served.has_task in
-        let here : registers_in (turn.middle.tasks id) ≡ some before = ap registers_in at ∙ was in
-        let room : turn.before.frame_room ≡ frame_room = stays.frame_room ∙ served.has_room in
-        let alone : IsLeftAlone host.image (loads_in host.image before listed) (is_below frame_room before) turn.before id =
-              subst (λ room. IsLeftAlone host.image (loads_in host.image before listed) (is_below room before) turn.before id) room
-                (left-alone turn.shared (is-sound turn.shared turn.is_reached) id here listed
-                  (λ a is. ap (λ task. is_pinned task a) at ∙ pinned a is) short) in
-        let in_room = λ (a : ℕ) (is : is_below frame_room before a ≡ true).
-              below-in-room turn.shared id here a (ap (λ room. is_below room before a) room ∙ is) in
-        let its_call = ap is_in_call at ∙ in_call in
-        let its_awake = λ (a : ℕ). ap (machine_sleeps_at a) at ∙ awake a in
-        let passed = went turn.before stays alone turn.after turn.step in
-        let (shared, kept) = went-leaves turn.shared id its_call its_awake (is_below frame_room before) in_room passed in
-        settled host Both first turn.step shared.goes_on.1
-          (along home (later turn.before stays alone turn.after turn.step) (stands-still host Both shared kept) (record {
-            reached = turn.is_reached;
-            has_task = at;
-            has_room = went-room turn.shared id its_call its_awake (is_below frame_room before) in_room passed ∙ room;
-          }));
+        let it = finds there.shared served turn in
+        let one = steps-on turn.shared it.served (λ alone. went turn.before it.stays alone turn.after turn.step) in
+        settled host Both first turn.step one.goes_on
+          (along home (later turn.before it.stays one.alone turn.after turn.step) one.carries one.served);
   }
+
+  -- **The first step of a piece,** with nobody else's before it. The machine has gone into its kernel just before.
+  pub sets-out : {Then : Process → Type 0}
+      → ({m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServed there.next r → Then r
+          → Settles host Both first id m q r)
+      → {m : State {abi = abi}} {q after : Process}
+      → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then q
+      → (Then q → ⊥)
+      → Both m q
+      → IsServed m q
+      → Step q (Mover.by_thread id) after
+      → Settles host Both first id m q after × (after.fate ≡ Fate.goes_on)
+  sets-out _ (Path.arrives then) isn't _ _ _ = absurd (isn't then)
+  sets-out home {q = q} {after = after} (Path.goes _ went later) _ shared served step =
+      let itself = nothing-between q in
+      let one = steps-on shared served (λ alone. went q itself alone after step) in
+      (along home (later q itself one.alone after step) one.carries one.served, one.goes_on)
     where
-      -- The others can't wake a thread that doesn't sleep.
-      same-task : {next : State {abi = abi}} {q : Process} → IsKept id there.next r next q → next.tasks id ≡ task
-      same-task (IsKept.same _ tasks _ _ _ _ _) = tasks ∙ served.has_task
-      same-task (IsKept.is_woken a asleep _ _ _ _ _ _) =
-          absurd (false≢true (sym (ap (machine_sleeps_at a) served.has_task ∙ awake a) ∙ (there.shared.faces id).sleeps a ∙ asleep))
+      nothing-between : (q : Process) → Stays (loads_in host.image before listed) id q q
+      nothing-between _ = record { thread = refl; shows = λ _ _. refl; landed = λ is. is; bound = refl; frame_room = refl }
 
 -- ## Into the block
 

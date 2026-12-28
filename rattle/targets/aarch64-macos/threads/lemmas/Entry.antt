@@ -249,6 +249,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           has_rights = λ a below. can.has_rights a (subst (λ sp. below_at sp a ≡ true) (sym same) below);
           is_deep = subst (λ sp. (room_size p.frame_room < sp % 2 ^ 64) × (sp % 2 ^ 64 < 2 ^ 47)) same can.is_deep;
           is_aligned = subst (λ sp. sp % 16 ≡ 0) same can.is_aligned;
+          is_low = subst (λ sp. sp < 2 ^ 64) same can.is_low;
           errno_word = subst
               (λ errno_at. (errno_at % 4 ≡ 0) × (p.system (errno_at / page_bytes) ≡ true) × (errno_at + 4 ≤ 2 ^ 47)) errno_at
               can.errno_word;

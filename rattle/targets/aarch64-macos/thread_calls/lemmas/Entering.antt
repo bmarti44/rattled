@@ -1,0 +1,153 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **From a block's call into its function.** The thread has all that a call wants (`Asks`), so its next step goes in, and from
+-- then on the function works for it.
+
+from Arm64.State use Registers, reg
+from Arm64Threads.Order use is_full_barrier
+from Arm64Threads.Process use Mover, is_among
+from Arm64Threads.Proofs.Buffers use assigned-own
+from MacosProcess.Process use Callee, Own
+from MacosThreads.Process use
+    AreApart, Asks, Doing, HasNext, Next, Process, Step, Thread, argument, fills_for, frame_of, is_report, reads_for, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.macos_hosted.specs.Kernel use call_size, own_words
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt
+from Rattle.macos_hosted.specs.Lemmas.Calling use is_full_barrier_word, return_size, split, wait-words
+from Rattle.macos_hosted.specs.Services use Block, slot_of
+from Rattle.macos_thread_calls.specs.Lemmas.Calling use can-enter, enters
+from Rattle.macos_thread_calls.specs.Lemmas.Following use has-next
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled, called-frame
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use follows-still, still-doing
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Stays
+use MacosProcess.Process as One
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range, in_range
+from RattleMemory.Memory use ThreadId
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Whatever others do, the thread is still there.
+pub still-called : {image : Image} {readable writable : ℕ → Bool} {it : Block} {own : Own} {p : One.Process} {id : ThreadId}
+    {doing : Doing} {q now : Process}
+    → Stays readable id q now
+    → IsCalled image readable writable it own p id doing q
+    → IsCalled image readable writable it own p id doing now
+still-called stays here = record {
+  copy = here.copy;
+  arrived = here.arrived;
+  follows = follows-still stays here.follows;
+  is_doing = still-doing stays here.is_doing;
+  landed = stays.landed here.landed;
+}
+
+one-of : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one-of true _ _ = inl refl
+one-of false _ is = inr is
+
+or-first : (a : Bool) {b : Bool} → a ≡ true → a || b ≡ true
+or-first true _ = refl
+or-first false never = absurd (false≢true never)
+
+or-second : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+or-second true _ = refl
+or-second false is = is
+
+-- The frame, and what else is lent.
+both-apart : {q : Process} {id : ThreadId} {reads fills : List Range} (part : Range)
+    → AreApart q id [] [ part ] → AreApart q id reads fills → AreApart q id reads (part ∷ fills)
+both-apart {q} {id} {reads} {fills} part one more = record {
+  reads_apart = more.reads_apart;
+  fills_apart = λ a is. elim (one-of (in_range part a) (is_among fills a) is) [
+    | inl here ↦ one.fills_apart a (or-first (in_range part a) here)
+    | inr later ↦ more.fills_apart a later
+  ];
+  none_waits = λ other a differs is. elim (one-of (is_among reads a) (in_range part a || is_among fills a) is) [
+    | inl read ↦ more.none_waits other a differs (or-first (is_among reads a) read)
+    | inr filled ↦ elim (one-of (in_range part a) (is_among fills a) filled) [
+        | inl here ↦ one.none_waits other a differs (or-first (in_range part a) here)
+        | inr later ↦ more.none_waits other a differs (or-second (is_among reads a) later)
+      ]
+  ];
+}
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : Block} {own : Own} {p : One.Process} {q : Process}
+    {id : ThreadId} (ordered : ORDERS_LOADS ≡ true) (stands : StandsAt image at readable writable it own p)
+    (here : IsCalled image readable writable it own p id Doing.running q)
+    (alone : IsLeftAlone image readable writable q id) where
+  back : ℕ
+  back = p.registers.pc + 108 + 4 * length (own_words it) + return_size
+
+  -- The barrier is where the function returns to.
+  is-behind : HasWords image back [ after_all ]
+  is-behind =
+      subst (HasWords image back) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered)
+        (wait-words (slot_of it) stands.laid.calling)
+
+  size : return_size ≡ 12
+  size = ap (λ orders. cond orders 12 8) ordered
+
+  whole : call_size ≡ 16
+  whole = ap (λ orders. cond orders 16 8) ordered
+
+  back-low : back < 2 ^ 47
+  back-low = omega (stands.laid.ends, stands.is_low, size, whole)
+
+  back-aligned : back % 4 ≡ 0
+  back-aligned = omega (stands.is_aligned, size)
+
+  pub called-asks : Asks q id (Callee.own own)
+  called-asks =
+      let to : argument q id 30 ≡ back =
+            ap (λ (s : Registers). reg s 30) here.follows.registers ∙ here.arrived.back in
+      let wrapped : back % 2 ^ 64 ≡ back = omega only back-low in
+      record {
+        is_there = ap (λ (s : Registers). q.bound s.pc) here.follows.registers
+            ∙ ap (λ (bound : (address : ℕ) → Option Callee). bound here.copy.registers.pc) here.follows.bound
+            ∙ here.arrived.is_bound;
+        has_room = (called-frame stands here alone refl).0;
+        is_aligned = ap (λ (s : Registers). s.sp % 16) here.follows.registers ∙ here.arrived.sp_aligned;
+        none_waits = here.landed;
+        is_ordered = inl (subst (λ a. HasNext q id a is_full_barrier) (wrapped ∙ sym to)
+            (has-next back alone back-aligned (split is-behind).0 is_full_barrier_word refl refl));
+      }
+
+  -- **The next step goes in,** if what the function wants besides its frame is apart from what others do.
+  pub enters-function : is_report own ≡ false
+      → AreApart q id (reads_for own q id) (fills_for own q id)
+      → ((after : Process) × Next q id after)
+        × ((r : Process) → Step q (Mover.by_thread id) r
+            → (r ≡ with_doing q id (Doing.serving own))
+              × IsCalled image readable writable it own p id (Doing.serving own) r)
+  enters-function is_silent apart =
+      let whole = both-apart (frame_of q id) (called-frame stands here alone refl).1 apart in
+      ((with_doing q id (Doing.serving own), can-enter own called-asks here.is_doing is_silent whole),
+       λ r step.
+        let is = enters own called-asks here.is_doing is_silent whole step in
+        (is, subst (IsCalled image readable writable it own p id (Doing.serving own)) (sym is) works-there))
+    where
+      works-there : IsCalled image readable writable it own p id (Doing.serving own) (with_doing q id (Doing.serving own))
+      works-there =
+          let its = assigned-own q.threads id (record (q.threads id) { doing = Doing.serving own }) in
+          record {
+            copy = here.copy;
+            arrived = here.arrived;
+            follows = record {
+              registers = ap (λ (thread : Thread). thread.registers) its ∙ here.follows.registers;
+              shows = here.follows.shows;
+              are_bytes = here.follows.are_bytes;
+              errno_at = ap (λ (thread : Thread). thread.errno_at) its ∙ here.follows.errno_at;
+              frame_room = here.follows.frame_room;
+              bound = here.follows.bound;
+              is_alive = here.follows.is_alive;
+            };
+            is_doing = ap (λ (thread : Thread). thread.doing) its;
+            landed = here.landed;
+          }
