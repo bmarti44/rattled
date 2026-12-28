@@ -1,0 +1,7 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+
+pub more : ℕ
+more = 3
