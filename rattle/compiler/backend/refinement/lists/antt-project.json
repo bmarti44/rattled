@@ -1,0 +1,15 @@
+{
+  "name": "RattleBufferLists",
+  "mounts": {
+    "RattleDenotation": "../../../../logic/semantics/denotation",
+    "RattleFunction": "../function",
+    "RattleLanguage": "../../../../logic/semantics/language",
+    "RattleLemmas": "../../../lemmas",
+    "RattleLinux": "../../../../logic/linux/calls",
+    "RattleMemory": "../../../../logic/semantics/memory",
+    "RattleThreads": "../threads",
+    "native": "../../../../antt/lib/native",
+    "std": "../../../../antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}
