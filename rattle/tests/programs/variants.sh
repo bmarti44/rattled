@@ -4,6 +4,7 @@
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its table
 # limits, `dyn`s whose impls disagree, the variants of `digits`, and what ARM64 refuses. All programs that there are
 # get checked, share the library's outputs, and more of them run at once on a large machine. For ARM64 most verdicts make MIR.
+# The library is sliced, as in a real build.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -62,6 +63,12 @@ done
 # No crate passes on these crates' contracts.
 standard=core,os,access,heap,global,alloc,std
 
+# Of these a verdict takes only what the program reaches, as in a real build.
+declare -A sliced
+for name in ${standard//,/ }; do
+    ! grep -q '^ *sliced = True,$' "$here/$name/BUILD.bazel" || sliced[$name]=--sliced
+done
+
 # The library's crates that its build file names.
 library() {
     [[ $1 == core ]] || echo core $(grep -oP '"//library/\K\w+' "$here/$1/BUILD.bazel" | sort -u)
@@ -79,6 +86,14 @@ below() {
 # outputs STEP OPTION NAME...
 outputs() {
     for name in "${@:3}"; do echo $2 "$out/$name.$1"; done
+}
+
+# linked NAME...: what a verdict reads of these crates. It type checks its own slice of a sliced one.
+linked() {
+    for name in "$@"; do
+        [[ -z ${sliced[$name]:-} ]] || { echo "$out/$name.theorem"; continue; }
+        echo "$out/$name.typing"
+    done
 }
 
 # antt_files FOLDER OPTION
@@ -124,8 +139,8 @@ build_crate() {
         proving_step theorem $1 "${theorem_options[@]}" $source $contracts $(antt_files $1/specs --spec) $proofs
     else
         proving_step contracts $1 $source $contracts $(antt_files $1/specs --antt) $impls &&
-            proving_step theorem $1 $source $contracts --contracts "$out/$name.contracts" $proofs &&
-            proving_step typing $1 $(outputs contracts --contracts $(below $1)) "$out/$name.theorem"
+            proving_step theorem $1 ${sliced[$1]:-} $source $contracts --contracts "$out/$name.contracts" $proofs &&
+            proving_step typing $1 ${sliced[$1]:-} $(outputs contracts --contracts $(below $1)) "$out/$name.theorem"
     fi
 }
 
@@ -133,7 +148,7 @@ build() {
     local name=${1##*/}
 
     build_crate $1 &&
-        proving_step verdict $1 "${verdict_options[@]}" $(outputs typing "" $(below $1)) "$out/$name.theorem"
+        proving_step verdict $1 "${verdict_options[@]}" $(linked $(below $1)) "$out/$name.theorem"
 }
 
 restore() {
@@ -1217,7 +1232,7 @@ check_impl_trait() {
 
 cp -r $here "$work/original"
 step logic core "${logic[@]}"
-# These aren't sliced here, so this is also the test that the whole library links.
+# Its crates are sliced, so //tests/library/whole is the test that all of it links.
 for crate in $(below std) std; do build_crate $crate; done
 
 for fact in mapping_uses thread_uses; do
