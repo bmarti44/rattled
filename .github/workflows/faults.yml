@@ -95,7 +95,12 @@ jobs:
             fi
             grep -qF -- "$REFUSED" said || { echo "error: it says something else than: $REFUSED"; exit 1; }
             [ ! -e $it ]
-            rattle-run --unproved --output $it rattle/tests/load/$it
+            # Without a proof, the source has to allow its own contracts and unsafe code.
+            mkdir -p unproved
+            cp -R rattle/tests/load/$it unproved
+            sed -i '0,/^#!\[/s//#![allow(unproved_code)]\n&/' unproved/$it/src/main.rt
+            grep -qxF '#![allow(unproved_code)]' unproved/$it/src/main.rt
+            rattle-run --unproved --output $it unproved/$it
           done
 
       - name: Run them
