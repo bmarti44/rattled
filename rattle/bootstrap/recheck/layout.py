@@ -57,7 +57,7 @@ class Bazel:
         for result in json.loads(done.stdout or "{}").get("results", []):
             if "rule" in result["target"]:
                 rule = result["target"]["rule"]
-                values = {"class": rule["ruleClass"]}
+                values = {"class": rule["ruleClass"], "makes": rule.get("ruleOutput", [])}
                 for it in rule["attribute"]:
                     if "labelKeyedStringDictValue" in it:
                         values[it["name"]] = {pair["key"]: pair["value"] for pair in it["labelKeyedStringDictValue"]}
@@ -74,7 +74,7 @@ class Bazel:
         return label
 
     def files(self, label):
-        """The files that a label stands for, by their path in the package that they are for."""
+        """The files that a label stands for, by their path in the package that they are for. A made one is MADE."""
         rule = self.rules.get(self.actual(label))
         if not rule:
             package, path = label.rsplit(":", 1)
@@ -84,7 +84,7 @@ class Bazel:
             return self.all_files(rule.get("srcs"))
         if rule["class"] != "_laid_out":
             self.made.add(self.actual(label))
-            return {}
+            return {it.rsplit(":", 1)[1].removeprefix("generated/"): MADE for it in rule["makes"]}
         folders = tuple(rule["folders"])
         chosen = self.files(rule["shared"])
         if rule.get("only") or self.is_other(rule):
@@ -183,6 +183,8 @@ def compare(where, tree, bazel, programs):
         ours = {str(file.relative_to(folder)): file for part in parts for file in (folder / part).rglob("*") if is_code(file)}
         theirs = {path: file for path, file in theirs.items() if is_code(Path(path))}
         for path in sorted(ours.keys() | theirs.keys()):
+            if theirs.get(path) is MADE:
+                continue
             if path not in ours:
                 fault(f"{what} has no {path}")
             elif path not in theirs:
