@@ -83,7 +83,7 @@ same-thread : (one other : ThreadId) → Mover.by_thread one ≡ Mover.by_thread
 unfolding thread_of
 same-thread one other same = some-injective one other (ap thread_of same)
 
-is-by : (mover : Mover) (id : ThreadId) → Dec (mover ≡ Mover.by_thread id)
+pub is-by : (mover : Mover) (id : ThreadId) → Dec (mover ≡ Mover.by_thread id)
 unfolding thread_of
 is-by (Mover.by_thread one) id = elim (ℕ_discrete one id) [
   | yes same ↦ yes (ap Mover.by_thread same)

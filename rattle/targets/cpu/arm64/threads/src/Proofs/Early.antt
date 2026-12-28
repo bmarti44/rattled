@@ -1,0 +1,306 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A process that takes some steps before the machine with threads starts.** On macOS the runtime copies the arguments first,
+-- and the machine starts behind that. `WholeRuns` speaks of a process that goes beside the machine from its first step on. Here
+-- it does so from some later one, and shows nothing until then.
+--
+-- Which machine it is may depend on how the process got there (`Underway`). So the machine isn't there from the start: `Early`
+-- is a finite tree of the first thread's steps, and each way through it ends at a machine of its own.
+
+from Arm64Threads.Proofs.Laws use AreLawful
+from Arm64Threads.Proofs.Threads use Threads
+mod Early (its : Threads) (laws : AreLawful its) where
+
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Beside its use Matches, Simulates
+from Arm64Threads.Proofs.Names its use MayStay, Process, Step, fate_of, is_killed, snapshot
+from Arm64Threads.Proofs.WholeRuns its laws use followers-run, has-fair-run, is-by
+from Arm64Threads.Runs its.system use Defined, IsFair, IsNeverKilled, Path, Reachable, Run
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from RattleBehavior.Behavior use Behavior, HangingCalls, Snapshot, Status
+from RattleInstances.Behavior use Allows, Source
+from RattleThreads.Machine use Host, Process as Middle
+from RattleThreads.Runs use FairRun, FollowsSource, IsShown, LooksLike, ProcessSteps
+from std.Bool use Bool, false, false≢true, true
+from std.List use []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Until the machine starts
+
+-- What the process shows until then.
+abbrev pub nothing : Snapshot
+nothing = record {
+  status = Status.running;
+  trace = [];
+  ledger = record { asked = λ _. 0; refused_maps = λ _. 0; refused_threads = 0 };
+}
+
+pub record IsEarly (p : Process) : Type 0 where
+  pub goes_on : fate_of p ≡ Fate.goes_on
+  pub is_alive : is_killed p ≡ false
+  pub shows : snapshot p ≡ nothing
+  -- Its first thread has a step to take.
+  pub is_busy : (may_hang : HangingCalls) → MayStay may_hang p 0 → ⊥
+
+-- `now` is `p` after some steps that aren't its first thread's.
+pub data Since (p : Process) : Process → Type 0 where
+  none : Since p p
+  then : {now after : Process} {mover : Mover}
+      → Since p now
+      → Step now mover after
+      → (mover ≡ Mover.by_thread 0 → ⊥)
+      → is_killed after ≡ false
+      → Since p after
+
+-- **Whatever the others do in between, each step of its first thread leads nearer to `Then`.** Nothing says that it has a step
+-- at each time: in a fair run one comes.
+pub data Early {κ} (Then : Process → Type κ) : Process → Type κ where
+  begun : {p : Process} → Then p → Early Then p
+  early : {p : Process}
+      → ((now : Process) → Since p now → IsEarly now)
+      → ((now : Process) → Since p now → (after : Process) → Step now (Mover.by_thread 0) after → is_killed after ≡ false
+          → Early Then after)
+      → Early Then p
+
+pub then-early {κ μ} : {P : Process → Type κ} {Q : Process → Type μ} {p : Process}
+    → Early P p → ((q : Process) → P q → Early Q q) → Early Q p
+then-early (Early.begun here) more = more _ here
+then-early (Early.early states next) more =
+    Early.early states (λ now since after step alive. then-early (next now since after step alive) more)
+
+-- The machine at the end of that. It can look differently each time.
+pub record Underway (source : Source) : Type 1 where
+  pub abi : its.Abi
+  pub host : Host (its.processor abi)
+  pub first : Middle (its.processor abi)
+  pub Shared : Middle (its.processor abi) → Process → Type 0
+  pub follows : FollowsSource host source first
+  pub goes : Simulates host first Shared
+  pub shows_nothing : LooksLike first nothing
+
+abbrev pub HasMachine : Source → Process → Type 1
+HasMachine source p = (it : Underway source) × Matches it.host it.first it.Shared it.first p
+
+-- ## Every state that it reaches
+
+mod _ {source : Source} (nothing_shown : IsShown source nothing) where
+  -- The world killed it, or it has ended.
+  record IsOver (p : Process) : Type 0 where
+    pub ended : fate_of p ≡ Fate.goes_on → ⊥
+    pub is_defined : fate_of p ≡ Fate.undefined → ⊥
+    pub shown : IsShown source (snapshot p)
+
+  data Ongoing : Process → Type 1 where
+    waits : {p now : Process}
+        → ((now : Process) → Since p now → IsEarly now)
+        → ((now : Process) → Since p now → (after : Process) → Step now (Mover.by_thread 0) after → is_killed after ≡ false
+            → Early (HasMachine source) after)
+        → Since p now
+        → Ongoing now
+    along : {start now : Process} (it : Underway source) → Matches it.host it.first it.Shared it.first start
+        → Reachable start now
+        → Ongoing now
+    over : {now : Process} → IsOver now → Ongoing now
+
+  goes-along : {p : Process} → Early (HasMachine source) p → Ongoing p
+  goes-along (Early.begun (it, begins)) = Ongoing.along it begins (0, Path.here)
+  goes-along (Early.early states next) = Ongoing.waits states next Since.none
+
+  abbrev is_signalled : Fate → Bool
+  is_signalled (Fate.signalled _) = true
+  is_signalled _ = false
+
+  step-by : {now after : Process} {mover : Mover} → Ongoing now → Step now mover after
+      → (test : Bool) → is_killed after ≡ test → Ongoing after
+  step-by {now} {after} {mover} (Ongoing.waits states next since) step false alive = elim (is-by mover 0) [
+    | yes mine ↦ goes-along (next now since after (subst (λ mover. Step now mover after) mine step) alive)
+    | no never ↦ Ongoing.waits states next (Since.then since step never alive)
+  ]
+  step-by {now} {after} (Ongoing.waits states _ since) step true dead =
+      let here = states now since in
+      elim (laws.kills step) [
+        | inl same ↦ absurd (false≢true (sym (same ∙ here.is_alive) ∙ dead))
+        | inr (_, is, same) ↦ Ongoing.over (record {
+            ended = λ never. false≢true (sym (ap is_signalled (sym is ∙ never)));
+            is_defined = λ never. false≢true (sym (ap is_signalled (sym is ∙ never)));
+            shown = subst (IsShown source)
+                  (sym (same ∙ ap (λ (seen : Snapshot). record seen { status = Status.running }) here.shows)) nothing_shown;
+          })
+      ]
+  step-by (Ongoing.along it begins (n, path)) step _ _ = Ongoing.along it begins (suc n, Path.further path step)
+  step-by (Ongoing.over is) step _ _ = absurd (is.ended (laws.was_going step))
+
+  reaches : {start now : Process} (n : ℕ) → Early (HasMachine source) start → Path n start now → Ongoing now
+  reaches _ early Path.here = goes-along early
+  reaches {now = now} _ early (Path.further path step) = step-by (reaches _ early path) step (is_killed now) refl
+
+  never-hangs : HangingCalls
+  never-hangs _ _ = false
+
+  defined-by : {now : Process} → Ongoing now → fate_of now ≡ Fate.undefined → ⊥
+  defined-by {now} (Ongoing.waits states _ since) never =
+      false≢true (ap goes (sym never ∙ (states now since).goes_on))
+    where
+      goes : Fate → Bool
+      goes = elim [ Fate.goes_on ↦ true | _ ↦ false ]
+  defined-by {now} (Ongoing.along {start} it begins reached) =
+      (followers-run it.host it.first it.Shared start source never-hangs it.follows it.goes begins).is_defined now reached
+  defined-by (Ongoing.over is) = is.is_defined
+
+  shown-by : {now : Process} → Ongoing now → IsShown source (snapshot now)
+  shown-by {now} (Ongoing.waits states _ since) = subst (IsShown source) (sym (states now since).shows) nothing_shown
+  shown-by {now} (Ongoing.along {start} it begins reached) =
+      (followers-run it.host it.first it.Shared start source never-hangs it.follows it.goes begins).is_explained now reached
+  shown-by (Ongoing.over is) = is.shown
+
+-- ## A fair run
+
+-- The run from its second state on.
+later-run : {p : Process} (run : Run p) → Run (run.state 1)
+later-run run = record {
+  state = λ time. run.state (suc time);
+  mover = λ time. run.mover (suc time);
+  starts = refl;
+  steps = λ time. run.steps (suc time);
+}
+
+later-fair : {may_hang : HangingCalls} {p : Process} (run : Run p) → IsFair may_hang run → IsFair may_hang (later-run run)
+unfolding later-run
+later-fair run fair = record {
+  to_threads = λ id now. elim (fair.to_threads id (suc now)) [
+    | (zero, never, _) ↦ absurd (omega only never)
+    | (suc later, order, serves) ↦ (later, omega only order, serves)
+  ];
+  to_stores = λ id now. elim (fair.to_stores id (suc now)) [
+    | (zero, never, _) ↦ absurd (omega only never)
+    | (suc later, order, serves) ↦ (later, omega only order, serves)
+  ];
+}
+
+mod _ (source : Source) (may_hang : HangingCalls) where
+  -- A fair run of some machine shows this.
+  record HasRun (behavior : Behavior) : Type 1 where
+    pub it : Underway source
+    pub run : FairRun it.host may_hang
+    pub starts : run.state 0 ≡ it.first
+    pub looks : (time : ℕ) → LooksLike (run.state time) (behavior time)
+
+mod _ {source : Source} {may_hang : HangingCalls} where
+  -- While the process is early, the machine takes no steps.
+  one-later : (behavior : Behavior) → behavior 0 ≡ nothing
+      → HasRun source may_hang (λ time. behavior (suc time))
+      → HasRun source may_hang behavior
+  one-later behavior quiet given = record {
+    it = given.it;
+    run = record {
+      state = elim [ zero ↦ given.run.state 0 | suc time ↦ given.run.state time ];
+      labels = elim [ zero ↦ [] | suc time ↦ given.run.labels time ];
+      steps = elim [ zero ↦ ProcessSteps.stays | suc time ↦ given.run.steps time ];
+      to_threads = λ id now.
+          let (later, order, heard) = given.run.to_threads id now in (suc later, omega order, heard);
+      to_stores = λ id now.
+          let (later, order, heard) = given.run.to_stores id now in (suc later, omega order, heard);
+    };
+    starts = given.starts;
+    looks = elim [
+      | zero ↦ subst (λ now. LooksLike now (behavior 0)) (sym given.starts)
+          (subst (LooksLike given.it.first) (sym quiet) given.it.shows_nothing)
+      | suc time ↦ given.looks time
+    ];
+  }
+
+  -- How the run goes on from a state, if it's fair and nobody kills it.
+  abbrev GoesOn : Process → Type 1
+  GoesOn p =
+      (run : Run p) → IsFair may_hang run → IsNeverKilled run → HasRun source may_hang (λ time. snapshot (run.state time))
+
+  not-true : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+  not-true true never = absurd (never refl)
+  not-true false _ = refl
+
+  mover-differs : Mover.by_thread 0 ≡ Mover.by_other → ⊥
+  mover-differs same = false≢true (sym (ap (elim [ Mover.by_thread _ ↦ true | _ ↦ false ]) same))
+
+  mod _ {p : Process} (states : (now : Process) → Since p now → IsEarly now)
+      (next : (now : Process) → Since p now → (after : Process) → Step now (Mover.by_thread 0) after → is_killed after ≡ false
+        → GoesOn after) where
+    -- Its first thread moves at once.
+    moves : {now : Process} → Since p now → (run : Run now) → IsFair may_hang run → IsNeverKilled run
+        → run.mover 0 ≡ Mover.by_thread 0
+        → HasRun source may_hang (λ time. snapshot (run.state time))
+    unfolding later-run
+    moves {now} since run fair unkilled mine = elim (run.steps 0) [
+      | inl step ↦
+          one-later (λ time. snapshot (run.state time)) (ap snapshot run.starts ∙ (states now since).shows)
+            (next now since (run.state 1)
+              (subst (λ start. Step start (Mover.by_thread 0) (run.state 1)) run.starts
+                (subst (λ mover. Step (run.state 0) mover (run.state 1)) mine step))
+              (not-true _ (unkilled 1))
+              (later-run run) (later-fair run fair) (λ time. unkilled (suc time)))
+      | inr (other, _) ↦ absurd (mover-differs (sym mine ∙ other))
+    ]
+
+    -- What a fair run gives the first thread at this time.
+    abbrev Serves : {now : Process} → Run now → ℕ → Type 0
+    Serves run time =
+        (fate_of (run.state time) ≡ Fate.goes_on → ⊥)
+        ⊎ (run.mover time ≡ Mover.by_thread 0)
+        ⊎ MayStay may_hang (run.state time) 0
+
+    -- It moves after this many steps of others, or before.
+    comes-to-move : (left : ℕ) {now : Process} → Since p now → (run : Run now) → IsFair may_hang run → IsNeverKilled run
+        → Serves run left
+        → HasRun source may_hang (λ time. snapshot (run.state time))
+    unfolding later-run
+    comes-to-move zero {now} since run fair unkilled serves =
+        let here = states now since in
+        elim serves [
+          | inl ended ↦ absurd (ended (ap fate_of run.starts ∙ here.goes_on))
+          | inr (inl mine) ↦ moves since run fair unkilled mine
+          | inr (inr stays) ↦ absurd (here.is_busy may_hang (subst (λ now. MayStay may_hang now 0) run.starts stays))
+        ]
+    comes-to-move (suc left) {now} since run fair unkilled serves = elim (is-by (run.mover 0) 0) [
+      | yes mine ↦ moves since run fair unkilled mine
+      | no never ↦
+          let since_then : Since p (run.state 1) = elim (run.steps 0) [
+                | inl step ↦
+                    Since.then since (subst (λ start. Step start (run.mover 0) (run.state 1)) run.starts step) never
+                      (not-true _ (unkilled 1))
+                | inr (_, same) ↦ subst (Since p) (sym (same ∙ run.starts)) since
+              ] in
+          one-later (λ time. snapshot (run.state time)) (ap snapshot run.starts ∙ (states now since).shows)
+            (comes-to-move left since_then (later-run run) (later-fair run fair) (λ time. unkilled (suc time)) serves)
+    ]
+
+  goes-on : {p : Process} → Early (HasMachine source) p → GoesOn p
+  goes-on {p} (Early.begun (it, begins)) run fair unkilled =
+      let (beside, starts, looks) = has-fair-run it.host it.first it.Shared p it.goes begins may_hang run fair unkilled in
+      record { it = it; run = beside; starts = starts; looks = looks }
+  goes-on (Early.early states next) run fair unkilled =
+      let (later, _, serves) = fair.to_threads 0 0 in
+      comes-to-move states
+        (λ now since after step alive run fair unkilled. goes-on (next now since after step alive) run fair unkilled)
+        later Since.none run fair unkilled serves
+
+-- ## All of it
+
+-- **Whatever such a process does, the source explains, and it allows each fair run that nobody kills.**
+pub record RunsEarly (source : Source) (may_hang : HangingCalls) (start : Process) : Type 0 where
+  pub is_defined : Defined start
+  pub is_explained : (now : Process) → Reachable start now → IsShown source (snapshot now)
+  pub is_allowed : (run : Run start) → IsFair may_hang run → IsNeverKilled run
+      → Allows source may_hang (λ time. snapshot (run.state time))
+
+pub early-runs : {source : Source} {start : Process} (may_hang : HangingCalls)
+    → IsShown source nothing
+    → Early (HasMachine source) start
+    → RunsEarly source may_hang start
+early-runs {source} may_hang nothing_shown early = record {
+  is_defined = λ now (n, path). defined-by nothing_shown (reaches nothing_shown n early path);
+  is_explained = λ now (n, path). shown-by nothing_shown (reaches nothing_shown n early path);
+  is_allowed = λ run fair unkilled.
+      let has = goes-on {source = source} {may_hang = may_hang} early run fair unkilled in
+      has.it.follows.is_allowed may_hang has.run (λ time. snapshot (run.state time)) has.starts has.looks;
+}
