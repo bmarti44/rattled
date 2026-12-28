@@ -92,7 +92,7 @@ counts-one zero _ _ never _ = absurd (omega never)
 counts-one (suc limit) test one below is = elim (true-or-false (eqb one limit)) [
   | inl same ↦
       let last : test limit ≡ true = subst (λ n. test n ≡ true) ((eqb-eq-true_iff one limit).0 same) is in
-      omega only (ap (λ b. cond b 1 0) last)
+      omega only (ap (λ b. cond {A = ℕ} b 1 0) last)
   | inr differs ↦
       let later : one < limit = omega (below, (eqb-eq-false_iff one limit).0 differs) in
       omega only (counts-one limit test one later is)
@@ -452,20 +452,20 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           has_task = has_task;
           has_room = ap (λ (r : Process). r.frame_room) is ∙ served.has_room;
         })
-        (λ {m} {r} shared served _ _ resumes.
+        (λ m r shared served _ _ resumes.
           (_, returns-only shared.goes_on.0 served.has_task
             (resumes (pos 0) (subst⁻¹
               (λ (answer : Answer). elim answer [ Any ↦ Unit | _ ↦ HasResult (pos 0) (registers_of r id) ]) may_answer tt)))),
        agrees.goes_on.1)
 
   -- **From the block's first word,** if each step of the function's is a wake.
-  pub wakes-there : ({q r : Process} → IsWaking q → IsAlone q → q.fate ≡ Fate.goes_on → Step q (Mover.by_thread id) r
+  pub wakes-there : ((q r : Process) → IsWaking q → IsAlone q → q.fate ≡ Fate.goes_on → Step q (Mover.by_thread id) r
         → WakesOthers q id address wakes_all r)
       → {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
   wakes-there does =
       into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready is_silent
-        (λ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready lends_none)
-        (λ stands there served called. record {
+        (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready lends_none)
+        (λ stands _ _ _ there served called. record {
           there = there;
           place = place-inside host Both first λ turn.
               let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served turn in
@@ -473,6 +473,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                     found.served in
               let still = still-called found.stays called in
               let (settles, goes_on) = wakes-once stands turn.shared found.served still alone
-                    (does still alone turn.shared.goes_on.1 turn.step) in
+                    (does _ _ still alone turn.shared.goes_on.1 turn.step) in
               settled host Both first turn.step goes_on settles;
         })

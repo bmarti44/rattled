@@ -59,7 +59,7 @@ kills (Step.is_killed signal _) = inr (signal, refl, refl)
 
 still-shows : (p : Process) → p.fate ≡ Fate.goes_on
     → (shown_as p ≡ Status.deadlocked) ⊎ (shown_as p ≡ Status.running)
-still-shows p going = rw going by_status (all_below p.count λ id. is_stuck (doing_of p id))
+still-shows p going = rw going (by_status (all_below p.count λ id. is_stuck (doing_of p id)))
   where
     by_status : (stuck : Bool)
         → (cond stuck Status.deadlocked Status.running ≡ Status.deadlocked)

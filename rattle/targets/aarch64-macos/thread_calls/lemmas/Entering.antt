@@ -11,7 +11,7 @@ from Arm64Threads.Proofs.Buffers use assigned-own
 from MacosProcess.Process use Callee, Own
 from MacosThreads.Process use
     AreApart, Asks, Doing, HasNext, Next, Process, Step, Thread, argument, fills_for, frame_of, is_report, reads_for, with_doing
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
@@ -32,6 +32,7 @@ from native.List use length
 from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- Whatever others do, the thread is still there.
@@ -108,7 +109,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
     {id : ThreadId} (ordered : ORDERS_LOADS ≡ true) (stands : StandsAt image at readable writable it own p)
     (here : IsCalled image readable writable it own p id Doing.running q)
     (alone : IsLeftAlone image readable writable q id) where
-  back : ℕ
+  abbrev back : ℕ
   back = p.registers.pc + 108 + 4 * length (own_words it) + return_size
 
   -- The barrier is where the function returns to.

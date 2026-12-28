@@ -37,7 +37,7 @@ from RattleThreads.Machine use
 from RattleThreads.Kernel use Service, found_in
 from RattleThreads.Runs use IsSound, ProcessSteps, is_pinned
 from std.Bool use Bool, false, false≢true, true, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -154,13 +154,14 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
 -- ## Only the machine goes on
 
+mod _ {abi : Abi arm64_program} where
+  abbrev pub with_its : State {abi = abi} → ThreadId → Task (processor_of arm64_program abi) → State {abi = abi}
+  with_its now id task = record now { tasks = assigned now.tasks id task }
+
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee} where
   same-threads : (p : Process) (id : ThreadId) → assigned p.threads id (p.threads id) ≡ p.threads
   same-threads p id = fun_ext
       (assigned-all (λ who (thread : Thread). thread ≡ p.threads who) p.threads id (p.threads id) refl (λ _ _. refl))
-
-  abbrev pub with_its : State {abi = abi} → ThreadId → Task (processor_of arm64_program abi) → State {abi = abi}
-  with_its now id task = record now { tasks = assigned now.tasks id task }
 
   -- **The thread's task changes on the machine, and nothing in the process.** Its SP stays, so its room does.
   pub task-changes : {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
@@ -282,11 +283,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   -- ### Whatever others do in between
 
   -- The machine and the process as the thread finds them at its next turn.
-  pub record Finds {m : State {abi = abi}} {r : Process} (turn : Turn host Both first id m r) : Type 0 where
+  pub record Finds {m : State {abi = abi}} {r : Process} (turn : Turn host first Both id m r) : Type 0 where
     pub served : IsServed turn.middle turn.before
     pub stays : Stays (loads_in host.image before listed) id r turn.before
 
-  pub finds : {m : State {abi = abi}} {r : Process} → Both m r → IsServed m r → (turn : Turn host Both first id m r) → Finds turn
+  pub finds : {m : State {abi = abi}} {r : Process} → Both m r → IsServed m r → (turn : Turn host first Both id m r) → Finds turn
   finds {m} {r} shared served turn =
       let (tasks, stays) =
             stays-there shared turn.shared (ap registers_in served.has_task ∙ was)
@@ -314,14 +315,14 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   -- **The thread gets through the path to its end, whatever others do.** The machine stands still meanwhile. `home` says how it
   -- goes on from there.
   pub along : {Then : Process → Type 0}
-      → ({m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServed there.next r → Then r
+      → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r → Then r
           → Settles host Both first id m q r)
       → {m : State {abi = abi}} {q r : Process}
       → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then r
       → (there : Carries host Both id m q r)
       → IsServed there.next r
       → Settles host Both first id m q r
-  along home (Path.arrives then) there served = home there served then
+  along home (Path.arrives then) there served = home _ _ _ there served then
   along home (Path.goes _ went later) there served = record {
     there = there;
     place = inside host Both first λ turn.
@@ -334,7 +335,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
   -- **The first step of a piece,** with nobody else's before it. The machine has gone into its kernel just before.
   pub sets-out : {Then : Process → Type 0}
-      → ({m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServed there.next r → Then r
+      → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r → Then r
           → Settles host Both first id m q r)
       → {m : State {abi = abi}} {q after : Process}
       → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then q

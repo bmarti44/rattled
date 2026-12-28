@@ -61,7 +61,7 @@ from RattleThreads.Machine use
 from RattleThreads.Runs use IsSound, ProcessSteps, is_advance_of, is_pinned
 from native.Bool use eqb-eq-true_iff
 from std.Bool use Bool, false, false≢true, true, ◌||◌
-from std.List use List, [], ◌∷◌
+from std.List use List, []
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
@@ -125,7 +125,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → p.bound ≡ bound
       → CanWork p id (registers_of p id)
       → IsLeftAlone host.image (loads_in host.image (registers_of p id) listed) (is_below p.frame_room (registers_of p id)) p id
-      → IsBlockAt host.image bound (registers_of p id).pc block
+      → (here : IsBlockAt host.image bound (registers_of p id).pc block)
       → Ready block (loads_in host.image (registers_of p id) listed) (registers_of p id)
       → StandsAt host.image here.at (loads_in host.image (registers_of p id) listed) (is_below p.frame_room (registers_of p id))
           block (own_of block) (view p id)
@@ -215,7 +215,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     task = asked now p id service
 
     task-awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false
-    task-awake a = entered-awake its (found_in (seen_by now.memory id) service) a
+    task-awake a = entered-awake {abi = abi} its (found_in (seen_by now.memory id) service) a
 
     abbrev pub IsServedThere : State {abi = abi} → Process → Type 0
     IsServedThere = IsServedAt host bound first id task p.frame_room
@@ -256,9 +256,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         }
 
     mod _ (is_silent : is_report (own_of block) ≡ false)
-        (lends : {m : State {abi = abi}} {r : Process} → Both m r → IsServedThere m r → IsThere Doing.running r → Lends m r)
+        (lends : (m : State {abi = abi}) (r : Process) → Both m r → IsServedThere m r → IsThere Doing.running r → Lends m r)
         (works : StandsAt host.image here.at may_load may_store block (own_of block) (view p id)
-          → {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServedThere there.next r
+          → (m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServedThere there.next r
           → IsThere (Doing.serving (own_of block)) r → Settles host Both first id m q r) where
       at-function : IsLeftAlone host.image may_load may_store p id → CanWork p id its
           → {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServedThere there.next r
@@ -270,7 +270,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             let found = finds sound id refl refl task-awake p.frame_room listed pinned short there.shared served turn in
             let still = still-called found.stays called in
             let alone = alone-there sound id refl refl task-awake p.frame_room listed pinned short turn.shared found.served in
-            let lent = lends turn.shared found.served still in
+            let lent = lends _ _ turn.shared found.served still in
             let stands = stands-there listed it.binds can alone_first here is_ready in
             let (is, inside_there) = (enters-function ordered stands still alone is_silent lent.apart).1 turn.after turn.step in
             let (agrees, kept) = subst⁻¹
@@ -280,7 +280,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                     (λ a. ap (machine_sleeps_at a) found.served.has_task ∙ task-awake a) (own_of block)
                     (its-frame turn.shared found.served still).1 lent.fills lent.reads) in
             settled host Both first turn.step agrees.goes_on.1
-              (works stands (stands-still host Both agrees kept)
+              (works stands _ _ _ (stands-still host Both agrees kept)
                 (record {
                   reached = turn.is_reached;
                   has_task = found.served.has_task;
@@ -316,7 +316,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let not_yet : IsThere Doing.running p → ⊥ = λ there.
                 omega (ap (λ (s : Registers). s.sp % 2 ^ 64) there.follows.registers, there.arrived.sp, stands.reads.is_deep) in
           let (settles, goes_on) =
-                sets-out sound id refl refl task-awake p.frame_room listed pinned short (at-function alone can) path not_yet
+                sets-out sound id refl refl task-awake p.frame_room listed pinned short
+                  (λ _ _ _ there served called. at-function alone can there served called) path not_yet
                   start.shared served step in
           begins host Both first start
             (ap (any (is_advance_of id)) is_labels ∙ or-first _ ((eqb-eq-true_iff id id).1 refl)) goes_on settles
@@ -344,7 +345,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     -- How the machine comes home, with what the block leaves in the registers. `one` is what the function answered.
     abbrev pub Finishes : One.Process → Type 0
     Finishes one =
-        {m : State {abi = abi}} {r : Process}
+        (m : State {abi = abi}) (r : Process)
         → Both m r
         → IsServedAt host bound first id task p.frame_room m r
         → m.memory.buffers id ≡ []
@@ -387,7 +388,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 (λ a above under. keeps_save a (in-save a above under) ∙ ap (λ (b : Bytes). b a) arrived.bytes) follows
                 running in
         along sound id was in_call awake p.frame_room no_list (λ _ never. absurd (false≢true never))
-          (λ _ never _. false≢true never) home path there served
+          (λ _ never _. false≢true never) (λ _ _ _ there served then. home there served then) path there served
       where
         in-save : (a : ℕ) → start.sp % 2 ^ 64 - 128 ≤ a → a < start.sp % 2 ^ 64 → is_saved start a ≡ true
         in-save a above under = inside (start.sp % 2 ^ 64 - 128) 128 a above (omega only (under, stands.reads.is_deep))
@@ -405,7 +406,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             let same_sp : start.sp ≡ (registers_of r id).sp =
                   omega (can.is_low, resumed.sp, ap (λ (s : Registers). s.sp) same) in
             let (_, steps) =
-                  finish there.shared served (empty-too (there.shared.stores id) settled.landed)
+                  finish _ _ there.shared served (empty-too (there.shared.stores id) settled.landed)
                     (subst⁻¹ (λ (s : Registers). Says (answer_of block) one (s.x 0 % 2 ^ 64)) same resumed.says)
                     (λ result has. takes result (registers_of r id)
                       (subst⁻¹ (Resumes (Piece.block block) start result) same (resumed.resumes result

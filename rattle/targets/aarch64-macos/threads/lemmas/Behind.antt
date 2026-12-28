@@ -7,13 +7,13 @@
 
 from Arm64.Execute use Bytes, wrap
 from Arm64.State use Registers
+from Arm64Threads.Order use each_byte, with_stores
 from Arm64Threads.Process use AreWritten, Fate
 from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, stands-still, then-carries, then-reached
 from MacosProcess.Calls use in_frame
 from MacosProcess.Process use Callee, Writable, can_write, page_bytes
 use MacosProcess.Process as One
-from MacosThreads.Process use
-    Doing, Process, doing_of, fills_for, frame_of, reads_for, registers_of, resumed, view
+from MacosThreads.Process use Doing, Process, doing_of, fills_for, frame_of, reads_for, registers_of, resumed, view, lent_to_read
 from MacosThreads.Proofs.Returning use Fills
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
@@ -26,6 +26,7 @@ from Rattle.macos_hosted.specs.Services use Block
 from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
 from Rattle.macos_thread_calls.specs.Lemmas.Answered use follows-served
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use same-fills, same-reads
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone
 from Rattle.macos_threads.specs.Beside use IsKept
 from Rattle.macos_threads.specs.Lemmas.Inside use frame-filled, resumed-leaves
@@ -38,14 +39,14 @@ from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_below, 
 from Rattle.macos_threads.specs.Threads use macos
 from RattleFunction.Processor use plain
 from RattleIntegers.Integer use ℤ
-from RattleLanguage.Bytes use range
+from RattleLanguage.Bytes use range, Range
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Store, seen_by, through
+from RattleThreads.Buffers use Store, seen_by, through, assigned
 from RattleThreads.Machine use Host, Label, Task, sleeps_at as machine_sleeps_at
 from RattleThreads.Runs use IsSound, ProcessSteps
 from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true
-from std.List use List, []
+from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
@@ -76,6 +77,22 @@ errno-off-frame {q = q} {id = id} {its = its} shared there framed k early = isn'
           subst (λ a. can_write q.pages a ≡ true) same (framed i (omega (above, under))) in
     let bare : q.pages (a / page_bytes) ≡ none = shared.system_bare (a / page_bytes) (ap q.system (sym page) ∙ system) in
     false≢true (sym (ap (λ page. elim page [ some it ↦ it.write | none ↦ false ]) bare) ∙ can)
+
+-- What the thread's calls have got to read is the same with the new pages.
+mod _ {abi : Abi arm64_program} (q : Process) (to : Shift {abi = abi}) (id : ThreadId) (registers : Registers)
+    (writes : List (ℕ × ℕ)) where
+  abbrev pub resumed_with : List Range → Process
+  resumed_with reads = record (in_process q to) {
+    threads = assigned q.threads id (record (q.threads id) {
+      registers = registers;
+      doing = Doing.running;
+      kernel_read = reads;
+    });
+    memory = with_stores (record q.memory { ram = to.bytes }) id (each_byte writes);
+  }
+
+  pub same-way : resumed_with (lent_to_read q id) ≡ resumed (in_process q to) id registers writes
+  same-way = ap resumed_with (sym (same-reads q (in_process q to) id refl))
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {first : State {abi = abi}}
@@ -132,9 +149,12 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       let (framed_there, in_room) = frame-inside sound ordered up.shared (ap registers_in has_task ∙ was) sp in
       let still_in_call = ap is_in_call has_task ∙ in_call in
       let still_awake = λ (a : ℕ). ap (machine_sleeps_at a) has_task ∙ awake a in
+      let written_left : AreWritten (Fills left id) to.bytes one.bytes writes =
+            subst (λ (parts : List Range). AreWritten (range (q.threads id).errno_at 4 ∷ parts) to.bytes one.bytes writes)
+              (sym (same-fills q left id refl refl)) written in
       let written_there : AreWritten (Fills left id) (seen_by left.memory id) one.bytes writes =
-            subst⁻¹ (λ (before : ℕ → ℕ). AreWritten (Fills q id) before one.bytes writes)
-              (ap (λ (stores : List Store). through stores to.bytes) called.settled.landed) written in
+            subst⁻¹ (λ (before : ℕ → ℕ). AreWritten (Fills left id) before one.bytes writes)
+              (ap (λ (stores : List Store). through stores to.bytes) called.settled.landed) written_left in
       let (agrees, kept) = subst⁻¹
             (λ (r : Process). Agrees host next bound r
               × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who next left next r)) is
@@ -151,7 +171,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 errno_at = came.same.errno_at;
                 frame_room = came.same.frame_room;
                 pages = λ page _ _. ap (λ (pages : One.Pages). pages page) one_pages;
-              }) is_alive are_bytes written in
+              }) is_alive are_bytes written_left in
       let follows : Follows (loads_in host.image start no_list) one (resumed left id one.registers writes) id = record {
             registers = behind.registers;
             shows = behind.shows;

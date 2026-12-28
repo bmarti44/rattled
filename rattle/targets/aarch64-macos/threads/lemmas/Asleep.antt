@@ -38,6 +38,7 @@ from Rattle.macos_join.specs.Lemmas.Limits use word-load
 from Rattle.macos_join.specs.Lemmas.Relation use is_known
 from Rattle.macos_thread_calls.specs.Lemmas.Entering use called-with, still-called
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use fill_as, fills-by, read_as, reads-by
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone
 from Rattle.macos_threads.specs.Beside use IsKept, Onward, Place, Reached
 from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, leaves-memory, only_own, other-face, others-kept, still-agrees
@@ -121,14 +122,11 @@ GoesBack q id r =
 
 -- ## What it uses while it sleeps
 
-abbrev doing_so : Process → ThreadId → Doing → Process
-doing_so p id doing = record p { threads = λ _. record (p.threads id) { doing = doing } }
-
 -- Asleep or woken, its function has its frame,
 pub rests-in : (q : Process) (id : ThreadId) → sleeps (doing_of q id) ≡ true → lent_to_fill q id ≡ [ frame_of q id ]
-rests-in q id = so (doing_of q id)
+rests-in q id rests = fills-by q id refl ∙ so (doing_of q id) rests
   where
-    so : (doing : Doing) → sleeps doing ≡ true → lent_to_fill (doing_so q id doing) id ≡ [ frame_of q id ]
+    so : (doing : Doing) → sleeps doing ≡ true → fill_as q id doing ≡ [ frame_of q id ]
     so Doing.running never = absurd (false≢true never)
     so (Doing.loading _) never = absurd (false≢true never)
     so (Doing.serving _) never = absurd (false≢true never)
@@ -141,9 +139,12 @@ rests-in q id = so (doing_of q id)
 -- and reads nothing.
 reads-nothing : (q : Process) (id : ThreadId) → sleeps (doing_of q id) ≡ true → (q.threads id).kernel_read ≡ []
     → lent_to_read q id ≡ []
-reads-nothing q id rests quiet = so (doing_of q id) rests ∙ ap (λ (parts : List Range). parts ++ []) quiet
+reads-nothing q id rests quiet =
+    reads-by q id refl
+    ∙ ap (λ (parts : List Range). (q.threads id).kernel_read ++ parts) (so (doing_of q id) rests)
+    ∙ ap (λ (parts : List Range). parts ++ []) quiet
   where
-    so : (doing : Doing) → sleeps doing ≡ true → lent_to_read (doing_so q id doing) id ≡ (q.threads id).kernel_read ++ []
+    so : (doing : Doing) → sleeps doing ≡ true → read_as q id doing ≡ []
     so Doing.running never = absurd (false≢true never)
     so (Doing.loading _) never = absurd (false≢true never)
     so (Doing.serving _) never = absurd (false≢true never)
@@ -437,7 +438,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   goes-home stands called alone framed alive one writes back is there served =
       returns-home sound ordered comes here stands takes {task = in_phase (answered (pos 0))} refl refl (λ _. refl) called alone framed
         alive one writes back is there served
-        (λ {m} {r} shared served _ _ resumes.
+        (λ m r shared served _ _ resumes.
           (_, returns-only shared.goes_on.0 served.has_task
             (resumes (pos 0) (subst⁻¹
               (λ (answer : Answer). elim answer [ Any ↦ Unit | _ ↦ HasResult (pos 0) (registers_of r id) ]) may_answer tt))))
@@ -458,7 +459,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               written) in
       (stands-still host Both agrees kept, refl)
 
-  mod _ (wakes : {q r : Process} → sleeps (doing_of q id) ≡ true → Step q (Mover.by_thread id) r → GoesBack q id r) where
+  mod _ (wakes : (q r : Process) → sleeps (doing_of q id) ≡ true → Step q (Mover.by_thread id) r → GoesBack q id r) where
     -- Its first step after a sleep that nobody else has ended.
     ends-sleep : Stands → {m : State {abi = abi}} {q r : Process} → Both m q → IsServedIn (asleep false) m q
         → IsWaiting (Doing.sleeping address has_timeout) q
@@ -508,7 +509,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         elim (stays-asleep shared turn.shared (ap registers_in served.has_task) (λ _ never. false≢true never) turn.kept) [
           | inl (tasks, stays) ↦
               let still = still-called stays called in
-              let back = wakes (ap sleeps still.is_doing) turn.step in
+              let back = wakes _ _ (ap sleeps still.is_doing) turn.step in
               settled host Both first turn.step (still-goes turn.shared.goes_on.1 back)
                 (ends-sleep stands turn.shared (record {
                   reached = turn.is_reached;
@@ -517,7 +518,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 }) still back)
           | inr (tasks, stays) ↦
               let still = still-called stays (called-with {next = Doing.woken} called) in
-              let back = wakes (ap sleeps still.is_doing) turn.step in
+              let back = wakes _ _ (ap sleeps still.is_doing) turn.step in
               settled host Both first turn.step (still-goes turn.shared.goes_on.1 back)
                 (ends-woken stands turn.shared (record {
                   reached = turn.is_reached;
@@ -568,8 +569,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       pub waits-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
       waits-there =
           into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready is_silent
-            (λ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready lends_none)
-            (λ stands there served called. record {
+            (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready lends_none)
+            (λ stands _ _ _ there served called. record {
               there = there;
               place = place-inside host Both first λ turn.
                   let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served turn in

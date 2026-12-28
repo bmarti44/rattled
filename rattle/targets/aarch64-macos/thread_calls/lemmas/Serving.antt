@@ -14,7 +14,6 @@ from MacosThreads.Process use
     IsWritten, Next, NoneWaits, Process, Step, Thread, argument, cleared_by, doing_of, frame_of, is_for_start,
     is_served, lent_to_fill, own_pages, pages_asked, resumed, sleeps, view, wake_up, with_detached, with_doing
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.macos_hosted.specs.Lemmas.Own use own_code
 from Rattle.macos_thread_calls.specs.Lemmas.Answered use served
 from RattleLanguage.Bytes use in_range, range
 from RattleMemory.Memory use ThreadId
@@ -23,7 +22,7 @@ from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some, some-injective
-from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ (q : Process) (id : ThreadId) where
   -- It did what it does with one thread.
@@ -152,15 +151,15 @@ mod _ (q : Process) (id : ThreadId) where
   by-serving Own.map it = it
   by-serving Own.unmap it = inl it
   by-serving Own.protect it = it
-  by-serving Own.wait it = not-served refl refl it.may
-  by-serving Own.wait_at_most it = not-served refl refl it.may
-  by-serving Own.wake_one it = not-served refl refl it.may
-  by-serving Own.wake_all it = not-served refl refl it.may
+  by-serving Own.wait it = not-served {which = Own.wait} refl refl it.may
+  by-serving Own.wait_at_most it = not-served {which = Own.wait_at_most} refl refl it.may
+  by-serving Own.wake_one it = not-served {which = Own.wake_one} refl refl it.may
+  by-serving Own.wake_all it = not-served {which = Own.wake_all} refl refl it.may
   by-serving Own.yield it = it
   by-serving Own.exit it = it
-  by-serving Own.spawn it = not-served refl refl it.may
-  by-serving Own.detach it = not-served refl refl it.may
-  by-serving Own.end_thread it = not-served refl refl it.may
+  by-serving Own.spawn it = not-served {which = Own.spawn} refl refl it.may
+  by-serving Own.detach it = not-served {which = Own.detach} refl refl it.may
+  by-serving Own.end_thread it = not-served {which = Own.end_thread} refl refl it.may
   by-serving Own.handle it = it
   by-serving Own.unblock it = it
   by-serving Own.write it = it

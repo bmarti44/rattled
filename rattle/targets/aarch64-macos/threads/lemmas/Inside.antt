@@ -389,20 +389,20 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             are.are_new
       acts-adds (Acts.updates _ _ made _) = absurd (false≢true (sym locks ∙ ap is_updating made))
 
-    does-leaves : {q : Process} (i : Instr) → Does p id i q → is_updating (access_of i (registers_of p id)) ≡ false
+    does-leaves : (i : Instr) {q : Process} → Does p id i q → is_updating (access_of i (registers_of p id)) ≡ false
         → ((a : ℕ) → reaches (access_of i (registers_of p id)) a ≡ true → writable a ≡ true)
         → Left q
     does-leaves i (Does.whole _ _ acts) locks within = leaves (works-running (behind-pins i)) (acts-adds i locks within acts)
     does-leaves _ (Does.one_byte _ _ _ _ _ _ _ _ _) _ _ = leaves (works-loading before-pins) adds-nothing
     does-leaves i (Does.all_bytes _ _ _ _ _ _) _ _ = leaves (works-running (behind-pins i)) adds-nothing
 
-    does-room : {q : Process} {i : Instr} → Does p id i q → q.frame_room ≡ p.frame_room
-    does-room (Does.whole _ _ _) = refl
-    does-room (Does.one_byte _ _ _ _ _ _ _ _ _) = refl
-    does-room (Does.all_bytes _ _ _ _ _ _) = refl
+    does-room : (i : Instr) {q : Process} → Does p id i q → q.frame_room ≡ p.frame_room
+    does-room _ (Does.whole _ _ _) = refl
+    does-room _ (Does.one_byte _ _ _ _ _ _ _ _ _) = refl
+    does-room _ (Does.all_bytes _ _ _ _ _ _) = refl
 
     pub went-room : {q : Process} → Went writable id p q → q.frame_room ≡ p.frame_room
-    went-room (Went.by_word _ does _ _) = does-room does
+    went-room (Went.by_word i does _ _) = does-room i does
     went-room (Went.enters is _) = ap (λ (q : Process). q.frame_room) is
     went-room (Went.returns _ _ _ _ is _) = ap (λ (q : Process). q.frame_room) is
 

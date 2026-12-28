@@ -17,7 +17,7 @@ from MacosProcess.Process use
 use MacosProcess.Process as One
 use MacosProcess.Proofs.Fair as Fair
 from MacosThreads.Process use
-    Doing, Process, Step, cleared_by, doing_of, fills_for, frame_of, reads_for, registers_of, resumed, view
+    Doing, Process, Step, cleared_by, doing_of, fills_for, frame_of, reads_for, registers_of, resumed, view, lent_to_read
 from MacosThreads.Proofs.Returning use Fills, serves-next
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
@@ -45,7 +45,7 @@ from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
 from Rattle.macos_thread_calls.specs.Lemmas.Serving use Served, step-did
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone
 from Rattle.macos_threads.specs.Beside use Onward, Reached
-from Rattle.macos_threads.specs.Lemmas.Behind use errno-off-frame, returns-shifted
+from Rattle.macos_threads.specs.Lemmas.Behind use errno-off-frame, returns-shifted, resumed_with, same-way
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Rounds use frame-inside, into-block, lends-nothing, no_list, returns-only
 from Rattle.macos_threads.specs.Lemmas.Shifts use
@@ -69,7 +69,7 @@ from RattleThreads.Machine use
 from RattleThreads.Runs use IsSound, ProcessSteps, is_pinned, service_of
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-true_iff, ltb, ltb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -492,8 +492,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 fate = Fate.goes_on;
               })
               size_q
-          ∙ ap (λ (fate : Fate). record (resumed (in_process q to) id did.one.registers did.writes) { fate = fate })
+          ∙ ap (λ (fate : Fate). record (resumed_with q to id did.one.registers did.writes (lent_to_read q id)) { fate = fate })
               (sym shared.goes_on.1)
+          ∙ same-way q to id did.one.registers did.writes
 
       pub gets-pages : Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
       gets-pages =
@@ -511,7 +512,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             (let (_, _, _, are_bytes) = granted_there.returned in are_bytes)
             (subst (λ (ram : ℕ → ℕ). AreWritten (Fills q id) ram did.one.bytes did.writes) cleared did.is_written)
             left
-            (λ {m} {r} shared served _ says resumes.
+            (λ m r shared served _ says resumes.
               let word : (registers_of r id).x 0 % 2 ^ 64 ≡ at_first * page_bytes =
                     says.0 (λ is. omega (is, granted_there.address, granted_there.is_low)) ∙ granted_there.address in
               answered-home (pos (at_first * page_bytes)) shared served resumes
@@ -548,8 +549,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 fate = Fate.goes_on;
               })
               size_q
-          ∙ ap (λ (fate : Fate). record (resumed (in_process q no_pages) id did.one.registers did.writes) { fate = fate })
+          ∙ ap (λ (fate : Fate). record (resumed_with q no_pages id did.one.registers did.writes (lent_to_read q id)) { fate = fate })
               (sym shared.goes_on.1)
+          ∙ same-way q no_pages id did.one.registers did.writes
 
       errno-is : load 4 did.one.errno_at did.one.bytes ≡ refused.error
       errno-is =
@@ -575,7 +577,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             (let (_, _, _, are_bytes) = refused.returned in are_bytes)
             (subst (λ (ram : ℕ → ℕ). AreWritten (Fills q id) ram did.one.bytes did.writes) cleared-nothing did.is_written)
             left-refused
-            (λ {m} {r} shared served _ says resumes.
+            (λ m r shared served _ says resumes.
               let word : (registers_of r id).x 0 % 2 ^ 64 ≡ 2 ^ 64 - refused.error =
                     says.1 refused.failed ∙ ap minus_errno errno-is
                     ∙ minus-small refused.error refused.is_error refused.is_small in
@@ -588,8 +590,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   pub maps-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
   maps-there =
       into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long tt refl
-        (λ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long tt lends_none)
-        (λ stands there served called. record {
+        (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long tt lends_none)
+        (λ stands _ _ _ there served called. record {
           there = there;
           place = place-inside host Both first λ turn.
               let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served

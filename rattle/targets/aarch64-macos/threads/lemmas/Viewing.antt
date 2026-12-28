@@ -96,7 +96,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     off-system a (inr below) = (can-work.has_rights a below).2
 
     off-errno : (a : ℕ) → MayUse a → (a < (p.threads id).errno_at) ⊎ ((p.threads id).errno_at + 4 ≤ a)
-    off-errno a use = off-its-page (view p id) a can-work.errno_word.0 can-work.errno_word.1 (off-system a use)
+    off-errno a used = off-its-page (view p id) a can-work.errno_word.0 can-work.errno_word.1 (off-system a used)
 
     can-load : (a : ℕ) → MayUse a → can_read p.pages a ≡ true
     can-load a (inl known) = it.readable a known
@@ -136,10 +136,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               let (runs, off, unbound, small, _) = it.code a inside in
               (at_wrap (can_execute p.pages) true a small runs, off, at_wrap system false a small off, unbound, small);
           reads = λ a may.
-              let use = reads a may in
-              let small = low-use a use in
-              let off = off-system a use in
-              (at_wrap (can_read p.pages) true a small (can-load a use), off, at_wrap system false a small off);
+              let used = reads a may in
+              let small = low-use a used in
+              let off = off-system a used in
+              (at_wrap (can_read p.pages) true a small (can-load a used), off, at_wrap system false a small off);
           writes = λ a may.
               let change = writes a may in
               let small = low-use a (change-use a change) in

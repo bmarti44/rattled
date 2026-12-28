@@ -25,6 +25,7 @@ rattle_library(
     tags = ["manual"],
     threads = 8,
     deps = [
+        "//compiler/backend/runtime",
         "//compiler/backend/x86/assembler",
         "//compiler/lemmas/goals:goal_lemmas",
         "//library/std",

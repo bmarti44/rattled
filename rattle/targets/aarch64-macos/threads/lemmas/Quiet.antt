@@ -5,6 +5,7 @@
 -- stands still until the block's last word, and there its kernel answers at once. `sched_yield` is one (`yields-there`), and a
 -- wait is one where it doesn't sleep.
 
+from Arm64.State use Registers
 from Arm64Threads.Process use AreWritten, Fate, Mover
 from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, inside as place-inside, settled, stands-still
 from MacosProcess.Process use Callee, Own, Writable
@@ -212,7 +213,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             has_task = served.has_task;
             has_room = ap (λ (r : Process). r.frame_room) is ∙ served.has_room;
           })
-          (λ {m} {r} shared served _ _ resumes.
+          (λ m r shared served _ _ resumes.
             let result = result_in (registers_of r id) in
             (_, answers-at-once shared.goes_on.0 served.has_task (answers m result)
               (resumes result (has-result (answer_of block) (registers_of r id))))),
@@ -220,21 +221,21 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     -- **From the block's first word,** if each step of the function's is such a return.
     pub only-returns : is_report (own_of block) ≡ false
-        → ({q r : Process} → IsWorked q → IsLeftAlone host.image may_load may_store q id → q.fate ≡ Fate.goes_on
+        → ((q r : Process) → IsWorked q → IsLeftAlone host.image may_load may_store q id → q.fate ≡ Fate.goes_on
           → Step q (Mover.by_thread id) r
           → (one : One.Process) × (writes : List (ℕ × ℕ)) × ComesBack q id (seen_by q.memory id) one writes
             × (r ≡ resumed q id one.registers writes))
         → {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
     only-returns is_silent returns =
         into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready is_silent
-          (λ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready lends_none)
-          (λ stands there served called. record {
+          (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready lends_none)
+          (λ stands _ _ _ there served called. record {
             there = there;
             place = place-inside host Both first λ turn.
                 let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served turn in
                 let alone = alone-there sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long turn.shared found.served in
                 let still = still-called found.stays called in
-                let (one, writes, back, is) = returns still alone turn.shared.goes_on.1 turn.step in
+                let (one, writes, back, is) = returns _ _ still alone turn.shared.goes_on.1 turn.step in
                 let (settles, goes_on) =
                       comes-back stands turn.shared found.served still alone one writes back is in
                 settled host Both first turn.step goes_on settles;
@@ -249,7 +250,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
   yields-there answer here asks takes =
       only-returns here asks tt refl takes (λ _. (refl, refl)) (λ _ result. KernelStep.has_yielded result) refl
-        (λ {q} called alone goes_on step.
+        (λ q _ called alone goes_on step.
           let (_, it) =
                 step-did q id called.is_doing
                   (serves-next q id alone.agrees.holds_bytes called.settled.landed Own.yield called.is_doing (inl refl) tt

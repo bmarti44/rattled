@@ -100,7 +100,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (
     image_stays = image-stays;
     layout = λ it. layout it;
     memories = λ it. memories it;
-    hides_none = user-hides;
+    hides_none = λ {now} id user hides. user-hides {now = now} id user hides;
     can_run = λ it _ id i rights user busy next may fits ordered empty.
         can-run it id i rights user busy next may fits ordered empty;
     leaves = λ it id user busy tasks stable others still same_sp clears registers is_busy effect.

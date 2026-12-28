@@ -51,7 +51,7 @@ from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
 from Rattle.macos_thread_calls.specs.Lemmas.Serving use RefusedUnmap, Served, step-did
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone
 from Rattle.macos_threads.specs.Beside use Onward, Reached
-from Rattle.macos_threads.specs.Lemmas.Behind use returns-shifted
+from Rattle.macos_threads.specs.Lemmas.Behind use returns-shifted, resumed_with, same-way
 from Rattle.macos_threads.specs.Lemmas.Inside use from-both, only-frame
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Rounds use frame-inside, into-block, lends-nothing, no_list, returns-only
@@ -78,7 +78,7 @@ from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned, i
 from RattleTarget.Target use page_size
 from native.Bool use leb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -661,8 +661,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 fate = Fate.goes_on;
               })
               size_q
-          ∙ ap (λ (fate : Fate). record (resumed (in_process q to) id one.registers did.writes) { fate = fate })
+          ∙ ap (λ (fate : Fate). record (resumed_with q to id one.registers did.writes (lent_to_read q id)) { fate = fate })
               (sym shared.goes_on.1)
+          ∙ same-way q to id one.registers did.writes
 
       pub lets-go : Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
       lets-go =
@@ -683,7 +684,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             (ap (λ (one : One.Process). one.killed) same ∙ shared.is_alive)
             (let (_, _, _, are_bytes) = returned in are_bytes)
             did.is_written (left same)
-            (λ {m} {r} shared served _ says resumes.
+            (λ m r shared served _ says resumes.
               let word : (registers_of r id).x 0 % 2 ^ 64 ≡ 0 = says.0 (omega zero) ∙ zero in
               answered-home (pos 0) shared served resumes (ap (from_bits i64) word ∙ i64-low 0 omega))
 
@@ -734,16 +735,21 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             (assigned-own m.tasks id _) back refused.writes
             (came {error = none} alone.agrees has_room leaves-all
               (same-of-plain {expected = seen_by q.memory id} (returned, refl)) returned (λ _ _ _. refl))
-            (λ _ _. refl) refl shared.is_alive are-bytes written refused.is
-            (λ {m} {r} shared served _ says resumes.
+            (λ _ _. refl) refl shared.is_alive are-bytes written
+            (refused.is
+              ∙ same-way q
+                  (kept shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained
+                    wants.0 all_sound result)
+                  id refused.one.registers refused.writes)
+            (λ m r shared served _ says resumes.
               answered-home result shared served resumes (ap (from_bits i64) (says.1 refused.failed)))
 
   -- **An unmap,** from the block's first word on.
   pub unmaps-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
   unmaps-there =
       into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long tt refl
-        (λ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long tt lends_none)
-        (λ stands there served called. record {
+        (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long tt lends_none)
+        (λ stands _ _ _ there served called. record {
           there = there;
           place = place-inside host Both first λ turn.
               let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served

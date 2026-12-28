@@ -6,6 +6,7 @@
 -- way into a call and back. Pages, and who is there, stay as they were.
 
 from Arm64.State use Registers
+from Arm64Threads.Process use is_among
 from Arm64Threads.Proofs.Alongside use Alongside, widened
 from Arm64Threads.Proofs.Buffers use assigned-all, assigned-other, assigned-own
 from Arm64Threads.Proofs.Memories use Effect, Everyone, Others, leaves-both
@@ -15,6 +16,7 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^�
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_join.specs.Lemmas.Relation use CanClaim
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use same-fills, same-reads
 from Rattle.macos_thread_calls.specs.ThreadCalls use own_part
 from Rattle.macos_threads.specs.Beside use IsBorn, IsKept, Leaves
 from Rattle.macos_threads.specs.Lemmas.Fitting use same-or-not
@@ -49,12 +51,14 @@ pub other-face : {abi : Abi arm64_program} {now next : State {abi = abi}} {p q :
     → Faces now p id
     → Faces next q id
 other-face {abi = abi} {now = now} {next = next} {p = p} {q = q} id same_room same_task same face =
+    let there : Process = record q { threads = λ _. p.threads id; frame_room = p.frame_room } in
+    let last : Process = record q { threads = λ _. q.threads id; frame_room = q.frame_room } in
     let before : FacesWith next q id p.frame_room (now.tasks id) (p.threads id) = record {
       is_absent = face.is_absent;
       sleeps = face.sleeps;
       waits = face.waits;
-      fills = face.fills;
-      reads = face.reads;
+      fills = λ a is. face.fills a (ap (λ parts. is_among parts a) (same-fills there p id refl refl) ∙ is);
+      reads = λ a is. face.reads a (ap (λ parts. is_among parts a) (same-reads there p id refl) ∙ is);
       rests = face.rests;
     } in
     let after = subst (λ room. FacesWith next q id room (next.tasks id) (q.threads id)) (sym same_room)
@@ -65,8 +69,8 @@ other-face {abi = abi} {now = now} {next = next} {p = p} {q = q} id same_room sa
       is_absent = after.is_absent;
       sleeps = after.sleeps;
       waits = after.waits;
-      fills = after.fills;
-      reads = after.reads;
+      fills = λ a is. after.fills a (ap (λ parts. is_among parts a) (same-fills q last id refl refl) ∙ is);
+      reads = λ a is. after.reads a (ap (λ parts. is_among parts a) (same-reads q last id refl) ∙ is);
       rests = after.rests;
     }
 

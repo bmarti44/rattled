@@ -21,6 +21,7 @@ from MacosThreads.Process use
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, cond-split, has_bytes, in-part
 from Rattle.macos_hosted.specs.Lemmas.Steps use overflow-unknown, panic-unknown
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use fill_as, fills-by
 from Rattle.macos_thread_calls.specs.Lemmas.Stored use is_updating
 from RattleLanguage.Bytes use in_range, range
 from RattleLanguage.Options use any, is_some
@@ -84,9 +85,9 @@ doing_so p id doing = record p { threads = λ _. record (p.threads id) { doing =
 
 -- No function runs for it, so nothing is being filled for it.
 pub lends-none : (p : Process) (id : ThreadId) {doing : Doing} → IsBusy doing → doing_of p id ≡ doing → lent_to_fill p id ≡ []
-lends-none p id {doing} busy is = subst (λ it. lent_to_fill (doing_so p id it) id ≡ []) (sym is) (so busy)
+lends-none p id busy is = fills-by p id is ∙ so busy
   where
-    so : {doing : Doing} → IsBusy doing → lent_to_fill (doing_so p id doing) id ≡ []
+    so : {doing : Doing} → IsBusy doing → fill_as p id doing ≡ []
     so IsBusy.runs = refl
     so IsBusy.loads = refl
 

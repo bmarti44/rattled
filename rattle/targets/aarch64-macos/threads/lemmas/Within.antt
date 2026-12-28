@@ -31,7 +31,7 @@ from RattleThreads.Machine use Host
 from RattleThreads.Runs use IsSound, is_being_filled, is_pinned
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from std.Bool use Bool, false, false≢true, true, ◌||◌
-from std.List use [], ◌∷◌
+from std.List use []
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -88,7 +88,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   ]
 
   pub room-unread : (id : ThreadId) (a : ℕ) → room_of now p id a ≡ true → IsRead p id a → ⊥
-  room-unread id a inside (other, (_, among)) =
+  room-unread id a inside (other, _, among) =
       room-unknown it id a inside ((sound other).pins a ((it.faces other).reads a among)).is_mapped
 
   -- Nor does the machine have a store that waits there.
@@ -102,7 +102,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   image-unfilled : (a : ℕ) → is_some (host.image.bytes a) ≡ true → IsFilled p a → ⊥
   image-unfilled a there (other, among) =
       let (x, holds) = has-byte (host.image.bytes a) there in
-      let (loaded, unwritable, _) = it.image a x holds in
+      let (loaded, unwritable, _, _) = it.image a x holds in
       elim (their-fills other a among) [
         | inl fills ↦ false≢true (sym unwritable ∙ filled-writable other a fills)
         | inr theirs ↦ room-unknown it other a theirs (or-first (host.is_loaded a) loaded)
