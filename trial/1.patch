@@ -1,0 +1,14 @@
+diff --git a/rattle/compiler/resolve/src/names/index.rt b/rattle/compiler/resolve/src/names/index.rt
+index 329a7c6dff..23ff7042ec 100644
+--- a/rattle/compiler/resolve/src/names/index.rt
++++ b/rattle/compiler/resolve/src/names/index.rt
+@@ -113,8 +113,8 @@ impl Index {
+         ensures { self.new ≡ self.old }
+     {
+         self.by_key.reserve(additional);
+-        self.own.reserve(additional);
+         self.keys.reserve(additional);
++        self.own.reserve(additional);
+     }
+ 
+     pub(super) fn own(&self) -> &[Binding]
