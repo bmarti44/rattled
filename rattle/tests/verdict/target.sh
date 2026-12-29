@@ -29,6 +29,15 @@ refused "its executable isn't one for $compiled_for" "" "printf '\\7' | dd conv=
 
 package=library/std/tests/system/files_and_peers refused "a proof of it fails" "makes the system call \`sendmsg\`"
 
+# Before the proofs, the script asks whether the program can start a thread, and then takes another compiler. ordered.sh is about
+# that. With a wrong answer, the last step refuses the program.
+if [ "$(of_target "options with ordered loads")" ]; then
+  sed -i 's/if grep -q " starts a thread, /if ! grep -q " starts a thread, /' verdict.sh
+  git commit -q -m "The answer turned round" verdict.sh
+  package=tests/programs/counter refused "a proof of it fails" "starts a thread, which a verdict by this compiler doesn't allow"
+  git reset -q --hard HEAD~
+fi
+
 git rm -q "$about"
 git commit -qm "No words for this target"
 refused "the compiler is for $compiled_for, where this gives no verdict yet" ""
