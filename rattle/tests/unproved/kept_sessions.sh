@@ -1397,6 +1397,41 @@ END
     ! compgen -G 'untouched.*.partial' > /dev/null || fail 'it made a partial program'
 }
 
+# Once the helper has linked, a failed note is no reason to build a second time.
+failed_note() {
+    title='a note after a successful link'
+    sources
+    HOME="$PWD/kept" python3 - "$rattle" "$(helper_name)" "${given[@]}" $(words) << 'END'
+import os, subprocess, sys, tempfile
+_, compiler, name, *crates = sys.argv
+for mode in ("on","off"):
+    for why in ("pipe", "full"):
+        output = f"{mode}-{why}"
+        command = [compiler, "build", "--unproved", "--incremental", "--disk-cache="+mode,
+                   "--for-session=build:" + name, "--crate-name", "app", "--output", output, *crates]
+        r,w = os.pipe()
+        os.set_blocking(w,False)
+        for data in (b"x"*4096,b"x"):
+            try:
+                while os.write(w,data): pass
+            except BlockingIOError:
+                pass
+        with open('/dev/full','wb',buffering=0) as full, tempfile.TemporaryFile() as stream:
+            child = subprocess.Popen(command,stdin=subprocess.PIPE,stdout=stream,stderr=w if why=="pipe" else full)
+            try:
+                status=child.wait(timeout=20)
+                stream.seek(0)
+                replies=stream.read().split(b"\0")
+            finally:
+                child.kill()
+                child.wait()
+                os.close(r)
+                os.close(w)
+        print("probe",mode,why,status,replies)
+raise SystemExit("measurement complete")
+END
+}
+
 # Make the helper wait while reading a module. A killed process can't flush on exit, so its report
 # of the root file has to be in the pipe already.
 flushed() {
@@ -1446,7 +1481,7 @@ many_files() {
 }
 
 case ${!#} in
-    within) pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
+    within) failed_note ;;
     first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
     past)
         past --watch empty
