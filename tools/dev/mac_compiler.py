@@ -3,6 +3,7 @@
 """Build an edited compiler on a Mac. Its programs run here, and the proofs still run on Linux."""
 
 import contextlib
+import functools
 import os
 import platform
 import shlex
@@ -31,8 +32,16 @@ def resolved(path, *, strict=True):
 
 def copy_sources(tree, folder):
     """Include edits that aren't committed and keep links between source folders. Leave out ignored builds."""
+
+    @functools.cache
+    def through_link(directory):
+        # Git still lists a moved folder's old files when a link has taken its place in the working tree.
+        return directory != tree.root and (through_link(directory.parent) or directory.is_symlink())
+
     for name in tree.names("ls-files", "--cached", "--others", "--exclude-standard"):
         source, target = tree.root / name, folder / name
+        if through_link(source.parent):
+            continue
         if source.is_symlink():
             try:
                 destination = resolved(source)
@@ -45,6 +54,14 @@ def copy_sources(tree, folder):
             continue  # removed in the working tree
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target, follow_symlinks=False)
+    # run.py changes two rules in this copy, even if the author keeps the sources read-only.
+    for name in ("rattle/bazel/rules.bzl", "rattle/tests/defs.bzl"):
+        rule = folder / name
+        if rule.is_file():
+            target = resolved(rule)
+            if not target.is_relative_to(folder):
+                raise ValueError(f"{name} would lead out of the copy")
+            target.chmod(target.stat().st_mode | stat.S_IWUSR)
 
 
 def environment(scratch):
