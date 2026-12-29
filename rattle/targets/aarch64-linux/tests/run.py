@@ -138,7 +138,7 @@ def without_verdicts():
     for asks in (
         "[ProofInfo].checks if ctx.attr.proved and ctx.attr.with_tests else []",
         "_prove(ctx, is_program = True) if ctx.attr.proved else None",
-        "    if ctx.attr.proved:\n        # An IO harness",
+        "    crate = program.crate\n    if ctx.attr.proved:",
     ):
         change("bazel/rules.bzl", asks, asks.replace("ctx.attr.proved", "False"))
     change("bazel/rules.bzl", 'words.append("--no-fallback")', "pass")
