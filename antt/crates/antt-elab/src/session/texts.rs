@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a module's file is looked for by the names that its folders have.
+// Changed by the Rattled project: a module's file is looked for by the names that its folders have, and
+// a resolver can be replaced by that of a job.
 
 //! Where modules' texts come from, and the reading of a text by its names alone.
 
@@ -270,6 +271,10 @@ pub trait Modules {
     /// and read by the methods above, like any others.
     fn plugins(&self) -> crate::plugin::Plugins {
         crate::plugin::Plugins::default()
+    }
+    /// The check has got its job ([`crate::session::check_after_loading`]), and this is that one's resolver.
+    fn is_replaced_by(&mut self, _: crate::plugin::WithPlugins<'static>) {
+        unreachable!("only a host with plug-ins has a check load first")
     }
 }
 
