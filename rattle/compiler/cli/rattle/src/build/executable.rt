@@ -46,21 +46,24 @@ impl Executable {
     /// Call this first, so that the old executable can't pass for that of a build that fails or crashes.
     #[never_panics]
     #[unconfined]
-    pub fn set_aside(&self) -> Result<(), String> {
+    pub fn set_aside(&mut self) -> Result<(), String> {
         if !fs::metadata(&self.path).is_ok_and(|old| old.is_file()) {
+            self.published = None;
             return Ok(());
         }
         let Err(error) = fs::rename(&self.path, &self.partial) else {
+            self.published = None;
             return Ok(());
         };
         // For instance, a directory may be in the way. Don't leave a stale program by its last name.
         // Nor should a failed move cost somebody else a file that has taken its place.
         let message = disk::cannot("move", &self.path, &error);
-        if let Some(previous) = self.published
+        if let Some(previous) = self.published.take()
             && fs::symlink_metadata(&self.path).is_ok_and(|it| previous.matches(&it))
             && let Err(other) = fs::remove_file(&self.path)
             && other.kind() != io::ErrorKind::NotFound
         {
+            self.published = Some(previous);
             return Err(format!("{message}\n{}", disk::cannot("remove", &self.path, &other)));
         }
         Err(message)
