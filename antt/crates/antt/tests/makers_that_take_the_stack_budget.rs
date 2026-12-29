@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: one more option.
+// Changed by the Rattled project: two more options.
 
 //! Each of these makers gives the default limits on the stack budget that it is handed:
 //! `Limits::on`, `Globals::on`, `CheckOptions::on` and `antt_text::Session::on_stack`. `CheckOptions::under` gives the
@@ -62,6 +62,7 @@ fn each_maker_gives_the_defaults_on_the_budget_that_it_is_handed() {
             keeps_files: CheckOptions::under(limits).keeps_files,
             shows_goals: CheckOptions::under(limits).shows_goals,
             lists_tactics: CheckOptions::under(limits).lists_tactics,
+            tells_what_came: false,
             progress: None,
             places: None,
             kernel: None,

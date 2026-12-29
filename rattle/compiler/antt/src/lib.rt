@@ -3,6 +3,7 @@
 // Changed by the Rattled project: what positions.rt and product.rt have more, antt's own names and
 // its build, how antt may end, kept definitions, that a cache can be emptied, how much memory the process holds, and files
 // that don't parse.
+// A process can hold what its checks load.
 
 //! The proof checker antt, as a library.
 //!
@@ -72,6 +73,86 @@ pub fn empty_cache(cache: &str) -> bool
     panics_only_if { AnttMayPanic }
 {
     facade::empty_cache(cache)
+}
+
+/// How a step ended that ran in a copy of this process ([`serve`]).
+#[derive(Drop)]
+pub enum Stepped {
+    /// Its error is what the step told.
+    Ran(Result<(), String>),
+    /// Why there was no copy, or how that broke off.
+    Lost(String),
+}
+
+/// Runs `step` in a copy of this process, and again as long as `answer` and then `wait` give `true`. Returns how the last one
+/// ended.
+///
+/// This process keeps what antt loads of the libraries that it was given to hold ([`Project::hold`]), and each step's first check
+/// goes on from that. All else that a step does ends with its copy, but for what it writes in its folder ([`step_folder`]): if it
+/// passes, that comes to `output` and `output.cache`. It runs on a thread with a stack of `stack_bytes`.
+///
+/// Before a step, `make_room` removes the old output, or says why it can't. Then there is no answer.
+///
+/// If a file has changed that [`watch`] was told of, or anything goes wrong with a copy, there is no answer and no further step.
+pub fn serve(
+    step: extern "C" fn(),
+    answer: extern "C" fn() -> bool,
+    wait: extern "C" fn() -> bool,
+    make_room: extern "C" fn() -> bool,
+    output: &str,
+    stack_bytes: usize,
+) -> Stepped
+    panics_only_if { AnttMayPanic }
+{
+    stepped(&facade::serve(step, answer, wait, make_room, output, stack_bytes))
+}
+
+/// Names a file, or a folder of them, that this process reads for what it is to hold. Call it before reading any.
+pub fn watch(path: &str)
+    panics_only_if { AnttMayPanic }
+{
+    facade::watch(path)
+}
+
+/// Where a step writes `output`, and gives antt `output.cache`.
+pub fn step_folder() -> Option<String>
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    positions::strings(&facade::step_folder()).pop()
+}
+
+/// How the last step ended, for `answer`.
+pub fn last_step() -> Stepped
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    stepped(&facade::last())
+}
+
+/// What a step does last.
+pub fn tell(outcome: &Result<(), String>)
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    match outcome {
+        Ok(()) => facade::tell(true, ""),
+        Err(why) => facade::tell(false, why.as_str()),
+    }
+}
+
+fn stepped(raw: &facade::Stepped) -> Stepped
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    let said = String::from(facade::said(raw));
+    if !facade::has_run(raw) {
+        Stepped::Lost(said)
+    } else if facade::is_ok(raw) {
+        Stepped::Ran(Ok(()))
+    } else {
+        Stepped::Ran(Err(said))
+    }
 }
 
 /// Each name that antt has in every file, with the tactics. Nothing can withhold one.

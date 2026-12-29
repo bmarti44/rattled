@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, a line for `main`,
 -- `--version`, a cache on the disk, a session's limit of memory, and a theorem step that runs again.
+-- Copies of a process can run each step.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -203,12 +204,15 @@ allowances = [
   ("print", unrestricted),
   ("plain::check_level", allocations),
   ("plain::explained", allocations),
+  ("proofs::Kept::impl-Drop::drop", fallible_allocations),
+  ("proofs::Lower::impl-Drop::drop", fallible_allocations),
   ("proofs::answer", calls_named [ "write" ]),
+  ("proofs::answer_step", unrestricted),
   ("proofs::begin_logic", unrestricted),
   ("proofs::beside::read", calls_named [ "close", "fstat", "openat", "read" ]),
   ("proofs::beside::write", calls_named [ "close", "openat", "write" ]),
   ("proofs::bodies_of", unrestricted),
-  ("proofs::check", unrestricted),
+  ("proofs::check_anew", unrestricted),
   ("proofs::check_once", unrestricted),
   ("proofs::clear_failed",
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "unlinkat" ]),
@@ -219,9 +223,11 @@ allowances = [
   ("proofs::known_logic_of", unrestricted),
   ("proofs::list_axioms", calls_named [ "close", "openat", "write" ]),
   ("proofs::logic", unrestricted),
+  ("proofs::make_room", unrestricted),
   ("proofs::note_limits", calls_named [ "write" ]),
   ("proofs::note_loads", calls_named [ "write" ]),
   ("proofs::note_processor", calls_named [ "write" ]),
+  ("proofs::note_repeated", calls_named [ "write" ]),
   ("proofs::note_space", calls_named [ "write" ]),
   ("proofs::open_for_proofs", unrestricted),
   ("proofs::read", calls_named [ "close", "fstat", "openat", "read" ]),
@@ -236,10 +242,15 @@ allowances = [
       calls_named [ "close", "fstat", "newfstatat", "openat", "pread64", "read", "statx" ]),
   ("proofs::read_with_passed",
       calls_named [ "close", "fstat", "newfstatat", "openat", "pread64", "read", "statx" ]),
+  ("proofs::repeat", unrestricted),
+  ("proofs::run_step", unrestricted),
+  ("proofs::serve", unrestricted),
   ("proofs::start", unrestricted),
+  ("proofs::step_from", unrestricted),
   ("proofs::theorem", unrestricted),
   ("proofs::typing", unrestricted),
   ("proofs::verdict", unrestricted),
+  ("proofs::wait_for_step", unrestricted),
   ("proofs::without_outputs", unrestricted),
   ("proofs::write_before", calls_named [ "close", "openat", "write" ]),
   ("proofs::write_lists", calls_named [ "close", "openat", "write" ]),
