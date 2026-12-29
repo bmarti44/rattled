@@ -292,6 +292,8 @@ def main(part, parts, *words):
             flag = option.partition("=")[0]
             if flag.endswith(("//bazel:rattle", "//bazel:antt")):
                 return f"error: --checked-by=main selects the compiler and AnTT. Try without {flag}"
+            if flag == "--symlink_prefix":
+                return "error: --checked-by=main reads bazel-bin. Try without --symlink_prefix"
     rules, processor = all_targets(named), features()
     if os.environ.get("CHECKED_BY"):
         left_out = [label for label, rule in rules.items() if rule["ruleClass"] not in fixed_compiler.KINDS]
@@ -344,6 +346,7 @@ def main(part, parts, *words):
     command += options
     if os.environ.get("CHECKED_BY"):
         # A Bazel config can select another compiler or take proofs without saying which it took.
+        command.append("--symlink_prefix=bazel-")  # fixed_compiler.py reads bazel-bin
         mode = next((word for word in reversed(options) if word.startswith("--define=checked=")), None)
         command.append(mode or ("--define=checked=keep" if has_proofs else "--define=checked=off"))
         command.append("--//bazel:antt=//:build/antt" if has_antt else "--//bazel:antt=@antt_src//:antt")

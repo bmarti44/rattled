@@ -2,7 +2,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# On a Mac, as in the native test job, put Homebrew Bash and GNU coreutils first on PATH.
+# On a Mac use ../../targets/aarch64-macos/tests/shell.sh for Homebrew Bash and the GNU tools, including sed.
 
 # Checks a dev build with `--disk-cache=on`, which takes each crate that hasn't changed from the user's cache. After each
 # edit it has to give the program, the messages and the files that a build with an empty cache gives. What it prints and

@@ -151,7 +151,11 @@ class FixedCompiler(unittest.TestCase):
         ran, said = mock.Mock(return_value=mock.Mock(returncode=0)), io.StringIO()
         rules = {label: {"ruleClass": kind, "attribute": []} for label, kind in RULES.items()}
         patches = {"all_targets": lambda names: {label: rules[label] for label in names}, "features": set, "query": lambda _: []}
-        bazel, here = mock.patch.object(upstream.subprocess, "run", ran), mock.patch.dict(os.environ, variables)
+        patches["RATTLE"] = self.folder
+        bazel, here = (
+            mock.patch.object(upstream.subprocess, "run", ran),
+            mock.patch.dict(os.environ, {"CHECKED_BY": "", **variables}),
+        )
         with mock.patch.multiple(upstream, **patches), bazel, here, contextlib.redirect_stdout(said):
             error = upstream.main(1, 1, *named)
         self.command = ran.call_args.args[0] if ran.called else []
@@ -163,6 +167,7 @@ class FixedCompiler(unittest.TestCase):
         self.assertIn("needs a record", self.run_of("//compiler/a", mode, CHECKED_BY="c0ffee")[0])
         self.assertIn("default output groups", self.run_of("//compiler/a", "--output_groups=code", CHECKED_BY="c0ffee")[0])
         self.assertIn("default output groups", self.run_of("//compiler/a", "--output_groups", CHECKED_BY="c0ffee")[0])
+        self.assertIn("reads bazel-bin", self.run_of("//compiler/a", "--symlink_prefix=other-", CHECKED_BY="c0ffee")[0])
         override = "--//bazel:rattle=//:other"
         for flag in override, "--@rattle//bazel:rattle=//:other", "--@@//bazel:antt=//:other", "--//bazel:antt=//:other":
             self.assertIn("selects the compiler", self.run_of("//compiler/a", flag, CHECKED_BY="c0ffee")[0])
@@ -171,17 +176,15 @@ class FixedCompiler(unittest.TestCase):
         self.assertEqual(self.run_of(*RULES)[0], [*RULES])
         self.assertFalse(Path(fixed_compiler.LEFT_OUT).exists())
         self.assertEqual(self.run_of(*RULES, "--config=mine", CHECKED_BY="c0ffee")[0], [*RULES][:3])
-        self.assertEqual(self.command[-4], "--config=mine")
+        self.assertEqual(self.command[-5:-3], ["--config=mine", "--symlink_prefix=bazel-"])
         self.assertEqual(self.command[-1], "--//bazel:rattle=//:bootstrapped")
-        with mock.patch.object(upstream, "RATTLE", self.folder):
-            self.run_of(*RULES, "--config=mine", CHECKED_BY="c0ffee")
-            self.assertEqual(self.command[-3:-1], ["--define=checked=off", "--//bazel:antt=@antt_src//:antt"])
-            (self.folder / "build/checked").mkdir(parents=True)
-            (self.folder / "build/antt").touch()
-            self.run_of(*RULES, "--config=mine", CHECKED_BY="c0ffee")
-            self.assertEqual(self.command[-3:-1], ["--define=checked=keep", "--//bazel:antt=//:build/antt"])
-            self.run_of(*RULES, "--define=checked=off", "--config=mine", CHECKED_BY="c0ffee")
-            self.assertEqual(self.command[-3], "--define=checked=off")
+        self.assertEqual(self.command[-3:-1], ["--define=checked=off", "--//bazel:antt=@antt_src//:antt"])
+        (self.folder / "build/checked").mkdir(parents=True)
+        (self.folder / "build/antt").touch()
+        self.run_of(*RULES, "--config=mine", CHECKED_BY="c0ffee")
+        self.assertEqual(self.command[-3:-1], ["--define=checked=keep", "--//bazel:antt=//:build/antt"])
+        self.run_of(*RULES, "--define=checked=off", "--config=mine", CHECKED_BY="c0ffee")
+        self.assertEqual(self.command[-3], "--define=checked=off")
         self.assertEqual(json.loads(Path(fixed_compiler.NAMED).read_text()), {label: RULES[label] for label in [*RULES][:3]})
         self.assertEqual(Path(fixed_compiler.LEFT_OUT).read_text().split(), [*RULES][3:])
         self.assertIn("none of these targets", self.run_of("//tests/errors:x_test", CHECKED_BY="c0ffee")[0])
