@@ -12,7 +12,7 @@ use cli::apart::{self, Said, Wish};
 use cli::arguments::{Arguments, DiskCache};
 use cli::disk;
 use limits::{SAVE_PAUSE_MILLISECONDS, WORKER_STACK_BYTES};
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, Builder};
@@ -124,10 +124,9 @@ impl Saver {
     #[never_panics]
     #[unconfined]
     pub fn finish(&mut self) {
-        if self.built.is_none() {
-            return;
+        if self.built.is_some() && self.running.is_none() {
+            self.start();
         }
-        self.start();
         let mut looks = 0usize;
         while self.running.is_some() {
             let _ = thread::try_sleep(LOOK);
@@ -161,11 +160,14 @@ impl Saver {
             // in the compiler's place can print without end. Close its pipe if it sends that much.
             let mut said = Vec::new();
             let mut part = [0u8; 8192];
-            while said.len() < 4 * 1024 * 1024 {
+            let limit = 4 * 1024 * 1024usize;
+            while said.len() < limit {
                 match output.read(&mut part) {
+                    Err(error) if error.kind() == ErrorKind::Interrupted => {}
                     Ok(0) | Err(_) => break,
                     Ok(count) => {
-                        if let Some(bytes) = part.get(..count) {
+                        let left = limit.saturating_sub(said.len());
+                        if let Some(bytes) = part.get(..count.min(left)) {
                             said.extend_from_slice(bytes);
                         }
                     }
@@ -205,6 +207,8 @@ impl Saver {
             self.after_exit = self.after_exit.saturating_add(1);
             if self.after_exit >= LOOKS_IN_SILENCE {
                 drop(self.running.take());
+                // Never leave a second reader waiting on another copy of the same program.
+                self.starter = None;
                 self.say("the save ended without closing its pipe");
             }
             return;
