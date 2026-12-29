@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it may hold only so much memory, and has its crates kept on the disk if it was asked to.
+// Changed by the Rattled project: it may hold only so much memory, has its crates kept on the disk if it was asked to, and
+// answers only about the text that is there.
 
 //! A build that runs again when it is asked or a file changes, and redoes only what the edits reach.
 //!
@@ -17,7 +18,7 @@ use super::kept::Kept;
 use super::round::{self, Bases};
 use super::saving::Saver;
 use super::specialized::Export;
-use super::waiting::{answer, milliseconds, pause_after, wait_for_line};
+use super::waiting::{answer, milliseconds, pause_after, rest, wait_for_line};
 use crate::memory::Memory;
 use crate::notes;
 use cli::arguments::{Arguments, DiskCache};
@@ -100,7 +101,7 @@ struct Build {
     /// What the crates exported when they were last specialized.
     offered: Vec<Export>,
     executable: Executable,
-    /// What there is to say of the code that this build has made.
+    /// What there is to say of the last build, apart from what each crate has.
     noted: Vec<Note>,
     /// The files that were edited last, which are likely to be again: each one's crate and position.
     edited: Vec<(usize, usize)>,
@@ -123,9 +124,24 @@ impl Build {
             self.take_changes(listed, pool);
         }
 
+        let mut was_late = false;
         loop {
             self.saver.stop();
-            let outcome = self.rebuild(arguments, listed, pool, memory)?;
+            let outcome = self.make(arguments, listed, pool);
+            if memory.is_over() {
+                return None;
+            }
+            // Nobody needs an answer about a text that is gone, and an error is one too. This look also finds what was saved
+            // together with the file that began this build.
+            if arguments.watches && self.has_changed(listed, pool, pool) {
+                if std::mem::replace(&mut was_late, true) {
+                    rest();
+                    self.has_changed(listed, pool, pool);
+                }
+                continue;
+            }
+            was_late = false;
+            let outcome = self.tell_notes(arguments, outcome);
             if outcome.is_ok() {
                 self.saver.note_build();
             }
@@ -151,12 +167,16 @@ impl Build {
         pool: &Pool,
     ) -> io::Result<bool> {
         answer(outcome)?;
-        if !watches {
-            return wait_for_line();
+        if watches {
+            self.wait_for_change(listed, pool);
+            return Ok(true);
         }
 
-        self.wait_for_change(listed, pool);
-        Ok(true)
+        let has_line = wait_for_line()?;
+        if has_line {
+            round::look(listed, &mut self.crates, pool);
+        }
+        Ok(has_line)
     }
 
     #[never_panics]
@@ -166,8 +186,7 @@ impl Build {
         let alone = pool.alone();
         loop {
             let start = milliseconds();
-            round::look(listed, &mut self.crates, &alone);
-            if self.take_changes(listed, pool) {
+            if self.has_changed(listed, &alone, pool) {
                 return;
             }
             self.saver.go_on();
@@ -179,18 +198,28 @@ impl Build {
         }
     }
 
+    /// Looks at all files with the first pool, and reads what has changed with the other one.
+    #[never_panics]
+    #[unconfined]
+    fn has_changed(&mut self, listed: &[Crate<'_>], looking: &Pool, pool: &Pool) -> bool {
+        round::look(listed, &mut self.crates, looking);
+        self.take_changes(listed, pool)
+    }
+
     /// It ends early, and says so, if a file that was edited lately has other times.
     #[never_panics]
     #[unconfined]
     fn pause(&mut self, milliseconds: u64) -> bool {
         for _glance in 0..milliseconds / WATCH_GLANCE_MILLISECONDS {
             let _ = thread::try_sleep(Duration::from_millis(WATCH_GLANCE_MILLISECONDS));
+            let mut has_moved = false;
             for &(position, file) in &self.edited {
-                if let Some(Some(kept)) = self.crates.get_mut(position)
-                    && kept.sources.glance_at(file)
-                {
-                    return true;
+                if let Some(Some(kept)) = self.crates.get_mut(position) {
+                    has_moved |= kept.sources.glance_at(file);
                 }
+            }
+            if has_moved {
+                return true;
             }
         }
         false
@@ -212,25 +241,18 @@ impl Build {
         has_changed
     }
 
-    /// It gives nothing, and prints nothing, if the session holds too much memory by then.
+    /// Prints what there is to say of the code that was made since the last answer, if it is still there.
     #[never_panics]
     #[unconfined]
-    fn rebuild(
-        &mut self,
-        arguments: &Arguments<'_>,
-        listed: &[Crate<'_>],
-        pool: &Pool,
-        memory: &Memory,
-    ) -> Option<Result<(), String>> {
-        let outcome = self.make(arguments, listed, pool);
-        if memory.is_over() {
-            return None;
+    fn tell_notes(&mut self, arguments: &Arguments<'_>, outcome: Result<(), String>) -> Result<(), String> {
+        let mut noted = Vec::new();
+        for kept in self.crates.iter_mut().flatten() {
+            noted.append(&mut kept.take_notes());
         }
-
-        let noted = std::mem::replace(&mut self.noted, Vec::new());
+        noted.append(&mut self.noted);
         let printed = notes::print(&noted, arguments.wants_notes());
         let is_built = outcome.is_ok() && printed.is_ok();
-        Some(if is_built { super::note_unproved() } else { outcome.and(printed) })
+        if is_built { super::note_unproved() } else { outcome.and(printed) }
     }
 
     #[never_panics]
@@ -255,6 +277,7 @@ impl Build {
         listed: &[Crate<'_>],
         pool: &Pool,
     ) -> Result<Vec<Arc<Object>>, String> {
+        self.noted = Vec::new();
         round::run(
             listed,
             &mut self.crates,

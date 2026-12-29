@@ -45,7 +45,7 @@ pub struct Specialized {
     reached: Option<Loaded>,
     kept: objects::Kept,
     object: Option<Arc<Object>>,
-    /// What there is to say of the code that was made since somebody took this.
+    /// All that there is to say of the object, until somebody takes it.
     pub notes: Vec<Note>,
 }
 
@@ -214,7 +214,7 @@ impl Specialized {
                 Ok(compiled) => compiled,
                 Err(error) => return Err(format!("error: {}", messages::build_error(&error, "main"))),
             };
-            self.notes.append(&mut notes::of_code(&compiled, self.wants_notes));
+            self.notes = notes::of_code(&compiled, self.wants_notes);
             self.object = Some(Arc::new(compiled.object));
         }
         self.reached = Some(reached);
