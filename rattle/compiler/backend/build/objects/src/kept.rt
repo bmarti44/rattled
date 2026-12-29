@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a session has no earlier code from disk.
 
 //! Compiles a crate again, and makes only the code that an edit reaches.
 //!
@@ -141,6 +142,7 @@ impl Kept {
             &lower_shelf,
             &foreign,
             Scope::Crate,
+            None,
             None,
             settings.policy,
             settings.limits,

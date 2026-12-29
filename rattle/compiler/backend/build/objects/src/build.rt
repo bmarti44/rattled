@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a worker can take earlier code.
 
 //! One try at an object, on any number of threads.
 
@@ -8,6 +9,7 @@ ghost { from RattleLemmas.Results use IfOk };
 
 use crate::claims::{Claims, Own};
 use crate::emitted::{Emitted, Output};
+use crate::selected::Plain;
 use crate::worker::Worker;
 use crate::{Scope, emitter, linking, shelves};
 use base::ItemId;
@@ -34,15 +36,19 @@ impl<'a> Build<'a> {
     }
 
     pub fn run_on(&self, count: usize, pool: &Pool) -> Result<Output, BuildError> {
+        self.run_using(count, pool, None)
+    }
+
+    pub fn run_using(&self, count: usize, pool: &Pool, earlier: Option<&Plain>) -> Result<Output, BuildError> {
         let threads = vec![(); count];
         let mut all = Output::new();
-        for outcome in pool.map(&threads, |_thread| self.portion()) {
+        for outcome in pool.map(&threads, |_thread| self.portion(earlier)) {
             all.append(outcome?);
         }
         Ok(all)
     }
 
-    fn portion(&self) -> Result<Output, BuildError> {
+    fn portion(&self, earlier: Option<&Plain>) -> Result<Output, BuildError> {
         let Some(first) = self.queue.enter() else {
             return Ok(Output::new());
         };
@@ -54,6 +60,7 @@ impl<'a> Build<'a> {
             self.policy,
             claims,
             self.is_staged,
+            earlier,
         );
         take_tasks(&mut worker, first, &self.queue);
         worker.finish()
