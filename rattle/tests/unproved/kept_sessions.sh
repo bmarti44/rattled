@@ -418,6 +418,65 @@ meanwhile() {
     [[ $(< with.status) == 0 ]] || fail 'it failed after giving up the warm build'
 }
 
+# A directory can get in the way between a good build and the next edit. Keep any other name for
+# the old program, the directory and its contents, and a file that somebody else has since written.
+blocked_partial() {
+    local kind old=${at[app.private]}
+    for kind in linked replaced; do
+        title="a directory at the partial name, with the program $kind"
+        at[app.private]=1
+        begin --incremental --disk-cache=off
+        built
+        mkdir with.partial
+        echo kept > with.partial/marker
+        if [[ $kind == linked ]]; then ln with earlier; else put with another; fi
+        at[app.private]=2; edit
+        echo >&"$input"
+        [[ $(answer 20) == failed ]] || fail 'it accepted the failed move'
+        says_once "error: can't move with:"
+        [[ $(< with.partial/marker) == kept ]] || fail 'it changed the directory'
+        if [[ $kind == linked ]]; then
+            [[ ! -e with && -x earlier && $(does earlier) == "$(does without)" ]] || fail 'it left or damaged the program'
+            rm earlier
+        else
+            [[ $(< with) == another ]] || fail 'it removed an unrelated file'
+            rm with
+        fi
+        says_now > /dev/null
+        rm with.partial/marker
+        rmdir with.partial
+        echo >&"$input"
+        built
+        end
+        [[ $(< with.status) == 0 ]] || fail 'it never recovered from the failed move'
+    done
+    at[app.private]=$old
+}
+
+# The helper's joined build never reaches this function. When the session takes over, it must
+# report both its own build error and the failed move, and take the helper's program away.
+both_errors() {
+    title='a failed move at handover after the backend refused a function'
+    rm -rf kept/.cache
+    at[low.more]='#[inline(never)] pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }'
+    check 1 app low mid up
+    begin --watch --disk-cache=off
+    [[ $(answer 60) == failed ]] || fail 'the in-memory build accepted the function'
+    grep -qF 'error: `low::large` ' with.said || fail 'there is no build error to compare'
+    cp with.said refused
+    end TERM
+    mkdir with.partial
+    begin --watch --disk-cache=on
+    [[ $(answer 60) == ok && $(answer 20) == failed ]] || fail 'it missed an answer at handover'
+    says_once "error: can't move with:"
+    diff <(cat fresh.said refused) <(grep -vF "error: can't move with:" with.said) || fail 'it lost a build diagnostic'
+    [[ ! -e with && -d with.partial ]] || fail 'it left the program or removed the directory'
+    started 1
+    end TERM
+    rmdir with.partial
+    at[low.more]=
+}
+
 # A helper compiles the joined program from the cache. A session compiles even a function that has
 # no callers yet. A fallback note for that function should lead to a second answer at handover.
 different_notes() {
@@ -1315,7 +1374,7 @@ many_files() {
 
 case ${!#} in
     within) pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
-    first) first_answer; meanwhile; different_notes ;;
+    first) first_answer; meanwhile; blocked_partial; both_errors; different_notes ;;
     past)
         past --watch empty
         past --watch full
