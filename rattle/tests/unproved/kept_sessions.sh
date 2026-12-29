@@ -485,26 +485,33 @@ blocked_partial() {
     at[app.private]=$old
 }
 
-# The helper's joined build never reaches this function. When the session takes over, it must
-# report both its own build error and the failed move, and take the helper's program away.
+# The helper only needs a numbered file. The session needs the unnumbered one for the next edit.
+# When it takes over, report both its own build error and the failed move, and take the helper's program away.
 both_errors() {
-    title='a failed move at handover after the backend refused a function'
+    title='a blocked partial name at handover and a failed move'
     rm -rf kept/.cache
     at[low.more]='#[inline(never)] pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }'
     check 1 app low mid up
+    # The unused function is no obstacle to either build.
     begin --watch --disk-cache=off
-    [[ $(answer 60) == failed ]] || fail 'the in-memory build accepted the function'
-    grep -qF 'error: `low::large` ' with.said || fail 'there is no build error to compare'
-    cp with.said refused
+    built
     end TERM
     mkdir with.partial
+    echo kept > with.partial/marker
+    begin --watch --disk-cache=off
+    [[ $(answer 60) == failed ]] || fail 'the in-memory build ignored the blocked name'
+    says_once 'error: this session needs with.partial for its previous program'
+    [[ ! -e with ]] || fail 'it published a program after a failed build'
+    cp with.said refused
+    end TERM
     begin --watch --disk-cache=on
     [[ $(answer 60) == ok && $(answer 20) == failed ]] || fail 'it missed an answer at handover'
     says_once "error: can't move with:"
     diff <(cat fresh.said refused) <(grep -vF "error: can't move with:" with.said) || fail 'it lost a build diagnostic'
-    [[ ! -e with && -d with.partial ]] || fail 'it left the program or removed the directory'
+    [[ ! -e with && -d with.partial && $(< with.partial/marker) == kept ]] || fail 'it left the program or changed the directory'
     started 1
     end TERM
+    rm with.partial/marker
     rmdir with.partial
     at[low.more]=
 }
