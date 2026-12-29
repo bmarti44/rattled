@@ -422,7 +422,7 @@ meanwhile() {
 # answer or just after it. In either case the session must let go before we send another request.
 idle_limit() {
     [[ -d /proc/self/task ]] || return 0
-    local way number before
+    local way number before first=$rattle
     title='how much the small program needs'
     begin --incremental --disk-cache=off
     built
@@ -430,6 +430,10 @@ idle_limit() {
     end
     for way in --incremental --watch; do
         title="the ordinary wait after a build with $way, above the memory limit"
+        if [[ $way == --watch ]]; then
+            copy_compiler "$PWD/after-limit"
+            rattle=$PWD/after-limit
+        fi
         begin "$way" --disk-cache=off --session-memory="$number"
         built
         started 0
@@ -443,13 +447,25 @@ idle_limit() {
         awk -v limit="$number" '/^VmRSS:/ { held = $2 * 1024 }
             END { exit !(held > 0 && held < limit) }' "/proc/$server/status" || fail 'it kept too much while idle'
         before=$(does with)
+        if [[ $way == --watch ]]; then
+            # If the first process after the transfer cannot start, the next edit still counts.
+            chmod 644 after-limit
+            put low.txt 8
+            [[ $(answer 20) == failed ]] || fail 'it said nothing when the first process could not start'
+            says_once "error: the compiler can't start itself again"
+            says_now > /dev/null
+            [[ $(answer 0.5) == none && ! -e with ]] || fail 'it repeated the failure or left an old program'
+            chmod 755 after-limit
+        fi
         put low.txt 9
         if [[ $way == --incremental ]]; then echo >&"$input"; fi
         built
         [[ $(does with) != "$before" ]] || fail 'it missed an edit of an included file'
         says_once 'this session has reached its limit'
         if [[ $way == --watch ]]; then end TERM; else end; fi
+        rattle=$first
     done
+    rm -f after-limit
 
     # A late reading must not cancel the save that was due after an answer.
     for way in --incremental --watch; do
