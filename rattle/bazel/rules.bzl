@@ -3,8 +3,8 @@
 # Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
 # program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, no edition
 # before 2021 is taken, a rattle_test takes data, a crate can have other files for a target,
-# a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, and a test
-# program's variants share its proof.
+# a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, a test
+# program's variants share its proof, and --output_groups=own_proofs gives a crate's own theorems, or what it is compiled to if nothing proves it.
 
 """Rules for the crates that this compiler builds.
 
@@ -54,6 +54,16 @@ CrateInfo = provider(
         "whole_program_object": "The File of one object at O3, for it and all the crates below it.",
         "test_list": "The File that lists its tests.",
         "unchecked": "The same crate without checks, as another CrateInfo, or None if this one has none.",
+    },
+)
+
+VerdictInfo = provider(
+    doc = "What a proved program's executable is compiled from, for //tests/before_proofs. It has no foreign code.",
+    fields = {
+        "bodies": "The File of each crate's bodies, in the order of the verdict's theorems.",
+        "hints": "The Files of the bodies that guide the verdict.",
+        "others": "The other Files that the words name.",
+        "words": "The verdict's options.",
     },
 )
 
@@ -299,19 +309,25 @@ def _publish(ctx, linked):
     )
     return executable
 
+def _own_proofs(ctx, proof):
+    """The theorems of the crate and of its tests alone. Those of the crates below it have to be asked for too."""
+    tests = [ctx.attr.with_tests[ProofInfo].theorem] if ctx.attr.with_tests else []
+    return depset([proof.theorem] + tests)
+
 def _library_impl(ctx):
     # The standard library is proved, so it has no checks and only one set of files.
     crate = _compile(ctx, _CHECKED, None if is_library(ctx) else _compile(ctx, _UNCHECKED_TOO))
     own = _compiled_in(_mode(ctx), crate)
     beside = [own.bodies, own.dev_objects, own.exports, own.objects]
     code = depset([own.interface, own.codegen_interface], transitive = beside)
-    common = [crate, foreign_info(ctx), OutputGroupInfo(code = code, mir = own.mir)]
+    common = [crate, foreign_info(ctx)]
     if not ctx.attr.proved:
-        return common + [DefaultInfo(files = code)]
+        return common + [DefaultInfo(files = code), OutputGroupInfo(code = code, mir = own.mir, own_proofs = code)]
 
     # These can't be validations, which Bazel would run for an unproved dependent too.
     proof = _prove(ctx, is_program = False)
-    return common + [proof, DefaultInfo(files = depset(transitive = [code, proof.checks]))]
+    groups = OutputGroupInfo(code = code, mir = own.mir, own_proofs = _own_proofs(ctx, proof))
+    return common + [proof, groups, DefaultInfo(files = depset(transitive = [code, proof.checks]))]
 
 def _build_whole(ctx, crate):
     """Compiles every crate's bodies in one step, as a verdict would."""
@@ -345,7 +361,7 @@ def _binary_impl(ctx):
     if foreign_info(ctx).shims:
         fail("a crate below this program calls foreign code, so the program needs `cc_deps = []`")
 
-    program, listed, rests_on = _program(ctx), [], None
+    program, listed, rests_on, more = _program(ctx), [], None, []
     crate = program.crate
     if ctx.attr.proved:
         # An IO harness with no test writes no list, so only the plain harness declares one. The two would be equal.
@@ -356,14 +372,24 @@ def _binary_impl(ctx):
             options.append("--whole-crates")
             listed.append(ctx.actions.declare_file(ctx.label.name + ".verdict.left_out"))
         executable, rests_on = _verdict(ctx, program.proof, options, _hints(ctx, crate), listed)
+        bodies = {file.owner: file for file in crate.bodies.to_list()}
+        more.append(VerdictInfo(
+            bodies = [bodies[file.owner] for file in program.proof.theorems.to_list()],
+            hints = _hints(ctx, crate),
+            others = _profile(ctx),
+            words = crate_words(ctx) + limit_words(ctx) + options,
+        ))
     elif ctx.attr.o3:
         executable = _build_whole(ctx, crate)
     else:
         executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate))
     published = _publish(ctx, executable)
     files = depset([published] + listed)
-    groups = {"verdict": depset(transitive = [files, rests_on])} if rests_on else {}
-    return [crate, program, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = program.checks, listed = depset(listed), mir = crate.mir, **groups)]
+    groups = {"own_proofs": files}
+    if rests_on:
+        groups["own_proofs"] = depset([published], transitive = [_own_proofs(ctx, program.proof)])
+        groups["verdict"] = depset(transitive = [files, rests_on])
+    return more + [crate, program, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = program.checks, listed = depset(listed), mir = crate.mir, **groups)]
 
 def _test_impl(ctx):
     crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
