@@ -11,7 +11,7 @@ source "$(dirname "$0")/kept_crates.sh"
 
 starts=0 input= output= server= counter= way=--watch
 trap 'status=$?
-    [[ -z $server ]] || kill -9 $server
+    [[ -z $server ]] || kill -9 $server 2> /dev/null || true
     [[ $status == 0 ]] || echo "it ended in the case '"'\$title'"', with the status $status"' EXIT
 
 # begin OPTION..: starts a session, whose program is `with`.

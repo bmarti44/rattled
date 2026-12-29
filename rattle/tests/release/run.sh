@@ -194,7 +194,7 @@ import os, signal, sys
 os.setsid()
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 os.execv(sys.argv[1], sys.argv[1:])' "$(command -v rattle-run)" \
-    --unproved --watch --output built "$@" several > answers 2> said &
+    --unproved --watch --output built "$@" several > "${reply_file:-answers}" 2> said &
   session=$!
   trap 'kill -KILL -- "-$session" 2> /dev/null || kill -KILL "$session" 2> /dev/null || true; wait "$session" || true' EXIT
 }
@@ -259,6 +259,28 @@ ends TERM 143
 session --disk-cache=off --session-memory 1
 answers 1 "built, not proved"
 grep -q "a new process makes each build, from nothing, since the disk cache is off" said || fails "--watch: it takes no option"
+ends TERM 143
+# A reader that takes only one line must not free a live session's program for another build.
+mkfifo replies
+timeout 90 head -n 1 < replies > answers &
+reader=$!
+reply_file=replies session --disk-cache=off
+answers 1 "built, not proved"
+wait "$reader"
+rm replies
+saves '""'
+for ((turn = 0; turn < 1200; turn++)); do
+  [ -e built ] || break
+  sleep 0.05
+done
+[ ! -e built ] || fails "--watch: it stopped reading edits when the pipe closed"
+saves 4
+for ((turn = 0; turn < 1200; turn++)); do
+  [ ! -x built ] || break
+  sleep 0.05
+done
+runs 9 "" "" ./built
+refuses "is a session with --watch that writes" rattle-run --output built hello.rt
 ends TERM 143
 # What a killed one leaves is in nobody's way.
 echo 'rattle-run --watch' > ".rattle-run.built.$session"
