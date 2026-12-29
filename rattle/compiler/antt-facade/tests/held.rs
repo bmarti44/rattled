@@ -204,7 +204,7 @@ const PARTIAL: &str = "a cache that lacks the imported folder";
 const TRANSITIVE: &str = "a checked module over a changed import";
 const CHILD: &str = "from Prim.Native.Nat use ℕ\nabbrev pub number : ℕ\nnumber = 1\n";
 const PARENT: &str = "pub mod Child\nfrom Logic.Child use number\nfrom Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = number\n";
-const CASES: [&str; 20] = [
+const CASES: [&str; 22] = [
     "the first alone",
     IN_LAYERS,
     "a second",
@@ -224,6 +224,8 @@ const CASES: [&str; 20] = [
     "an old result in the way",
     "an input in place of the result",
     "a step in another folder",
+    "a different output",
+    "no longer writing the output",
     "the process is killed",
 ];
 
@@ -368,6 +370,11 @@ fn main() {
             };
             assert!(!end.has_run());
             assert!(end.said().contains(why), "{}", end.said());
+        }
+        "a different output" | "no longer writing the output" => {
+            begin(checks(), 1);
+            refused("the output name or whether to write it changed", 1);
+            assert!(!in_temp("elsewhere").exists());
         }
         "is killed" => {
             begin(checks(), 1);
@@ -642,7 +649,10 @@ fn serve(answer: fn() -> bool) -> antt_facade::Stepped {
         let output = as_text(in_temp("made"));
         let mut room = true;
         loop {
-            if antt_facade::serve(&output, true, room) {
+            let again = DONE.load(Ordering::Relaxed) != 0;
+            let name = if again && is_now("a different output") { as_text(in_temp("elsewhere")) } else { output.clone() };
+            let write = !(again && is_now("no longer writing the output"));
+            if antt_facade::serve(&name, write, room) {
                 let thread = std::thread::Builder::new().stack_size(STACK).spawn(|| {
                     step();
                     antt_facade::end_step();
