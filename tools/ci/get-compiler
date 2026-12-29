@@ -196,6 +196,8 @@ stop_comparison() {
     for pid in "${waiting[@]}"; do kill -KILL -- "-$pid" 2>/dev/null || true; done
   fi
   wait || true
+  # A failure building AnTT can end the comparison before the normal report.
+  if [ -s "$early/log" ]; then cat "$early/log" >&2 || true; fi
   rm -rf -- "$early"
 }
 
