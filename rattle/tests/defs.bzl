@@ -4,8 +4,8 @@
 # its edition, and what a program says that runs out of something is checked, and an errors
 # test can have module files or be of a crate that nothing proves, and can run the step for the MIR,
 # and a theorem_test can prove all crates below its own, and a limit on address space works on macOS too,
-# and a program is proved once for all code generators, and can be tested before that,
-# and a test with a loopback takes less of a processor.
+# and a program is proved once for all code generators, can be tested before that, and with --define=twins=together is
+# checked once for all of them too, and a test with a loopback takes less of a processor.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -220,6 +220,7 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
     NAME.baseline is the same program from the baseline generator, and it has a test too.
     A program with `o3` or `baseline` has no such twin.
     The twins differ only in the code generator. So they take NAME's proof, unless they call foreign code.
+    With `--define=twins=together`, NAME's verdict makes their executables too, and checks the program once.
     With `optimize_too`, NAME.o3 and NAME.o3_crates are built at O3, as one program and crate by crate.
     A verdict, or a build at O3, fails if its first try does.
     With `loopback`, its tests need a network of their own, so they run only when named.
@@ -230,20 +231,24 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
     errors = None
     if status == OVERFLOWED:
         errors = "//tests:silent.txt" if kwargs.get("proved", True) else said
-    rattle_binary(name = name, **({"fallback": False} | kwargs))
+    twins = {}
+    if not kwargs.get("o3") and not kwargs.get("baseline"):
+        twins[name + ".baseline"] = ("--baseline", {"baseline": True})
+    if optimize_too:
+        twins[name + ".o3"] = ("-O3 --whole-program --no-fallback", {"fallback": False, "o3": True, "whole_program": True})
+        twins[name + ".o3_crates"] = ("-O3 --no-fallback", {"fallback": False, "o3": True, "whole_program": False})
+
+    shares_proof = kwargs.get("cc_deps") == None and kwargs.get("rust_deps") == None
+    shared = {"twins": {twin: words for twin, (words, _) in twins.items()}} if shares_proof and kwargs.get("proved", True) else {}
+    rattle_binary(name = name, **({"fallback": False} | kwargs | shared))
     kwargs.pop("fuel", None)
-    if kwargs.get("cc_deps") == None and kwargs.get("rust_deps") == None:
+    if shares_proof:
         kwargs["same_crate_as"] = name
         kwargs.pop("test_deps", None)
         kwargs.pop("unproved_tests", None)
-    programs = [name]
-    if not kwargs.get("o3") and not kwargs.get("baseline"):
-        rattle_binary(name = name + ".baseline", **(kwargs | {"baseline": True}))
-        programs.append(name + ".baseline")
-    if optimize_too:
-        for suffix, is_whole in [(".o3", True), (".o3_crates", False)]:
-            rattle_binary(name = name + suffix, **(kwargs | {"fallback": False, "o3": True, "whole_program": is_whole}))
-            programs.append(name + suffix)
+    for twin, (_, level) in twins.items():
+        rattle_binary(name = twin, **(kwargs | level))
+    programs = [name] + list(twins)
     for program in programs:
         _run_test(
             name = program + "_test",
