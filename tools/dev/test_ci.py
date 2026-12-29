@@ -2095,8 +2095,7 @@ esac
     def test_the_release_parts_only_need_their_own_rust_targets(self):
         text = (CI / "pack-release").read_text(encoding="utf-8")
         options = text[text.index("set -euo pipefail") : text.index('mkdir -p "$2"')]
-        targets = text[text.index('case "$(uname -sm) $part"') : text.index("(cd antt && rustup")]
-        script = 'uname() { echo "$machine"; }\n' + options + targets + 'printf "%s\\n" "${targets[@]}"'
+        script = 'uname() { echo "$machine"; }\n' + options + 'printf "%s\\n" "${targets[@]}"'
 
         def run(machine, *args):
             return subprocess.run(
@@ -2114,6 +2113,7 @@ esac
             done = run(machine, "0.3.0", "out", *part)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(done.stdout.splitlines(), wanted)
+        self.assertEqual(run("Linux armv7l", "0.3.0", "out").returncode, 2)
         for machine in ("Linux x86_64", "Linux aarch64", "Darwin arm64"):
             for bad in ([], ["v"], ["v", "out", ""], ["v", "out", "both"], ["v", "out", "linux", "finish"]):
                 self.assertEqual(run(machine, *bad).returncode, 2)
@@ -2156,6 +2156,7 @@ esac
                 self.assertFalse(sums.exists())
                 archive.write_bytes(saved)
             for change in (
+                "#!/bin/bash\n",
                 installer + "\nversion=0.2.0\n",
                 installer + "\naarch64_macos=" + "a" * 64 + "\n",
                 installer.replace("version=0.3.0", "version=0.3.1"),
@@ -2169,6 +2170,9 @@ esac
                 self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0)
                 self.assertFalse(sums.exists())
                 (root / file).write_bytes(b"program")
+            (root / ".extra").touch()
+            self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0)
+            self.assertFalse(sums.exists())
 
     def test_the_same_antt_key_is_used_to_find_it_and_to_keep_it(self):
         folder = CI.parents[1] / ".github/workflows"
@@ -2197,6 +2201,8 @@ esac
         script = (CI / "get-compiler").read_text(encoding="utf-8")
         self.assertIn('antt=$("$tools/compiler-inputs" antt)', script)
         self.assertIn('earlier "antt-$antt"', script)
+        self.assertIn('"$tools/compiler-inputs" image > build/inputs', script)
+        self.assertIn('earlier "parts-$(< build/inputs)"', script)
 
     def test_another_recipe_makes_another_compiler(self):
         hashes = set()
