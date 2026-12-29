@@ -24,7 +24,7 @@ use antt::{Interface, StoredInterface};
 use base::{IdVec, Name};
 use cli::arguments::{Arguments, name_and_path};
 use cli::header::{self, Kind};
-use cli::steps::{Below, begin_over, read_below, read_sources, whole_crate};
+use cli::steps::{Below, begin_over, read_below, read_sources, sums_below, whole_crate};
 use cli::{disk, messages, render};
 use driver::{Session, Tests};
 use elaborate::Elaborated;
@@ -110,7 +110,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.antt_files, arguments.tests)?;
-    let mut inputs = Inputs::new(arguments, &session, &below.sums, &sources)?;
+    let mut inputs = Inputs::new(arguments, &session, sums_below(&below), &sources)?;
     let Lower {
         contracts: below,
         interfaces,
@@ -689,7 +689,7 @@ extern "C" fn make_room() -> bool {
 #[unconfined]
 fn check_once(
     arguments: &Arguments<'_>,
-    (prover, known): (&Prover, &KnownLogic),
+    checking: (&Prover, &KnownLogic),
     below: &Below,
     begun: Session,
     kept: Option<(Lower, antt::Project)>,
@@ -698,6 +698,7 @@ fn check_once(
 ) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
+    let (prover, known) = checking;
     let mut session = open_for_proofs(arguments, begun, pool)?;
     let batches = session.check(pool).map_err(
         |errors|
@@ -719,7 +720,7 @@ fn check_once(
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.spec_files, arguments.tests)?;
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
-    let mut inputs = Inputs::new(arguments, &session, &below.sums, &sources)?;
+    let mut inputs = Inputs::new(arguments, &session, sums_below(below), &sources)?;
     let (lower, begun) = match kept {
         Some((lower, begun)) => (lower, Some(begun)),
         None => (read_contracts(arguments, known, pool)?, None),
@@ -732,7 +733,7 @@ fn check_once(
     } = lower;
     inputs.add_all_antt_files(&made_from);
     if arguments.is_incremental {
-        records.note_inputs(hash_of_read(&session, &below.sums, &sources, &sums, &known.stamp(&[])));
+        records.note_inputs(hash_of_read(&session, sums_below(below), &sources, &sums, &known.stamp(&[])));
     }
     if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(
