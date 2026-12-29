@@ -13,7 +13,7 @@ Read `rattle/docs/GUIDE.md` once (5,000 tokens). This page adds what the guide l
 
 ## The loop
 
-Without Bazel, use the release's `rattle-run`: `rattle-run --only PREFIX FOLDER` for step 2, with `--explain` too if you want, and `rattle-run FOLDER` for step 6, which says `proved` on standard error. The folder's name is the crate's name. `rattle/docs/RELEASE_ALONE.md` has the rest, such as how to run a program before it is proved. All of that makes development builds: only `verdict.sh` gives a verdict, and it needs Bazel.
+Without Bazel, use the release's `rattle-run --only PREFIX FOLDER` for step 2, with `--explain` if needed. For step 6, use `rattle-run FOLDER`, which says `proved` on standard error. The folder's name is the crate's name. See `rattle/docs/RELEASE_ALONE.md` for running an unproved program and rebuilding it after each edit. These are development builds. Only `verdict.sh` gives a verdict, and it needs Bazel.
 
 1. Write the spec, the code and its contracts.
 2. From your Bazel module's root, run `bazel run //PACKAGE:NAME.dev`, adding `-- --only PREFIX` for some functions. A small crate takes seconds, so run it after each edit. Later runs recheck only what changed: after an edit of one line, `examples/zlib/deflate` took 2 to 3 seconds in place of 22. To see what a contract means and not how it reads, run `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain`. A PREFIX has `-` where the path has `::`, and `impl-` before the type of an impl's method: `lists-find`, `lists-impl-List-len`.
