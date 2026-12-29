@@ -193,6 +193,39 @@ logic_test(
     tags = ["manual"],
 )
 
+filegroup(
+    name = "race_library",
+    srcs = ["//library/" + name for name in ["core", "os", "access", "heap", "global", "alloc", "std"]],
+    output_group = "code",
+    tags = ["manual"],
+)
+
+[
+    logic_test(
+        name = "race_" + mode + "_" + size,
+        size = "enormous",
+        args = [mode, size],
+        compiler = "//bazel:rattle",
+        data = [
+            "race_program.py",
+            ":race_library",
+        ],
+        program = "race_session.py" if mode == "session" else "race_times.py",
+        tags = [
+            "exclusive",
+            "manual",
+        ],
+    )
+    for mode, size in [
+        ("times", "100k"),
+        ("times", "1m"),
+        ("times", "3600k"),
+        ("saved", "100k"),
+        ("saved", "1m"),
+        ("session", "3600k"),
+    ]
+]
+
 logic_test(
     name = "same_bytes_test",
     size = "large",
