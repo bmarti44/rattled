@@ -100,6 +100,8 @@ allowances = [
   ("build::kept::impl-BuiltFiles", calls_named [ "newfstatat", "statx" ]),
   ("build::kept::impl-BuiltFiles::read_export", calls_named [ "close", "fstat", "openat", "read" ]),
   ("build::kept::impl-BuiltFiles::read_object", unrestricted),
+  ("build::kept::impl-Files-for-LastLoad::read",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
   ("build::kept::impl-Job-for-Turn-a::run", unrestricted),
   ("build::kept::impl-Kept", unrestricted),
   ("build::kept::impl-Kept::forget_object_if_patched", allocations),

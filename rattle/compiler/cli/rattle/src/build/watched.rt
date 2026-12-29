@@ -6,6 +6,7 @@
 //! It needs to know nothing else of that build. So a path where nothing was counts as much as a source that was edited, and
 //! as much as what the command line gives as built.
 
+use super::saving::Saver;
 use super::turns::Turns;
 use super::waiting::{milliseconds, pause_after};
 use cli::cache::{self, Answer};
@@ -107,21 +108,20 @@ impl Watch {
     /// Gives `false` if there was no change yet when the turns of processes ended.
     #[never_panics]
     #[unconfined]
-    pub fn wait_for_change(&mut self, turns: &Turns) -> bool {
+    pub fn wait_for_change(&mut self, turns: &Turns, mut saver: Option<&mut Saver>) -> bool {
         while !turns.are_over() {
-            if self.look_or_pause(turns) {
+            let start = milliseconds();
+            if self.has_changed() {
+                return true;
+            }
+            if let Some(saver) = &mut saver {
+                saver.go_on();
+            }
+            if self.pause(pause_after(milliseconds().saturating_sub(start)), turns) {
                 return true;
             }
         }
         false
-    }
-
-    /// A session may also have a background save to look after between these checks.
-    #[never_panics]
-    #[unconfined]
-    pub fn look_or_pause(&mut self, turns: &Turns) -> bool {
-        let start = milliseconds();
-        self.has_changed() || self.pause(pause_after(milliseconds().saturating_sub(start)), turns)
     }
 
     /// It ends early, and says so, if a file that was edited lately is another one now.
