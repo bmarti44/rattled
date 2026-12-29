@@ -399,8 +399,11 @@ impl BuiltFiles {
     #[never_panics]
     #[unconfined]
     fn take_change(&mut self) -> bool {
-        self.have_changed(false);
+        if !self.is_unread {
+            self.have_changed(false);
+        }
         if std::mem::replace(&mut self.is_unread, false) {
+            self.noticed = false;
             *self.watch.lock() = Watch::new();
             return true;
         }

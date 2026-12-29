@@ -98,11 +98,9 @@ pub fn run(
     pool: &Pool,
     memory: &Memory,
 ) -> Result<Vec<Arc<Object>>, String> {
-    let specialized = update(&*listed, crates, bases, offered, pool)?;
+    let specialized = update(&*listed, crates, bases, offered, pool, memory)?;
     // A turn that stopped for lack of space mustn't start another build of the whole program.
-    if memory.is_over() {
-        return Err(String::from("error: this session holds too much memory"));
-    }
+    memory.before_work()?;
     if specialized {
         objects_of(arguments, crates)
     } else {
@@ -163,6 +161,7 @@ fn update<'a>(
     bases: &mut Bases,
     offered: &mut Vec<Export>,
     pool: &Pool,
+    memory: &Memory,
 ) -> Result<bool, String> {
     let mut round = Round {
         waiting: listed.iter().collect(),
@@ -172,6 +171,7 @@ fn update<'a>(
     };
 
     loop {
+        memory.before_work()?;
         let wave = round.next_wave(crates, bases);
         if wave.is_empty() {
             break;
@@ -181,6 +181,7 @@ fn update<'a>(
 
     bases.keep_current(&round.published);
 
+    memory.before_work()?;
     let turns = round.stale_objects(crates);
     round.take(turns, crates, pool);
     round.note_damage(listed);
@@ -189,6 +190,7 @@ fn update<'a>(
         return Err(report);
     }
 
+    memory.before_work()?;
     let turns = to_specialize(listed, crates, offered);
     round.take(turns, crates, pool);
     Ok(round.error.is_none())
