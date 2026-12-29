@@ -1,4 +1,4 @@
-# TRIAL. What AnTT does in a theorem step for modules that didn't change (trial/unchanged.py).
+# TRIAL. What AnTT does in a theorem step for modules that didn't change (trial/pieces.py, trial/unchanged.py).
 
 name: Own trial
 
@@ -106,7 +106,7 @@ jobs:
           lscpu | grep 'Model name'
           cat rattle/build/kind
           sha256sum rattle/build/rattle old/build/rattle
-          python3 -I trial/unchanged.py old rattle small large 2>&1 | tee said
+          python3 -I trial/pieces.py old rattle 32 128 256 2>&1 | tee said
 
       - name: Keep what it said
         if: always() && steps.processor.outputs.measures

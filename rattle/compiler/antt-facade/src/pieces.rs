@@ -48,7 +48,6 @@ pub(crate) fn is_piece(module: &str) -> bool {
 
 // The number of pieces doesn't go by the threads, so that those change no output.
 const DEFINITIONS_PER_PIECE: usize = 32;
-const MOST_PIECES: usize = 32;
 const MANY_TOGETHER: usize = 64;
 const DEFINITIONS_PER_EARLY_PIECE: usize = 8;
 const EARLY_OF_ONE_SET: usize = 16;
@@ -63,6 +62,12 @@ const SHARED: &str = "crate-";
 const ROUNDS_FOR_SHARED: usize = 64;
 /// The first number of a piece for a large set. Two such sets seldom get the same.
 const ALONE: usize = 1 << 16;
+
+/// TRIAL. It was a constant, 32.
+fn most_pieces() -> usize {
+    static MOST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| crate::trial::plan().most_pieces)
+}
 
 pub(crate) struct Pieces {
     /// By antt's own names for them. What the module keeps is among them, under its own name.
@@ -108,7 +113,7 @@ impl Pieces {
         let mut pieces = BTreeMap::new();
         for (definition, number) in definitions.into_iter().zip(numbers) {
             let own = format!("{start}{number}");
-            if (MOST_PIECES..ALONE).contains(&number) {
+            if (most_pieces()..ALONE).contains(&number) {
                 let placed = definition.names().map(|item| (item.clone(), own.clone()));
                 module.below.extend(placed);
             }
@@ -389,7 +394,7 @@ fn assign(module: &Module, threads: usize) -> Option<Vec<usize>> {
         return None;
     }
 
-    let count = (total / DEFINITIONS_PER_PIECE).next_power_of_two().min(MOST_PIECES);
+    let count = (total / DEFINITIONS_PER_PIECE).next_power_of_two().min(most_pieces());
     let edges = leads_to(module, threads);
     let many = MANY_TOGETHER.max(total / count / 4);
     let large = joined(&edges, vec![false; total]).into_iter().filter(|it| it.len() >= many);
@@ -415,7 +420,7 @@ fn assign(module: &Module, threads: usize) -> Option<Vec<usize>> {
         let is_low = |it: usize| edges[it].iter().all(|&to| to == it || is_early[to]);
         let has_turn = |it: usize| round <= rounds[it] || is_shared(it);
         let low = Vec::from_iter(waiting.extract_if(.., |it| has_turn(*it) && is_low(*it)));
-        let count = (low.len() / DEFINITIONS_PER_EARLY_PIECE).next_power_of_two().min(MOST_PIECES);
+        let count = (low.len() / DEFINITIONS_PER_EARLY_PIECE).next_power_of_two().min(most_pieces());
         sizes.fill(0);
         low.iter().filter(|it| !is_shared(**it)).for_each(|&it| sizes[firsts[it]] += 1);
         for index in low {
@@ -425,7 +430,7 @@ fn assign(module: &Module, threads: usize) -> Option<Vec<usize>> {
                 true => number_for(own, count),
                 false => (number_for(first, count) + number_for(own, spread)) % count,
             };
-            (numbers[index], is_early[index]) = (round * MOST_PIECES + number, true);
+            (numbers[index], is_early[index]) = (round * most_pieces() + number, true);
         }
     }
 

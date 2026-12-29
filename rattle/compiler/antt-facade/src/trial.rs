@@ -47,6 +47,8 @@ pub(crate) struct Plan {
     pub(crate) answers_alone: bool,
     /// `parts`: the parts of the interface are listed in the report
     pub(crate) lists_parts: bool,
+    /// `pieces N`: into how many a large module is divided at the most
+    pub(crate) most_pieces: usize,
     jobs: Vec<Job>,
 }
 
@@ -78,7 +80,7 @@ struct Memory {
 }
 
 pub(crate) fn plan() -> Plan {
-    let mut plan = Plan { threads: 1, ..Plan::default() };
+    let mut plan = Plan { threads: 1, most_pieces: 32, ..Plan::default() };
     for line in std::fs::read_to_string(PLAN).unwrap_or_default().lines() {
         let words = Vec::from_iter(line.split('\t').map(|it| it.replace("\\n", "\n")));
         match (&*words[0], &words[1..]) {
@@ -88,6 +90,7 @@ pub(crate) fn plan() -> Plan {
             ("memory", [kind]) => (plan.new_memory, plan.forgets) = (kind == "new", kind == "forget"),
             ("answer", _) => plan.answers_alone = true,
             ("parts", _) => plan.lists_parts = true,
+            ("pieces", [count]) => plan.most_pieces = count.parse().expect("a number"),
             ("threads", [count]) => plan.threads = count.parse().expect("a number"),
             ("job", [name, keeps, swaps @ ..]) => plan.jobs.push(Job {
                 name: name.clone(),
