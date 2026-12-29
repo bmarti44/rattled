@@ -332,8 +332,11 @@ class MovingMain(unittest.TestCase):
             said = self.judge(code, comments=[INTENT, JUDGE], after=[*native, *small, *red])[0]
             self.assertIn("tests.yml isn't green on main, in run 6", said)
             self.assertIn("no run of tests.yml", self.judge(code, comments=[INTENT, JUDGE], after=[*native, *small])[0])
-        again = self.after(6, self.third, "cancelled", attempt=2, paths=[merge.TESTS], jobs=[(merge.ALL, "skipped")])
         green = self.after(4, self.first, paths=[merge.TESTS])
+        failed = [("trial", "failure"), (merge.FIRST, "skipped"), (merge.ALL, "skipped")]
+        failed = self.after(9, self.third, "failure", paths=[merge.TESTS], jobs=failed)
+        self.assertEqual(self.judge(code, comments=[INTENT, JUDGE], after=[*native, *failed, *green])[0], "")
+        again = self.after(6, self.third, "cancelled", attempt=2, paths=[merge.TESTS], jobs=[(merge.ALL, "skipped")])
         said = self.judge(code, comments=[INTENT, JUDGE], after=[*native, *again, *green])[0]
         self.assertIn("tests.yml isn't green on main, in run 6", said, "a red one that was started again and cancelled")
 
