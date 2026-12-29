@@ -86,4 +86,5 @@ logic_test(
         "//library/core:specs",
     ],
     program = "cases.sh",
+    tags = ["cpu:2"],
 )
