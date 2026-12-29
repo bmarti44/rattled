@@ -20,6 +20,7 @@ from pathlib import Path
 
 import tests
 
+TESTED = "Test what a merge waits for"
 KEPT = "Tell the job `before a merge`"  # a step of the job `test` in tests.yml
 EARLY = ("--define=programs=early", "--norun_validations", "--output_groups=own_proofs")
 # The steps that check a proof, as rattle/bazel/proofs.bzl names them.
@@ -168,15 +169,21 @@ def wait(minutes=80, every=30):
         except subprocess.CalledProcessError:  # GitHub doesn't always answer
             found = []
         job = next((it for it in found if it["name"].startswith("test (")), {})
-        end = next((step["conclusion"] for step in job.get("steps", []) if step["name"] == KEPT), None)
+        steps = {step["name"]: step["conclusion"] for step in job.get("steps", [])}
+        end = steps.get(KEPT)
         if job.get("status") == "completed" and not end:
             end = f"{job['conclusion']} before it had results"
         if end not in (None, "success"):
             return f"the job `test` ended with: {end}"
         if end:
-            print(f"test: {end}, after {turn * every / 60:.1f} minutes here", flush=True)
+            status = steps.get(TESTED) or "not finished"
+            print(f"test: {status}, after {turn * every / 60:.1f} minutes here", flush=True)
             ask("run", "download", os.environ["GITHUB_RUN_ID"], "--name=first", "--dir=first")
-            return [json.loads(Path("first", name).read_text(encoding="utf-8")) for name in ("first.json", LATER)]
+            results, later = (json.loads(Path("first", name).read_text(encoding="utf-8")) for name in ("first.json", LATER))
+            # The upload also runs on failure. The step can fail after it writes the results, while recording the proofs.
+            if status != "success":
+                results[TESTED] = {"status": f"STEP {status.upper()}"}
+            return results, later
         time.sleep(every)
     return f"no result after {minutes} minutes of the job `test`"
 

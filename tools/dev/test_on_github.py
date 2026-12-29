@@ -507,16 +507,19 @@ class BeforeAMerge(unittest.TestCase):
         Path("first").mkdir()
         good, bad = {"//a:x_test": {"status": "PASSED"}}, {"//a:x_test": {"status": "FAILED"}}
 
-        def tests(end, status="in_progress", whole=None):
-            """The job `test`, whose step ended so, or hasn't."""
-            return {"name": "test (1)", "status": status, "conclusion": whole, "steps": [{"name": first.KEPT, "conclusion": end}]}
+        def tests(end, status="in_progress", whole=None, checked="success"):
+            """The job `test`, including its test and upload steps."""
+            steps = [{"name": first.TESTED, "conclusion": checked}, {"name": first.KEPT, "conclusion": end}]
+            return {"name": "test (1)", "status": status, "conclusion": whole, "steps": steps}
 
         never = [[]] * 160  # as often as it asks
         wrong = ("failure", "cancelled", "skipped")
         for jobs, result, said in (
             ([[], [tests(None)], [tests("success")]], good, "test: success, after 1.0 minutes"),
             ([[tests("success")]], good, "test: success, after 0.0 minutes"),
+            ([[tests("success", checked="failure")]], bad, "- FAILED: `//a:x_test`"),
             ([[tests("success")]], bad, "FAIL 1 targets"),
+            *(([[tests("success", checked=end)]], good, "FAIL 1 targets") for end in (*wrong, None)),
             *(([[tests(end)]], good, f"`test` ended with: {end}") for end in wrong),
             ([[tests(None, "completed", "cancelled")]], good, "ended with: cancelled before it had results"),
             ([[tests(None)]] * 160, good, "no result after 80 minutes of the job `test`"),
@@ -539,6 +542,7 @@ class BeforeAMerge(unittest.TestCase):
             self.assertEqual(bool(ended), red, said)
             self.assertIn(said, f"{log.getvalue()}{ended}")
         workflow = (upstream.RATTLE.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count(f"- name: {first.TESTED}\n"), 1)
         self.assertEqual(workflow.count(f"- name: {first.KEPT}\n"), 1)
         self.assertEqual(workflow.count("name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}\n"), 1)
         kept = workflow.partition(f"- name: {first.KEPT}\n")[2].partition("\n\n")[0]
