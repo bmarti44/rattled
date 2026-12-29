@@ -67,7 +67,7 @@ where
         built.push((arguments, bytes));
     }
     ids.with_own()?;
-    'write: for (arguments, bytes) in &built {
+    'files: for (arguments, bytes) in &built {
         write_one(arguments, bytes, verdict, config)?;
     }
     Ok(())

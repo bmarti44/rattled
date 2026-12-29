@@ -4,34 +4,32 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod Proved {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ
 from Rattle.assembled.specs.Assembled use IsBuiltWithRoutines
 from Rattle.codegen.specs.Program use IsBuiltFrom, code_of
-from Rattle.prover.types use Verdict
 use Rattle.rattle.crate.given {𝓁} as goal
-from RattleBehavior.Budget use RuntimeConfig
 from RattleLemmas.Quantifiers use All
-from std.List use List, map
+from std.List use map
 
--- What `write_built` requires of the bytes.
-abbrev pub IsOfVerdict : Verdict → RuntimeConfig → List ℕ → Type 1
-IsOfVerdict it sizes bytes =
-    IsBuiltFrom it.limits
-        (record sizes { uses_avx512 = it.uses_avx512 })
-        (map code_of it.crates)
-        it.main bytes
-      × IsBuiltWithRoutines it.assembly
-        (λ own. own)
-        it.limits
-        (record sizes { uses_avx512 = it.uses_avx512 })
-        (map code_of it.crates)
-        it.main bytes
-
+-- All that was built so far, and all that is still to be written, is what `write_built` requires.
 abbrev pub proved-write_executables : goal.proved-write_executables-given
 proved-write_executables = record {
   File-ghosts = record { allows = λ _ _. Unit };
-  loop-build = λ now. All (λ made. IsOfVerdict now.verdict.now now.config made.1) now.built;
-  loop-write = λ now. All (λ made. IsOfVerdict now.verdict.now now.config made.1) now.write-iterator;
+  build = λ now.
+      let it = now.verdict.now in
+      let config = record now.config { uses_avx512 = it.uses_avx512 } in
+      let crates = map code_of it.crates in
+      All
+        (λ made. IsBuiltFrom it.limits config crates it.main made.1
+          × IsBuiltWithRoutines it.assembly (λ own. own) it.limits config crates it.main made.1)
+        now.built;
+  files = λ now.
+      let it = now.verdict.now in
+      let config = record now.config { uses_avx512 = it.uses_avx512 } in
+      let crates = map code_of it.crates in
+      All
+        (λ made. IsBuiltFrom it.limits config crates it.main made.1
+          × IsBuiltWithRoutines it.assembly (λ own. own) it.limits config crates it.main made.1)
+        now.files-iterator;
 }
 
 abbrev pub proved-write_one : goal.proved-write_one-given
