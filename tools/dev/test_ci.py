@@ -969,6 +969,25 @@ esac
         ):
             self.assertEqual(re.findall(r"--define checked=(\w+)", (root / file).read_text(encoding="utf-8")), [mode], file)
 
+    def test_a_trial_that_keeps_no_antt_says_so(self):
+        workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        steps = workflow.partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0].split("\n\n")
+        names = ("Keep AnTT for later runs", "Say if no AnTT is kept")
+        keep, say = (next(it for it in steps if f"- name: {name}\n" in it) for name in names)
+        self.assertGreater(steps.index(say), steps.index(keep))
+        kept = re.search(r"^          path: (.*)$", keep, re.MULTILINE)[1]
+        script = textwrap.dedent(say.partition("        run: |\n")[2])
+        with tempfile.TemporaryDirectory() as folder:
+            for built in (False, True):
+                if built:
+                    Path(folder, kept).parent.mkdir(parents=True)
+                    Path(folder, kept).touch()
+                page = Path(folder, f"page-{built}")
+                settings = {"PATH": os.environ["PATH"], "GITHUB_STEP_SUMMARY": str(page)}
+                command = ["bash", "-eo", "pipefail", "-c", script]
+                subprocess.run(command, cwd=folder, env=settings, check=True, capture_output=True)
+                self.assertEqual(page.exists() and "NO ANTT IS KEPT" in page.read_text(), not built)
+
     def test_a_job_takes_what_the_parts_leave_to_other_targets(self):
         jobs = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         with mock.patch.object(tests, "query", return_value=[]) as query:
