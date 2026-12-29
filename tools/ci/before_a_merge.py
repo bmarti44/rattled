@@ -188,9 +188,10 @@ def wait(minutes=80, every=30):
         if checked not in (None, "success"):
             return f"the comparison of AnTT in `macos-std` ended with: {checked}"
         waiting = "test" if not end else "macos-std"
-        status = steps.get(TESTED) or "not finished"
+        status = steps.get(TESTED)
         # A failed test already rules out a merge, even if the other machine is still in the queue.
-        if end == "success" and (checked == "success" or status in ("failure", "cancelled", "skipped")):
+        if end == "success" and (checked == "success" or status not in (None, "success")):
+            status = status or "not finished"
             print(f"test: {status}, after {turn * every / 60:.1f} minutes here", flush=True)
             # The upload may contain only the measurements if choosing the targets failed.
             try:
@@ -198,7 +199,13 @@ def wait(minutes=80, every=30):
                 results, later = (json.loads(Path("first", name).read_text(encoding="utf-8")) for name in ("first.json", LATER))
             except (OSError, ValueError, subprocess.CalledProcessError):
                 return f"the job `test` reported {status}, but its first results could not be read"
-            if not isinstance(results, dict) or not results or not isinstance(later, list):
+            if (
+                not isinstance(results, dict)
+                or not results
+                or not all(isinstance(it, dict) and isinstance(it.get("status"), str) for it in results.values())
+                or not isinstance(later, list)
+                or not all(isinstance(label, str) for label in later)
+            ):
                 return f"the job `test` reported {status}, but its first results were incomplete"
             # The upload also runs on failure. The step can fail after it writes the results, while recording the proofs.
             if status != "success":

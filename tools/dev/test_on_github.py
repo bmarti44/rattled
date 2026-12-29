@@ -587,7 +587,9 @@ class BeforeAMerge(unittest.TestCase):
             return [tests("success", **options), comparison("success")]
 
         never = [[]] * 160  # as often as it asks
-        wrong = ("failure", "cancelled", "skipped")
+        wrong = ("failure", "cancelled", "skipped", "timed_out")
+        missing = "reported success, but its first results could not be read"
+        incomplete = "reported success, but its first results were incomplete"
         for jobs, result, said in (
             ([[], [tests(None), comparison("success")], both()], good, "test: success, after 1.0 minutes"),
             ([[tests("success")], [tests("success"), comparison(None)], both()], good, "test: success, after 1.0 minutes"),
@@ -595,8 +597,12 @@ class BeforeAMerge(unittest.TestCase):
             ([both(checked="failure")], bad, "- FAILED: `//a:x_test`"),
             ([[tests("success", checked="failure"), comparison(None)]], bad, "- FAILED: `//a:x_test`"),
             ([[tests("success", checked="failure")]], None, "reported failure, but its first results could not be read"),
-            ([both()], None, "reported success, but its first results could not be read"),
-            ([both()], {}, "reported success, but its first results were incomplete"),
+            ([both()], None, missing),
+            ([both()], "missing later", missing),
+            ([both()], "invalid JSON", missing),
+            ([both()], {}, incomplete),
+            ([both()], {"//a:x_test": {}}, incomplete),
+            ([both()], "wrong later", incomplete),
             *(([[tests("success", checked=end)]], good, "FAIL 1 targets") for end in wrong),
             ([[tests("success", checked=None)], both()], good, "test: success, after 0.5 minutes"),
             ([both()], bad, "FAIL 1 targets"),
@@ -613,9 +619,14 @@ class BeforeAMerge(unittest.TestCase):
             red = "success, after" not in said
             if result is None:
                 Path("first/first.json").unlink(missing_ok=True)
+            elif result == "invalid JSON":
+                Path("first/first.json").write_text("{")
             else:
-                Path("first/first.json").write_text(json.dumps(result))
-            Path("first", first.LATER).write_text('["//b:b"]')
+                Path("first/first.json").write_text(json.dumps(good if isinstance(result, str) else result))
+            if result == "missing later":
+                Path("first", first.LATER).unlink(missing_ok=True)
+            else:
+                Path("first", first.LATER).write_text("[null]" if result == "wrong later" else '["//b:b"]')
             answers = iter(jobs)
             answer = lambda *words, answers=answers: json.dumps({"jobs": next(answers)}) if words[0] == "api" else ""  # noqa: E731
             run = {"GITHUB_REPOSITORY": "a/b", "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
