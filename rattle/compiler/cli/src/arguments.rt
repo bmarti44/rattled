@@ -4,8 +4,9 @@
 // however it is spelled, a step that shows MIR and one that says what a verdict refuses, checks in
 // code that no theorem covers, `--explain`,
 // `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, a value may follow
-// an equals sign, and `--disk-cache`. A theorem step can run again for each line of its standard input, and
-// can make proofs that a later run may take. A verdict can write several executables, each with options of its own.
+// an equals sign, and `--disk-cache`. A theorem step can run again for each line of its standard input, can hold what it
+// loads of the library for that, and can make proofs that a later run may take.
+// A verdict can write several executables, each with options of its own.
 
 //! The command line.
 
@@ -57,6 +58,12 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             what has changed; it prints `ok` or `failed` after each build. A theorem
                             step does the same, and first names the functions whose proofs it made.
                             Its output lasts until the next request. Ending the input keeps it
+  --holds-library           with `theorem --incremental`, on Linux: load the crates below once, and run each
+                            step in a copy of the process that goes on from there. It prints only `ok` or
+                            `failed`, as soon as the copy's whole report is there. If it ends without either,
+                            nothing is known of that step: remove OUTPUT.cache, and run a step without this. It
+                            does so if one of the files that it was given of the crates below has changed, by
+                            its inode, size or times, or if the copy before failed as it ended
   --watch                   the same, but each time that one of its files changes
   --keeps-proofs            for a theorem step whose OUTPUT.cache will be there when the step runs again:
                             make proofs that stay good when only lines have moved. That takes a little
@@ -268,6 +275,7 @@ pub struct Arguments<'a> {
     pub is_incremental: bool,
     /// Whether a later run may find this one's proofs. A process that goes on always does.
     pub keeps_proofs: bool,
+    pub holds_library: bool,
     pub watches: bool,
     disk_cache: Option<DiskCache>,
     pub is_untracked: bool,
@@ -335,6 +343,7 @@ impl<'a> Arguments<'a> {
             logic_hashes: None,
             is_incremental: false,
             keeps_proofs: false,
+            holds_library: false,
             watches: false,
             disk_cache: None,
             is_untracked: false,
@@ -394,6 +403,8 @@ impl<'a> Arguments<'a> {
                 arguments.is_incremental = true;
             } else if word.as_str() == "--keeps-proofs" {
                 arguments.keeps_proofs = true;
+            } else if word.as_str() == "--holds-library" {
+                arguments.holds_library = true;
             } else if word.as_str() == "--watch" {
                 arguments.is_incremental = true;
                 arguments.watches = true;
@@ -611,6 +622,18 @@ impl<'a> Arguments<'a> {
         }
         if self.disk_cache.is_some() && !matches!(self.step, Step::Build) {
             return Err(String::from("error: only `build` takes `--disk-cache`"));
+        }
+        if self.holds_library {
+            if !self.is_incremental || !matches!(self.step, Step::Theorem) {
+                return Err(String::from("error: only `theorem --incremental` takes `--holds-library`"));
+            }
+            if self.tests == Tests::Kept {
+                return Err(String::from("error: `theorem` takes `--holds-library` or `--tests`, and not both"));
+            }
+            // (it may write an empty output before any step)
+            if !self.if_io_tests.is_empty() {
+                return Err(String::from("error: `theorem` takes `--holds-library` or `--if-io-tests`, and not both"));
+            }
         }
         Ok(())
     }
@@ -863,7 +886,7 @@ impl<'a> Arguments<'a> {
 fn takes_no_value(option: &str) -> bool {
     matches!(option,
         "--baseline" | "--help" | "--unproved" | "--unchecked" | "--proved" | "--incremental"
-        | "--keeps-proofs" | "--watch" | "--untracked" | "--tests"
+        | "--keeps-proofs" | "--holds-library" | "--watch" | "--untracked" | "--tests"
         | "--sliced" | "--whole-crates" | "--mir" | "--whole-program" | "--notes" | "--trial" | "--no-callees"
         | "--explain" | "--no-fallback"
     )

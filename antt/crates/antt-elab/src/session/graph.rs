@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: all modules can be handed to the loader at once.
 
 //! The import graph.
 
@@ -1822,10 +1823,10 @@ impl DepGraph {
     /// What is opened before the module `k` is elaborated, in the order in which the loop came to it. Of the unopened modules that `k` reaches and that no earlier call met, those that can be
     /// opened late are handed to `loader`, and the others are opened now. So are the late ones whose tables are wanted at once: what `k` imports, and what that
     /// imports if it lends syntax ([`crate::scope::Reach`]).
-    /// `its_imports`: whether `k` itself wants tables.
+    /// `its_imports`: whether `k` itself wants tables. `of_all`: whether it is not what `k` reaches that goes in, but every module in the order.
     pub(super) fn to_open_for(
         &self,
-        (k, its_imports): (usize, bool),
+        (k, its_imports, of_all): (usize, bool, bool),
         (cache, ranks): (&Cache, &[u64]),
         (done, builtins): (&[Option<crate::scope::Loaded>], &Builtins),
         loader: &mut crate::by_need::Loader,
@@ -1834,7 +1835,10 @@ impl DepGraph {
         let mut met = self.met_for_opening.borrow_mut();
         met.resize(self.mods.len(), false);
         let mut wanted = Vec::new();
-        let mut todo: Vec<usize> = self.imports(k).collect();
+        let mut todo: Vec<usize> = match of_all {
+            true => self.order.clone(),
+            false => self.imports(k).collect(),
+        };
         while let Some(j) = todo.pop() {
             if std::mem::replace(&mut met[j], true) {
                 continue;

@@ -1,0 +1,522 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A process that holds the library gives each step the answer that a fresh check gives.
+//!
+//! All fresh answers come first, from this process before it holds anything. Then the same checks run as steps, in an order in
+//! which each could profit from the one before it, if they weren't apart.
+//!
+//! A process does that once, so this one starts itself again for each case. All of them share one folder.
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use antt_facade::Files;
+use antt_facade::Path;
+use antt_facade::Project;
+
+const LEM: &str = "Prim.Axiom.lem";
+
+/// Whether it was accepted, and the interface with each error in full.
+type Answer = (bool, String);
+
+/// One library over the interfaces of others.
+#[derive(Clone)]
+struct Check {
+    what: &'static str,
+    below: Vec<&'static [u8]>,
+    files: &'static [(&'static str, &'static str)],
+    axiom: Option<&'static str>,
+    /// The text of a folder's library `Logic`.
+    logic: Option<&'static str>,
+    /// Whether what is held has to be enough for it.
+    is_served: bool,
+}
+
+const CASE: &str = "HELD_TEST_CASE";
+const FOLDER: &str = "HELD_TEST_FOLDER";
+
+fn in_temp(name: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os(FOLDER).unwrap()).join(name)
+}
+
+fn as_text(path: PathBuf) -> String {
+    path.into_os_string().into_string().unwrap()
+}
+
+/// The folder's file has this text already.
+fn folder(text: &str) -> Project {
+    let mut project = Project::default();
+    project.add_folder("Logic", &as_text(in_temp("logic")));
+    project.hold_folder("Logic", "Lib.antt", format!("{text}\0").as_bytes());
+    project
+}
+
+fn write_logic(text: &str) {
+    std::fs::create_dir_all(in_temp("logic")).unwrap();
+    std::fs::write(in_temp("logic/Lib.antt"), text).unwrap();
+}
+
+/// Checks the folder into its cache, as the compiler's logic step does.
+fn check_folder(text: &str) {
+    write_logic(text);
+    let mut project = folder(text);
+    project.check_whole("Logic");
+    let report = antt_facade::check(project, &as_text(in_temp("checked")), 2);
+    assert!(report.is_accepted(), "{:?}", report.error(0));
+}
+
+/// What a check has from below.
+fn library(check: &Check) -> Project {
+    let mut project = check.logic.map(folder).unwrap_or_default();
+    if check.logic.is_some() {
+        project.add_cache(&as_text(in_temp("checked")));
+    }
+    check.below.iter().for_each(|it| project.add_interface(it));
+    project
+}
+
+fn report(name: &str, check: &Check, mut project: Project, cache: PathBuf) -> antt_facade::Report {
+    let mut path = Path::default();
+    path.push(name);
+    let mut files = Files::default();
+    for (location, (file, text)) in check.files.iter().enumerate() {
+        files.add(file, text, location as u32);
+    }
+    project.add_files(&path, files);
+    project.export(&path);
+    check.axiom.iter().for_each(|it| project.accept_axiom(it));
+
+    antt_facade::check(project, &as_text(cache), 2)
+}
+
+fn answer(check: &Check, project: Project, cache: PathBuf) -> Answer {
+    let report = report("Own", check, project, cache);
+    if report.is_accepted() {
+        return (true, format!("{:?}", report.interface()));
+    }
+    let errors = (0..report.error_count()).map(|it| format!("{:?}", report.error(it)));
+    (false, Vec::from_iter(errors).join("\n"))
+}
+
+fn below(name: &str, limit: usize) -> &'static [u8] {
+    let text = format!(
+        "from Prim.Native.Nat use ℕ, ◌≤◌\npub limit : ℕ\nlimit = {limit}\npub law : limit ≤ {limit}\nunfolding limit\nlaw = omega\n"
+    );
+    let files = vec![("Lib.antt", &*text.leak())].leak();
+    let check = Check { what: "below", below: Vec::new(), files, axiom: None, logic: None, is_served: false };
+    let report = report(name, &check, Project::default(), in_temp(&format!("{name}-{limit}")));
+    assert!(report.is_accepted());
+    report.interface().to_vec().leak()
+}
+
+const PLAIN: &str = "from Below use limit, law
+from Prim.Native.Nat use ◌≤◌
+pub mine : limit ≤ 2
+mine = law
+";
+const EDITED: &str = "from Below use limit, law
+from Prim.Native.Nat use ◌≤◌
+pub mine : limit ≤ 2
+mine = let it : limit ≤ 2 = law in it
+";
+const FAILS: &str = "from Below use limit, law
+from Prim.Native.Nat use ◌≤◌
+pub mine : limit ≤ 1
+mine = law
+";
+const MORE: &str = "from Below use limit, law
+from Prim.Native.Nat use ◌≤◌
+pub mine : limit ≤ 2
+mine = law
+pub wrong : 1 ≤ 2
+wrong = omega
+";
+const STATES: &str = "from Prim.Native.Nat use ◌≤◌
+axiom pub wrong : 2 ≤ 1
+";
+const USES: &str = "from Prim.Native.Nat use ◌≤◌
+pub relies : 2 ≤ 1
+relies = wrong
+";
+const BY_LEM: &str = "pub from Prim.Axiom use Lem
+from Prim.Axiom use lem
+pub it : Lem {0}
+it = lem
+";
+const OTHER: &str = "from Prim.Native.Nat use ◌≤◌
+pub small : 1 ≤ 2
+small = omega
+";
+const USES_OTHER: &str = "from Own.Other use small
+from Prim.Native.Nat use ◌≤◌
+pub mine : 1 ≤ 2
+mine = small
+";
+
+const CASES: [&str; 15] = [
+    "the first alone",
+    "a second",
+    "a third",
+    "a first that moves",
+    "a folder",
+    "an axiom below",
+    "many",
+    "the library changes between two steps",
+    "the library changes during a step",
+    "another library below",
+    "one more library below",
+    "a step that breaks off",
+    "an old result in the way",
+    "a step in another folder",
+    "the process is killed",
+];
+
+/// The one that runs in this process.
+static NOW: OnceLock<String> = OnceLock::new();
+
+fn is_now(case: &str) -> bool {
+    NOW.get().is_some_and(|it| it == case)
+}
+
+fn start(case: &str) -> Command {
+    let mut it = Command::new(std::env::current_exe().unwrap());
+    it.env(CASE, case);
+    it
+}
+
+fn main() {
+    let Ok(case) = std::env::var(CASE) else {
+        let folder = std::env::temp_dir().join(format!("antt-held-{}", std::process::id()));
+        for case in CASES {
+            println!("== {case}");
+            std::fs::create_dir_all(&folder).unwrap();
+            assert!(start(case).env(FOLDER, &folder).status().unwrap().success(), "{case}");
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+        return;
+    };
+    NOW.set(case.clone()).unwrap();
+    let plain = || checks()[2].clone();
+    match case.as_str() {
+        // What the host accepts for itself is no step's.
+        "an axiom below" => compare(checks(), 1),
+        "the first alone" => compare(checks(), 2),
+        "a folder" => compare(checks_of_a_folder(), 2),
+        // As in the compiler.
+        "a second" => std::thread::spawn(|| compare(checks(), 1)).join().unwrap(),
+        "many" => {
+            let [_, _, plain, edited, fails, ..] = &checks()[..] else { panic!() };
+            compare([plain, edited, fails, edited].map(Check::clone).to_vec(), MANY / 4);
+        }
+        "a third" => {
+            begin(checks(), 1);
+            std::thread::spawn(|| {
+                loop {
+                    std::thread::park();
+                }
+            });
+            refused("the process has 3 threads, and not the 2 that belong here", 0);
+        }
+        "a first that moves" => {
+            begin(checks(), 1);
+            *MOVES.lock().unwrap() = Some(std::thread::current());
+            let second = std::thread::spawn(|| refused("isn't asleep where it was", 1));
+            while MOVES.lock().unwrap().is_some() {
+                std::thread::park();
+            }
+            second.join().unwrap();
+        }
+        "the library changes between two steps" | "the library changes during a step" => {
+            begin(checks_of_a_folder(), 1);
+            refused("logic/Lib.antt has changed since this process read the library", CHANGES_AFTER);
+        }
+        "another library below" => {
+            // It passes over this one, and not over the first.
+            let files = &[("Lib.antt", FAILS)];
+            let other = Check { what: "over another library", below: vec![below("Below", 1)], files, ..plain() };
+            begin(vec![plain(), other], 1);
+            refused("another lower steps", 1);
+        }
+        "one more library below" => {
+            let two = vec![below("Below", 2), below("Beside", 2)];
+            begin(vec![plain(), Check { below: two, ..plain() }], 1);
+            refused("another number of lower steps", 1);
+        }
+        "a step that breaks off" => {
+            begin(checks(), 1);
+            refused("broke off", CHANGES_AFTER);
+        }
+        "an old result in the way" => {
+            begin(checks(), 1);
+            refused("an old result is in the way", CHANGES_AFTER);
+        }
+        "a step in another folder" => {
+            begin(checks(), 1);
+            let end = antt_facade::serve(step, compares_none, has_more, has_room, &as_text(in_temp("made")), STACK);
+            assert!(end.said().contains("a folder that isn't its own"), "{}", end.said());
+        }
+        "is killed" => {
+            begin(checks(), 1);
+            antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
+        }
+        "the process is killed" => is_killed(),
+        _ => panic!("no such case"),
+    }
+}
+
+/// Its copy ends too, and the next process removes what it left.
+fn is_killed() {
+    if cfg!(not(target_os = "linux")) {
+        return;
+    }
+    let mut killed = start("is killed").spawn().unwrap();
+    while !in_temp("sleeps").exists() {
+        assert!(killed.try_wait().unwrap().is_none());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    killed.kill().unwrap();
+    killed.wait().unwrap();
+    assert_eq!(left_beside().len(), 1);
+    std::thread::sleep(2 * A_WHILE);
+    assert!(!in_temp("wakes").exists(), "the copy goes on after its process was killed");
+    compare(vec![checks()[2].clone()], 2);
+}
+
+/// The folders of sessions.
+fn left_beside() -> Vec<String> {
+    let names = in_temp("").read_dir().unwrap().map(|it| it.unwrap().file_name().into_string().unwrap());
+    names.filter(|it| it.contains(".session-")).collect()
+}
+
+const A_WHILE: Duration = Duration::from_secs(1);
+const CHANGES_AFTER: usize = 3;
+const STACK: usize = 4 << 20;
+
+fn checks() -> Vec<Check> {
+    let two = below("Below", 2);
+    let check = |what, files, is_served| Check { what, below: vec![two], files, axiom: None, logic: None, is_served };
+    vec![
+        // Its axiom mustn't be left to those after it.
+        Check { axiom: Some(LEM), ..check("accepts an axiom first", &[("Lib.antt", BY_LEM)], false) },
+        check("uses the axiom next", &[("Lib.antt", BY_LEM)], true),
+        check("plain", &[("Lib.antt", PLAIN)], true),
+        check("an edited proof", &[("Lib.antt", EDITED)], true),
+        check("a proof that fails", &[("Lib.antt", FAILS)], true),
+        check("states an axiom", &[("Lib.antt", STATES)], true),
+        check("uses its name", &[("Lib.antt", USES)], true),
+        check("one more item", &[("Lib.antt", MORE)], true),
+        check("uses its name again", &[("Lib.antt", USES)], true),
+        check("one more module", &[("Lib.antt", "pub mod Other\npub mod Uses\n"), ("Other.antt", OTHER), ("Uses.antt", USES_OTHER)], true),
+        check("without the module", &[("Lib.antt", "pub mod Uses\n"), ("Uses.antt", USES_OTHER)], true),
+        Check { axiom: Some(LEM), ..check("accepts an axiom", &[("Lib.antt", BY_LEM)], false) },
+        check("uses the axiom", &[("Lib.antt", BY_LEM)], true),
+        check("plain again", &[("Lib.antt", PLAIN)], true),
+    ]
+}
+
+const ACCEPTED: [&str; 11] = [
+    "accepts an axiom first",
+    "plain",
+    "an edited proof",
+    "one more item",
+    "one more module",
+    "accepts an axiom",
+    "plain again",
+    "over a folder",
+    "over it again",
+    "over it at last",
+    "over another library",
+];
+
+const ONE: &str = "from Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = 1\n";
+const TWO: &str = "from Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = 2\n";
+
+fn checks_of_a_folder() -> Vec<Check> {
+    const OWN: &[(&str, &str)] = &[(
+        "Lib.antt",
+        "from Logic use limit\nfrom Prim.Native.Nat use ◌≤◌\npub is_small : limit ≤ 1\nis_small = omega\n",
+    )];
+    const BY_MORE: &[(&str, &str)] =
+        &[("Lib.antt", "from Logic use more\nfrom Prim.Native.Nat use ℕ\npub same : ℕ\nsame = more\n")];
+    let check =
+        |what, files| Check { what, below: Vec::new(), files, axiom: None, logic: Some(ONE), is_served: true };
+    vec![
+        check("over a folder", OWN),
+        check("over it again", OWN),
+        check("uses what the folder lacks", BY_MORE),
+        check("over it at last", OWN),
+    ]
+}
+
+/// The checks, the fresh answers, and how often all of them run.
+static ALL: OnceLock<(Vec<Check>, Vec<Answer>, usize)> = OnceLock::new();
+/// How many steps were answered.
+static DONE: AtomicUsize = AtomicUsize::new(0);
+static LEFT_BEHIND: AtomicBool = AtomicBool::new(false);
+static LIBRARY: Mutex<Option<Project>> = Mutex::new(None);
+/// Who has to go on once the first step was answered.
+static MOVES: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
+
+fn begin(checks: Vec<Check>, rounds: usize) {
+    write_logic(ONE);
+    checks[0].logic.iter().for_each(|it| check_folder(it));
+    std::fs::write(in_temp("job"), "0").unwrap();
+    let fresh = |(nth, it)| {
+        let cache = in_temp(&format!("fresh-{nth}"));
+        // (a process that was killed may have left one)
+        _ = std::fs::remove_dir_all(&cache);
+        answer(it, library(it), cache)
+    };
+    let fresh = Vec::from_iter(checks.iter().enumerate().map(fresh));
+    for (check, (is_accepted, said)) in checks.iter().zip(&fresh) {
+        assert_eq!(*is_accepted, ACCEPTED.contains(&check.what), "{}: {said}", check.what);
+    }
+
+    antt_facade::watch(&as_text(in_temp("logic")));
+    let mut held = library(&Check { files: &[], ..checks[0].clone() });
+    if is_now("an axiom below") {
+        held.accept_axiom(LEM);
+    }
+    antt_facade::hold(&mut held);
+    *LIBRARY.lock().unwrap() = Some(held);
+    assert!(ALL.set((checks, fresh, rounds)).is_ok());
+}
+
+/// The answer, and what it should be.
+fn at(step: usize) -> (&'static Check, &'static Answer, usize, usize) {
+    let (checks, fresh, rounds) = ALL.get().unwrap();
+    let nth = step % checks.len();
+    (&checks[nth], &fresh[nth], step / checks.len(), rounds * checks.len())
+}
+
+extern "C" fn step() {
+    if LEFT_BEHIND.swap(true, Ordering::Relaxed) {
+        return antt_facade::tell(false, "an earlier step left something behind");
+    }
+    let step = DONE.load(Ordering::Relaxed);
+    if std::fs::read_to_string(in_temp("job")).unwrap() != step.to_string() {
+        return antt_facade::tell(false, "an old job");
+    }
+    if step == CHANGES_AFTER {
+        misbehaves();
+    }
+
+    let (check, _, round, _) = at(step);
+    let own = PathBuf::from(antt_facade::step_folder().get(0));
+    let held = LIBRARY.lock().unwrap().take();
+    // In every other round a step takes over the project that the process began.
+    let project = held.filter(|_| check.is_served && round % 2 == 1).unwrap_or_else(|| library(check));
+    let cache = if is_now("a step in another folder") { in_temp("elsewhere") } else { own.join("output.cache") };
+    let (is_accepted, said) = answer(check, project, cache);
+    // (a step that fails may have written something too)
+    std::fs::write(own.join("output"), step.to_string()).unwrap();
+    antt_facade::tell(is_accepted, &said);
+}
+
+fn misbehaves() {
+    if is_now("a step that breaks off") {
+        std::process::exit(0);
+    }
+    if is_now("the library changes during a step") {
+        // By now the other process has looked for the first time.
+        std::thread::sleep(A_WHILE);
+        write_logic(TWO);
+    }
+    if is_now("is killed") {
+        std::fs::write(in_temp("sleeps"), "").unwrap();
+        std::thread::sleep(A_WHILE);
+        std::fs::write(in_temp("wakes"), "").unwrap();
+    }
+}
+
+extern "C" fn compares() -> bool {
+    static FROM_HELD: AtomicUsize = AtomicUsize::new(0);
+    let done = DONE.fetch_add(1, Ordering::Relaxed);
+    let (check, fresh, round, _) = at(done);
+    let (last, from_held) = (antt_facade::last(), antt_facade::from_held());
+    println!("round {round}: {}: accepted: {}, from what is held: {from_held}", check.what, last.is_ok());
+    assert_eq!((last.is_ok(), last.said()), (fresh.0, &*fresh.1), "{}", check.what);
+    // The first one of all finds nothing loaded.
+    let is_served = check.is_served && done > 0;
+    assert_eq!(from_held - FROM_HELD.swap(from_held, Ordering::Relaxed), usize::from(is_served), "{}", check.what);
+
+    // The result is in its place if the step has passed, and nothing is there if it hasn't.
+    let made = std::fs::read_to_string(in_temp("made")).ok();
+    assert_eq!(made, last.is_ok().then(|| done.to_string()), "{}", check.what);
+    assert_eq!(in_temp("made.cache").exists(), last.is_ok(), "{}", check.what);
+    remembers_its_size(done + 1);
+    if let Some(it) = MOVES.lock().unwrap().take() {
+        it.unpark();
+    }
+    true
+}
+
+extern "C" fn compares_none() -> bool {
+    false
+}
+
+extern "C" fn has_room() -> bool {
+    !(DONE.load(Ordering::Relaxed) == CHANGES_AFTER && is_now("an old result in the way"))
+}
+
+extern "C" fn has_more() -> bool {
+    let done = DONE.load(Ordering::Relaxed);
+    // A copy that is there already mustn't have looked for it.
+    std::fs::write(in_temp("job"), done.to_string()).unwrap();
+    if done == CHANGES_AFTER && is_now("the library changes between two steps") {
+        write_logic(TWO);
+    }
+    done < at(done).3
+}
+
+const MANY: usize = 200;
+
+/// It mustn't grow with each step.
+fn remembers_its_size(done: usize) {
+    static AFTER_TEN: AtomicUsize = AtomicUsize::new(0);
+    if done != 10 && done != MANY {
+        return;
+    }
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let resident = status.lines().find_map(|it| it.strip_prefix("VmRSS:")).unwrap();
+    let size = resident.trim().trim_end_matches(" kB").parse::<usize>().unwrap();
+    println!("after {done} steps it holds {size} kB");
+    match done {
+        10 => AFTER_TEN.store(size, Ordering::Relaxed),
+        _ => assert!(size * 10 <= AFTER_TEN.load(Ordering::Relaxed) * 11, "it grows"),
+    }
+}
+
+fn compare(checks: Vec<Check>, rounds: usize) {
+    let all = checks.len() * rounds;
+    begin(checks, rounds);
+    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
+    if cfg!(not(target_os = "linux")) {
+        assert!(!end.has_run());
+        println!("no session here: {}", end.said());
+        return;
+    }
+    assert!(end.has_run(), "{}", end.said());
+    assert_eq!(DONE.load(Ordering::Relaxed), all);
+    assert!(left_beside().is_empty());
+}
+
+/// The steps end after so many, for this reason.
+fn refused(why: &str, after: usize) {
+    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
+    println!("no answer: {}", end.said());
+    assert!(!end.has_run());
+    if cfg!(target_os = "linux") {
+        assert!(end.said().contains(why));
+        assert_eq!(DONE.load(Ordering::Relaxed), after);
+        assert!(!in_temp("made").exists() || after == 0 || why.contains("asleep"));
+    }
+    assert!(left_beside().is_empty());
+}

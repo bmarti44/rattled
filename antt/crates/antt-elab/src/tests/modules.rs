@@ -3,7 +3,7 @@
 
 // Changed by the Rattled project: one test leaves out a file name that macOS refuses, one tests that
 // an operator isn't brought with two fixities, one tests an operator behind a whole path, one that
-// fills the stack goes deeper, and the options have one more.
+// fills the stack goes deeper, and the options have two more.
 
 //! Several modules in one session (docs/packaging.md §1; `session::check_with`): qualified
 //! access, `use` groups with renaming, aliases, what is not `pub`, fixities across files, and the loader's
@@ -12903,6 +12903,7 @@ fn editor_products_only_when_recording_info() {
                     keeps_files: |_| true,
                     shows_goals: |_, _| true,
                     lists_tactics: |_| false,
+                    tells_what_came: false,
                     interfaces: Default::default(),
                     progress: None,
                     places: None,
