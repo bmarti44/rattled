@@ -63,8 +63,6 @@ export CARGO_TARGET_DIR="${ISOLATED}/target" CARGO_BUILD_BUILD_DIR="${ISOLATED}/
 # the checked-module artifact cache (docs/packaging.md §4.3a) likewise isolated and emptied, so a
 # gate never reads artifacts another build wrote nor litters ~/.cache/antt
 export ANTT_CACHE_DIR="${ISOLATED}/antt-cache"
-rm -rf "${ANTT_CACHE_DIR}"
-echo "== build dirs: ${ISOLATED}"
 
 LANDING=""
 KERNEL=""
@@ -103,6 +101,8 @@ if [[ -n "$PART" && ( "$PARTS" -lt 3 || "$PART" -gt "$PARTS" ) ]]; then
   exit 2
 fi
 if [[ -n "$CRATE" ]]; then SCOPE=(-p "$CRATE"); else SCOPE=(--workspace); fi
+rm -rf "${ANTT_CACHE_DIR}"
+echo "== build dirs: ${ISOLATED}"
 
 # The steps for a change to a kernel: the whole run has them, and a --landing run of the workspace when --kernel says so.
 OF_A_KERNEL=""
@@ -157,21 +157,23 @@ join() {
 end_with_children() {
   local child children
   children=$(pgrep -P "$1" || true)
-  kill -TERM "$1" 2>/dev/null || true
+  if kill -TERM "$1" 2>/dev/null; then ending+=("$1"); fi
   for child in $children; do end_with_children "$child"; done
 }
 end_lanes() {
-  local pid name attempt pending
+  local pid name attempt
+  local -a ending=() pending=()
   for pid in "${LANE_PID[@]}"; do end_with_children "$pid"; done
-  # Give the lanes a moment to flush their logs, even when a child ignores the signal.
-  for ((attempt=0; attempt<10; attempt++)); do
-    pending=""
-    for pid in "${LANE_PID[@]}"; do
-      if kill -0 "$pid" 2>/dev/null; then pending=1; fi
-    done
-    [[ -n $pending ]] || break
+  # Give each a moment to flush its log. A child can outlive the lane that started it.
+  for ((attempt=0; attempt<10 && ${#ending[@]}; attempt++)); do
     sleep 0.1
+    pending=()
+    for pid in "${ending[@]}"; do
+      if kill -0 "$pid" 2>/dev/null; then pending+=("$pid"); fi
+    done
+    ending=("${pending[@]}")
   done
+  for pid in "${ending[@]}"; do kill -KILL "$pid" 2>/dev/null || true; done
   # A foreground error can precede the join. Include diagnostics already written by these checks.
   for name in sources tests; do
     if [[ -n "${LANE_PID[$name]:-}" && -s "$ISOLATED/lane-$name.out" ]]; then
@@ -182,7 +184,7 @@ end_lanes() {
 }
 # shellcheck source=/dev/null
 source tools/workspace/own-workspace.sh
-trap 'end_lanes; leave_own_workspace' EXIT
+trap 'trap "" INT TERM; end_lanes; leave_own_workspace' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 own_workspace
