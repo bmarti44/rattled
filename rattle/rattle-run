@@ -131,9 +131,9 @@ dylib=$build/rattle.dylib
 if [ -n "$output" ]; then
   # The proof checks that its library stayed as it was, and the last move starts beside the output.
   parent=$(dirname -- "$output")
-  if [[ $parent -ef $build && (${output##*/} == rattle || ${output##*/} == rattle.dylib) ]] ||
+  if [[ $parent -ef $build && (${output##*/} == rattle || ${output##*/} == rattle.dylib || ${output##*/} == release) ]] ||
     [[ $output -ef $0 || $output -ef $rattle || $output -ef $dylib || $output -ef $build/rattle.dylib ]] ||
-    { [ -d "$build/release" ] && library_path=$(realpath -- "$build/release") &&
+    { [ -d "$parent" ] && [ -d "$build/release" ] && library_path=$(realpath -- "$build/release") &&
       destination=$(realpath -- "$parent") && [[ $destination/ == "$library_path/"* ]]; }; then
     echo "error: choose an output outside the installed compiler and library" >&2
     exit 2
