@@ -1,0 +1,88 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Check a concrete user_msghdr against the exact request and the ranges read and written. These examples concern the
+-- operands. A process must also have the rights to every one of the ranges, as for other calls.
+
+from Arm64.Execute use Bytes, load
+from Arm64.State use Registers
+from LinuxProcess.Process use message_reading, reading_message
+from MacosProcess.Calls use bytes_at
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌^◌
+from RattleLanguage.Bytes use range
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use cond, false, true
+from std.List use [], all, ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+-- The header at 16 names the two bytes at 88 and the list at 96, whose one buffer is the byte at 120. The padding
+-- after the address length and the flags in the header are deliberately nonzero.
+abbrev packet : Bytes
+packet at =
+    let words = [ 0, 0, 88, 2, 96, 1, 0, 0, 255, 0, 0, 170, 120, 1, 0, 127 ] in
+    cond (eqb at 28) 255 (cond (eqb (at % 8) 0) (get_or words (at / 8) 0) 0)
+
+-- Only the low halves of the descriptor and flags count.
+abbrev calling : Registers → Registers
+calling s = record s { x = λ i. get_or [ 2 ^ 32 + 3, 16, 2 ^ 32 ] i 0 }
+
+sends : (s : Registers) → message_reading false (calling s) packet ≡ some (record {
+  arguments = [ 3, 1, 0, 1, 2, 0, 0, 1 ];
+  sent = [ [ 127 ], [ 170, 0 ] ];
+  reads = [ range 16 56, range 96 16, range 120 1, range 88 2 ];
+  fills = [];
+})
+unfolding load bytes_at all
+sends _ = refl
+
+receives : (s : Registers) → message_reading true (calling s) packet ≡ some (record {
+  arguments = [ 3, 1, 0, 1, 1, 0, 0, 1, 1, 1 ];
+  sent = [ [ 2, 0, 0, 0 ] ];
+  reads = [ range 16 56, range 96 16, range 24 4 ];
+  fills = [ range 120 1, range 88 2, range 24 4, range 56 8, range 64 4 ];
+})
+unfolding load bytes_at all
+receives _ = refl
+
+-- No peer and no buffers. Only the header is read. The kernel still returns a control length and flags.
+empty : reading_message true 3 16 0 0 0 96 0 0 0 packet ≡ some (record {
+  arguments = [ 3, 0, 0, 0, 0, 0, 0, 1, 1 ];
+  sent = [];
+  reads = [ range 16 56 ];
+  fills = [ range 56 8, range 64 4 ];
+})
+unfolding all
+empty = refl
+
+-- Neither field for control data is supported, even when the other is zero.
+abbrev changed : (place value : ℕ) → Bytes
+changed place value at = cond (eqb at place) value (packet at)
+
+no-control : (s : Registers) → message_reading false (calling s) (changed 48 88) ≡ none
+unfolding load
+no-control _ = refl
+
+no-room : (s : Registers) → message_reading true (calling s) (changed 56 1) ≡ none
+unfolding load
+no-room _ = refl
+
+no-empty-peer : (s : Registers) → message_reading true (calling s) (changed 24 0) ≡ none
+unfolding load
+no-empty-peer _ = refl
+
+no-fast-open : reading_message false 3 16 0x2000_0000 0 0 96 0 0 0 packet ≡ none
+no-fast-open = refl
+
+too-many : reading_message false 3 16 0 0 0 96 1025 0 0 packet ≡ none
+too-many = refl
+
+-- Change the buffer's address so a read would fill a byte of the header, or of the list itself.
+misses-header : (s : Registers) → message_reading true (calling s) (changed 96 71) ≡ none
+unfolding load all
+misses-header _ = refl
+
+misses-list : (s : Registers) → message_reading true (calling s) (changed 96 96) ≡ none
+unfolding load all
+misses-list _ = refl
