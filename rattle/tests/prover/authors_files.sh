@@ -5,7 +5,8 @@
 # Edits of specs/ and proofs/, of a macro and of `main` in a process that goes on. No function's key has the text of an
 # author's file, so nothing is made anew: antt checks the kept proofs against the new text, with each tactic in them.
 # If one fails, its function's proof is made anew before anyone is told, and the error is the one that a new process
-# gives. An error in proofs/ may come from any kept proof, so the second check goes without them.
+# gives. An error in proofs/ may come from any kept proof that the files there name. Those are made anew, and if they
+# are the same as before, the error stands. Otherwise the next check goes without any kept proof.
 source "$(dirname "$0")/session.sh"
 
 specs=$work/Specs.antt
@@ -73,28 +74,69 @@ edits=$proofs
 edited 'a comment in proofs/' '-- first' '-- other' ''
 edited 'a proof that no bracket ends' 'λ known. omega' 'λ known. (omega' '' '' failed
 edited 'that bracket' 'λ known. (omega' 'λ known. omega' ''
-again='low high count half main'
+# `low`, `high` and `main` are named nowhere there, though `overflow` has the letters of `low`.
+again='count half'
 edited 'a proof that is wrong' 'λ known. omega' 'λ known. known' "$again" '' failed
 edited 'that proof, still wrong' 'λ known. known' 'λ known. known known' "$again" '' failed
 again=''
-# The second check had the same errors, so the kept proofs were right, and they are there again.
+# The new proofs were the kept ones, so these are there again.
 edited 'that proof, mended' 'λ known. known known' 'λ known. omega' ''
 
-# Here the proof changes once more between the two checks, so the second one's error says nothing of the first one's.
+# Here the proof changes once more after the first check, so what is made anew then says nothing of its error. A third
+# check makes all proofs, and only its error counts.
 right=$(< "$proofs")
 rm "$proofs"
 mkfifo "$proofs"
 {
   printf '%s\n' "${right/known. omega/known. known}" > "$proofs"
-  sleep 1 # the first check has read all of it, and the second waits for more
+  sleep 1 # the first check has read all of it, and the next waits for more
   printf '%s\n' "${right/known. omega/known. known known}" | tee "$work/later" > "$proofs"
   mv "$work/later" "$proofs"
 } &
 edit='a proof that changes meanwhile'
-again='low high count half main'
+again='count half low high main'
 echo >&"${COPROC[1]}"
-answered "$again" '' failed
+answered 'low high count half main' '' failed
 again=''
 edited 'that proof, mended too' 'λ known. known known' 'λ known. omega' 'low high count half main'
 edited 'nothing after that' '-- other' '-- other' ''
+stops
+
+# The key of `second` misses what `NAME` borrows, so its proof is kept after an edit that it doesn't fit, and the proof
+# in proofs/ is refused over the old goal. The program is right, so it has to pass all the same.
+cat > "$specs" <<'END'
+from Prim.Native.Nat use ℕ, ◌<◌
+abbrev pub IsSmall : ℕ → Type 0
+IsSmall a = a < 50
+END
+cat > "$invariants" <<'END'
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+END
+cat > "$proofs" <<'END'
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.app.crate.needs as needs
+pub second-overflow_add-result {𝓁} : needs.second-overflow_add-result-goal {𝓁}
+second-overflow_add-result = λ known. omega
+END
+cat > "$app" <<'END'
+const NAME: &[u8; 3] = &[5, 200, 7];
+fn low(x: u8) -> u8 requires { x < 100 } ensures { x < result } { x + 1 }
+fn second(a: u8) -> u8 requires { specs.IsSmall a } { let it: &'static &'static [u8; 3] = &NAME; it[1] + a }
+fn main() -> u8 { low(4); second(5) }
+END
+misplaced=', and --misplace changed missed:second'
+begins 'low second main' --misplace missed:second
+edits=$app
+edited 'nothing, with a key that misses something' '5, 200, 7' '5, 200, 7' ''
+sed -i 's/a < 50/a < 200/' "$specs"
+again='second low main'
+edited 'a value that the key misses' '5, 200, 7' '5, 6, 7' 'low second main'
+again='second'
+sed -i 's/omega/known/' "$proofs"
+edited 'a proof that is wrong beside it' '5, 6, 7' '5, 6, 7' 'second' '' failed
+again=''
+sed -i 's/known$/omega/' "$proofs"
+edited 'that proof, mended once more' '5, 6, 7' '5, 6, 7' ''
 ends

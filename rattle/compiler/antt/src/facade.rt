@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what tells an operator's word from an argument, `describe`,
 // a model's binders, antt's own names and its build, kept definitions, a cache that can be emptied, how much memory the
-// process holds, libraries that are held back, and files that don't parse.
+// process holds, libraries that are held back, files that don't parse, and two kept definitions that are the same.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or ends the process. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -374,6 +374,16 @@ unsafe extern "Rust" {
 
     #[rust_name = "Kept::define_in"]
     pub safe fn define_kept(kept: &Kept, module: &mut Module, location_id: u32)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Kept::is_same_as"]
+    pub safe fn are_same_kept(one: &Kept, other: &Kept) -> bool
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Kept::cited_names"]
+    pub safe fn names_in_kept(kept: &Kept) -> Names
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 

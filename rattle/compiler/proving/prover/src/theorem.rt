@@ -201,6 +201,7 @@ impl Prover {
         records.note_specs(&specs);
         let authored = Authored::new(source.name, proofs)?;
         authored.check_syntax(&specs)?;
+        records.note_proofs(authored.files());
         let hidden = closures::returned::Hidden::reveal(&mut definitions, &known)?;
         let solved = solve_all(definitions.items(), bodies, pool)?;
         let all = state_crate(

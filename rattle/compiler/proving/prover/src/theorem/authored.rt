@@ -53,6 +53,12 @@ impl Authored {
         })
     }
 
+    /// All its files.
+    #[never_panics]
+    pub(super) fn files(&self) -> impl Iterator<Item = &File> {
+        self.invariants.iter().chain(self.proofs.iter())
+    }
+
     /// Refuses files that antt can't parse. Its check would too, but only after all proofs are made.
     pub(super) fn check_syntax(&self, specs: &[File]) -> Result<(), Vec<Error>>
         panics_only_if { AnttMayPanic }

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a level can be compared and hashed.
+// Changed by the Rattled project: a level can be compared and hashed, and a signature compared.
 
 //! Universe levels, over those that a definition takes.
 
@@ -60,7 +60,7 @@ impl Level {
 
 /// The levels that a definition takes besides the logic's, and what it assumes of them all. The logic's
 /// is at least each of them, and as high as the items that it cites ask for.
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq, Eq)]
 pub struct Signature {
     least: Level,
     further: Vec<LevelParameter>,
@@ -70,7 +70,7 @@ pub struct Signature {
     has_no_instance: bool,
 }
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq, Eq)]
 pub(crate) struct LevelParameter {
     pub(crate) name: Name,
     pub(crate) key: u64,

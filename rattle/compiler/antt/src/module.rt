@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: other crates can read its definitions and copy them, and what a
+// Changed by the Rattled project: other crates can read its definitions, copy and compare them, and what a
 // pattern's variable may be called.
 
 //! The modules that the compiler generates.
@@ -50,6 +50,20 @@ impl Definition {
     pub fn follow_moves(&mut self, from: &ItemPath, to: &ItemPath, moved: &BTreeSet<Name>) {
         follow_moves(&mut self.ty, from, to, moved);
         follow_moves(&mut self.body, from, to, moved);
+    }
+
+    /// Whether antt would get the same from both, but for their locations. By [`Term::hash_of_both`], two with a snippet
+    /// never are.
+    #[partial]
+    #[never_panics]
+    pub fn is_same_as(&self, other: &Definition) -> bool {
+        let Definition { name, ty, body, is_opaque, location: _, signature } = self;
+        let meaning = Term::hash_of_both(ty, body);
+        *name == other.name
+            && *is_opaque == other.is_opaque
+            && *signature == other.signature
+            && meaning.is_some()
+            && meaning == Term::hash_of_both(&other.ty, &other.body)
     }
 
     /// See [`Term::copy`].

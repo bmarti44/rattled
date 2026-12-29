@@ -14,7 +14,7 @@ mod beside;
 use crate::{axioms, plain};
 use crate::build::incremental;
 use crate::ids::{Ids, StoredIds};
-use crate::inputs::{Inputs, StoredInputs};
+use crate::inputs::{Inputs, StoredInputs, hash_of_read};
 use crate::sources::Sources;
 use antt::{Interface, StoredInterface};
 use base::{IdVec, Name};
@@ -379,7 +379,7 @@ fn check(arguments: &Arguments<'_>, records: &mut Records, pool: &Pool) -> Resul
             return outcome;
         }
         let cache = cache_of(arguments);
-        if !antt::empty_cache(&cache) {
+        if !records.only_compares() && !antt::empty_cache(&cache) {
             return Err(format!("error: can't empty {cache} to check again; remove it"));
         }
         // The first attempt has ended its pool's threads.
@@ -453,6 +453,7 @@ fn check_once(
     let specs = sources.read_library(&arguments.spec_files, arguments.tests)?;
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
+    records.note_inputs(hash_of_read(&session, &summed, &sources));
     let (contracts, interfaces) = read_contracts(arguments, &known, &mut inputs, pool)?;
     if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(

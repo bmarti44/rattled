@@ -18,7 +18,7 @@ pub(super) mod keys;
 use super::attempts::{Attempted, Outcome};
 use super::{AllWanted, SolvedItem, generators_part, invariants_part};
 use crate::{Crate, Error};
-use antt::{Definition, File, Kept, Location};
+use antt::{Definition, File, Kept, Location, Subterms, Term};
 use base::{IdVec, ItemId, Name, Span};
 use codegen::Unit;
 use elaborate::Elaborated;
@@ -61,6 +61,12 @@ pub struct Records {
     has_to_repeat: bool,
     /// The files of `specs/`, by the numbers that their locations have.
     specs: BTreeSet<u32>,
+    /// The author's other files by the same numbers, each with its text. A kept proof may cause an error there.
+    proofs: BTreeMap<u32, String>,
+    /// Whether a file of either kind may declare syntax, which could write a name in another way.
+    has_syntax: bool,
+    /// A hash of all that the check at hand has read.
+    inputs: u64,
     /// The key of each item that the check at hand has, by its position.
     keys: Vec<Option<(String, Key)>>,
     /// What decides how a proof's definitions are rewritten, in the check that these are from.
@@ -82,11 +88,14 @@ impl Drop for Records {
         panics_only_if { AnttMayPanic };
 }
 
-/// Proofs that may have led to these errors. If antt gives the same ones without them, they didn't.
+/// Proofs that may have led to these errors. If antt gives the same ones without them, they didn't. Nor did they if
+/// they are what is made anew.
 struct Aside {
     items: BTreeMap<String, KeptItem>,
     shared: BTreeMap<String, KeptDefinition>,
     errors: Vec<antt::Error>,
+    /// If only the next run's proofs are to be compared with these: what the check had read.
+    compared_over: Option<u64>,
     /// Whether antt did.
     are_right: bool,
 }
@@ -109,7 +118,32 @@ pub struct KeptItem {
     ids: Vec<(ItemId, IdVec<(), u8>)>,
 }
 
+/// What the new proofs say of the kept ones that may have led to an error in a file of `proofs/`.
+#[derive(Drop)]
+pub enum Compared {
+    /// Nothing was to be compared, so antt has to check.
+    Unasked,
+    /// They are the same, so antt would say the same again.
+    Same(Vec<Error>),
+    /// They aren't, or a file has changed meanwhile. The next run makes all proofs anew.
+    Other,
+}
+
 impl KeptItem {
+    /// Whether antt gets the same definitions from both.
+    fn is_same_as(&self, other: &KeptItem) -> bool
+        panics_only_if { AnttMayPanic }
+    {
+        let KeptItem { key: _, is_open, goals, ids: _ } = self;
+        *is_open == other.is_open
+            && goals.len() == other.goals.len()
+            && goals.iter().zip(&other.goals).all(
+                |(one, other)|
+                    panics_only_if { AnttMayPanic }
+                { one.is_same_as(other) },
+            )
+    }
+
     #[never_panics]
     pub fn is_open(&self) -> bool {
         self.is_open
@@ -226,12 +260,73 @@ impl Drop for Fresh {
 }
 
 impl KeptGoal {
+    /// Whether antt gets the same definitions from both. The terms of `proof` are only in the crate's theorem, which no
+    /// file of an author's can name.
+    fn is_same_as(&self, other: &KeptGoal) -> bool
+        panics_only_if { AnttMayPanic }
+    {
+        let KeptGoal {
+            body,
+            name,
+            proof: _,
+            is_lenient,
+            lacks_bound,
+            given,
+            claims,
+            needs,
+            shared,
+            wanted,
+        } = self;
+        if *body != other.body
+            || *name != other.name
+            || *is_lenient != other.is_lenient
+            || *lacks_bound != other.lacks_bound
+            || *shared != other.shared
+            || *wanted != other.wanted
+            || given.len() != other.given.len()
+        {
+            return false;
+        }
+        for (one, other) in given.iter().zip(&other.given) {
+            let is_same = one.place == other.place && one.parts == other.parts;
+            if !is_same || !one.definition.is_same_as(&other.definition) {
+                return false;
+            }
+        }
+        are_same(claims, &other.claims) && are_same(needs, &other.needs)
+    }
+
     /// Whether each of its definitions was kept.
     #[never_panics]
     pub fn is_whole(&self) -> bool {
         let count = self.given.len().saturating_add(self.claims.len());
         count.saturating_add(self.needs.len()) == self.wanted
     }
+}
+
+fn are_same(some: &[KeptDefinition], others: &[KeptDefinition]) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    if some.len() != others.len() {
+        return false;
+    }
+    for (one, other) in some.iter().zip(others) {
+        if !is_same(one, other) {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_same(one: &KeptDefinition, other: &KeptDefinition) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    let KeptDefinition { name, place, parts, meaning, kept } = one;
+    *name == other.name
+        && *place == other.place
+        && *parts == other.parts
+        && *meaning == other.meaning
+        && kept.is_same_as(&other.kept)
 }
 
 impl Place {
@@ -398,6 +493,9 @@ impl Records {
             placed: BTreeSet::new(),
             has_to_repeat: false,
             specs: BTreeSet::new(),
+            proofs: BTreeMap::new(),
+            has_syntax: false,
+            inputs: 0,
             keys: Vec::new(),
             rewriting: 0,
             items: BTreeMap::new(),
@@ -543,9 +641,147 @@ impl Records {
     #[never_panics]
     pub(crate) fn note_specs(&mut self, specs: &[File]) {
         self.specs = BTreeSet::new();
+        self.has_syntax = false;
         for it in specs {
             self.specs.insert(it.location().file());
+            self.has_syntax = self.has_syntax || it.text().contains("syntax");
         }
+    }
+
+    /// Keeps the author's other files, for [`Records::blame`].
+    #[never_panics]
+    pub(crate) fn note_proofs<'a>(&mut self, files: impl Iterator<Item = &'a File>) {
+        self.proofs = BTreeMap::new();
+        if self.are_kept {
+            for it in files {
+                self.proofs.insert(it.location().file(), String::from(it.text()));
+                self.has_syntax = self.has_syntax || it.text().contains("syntax");
+            }
+        }
+    }
+
+    /// Notes a hash of all that the check at hand has read.
+    #[never_panics]
+    pub fn note_inputs(&mut self, inputs: u64) {
+        self.inputs = inputs;
+    }
+
+    /// Whether the next run is only to compare. Then antt's files stay as they are, since it won't be asked again
+    /// before they are emptied.
+    #[never_panics]
+    pub fn only_compares(&self) -> bool {
+        matches!(&self.aside, Some(it) if it.compared_over.is_some())
+    }
+
+    /// The kept proofs of the check at hand that these errors may come from, if all are in files of `proofs/`. Such a
+    /// file sees a definition only by its name, or through one that cites it. So these are the functions whose names
+    /// stand in any of the files, and those that they cite. It is `None` if that can't be told.
+    fn seen_by_authors(&self, fresh: &Fresh, errors: &[&Error]) -> Option<BTreeSet<String>>
+        panics_only_if { AnttMayPanic }
+    {
+        let in_proofs = |it: &&Error| {
+            matches!(place_of(it), Some(place) if self.proofs.contains_key(&place.file()))
+        };
+        if fresh.may_mislead || self.has_syntax || !errors.iter().all(in_proofs) {
+            return None;
+        }
+
+        let beginnings = beginnings_in(self.proofs.values());
+        // One with any other character is looked for as it is.
+        let is_named = |name: &str| {
+            beginnings.contains(name)
+                || !name.chars().all(is_in_word) && self.proofs.values().any(|text| text.contains(name))
+        };
+        if self.shared.keys().any(|name| is_named(name.as_str())) {
+            return None;
+        }
+        let (mut makers, mut pending) = (BTreeMap::new(), Vec::new());
+        for name in &fresh.taken {
+            let item = self.items.get(name)?;
+            // An error may also be that a function has no definition of a name that begins so.
+            let mut is_seen = is_named(name.as_str());
+            for goal in &item.goals {
+                is_seen = is_seen || is_named(goal.name.as_str());
+                for it in &goal.given {
+                    is_seen = is_seen || is_named(it.definition.name.as_str());
+                    makers.insert(String::from(it.definition.name.as_str()), name);
+                }
+                for it in goal.claims.iter().chain(&goal.needs) {
+                    is_seen = is_seen || is_named(it.name.as_str());
+                    makers.insert(String::from(it.name.as_str()), name);
+                }
+            }
+            if is_seen {
+                pending.push(name);
+            }
+        }
+
+        let mut seen = BTreeSet::new();
+        while let Some(name) = pending.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let mut cited = Vec::new();
+            for goal in &self.items.get(name)?.goals {
+                for it in &goal.given {
+                    for term in [&it.definition.ty, &it.definition.body] {
+                        for part in Subterms::of(term) {
+                            if let Term::Global(_, name) | Term::GlobalAt(_, name, _) = part {
+                                cited.push(String::from(name.as_str()));
+                            }
+                        }
+                    }
+                }
+                for it in goal.claims.iter().chain(&goal.needs) {
+                    cited.append(&mut it.kept.cited_names());
+                }
+            }
+            for name in &cited {
+                if let Some(maker) = makers.get(name) {
+                    pending.push(*maker);
+                }
+            }
+        }
+        Some(seen)
+    }
+
+    /// Compares what the check at hand has made anew with what was set aside for that, before antt is asked.
+    pub(crate) fn compare(&mut self) -> Compared
+        panics_only_if { AnttMayPanic }
+    {
+        let Some(aside) = &mut self.aside else {
+            return Compared::Unasked;
+        };
+        let Some(inputs) = aside.compared_over.take() else {
+            return Compared::Unasked;
+        };
+        let Some(fresh) = &self.fresh else {
+            return Compared::Unasked;
+        };
+        // `may_mislead` tells of those that a taken proof shares with a new one.
+        let mut are_same = inputs == self.inputs && !fresh.may_mislead;
+        for (name, new) in &fresh.shared {
+            are_same = are_same && matches!(self.shared.get(name), Some(before) if is_same(new, before));
+        }
+        for (name, before) in &aside.items {
+            are_same = are_same && matches!(fresh.items.get(name), Some(new) if new.is_same_as(before));
+        }
+        if are_same {
+            aside.are_right = true;
+            let mut errors = Vec::new();
+            for it in &aside.errors {
+                errors.push(Error::Antt(it.clone()));
+            }
+            return Compared::Same(errors);
+        }
+        for name in &fresh.taken {
+            self.again.push(name.clone());
+        }
+        self.aside = None;
+        self.items = BTreeMap::new();
+        self.shared = BTreeMap::new();
+        self.has_to_repeat = true;
+        Compared::Other
     }
 
     /// Finds what of a failed check another run may mend, and says whether there is anything. A right program may
@@ -571,7 +807,7 @@ impl Records {
             return true;
         }
 
-        let (mut blamed, mut are_authors) = (BTreeSet::new(), true);
+        let (mut blamed, mut others) = (BTreeSet::new(), Vec::new());
         for error in errors {
             let place = place_of(error);
             let mut is_authors = place.is_some_and(|it| {
@@ -588,15 +824,43 @@ impl Records {
                     is_authors = true;
                 }
             }
-            are_authors = are_authors && is_authors;
+            if !is_authors {
+                others.push(error);
+            }
         }
         // Any kept proof may be the cause of the others, also of one without a place.
         let takes_all = if blamed.is_empty() {
-            if are_authors || fresh.taken.is_empty() {
+            if others.is_empty() || fresh.taken.is_empty() {
                 if let Some(aside) = &mut self.aside {
                     aside.are_right = aside.errors == of_antt(errors);
                 }
                 return false;
+            }
+            // The first time, making a few of them anew may tell enough.
+            let found = of_antt(errors);
+            if self.again.is_empty()
+                && found.len() == errors.len()
+                && let Some(seen) = self.seen_by_authors(fresh, &others)
+            {
+                if seen.is_empty() {
+                    return false;
+                }
+                let mut items = BTreeMap::new();
+                for name in seen {
+                    if let Some(item) = self.items.remove(&name) {
+                        items.insert(name.clone(), item);
+                    }
+                    self.again.push(name);
+                }
+                self.aside = Some(Aside {
+                    items,
+                    shared: BTreeMap::new(),
+                    errors: found,
+                    compared_over: Some(self.inputs),
+                    are_right: false,
+                });
+                self.has_to_repeat = true;
+                return true;
             }
             true
         } else {
@@ -626,6 +890,7 @@ impl Records {
                 items: std::mem::replace(&mut self.items, BTreeMap::new()),
                 shared: std::mem::replace(&mut self.shared, BTreeMap::new()),
                 errors: of_antt(errors),
+                compared_over: None,
                 are_right: false,
             });
         }
@@ -646,8 +911,8 @@ impl Records {
             // A run that ended in any other way, as over files that had changed again, says nothing for them.
             if let Some(mut aside) = self.aside.take() {
                 if aside.are_right {
-                    self.items = std::mem::replace(&mut aside.items, BTreeMap::new());
-                    self.shared = std::mem::replace(&mut aside.shared, BTreeMap::new());
+                    self.items.append(&mut aside.items);
+                    self.shared.append(&mut aside.shared);
                 }
             }
         }
@@ -909,6 +1174,29 @@ pub(super) fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option
         }
     }
     None
+}
+
+/// The words of these texts, each also without what follows any of its hyphens. A generated name begins with its
+/// function's, and a hyphen comes next.
+#[never_panics]
+fn beginnings_in<'a>(texts: impl Iterator<Item = &'a String>) -> BTreeSet<&'a str> {
+    let mut found = BTreeSet::new();
+    for text in texts {
+        for word in text.split(|it: char| !is_in_word(it)) {
+            let mut beginning = word.trim_start_matches('-');
+            found.insert(beginning);
+            while let Some((before, _)) = beginning.rsplit_once('-') {
+                found.insert(before);
+                beginning = before;
+            }
+        }
+    }
+    found
+}
+
+#[never_panics]
+fn is_in_word(it: char) -> bool {
+    it.is_ascii_alphanumeric() || it == '_' || it == '-'
 }
 
 #[never_panics]

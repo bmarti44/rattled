@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: of a repeated `--env` only the last value counts, and an error
-// says that a proof takes interfaces without checks, and an included file may hold any bytes.
+// says that a proof takes interfaces without checks, and an included file may hold any bytes. A process that goes on
+// can tell whether two checks have read the same.
 
 //! What a crate's contracts or theorem were made from, so that a later step can tell when they are out of date.
 //!
@@ -16,6 +17,7 @@ use driver::Session;
 use encoding::stored_checksum;
 use pool::Pool;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 type Checksums = IdVec<(), (Name, u64)>;
 
@@ -292,6 +294,25 @@ fn options_of(arguments: &Arguments<'_>, krate: &str) -> u64 {
         words.push_str(&format!("\0--env {name}={value}"));
     }
     checksum(words.as_bytes())
+}
+
+/// A hash of all that a check has read of the crate and of its dependencies, also in a step that is `--untracked`.
+#[never_panics]
+pub fn hash_of_read(session: &Session, interfaces: &[Summed], sources: &Sources<'_>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for module in session.modules() {
+        (module.path(), module.text_as_read()).hash(&mut hasher);
+        for (path, held) in module.included_paths().iter().zip(module.included_contents()) {
+            (path.as_str(), checksum(held)).hash(&mut hasher);
+        }
+    }
+    for (path, text) in sources.antt_files() {
+        (path, text).hash(&mut hasher);
+    }
+    for it in interfaces {
+        (it.of_file, it.of_contents).hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 #[never_panics]

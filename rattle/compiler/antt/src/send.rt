@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a definition can be kept for a later check, and sent again.
+// Changed by the Rattled project: a definition can be kept for a later check, compared, and sent again.
 
 //! Copies libraries into the facade, and errors out of it. This is trusted.
 
@@ -10,6 +10,7 @@ use crate::facade::Packer;
 use crate::import::Import;
 use crate::module::Definition;
 use crate::parsed::parse;
+use crate::positions::strings;
 use crate::{Error, Fields, Level, Location, Module, Signature, Snippet, Subterms, Term, facade};
 use base::{ItemPath, Name, checked};
 use limits::DEFINITIONS_PER_TASK;
@@ -203,6 +204,24 @@ impl Drop for Kept {
     fn drop(&mut self)
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
+}
+
+impl Kept {
+    /// Whether antt would get the same definition from both, but for its location. It says nothing of what they cite.
+    pub fn is_same_as(&self, other: &Kept) -> bool
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic }
+    {
+        facade::are_same_kept(&self.raw, &other.raw)
+    }
+
+    /// The names of the items that it cites, from any module.
+    pub fn cited_names(&self) -> Vec<String>
+        total_if { bounds-end }
+        panics_only_if { AnttMayPanic }
+    {
+        strings(&facade::names_in_kept(&self.raw))
+    }
 }
 
 /// What a caller sends of a large module.
