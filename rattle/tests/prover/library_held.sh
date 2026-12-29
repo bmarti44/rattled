@@ -228,8 +228,16 @@ step interface low --interface "$work/interface" "$work/low.rt"
 step contracts low "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --interface "$work/interface" \
   --contracts "$work/release/core.contracts" "$work/low.rt"
 theorem+=(--interface "$work/low.interface" --contracts "$work/low.contracts")
+echo 'pub fn value() -> u8 { 2 }' > "$work/part.rt"
+sed -i 's/pub fn sure/pub fnn sure/' "$app"
 begin
+edit='a syntax error over stale contracts at startup'
+answered failed
+edited 'only the stale contracts remain' 'pub fnn sure' 'pub fn sure' failed
+grep -q "low.contracts is out of date" "$work/errors" || wrong 'no stale contract'
 edit='tracked contracts of a crate below'
+echo 'pub fn value() -> u8 { 1 }' > "$work/part.rt"
+echo >&"$ask"
 answered ok
 edit='a changed source behind unchanged contracts'
 echo 'pub fn value() -> u8 { 2 }' > "$work/part.rt"
