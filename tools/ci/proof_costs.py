@@ -6,10 +6,12 @@ tests.py uses it in each part of a run of all tests, which writes proofs-PART.js
 those for ARM64 and macOS do, record nothing. The files of two runs answer how much of the work an edit really changed, in
 processor minutes:
 
-- `steps` has the processor seconds of each step of `rattle`, by its output. A look every 2 seconds finds them, so a short
-  step is missing, and the last 2 seconds of a long one are.
+- `steps` has the processor seconds of each step of `rattle` that Bazel started, by its output. A look every 2 seconds finds
+  them, so a short step is missing, and the last 2 seconds of a long one are.
+- `tests` has the same for the steps that tests start themselves: by the test, and then by the kind of step. Those of a
+  Bazel that runs inside a test stand under that test's scratch folder, since Bazel names no test to its steps.
 - `kinds` has what Bazel itself counted for each kind of step, with nothing missing.
-- `outputs` has the size and two hashes of each file that such a step wrote. None has the name of the compiler, with which
+- `outputs` has the size and two hashes of each file that a step of Bazel's wrote. None has the name of the compiler, with which
   each file starts. The first is of the list of the logic's libraries, which comes next in a proof's file, and the second of
   all that follows. Two files that are equal so were made alike, which is no reason to take one for the other: another
   compiler can mean something else by the same bytes. Runs with different builds of AnTT can't be compared this way, since
@@ -18,7 +20,7 @@ processor minutes:
   aren't there any more.
 
 A merge waits for the part `first`, so that one has only the times. The part after it runs in the same folder and has all
-files. The times of the two add up, since a step runs in only one of them. No fault here changes how a run ends.
+files. The times of the two add up, since Bazel runs a step in only one of them. No fault here changes how a run ends.
 """
 
 import gzip
@@ -35,7 +37,7 @@ from pathlib import Path
 EVERY, MOST_SECONDS = 2, 45
 FIRST = "proofs-first.json.gz"
 # Callers read contracts, so whether these stay the same decides the most. They come first.
-WANTED = ("contracts", "below", "layouts", "records", "typing", "rti", "rtc", "theorem", "linked-theorem")
+WANTED = ("contracts", "below", "layouts", "records", "typing", "rti", "rtc", "theorem", "linked-theorem", "verdict")
 HEADER = re.compile(rb"rattle [0-9a-f]+ ([a-z-]+)\n(.{8})", re.DOTALL)  # and how long the versions are that follow
 
 
@@ -44,7 +46,7 @@ class Watch:
 
     def __init__(self, rattle, proc="/proc"):
         self.rattle, self.proc, self.done = rattle, Path(proc), threading.Event()
-        self.found, self.spent = {}, 0.0
+        self.found, self.places, self.spent = {}, {}, 0.0
         self.thread = threading.Thread(target=self.look_again, daemon=True)
         self.thread.start()
 
@@ -64,18 +66,22 @@ class Watch:
             except OSError:  # it has ended
                 continue
             if "--output" in words[:-1]:
-                step = (words[words.index("--output") + 1], process.name, numbers[19])  # when it started
+                step = (words[words.index("--output") + 1], words[1], process.name, numbers[19])  # when it started
                 self.found[step] = (int(numbers[11]) + int(numbers[12])) / os.sysconf("SC_CLK_TCK")
+                if step not in self.places:
+                    self.places[step] = test_of(process)
 
     def record(self, events, file, with_files=True):
         self.done.set()
         self.thread.join()
         try:
             began = time.monotonic()
-            steps = {}
-            for (output, *_), seconds in self.found.items():
-                steps[output] = round(steps.get(output, 0) + seconds, 1)
-            content = {"processors": os.cpu_count(), "kinds": kinds(events), "steps": steps}
+            steps, tests = {}, {}
+            for step, seconds in self.found.items():
+                test, (output, kind, *_) = self.places[step], step
+                times, name = (tests.setdefault(test, {}), kind) if test else (steps, output)
+                times[name] = round(times.get(name, 0) + seconds, 1)
+            content = {"processors": os.cpu_count(), "kinds": kinds(events), "steps": steps, "tests": tests}
             said = "nothing"
             if with_files:
                 outputs, left = hashes(self.rattle)
@@ -88,11 +94,23 @@ class Watch:
             with gzip.open(file, "wt", encoding="utf-8") as text:
                 json.dump(content, text)
             print(
-                f"Recorded the processor time of {len(steps)} proof steps, in {self.spent:.0f} s of one processor, and hashed "
-                f"{said}, all in {time.monotonic() - began:.1f} s"
+                f"Recorded the processor time of {len(steps)} proof steps and of those of {len(tests)} tests, in {self.spent:.0f} "
+                f"s of one processor, and hashed {said}, all in {time.monotonic() - began:.1f} s"
             )
         except Exception as error:  # it says nothing about the tests
             print(f"What the proofs cost isn't recorded: {error!r}")
+
+
+def test_of(process):
+    """The test that started this process, or its scratch folder if there is a Bazel between them, or "" if none did."""
+    try:
+        variables = (process / "environ").read_bytes().split(b"\0")
+        place = os.readlink(process / "cwd")
+    except OSError:  # it has ended
+        return ""
+    named = [it.removeprefix(b"TEST_TARGET=").decode(errors="replace") for it in variables if it.startswith(b"TEST_TARGET=")]
+    folder = re.search(r"/_tmp/[0-9a-f]{32}(?=/|$)", place)
+    return named[0] if named else folder[0] if folder else ""
 
 
 def kinds(events):

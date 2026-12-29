@@ -1289,13 +1289,18 @@ esac
             for other in ("a.contracts.cache/a.contracts", "a.o"):  # AnTT's folder, and what no proof reads
                 (made["same"].parent / other).parent.mkdir(exist_ok=True)
                 (made["same"].parent / other).write_bytes(b"x")
-            for process, name, output, ticks in (
-                (7, "rattle", "a.contracts", 100),
-                (8, "rattle", "a.contracts", 50),
-                (9, "cc1", "b", 9),
+            scratch = "/_tmp/" + "0a" * 16
+            for process, name, output, ticks, variables, place in (
+                (7, "rattle", "a.contracts", 100, "A=1", "/execroot/_main"),
+                (8, "rattle", "a.contracts", 50, "MY_TEST_TARGET=//no:test", "/execroot/_main/_tmp/0a"),
+                (9, "cc1", "b", 9, "", "/"),
+                (10, "rattle", "a.contracts", 200, "A=1\0TEST_TARGET=//a:b_test\0B=2", "/"),
+                (11, "rattle", "a.contracts", 300, "A=1", f"/execroot/_main{scratch}/verdict/execroot"),
             ):
                 (proc / str(process)).mkdir(parents=True)
                 (proc / str(process) / "comm").write_text(name + "\n")
+                (proc / str(process) / "environ").write_text(variables + "\0")
+                (proc / str(process) / "cwd").symlink_to(place)
                 (proc / str(process) / "cmdline").write_text("\0".join(["rattle", "contracts", "--output", output, ""]))
                 numbers = ["0"] * 10 + [str(ticks), "0"] + ["0"] * 7 + ["5"]
                 (proc / str(process) / "stat").write_text(f"{process} (a ) b) S " + " ".join(numbers))
@@ -1311,8 +1316,11 @@ esac
                 return json.loads(gzip.decompress(Path(folder, name).read_bytes())), said.getvalue()
 
             found, said = recorded()
-            self.assertIn("Recorded the processor time of 1 proof steps", said)
-            self.assertEqual(found["steps"], {"a.contracts": round(150 / os.sysconf("SC_CLK_TCK"), 1)})
+            self.assertIn("Recorded the processor time of 1 proof steps and of those of 2 tests", said)
+            second = os.sysconf("SC_CLK_TCK")
+            self.assertEqual(found["steps"], {"a.contracts": round(150 / second, 1)})
+            in_tests = {"//a:b_test": {"contracts": round(200 / second, 1)}, scratch: {"contracts": round(300 / second, 1)}}
+            self.assertEqual(found["tests"], in_tests)
             self.assertEqual(found["kinds"], {"RattleContracts": [2, 3.8], "Other": [1, None]})
             self.assertEqual((len(found["outputs"]), found["left"]), (len(cases), []))
             result = {name: found["outputs"][str(file.relative_to(rattle))] for name, file in made.items()}
@@ -1326,7 +1334,7 @@ esac
 
             first, said = recorded(proof_costs.FIRST, with_files=False)
             self.assertIn("hashed nothing", said)
-            self.assertEqual(first, {it: found[it] for it in ("processors", "kinds", "steps")})
+            self.assertEqual(first, {it: found[it] for it in ("processors", "kinds", "steps", "tests")})
             with mock.patch.object(os, "getuid", return_value=os.getuid() + 1):  # another job on the same machine
                 self.assertEqual([recorded()[0][it] for it in ("steps", "gone")], [{}, ["a.contracts"]])  # by the first part
                 (rattle / "a.contracts").write_bytes(ours)
