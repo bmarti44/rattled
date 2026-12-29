@@ -364,8 +364,9 @@ class OnGithub(unittest.TestCase):
             return {"id": {"testResult": {"label": "//a:y_test", "shard": shard}}, "testResult": result}
 
         stack = ["note: the deepest stack, with the bytes from each call down:", "  4200000 main"]
-        stack += ["  callee"] * 300 + ["error: over 4194304 bytes"]
-        found = self.found(failed(2, stack), failed(3, ["unrelated failure"] * 8), summary("//a:y_test", "FAILED"))
+        stack += ["  callee"] * 300 + ["error: the deepest stack is over 4194304 bytes"]
+        later = ["more from the harness"] * 50
+        found = self.found(failed(2, stack + later), failed(3, ["unrelated failure"] * 8), summary("//a:y_test", "FAILED"))
         shown = self.shown(found)
         self.assertIn("== shard 2", shown)
         self.assertIn("4200000 main", shown)
