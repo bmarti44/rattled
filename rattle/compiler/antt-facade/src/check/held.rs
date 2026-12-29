@@ -196,8 +196,8 @@ static SLEEPS: AtomicBool = AtomicBool::new(false);
 /// A process can call this only once.
 ///
 /// The caller's thread and the process's first one sleep meanwhile. Nobody else may live. A step's thread gets a stack of
-/// `stack_bytes`. `make_room` removes the old output, or says why it can't. After a step that passes, `output` has what it wrote,
-/// and `output.cache` antt's files.
+/// `stack_bytes`. The caller clears the output before calling this. For each later step, `make_room` removes the old output,
+/// or says why it can't. After a step that passes, `output` has what it wrote, and `output.cache` antt's files.
 pub fn serve(
     step: Step,
     answer: Ask,
@@ -641,7 +641,10 @@ impl InACopy {
     }
 
     fn answer_from_nothing(&self, (project, cache, threads): Question) -> Report {
-        let tells = !self.from_held && is_a_crates(&project);
+        // Loading a folder before a job is known requires a lower step's checked files. Without them
+        // each copy has to check its own imports, including any in the first step.
+        let can_load = project.folders.is_empty() || !project.caches.is_empty();
+        let tells = !self.from_held && can_load && is_a_crates(&project);
         let outcome = self.outcome.clone();
         report_of(move |stack| {
             let mut run = Run::new(project, cache, threads, stack)?;
