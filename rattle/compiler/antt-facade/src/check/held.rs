@@ -4,7 +4,7 @@
 //! A process that holds the library, and runs each step of its host in a copy of itself.
 //!
 //! **The process that goes on never sees a program.** It has the folders and the interfaces of the crates below, in a project with
-//! no crate in it ([`hold`]), and what antt loaded of them ([`check_after_loading`]). A step begins in the copy, on a thread of its
+//! no crate in it ([`before_serving`]), and what antt loaded of them ([`check_after_loading`]). A step begins in the copy, on a thread of its
 //! own, and all that it reads and makes ends with the copy. What comes back is how it ended, in words ([`tell`]), and from the
 //! first steps the names of what antt loaded.
 //!
@@ -160,7 +160,7 @@ pub fn watch(path: &str) {
 }
 
 /// Holds a project's folders and interfaces, for [`serve`]. It has nothing else.
-pub fn hold(library: &mut Project) {
+fn hold(library: &mut Project) {
     // A copy can't wait for them.
     let looked = std::mem::take(&mut library.looking_for_damage);
     let was_looked = looked.into_iter().fold(true, |all, it| it.join().is_ok() && all);
@@ -180,8 +180,10 @@ pub fn hold(library: &mut Project) {
 static WAITING: OnceLock<Vec<u32>> = OnceLock::new();
 static STARTED: AtomicBool = AtomicBool::new(false);
 
-/// Called from the thread that starts the host and waits for it.
-pub fn before_serving() {
+/// Called from the thread that starts the host and waits for it. Joins any readers
+/// of the interfaces, and records the executable beside the other watched files.
+pub fn before_serving(library: &mut Project) {
+    hold(library);
     prepare_process();
     crate::stacks::end_parsers();
     let mut waiting = vec![own_thread(), std::process::id()];

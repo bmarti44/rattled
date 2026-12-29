@@ -575,8 +575,10 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         ));
     }
     let mut begun = prover.begin_library(&lower.contracts, &lower.interfaces, arguments.is_trial);
-    begun.hold();
     let threads = pool.threads();
+    // A process with other threads makes no copy of itself.
+    pool.dismiss_workers();
+    begun.before_serving();
     let kept = Kept {
         prover,
         known,
@@ -586,9 +588,6 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     };
     *KEPT.lock() = Some((kept, begun));
 
-    // A process with other threads makes no copy of itself.
-    pool.dismiss_workers();
-    antt::before_serving();
     let output = String::from(arguments.output);
     let writes_output = !arguments.is_trial || arguments.explains;
     // antt used to start this thread itself. Allow its usual 1 GiB of address space for
@@ -617,9 +616,9 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 fn steps(output: &str, writes_output: bool) -> (Result<(), String>, bool)
     panics_only_if { AnttMayPanic }
 {
-    let mut room = true;
+    let mut room: Result<(), String> = Ok(());
     loop {
-        if antt::serve(output, writes_output, room) {
+        if antt::serve(output, writes_output, room.is_ok()) {
             // In the copy only. No foreign call has to call the compiler back.
             let step = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
                 ||
@@ -628,6 +627,9 @@ fn steps(output: &str, writes_output: bool) -> (Result<(), String>, bool)
             );
             antt::serve_copy(step.is_ok());
             return (Err(String::from("error: internal: the copy returned")), false);
+        }
+        if let Err(error) = room {
+            return (Err(error), false);
         }
         let outcome = match antt::last_step() {
             antt::Stepped::Ran(outcome) => outcome,
@@ -697,20 +699,11 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
 
 /// The same as before each other step, so nothing here overwrites a source file.
 #[unconfined]
-fn make_room() -> bool
+fn make_room() -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    let removed = match crate::words() {
-        Ok(words) => Arguments::parse(&words).and_then(|it| clear_theorem(&it)),
-        Err(message) => Err(message),
-    };
-    match removed {
-        Ok(()) => true,
-        Err(message) => {
-            _ = cli::finish(Err(message));
-            false
-        }
-    }
+    let words = crate::words()?;
+    clear_theorem(&Arguments::parse(&words)?)
 }
 
 /// Reads the sources.
