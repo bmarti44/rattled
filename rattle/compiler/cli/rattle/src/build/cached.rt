@@ -142,7 +142,7 @@ fn look_at(
     pool: &Pool,
 ) -> Result<Place, String> {
     if let Some(stem) = it.built() {
-        return Ok(Place::Given(cache.look_at(stem)?));
+        return Ok(Place::Given(cache.look_at(stem, it.is_wanted)?));
     }
     Ok(Place::Source(Package::new(it, listed, options, cache, pool)))
 }

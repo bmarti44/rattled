@@ -112,7 +112,7 @@ keep_source() {
   local file
   for file in "${outputs[@]}"; do
     if [[ $file -ef $1 ]]; then
-      echo "error: $output isn't an ordinary file, or has the name of a source" >&2
+      echo "error: $file isn't an ordinary file, or has the name of a source" >&2
       exit 2
     fi
   done
@@ -199,15 +199,17 @@ claims='' work='' probe='' staging=''
 clean_up() {
   local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
-  [[ -n $claims && -d $claims && ! -L $claims ]] || return 0
+  [[ -n $claims ]] || return 0
   (
-    CDPATH= cd -P -- "$claims" 2> /dev/null || exit 0
-    [[ -z $probe || ! -f $probe || -L $probe ]] || rm -f -- "$probe"
+    CDPATH= cd -P -- "$parent" 2> /dev/null || exit 0
+    [[ -d $claims && ! -L $claims ]] || exit 0
+    [[ -z $probe || ! -f $claims/$probe || -L $claims/$probe ]] || rm -f -- "$claims/$probe"
     for it in "${outputs[@]}"; do
-      [[ ! -f ${it##*/} || -L ${it##*/} ]] || rm -f -- "${it##*/}"
+      it=$claims/${it##*/}
+      [[ ! -f $it || -L $it ]] || rm -f -- "$it"
     done
+    rmdir -- "$claims" 2> /dev/null || true
   )
-  rmdir -- "$claims" 2> /dev/null || true
 }
 
 # The compiler uses the full path, even though this script checks the basename in a private folder.
@@ -230,7 +232,7 @@ claim() {
   name=${1##*/}
   # Use the full name in a folder of its own. The filesystem compares it, even when
   # it ignores case or normalizes Unicode, and a 255-byte output name still fits.
-  marker=${claims##*/}/$name
+  marker=$claims/$name
   use='rattle-run --output'
   [ -z "$watch" ] || use='rattle-run --watch'
   (set -C; echo "$use" > "$marker")
@@ -259,14 +261,14 @@ trap 'clean_up' EXIT
 if [ -n "$output" ]; then
   for file in "${outputs[@]}"; do keep_installation "$file"; done
   parent=$(dirname -- "$output")
-  [[ $parent == /* ]] || parent=./$parent
+  [[ $parent != -* ]] || parent=./$parent
   [ -z "$watch" ] || staging_name
-  claims=$(mktemp -d -- "$parent/.rattle-run.claim.$$.XXXXXX")
+  claims=$(CDPATH= cd -P -- "$parent" && mktemp -d -- ".rattle-run.claim.$$.XXXXXX")
   (
     # Use short paths inside the output folder. The full path to a marker can otherwise be too long.
     CDPATH= cd -P -- "$parent"
     if [ -n "$probe" ]; then
-      first=${claims##*/}/$probe
+      first=$claims/$probe
       if ! (set -C; : > "$first"); then
         echo "error: --watch needs room for $staging beside its output" >&2
         exit 2
