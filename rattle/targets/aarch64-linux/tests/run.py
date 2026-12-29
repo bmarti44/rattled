@@ -84,9 +84,12 @@ FEWER = {
     "//compiler/backend/passes/quick-specialize/tests/declared:specialized_declared_test": 1,
     "//examples/ray_tracer/demo:run_test": 1,
 }
+# More than there are processors, so that tests that only wait run beside others. By itself a test still takes a whole one.
+JOBS = 16
 NUMBER = numbers(1)
 SPENT = Counter()  # seconds in all runs of each test, which run side by side
 NEVER = "never run here: "
+PART = "resources:cpu:"  # the tag of a test that takes less than a processor
 NEVER_IN = "all in "
 
 
@@ -199,7 +202,7 @@ def repeat(counts, options):
     """The results of tests that each run as often as `counts` says."""
     # Bazel takes the last pattern that a label matches.
     fewer = [f"--runs_per_test={re.escape(label)}$@{count}" for label, count in counts.items() if label in FEWER]
-    return test([*counts], *options, f"--runs_per_test={TIMES}", *fewer)
+    return test([*counts], *options, f"--jobs={JOBS}", f"--runs_per_test={TIMES}", *fewer)
 
 
 def program(label):
@@ -249,6 +252,8 @@ def seconds(rules, together):
         guess = {"short": 2}.get(limit := value(rule, "timeout") or "short", 5 * WEIGHT[limit])
         alone = any(tag == "exclusive" or re.fullmatch(r"cpu:([4-9]|\d\d+)", tag) for tag in value(rule, "tags"))
         took = measured.get(label, guess)
+        if part := next((tag for tag in value(rule, "tags") if tag.startswith(PART)), None):
+            took *= float(part.removeprefix(PART))
         side_by_side = runs_program(rule) and FEWER.get(label) != 1
         found[label] = (took + BUILD, took / 4 if side_by_side else took, alone)
     for label in sorted(together)[:1]:

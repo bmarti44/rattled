@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import unittest
+from unittest.mock import patch
 
 from test_without_verdicts import RATTLE, runner
 
@@ -92,6 +93,16 @@ class Parts(unittest.TestCase):
         # One that can't be cut has room beside it, unless it takes the whole machine.
         self.assertEqual(runner.lasts([(10, 10, False), (20, 5, False)]), 10)
         self.assertEqual(runner.lasts([(10, 10, True), (20, 5, False)]), 15)
+
+    def test_a_test_that_mostly_waits(self):
+        def rule(*tags):
+            tags = {"name": "tags", "stringListValue": [*tags]}
+            return {"name": "//new:x", "ruleClass": "_run_test", "attribute": [tags, {"name": "timeout", "stringValue": "long"}]}
+
+        with patch.object(runner, "SECONDS", runner.HERE / "seconds.txt"):  # on a Mac it is another
+            whole, part = (runner.seconds({"//new:x": rule(*tags)}, set())["//new:x"] for tags in ([], [f"{runner.PART}0.25"]))
+        self.assertEqual((whole[0] - runner.BUILD) / 4, part[0] - runner.BUILD)
+        self.assertEqual(whole[1] / 4, part[1])
 
 
 class Variants(unittest.TestCase):
