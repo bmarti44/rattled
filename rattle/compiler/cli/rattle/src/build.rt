@@ -82,6 +82,11 @@ pub fn build(
         let reason = reason_for_no_cache(arguments, &listed);
         match reason {
             None => return cached::build(arguments, listed, pool, started, most_threads),
+            // A stream may have appeared since the session decided to try a helper.
+            Some(_) if matches!(arguments.for_session, Some((Wish::First, _))) => {
+                let _ = cli::apart::say(cli::apart::Said::Few);
+                return Ok(());
+            }
             // A session has said that already.
             Some(_) if arguments.for_session.is_some() => {}
             Some(reason) => disk::note(&format!("this build uses no disk cache, since {reason}"))?,
@@ -94,12 +99,29 @@ pub fn build(
 }
 
 #[never_panics]
+#[unconfined]
 fn reason_for_no_cache(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Option<String> {
     if !matches!(arguments.level(), Level::Dev) {
         return Some(String::from("only a dev build has one"));
     }
     if listed.iter().filter(|it| it.built().is_none()).count() < 2 {
         return Some(String::from("it has only one crate to compile"));
+    }
+    // A cache lookup, a helper or a save would read these files in addition to the build
+    // itself. Only the build may take the bytes sent by a single writer.
+    if (arguments.is_incremental || arguments.for_session.is_some()) && arguments.disk_cache() != DiskCache::Off {
+        for it in listed {
+            let Some(stem) = it.built() else { continue };
+            for &extension in &["rts", "rtg", "rti", "rtc"] {
+                if !it.is_wanted && (extension == "rti" || extension == "rtc") {
+                    continue;
+                }
+                let path = format!("{stem}.{extension}");
+                if cli::cache::mark_at(&path).1 {
+                    return Some(format!("{path} is a stream"));
+                }
+            }
+        }
     }
     crates::reason_to_share(listed)
 }
