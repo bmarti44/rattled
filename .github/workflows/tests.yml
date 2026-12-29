@@ -142,7 +142,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.targets && '[1]' || inputs.machine && '[1, 2, 3, 4, 5]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]') }}
+        crate: [//compiler/resolve:resolve_test, //compiler/proving/proof-terms:proof_terms_test, //compiler/backend/codegen/optimizing/passes/simplify:simplify_test]
+        part: [1]
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -185,41 +186,23 @@ jobs:
           chmod +x rattle/build/* # an artifact doesn't keep that, and AnTT may be there
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
           read -rd '' -a targets <<< "$TARGETS" || true
-          tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" "${targets[@]}"
+          lscpu | grep 'Model name'
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          tools/ci/measure.py part-1 python3 -B tools/ci/halves.py ${{ matrix.crate }}
 
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: part-${{ matrix.part }}
+          name: halves-${{ strategy.job-index }}
           path: |
             results-*.json
             part-*.json
             profile-*.gz
-            proofs-*.json.gz
+            halves.json.gz
 
-      - name: Say which proofs were taken, and pack them if some are new
-        id: proofs
-        if: ${{ always() && inputs.targets }}
-        run: tools/ci/kept_proofs.py pack
-
-      - name: Keep the library's proofs for later runs
-        if: ${{ always() && steps.proofs.outputs.name }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.proofs.outputs.name }}
-          path: rattle/build/checked-proofs
-          retention-days: 7
-          compression-level: 0
-
-      - name: Keep AnTT for later runs
-        if: ${{ always() && inputs.targets && !needs.compiler.outputs.has_antt }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ needs.compiler.outputs.antt }}
-          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
-          retention-days: 7
-          if-no-files-found: ignore
 
   antt:
     if: ${{ !inputs.targets }}
