@@ -412,7 +412,7 @@ list-low fills position s bytes it = by_options (options_in fills position (opti
             | none ↦ none
           ] ≡ some it
         → StartLow it.fills
-    by_options (some options) = listed-parts-low fills (reg s 0) (reg s 1) (reg s 2) options bytes it
+    by_options (some options) is = listed-parts-low fills (reg s 0) (reg s 1) (reg s 2) options bytes it is
     by_options none never = absurd (none-ne-some it never)
 
 -- The address of a peer comes from a word too. A field within the header adds an offset to a word, so here we
@@ -483,7 +483,7 @@ message-low {one} low fills it =
     let field = λ (offset size : ℕ). load size (wrap (reg s 1 + offset)) one.bytes in
     from-message low fills it (reg s 0) (reg s 1) (reg s 2 % 2 ^ 32)
       (field 0 8) (field 8 4) (field 16 8) (field 24 8) (field 32 8) (field 40 8)
-      omega (omega (load-small 8 (wrap (reg s 1 + 0)) one.bytes))
+      (reg-low s 1) (omega (load-small 8 (wrap (reg s 1 + 0)) one.bytes))
 
 all-short : {one : One.Process} → IsLow one → (parts : List Range) → StartLow parts → All (Writable one.pages) parts
     → AreShort parts
