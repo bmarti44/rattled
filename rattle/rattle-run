@@ -85,24 +85,29 @@ if [[ $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output || $output -ef $r
   echo "error: $output isn't an ordinary file, or has the name of a source" >&2
   exit 2
 fi
-build=$(dirname "$(realpath "$0")")/build
+build=$(dirname -- "$(realpath -- "$0")")/build
 # In a checkout the compiler can be a link. The loader looks beside the executable, even if it has another name.
-rattle=$(realpath "$build/rattle")
-dylib=${rattle%/*}/rattle.dylib
+# Report a broken link after clearing a previous program at a valid output name.
+rattle=$(realpath -- "$build/rattle" 2> /dev/null) || rattle=''
+dylib=$build/rattle.dylib
+[ -z "$rattle" ] || dylib=${rattle%/*}/rattle.dylib
 if [ -n "$output" ]; then
   # The proof checks that its library stayed as it was, and the last move starts beside the output.
-  if [[ $output -ef $0 || $output -ef $rattle || $output -ef $dylib || $output -ef $build/rattle.dylib ]] ||
-    { [ -d "$build/release" ] && library_path=$(realpath "$build/release") &&
-      destination=$(realpath "$(dirname -- "$output")") && [[ $destination/ == "$library_path/"* ]]; }; then
+  parent=$(dirname -- "$output")
+  if [[ $parent -ef $build && (${output##*/} == rattle || ${output##*/} == rattle.dylib) ]] ||
+    [[ $output -ef $0 || $output -ef $rattle || $output -ef $dylib || $output -ef $build/rattle.dylib ]] ||
+    { [ -d "$build/release" ] && library_path=$(realpath -- "$build/release") &&
+      destination=$(realpath -- "$parent") && [[ $destination/ == "$library_path/"* ]]; }; then
     echo "error: choose an output outside the installed compiler and library" >&2
     exit 2
   fi
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
 fi
+[ -f "$rattle" ] || { echo "error: there is no compiler at $build/rattle" >&2; exit 2; }
 # A build can change either link while this runs. So each step goes by the same paths.
-release=$(realpath "$build/release")
-name=$(basename "$(realpath "$program")")
+release=$(realpath -- "$build/release")
+name=$(basename -- "$(realpath -- "$program")")
 name=${name%.r[ts]}
 name=${name//-/_}
 
@@ -237,7 +242,7 @@ else
   }
   if [ -n "$keeps" ]; then
     before=$(sum_of "${sources[@]}") && key=$({
-      printf '%s\n' "$(realpath "$program")" "${only[*]:---keeps-proofs}" "${steps[@]}" "$tools_before"
+      printf '%s\n' "$(realpath -- "$program")" "${only[*]:---keeps-proofs}" "${steps[@]}" "$tools_before"
       ulimit -a
     } | "${hash[@]}" | cut -d ' ' -f 1) || keeps=
   fi
