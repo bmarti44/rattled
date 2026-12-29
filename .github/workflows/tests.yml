@@ -269,10 +269,10 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Makes the compiler and AnTT again from what is published and the commit alone. It takes no file from another job, and never
-  # runs beside the tests, which run what an earlier run made and may become root on their machine.
+  # Makes the compiler again from what is published and the commit alone. It never runs beside the tests, which run
+  # what an earlier run made and may become root on their machine.
   #
-  # On a large machine's run it is what a merge waits for: it then reads what the job `test` says after its first part.
+  # On a large machine's run it waits for the comparison of AnTT in macos-std and the results of the first tests.
   # ./dev merge goes on once it is green, while the same run does the rest. One job does all this, since GitHub gives a run
   # only so many machines at once, and one that only waited would hold a place that another needs.
   same-compiler:
