@@ -177,7 +177,7 @@ impl<'a> Schedule<'a> {
     #[never_panics]
     pub fn add_code(&mut self, listed: &'a Crate<'a>) {
         if let Some(stem) = listed.built() {
-            let input = Input::Built(listed.position, stem, self.limits, None);
+            let input = Input::Built(listed, stem, self.limits, None);
             self.add_finish(input, usize::MAX, listed.position);
         }
     }
@@ -311,7 +311,7 @@ impl<'a> Schedule<'a> {
                     self.finished.push((listed.position, Ok(code.with_interfaces(&interfaces))));
                     return;
                 }
-                let input = Input::Built(listed.position, stem, self.limits, interfaces);
+                let input = Input::Built(listed, stem, self.limits, interfaces);
                 self.add_finish(input, usize::MAX, listed.position);
             }
         }

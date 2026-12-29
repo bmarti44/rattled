@@ -1,0 +1,215 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Keep exactly what `Session::bodies_in_program` hands to the joined build, including
+//! the ordered ids that it found in the function bodies. The compact summaries alone don't name all of these.
+//! Also keep plain drafts over unchanged dependencies when they queue no copies.
+
+use super::crates::{Crate, Interfaces};
+use super::jobs::{Compiled, Failure, worded};
+use super::package::{self, Package};
+use super::Build;
+use base::{IdVec, ItemId};
+use cli::arguments::Arguments;
+use cli::cache::{self, Cache, Given, List};
+use cli::{disk, messages, stored};
+use driver::Session;
+use mir::PackedFunction;
+use mir_library::Bodies;
+use object::Code;
+use objects::{Afterward, Policy, Selection};
+use pool::Pool;
+use std::sync::Arc;
+
+type Input = (Bodies, IdVec<(), ItemId>);
+type Drafts = IdVec<(), (ItemId, (Code, PackedFunction))>;
+type Saved = (Input, Option<((u64, u64), Drafts)>);
+
+#[derive(Drop)]
+pub struct Part {
+    pub shown: u64,
+    saved: Saved,
+    /// Only a crate made in this build has files to write.
+    files: Option<(Vec<u8>, Vec<u8>)>,
+}
+
+impl Part {
+    #[never_panics]
+    #[unconfined]
+    pub fn new(
+        listed: &Crate<'_>,
+        package: &Package,
+        session: &mut Session,
+        own: Option<&Interfaces>,
+        pool: &Pool,
+    ) -> Result<Self, Failure> {
+        let result = session.bodies_in_program(pool);
+        let (bodies, wanted) = worded(session, result)?;
+        let (types, layouts) = match own {
+            Some(own) => package::files_of(listed, session, own)?,
+            None => (Vec::new(), Vec::new()),
+        };
+        Ok(Part {
+            shown: package.looks.keys().sum_of(&[types.as_slice(), layouts.as_slice()]),
+            saved: ((bodies, IdVec::from_vec(wanted)), None),
+            files: Some((types, layouts)),
+        })
+    }
+
+    #[never_panics]
+    #[unconfined]
+    pub fn read(stem: &str, package: &Package) -> Result<Self, String> {
+        let path = format!("{stem}.rtb");
+        let Some(found) = &package.found else {
+            return Err(disk::damaged(&path));
+        };
+        let bytes = disk::read(&path)?;
+        if package.looks.keys().sum_of(&[bytes.as_slice()]) != found.list.bodies {
+            return Err(disk::damaged(&path));
+        }
+        let saved = encoding::from_shared_payload::<Saved>(&Arc::new(bytes)).map_err(|_| disk::damaged(&path))?;
+        Ok(Part { shown: found.list.shown, saved, files: None })
+    }
+
+    #[never_panics]
+    #[unconfined]
+    pub fn interfaces(stem: &str, package: &Package) -> Result<Interfaces, String> {
+        let Some(found) = &package.found else {
+            return Err(disk::damaged(stem));
+        };
+        let keys = package.looks.keys();
+        let ((_, types), (_, layouts)) = cache::interfaces(stem, keys, found.list.shown)?;
+        Ok(Interfaces::made(types, layouts))
+    }
+
+    #[never_panics]
+    pub fn take(&mut self) -> Compiled {
+        let empty = (Bodies::new(Vec::new(), Vec::new(), Vec::new()), IdVec::from_vec(Vec::new()));
+        let (bodies, wanted) = std::mem::replace(&mut self.saved.0, empty);
+        Compiled::ToOptimize(bodies, wanted.into_vec())
+    }
+
+    #[never_panics]
+    pub fn is_new(&self) -> bool {
+        self.files.is_some()
+    }
+
+    /// After specialization only the new crates still need their MIR, to publish it alongside this build's drafts.
+    #[never_panics]
+    pub fn restore(&mut self, bodies: &mut Bodies, wanted: &mut Vec<ItemId>) {
+        if self.is_new() {
+            std::mem::swap(&mut self.saved.0.0, bodies);
+            self.saved.0.1 = IdVec::from_vec(std::mem::replace(wanted, Vec::new()));
+        }
+    }
+
+    #[never_panics]
+    #[unconfined]
+    pub fn keep(&self, package: &Package, below: Vec<u64>, given: &[&Given], cache: &Cache) {
+        let Some((types, layouts)) = &self.files else {
+            return;
+        };
+        let Some(looks) = package.looks.take() else {
+            return;
+        };
+        if !cache.is_open() || below.len() != package.below.len() {
+            return;
+        }
+        let (folder, bytes) = (package.folder.as_str(), encoding::to_payload(&self.saved));
+        cache.begin(folder);
+        cache.write(folder, "rti", types);
+        cache.write(folder, "rtc", layouts);
+        cache.write(folder, "rtb", &bytes);
+        let list = if given.iter().all(|it| cache.is_unchanged(it)) {
+            Some(List {
+                looks,
+                below,
+                shown: self.shown,
+                bodies: package.looks.keys().sum_of(&[bytes.as_slice()]),
+            })
+        } else {
+            None
+        };
+        cache.keep(folder, list);
+    }
+}
+
+/// A private body can be inlined into any caller, even through a third crate. Include all transitive inputs in
+/// command order, even when nothing about a dependency's interface changed. A missing input rules out reuse.
+#[never_panics]
+pub(super) fn stamp(package: &Package, position: usize, inputs: &[Option<u64>]) -> Option<u64> {
+    let mut sums = vec![inputs.get(position).copied().flatten()?];
+    for &at in &package.below {
+        sums.push(inputs.get(at).copied().flatten()?);
+    }
+    let bytes = encoding::to_payload(&IdVec::<(), u64>::from_vec(sums));
+    Some(package.looks.keys().sum_of(&[bytes.as_slice()]))
+}
+
+/// The MIR payload and its drafts share the list's checksum. Match the actual lower MIR as well, since which
+/// bodies are read depends on the other sources.
+#[never_panics]
+#[unconfined]
+pub(super) fn specialize(
+    arguments: &Arguments<'_>,
+    build: &Build,
+    parts: &mut [(&Package, Part, Option<u64>)],
+    cache: &Cache,
+    policy: Policy,
+    pool: &Pool,
+) -> Result<objects::Compiled, String> {
+    let (own, below) = build.shelve_and_read(pool)?;
+    let name = arguments.crate_name;
+    let mut selected = Selection::new();
+    let mut encoded: Vec<Vec<u8>> = below.iter().map(|bodies| encoding::to_payload(bodies)).collect();
+    if let Some(linked) = selected.linkage(&own) {
+        encoded.push(encoding::to_payload(&linked));
+    }
+    let mut keys = vec![name.as_bytes()];
+    for bytes in &encoded {
+        keys.push(bytes.as_slice());
+    }
+    let sums = cache.looks().keys();
+    let common = sums.sum_of(&keys);
+    for (item, bodies) in parts.iter_mut().zip(&build.bodies) {
+        let Some(input) = item.2 else {
+            continue;
+        };
+        let part = &mut item.1;
+        if part.is_new() {
+            for function in bodies.functions() {
+                selected.wanted.insert(function.id);
+            }
+        } else if let Some(((earlier, lower), drafts)) = part.saved.1.take() {
+            if earlier != input || lower != common {
+                continue;
+            }
+            for (id, draft) in drafts.into_vec() {
+                drop(selected.earlier.insert(id, draft));
+            }
+        }
+    }
+    let imported = stored::imported_items(&build.objects);
+    let compiled = objects::compile_selectively(
+        name, imported, own, &below, policy, arguments.limits, Afterward::Exits, pool, Some(&mut selected),
+    ).map_err(|error| format!("error: {}", messages::build_error(&error, "main")))?;
+    for (item, bodies) in parts.iter_mut().zip(&build.bodies) {
+        let Some(stamp) = item.2 else {
+            continue;
+        };
+        if !item.1.is_new() {
+            continue;
+        }
+        let mut drafts = Vec::new();
+        for function in bodies.functions() {
+            if let Some(draft) = selected.fresh.remove(&function.id) {
+                drafts.push((function.id, draft));
+            }
+        }
+        if !drafts.is_empty() {
+            item.1.saved.1 = Some(((stamp, common), IdVec::from_vec(drafts)));
+        }
+    }
+    parallel::leave(pool, vec![selected]);
+    Ok(compiled)
+}

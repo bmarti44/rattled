@@ -16,6 +16,7 @@ pub(crate) mod incremental;
 mod jobs;
 mod kept;
 mod package;
+mod replay;
 mod round;
 mod schedule;
 mod sources;
@@ -78,8 +79,7 @@ fn reason_for_no_cache(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Optio
     crates::reason_to_share(listed)
 }
 
-/// Makes the program from the sources and what the command line gives as built. It reads the words again, since a cache
-/// on the disk needs the sources in another form.
+/// Rebuilds from the original inputs after a failed attempt with the disk cache.
 #[never_panics]
 #[unconfined]
 fn build_afresh(
@@ -324,7 +324,7 @@ impl Build {
                 self.wanted.push(wanted);
             }
             // Only `cached` asks for one.
-            Compiled::ToKeep(_) => {}
+            Compiled::ToJoin(_) => {}
             Compiled::Built(versions, object, export) => {
                 self.versions.push(versions);
                 self.objects.push(object);
