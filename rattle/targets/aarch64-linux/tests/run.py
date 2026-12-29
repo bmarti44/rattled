@@ -5,8 +5,9 @@
 """Has Bazel build and run its tests on ARM64, with build/whole, the whole compiler for ARM64. On a Mac that is build/rattle.
 
 run.py GROUP PART/PARTS    writes results-GROUP-PART.json, ran-GROUP-PART.json and profiles of Bazel
-run.py --all RAN...        reads the second file of every part. It is an error if a test is in no part or in two, or ran
-                           less often than is said here. It writes seconds.txt
+run.py --all GROUP,... RAN...    reads the second file of every part of these groups. It is an error if a part is missing,
+                                 if a test is in no part or in two, or ran less often than is said here. It writes
+                                 seconds.txt
 
 GROUP is one of these:
   programs    each test that runs a program, those of the compiler's own crates and of the tools too
@@ -256,9 +257,10 @@ def divide(weights, parts):
     return chosen
 
 
-def wrong_with(parts):
+def wrong_with(parts, groups):
     """What is wrong with all parts of a run together, from what each says that it ran."""
-    for group in ("programs", "others", "variants"):
+    yield from (f"nobody expected the group `{group}`" for group in sorted({it["group"] for it in parts} - {*groups}))
+    for group in groups:
         of_group = [it for it in parts if it["group"] == group]
         count = len(of_group)
         if not count or {it["part"] for it in of_group} != {f"{number}/{count}" for number in range(1, count + 1)}:
@@ -279,7 +281,7 @@ def wrong_with(parts):
                     yield f"{label} ran {times} times, not {wanted}"
 
 
-def check_all(files):
+def check_all(groups, *files):
     """Compares the parts of a run, and writes how long each test took."""
     parts = [json.loads(Path(file).read_text(encoding="utf-8")) for file in files]
     took = Counter()
@@ -290,7 +292,7 @@ def check_all(files):
     head += "# ../../aarch64-linux/tests/run.py says what this is for.\n"
     lines = "".join(f"{spent:.0f} {label}\n" for label, spent in sorted(took.items()) if spent >= 5)
     Path("seconds.txt").write_text(head + lines, encoding="utf-8")
-    wrong = [*wrong_with(parts)]
+    wrong = [*wrong_with(parts, groups.split(","))]
     print("".join(f"error: {it}\n" for it in wrong), end="")
     ran = [len({label for it in parts for label in it[kind]}) for kind in ("once", "threads", "refused")]
     print("{} tests ran, {} of them start threads, and {} can't pass".format(*ran))
@@ -388,5 +390,5 @@ def main(group, which_part):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--all"]:
-        check_all(sys.argv[2:])
+        check_all(*sys.argv[2:])
     main(*sys.argv[1:])

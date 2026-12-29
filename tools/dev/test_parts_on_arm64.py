@@ -29,7 +29,7 @@ class Parts(unittest.TestCase):
     def wrong(self, change):
         parts = copy.deepcopy(GOOD)
         change(parts)
-        return [*runner.wrong_with(parts)]
+        return [*runner.wrong_with(parts, ("programs", "others", "variants"))]
 
     def test_a_whole_run(self):
         self.assertEqual(self.wrong(lambda parts: None), [])
@@ -45,6 +45,10 @@ class Parts(unittest.TestCase):
         self.assertEqual(self.wrong(lambda parts: parts.pop(1)), ["the parts of `programs` are 1/2"])
         self.assertEqual(self.wrong(lambda parts: parts.pop(2)), ["the parts of `others` are not there"])
         self.assertEqual(self.wrong(lambda parts: parts.pop()), ["the parts of `variants` are 1/2"])
+
+    def test_a_group_that_nobody_expected(self):
+        self.assertEqual([*runner.wrong_with(GOOD[:2], ["programs"])], [])
+        self.assertEqual([*runner.wrong_with(GOOD[:3], ["programs"])], ["nobody expected the group `others`"])
 
     def test_a_test_that_ran_less_often(self):
         found = self.wrong(lambda parts: parts[0]["threads"].update({"//a:x": 199}))
