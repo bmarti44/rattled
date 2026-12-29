@@ -96,10 +96,11 @@ impl Session {
         session
     }
 
-    /// A warm build can reach a file a process hadn't seen yet.
+    /// A warm build can reach a file a process hadn't seen yet. For the paths they have
+    /// in common, keep the edit that the waiting session has already heard.
     #[never_panics]
-    pub fn keep_paths(&mut self, latest: Watch) {
-        self.watch.update(latest);
+    pub fn keep_paths(&mut self, other: Watch) {
+        self.watch.supplement(other);
     }
 
     /// Has a process build the program if at least half the source crates have files.
@@ -215,7 +216,11 @@ impl Session {
             }
             let began = if was_late { milliseconds() } else { 0 };
             let end = self.build_once(arguments, starter, wish)?;
-            if !arguments.watches || !self.may_take_over(arguments.output) || !self.watch.has_changed() {
+            if end == End::IsEarly
+                || !arguments.watches
+                || !self.may_take_over(arguments.output)
+                || !self.watch.has_changed()
+            {
                 return Ok(end);
             }
             if warming.is_some_and(|memory| !memory.has_room_for(self.needs)) {

@@ -241,7 +241,10 @@ impl Build {
             while thread.is_ok() && !arguments.watches && !finished.load(Relaxed) && !memory.is_over() {
                 thread::park_timeout(Duration::from_millis(MEMORY_PAUSE_MILLISECONDS));
             }
-            let (warm, noted) = if memory.is_over() {
+            // A line reader can stay blocked, so it must give back the build before
+            // joining. A watch stops with the turns. Keep that build until we know
+            // whether the watch heard another edit on its way out.
+            let (warm, noted) = if !arguments.watches && memory.is_over() {
                 self.let_go(pool).retire();
                 (None, disk::note(&farewell(arguments, memory, &None)))
             } else {
@@ -250,6 +253,13 @@ impl Build {
             (warm, thread.is_ok_and(|it| it.join()), noted)
         });
         noted?;
+        if arguments.watches && memory.is_over() && let Some(mut build) = warm.take() {
+            if is_asked {
+                session.keep_paths(build.last_watch(listed, pool));
+            }
+            build.let_go(pool).retire();
+            disk::note(&farewell(arguments, memory, &None))?;
+        }
         // Without a new request, a transfer may replace only the program of the last answer.
         // A failed helper has already reported the conflict. Wait for the next edit in that session.
         // Without a thread to hear a line, keep waiting for it in the helper session.
