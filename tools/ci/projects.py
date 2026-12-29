@@ -27,8 +27,8 @@ A test of a patched project may say "not run:" and pass, though it did nothing. 
 projects-upstream.json keeps what passed with upstream's compiler, by project, and the run that showed it. A project of
 which all passed isn't built with that compiler again, unless the project's commit or patch, upstream's, its compiler,
 Bazel or what builds here is another one, or `fresh` asks for it. Only what passed is kept, and only of a green run. The
-rest may have failed by chance, so the whole project is built again each time, and what was kept still counts beside that.
-So what is kept can only ask more of ours.
+rest may have failed by chance, so upstream's compiler builds that again each time, with all tests of the project, and with
+all else if it is patched. What was kept still counts beside that. So what is kept can only ask more of ours.
 
 This runs other people's code, so it belongs on a machine that nobody needs afterwards. What that code writes goes to
 files, since GitHub obeys some lines that a step prints. It can still change the results, its own and those of others, so
@@ -113,6 +113,26 @@ def build(folder, checkout, work, name):
         found[TWICE] = {"status": "DONE"}
     subprocess.run(["bazelisk", "clean", "--expunge"], cwd=folder, capture_output=True)
     return found
+
+
+def build_unknown(known, *words):
+    """Ask for every root except the builds that passed. Bazel still builds all of their needed dependencies."""
+    global WANTED
+    # Leave anything that could be a target pattern or a query operator in the build.
+    labels = [
+        label for label in known if re.fullmatch(r"//[\w./-]*:[\w./-]+", label) and not label.endswith((":all", ":all-targets"))
+    ]
+    if not labels:
+        return build(*words)
+    # Each process builds one project at a time. Our compiler and made_from always see the full query.
+    whole = WANTED
+    try:
+        WANTED = f"({whole}) except set({' '.join(sorted(labels))})"
+        found = build(*words)
+    finally:
+        WANTED = whole
+    # If all of them are known, that finds no targets, as in a project that has none. So then it is asked for all.
+    return build(*words) if [*found] == ["bazelisk query"] else found
 
 
 def listed(skipped=False):
@@ -256,9 +276,11 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
         result = {**project, LACKS: lacks[number]}
         if again[number]:
             result["again"] = again[number]
-        kept = before["projects"].get(project["repository"], {})
+        kept, known = before["projects"].get(project["repository"], {}), set()
         if again[number] in ("", NOT_ALL, LACKS):
             result["kept"] = {word: kept[word] for word in ("runs", *GOOD)}
+        if again[number] == NOT_ALL and "patched" not in project:  # a patched one has to show some of it in each run
+            known = {*kept["BUILT"]}  # a test may still fail by chance, so each run asks for it
         if (passed := before_patch(project, before)) is not None:
             result[UNPATCHED] = passed
         for side, checkout in checkouts.items():
@@ -273,7 +295,7 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
                 folder = work / "project" / project.get("folder", ".")
                 if "patched" in project:  # this is the home folder there, and only so does Bazel show what a good test says
                     (work / ".bazelrc").write_text("test --test_output=all\n", encoding="utf-8")
-                result[side] = build(folder, checkout, work, f"{number}-{side}")
+                result[side] = build_unknown(known if side == "upstream" else (), folder, checkout, work, f"{number}-{side}")
                 if "patched" in project:
                     (work / ".bazelrc").unlink()
                     note_not_run(result[side], work / f"results/{number}-{side}.log")
@@ -310,10 +332,12 @@ def keep(folder, run):
         old = kept.get(result["repository"], {})
         if any(old.get(name) != result.get(name) for name in WHICH):
             old = {}
-        passed = {word: {label for label, status in targets.items() if status == word} for word in GOOD}
+        # What this run left out counts too, or `whole` would say more than is kept.
+        taken = result.get("kept", {})
+        passed = {word: {label for label, status in targets.items() if status == word} | {*taken.get(word, [])} for word in GOOD}
         kept[result["repository"]] = {
             **{name: result[name] for name in WHICH if name in result},
-            "runs": sorted({*old.get("runs", []), run}),
+            "runs": sorted({*old.get("runs", []), *taken.get("runs", []), run}),
             "seconds": [result[f"{side} seconds"] for side in SIDES],
             "whole": whole or old.get("whole", False),
             **{word: sorted(passed[word] | {*old.get(word, [])}) for word in GOOD},
@@ -392,6 +416,8 @@ def compare(folder):
         codes = {side[step]["status"] for side, step in steps if step in side}
         unread = "bazelisk query" in {*old, *new}
         whole = targets[0] == targets[1] and targets[0] and unread == ("unread" in project)
+        if result.get("again") == NOT_ALL and set(result["kept"]["PASSED"]) - first.keys():
+            whole = False  # a kept test must still be asked about on a retry
         if NOT_THERE in {*old, *new} or not whole or codes - {*ENDED}:
             kind, only, good = "not finished", [], [set(), set()]
         kinds[kind].append(f"{name}: upstream {count(old)}, ours {count(new)}")
