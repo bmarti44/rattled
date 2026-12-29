@@ -34,6 +34,7 @@ import json
 import os
 import re
 import sys
+import zlib
 from collections import Counter
 from itertools import count as numbers
 from pathlib import Path
@@ -198,11 +199,20 @@ def long_proofs(profile):
     try:
         with gzip.open(profile, "rt", encoding="utf-8") as file:
             events = json.load(file)["traceEvents"]
-    except (OSError, EOFError, ValueError):  # it only tells the next run how to divide
+    except (OSError, EOFError, ValueError, KeyError, TypeError, zlib.error):  # it only tells the next run how to divide
+        return
+    if not isinstance(events, list):
         return
     for event in events:
-        if event.get("args", {}).get("mnemonic") == "RattleTheorem" and (took := event["dur"] / 1e6) > 300:
-            yield re.search(r"//[^:]*", event["name"])[0], took
+        try:
+            if event["args"]["mnemonic"] != "RattleTheorem":
+                continue
+            took = event["dur"] / 1e6
+            package = re.search(r"//[^:]*", event["name"])
+        except (KeyError, TypeError, OverflowError):
+            continue
+        if package and 300 < took < float("inf"):
+            yield package[0], took
 
 
 def take(compiler, name="rattle"):

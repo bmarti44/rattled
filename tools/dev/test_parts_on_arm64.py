@@ -4,6 +4,7 @@
 """How the tests on ARM64 are divided between machines, and what notices a test that no machine ran."""
 
 import copy
+import gzip
 import json
 import os
 import re
@@ -107,6 +108,23 @@ class Parts(unittest.TestCase):
         self.assertEqual((whole[0] - runner.BUILD) / 4, part[0] - runner.BUILD)
         self.assertEqual(whole[1] / 4, part[1])
 
+    def test_a_broken_profile_does_not_cost_the_results_of_a_test(self):
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder, "profile.gz")
+
+            def timed(data):
+                with gzip.open(profile, "wt", encoding="utf-8") as file:
+                    json.dump(data, file)
+                return list(runner.long_proofs(profile))
+
+            self.assertEqual(list(runner.long_proofs(profile)), [])
+            for data in ({}, None, {"traceEvents": None}):
+                self.assertEqual(timed(data), [])
+            proof = {"args": {"mnemonic": "RattleTheorem"}, "name": "Proving //a:b", "dur": 301_000_000}
+            broken = [None, {}, {"args": None}, {"args": proof["args"]}, proof | {"name": "unknown"}, proof | {"dur": "long"}]
+            events = [*broken, proof | {"dur": 300_000_000}, proof]
+            self.assertEqual(timed({"traceEvents": events}), [("//a", 301)])
+
 
 class Refusals(unittest.TestCase):
     label = "//tests:wrong"
@@ -162,7 +180,7 @@ class Variants(unittest.TestCase):
     def chosen(self, variants):
         functions = "".join(f"check_{name}() {{ :; }}\n" for name in self.names)
         command = ["bash", "-euo", "pipefail", "-c", f"{functions}{self.divides}\necho $programs"]
-        ran = subprocess.run(command, env=os.environ | {"VARIANTS": variants}, check=True, stdout=subprocess.PIPE, text=True)
+        ran = subprocess.run(command, env=os.environ | {"VARIANTS": variants}, check=True, capture_output=True, text=True)
         return ran.stdout.split()
 
     def test_each_program_is_in_one_part(self):
@@ -179,6 +197,14 @@ class Variants(unittest.TestCase):
         self.assertEqual({*takes} - {*self.names}, set())
         slowest = sorted(takes, key=lambda name: (-takes[name], name))[:3]
         self.assertEqual([self.chosen(f"{part}/3")[0] for part in (1, 2, 3)], slowest)
+
+    def test_a_part_must_have_a_program(self):
+        for part in ("0/3", "4/3", "1/0", "1/x", "2/3/4", f"1/{len(self.names) + 1}"):
+            with self.subTest(part=part):
+                with self.assertRaises(subprocess.CalledProcessError) as failed:
+                    self.chosen(part)
+                self.assertEqual(failed.exception.returncode, 2)
+                self.assertIn(f"VARIANTS={part}", failed.exception.stderr)
 
 
 if __name__ == "__main__":

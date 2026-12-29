@@ -1287,6 +1287,11 @@ programs=$(compgen -A function check_ | sed 's/^check_//')
 wanted=${VARIANTS:-1/1}
 case $wanted in
     */*)
+        if [[ ! $wanted =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]] ||
+            ! [ "${wanted%/*}" -le "${wanted#*/}" ] || ! [ "${wanted#*/}" -le "$(wc -l <<< "$programs")" ]; then
+            echo "error: VARIANTS=$wanted must name a part from 1 to the number of parts, with a program for each" >&2
+            exit 2
+        fi
         programs=$(
             awk '
                 NR == FNR { for (i = 1; i < NF; i += 2) takes[$i] = $(i + 1); next }
