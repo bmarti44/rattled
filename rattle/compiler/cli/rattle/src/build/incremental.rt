@@ -214,7 +214,7 @@ impl Build {
             }
             // An error leaves no object, so the next build comes to it again.
             if !memory.is_over() {
-                let _ = self.objects(arguments, listed, pool);
+                let _ = self.objects(arguments, listed, pool, memory);
             }
             self.turns.end();
             // The reader can be waiting indefinitely for the next line. A measurement of the last step may
@@ -242,7 +242,9 @@ impl Build {
         if let Some(build) = &mut warm {
             build.executable.published = session.published;
             // Files may have changed since this process read them.
-            round::look(listed, &mut build.crates, pool);
+            if !memory.is_over() {
+                round::look(listed, &mut build.crates, pool);
+            }
         }
         Ok((warm, if is_asked { None } else { Some(session) }))
     }
@@ -272,7 +274,7 @@ impl Build {
             let began = if was_late { milliseconds() } else { 0 };
             self.saver.stop();
             let has_program = answered.is_some();
-            let outcome = self.make(arguments, listed, pool, has_program);
+            let outcome = self.make(arguments, listed, pool, memory, has_program);
             if memory.is_over() {
                 return Next::Build;
             }
@@ -485,16 +487,17 @@ impl Build {
         arguments: &Arguments<'_>,
         listed: &[Crate<'_>],
         pool: &Pool,
+        memory: &Memory,
         has_program: bool,
     ) -> Result<(), String> {
         if !has_program {
             self.executable.set_aside()?;
         }
 
-        let objects = self.objects(arguments, listed, pool)?;
+        let objects = self.objects(arguments, listed, pool, memory)?;
         let outcome = self.executable.link(objects, arguments, pool);
-        if outcome.is_err() && self.forget_patched() {
-            let objects = self.objects(arguments, listed, pool)?;
+        if outcome.is_err() && !memory.is_over() && self.forget_patched() {
+            let objects = self.objects(arguments, listed, pool, memory)?;
             return self.executable.link(objects, arguments, pool);
         }
         outcome
@@ -507,6 +510,7 @@ impl Build {
         arguments: &Arguments<'_>,
         listed: &[Crate<'_>],
         pool: &Pool,
+        memory: &Memory,
     ) -> Result<Vec<Arc<Object>>, String> {
         self.noted = Vec::new();
         round::run(
@@ -517,6 +521,7 @@ impl Build {
             &mut self.noted,
             arguments,
             pool,
+            memory,
         )
     }
 
