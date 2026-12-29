@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the case of operators.
+// Changed by the Rattled project: the case of operators, and Bazel can share the cases over several parts.
 
 //! The cases in `../../cases`.
 
@@ -8,137 +8,197 @@ use crate::{Build, read};
 use base::ItemId;
 use pool::Pool;
 
+/// Which cases this process runs. Bazel tells a test with shards their number and its own, and each case is in one.
+#[derive(Drop)]
+struct Part {
+    index: usize,
+    count: usize,
+    /// The cases so far, also those of the other parts.
+    seen: usize,
+}
+
+impl Part {
+    #[unconfined]
+    fn from_bazel() -> Part {
+        let (index, count) = (number("TEST_SHARD_INDEX", 0), number("TEST_TOTAL_SHARDS", 1));
+        assert!(index < count, "a part is one of them");
+        Part {
+            index,
+            count,
+            seen: 0,
+        }
+    }
+
+    /// Whether the next case is one of this part's.
+    fn takes_next(&mut self) -> bool {
+        let is_own = self.seen.checked_rem(self.count) == Some(self.index);
+        self.seen = self.seen.wrapping_add(1);
+        is_own
+    }
+}
+
+#[unconfined]
+fn number(name: &str, otherwise: usize) -> usize {
+    match std::env::var(name) {
+        Ok(text) => text.parse::<usize>().expect("Bazel gives a number"),
+        Err(_) => otherwise,
+    }
+}
+
+/// Every part checks the crates that the cases of several parts depend on.
 #[unconfined]
 pub fn run_all(build: &mut Build, pool: &Pool, core: &str, cases: &str) {
+    let part = &mut Part::from_bazel();
+
     // These have no core, or a small one of their own.
-    accept(build, pool, cases, &[("app", "traits")]);
+    if part.takes_next() {
+        accept(build, pool, cases, &[("app", "traits")]);
+    }
     build.keep(0);
-    accept(
-        build,
-        pool,
-        cases,
-        &[("core", "levels/library"), ("app", "levels/app")],
-    );
+    if part.takes_next() {
+        accept(
+            build,
+            pool,
+            cases,
+            &[("core", "levels/library"), ("app", "levels/app")],
+        );
+    }
     build.keep(0);
-    accept(
-        build,
-        pool,
-        cases,
-        &[
-            ("alloc", "types/library"),
-            ("app", "types/app"),
-            ("meaning", "types/meaning"),
-        ],
-    );
-    refuse(
-        build,
-        pool,
-        cases,
-        "types/refused",
-        &["DifferentParameters", "OtherInvariant"],
-    );
+    if part.takes_next() {
+        accept(
+            build,
+            pool,
+            cases,
+            &[
+                ("alloc", "types/library"),
+                ("app", "types/app"),
+                ("meaning", "types/meaning"),
+            ],
+        );
+        refuse(
+            build,
+            pool,
+            cases,
+            "types/refused",
+            &["DifferentParameters", "OtherInvariant"],
+        );
+    }
     build.keep(0);
-    accept(
-        build,
-        pool,
-        cases,
-        &[
-            ("core", "futures/library"),
-            ("app", "futures/app"),
-            ("caller", "futures/caller"),
-        ],
-    );
-    refuse(
-        build,
-        pool,
-        cases,
-        "futures/refused",
-        &[
-            "CanceledLinearFuture",
-            "ClauseOnAsyncFunction",
-            "UnknownClause",
-        ],
-    );
+    if part.takes_next() {
+        accept(
+            build,
+            pool,
+            cases,
+            &[
+                ("core", "futures/library"),
+                ("app", "futures/app"),
+                ("caller", "futures/caller"),
+            ],
+        );
+        refuse(
+            build,
+            pool,
+            cases,
+            "futures/refused",
+            &[
+                "CanceledLinearFuture",
+                "ClauseOnAsyncFunction",
+                "UnknownClause",
+            ],
+        );
+    }
     build.keep(0);
-    refuse(
-        build,
-        pool,
-        cases,
-        "lang_items",
-        &[
-            "needs_drop is not stated: IncompleteCore",
-            "needs_poll is not stated: IncompleteCore",
-            "NeedsCall-for-fn-u8 is not stated: IncompleteCore",
-            "send is not stated: MethodOfMarker",
-            "NeedsClone-for-u8 is not stated: Unsupported(BuiltInWitness)",
-        ],
-    );
+    if part.takes_next() {
+        refuse(
+            build,
+            pool,
+            cases,
+            "lang_items",
+            &[
+                "needs_drop is not stated: IncompleteCore",
+                "needs_poll is not stated: IncompleteCore",
+                "NeedsCall-for-fn-u8 is not stated: IncompleteCore",
+                "send is not stated: MethodOfMarker",
+                "NeedsClone-for-u8 is not stated: Unsupported(BuiltInWitness)",
+            ],
+        );
+    }
     build.keep(0);
 
     accept(build, pool, core, &[("core", ".")]);
-    refuse(
-        build,
-        pool,
-        cases,
-        "families",
-        &[
-            "impl-Holds-for-HoldsRefs is not stated: Unsupported(Family)",
-            "impl-Holds-for-HoldsPlain is not stated: Unsupported(Family)",
-            "impl-Holds-for-HoldsRefs has no description",
-            "impl-Holds-for-HoldsPlain has no description",
-        ],
-    );
-    refuse(
-        build,
-        pool,
-        cases,
-        "operators",
-        &[
-            "by_symbol has no description",
-            "by_word has no description",
-            "of_fields has no description",
-            "by_later_word has no description",
-            "by_alias has no description",
-            "by_own_word has no description",
-            "by_hidden_binder has no description",
-            "of_later_part has no description",
-            "of_module has no description",
-            "of_own_word has no description",
-        ],
-    );
-    build.keep(1);
-    accept(build, pool, cases, &[("std", "boxes")]);
-    accept(
-        build,
-        pool,
-        cases,
-        &[("code", "code"), ("meaning", "code/meaning")],
-    );
-    build.keep(2);
-    accept(build, pool, cases, &[("app", "declarations")]);
-    build.keep(2);
-    accept(
-        build,
-        pool,
-        cases,
-        &[("app", "guarantees/app"), ("meaning", "guarantees/meaning")],
-    );
-    for name in ["total_with_rows", "calm_with_rows"] {
-        assert!(
-            build
-                .summaries
-                .find(ItemId::root("app").child(name))
-                .is_some_and(|it| it.is_plain),
-            "a mark is a claim"
+    if part.takes_next() {
+        refuse(
+            build,
+            pool,
+            cases,
+            "families",
+            &[
+                "impl-Holds-for-HoldsRefs is not stated: Unsupported(Family)",
+                "impl-Holds-for-HoldsPlain is not stated: Unsupported(Family)",
+                "impl-Holds-for-HoldsRefs has no description",
+                "impl-Holds-for-HoldsPlain has no description",
+            ],
         );
     }
+    if part.takes_next() {
+        refuse(
+            build,
+            pool,
+            cases,
+            "operators",
+            &[
+                "by_symbol has no description",
+                "by_word has no description",
+                "of_fields has no description",
+                "by_later_word has no description",
+                "by_alias has no description",
+                "by_own_word has no description",
+                "by_hidden_binder has no description",
+                "of_later_part has no description",
+                "of_module has no description",
+                "of_own_word has no description",
+            ],
+        );
+    }
+    build.keep(1);
+    accept(build, pool, cases, &[("std", "boxes")]);
+    if part.takes_next() {
+        accept(
+            build,
+            pool,
+            cases,
+            &[("code", "code"), ("meaning", "code/meaning")],
+        );
+    }
+    build.keep(2);
+    if part.takes_next() {
+        accept(build, pool, cases, &[("app", "declarations")]);
+    }
+    build.keep(2);
+    if part.takes_next() {
+        accept(
+            build,
+            pool,
+            cases,
+            &[("app", "guarantees/app"), ("meaning", "guarantees/meaning")],
+        );
+        for name in ["total_with_rows", "calm_with_rows"] {
+            assert!(
+                build
+                    .summaries
+                    .find(ItemId::root("app").child(name))
+                    .is_some_and(|it| it.is_plain),
+                "a mark is a claim"
+            );
+        }
+    }
 
-    each_indent(build, pool, cases);
-    each_section(build, pool, cases, "refused.rt", 2);
-    each_section(build, pool, cases, "refused_guarantees.rt", 2);
-    each_section(build, pool, cases, "refused_names.rt", 2);
-    each_section(build, pool, cases, "refused_positions.rt", 2);
-    each_section(build, pool, cases, "trait_specs.rt", 2);
+    each_indent(build, pool, part, cases);
+    each_section(build, pool, part, cases, "refused.rt", 2);
+    each_section(build, pool, part, cases, "refused_guarantees.rt", 2);
+    each_section(build, pool, part, cases, "refused_names.rt", 2);
+    each_section(build, pool, part, cases, "refused_positions.rt", 2);
+    each_section(build, pool, part, cases, "trait_specs.rt", 2);
 
     build.keep(1);
     accept(
@@ -147,14 +207,28 @@ pub fn run_all(build: &mut Build, pool: &Pool, core: &str, cases: &str) {
         cases,
         &[("alloc", "boxes"), ("std", "prelude")],
     );
-    each_section(build, pool, cases, "refused_rings.rt", 3);
+    each_section(build, pool, part, cases, "refused_rings.rt", 3);
+
+    println!(
+        "part {} of {}, counted from 0, and all parts have {} cases",
+        part.index,
+        part.count,
+        part.seen
+    );
+    // Without this file Bazel takes it that the test knows of no parts, and is red.
+    if let Ok(path) = std::env::var("TEST_SHARD_STATUS_FILE") {
+        std::fs::write(&path, "").expect("Bazel's folder is there");
+    }
 }
 
 #[unconfined]
-fn each_indent(build: &mut Build, pool: &Pool, cases: &str) {
+fn each_indent(build: &mut Build, pool: &Pool, part: &mut Part, cases: &str) {
     let text = read(&format!("{cases}/indents/app/src/lib.rt")).expect("the file is there");
 
     for line_start in ["\n", "\n  ", "\n           "] {
+        if !part.takes_next() {
+            continue;
+        }
         build.keep(2);
         build.add_root(pool, "app", cases, text.replace("\n", line_start));
         assert!(has_outcome(build, "indents/app", "accepted"));
@@ -194,18 +268,29 @@ fn refuse(build: &mut Build, pool: &Pool, parent: &str, folder: &str, errors: &[
 
 /// Each depends on the first `below` crates.
 #[unconfined]
-fn each_section(build: &mut Build, pool: &Pool, cases: &str, file: &str, below: usize) {
+fn each_section(
+    build: &mut Build,
+    pool: &Pool,
+    part: &mut Part,
+    cases: &str,
+    file: &str,
+    below: usize,
+) {
     let text = read(&format!("{cases}/{file}")).expect("the file is there");
-    let mut outcomes = Vec::new();
+    let (mut outcomes, mut sections) = (Vec::new(), 0usize);
 
     for section in text.split("\n// ---- ").skip(1) {
+        sections = sections.wrapping_add(1);
+        if !part.takes_next() {
+            continue;
+        }
         let (heading, source) = section.split_once("\n").expect("a section has a heading");
         let (title, expected) = heading
             .rsplit_once(": ")
             .expect("a heading ends with an outcome");
 
         // Summaries outlast their crate, so each section needs ids of its own.
-        let name = format!("{}_{}", file.replace(".rt", ""), outcomes.len());
+        let name = format!("{}_{}", file.replace(".rt", ""), sections);
         let renamed = source.replace("Rattle.app.", format!("Rattle.{name}.").as_str());
         build.keep(below);
         build.add_root(pool, &name, cases, renamed);
@@ -230,8 +315,12 @@ fn each_section(build: &mut Build, pool: &Pool, cases: &str, file: &str, below: 
         }
     }
 
-    assert!(!outcomes.is_empty() && !outcomes.contains(&false));
-    println!("every case passes, with {} outcomes", outcomes.len());
+    // A part with no section of a small file still sees that it has some.
+    assert!(sections != 0 && !outcomes.contains(&false));
+    println!(
+        "{file}: every case passes, with {} outcomes, of {sections} cases in all parts",
+        outcomes.len()
+    );
 }
 
 /// Prints the errors if it doesn't.
