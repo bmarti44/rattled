@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a sum covers all of an interface.
 
 //! What a check exports: its exported libraries, without opaque bodies, and what they mention of the
 //! others, but for those that later checks share.
@@ -17,6 +18,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fs::File;
+use std::hash::Hash;
 use std::io;
 use std::io::Read;
 use std::ops::Range;
@@ -35,6 +37,7 @@ use antt_text::hash::Sha256;
 use antt_text::show::first_name;
 
 use crate::floors::Floors;
+use crate::module;
 use crate::pieces::homes;
 use crate::pieces::homes::Homes;
 use crate::shares;
@@ -308,6 +311,33 @@ impl Interface {
         let shared = self.clone();
         let thread = Builder::new().spawn(move || go_through(shared));
         thread.inspect_err(|_| go_through(self.clone())).ok()
+    }
+
+    /// Of all that it holds but its floors and homes, which a project has. This reads all its parts.
+    pub(crate) fn sum(&self) -> io::Result<String> {
+        let Interface { head, body: _ } = self;
+        let Head {
+            places,
+            body,
+            sums,
+            hash,
+        } = head;
+        let (mut shares, has_failed) = (vec![[0; HASH_LENGTH]; body.len().div_ceil(SHARE)], AtomicBool::new(false));
+        shares::for_each(shares.iter_mut().enumerate(), |(index, to)| {
+            let start = index * SHARE;
+            let mut share = vec![0; SHARE.min(body.len() - start)];
+            match self.reader(start..start + share.len()).read_exact(&mut share) {
+                Ok(()) => *to = Sha256::digest(&share).0,
+                Err(_) => has_failed.store(true, Ordering::Relaxed),
+            }
+        });
+        if has_failed.into_inner() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+
+        let mut all = module::Bytes::default();
+        (places, body, sums, hash, shares).hash(&mut all);
+        Ok(all.sha256())
     }
 
     /// Nothing that was made from it counts then.

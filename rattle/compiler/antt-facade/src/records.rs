@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: they can be hashed.
 
 //! What each check read and wrote, by which the last check links a build.
 //!
@@ -24,7 +25,7 @@ fn lines_of(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
     lines.take_while(|line| line.starts_with(b"{"))
 }
 
-#[derive(Default)]
+#[derive(Default, Hash)]
 pub(crate) struct Records(BTreeSet<Vec<u8>>);
 
 impl Records {

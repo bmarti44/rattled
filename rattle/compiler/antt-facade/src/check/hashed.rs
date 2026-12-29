@@ -1,9 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the texts can be hashed.
 
 //! Holds antt to the bytes of a folder that the caller has hashed.
 
 use std::collections::BTreeMap;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -19,6 +22,7 @@ use antt_elab::session::ProjectModules;
 use antt_text::show::Mounts;
 
 /// A library's files, one after another.
+#[derive(Hash)]
 pub(crate) struct Texts {
     all: String,
     modules: BTreeMap<String, Range<usize>>,
@@ -55,6 +59,14 @@ pub(crate) struct Hashed {
     pub(crate) libraries: BTreeMap<String, Arc<Texts>>,
     /// The first module whose file has changed. antt may go on without one, so this fails the check.
     changed: Arc<OnceLock<String>>,
+}
+
+/// Whether one has changed isn't among what a check is given.
+impl Hash for Hashed {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Hashed { libraries, changed: _ } = self;
+        libraries.hash(state);
+    }
 }
 
 impl Hashed {

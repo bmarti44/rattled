@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
-// `specs/` binds is a plain word. A cache can be emptied.
+// `specs/` binds is a plain word. A cache can be emptied, and a check can say what it hands to antt.
 
 //! Runs antt on a project.
 
 mod filed;
+mod handed_over;
 pub(crate) mod hashed;
 mod in_place;
 mod renames;
@@ -176,6 +177,7 @@ fn run(
         let message = format!("`{name}` begins a library's path, so a module can't have that name");
         return Err(vec![Error::in_file(file, 0..0, &message)]);
     }
+    handed_over::say(&project, &cache, threads);
     let mut refused = in_place::modules_in_place(&project.libraries);
     refused.extend(renamed_constructors(&project.libraries, stack));
     if !refused.is_empty() {

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: they can be hashed.
 
 //! Says where each item of a layered module is declared, so that a later check needn't open that module.
 
@@ -22,10 +23,11 @@ pub(crate) fn can_be_listed(name: &str) -> bool {
 }
 
 /// By antt's name for the layered module.
-#[derive(Default)]
+#[derive(Default, Hash)]
 pub(crate) struct Homes(BTreeMap<String, Listed>);
 
 /// One module's items. A check looks few of them up, so they stay as text.
+#[derive(Hash)]
 pub(crate) struct Listed {
     modules: Vec<String>,
     /// A line for each item, in order: its name, its module's index, and 0 if it isn't given the level, or
