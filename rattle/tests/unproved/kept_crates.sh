@@ -880,6 +880,33 @@ fill_cache() {
     truncate -s "$(((5 << 30) - bytes))" "$1/held.rts"
 }
 
+# A subfolder can't be removed as a file, even by root. Its size puts the cache over its limit. Each failed removal
+# must leave it counted, so the next oldest folder goes. The extra 2 MiB in one case must count only until removed.
+stuck() {
+    local old=$1 next=$2 last=$3 reason bytes
+    for reason in capacity expiry orphan; do
+        title="a failed removal for $reason"
+        rm -rf kept/.cache
+        check 1 app low mid up
+        mkdir -p "$old/nested" "$next" "$last"
+        echo kept > "$old/nested/inside"
+        truncate -s 1M "$next/held.rts"
+        touch -d '2 days ago' "$next"
+        bytes=$(stat -c %s "$crates"/*/* | awk '{ bytes += $1 } END { printf "%.0f", bytes }')
+        truncate -s "$(((5 << 30) - bytes + $(stat -c %s "$old/nested")))" "$last/held.rts"
+        case $reason in
+            capacity) truncate -s 2M "$old/extra.rts" ;;
+            expiry) touch -d '15 days ago' "$old" ;;
+            orphan) touch -d '2 days ago' "$old/nested" ;;
+        esac
+        [[ $reason == expiry ]] || touch -d '3 days ago' "$old"
+        touch -d '2 days ago' "$crates/cleaned"
+        check 1
+        [[ -f $old/nested/inside && ! -e $old/extra.rts ]] || fail 'it cleared the wrong files'
+        [[ ! -e $next && -f $last/held.rts ]] || fail 'it miscounted the bytes left after a failed removal'
+    done
+}
+
 # What nothing uses goes: a folder after two weeks, and a file that no list names after a day.
 cleaning() {
     local old new missing others link
@@ -917,6 +944,8 @@ cleaning() {
     [[ ! -e $new ]] || fail 'it keeps more than 5 GiB'
     check 1
     rm -r $others $link outside
+
+    stuck "$old" "$new" "$missing"
 
     title='a replacement on the same day fills the cache'
     rm -rf kept/.cache

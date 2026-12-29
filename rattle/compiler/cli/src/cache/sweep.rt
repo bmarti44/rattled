@@ -75,7 +75,9 @@ pub(super) fn sweep(folder: &str, check_age: bool) {
         }
         let found = look_at(path, now, check_age);
         if check_age && now.saturating_sub(found.used) >= SECONDS_KEPT {
-            remove(&found.path);
+            if !remove(&found.path) {
+                bytes = bytes.saturating_add(look_at(found.path, now, false).bytes);
+            }
         } else {
             bytes = bytes.saturating_add(found.bytes);
             kept.push(found);
@@ -90,8 +92,11 @@ pub(super) fn sweep(folder: &str, check_age: bool) {
         if bytes <= MOST_BYTES {
             break;
         }
-        remove(&it.path);
         bytes = bytes.saturating_sub(it.bytes);
+        // Only some files may have gone. Count what remains before deciding whether the next folder can stay.
+        if !remove(&it.path) {
+            bytes = bytes.saturating_add(look_at(it.path.clone(), now, false).bytes);
+        }
     }
 }
 
@@ -121,11 +126,11 @@ fn look_at(path: String, now: u64, check_age: bool) -> Folder {
         if let Some(stems) = &stems
             && !is_named(name, stems)
             && is_a_day_old(&file)
+            && fs::remove_file(&file).is_ok()
         {
-            let _ = fs::remove_file(&file);
-        } else {
-            bytes = bytes.saturating_add(found.size());
+            continue;
         }
+        bytes = bytes.saturating_add(found.size());
     }
     Folder { path, used, bytes }
 }
@@ -142,13 +147,18 @@ fn is_named(name: &str, stems: &(String, String)) -> bool {
     name == "list" || start != NO_STEM && (start == stems.0 || start == stems.1)
 }
 
+/// If the list must stay, so must the files it names. Only removing the folder confirms that nothing remains.
 #[unconfined]
-fn remove(folder: &str) {
-    let _ = fs::remove_file(&format!("{folder}/list"));
+fn remove(folder: &str) -> bool {
+    if let Err(error) = fs::remove_file(&format!("{folder}/list"))
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        return false;
+    }
     for name in names_in(folder) {
         let _ = fs::remove_file(&format!("{folder}/{name}"));
     }
-    let _ = fs::remove_dir(folder);
+    fs::remove_dir(folder).is_ok()
 }
 
 #[unconfined]
