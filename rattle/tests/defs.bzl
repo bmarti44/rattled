@@ -4,13 +4,14 @@
 # its edition, and what a program says that runs out of something is checked, and an errors
 # test can have module files or be of a crate that nothing proves, and can run the step for the MIR,
 # and a theorem_test can prove all crates below its own, and a limit on address space works on macOS too,
-# and a program is proved once for all code generators.
+# and a program is proved once for all code generators, and can be tested before that.
 
 """Rules for testing the compiler on whole programs."""
 
 load("//bazel:limits.bzl", "LIMIT_ATTRIBUTES", "limit_words")
 load("//bazel:proofs.bzl", "ProofInfo")
-load("//bazel:rules.bzl", "CrateInfo", "rattle_binary", "rattle_join")
+load("//bazel:malloc.bzl", "MALLOC_TUNING")
+load("//bazel:rules.bzl", "CrateInfo", "VerdictInfo", "rattle_binary", "rattle_join")
 
 # The statuses that a shell reports for a program that dies of SIGILL and of SIGTRAP.
 PANICKED = 132
@@ -53,8 +54,32 @@ def _limits(ctx):
     limits = ["-v $((used + %s))" % it.removeprefix("-v ") if it.startswith("-v ") else it for it in limits]
     return _FIND_USED, "".join([_LIMIT % limit for limit in limits])
 
+def _program_of(ctx):
+    """The program that a test runs, and what else it brings.
+
+    That is the verdict's. With --define=programs=early it is compiled before anything is proved, so its test needs no proof
+    and shows none. That file can differ from the verdict's, so only a run without this option tests the proved program.
+    """
+    if ctx.var.get("programs") != "early" or VerdictInfo not in ctx.attr.program:
+        return ctx.executable.program, ctx.attr.program
+    info = ctx.attr.program[VerdictInfo]
+    early = ctx.actions.declare_file(ctx.label.name + ".early")
+    arguments = ctx.actions.args().add("verdict").add_all(info.words).add("--threads", 2).add("--output", early)
+    arguments.add_all(info.hints, before_each = "--bodies").add_all(info.bodies)
+    ctx.actions.run(
+        executable = ctx.executable._before_proofs,
+        arguments = [arguments],
+        inputs = depset(info.hints + info.bodies + info.others),
+        outputs = [early],
+        env = MALLOC_TUNING,
+        execution_requirements = {"cpu:2": "", "resources:memory:1000": ""},
+        mnemonic = "RattleEarly",
+        progress_message = "Compiling %{label} before its proofs",
+    )
+    return early, None
+
 def _run_test_impl(ctx):
-    program = ctx.executable.program
+    program, brings = _program_of(ctx)
     find_used, limits = _limits(ctx)
 
     # In a subshell, since a shell's own report of a signal may follow the redirections of the command that it ran. The limits
@@ -78,7 +103,7 @@ echo "exited with $status"
         signal = _SIGNAL.format(ctx.attr.signal) if ctx.attr.signal else "",
         status = ctx.attr.status,
     )
-    return _script(ctx, text, [program] + ctx.files.input + ctx.files.output + ctx.files.errors, ctx.attr.program)
+    return _script(ctx, text, [program] + ctx.files.input + ctx.files.output + ctx.files.errors, brings)
 
 _run_test = rule(
     implementation = _run_test_impl,
@@ -93,6 +118,7 @@ _run_test = rule(
         "status": attr.int(),
         "ulimits": attr.string_list(),
         "variables": attr.string_dict(),
+        "_before_proofs": attr.label(default = "//tests/before_proofs", executable = True, cfg = "target"),
     },
     test = True,
 )
