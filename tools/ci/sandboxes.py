@@ -30,7 +30,7 @@ def out_of_space(events):
     try:
         with events.open(encoding="utf-8", errors="replace") as lines:
             return any(FULL in line for line in lines)
-    except FileNotFoundError:
+    except OSError:
         return False
 
 
@@ -66,7 +66,11 @@ class Sandboxes:
             self.look()
 
     def look(self):
-        now = os.statvfs(self.folder)
+        try:
+            now = os.statvfs(self.folder)
+        except OSError:
+            # A failed measurement must not hide Bazel's own error or stop later measurements.
+            return
         if now.f_blocks:
             self.space = max(self.space, 1 - now.f_bavail / now.f_blocks)
         if now.f_files:

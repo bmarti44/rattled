@@ -9,7 +9,8 @@ With no option, it takes those of the full run, `EVERYTHING` in tests.py.
 No proof says which executable a step wrote where. If it swapped two, or wrote one twice, every test would still pass, and one
 code generator would go untested. So this keeps the files that the tests ran, builds the same programs again with a step for
 each, and compares them byte for byte. The commit chooses the programs, so each run takes others. It fails if there are none,
-or if a program is there without one of its variants or the other way round.
+or if a program is there without one of its variants or the other way round. At least one program in a sample must
+distinguish two code generators.
 """
 
 import hashlib
@@ -76,6 +77,17 @@ def alike(kept, files):
     return len({hashlib.sha256((kept / it).read_bytes()).digest() for it in files.values()}) == 1
 
 
+def sample(found, commit, count, built):
+    """If every program picked has identical variants, trade the last for one that can show a swap."""
+    picks = chosen(found, commit, count)
+    if picks and all(alike(built, files_of(label, found[label])) for label in picks):
+        for other in chosen(found, commit, len(found)):
+            if other not in picks and not alike(built, files_of(other, found[other])):
+                picks[-1] = other
+                break
+    return {label: found[label] for label in picks}
+
+
 def target(path):
     """A file's label, including at the top of the workspace."""
     folder = path.parent.as_posix() if path.parent != Path(".") else ""
@@ -98,7 +110,7 @@ def main(count, *options):
         return "\n".join(["error: not all of these are from a step for a program and its variants", *wrong])
     if count != "all":
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=RATTLE, check=True, stdout=subprocess.PIPE, text=True).stdout
-        found = {label: found[label] for label in chosen(found, commit.strip(), int(count))}
+        found = sample(found, commit.strip(), int(count), built)
     if not found:
         return "error: compared 0 executables, since no program with variants is built\n  Build with --define=twins=together first"
 

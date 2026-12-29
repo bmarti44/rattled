@@ -80,6 +80,16 @@ class Twins(unittest.TestCase):
 
     def test_a_program_whose_files_are_all_one_shows_nothing(self):
         self.assertIn("would show nothing", self.ran(shared=lambda files: dict.fromkeys(files, "same"))[0])
+        self.assertIn("would show nothing", self.ran("1", shared=lambda files: dict.fromkeys(files, "same"))[0])
+
+    def test_a_sample_of_one_still_distinguishes_two_generators(self):
+        def shared(files):
+            return files if "cat" in files else dict.fromkeys(files, "same")
+
+        result, said = self.ran("1", shared=shared)
+        self.assertEqual(result, 0)
+        self.assertIn("compared 4 executables of 1 programs", said)
+        self.assertIn("//tests/cat:cat", said)
 
     def test_another_level_still_shows_a_difference_when_two_are_alike(self):
         def twice(files):

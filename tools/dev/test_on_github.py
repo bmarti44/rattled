@@ -150,6 +150,8 @@ class OnGithub(unittest.TestCase):
             self.events.unlink()
             self.assertEqual(memory.said(1, self.events), [line])
             room.update(f_blocks=100, f_files=1000)
+            with mock.patch.object(upstream.sandboxes.os, "statvfs", side_effect=OSError("no longer mounted")):
+                self.assertEqual(memory.said(1, self.events.parent), [line])
             self.events.write_text(f"first\ncp: {upstream.sandboxes.FULL}\nlast")
             self.assertIn("run out of space", memory.said(1, self.events)[0])
             self.assertEqual(memory.said(0, self.events), [line])
