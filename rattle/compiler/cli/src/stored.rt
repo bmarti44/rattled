@@ -62,18 +62,18 @@ impl Input {
     }
 
     #[unconfined]
-    pub fn held(
+    pub fn watched(
         path: &str,
-        file: Vec<u8>,
         limits: CompilationConfig,
         pool: &Pool,
     ) -> Result<(Versions, Input), String> {
+        let (file, regular) = crate::cache::read_object(path)?;
         let bytes = Arc::new(file);
         if let Some((versions, file)) = ObjectFile::open(path, Some(bytes.clone()), limits) {
             return Ok((versions, Input::Stored(file)));
         }
         let (versions, object) = disk::object_in(path, &bytes, limits, pool)?;
-        if disk::is_file(path) {
+        if regular {
             return Err(disk::damaged(path));
         }
         Ok((versions, Input::Loaded(object)))
