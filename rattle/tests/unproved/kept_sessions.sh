@@ -477,6 +477,34 @@ idle_limit() {
         run empty without --disk-cache=off
         cmp with without || fail 'using the save after the last request gives another program'
     done
+
+    # Only resolving the macro tells the loader that it has to try top/d.rs.
+    title='a missing module named by an expansion when the session lets go'
+    at[low.more]='#[macro_export] macro_rules! first { ($name:ident) => { mod $name; }; }'
+    at[app.more]='mod top;'
+    mkdir top
+    put top.rs 'pub fn get() -> u8 { 1 }'
+    begin --watch --disk-cache=off --session-memory="$number"
+    built
+    started 0
+    {
+        echo 'low::first!(d); pub fn get() -> u8 { d::get() }'
+        printf '//'
+        head -c "$number" /dev/zero | tr '\0' ' '
+        echo
+    } > longer
+    mv longer top.rs
+    [[ $(answer 60) == failed ]] || fail 'it accepted the missing module'
+    until_it has_said 'this session has reached its limit'
+    [[ $(answer 0.5) == none ]] || fail 'it repeated the failure without an edit'
+    says_now > /dev/null
+    put top/d.rs 'pub fn get() -> u8 { 8 }'
+    built
+    [[ -x with ]] || fail 'adding the missing module gave no program'
+    end TERM
+    rm top/d.rs top.rs
+    rmdir top
+    at[app.more]= at[low.more]=
 }
 
 # A file appears after the cached helper has started but before the session can publish its program.
