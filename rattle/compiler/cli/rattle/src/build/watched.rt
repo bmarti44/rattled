@@ -107,6 +107,13 @@ impl Watch {
         self.looks.extend(found.looks);
     }
 
+    /// Keep all the earlier paths that the interrupted build didn't get to.
+    #[never_panics]
+    pub fn update(&mut self, later: Watch) {
+        self.is_torn |= later.is_torn;
+        self.looks.extend(later.looks);
+    }
+
     /// Then there is nothing to wait for.
     #[never_panics]
     pub fn is_empty(&self) -> bool {
