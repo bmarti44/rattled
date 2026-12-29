@@ -24,6 +24,8 @@ from itertools import groupby
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import proof_costs
+
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 # About how long a test takes with what it needs built, by Bazel's time limit for it.
 WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
@@ -294,6 +296,7 @@ def main(part, parts, *words):
         command += [*EVERYTHING, *how]
     command += options
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
+    watch = None if named else proof_costs.Watch(RATTLE)
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
     Path("first.json" if is_first else f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
@@ -307,6 +310,8 @@ def main(part, parts, *words):
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write("\n".join(lines) + "\n")
+    if watch:  # last, so that not even a hang there can cost a result
+        watch.record(all_events(events), Path(f"proofs-{part}.json.gz").resolve(), with_files=not is_first)
     return lines[0].startswith("FAIL")
 
 

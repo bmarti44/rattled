@@ -306,6 +306,7 @@ jobs:
             results-*.json
             part-*.json
             profile-*.gz
+            proofs-*.json.gz
 
   # ./dev merge can go on once this is green, while the same run does the rest. It takes no place on the large machine, and
   # only reads what the job `test` says after its first part.
