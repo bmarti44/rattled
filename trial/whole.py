@@ -16,8 +16,18 @@ from new import *
 HERE = Path.cwd()
 WAITS = """#!/bin/bash
 # The last step of the image reads two files that the compiler of stage A writes.
-[[ " $* " != *" --crate-name image "* ]] || until [ -e %s/build/ready ]; do sleep 0.1; done
-exec %s/bootstrap/for-musl.sh "$@"
+here=%s
+if [[ " $* " == *" --crate-name image "* ]]; then
+  until [ -e $here/build/ready ]; do sleep 0.1; done
+  if [ -e $here/build/pin ]; then
+    : > $here/build/alone
+    status=0
+    taskset -c "$(cat /sys/devices/system/cpu/cpu0/topology/thread_siblings_list)" $here/bootstrap/for-musl.sh "$@" || status=$?
+    rm $here/build/alone
+    exit $status
+  fi
+fi
+exec $here/bootstrap/for-musl.sh "$@"
 """
 IMAGE = """lay_out_image
 rm -f $workspace/{antt.shims,rattle.imports}
@@ -84,7 +94,7 @@ if __name__ == "__main__":
     print(f"{len(dropped)} crates have only proofs", flush=True)
     for stage in ("A", "F", "4", "5"):
         Path(f"build/stage{stage}").mkdir(parents=True, exist_ok=True)
-    Path("build/waits.sh").write_text(WAITS % (HERE, HERE))
+    Path("build/waits.sh").write_text(WAITS % HERE)
     os.chmod("build/waits.sh", 0o755)
     print("Stage 0", flush=True)
     plan(sys.argv[1])

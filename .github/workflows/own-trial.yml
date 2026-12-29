@@ -12,7 +12,7 @@ defaults:
 jobs:
   whole:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,9 +27,13 @@ jobs:
       - run: src/trial/setup.sh
       - run: cp -a src whole
       - name: From the whole compiler of an earlier commit
-        run: src/trial/whole.sh
+        run: src/trial/whole.sh whole
       - name: Where its time went
         run: python3 -I src/trial/analyze.py out/whole
+      - name: The same, with a core of its own for the image's last step
+        run: src/trial/whole.sh pinned PIN
+      - name: Where its time went
+        run: python3 -I src/trial/analyze.py out/pinned
       - name: The build from the seed as it is
         run: src/trial/old.sh
       - name: Are the results the same?

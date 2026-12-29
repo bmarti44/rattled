@@ -245,6 +245,31 @@ def plan(seed):
 
 # ---- Running them
 
+# With build/pin the image's last step has a core of its own, both its threads, and build/alone is there meanwhile.
+PIN, ALONE = Path("build/pin"), Path("build/alone")
+EVERY = os.sched_getaffinity(0)
+
+
+def processors():
+    """Where the steps may run now."""
+    if not (PIN.exists() and ALONE.exists()):
+        return EVERY
+    first = set()
+    for part in Path("/sys/devices/system/cpu/cpu0/topology/thread_siblings_list").read_text().strip().split(","):
+        low, _, high = part.partition("-")
+        first |= set(range(int(low), int(high or low) + 1))
+    return EVERY - first or EVERY
+
+
+def move(pid, processors):
+    """This process and all below it."""
+    try:
+        os.sched_setaffinity(pid, processors)
+        for child in Path(f"/proc/{pid}/task/{pid}/children").read_text().split():
+            move(int(child), processors)
+    except (OSError, ProcessLookupError):
+        pass
+
 
 def start(task):
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -278,15 +303,23 @@ def run():
     for task in tasks.values():
         if not task.needs:
             push(task)
-    done, began = 0, time.time()
+    done, began, here = 0, time.time(), EVERY
     while done < len(tasks):
-        while ready and (ready[0][3].slots == 0 or used < JOBS):
+        if here != (here := processors()):
+            print(f"  {(time.time() - began) / 60:.2f} min: the steps run on {sorted(here)}", flush=True)
+            for pid, task in running.items():
+                if task.slots:
+                    move(pid, here)
+        while ready and (ready[0][3].slots == 0 or used < min(JOBS, len(here))):
             task = heapq.heappop(ready)[3]
             stage = task.title.split()[0]
             if (stage.isdigit() or stage in "AF") and stage not in said and "last" not in task.title:
                 said.add(stage)
                 print(f"Stage {stage}", flush=True)
-            running[start(task)] = task
+            pid = start(task)
+            running[pid] = task
+            if task.slots and here != EVERY:
+                move(pid, here)
             used += task.slots
         pid, status = os.wait4(-1, 0)[:2]
         task = running.pop(pid)
