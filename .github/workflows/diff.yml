@@ -1,4 +1,4 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# Trial of the compiler's proofs and session memory on the same machine. This gives no verdict.
 
 name: Diff
 
@@ -6,10 +6,16 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: The crates' targets that end in .dev, with @ and the start of some functions' names if only those count, and after them the tests
+        default: >-
+          //compiler/cli/rattle:rattle.dev //compiler/cli:cli.dev
+          //tests/unproved:race_session_3600k
+          //tests/unproved:first_answer_test //tests/unproved:past_memory_test
+          //tests/unproved:kept_sessions_test //tests/unproved:kept_crates_test
+          //tests/release:run_test //tests/release:kept_test
 
 permissions:
+  actions: read # to take a compiler that an earlier run built
   contents: read
 
 defaults:
@@ -17,36 +23,38 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  proofs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 175
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 32
 
-      - name: Get their compilers
+      - name: Get the commit's compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+        run: tools/ci/get-compiler . trial
 
-      - name: Compare
+      - name: Check the proofs, measure the session and run the tests in turn
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          TARGETS: ${{ inputs.target }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          cd rattle
+          failed=0
+          for it in "${targets[@]}"; do
+            echo "######## $it, at $(date -u +%H:%M:%S)"
+            only=()
+            [[ $it != *@* ]] || only=(-- --only "${it#*@}")
+            it=${it%@*}
+            case $it in
+              *.dev) bazelisk run --noshow_progress --ui_event_filters=-info "$it" "${only[@]}" || { echo "$it: status $?"; failed=1; } ;;
+              *) bazelisk test --noshow_progress --test_output=all "$it" || { echo "$it: status $?"; failed=1; } ;;
+            esac
+          done
+          echo "done at $(date -u +%H:%M:%S)"
+          exit $failed
