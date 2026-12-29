@@ -133,6 +133,7 @@ echo "Stage 2"
 compile_with_prover build/last build/stage2
 
 echo "== the image"
+touch "$READY"
 make_image
 
 # stage NUMBER BUILDER OPTION...
