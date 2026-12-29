@@ -45,7 +45,7 @@ antt_files() {
 # said STEP CRATE ARGUMENT...: runs a step in the current folder, and keeps its status and what it says.
 said() {
   local status=0
-  "$RATTLE" "$1" --proved --crate-name "$2" --library-crates core --threads 4 --output "out/$2.$1" "${@:3}" 2> "out/$2.$1.errors" ||
+  AT="$number ${BASH_LINENO[*]}" "$RATTLE" "$1" --proved --crate-name "$2" --library-crates core --threads 4 --output "out/$2.$1" "${@:3}" 2> "out/$2.$1.errors" ||
     status=$?
   echo $status > "out/$2.$1.status"
   return $status
@@ -158,7 +158,7 @@ edited() {
   same_as_clean 'the first files' "clean-$number" "kept-$number"
   same_as_clean 'the last files' "clean-$number" "chain-$number"
   same_as_clean 'a mix' "clean-$number" "mixed-$number"
-  echo "$((SECONDS - began)) s"
+  echo "$((SECONDS - began)) s for number $number"
   most=
 }
 

@@ -15,7 +15,7 @@ tracking=(--untracked)
 logic=("${libraries[@]}")
 
 run() {
-  "$RATTLE" "$1" --crate-name app --library-crates app --threads 8 --output "$work/$1" "${logic[@]}" --logic-hashes "$hashes" "${tracking[@]}" "${@:2}"
+  AT="${BASH_LINENO[*]}" "$RATTLE" "$1" --crate-name app --library-crates app --threads 8 --output "$work/$1" "${logic[@]}" --logic-hashes "$hashes" "${tracking[@]}" "${@:2}"
 }
 
 step() {
@@ -777,7 +777,7 @@ refuses() {
 # Takes a step of a dependency, its source, and any options.
 dependency() {
   echo "$2" > "$work/lib.rt"
-  "$RATTLE" "$1" --crate-name lib --output "$work/lib.$1" "${logic[@]}" --logic-hashes "$hashes" \
+  AT="${BASH_LINENO[*]}" "$RATTLE" "$1" --crate-name lib --output "$work/lib.$1" "${logic[@]}" --logic-hashes "$hashes" \
     --checked-logic "$work/logic" "${tracking[@]}" "${@:3}" "$work/lib.rt"
 }
 
@@ -1002,7 +1002,7 @@ fi
 
 # All the steps for one program need the same limits, and a theorem says how much depth it needs.
 compile() {
-  "$RATTLE" "$1" --crate-name app --output "$work/$1" "${@:2}"
+  AT="${BASH_LINENO[*]}" "$RATTLE" "$1" --crate-name app --output "$work/$1" "${@:2}"
 }
 step contracts
 step theorem --contracts "$work/contracts" --max-type-depth 9

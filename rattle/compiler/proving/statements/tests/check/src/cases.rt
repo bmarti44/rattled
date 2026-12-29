@@ -244,6 +244,7 @@ fn has_outcome(build: &Build, title: &str, expected: &str) -> bool {
             && !build.errors.iter().any(|error| error.contains("IllFormed"))
     };
 
+    println!("CASE {title}: {expected}");
     if !has_it {
         println!("{title}: expected {expected}");
         for error in &build.errors {

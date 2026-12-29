@@ -21,6 +21,23 @@ done
 here=$work/programs
 out=$work/out
 mkdir -p "$out"
+
+# Trial: time each step of the compiler.
+export REAL_RATTLE=$(realpath "$RATTLE") TIMES=$(realpath "$work")/times
+cat > "$TIMES.sh" << 'TIMER'
+#!/bin/bash
+begin=$EPOCHREALTIME status=0
+/usr/bin/time -q -f '%e %U %S %M' -o "$TIMES.$$" "$REAL_RATTLE" "$@" || status=$?
+output=-
+for ((i = 1; i < $#; i++)); do [ "${!i}" != --output ] || { i=$((i + 1)); output=${!i}; }; done
+echo "TIME $begin $(tail -n 1 "$TIMES.$$") $status $1 ${output#"${TIMES%/*}/"} at ${AT:-}" >> "$TIMES"
+rm "$TIMES.$$"
+exit $status
+TIMER
+chmod +x "$TIMES.sh"
+RATTLE=$TIMES.sh
+echo "TIME $EPOCHREALTIME begin" >> "$TIMES"
+trap 'echo "ENDED with $? at $EPOCHREALTIME"; cat "$TIMES"; times; exit 1' EXIT
 cp -rL "$(dirname "$0")" "$here"
 cp -rL "$(dirname "$0")"/../../library/{access,alloc,arena,bump,core,global,heap,os,std} "$here"
 cp -rL "$(dirname "$0")"/../library/promised "$(dirname "$0")"/../../examples/handout "$here"
@@ -108,7 +125,7 @@ antt_files() {
 step() {
     local output=$out/${2##*/}.$1
     [[ ! -L $output ]] || own "$output" || return
-    "$RATTLE" $1 --library-crates $standard \
+    AT="${BASH_LINENO[*]}" "$RATTLE" $1 --library-crates $standard \
         --crate-name ${2##*/} --threads 8 --output "$output" ${unproved[$2]:-} "${@:3}"
 }
 

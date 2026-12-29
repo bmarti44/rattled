@@ -71,6 +71,7 @@ rattle_binary(
 logic_test(
     name = "cases_test",
     size = "large",
+    tags = ["exclusive"],
     args = [
         "--",
         "--test",

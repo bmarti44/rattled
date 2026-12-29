@@ -120,7 +120,7 @@ def _logic_test_impl(ctx):
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
     tools = [ctx.executable.compiler] if ctx.attr.compiler else []
     words = ["RATTLE=" + tool.short_path for tool in tools] + words
-    ctx.actions.write(script, "#!/bin/sh\nexec env %s\n" % " ".join(words + ['"$@"']), is_executable = True)
+    ctx.actions.write(script, ("#!/bin/sh\nexec env %s\n" if ctx.attr.compiler else "#!/bin/bash\n/usr/bin/time -v env %s 2>&1 | while IFS= read -r line; do echo \"TIME $EPOCHREALTIME $line\"; done\nexit 1\n") % " ".join(words + ['"$@"']), is_executable = True)
     return [DefaultInfo(executable = script, runfiles = ctx.runfiles([ctx.executable.program, hashes] + tools + ctx.files.data + ctx.files._logic))]
 
 logic_test = rule(

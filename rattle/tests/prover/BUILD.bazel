@@ -14,7 +14,8 @@ _CORE = ["//library/core:core_files"]
 [
     logic_test(
         name = name + "_test",
-        size = size,
+        size = "enormous",
+        tags = ["exclusive"],
         compiler = "//bazel:rattle",
         data = data + ["steps.sh"],
         program = name + ".sh",
