@@ -41,7 +41,7 @@ done
 echo "ANTT-CORE's own tests"; in_side head cargo test -q -p antt-core 2>&1 | grep -a "^test result\|FAILED\|panicked"
 sudo apt-get install -y -q strace > /dev/null 2>&1
 mkdir -p /tmp/all
-in_side head /tmp/target-head/release/antt check --cache-dir /tmp/all lib > $out/check.log 2>&1 || tail -5 $out/check.log
+in_side head env ANTT_CACHE_DIR=/tmp/all /tmp/target-head/release/antt check lib > $out/check.log 2>&1 || tail -5 $out/check.log
 find /tmp/all -name '*.oantt' | wc -l
 one=$(find /tmp/all -name '*.oantt' -path '*Path*' | sort | head -1); one=${one:-$(find /tmp/all -name '*.oantt' | sort | head -1)}
 mkdir -p /tmp/one; cp "$one" /tmp/one/; echo "one file: $one"
