@@ -34,7 +34,7 @@ GUARDS = {
     "the process that goes on doesn't grow": ("held", [(HELD, "        *lock(&LAST) = Some(stepped.clone());\n", "        std::mem::forget(vec![1u8; 1 << 20]);\n        *lock(&LAST) = Some(stepped.clone());\n")]),
     "axioms: neither side compares": ("held", AXIOMS),
     "axioms: the parent has none": ("held", [CLEARS]),
-    "axioms: the parent has one, and neither side compares": ("held", [*AXIOMS, CLEARS]),
+    "axioms: the parent has one, and neither side compares": ("held", [*AXIOMS, CLEARS], "an axiom below"),
     "the lower crates are the parent's": ("held", [(PARKED, "(sums(met.as_ref()) != sums(self.table.interfaces())).then_some", "false.then_some")]),
     "the folders' texts are the parent's": ("held", [(HELD, "            && self.project.hashed.is_as(&project.hashed)\n", "\n")]),
     "a report has its hash": ("facade", [(HELD, "if Sha256::digest(rest).0 != *hash {", "if Sha256::digest(rest).0 != *hash && false {")]),
@@ -44,12 +44,12 @@ GUARDS = {
 }
 
 
-def test(which):
+def test(which, case=None):
     words = ["cargo", "test", "--release", *TESTS[which]]
     if which != "copies":
         words += ["--manifest-path", str(IMAGE / "Cargo.toml")]
     try:
-        done = subprocess.run(words, capture_output=True, text=True, errors="replace", check=False, env=ENV, timeout=300 if which == "copies" else 1500)
+        done = subprocess.run(words, capture_output=True, text=True, errors="replace", check=False, env={**ENV, **({"HELD_TEST_CASE": case} if case else {})}, timeout=300 if which == "copies" else 1500)
     except subprocess.TimeoutExpired as it:
         return "hangs", str(it.stdout)[-1500:]
     said = done.stdout + done.stderr
@@ -67,7 +67,7 @@ def main():
         good &= color == "green"
     if not good:
         sys.exit("the tests aren't green with all guards")
-    for name, (which, edits) in GUARDS.items():
+    for name, (which, edits, *case) in GUARDS.items():
         before = {}
         for file, old, new in edits:
             path = Path(file)
@@ -76,7 +76,7 @@ def main():
             if text.count(old) != 1:
                 sys.exit(f"{name}: {file} has {text.count(old)} of {old!r}")
             path.write_text(text.replace(old, new))
-        color, said = test(which)
+        color, said = test(which, *case)
         for path, text in before.items():
             path.write_text(text)
         why = [it for it in said.splitlines() if "panicked" in it or "left:" in it or "right:" in it or "error" in it or it.startswith(("round", "== "))]
