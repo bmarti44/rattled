@@ -129,6 +129,7 @@ impl Kept {
                 stem: String::from(stem),
                 limits,
                 watch: Mutex::new(Watch::new()),
+                earlier: Watch::new(),
                 noticed: false,
                 is_unread: true,
             }),
@@ -184,6 +185,14 @@ impl Kept {
         }
     }
 
+    /// An answer makes this build's own list of reads final, even if the build failed.
+    #[never_panics]
+    pub fn answered(&mut self) {
+        if let Origin::Built(files) = &mut self.origin {
+            files.earlier = Watch::new();
+        }
+    }
+
     /// One last watch needs only the answers to file lookups. Include the other names that a
     /// module might have, and the paths that were absent. The caller checks for edits again
     /// after this, while it still has the sources of the build that gave the last answer.
@@ -191,14 +200,23 @@ impl Kept {
     #[unconfined]
     pub fn watch_after(&mut self, listed: &Crate<'_>, pool: &Pool, found: &mut Found) {
         match &mut self.origin {
-            Origin::Built(files) => files.watch.lock().add_to(found),
+            Origin::Built(files) => {
+                // The interface may already be new while nothing has yet asked for the
+                // object. A newer observation of a path always wins.
+                let mut latest = Found::new();
+                files.watch.lock().add_to(&mut latest);
+                files.earlier.take(latest, false);
+                files.earlier.add_to(found);
+            }
             Origin::Source(session)
                 if session.has_every_file()
                     && self.sources.outcome().is_ok()
                     && !session.modules().iter().any(|module| module.may_include_files()) =>
             {
                 for module in session.modules() {
-                    found.note(module.path(), cache::look_at(module.path()).0);
+                    // The module can be the large edit that filled the session. Hash what
+                    // we already hold, without opening it and making a second copy.
+                    found.note(module.path(), Answer::as_read(module.text_as_read().as_bytes()));
                     for path in module.rival_paths() {
                         found.note(&path, cache::look_at(&path).0);
                     }
@@ -380,6 +398,9 @@ struct BuiltFiles {
     limits: CompilationConfig,
     /// Only files the build used, including failed reads. A parallel look borrows the crate through a shared reference.
     watch: Mutex<Watch>,
+    /// Kept until this request has an answer. If the next reader can't start, an edit
+    /// of a file we hadn't reached yet can still let the session recover.
+    earlier: Watch,
     /// A parallel look found an edit that the session still needs to hear of.
     noticed: bool,
     /// Whether the files have changed since a build last got as far as this crate.
@@ -404,7 +425,8 @@ impl BuiltFiles {
         }
         if std::mem::replace(&mut self.is_unread, false) {
             self.noticed = false;
-            *self.watch.lock() = Watch::new();
+            let previous = std::mem::replace(&mut *self.watch.lock(), Watch::new());
+            self.earlier.update(previous);
             return true;
         }
         false
