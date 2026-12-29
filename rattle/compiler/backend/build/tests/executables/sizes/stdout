@@ -6,6 +6,8 @@ fixed: functions of core at most 22: true
 fixed: with the emptied ones at most 210: true
 whole: built 14
 whole: app::count# code true, thunk false
+whole O3 with std: built 14
+whole O3 with std: library framed a thousand at most 200: true
 separate: built 14
 separate: app::count# code true, thunk true
 one pass called: thunk false, descriptor false
