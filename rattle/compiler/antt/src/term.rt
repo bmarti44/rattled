@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a tactic's call may have `only`, and a term can be copied.
+// Changed by the Rattled project: a tactic's call may have `only`, and a term can be copied and hashed.
 
 //! The terms that the compiler generates.
 
@@ -12,6 +12,7 @@ ghost {
 ghost { from RattleLemmas.Lists use sum_by };
 
 mod copies;
+mod hashed;
 mod walks;
 
 use crate::{Level, Snippet};

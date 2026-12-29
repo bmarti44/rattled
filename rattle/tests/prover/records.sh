@@ -2,8 +2,8 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# Counts the functions whose proofs one process makes again after each edit. None of these may need a check to run
-# again.
+# Counts the functions whose proofs one process makes again after each edit. A check runs again only if antt refuses
+# something that was kept, and `again` says of which functions.
 source "$(dirname "$0")/session.sh"
 
 cat > "$app" <<'END'
@@ -79,18 +79,26 @@ edited 'a hidden field more' "$hidden" "${more/λ n./λ n _.}" "$all told half t
 # The body of an `async fn` runs in its future. Another function's edit can begin a cycle with it, which needs a size
 # then. These have none, so that check fails, as a new process's does.
 cycle='pub async fn turns(n: u8) -> u8 total_if { ⊤ } { if n == 0 { 0 } else { again(n / 2) } }
-pub async fn other(n: u8) -> u8 total_if { ⊤ } { n }
-pub fn again(n: u8) -> u8 total_if { ⊤ } {
-    let mut future = other(n);
+pub fn again(n: u8) -> u8 total_if { ⊤ } { n }'
+polls='{
+    let mut future = turns(n);
     let mut context = core::task::Context::from_waker(core::task::Waker::noop());
     match core::future::Future::poll(&pin mut future, &mut context) {
         core::task::Poll::Ready(it) => it,
         core::task::Poll::Pending => 0,
     }
 }'
-edited 'futures' '// end' "$cycle"$'\n// end' "turns other $all told half text size listed again"
-edited 'a cycle through a future' 'future = other(n)' 'future = turns(n)' 'turns told again' '' failed
-edited 'the cycle ends' 'future = turns(n)' 'future = other(n)' 'told'
+all_of_them="turns $all told half text size listed again"
+edited 'futures' '// end' "$cycle"$'\n// end' "$all_of_them"
+edited 'a cycle through a future' 'fn again(n: u8) -> u8 total_if { ⊤ } { n }' "fn again(n: u8) -> u8 total_if { ⊤ } $polls" \
+  'turns told again' '' failed
+edited 'the cycle ends' "$polls" '{ n }' 'told'
+# Whoever polls a future names what it hides. So beside a kept one, a mistake is told only once nothing is kept.
+again='turns high alone asks sure half text size listed again'
+edited 'a body that is wrong beside a future' 'x + 2 }' 'x + 1 }' "$all_of_them" '' failed
+again=''
+edited 'that one, mended' 'x + 1 }' 'x + 2 }' "$all_of_them"
+edited 'nothing after that, beside a future' '// top' '// top' 'told'
 
 # In the dialect, a crate's panics say where they are. A proof holds for any places, so it is kept when they move.
 # `moved` compares with the check that made the proof.
