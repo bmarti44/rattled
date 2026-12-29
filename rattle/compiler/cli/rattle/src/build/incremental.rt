@@ -198,7 +198,7 @@ impl Build {
                 Some(mut session) => session.has_said(&reply),
                 None => false,
             };
-            match self.answer_and_wait(&reply, is_said, arguments.watches, listed, pool) {
+            match self.answer_and_wait(&reply, is_said, arguments, listed, pool) {
                 Ok(true) => {}
                 Ok(false) if reply.is_built => {
                     self.saver.finish();
@@ -218,17 +218,17 @@ impl Build {
         &mut self,
         reply: &Reply,
         is_said: bool,
-        watches: bool,
+        arguments: &Arguments<'_>,
         listed: &[Crate<'_>],
         pool: &Pool,
     ) -> io::Result<bool> {
         if !is_said {
-            reply.print()?;
+            reply.print(arguments)?;
             if reply.is_built {
                 self.saver.note_build();
             }
         }
-        if watches {
+        if arguments.watches {
             self.wait_for_change(listed, pool);
             return Ok(true);
         }

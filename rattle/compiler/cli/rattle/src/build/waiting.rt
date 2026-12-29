@@ -4,6 +4,9 @@
 
 //! When a session builds again, and what it answers.
 
+use crate::notes;
+use cli::arguments::Arguments;
+use cli::disk;
 use limits::{WATCH_LONGEST_LOOK_MILLISECONDS, WATCH_PAUSE_MILLISECONDS, WATCH_PAUSE_PER_LOOK};
 use std::io::{self, Read, Write};
 use std::thread;
@@ -51,7 +54,10 @@ pub struct Reply {
 impl Reply {
     #[never_panics]
     #[unconfined]
-    pub fn print(&self) -> io::Result<()> {
+    pub fn print(&self, arguments: &Arguments<'_>) -> io::Result<()> {
+        if let Some(line) = notes::about_target(arguments) {
+            io::stderr().write_all(disk::note_of(line).as_bytes())?;
+        }
         io::stderr().write_all(&self.words)?;
         say(self.is_built)
     }

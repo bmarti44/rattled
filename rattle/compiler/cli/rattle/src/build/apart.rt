@@ -31,7 +31,7 @@ pub fn run(arguments: &Arguments<'_>, starter: &Starter, answered: Option<Sessio
     loop {
         if !waits {
             session.build(arguments, starter, Wish::Build)?;
-            session.answer()?;
+            session.answer(arguments)?;
             // The build is over, so nothing here needs memory for a while.
             std::alloc::release_kept();
         }
@@ -89,7 +89,7 @@ impl Session {
         if !matches!(session.build(arguments, starter, Wish::First), Ok(End::Built)) {
             return Ok(None);
         }
-        session.answer()?;
+        session.answer(arguments)?;
         Ok(Some(session))
     }
 
@@ -120,7 +120,7 @@ impl Session {
             {
                 return true;
             }
-            if let Err(error) = self.answer() {
+            if let Err(error) = self.answer(arguments) {
                 leave(Err(error));
             }
             drop(turn);
@@ -216,12 +216,12 @@ impl Session {
 
     #[never_panics]
     #[unconfined]
-    fn answer(&self) -> Result<(), String> {
+    fn answer(&self, arguments: &Arguments<'_>) -> Result<(), String> {
         if let Some(why) = &self.retried {
             disk::note(why)?;
         }
         self.last
-            .print()
+            .print(arguments)
             .map_err(|error| format!("error: can't use a standard stream: {error}"))
     }
 
