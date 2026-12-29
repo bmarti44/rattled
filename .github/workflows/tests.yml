@@ -196,6 +196,7 @@ jobs:
             results-*.json
             part-*.json
             profile-*.gz
+            proofs-*.json.gz
 
       - name: Say which proofs were taken, and pack them if some are new
         id: proofs
