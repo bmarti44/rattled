@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the plan's lists share one walk over all items.
 
 //! The types that state facts of their values, and what the proof of that may use.
 
@@ -8,11 +9,11 @@ use antt::Term;
 use base::ItemId;
 use statements::Summaries;
 use std::collections::BTreeSet;
-use types::ClosedItems;
+use types::ItemRef;
 
-pub fn find_all(items: ClosedItems<'_>, summaries: &Summaries) -> BTreeSet<ItemId> {
+pub fn find_all(items: &[ItemRef<'_>], summaries: &Summaries) -> BTreeSet<ItemId> {
     let mut all = BTreeSet::new();
-    for item in items.all() {
+    for &item in items {
         if let Some(ty) = statements::type_with_facts(summaries, item) {
             all.insert(ty.id());
         }
