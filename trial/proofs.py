@@ -2,6 +2,7 @@
 
 Bazel first makes the inputs with each compiler, in a folder of its own, and prints the commands. Those run again here, alone."""
 
+import hashlib
 import os
 import re
 import shlex
@@ -20,7 +21,7 @@ ROUNDS = dict(zip(STEPS, map(int, sys.argv[1:])))
 
 def command(log, label):
     """The words of this crate's theorem step, its folder and its variables."""
-    found = [it for it in log.split("SUBCOMMAND: # ")[1:] if it.startswith(f"{label} [") and "mnemonic: RattleTheorem]" in it.split("\n")[0]]
+    found = [it for it in log.split("SUBCOMMAND: # ")[1:] if it.split(" [action ", 1)[0].split()[-1] == label and "mnemonic: RattleTheorem]" in it.split("\n")[0]]
     if len(found) != 1:
         sys.exit(f"{len(found)} theorem steps of {label}")
     text = re.search(r"\n\((cd .*?)\)\n(?:#|$)", found[0], re.S)[1].replace("\\\n", " ")
@@ -50,7 +51,9 @@ def run(variant, folder, variables, words):
         sys.exit(f"{variant}: status {status}\n{said[-3000:].decode(errors='replace')}")
     if not Path(words[at]).stat().st_size:
         sys.exit(f"{variant}: an empty theorem")
-    return seconds, used.ru_utime + used.ru_stime, used.ru_maxrss / 1024
+    with open(words[at], "rb") as theorem:
+        digest = hashlib.file_digest(theorem, "sha256").hexdigest()
+    return seconds, used.ru_utime + used.ru_stime, used.ru_maxrss / 1024, digest
 
 
 logs = {}
@@ -68,6 +71,7 @@ for variant in VARIANTS:
     logs[variant] = done.stderr
     print(f"{variant}: Bazel took {(time.monotonic() - began) / 60:.1f} min for the inputs and each step once", flush=True)
 
+different = []
 for step, label in STEPS.items():
     commands = {it: command(logs[it], label) for it in VARIANTS}
     numbers = {it: [] for it in VARIANTS}
@@ -76,8 +80,15 @@ for step, label in STEPS.items():
         for variant in VARIANTS[shift:] + VARIANTS[:shift]:
             numbers[variant].append(run(variant, *commands[variant]))
             print(f"   {step}, {variant}: {numbers[variant][-1][0]:.2f} s, processor {numbers[variant][-1][1]:.2f} s", flush=True)
+    digests = {it[3] for runs in numbers.values() for it in runs}
+    print(f"{step}: theorem digests {sorted(digests)}", flush=True)
+    if len(digests) != 1:
+        different.append(step)
     base = [statistics.median(it[at] for it in numbers["plain"]) for at in (0, 1)]
     for variant, all_of in numbers.items():
         wall, used, mib = (statistics.median(it[at] for it in all_of) for at in range(3))
         print(f"{step}, {variant}: {wall:.2f} s ({100 * (wall / base[0] - 1):+.1f}%), processor {used:.2f} s ({100 * (used / base[1] - 1):+.1f}%), "
               f"{mib:.0f} MiB, medians of {len(all_of)}", flush=True)
+
+if different:
+    sys.exit(f"Theorems differed for {different}")

@@ -1,4 +1,4 @@
-# Throwaway: other splits of the optimized image's work, how long each takes to build, and how fast proofs are with each.
+# Throwaway. Measure proof time with the three compilers made by the previous trial on this same source.
 name: Source trial
 on:
   push:
@@ -12,7 +12,7 @@ defaults:
 jobs:
   image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 355
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,31 +20,26 @@ jobs:
           path: src
       - run: lscpu | grep -E 'Model name|L2|L3'
       - run: src/tools/ci/make-room 40
-      - name: Build from the seed
+      - name: Check all three compilers against the first trial's build log
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 52363612890 --repo "$GITHUB_REPOSITORY" --name whole --dir given
-          zstd -dq given/seed.zst -o seed
-          [ "$(sha256sum < seed)" = "fa05c823f8fc06f4b84e2ccec85deaad887f106b1888ab3a33191a9860458e31  -" ]
-          chmod +x seed
-          (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
-          src/tools/ci/measure.py bootstrap src/rattle/bootstrap.sh "$PWD/seed"
-      - name: The image in each split, and a compiler with each
-        run: src/trial/image.sh
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: compilers
-          path: |
-            compilers
-            out
-          retention-days: 7
-          if-no-files-found: ignore
+          gh run download 52474133784 --repo "$GITHUB_REPOSITORY" --name compilers --dir previous
+          mkdir compilers
+          for it in plain elab-16 thin-16; do
+            cp "previous/compilers/$it" "compilers/$it"
+          done
+          sha256sum --check <<'SUMS'
+          d0adc0cff3ffe8e6b73351e2ecb160b4fbde33ed4849f58d3ee24961e4f8f96b  compilers/elab-16
+          53a035600ff882069ade3c06cf8b9f591aaa70593aedc3a3455f3d5b66a0b27c  compilers/plain
+          0227a15d9a679b32a56478fe239fd639fd47ac754fbbedfc8b33b45d4d6c3644  compilers/thin-16
+          SUMS
+          chmod +x compilers/*
       - name: Three theorem steps with each
         run: |
+          mkdir -p out src/rattle/build
           cp -r src/trial/small src/rattle/trial_small
-          python3 -I src/trial/proofs.py 9 3 2
+          python3 -I src/trial/proofs.py 9 3 3
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
