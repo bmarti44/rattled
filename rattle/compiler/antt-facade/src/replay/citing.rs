@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an item may come from the piece that declares it.
 
 //! A definition's levels, and the items that it cites at them.
 
@@ -17,7 +18,6 @@ use antt_elab::build::Level;
 use antt_elab::build::Node;
 use antt_elab::build::Pat;
 use antt_elab::build::Var;
-use antt_elab::names::Name;
 use antt_elab::names::NameRef;
 use antt_elab::plugin::Refusal;
 use antt_elab::scope::GlobalKind;
@@ -265,7 +265,7 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
             is_imported: self.import_of(module, item).is_some(),
             is_in_folder: own.folders.contains(module),
             is_authors: own.authors.contains(module),
-            fixed: self.exported_at(module, &name(item, at)?),
+            fixed: self.exported_at(module, item, at)?,
             floor: own.cited_floors.get(&(module.clone(), item.to_string())),
         })
     }
@@ -390,21 +390,22 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
     /// antt's name for the module that has the item, unless it is this one.
     pub(super) fn import_of(&self, module: &Path, item: &str) -> Option<&'m String> {
         if *module == self.module.path {
-            self.module.below.get(item)
-        } else {
-            self.module.imports.get(module)
+            return self.module.below.get(item);
         }
+        let direct = &self.module.direct;
+        let piece = (!direct.is_empty()).then(|| direct.get(&(module.clone(), item.to_string())));
+        piece.flatten().or_else(|| self.module.imports.get(module))
     }
 
     /// The `{3}` of an item that its module exports by `pub from M {3} use item`.
-    pub(super) fn exported_at(&mut self, module: &Path, item: &Name) -> Passes {
-        let Some(import) = self.module.imports.get(module) else {
-            return Passes::default();
+    pub(super) fn exported_at(&mut self, module: &Path, item: &str, at: Span) -> Result<Passes, Refusal> {
+        let import = self.import_of(module, item).filter(|_| *module != self.module.path);
+        let Some(import) = import else {
+            return Ok(Passes::default());
         };
-        let rows = self.filling.named(import, item);
-        rows.first()
-            .map(|row| fixed_levels(&row.passes))
-            .unwrap_or_default()
+        let rows = self.filling.named(import, &name(item, at)?);
+        let passes = rows.first().map(|row| fixed_levels(&row.passes));
+        Ok(passes.unwrap_or_default())
     }
 
     /// Returns the first item of this name, and all of them. Constructors may share a name, and antt
