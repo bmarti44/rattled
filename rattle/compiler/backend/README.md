@@ -1,6 +1,6 @@
 # The backend
 
-<!-- Changed by the Rattled project: a dev build in one process can compile each crate by itself. -->
+<!-- Changed by the Rattled project: a dev build in one process can have a cache on the disk. -->
 
 The backend takes MIR to an executable. A preset chooses its passes and its code generator.
 
@@ -51,7 +51,9 @@ There is one ABI, so `rattle link` takes baseline objects above specialized ones
 rattle build --unproved --crate-name app --output app core=core.rti lib=lib/lib.rt,core app=main.rt,core,lib
 ```
 
-This is the fastest clean build. It checks no proof, so no theorem covers it. The crates that it has the source of are specialized together. With `--disk-cache=on`, each of them gets the object that `object` would give it, so its code is the same whatever is above it, unless one names less of `core` and `std` than another below it. With `--baseline` it gives the executable that `object` and `link` would. At O3 it compiles every crate, as a verdict does.
+This is the fastest clean build. It checks no proof, so no theorem covers it. The crates that it has the source of are specialized together. With `--baseline` it gives the executable that `object` and `link` would. At O3 it compiles every crate, as a verdict does.
+
+With `--disk-cache=on`, a dev build of several crates gives each of them the four files that the steps would give it, so they are the same whatever is above it. It keeps them in the user's [cache](../cli/src/cache.rt), and takes those of each crate whose source is the same and that would see the same of the crates below it. If anything but a mistake in a source stops such a build, it runs a second time without the cache, and says so. That happens with a function that can't be compiled too, even if nothing uses it. It has no cache if one crate names less of `core` and `std` than another below it, and says that too.
 
 In a dev build and at O3, a `dyn` or a function pointer may also lead to a specialized copy, which is put behind its descriptor before `main`. That holds for one that a static holds, too. A generic method that is called through a `dyn` stays shared.
 

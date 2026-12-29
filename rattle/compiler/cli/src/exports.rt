@@ -84,9 +84,9 @@ impl Export {
     /// What a crate of this process exports, in the form of its file. So the crates above it find there what
     /// they would find in the file.
     #[unconfined]
-    pub fn made(name: &str, limits: CompilationConfig, parts: Parts) -> Self {
+    pub fn made(name: &str, versions: Versions, limits: CompilationConfig, parts: Parts) -> Self {
         let mut file = Vec::new();
-        for mut chunk in chunks_of(Versions::none(), limits, parts) {
+        for mut chunk in chunks_of(versions.copy(), limits, parts) {
             file.append(&mut chunk);
         }
         let held = Arc::new(file);
@@ -95,8 +95,20 @@ impl Export {
             path: String::from(name),
             held: Some(held),
             limits,
-            versions: Versions::none(),
+            versions,
             listed,
+        }
+    }
+
+    pub fn versions(&self) -> &Versions {
+        &self.versions
+    }
+
+    /// The whole file, if this process has made it.
+    pub fn bytes(&self) -> &[u8] {
+        match &self.held {
+            Some(file) => file.as_slice(),
+            None => &[],
         }
     }
 

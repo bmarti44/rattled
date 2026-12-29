@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a source's last step also knows the limits that an export records.
+// Changed by the Rattled project: a build with a cache on the disk adds crates in rounds.
 
 //! Starts each step of a crate as soon as what it needs is there.
 //!
@@ -150,7 +150,10 @@ impl<'a> Schedule<'a> {
         let open = Step::Open(listed, self.limits, self.effort, self.scratches.share());
         add_step(&mut self.ready, on_chain(listed), open);
         if listed.built().is_some() {
-            self.built.insert(listed.name);
+            // Which crates come from the disk's cache differs, and what all share loads only once.
+            if listed.package.is_none() {
+                self.built.insert(listed.name);
+            }
             return;
         }
 
@@ -165,6 +168,15 @@ impl<'a> Schedule<'a> {
         self.waiting
             .insert(listed.name, Waiting { parsed, missing });
         self.start_bases();
+    }
+
+    /// For a built crate whose interfaces nothing needs.
+    #[never_panics]
+    pub fn add_code(&mut self, listed: &'a Crate<'a>) {
+        if let Some(stem) = listed.built() {
+            let input = Input::Built(listed.position, stem, self.limits, None);
+            self.add_finish(input, usize::MAX, listed.position);
+        }
     }
 
     #[never_panics]
@@ -237,6 +249,14 @@ impl<'a> Schedule<'a> {
         Ok(finished.into_iter().map(|it| it.1).collect())
     }
 
+    /// What came of the crates that are finished since the last time, and all errors in opening or in an interface.
+    #[never_panics]
+    pub fn take_round(&mut self) -> (Vec<Finished>, BTreeMap<usize, String>) {
+        self.note_damage();
+        let finished = mem::replace(&mut self.finished, Vec::new());
+        (finished, mem::replace(&mut self.errors, BTreeMap::new()))
+    }
+
     /// It shows only when an item is first used, and counts as an error in opening the crate.
     #[never_panics]
     fn note_damage(&mut self) {
@@ -251,15 +271,11 @@ impl<'a> Schedule<'a> {
     /// The largest goes first, so that the threads end at about the same time.
     #[never_panics]
     fn add_finish(&mut self, input: Input<'a>, size: usize, position: usize) {
-        let (limits, level) = (self.limits, self.level);
+        let level = self.level;
         add_step(
             &mut self.ready,
             (FINISHING, usize::MAX - size, position),
-            Step::Finish(Finish {
-                input,
-                limits,
-                level,
-            }),
+            Step::Finish(Finish { input, level }),
         );
     }
 
@@ -281,7 +297,7 @@ impl<'a> Schedule<'a> {
                 }
                 self.publish(listed.name, interfaces.clone());
                 self.start_bases();
-                let input = Input::Built(listed.position, stem, interfaces);
+                let input = Input::Built(listed.position, stem, self.limits, interfaces);
                 self.add_finish(input, usize::MAX, listed.position);
             }
         }

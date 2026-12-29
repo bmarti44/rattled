@@ -23,9 +23,9 @@ use pool::Pool;
 
 /// The kinds of bodies that a dependent copies. An export has the version of its kind. A file of all
 /// the bodies has both, and so does the object that is made from it.
-const EXPORTED: &str = "exported bodies";
+pub(crate) const EXPORTED: &str = "exported bodies";
 
-const ALL: &str = "all bodies";
+pub(crate) const ALL: &str = "all bodies";
 
 #[never_panics]
 #[unconfined]

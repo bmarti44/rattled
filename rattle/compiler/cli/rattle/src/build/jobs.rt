@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: code that no theorem covers has checks, and nothing proves it, and a dev
-// build can compile each source by itself.
+// Changed by the Rattled project: code that no theorem covers has checks, and nothing proves it, and a build with a cache on
+// the disk makes what the single steps make.
 
 //! What a build does with each crate.
 
 use super::crates::{Crate, Interfaces};
+use super::package::Made;
 use crate::bodies::read_own;
 use base::ItemId;
 use cli::arguments::Level;
@@ -16,7 +17,7 @@ use engine::Mode;
 use files::Disk;
 use limits::{CompilationConfig, EffortConfig};
 use link_versions::Versions;
-use mir_library::{Bodies, Layouts, Visible};
+use mir_library::{Bodies, Layouts};
 use object::Object;
 use pool::Pool;
 use resolve::Interface;
@@ -61,6 +62,8 @@ fn run_once<J: Job>(cell: &Mutex<Option<J>>, pool: &Pool) -> Option<J::Output>
 pub struct Parsed<'a> {
     pub listed: &'a Crate<'a>,
     session: Box<Session>,
+    /// If the disk's cache is to have the crate, the versions of the interfaces below it, and its own interfaces.
+    to_keep: Option<(Versions, Interfaces)>,
 }
 
 impl Parsed<'_> {
@@ -108,7 +111,12 @@ pub fn open<'a>(
     let mut session = new_session(Mode::OneShot, listed, limits, effort);
     session.share_scratches(scratches);
     load(&mut session, listed, pool)?;
-    Ok(Opened::Source(Parsed { listed, session }))
+    let to_keep = None;
+    Ok(Opened::Source(Parsed {
+        listed,
+        session,
+        to_keep,
+    }))
 }
 
 #[never_panics]
@@ -133,7 +141,11 @@ pub fn new_session(
 #[never_panics]
 #[unconfined]
 pub fn load(session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> Result<(), String> {
-    match session.load(&Disk, listed.path, pool) {
+    let outcome = match listed.package {
+        Some(package) => session.load(&package.looks, listed.path, pool),
+        None => session.load(&Disk, listed.path, pool),
+    };
+    match outcome {
         Ok(()) => Ok(()),
         Err((path, error)) => Err(format!("error: {}", messages::load_error(&path, &error))),
     }
@@ -142,7 +154,11 @@ pub fn load(session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> Result<()
 #[never_panics]
 #[unconfined]
 pub fn load_asked(session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> Result<(), String> {
-    match session.load_asked(&Disk, listed.path, pool) {
+    let outcome = match listed.package {
+        Some(package) => session.load_asked(&package.looks, listed.path, pool),
+        None => session.load_asked(&Disk, listed.path, pool),
+    };
+    match outcome {
         Ok(()) => Ok(()),
         Err((path, error)) => Err(format!("error: {}", messages::load_error(&path, &error))),
     }
@@ -172,15 +188,22 @@ impl<'a> Exchange<'a> {
         let Exchange { mut parsed, below } = self;
         import(&mut parsed.session, &below);
         parsed.session.share_object_with(&parsed.listed.partners);
-        if parsed.listed.is_alone {
+        if parsed.listed.package.is_some() {
             parsed.session.omit_library();
         }
         load_asked(&mut parsed.session, parsed.listed, pool)?;
-        let own = if parsed.listed.is_wanted {
+        let mut own = if parsed.listed.is_wanted {
             Some(export(&mut parsed.session, pool)?)
         } else {
             None
         };
+        if parsed.listed.package.is_some()
+            && let Some(made) = own.take()
+        {
+            let made = made.recording();
+            parsed.to_keep = Some((Interfaces::used_by_an_object(&below.all), made.clone()));
+            own = Some(made);
+        }
         Ok((parsed, own))
     }
 }
@@ -236,15 +259,15 @@ pub fn export(session: &mut Session, pool: &Pool) -> Result<Interfaces, String> 
 #[derive(Drop)]
 pub struct Finish<'a> {
     pub input: Input<'a>,
-    pub limits: CompilationConfig,
     pub level: Level,
 }
 
 #[derive(Drop)]
 pub enum Input<'a> {
     Source(Parsed<'a>),
-    /// Its position, its files' path, and its interfaces if any crate wants them.
-    Built(usize, &'a str, Option<Interfaces>),
+    /// Its position, its files' path, the limits that they have to record, and its interfaces if
+    /// any crate wants them.
+    Built(usize, &'a str, CompilationConfig, Option<Interfaces>),
 }
 
 /// A crate's position, and what came of it.
@@ -253,8 +276,10 @@ pub type Finished = (usize, Result<Compiled, String>);
 #[derive(Drop)]
 pub enum Compiled {
     Code(Object),
-    /// With the ids that it has or names, and what it exports if it is compiled by itself and others need it.
-    ToOptimize(Bodies, Vec<ItemId>, Option<Export>),
+    /// With the ids that it has or names.
+    ToOptimize(Bodies, Vec<ItemId>),
+    /// For the disk's cache.
+    ToKeep(Made),
     /// Read from files. In a dev build, it has what the crate exports.
     Built(Versions, stored::Input, Option<Export>),
     /// Read from a file, for O3 to compile again.
@@ -265,14 +290,10 @@ impl Finish<'_> {
     #[never_panics]
     #[unconfined]
     pub fn run(self, pool: &Pool) -> Finished {
-        let Finish {
-            input,
-            limits,
-            level,
-        } = self;
+        let Finish { input, level } = self;
         let mut parsed = match input {
             Input::Source(parsed) => parsed,
-            Input::Built(position, stem, wanted) => {
+            Input::Built(position, stem, limits, wanted) => {
                 return (position, read(stem, limits, &wanted, level, pool));
             }
         };
@@ -284,7 +305,7 @@ impl Finish<'_> {
         } else {
             pool
         };
-        (position, compile(&mut parsed, limits, level, pool))
+        (position, compile(&mut parsed, level, pool))
     }
 }
 
@@ -334,28 +355,20 @@ fn read_code(
 
 #[never_panics]
 #[unconfined]
-fn compile(
-    parsed: &mut Parsed<'_>,
-    limits: CompilationConfig,
-    level: Level,
-    pool: &Pool,
-) -> Result<Compiled, String> {
+fn compile(parsed: &mut Parsed<'_>, level: Level, pool: &Pool) -> Result<Compiled, String> {
     let (listed, session) = (parsed.listed, &mut *parsed.session);
     if let Level::Baseline = level {
         let outcome = session.object(pool);
         return Ok(Compiled::Code(worded(session, outcome)?));
     }
-    if listed.is_alone && listed.is_wanted {
-        let outcome = session.bodies_and_interfaces(pool);
-        let bodies = worded(session, outcome)?.0;
-        let parts = mir_library::to_parts(&bodies.export(Visible::Generic), true);
-        let export = Export::made(listed.name, limits, parts);
-        let wanted = mir_library::wanted_by(&bodies);
-        return Ok(Compiled::ToOptimize(bodies, wanted, Some(export)));
+    if let Some(package) = listed.package
+        && let Some(own) = parsed.to_keep.take()
+    {
+        return Ok(Compiled::ToKeep(Made::new(listed, package, session, own, pool)?));
     }
     let outcome = session.bodies_in_program(pool);
     let (bodies, wanted) = worded(session, outcome)?;
-    Ok(Compiled::ToOptimize(bodies, wanted, None))
+    Ok(Compiled::ToOptimize(bodies, wanted))
 }
 
 #[never_panics]
