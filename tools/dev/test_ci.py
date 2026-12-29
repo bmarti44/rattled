@@ -1329,6 +1329,7 @@ esac
     def test_the_answers_are_read_even_when_a_part_failed(self):
         for workflow, before, parts in (
             ("arm64-linux", "compiler", "verdicts"),
+            ("arm64-linux", "compiler", "tests"),
             ("macos", "compiler", "verdicts"),
             ("macos", "library", "tests"),
         ):

@@ -161,13 +161,31 @@ class Refusals(unittest.TestCase):
         found = self.read(1, failed, refused)
         self.assertIsNone(runner.why_not(self.label, "the linker refuses it", found))
         self.assertIsNotNone(runner.why_not(self.label, "error: wrong target", found))
-        found["the build of //library:part"]["log"] = ["error: wrong target"]
+        found[self.label]["actions"][0]["log"] = ["error: wrong target"]
         self.assertIsNone(runner.why_not(self.label, "error: wrong target", found))
-        found["the build of //library:part"]["log"] = []
+        found[self.label]["actions"][0]["log"] = []
         found["the build of //unrelated:part"] = {"status": "FAILED", "log": ["error: wrong target"]}
         self.assertIsNotNone(runner.why_not(self.label, "error: wrong target", found))
         for events in ((failed,), (refused,), (failed, refused | {"completed": {}})):
             self.assertIsNotNone(runner.why_not(self.label, "the linker refuses it", self.read(1, *events)))
+
+    def test_one_action_cannot_give_the_reason_for_another_with_the_same_owner(self):
+        target = {"targetCompleted": {"label": self.label}}
+        first = {"label": "//a:b", "primaryOutput": "one", "configuration": {"id": "abc"}}
+        related = {"actionCompleted": first}
+        refused = {"id": target, "children": [related], "completed": {"failureDetail": {"message": "failed"}}}
+        reason = "error: needs another target"
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "errors"
+            log.write_text(reason, encoding="utf-8")
+            failure = {"exitCode": 1, "stderr": {"uri": log.as_uri()}}
+            good = {"id": related, "action": {"exitCode": 1}}
+            for changed in ({"primaryOutput": "two"}, {"configuration": {"id": "def"}}):
+                other = {"id": {"actionCompleted": first | changed}, "action": failure}
+                for events in ((other, refused), (good, other, refused), (refused, other, good)):
+                    self.assertIsNotNone(runner.why_not(self.label, reason, self.read(1, *events)))
+            same = {"id": {"actionCompleted": dict(reversed(list(first.items())))}, "action": failure}
+            self.assertIsNone(runner.why_not(self.label, reason, self.read(1, refused, same)))
 
 
 class Verdicts(unittest.TestCase):
