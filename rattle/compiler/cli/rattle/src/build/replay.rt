@@ -3,33 +3,44 @@
 
 //! Trial for a new process. Keep exactly what `Session::bodies_in_program` hands to the joined build, including
 //! the ordered ids that it found in the function bodies. The compact summaries alone don't name all of these.
-//! No copy, inlining decision or note from an earlier build passes through here.
+//! The second trial also keeps plain drafts of leaf crates when the joined build made no copies or notes.
 
 use super::crates::{Crate, Interfaces};
 use super::jobs::{Compiled, Failure, worded};
 use super::package::{self, Package};
+use super::Build;
 use base::{IdVec, ItemId};
+use cli::arguments::Arguments;
 use cli::cache::{self, Cache, Given, List};
-use cli::disk;
+use cli::{disk, messages, stored};
 use driver::Session;
+use mir::PackedFunction;
 use mir_library::Bodies;
+use object::Code;
+use objects::{Afterward, Policy, Selection};
 use pool::Pool;
 use std::sync::Arc;
 
 type Input = (Bodies, IdVec<(), ItemId>);
+type Drafts = IdVec<(), (ItemId, (Code, PackedFunction))>;
+type Saved = (Input, Option<(u64, Drafts)>);
 
 #[derive(Drop)]
 pub struct Part {
     pub shown: u64,
-    input: Input,
+    saved: Saved,
     /// Only a crate made in this build has files to write.
     files: Option<(Vec<u8>, Vec<u8>)>,
 }
 
 #[never_panics]
 #[unconfined]
-pub fn requested() -> bool {
-    matches!(std::env::var("RATTLE_TRIAL_JOINED_MIR"), Ok(value) if value.as_str() == "1")
+pub fn requested() -> (bool, bool) {
+    match std::env::var("RATTLE_TRIAL_JOINED_MIR") {
+        Ok(value) if value.as_str() == "selected" => (true, true),
+        Ok(value) if value.as_str() == "1" => (true, false),
+        _ => (false, false),
+    }
 }
 
 impl Part {
@@ -50,7 +61,7 @@ impl Part {
         };
         Ok(Part {
             shown: package.looks.keys().sum_of(&[types.as_slice(), layouts.as_slice()]),
-            input: (bodies, IdVec::from_vec(wanted)),
+            saved: ((bodies, IdVec::from_vec(wanted)), None),
             files: Some((types, layouts)),
         })
     }
@@ -66,8 +77,8 @@ impl Part {
         if Some(package.looks.keys().sum_of(&[bytes.as_slice()])) != found.list.bodies {
             return Err(disk::damaged(&path));
         }
-        let input = encoding::from_shared_payload::<Input>(&Arc::new(bytes)).map_err(|_| disk::damaged(&path))?;
-        Ok(Part { shown: found.list.shown, input, files: None })
+        let saved = encoding::from_shared_payload::<Saved>(&Arc::new(bytes)).map_err(|_| disk::damaged(&path))?;
+        Ok(Part { shown: found.list.shown, saved, files: None })
     }
 
     #[never_panics]
@@ -82,9 +93,24 @@ impl Part {
     }
 
     #[never_panics]
-    pub fn into_compiled(self) -> Compiled {
-        let Part { input: (bodies, wanted), .. } = self;
+    pub fn take(&mut self) -> Compiled {
+        let empty = (Bodies::new(Vec::new(), Vec::new(), Vec::new()), IdVec::from_vec(Vec::new()));
+        let (bodies, wanted) = std::mem::replace(&mut self.saved.0, empty);
         Compiled::ToOptimize(bodies, wanted.into_vec())
+    }
+
+    #[never_panics]
+    pub fn is_new(&self) -> bool {
+        self.files.is_some()
+    }
+
+    /// After specialization only the new crates still need their MIR, to publish it alongside this build's drafts.
+    #[never_panics]
+    pub fn restore(&mut self, bodies: &mut Bodies, wanted: &mut Vec<ItemId>) {
+        if self.is_new() {
+            std::mem::swap(&mut self.saved.0.0, bodies);
+            self.saved.0.1 = IdVec::from_vec(std::mem::replace(wanted, Vec::new()));
+        }
     }
 
     #[never_panics]
@@ -99,7 +125,7 @@ impl Part {
         if !cache.is_open() || below.len() != package.below.len() {
             return;
         }
-        let (folder, bytes) = (package.folder.as_str(), encoding::to_payload(&self.input));
+        let (folder, bytes) = (package.folder.as_str(), encoding::to_payload(&self.saved));
         cache.begin(folder);
         cache.write(folder, "rti", types);
         cache.write(folder, "rtc", layouts);
@@ -117,4 +143,71 @@ impl Part {
         };
         cache.keep(folder, list);
     }
+}
+
+/// The MIR payload and its drafts share the list's checksum. The list checks the compiler, flags, sources and all
+/// given interfaces and exports. Match the actual lower MIR as well, since which bodies are read depends on the
+/// other sources. A crate without source dependencies can only see its own definitions and these lower ones.
+#[never_panics]
+#[unconfined]
+pub(super) fn specialize(
+    arguments: &Arguments<'_>,
+    build: &Build,
+    parts: &mut [(&Package, Part, bool)],
+    cache: &Cache,
+    policy: Policy,
+    pool: &Pool,
+) -> Result<objects::Compiled, String> {
+    let (own, below) = build.shelve_and_read(pool)?;
+    let name = arguments.crate_name;
+    let encoded: Vec<Vec<u8>> = below.iter().map(|bodies| encoding::to_payload(bodies)).collect();
+    let mut keys = vec![name.as_bytes()];
+    for bytes in &encoded {
+        keys.push(bytes.as_slice());
+    }
+    let stamp = cache.looks().keys().sum_of(&keys);
+    let mut selected = Selection::new();
+    for (item, bodies) in parts.iter_mut().zip(&build.bodies) {
+        if !item.2 {
+            continue;
+        }
+        let part = &mut item.1;
+        if part.is_new() {
+            for function in bodies.functions() {
+                selected.wanted.insert(function.id);
+            }
+        } else if let Some((earlier, drafts)) = part.saved.1.take()
+            && stamp == earlier
+        {
+            for (id, draft) in drafts.into_vec() {
+                drop(selected.earlier.insert(id, draft));
+            }
+        }
+    }
+    let imported = stored::imported_items(&build.objects);
+    let compiled = objects::compile_selectively(
+        name, imported, own, &below, policy, arguments.limits, Afterward::Exits, pool, Some(&mut selected),
+    ).map_err(|error| format!("error: {}", messages::build_error(&error, "main")))?;
+    if matches!(std::env::var("RATTLE_TRIAL_TALLY"), Ok(it) if it.as_str() == "1") {
+        disk::note(&format!(
+            "trial selected {} drafts, saved {}, saw {} copies and {} fallbacks",
+            selected.reused, selected.fresh.len(), selected.copies, selected.notes,
+        ))?;
+    }
+    for (item, bodies) in parts.iter_mut().zip(&build.bodies) {
+        if !item.2 || !item.1.is_new() {
+            continue;
+        }
+        let mut drafts = Vec::new();
+        for function in bodies.functions() {
+            if let Some(draft) = selected.fresh.remove(&function.id) {
+                drafts.push((function.id, draft));
+            }
+        }
+        if !drafts.is_empty() {
+            item.1.saved.1 = Some((stamp, IdVec::from_vec(drafts)));
+        }
+    }
+    parallel::leave(pool, vec![selected]);
+    Ok(compiled)
 }

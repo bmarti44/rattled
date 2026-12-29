@@ -63,9 +63,10 @@ impl Package {
         let folder = if cache.joins {
             // What a source can leave to its dependents and to its partners is part of its input.
             let use_of = if it.is_wanted { "wanted" } else { "alone" };
+            let mode = if cache.selects { "selected" } else { "program" };
             cache.folder_of(&[
                 own, it.dependencies.to_vec(), built, sources, options.to_vec(),
-                vec!["program", use_of], it.given.clone(), it.partners.clone(),
+                vec![mode, use_of], it.given.clone(), it.partners.clone(),
             ])
         } else {
             cache.folder_of(&[own, it.dependencies.to_vec(), built, sources, options.to_vec()])

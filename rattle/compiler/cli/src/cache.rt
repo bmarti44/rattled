@@ -63,6 +63,8 @@ pub struct Cache {
     is_heard: bool,
     /// In the trial, sources share an object, just as in a build without the cache.
     pub joins: bool,
+    /// Whether a joined build may keep plain function drafts too.
+    pub selects: bool,
     progress: Mutex<Progress>,
 }
 
@@ -118,6 +120,7 @@ impl Cache {
             stem,
             is_heard: false,
             joins: false,
+            selects: false,
             progress: Mutex::new(Progress {
                 failure: None,
                 has_new_folder: false,

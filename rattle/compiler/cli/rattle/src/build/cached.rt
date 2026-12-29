@@ -46,7 +46,11 @@ pub fn build(
 ) -> Result<(), String> {
     let (mut cache, reason) = Cache::open(arguments.is_heard());
     // The trial compares fresh processes only. A session's saver and its builds still use one format.
-    cache.joins = arguments.for_session.is_none() && replay::requested();
+    if arguments.for_session.is_none() {
+        let (joins, selects) = replay::requested();
+        cache.joins = joins;
+        cache.selects = selects;
+    }
     if !cache.joins {
         crates::separate(&mut listed);
     }
@@ -836,36 +840,43 @@ impl<'a> Rounds<'a> {
             return Err(String::from("error: a built crate changed during the build"));
         }
 
-        let mut fresh = Vec::new();
+        let mut parts = Vec::new();
         for it in &self.crates.listed {
-            if self.fate_of(it.position) == Fate::IsMade
-                && let Some(package) = it.package
-                && let Some(part) = self.parts.get(&it.position)
-            {
-                fresh.push((package, part));
+            if let Some(package) = it.package {
+                let Some(mut part) = self.parts.remove(&it.position) else {
+                    return Err(format!("error: internal: no bodies for `{}`", it.name));
+                };
+                // The earlier code of a caller could include any part of a dependency's body, even its private code.
+                let leaf = cache.selects && package.below.iter().all(|at| {
+                    self.crates.listed.get(*at).is_some_and(|other| other.package.is_none())
+                });
+                build.keep(part.take());
+                parts.push((package, part, leaf));
             }
         }
+        // A failed link may retry. Wait until it succeeds before printing any of the optimizer's notes.
+        let compiled = if cache.selects {
+            replay::specialize(arguments, &build, &mut parts, cache, policy, pool)?
+        } else {
+            super::specialize(arguments, &build, policy, pool)?
+        };
+        for ((item, bodies), wanted) in parts.iter_mut().zip(build.bodies.iter_mut()).zip(build.wanted.iter_mut()) {
+            item.1.restore(bodies, wanted);
+        }
         let (shown, given) = (&self.shown, &self.crates.given);
-        let _ = pool.map(&fresh, |item| {
-            let (package, part) = *item;
+        let _ = pool.map(&parts, |item| {
+            let (package, part, _) = item;
+            if !part.is_new() {
+                return;
+            }
             let mut below = Vec::new();
             for &at in &package.below {
                 below.extend(shown.get(at).copied().flatten());
             }
             part.keep(package, below, given, cache);
         });
-        drop(fresh);
-        for it in &self.crates.listed {
-            if it.package.is_some() {
-                let Some(part) = self.parts.remove(&it.position) else {
-                    return Err(format!("error: internal: no bodies for `{}`", it.name));
-                };
-                build.keep(part.into_compiled());
-            }
-        }
+        parallel::leave(pool, parts);
         parallel::leave(pool, vec![self]);
-        // A failed link may retry. Wait until it succeeds before printing any of the optimizer's notes.
-        let compiled = super::specialize(arguments, &build, policy, pool)?;
         let objects::Compiled { object, fallbacks, retries } = compiled;
         super::link(arguments, object, build, pool)?;
         notes::of_retries(&retries)?;
