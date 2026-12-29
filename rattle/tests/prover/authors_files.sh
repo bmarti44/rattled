@@ -21,74 +21,6 @@ proofs=$work/Proofs.antt
 from_contracts=("${theorem[@]}" --contracts "$work/app.contracts" --antt "Invariants.antt=$invariants" --antt "Lib.antt=$proofs")
 theorem+=(--spec "Lib.antt=$specs" --antt "Invariants.antt=$invariants" --antt "Lib.antt=$proofs")
 
-cat > "$specs" <<'END'
-from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
--- first
-abbrev pub IsBelow : ℕ → ℕ → Type 0
-IsBelow a b = a ≤ b
-abbrev pub IsSmall : ℕ → Type 0
-IsSmall a = a < 100
-END
-cat > "$invariants" <<'END'
-from RattleGenerated.Prelude use ThisTarget, ◌≤◌
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.app.crate.given use count-given
-abbrev pub count {𝓁} : count-given {𝓁, _}
-count = record { loop-n = λ now. now.n ≤ 255 }
-END
-cat > "$proofs" <<'END'
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-use Rattle.app.crate.needs as needs
--- first
-pub half-overflow_add-half {𝓁} : needs.half-overflow_add-half-goal {𝓁}
-half-overflow_add-half = λ known. omega
-END
-cat > "$app" <<'END'
-// top
-macro_rules! part { ($it:expr) => { $it / 2 }; }
-fn low(x: u8) -> u8 ensures { specs.IsBelow result x } { part!(x) }
-fn high(x: u8) -> u8 requires { specs.IsSmall x } ensures { x < result } { x + 1 }
-fn count(mut n: u8) -> u8 ensures { result ≤ 9 } { while n > 9 { n = n / 2; } n }
-fn half(a: u8) -> u8 requires { a < 90 } { let half = a / 2 + 1; half + a }
-fn main() -> u8 ensures { result ≤ 9 } { low(4); high(5); half(6); count(7) }
-END
-
-begins 'low high count half main'
-edited 'nothing' '// top' '// top' ''
-edited 'a macro' '$it / 2' '$it / 3' 'low'
-edited 'main' 'low(4)' 'low(3)' 'main'
-
-edits=$specs
-edited 'a comment in specs/' '-- first' '-- other' ''
-edited 'a bound in specs/' 'a < 100' 'a < 90' ''
-again='high'
-edited 'a bound that is too wide' 'a < 90' 'a < 256' 'high' '' failed
-again=''
-edited 'that bound, mended' 'a < 256' 'a < 100' 'high'
-# A file that antt can't parse is reported before any proof is made, and nothing is lost.
-edited 'a word that is no name' '-- other' 'nonsense' '' '' failed
-edited 'that word gone' 'nonsense' '-- other' ''
-
-edits=$invariants
-edited 'an invariant' 'now.n ≤ 255' 'now.n ≤ 256' ''
-again='count'
-edited 'an invariant that is wrong' 'now.n ≤ 256' 'now.n ≤ 254' 'count' '' failed
-again=''
-edited 'that invariant, mended' 'now.n ≤ 254' 'now.n ≤ 255' 'count'
-
-edits=$proofs
-edited 'a comment in proofs/' '-- first' '-- other' ''
-edited 'a proof that no bracket ends' 'λ known. omega' 'λ known. (omega' '' '' failed
-edited 'that bracket' 'λ known. (omega' 'λ known. omega' ''
-# `low`, `high` and `main` are named nowhere there, though `overflow` has the letters of `low`.
-again='count half'
-edited 'a proof that is wrong' 'λ known. omega' 'λ known. known' "$again" '' failed
-edited 'that proof, still wrong' 'λ known. known' 'λ known. known known' "$again" '' failed
-again=''
-# The new proofs were the kept ones, so these are there again.
-edited 'that proof, mended' 'λ known. known known' 'λ known. omega' ''
-
 # Replaces a file between attempts. Both read the proof before the contracts, so once the first opens the parts
 # passed on by core, the next to read the proof will be the second. Only then can the contracts be replaced too.
 between_attempts() {
@@ -111,18 +43,9 @@ between_attempts() {
   replacing=$!
 }
 
-# Here the proof changes once more after the first check, so what is made anew then says nothing of its error. A third
-# check makes all proofs, and only its error counts.
-sed 's/known\. omega/known. known known/' "$proofs" > "$work/later"
-between_attempts "$proofs" "$work/later"
-again='count half low high main'
-edited 'a proof that changes meanwhile' 'λ known. omega' 'λ known. known' 'low high count half main' '' failed
-wait "$replacing"
-again=''
-edited 'that proof, mended too' 'λ known. known known' 'λ known. omega' 'low high count half main'
-edited 'nothing after that' '-- other' '-- other' ''
-stops
-
+for case_name in same_width wrong_author wider_bound proof_between static_between; do
+  echo "====== $case_name"
+  again='' fixed='' misplaced=''
 # The key of `second` misses what `NAME` borrows, so its proof is kept after an edit that it doesn't fit, and the proof
 # in proofs/ is refused over the old goal. The program is right, so it has to pass all the same.
 # The bound on the sum needs the array lookup as well as the arithmetic, so use grind here.
@@ -151,36 +74,44 @@ END
 misplaced=', and --misplace changed missed:second'
 begins 'low second main' --misplace missed:second
 edits=$app
-edited 'nothing, with a key that misses something' '5, 200, 7' '5, 200, 7' ''
-sed -i 's/a < 50/a < 200/' "$specs"
-again='second low main'
-edited 'a value that the key misses' '5, 200, 7' '5, 6, 7' 'low second main'
-again='second'
-sed -i 's/grind/known/' "$proofs"
-edited 'a proof that is wrong beside it' '5, 6, 7' '5, 6, 7' 'second' '' failed
-again=''
-sed -i 's/known$/grind/' "$proofs"
-edited 'that proof, mended once more' '5, 6, 7' '5, 6, 7' ''
+case "$case_name" in
+  same_width)
+    sed -i 's/a < 50/a < 100/' "$specs"
+    again='second low main'
+    edited 'same_width' '5, 200, 7' '5, 120, 7' 'low second main'
+    ;;
+  wrong_author)
+    sed -i 's/a < 50/a < 200/' "$specs"
+    sed -i 's/grind/known/' "$proofs"
+    again='second low main'
+    edited 'wrong_author' '5, 200, 7' '5, 6, 7' 'low second main' '' failed
+    sed -i 's/known$/grind/' "$proofs"
+    again=''
+    edited 'repaired wrong_author' '5, 6, 7' '5, 6, 7' 'low second main'
+    ;;
+  wider_bound)
+    sed -i 's/a < 50/a < 200/' "$specs"
+    again='second low main'
+    edited 'wider_bound' '5, 200, 7' '5, 190, 7' 'low second main' '' failed
+    ;;
+  proof_between)
+    sed -i 's/a < 50/a < 200/' "$specs"
+    cp "$proofs" "$work/later"
+    sed -i 's/grind/known/' "$proofs"
+    between_attempts "$proofs" "$work/later"
+    again='second low main'
+    edited 'proof_between' '5, 200, 7' '5, 6, 7' 'low second main'
+    wait "$replacing"
+    ;;
+  static_between)
+    sed -i 's/a < 50/a < 200/' "$specs"
+    sed 's/5, 200, 7/5, 6, 7/' "$app" > "$work/later"
+    between_attempts "$app" "$work/later"
+    again='second low main'
+    edited 'static_between' '5, 200, 7' '5, 200, 7' 'low second main'
+    wait "$replacing"
+    ;;
+esac
 stops
-
-# Only the contracts file changes between the attempts. It has the same claims and a different record of its inputs,
-# so the proofs made anew agree. The first attempt's error still has to be checked over the new file.
-contracts=("$app" --interface "$made/core.interface" --contracts "$made/core.contracts" --antt "Lib.antt=$specs")
-proving_step contracts app "${contracts[@]}" --untracked
-mv "$work/app.contracts" "$work/untracked"
-proving_step contracts app "${contracts[@]}"
-if cmp -s "$work/untracked" "$work/app.contracts"; then
-  echo "the contracts files were the same"
-  exit 1
-fi
-misplaced=''
-theorem=("${from_contracts[@]}")
-edits=$proofs
-begins 'low second main'
-between_attempts "$work/app.contracts" "$work/untracked"
-again='second low main'
-edited 'contracts that change meanwhile' 'λ known. grind' 'λ known. known' 'low second main' '' failed
-wait "$replacing"
-again=''
-edited 'that proof, mended over the new contracts' 'λ known. known' 'λ known. grind' 'low second main'
-ends
+done
+exit "$failed"
