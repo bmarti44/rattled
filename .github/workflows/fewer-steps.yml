@@ -1,0 +1,25 @@
+name: The same work done once, a trial
+run-name: "Trial: order 18, one build when both compilers are the same"
+on:
+  push:
+    branches: [trial/fewer-steps-11]
+permissions:
+  contents: read
+jobs:
+  diff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 40
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+          path: main
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler main
+      - run: bash tools/ci/once/diff.sh "$PWD"
