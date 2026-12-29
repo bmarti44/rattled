@@ -44,6 +44,35 @@ class Pruning(unittest.TestCase):
         number = self.lines.index(line) + 1
         return f"error: no\n --> cases.rt:{number}:1\n  |\n{number} | {line}\n  | ^\n\nfound 1 error"
 
+    def test_rust_builds_support_once_after_accepting_it(self):
+        for seed in (1, 4):
+            program = Program.parse(seed, "order", CASES.replace(" // twin: fn d() {}", ""))
+            asked, left = [], ["a();", 'b("}");']
+
+            def step(command, folder, asked=asked, left=left):
+                name = command[command.index("--crate-name") + 1] if command[0] == "rustc" else command[1]
+                asked.append(name)
+                if name == "cases" and left:
+                    line = self.lines.index(left.pop()) + 1
+                    span = {"file_name": "cases.rs", "line_start": line, "is_primary": True, "expansion": None}
+                    return json.dumps({"level": "error", "message": "no", "spans": [span]})
+                return ""
+
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(random_tests, "step", step):
+                random_tests.Compilers(folder).compile(program, Path(folder))
+            self.assertEqual(asked[0], "support" if seed == 4 else "build")
+            self.assertEqual([asked.count(it) for it in ("support", "library", "cases", "app")], [1, 3, 3, 1])
+
+    def test_a_refusal_of_support_still_counts(self):
+        refused = json.dumps({"level": "error", "message": "no", "spans": []})
+
+        def step(command, folder):
+            return refused if command[-1] == "support.rs" else ""
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(random_tests, "step", step):
+            compilers = random_tests.Compilers(folder)
+            self.assertRaisesRegex(random_tests.Stuck, "refused", compilers.compile, self.program, Path(folder))
+
     def test_only_what_is_refused_goes(self):
         before = list(self.lines)
         random_tests.blank_refused(self.program, self.error('b("}");'))
