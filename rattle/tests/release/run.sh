@@ -260,9 +260,22 @@ refuses "is a session with --watch that writes" rattle-run --output built.left_o
 echo old > built.17.partial
 refuses "is a session with --watch that writes" rattle-run --output built.17.partial hello.rt
 refuses "is a session with --watch that writes" rattle-run --unproved --output built.0.partial hello.rt
+refuses "is a session with --watch that writes" rattle-run --unproved --output built.4294967294.partial hello.rt
 refuses "is a session with --watch that writes" timeout 60 rattle-run --unproved --watch --output built.17 several
 [[ $(< built.17.partial) == old ]] || fails "the other build took the session's numbered name"
 rm built.17.partial
+# None of these can be a temporary file for this session.
+other_names=(built.01.partial built.4294967295.partial built.partial.0.partial)
+if [[ Built -ef built ]]; then
+  refuses "is a session with --watch that writes" rattle-run --unproved --output built.2.PARTIAL hello.rt
+else
+  other_names+=(built.2.PARTIAL)
+fi
+for available in "${other_names[@]}"; do
+  rattle-run --unproved --output "$available" hello.rt > out 2> err || fails "the session never needs $available"
+  runs 0 hello "" "./$available"
+  rm "$available"
+done
 runs 7 "" "" ./built
 saves '""'
 answers 2 failed
