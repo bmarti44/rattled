@@ -778,7 +778,7 @@ fn check_once(
             "error: give the crate's own contracts or its specs, and not both; `--explain` takes the specs",
         ));
     }
-    inputs.add_own_interfaces(arguments, begun.is_some().then_some(below), pool)?;
+    inputs.add_own_interfaces(arguments, below, begun.is_some(), pool)?;
 
     let selection = Selection {
         only: &arguments.only,
