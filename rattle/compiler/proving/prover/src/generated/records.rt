@@ -606,10 +606,12 @@ impl Records {
 
     /// A word about no function that says where its panics are would leave a test green for nothing.
     #[never_panics]
-    pub fn check_misplaced(&self) -> Result<(), String> {
+    pub fn check_misplaced(&self, has_theorem: bool) -> Result<(), String> {
         let (new, kept) = &self.misplaced;
         for name in new.iter().chain(kept) {
-            if !self.placed.contains(name) {
+            // The session remembers where earlier proofs could put their panics. An empty IO harness
+            // has no functions, even if an earlier request had some.
+            if !has_theorem || !self.placed.contains(name) {
                 return Err(format!(
                     "error: `--misplace` names `{name}`, and no function of that name has a proof that leaves the \
                      places of its panics open"

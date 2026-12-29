@@ -161,7 +161,33 @@ misses shown:sure 'needs `--incremental`'
 misses sure 'takes `new:NAME`, `kept:NAME`, `missed:NAME` or `shown:NAME`'
 
 # An IO harness with nothing to prove can't exercise a misplaced proof.
-theorem+=(--if-io-tests "$made/core.interface")
+stops
+cp "$made/core.interface" "$work/which.interface"
+theorem+=(--if-io-tests "$work/which.interface")
 misses new:sure 'names `sure`, and no function of that name'
+# The one-off command gives the note on stderr. The session adds it to the answer below.
+sed '/^note: --misplace changed nothing$/d' "$work/errors" > "$work/empty.errors"
+
+# The same error after an earlier request found the function.
+echo '#[test] fn runs() always io { ⊤ } {}' > "$work/which.rt"
+"$RATTLE" interface --crate-name which --tests --proved --library-crates core --interface "$made/core.interface" \
+  --output "$work/which.interface" "$work/which.rt"
+echo '#![dialect(Rust)]' > "$app"
+echo 'pub fn sure(x: u8) -> u8 { x + 3 }' >> "$app"
+fixed='sure'
+again='sure'
+misplaced=', and --misplace changed new:sure'
+begins sure --misplace new:sure
+cp "$made/core.interface" "$work/which.interface"
+echo >&"${COPROC[1]}"
+for line in 'made:' 'moved:' 'fixed:' 'again:' 'failed, and --misplace changed nothing'; do
+  read -r -t 300 answer <&"${COPROC[0]}" || { cat "$work/session.errors"; exit 1; }
+  if [ "$answer" != "$line" ]; then
+    echo "expected '$line' after the last IO test was removed, got '$answer'"
+    failed=1
+  fi
+done
+no_theorem 'empty harness'
+tail -c "+$((heard + 1))" "$work/session.errors" | diff - "$work/empty.errors" || failed=1
 
 ends

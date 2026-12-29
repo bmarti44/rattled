@@ -353,8 +353,11 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         let heard = match answer(&outcome, &records) {
             Ok(()) => incremental::wait_for_line(),
             Err(error) => {
-                clear_theorem(arguments)?;
-                Err(error)
+                let failure = Err(format!("error: can't use a standard stream: {error}"));
+                if outcome.is_ok() {
+                    clear_failed(arguments, &failure)?;
+                }
+                return failure;
             }
         };
         if !heard
@@ -462,7 +465,7 @@ fn check_once(
     records.begin_check();
     // An empty theorem is an answer too. Either kind of test can come and go between requests.
     if !arguments.if_io_tests.is_empty() && !crate::testing::has_io_test(&arguments.if_io_tests)? {
-        records.check_misplaced()?;
+        records.check_misplaced(false)?;
         return disk::write(arguments.output, &[]);
     }
     if arguments.misplaced.is_empty()
@@ -572,7 +575,7 @@ fn check_once(
         std::mem::forget((bodies, mir, batches, session));
     }
     let proved = proved?;
-    records.check_misplaced()?;
+    records.check_misplaced(true)?;
     match proved {
         Some((theorem, interface)) => write_theorem(
             &known,
