@@ -14,7 +14,7 @@ from pathlib import Path
 
 FOLDER = Path("/mnt/sandboxes")
 # In that run the machine used 113 of 256 GiB without this. The 128 largest files that proofs wrote have 30 GB together.
-GIB = 64
+GIB = 8
 EVERY = 0.5
 FULL = "No space left on device"
 

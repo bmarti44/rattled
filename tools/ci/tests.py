@@ -293,9 +293,8 @@ def main(part, parts, *words):
         command.append("--//bazel:antt=//:build/antt")
     if named and part != "rest" and (RATTLE / "build/checked").exists():  # as kept_proofs.py makes it
         command.append("--define=checked=keep")
-    memory = sandboxes.Sandboxes() if is_first or is_whole else None
-    if memory:
-        command += [*EVERYTHING, *memory.options, *how]
+    memory = sandboxes.Sandboxes()
+    command += memory.options
     command += options
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     watch = None if named else proof_costs.Watch(RATTLE)
