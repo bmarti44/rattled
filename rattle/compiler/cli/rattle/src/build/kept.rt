@@ -326,8 +326,8 @@ impl Kept {
             }
             (Origin::Built(files), None) => files.read_object("rto", pool)?,
             (Origin::Built(files), Some(specialized)) => {
-                let (exported, export) = files.read_export()?;
-                specialized.set_stored(export);
+                let (exported, export, bytes) = files.read_export()?;
+                specialized.set_stored(export, bytes);
                 let (mut versions, object) = files.read_object("rts", pool)?;
                 versions.add_dependency(&exported);
                 (versions, object)
@@ -425,9 +425,10 @@ impl BuiltFiles {
 
     #[never_panics]
     #[unconfined]
-    fn read_export(&self) -> Result<(Versions, StoredBodies), String> {
+    fn read_export(&self) -> Result<(Versions, StoredBodies, Vec<u8>), String> {
         let path = format!("{}.rtg", self.stem);
         let bytes = self.watch.lock().read(&path)?;
-        disk::with_limits(&path, bytes, Kind::Bodies, self.limits)
+        let (versions, export) = disk::with_limits(&path, bytes.clone(), Kind::Bodies, self.limits)?;
+        Ok((versions, export, bytes))
     }
 }

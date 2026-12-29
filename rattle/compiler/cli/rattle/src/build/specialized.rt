@@ -39,8 +39,8 @@ pub struct Specialized {
     /// How that differs from what was last specialized, if that is known.
     edited: Option<Vec<Change>>,
     pub export: Export,
-    /// A built crate's export, encoded.
-    stored: Vec<u8>,
+    /// A built crate's whole export file. The fallback reads this same copy.
+    pub stored: Vec<u8>,
     /// What it reached of the exports when it was last specialized.
     reached: Option<Loaded>,
     kept: objects::Kept,
@@ -142,8 +142,7 @@ impl Specialized {
     }
 
     #[never_panics]
-    pub fn set_stored(&mut self, export: StoredBodies) {
-        let bytes = encoding::to_bytes(&export);
+    pub fn set_stored(&mut self, export: StoredBodies, bytes: Vec<u8>) {
         if bytes.as_slice() != self.stored.as_slice() {
             self.export = Arc::new(Offer::stored(export));
             self.stored = bytes;
