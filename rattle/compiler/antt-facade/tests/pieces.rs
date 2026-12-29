@@ -235,19 +235,27 @@ fn only_the_pieces_that_have_what_a_module_cites_are_imported() {
 /// Even a generated module without a snippet imports the whole module when it is exported.
 #[test]
 fn an_exported_module_imports_no_private_piece() {
-    let mut generated = Module::default();
-    generated.take_level();
-    generated.define("first", natural(), own("n7"), false, NO_LOCATION);
-    let mut project = project_of(large(|_| None));
-    project.add_module(&path(&["Generated"]), generated);
-    project.export(&path(&["Generated"]));
-    check(project, "whole-import").unwrap();
+    for opaque in [false, true] {
+        let mut generated = Module::default();
+        generated.take_level();
+        generated.define("first", natural(), own("n7"), opaque, NO_LOCATION);
+        let mut project = project_of(large(|_| None));
+        if opaque {
+            // Own can be set apart. Generated is exported and must still import it whole.
+            project.hold_back(&path(&["Own"]), &Path::default());
+        }
+        project.add_module(&path(&["Generated"]), generated);
+        project.export(&path(&["Generated"]));
+        let step = format!("whole-import-{opaque}");
+        check(project, &step).unwrap();
 
-    let cache = std::env::temp_dir().join(format!("antt-facade-{}-whole-import", std::process::id()));
-    let file = std::fs::read(cache.join("Generated.oantt")).unwrap();
-    let file = String::from_utf8_lossy(&file);
-    let imports = file.lines().find(|it| it.starts_with("--@ imports-written ")).unwrap();
-    assert_eq!(imports, "--@ imports-written Own");
+        let cache = std::env::temp_dir().join(format!("antt-facade-{}-{step}", std::process::id()));
+        assert_eq!(cache.join("Own-'.oantt").is_file(), opaque);
+        let file = std::fs::read(cache.join("Generated.oantt")).unwrap();
+        let file = String::from_utf8_lossy(&file);
+        let imports = file.lines().find(|it| it.starts_with("--@ imports-written ")).unwrap();
+        assert_eq!(imports, "--@ imports-written Own");
+    }
 }
 
 /// Its library may see no piece then.
@@ -294,8 +302,8 @@ fn an_item_that_moved_to_another_piece_is_found_and_checked_there() {
     over_large(large(|_| None), None, "moved").unwrap();
 }
 
-/// The public body reaches a private item through a module that takes it directly. Both the piece and the
-/// item's value change. Each check over the earlier files has to give exactly the interface of a fresh one.
+/// The public body reaches a private item through another module. Both the piece and the item's value
+/// change. Each check over the earlier files has to give exactly the interface of a fresh one.
 #[test]
 fn the_interface_after_a_move_is_the_fresh_one() {
     let make = |more: u32, number: u128| {
@@ -321,6 +329,9 @@ fn the_interface_after_a_move_is_the_fresh_one() {
         let fresh = format!("fresh-{}", interfaces.len());
         let earlier = check(make(more, number), "reuse-after-move").unwrap();
         assert!(earlier == check(make(more, number), &fresh).unwrap());
+        let names = String::from_utf8_lossy(&earlier);
+        assert!(names.contains("Own.piece'"));
+        assert!(!names.contains("Own-'.piece'"));
         interfaces.push(earlier);
     }
     assert!(interfaces[1] != interfaces[2]);
