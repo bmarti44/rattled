@@ -65,6 +65,24 @@ several() {
   refuses 'would overwrite an input' $depth "${together[@]}" --each --each --output bodies --baseline --each --output c.exe --bodies bodies
   refuses '`--no-fallback` needs `-O3`' $depth "${together[@]}" --each --each --output second.exe --baseline --no-fallback
   refuses 'only a verdict with no' $depth "${together[@]}" --mir --each --each --output second.exe
+  # An invalid combination is refused before an interface is read or an output removed, even with a single group.
+  echo old > refused
+  refuses 'takes no `--if-io-tests`' $depth "${together[@]}" --if-io-tests absent --each --baseline
+  refuses 'takes no `--if-io-tests`' $depth "${together[@]}" --if-io-tests absent --each --each --output second.exe
+  [ "$(cat refused)" = old ]
+
+  if [ "$(id -u)" != 0 ]; then
+    # The old executable in the first group can't be removed. Still clear the other group's program and lists.
+    mkdir locked
+    echo old > locked/program
+    chmod 555 locked
+    echo old | tee second.exe second.exe.axioms > second.exe.left_out
+    refuses "can't remove locked/program" $depth "${together[@]}" --each --output locked/program --each --output second.exe
+    chmod 755 locked
+    rm locked/program
+    rmdir locked
+    [ ! -e second.exe ] && [ ! -e second.exe.axioms ] && [ ! -e second.exe.left_out ] || exit 1
+  fi
 
   # The second one here can't be built, and then can't be written.
   echo old | tee refused > second.exe

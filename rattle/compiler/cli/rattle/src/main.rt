@@ -95,14 +95,13 @@ fn run() -> Result<(), String>
         arguments.check_twins(&twins)?;
     }
 
-    disk::remove_old_output(arguments.output)?;
+    // Even if one file can't be removed, don't leave any of the other old programs behind.
+    let mut removed = disk::remove_old_output(arguments.output);
     for twin in &twins {
-        disk::remove_old_output(twin.output)?;
+        removed = removed.and(disk::remove_old_output(twin.output));
     }
+    removed?;
     if !arguments.if_io_tests.is_empty() && !testing::has_io_test(&arguments.if_io_tests)? {
-        if arguments.has_twins {
-            return Err(String::from("error: a step with `--each` takes no `--if-io-tests`"));
-        }
         return disk::write(arguments.output, &[]);
     }
 

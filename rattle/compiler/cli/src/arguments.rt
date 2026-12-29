@@ -562,6 +562,9 @@ impl<'a> Arguments<'a> {
                 "error: only a verdict with no `--image` and no `--mir` takes `--each`",
             ));
         }
+        if !self.if_io_tests.is_empty() {
+            return Err(String::from("error: a step with `--each` takes no `--if-io-tests`"));
+        }
 
         let mut all = vec![self];
         for it in twins {
