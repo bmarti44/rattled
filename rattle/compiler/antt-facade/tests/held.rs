@@ -204,7 +204,7 @@ const PARTIAL: &str = "a cache that lacks the imported folder";
 const TRANSITIVE: &str = "a checked module over a changed import";
 const CHILD: &str = "from Prim.Native.Nat use ℕ\nabbrev pub number : ℕ\nnumber = 1\n";
 const PARENT: &str = "pub mod Child\nfrom Logic.Child use number\nfrom Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = number\n";
-const CASES: [&str; 25] = [
+const CASES: [&str; 26] = [
     "the first alone",
     IN_LAYERS,
     "a second",
@@ -226,6 +226,7 @@ const CASES: [&str; 25] = [
     "a step in another folder",
     "a different output",
     "a different working directory",
+    "a working directory outside UTF-8",
     "no room at the start",
     "cancelled before the first step",
     "no longer writing the output",
@@ -396,6 +397,18 @@ fn main() {
             begin(checks(), 1);
             refused("the output name, working directory or whether to write it changed", 1);
             assert!(!in_temp("elsewhere").exists());
+        }
+        "a working directory outside UTF-8" => {
+            #[cfg(target_os = "linux")]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                begin(checks(), 1);
+                let dir = in_temp("").join(std::ffi::OsStr::from_bytes(b"bad-\xff"));
+                std::fs::create_dir(&dir).unwrap();
+                std::env::set_current_dir(&dir).unwrap();
+                refused("the working directory is not UTF-8", 0);
+                assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
+            }
         }
         "is killed" => {
             begin(checks(), 1);
@@ -666,7 +679,9 @@ fn remembers_its_size(done: usize) {
 /// The same calls as the compiler, in particular on the same threads.
 fn serve(answer: fn() -> bool) -> antt_facade::Stepped {
     let run = move || {
-        let output = if is_now("a different working directory") {
+        let output = if is_now("a working directory outside UTF-8") {
+            String::from("made")
+        } else if is_now("a different working directory") {
             std::env::set_current_dir(in_temp("")).unwrap();
             String::from("made")
         } else {
