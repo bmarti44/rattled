@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `named`.
+// Changed by the Rattled project: `named`, and each call compiles the library once.
 
 //! The programs of `tests/programs`, `samples` and a few other folders, through the front end.
 
@@ -102,35 +102,42 @@ struct Compiled {
 
 /// Leaves out a program that doesn't compile.
 pub fn written(pool: &Pool) -> Vec<Program> {
-    let mut programs = Vec::new();
+    let (mut library, mut programs) = (Library::new(Host::Real), Vec::new());
     for (name, main, libraries) in PROGRAMS {
-        programs.extend(program(name, PROVED, main, libraries, pool));
+        programs.extend(library.program(name, PROVED, main, libraries, pool));
     }
     programs
 }
 
 /// The same, for some that have thread locals.
 pub fn with_thread_locals(pool: &Pool) -> Vec<Program> {
-    let mut programs = Vec::new();
+    let (mut library, mut programs) = (Library::new(Host::Real), Vec::new());
     for (name, main, libraries) in WITH_THREAD_LOCALS {
-        programs.extend(program(name, PROVED, main, libraries, pool));
+        programs.extend(library.program(name, PROVED, main, libraries, pool));
     }
     programs
 }
 
-/// One of `written`, `with_thread_locals` or `larger`, without compiling the others.
-pub fn named(name: &str, pool: &Pool) -> Option<Program> {
-    if LARGER.contains(&name) {
-        return samples(&[name], Host::Real, pool).pop();
-    }
+/// Those of `written`, `with_thread_locals` and `larger` that have these names, without compiling the others.
+pub fn named(names: &[&str], pool: &Pool) -> Vec<Program> {
+    let (mut library, mut programs) = (Library::new(Host::Real), Vec::new());
     for table in [&PROGRAMS[..], &WITH_THREAD_LOCALS[..]] {
-        for &(own, main, libraries) in table {
-            if own == name {
-                return program(own, PROVED, main, libraries, pool);
+        for &(name, main, libraries) in table {
+            if names.contains(&name) {
+                programs.extend(library.program(name, PROVED, main, libraries, pool));
             }
         }
     }
-    None
+    for name in LARGER {
+        if names.contains(&name) {
+            programs.extend(library.sample(name, pool));
+        }
+    }
+    assert!(
+        programs.len() == names.len(),
+        "each name has a program that compiles"
+    );
+    programs
 }
 
 /// Those of `samples`, which have no proofs.
@@ -144,19 +151,18 @@ pub fn fixed(pool: &Pool) -> Vec<Program> {
 }
 
 fn samples(names: &[&str], host: Host, pool: &Pool) -> Vec<Program> {
-    let mut programs = Vec::new();
-    for &name in names {
-        let (main, library) = (format!("{name}/app"), format!("{name}/library"));
-        programs.extend(program_on(host, name, SAMPLES, &main, &["collections", &library], pool));
+    let (mut library, mut programs) = (Library::new(host), Vec::new());
+    for name in names {
+        programs.extend(library.sample(name, pool));
     }
     programs
 }
 
 /// Those that need much of the stack. Each is one file, which uses only `core`.
 pub fn deep(pool: &Pool) -> Vec<Program> {
-    let mut programs = Vec::new();
+    let (mut library, mut programs) = (Library::new(Host::Real), Vec::new());
     for name in DEEP {
-        programs.extend(over_core(name, &format!("{TOP}/{STACK}/{name}.rt"), pool));
+        programs.extend(library.link(name, &[], &format!("{TOP}/{STACK}/{name}.rt"), false, pool));
     }
     programs
 }
@@ -164,17 +170,7 @@ pub fn deep(pool: &Pool) -> Vec<Program> {
 /// One whose tree of instances is too large to look through.
 pub fn cold(pool: &Pool) -> Option<Program> {
     let folder = "compiler/backend/passes/quick-specialize/tests/cold/sample";
-    over_core("cold", &format!("{TOP}/{folder}/tree.rt"), pool)
-}
-
-fn over_core(name: &str, root: &str, pool: &Pool) -> Option<Program> {
-    let core = compile("core", &format!("{TOP}/library/core/src/lib.rt"), &[], pool)?;
-    let app = compile("app", root, &[&core], pool)?;
-    let mut program = Program::new(name, ItemId::root("app").child("main"));
-    for (own, Compiled { bodies, .. }) in [("app", app), ("core", core)] {
-        program.add_below(own, bodies)?;
-    }
-    Some(program)
+    Library::new(Host::Real).link("cold", &[], &format!("{TOP}/{folder}/tree.rt"), false, pool)
 }
 
 /// `samples/blank`, which is one crate that stands in for `core`.
@@ -226,90 +222,136 @@ pub fn uncalled(pool: &Pool) -> Option<Program> {
 
 /// Those that make a `dyn` of a type with many parts.
 pub fn with_many_parts(pool: &Pool) -> Vec<Program> {
-    let (mut programs, base) = (
+    let (mut library, mut programs, base) = (
+        Library::new(Host::Real),
         Vec::new(),
         "compiler/backend/build/tests/executables/copies/samples",
     );
     for name in ["broad", "vast"] {
-        programs.extend(program(name, base, name, &["trees"], pool));
+        programs.extend(library.program(name, base, name, &["trees"], pool));
     }
     programs
 }
 
 /// Those that would get a copy with too large a type, which never runs.
 pub fn with_large_copies(pool: &Pool) -> Vec<Program> {
-    let (mut programs, base) = (
+    let (mut library, mut programs, base) = (
+        Library::new(Host::Real),
         Vec::new(),
         "compiler/backend/passes/quick-specialize/tests/declared/samples",
     );
     for name in ["parameter", "body", "history", "value"] {
-        programs.extend(program(name, base, name, &["levels"], pool));
+        programs.extend(library.program(name, base, name, &["levels"], pool));
     }
     programs
 }
 
 /// Those that open `dyn`s.
 pub fn with_scopes(pool: &Pool) -> Vec<Program> {
-    let (mut programs, base) = (
+    let (mut library, mut programs, base) = (
+        Library::new(Host::Real),
         Vec::new(),
         "compiler/backend/passes/quick-specialize/tests/declared/samples",
     );
-    programs.extend(program(
+    programs.extend(library.program(
         "hidden",
         "tests/language",
         "hidden/app",
         &["hidden/shapes"],
         pool,
     ));
-    programs.extend(program("opened", base, "opened", &[], pool));
+    programs.extend(library.program("opened", base, "opened", &[], pool));
     programs
 }
 
 fn program(name: &str, base: &str, main: &str, libraries: &[&str], pool: &Pool) -> Option<Program> {
-    program_on(Host::Real, name, base, main, libraries, pool)
+    Library::new(Host::Real).program(name, base, main, libraries, pool)
 }
 
-fn program_on(
+/// The standard library's crates, from the lowest up. Each is compiled when a program first needs it.
+#[derive(Drop)]
+struct Library {
     host: Host,
-    name: &str,
-    base: &str,
-    main: &str,
-    libraries: &[&str],
-    pool: &Pool,
-) -> Option<Program> {
-    let core = format!("{TOP}/library/core/src/lib.rt");
-    let mut crates = vec![("core", compile("core", &core, &[], pool)?)];
-    if USE_STD.contains(&main) || libraries.iter().any(|it| USE_STD.contains(it)) {
-        for (own, root) in crates_of(host) {
-            let compiled = compile(own, &root, &direct(&crates, true), pool)?;
-            crates.push((own, compiled));
+    crates: Vec<(&'static str, Compiled)>,
+}
+
+impl Library {
+    fn new(host: Host) -> Library {
+        Library {
+            host,
+            crates: Vec::new(),
         }
     }
-    for folder in libraries {
-        let own = folder.rsplit_once('/').map_or(*folder, |(_, last)| last);
-        let root = format!("{TOP}/{base}/{folder}/src/lib.rt");
-        let compiled = compile(own, &root, &direct(&crates, USE_STD.contains(folder)), pool)?;
-        crates.push((own, compiled));
-    }
-    let root = format!("{TOP}/{base}/{main}/src/main.rt");
-    let app = compile(
-        "app",
-        &root,
-        &direct(&crates, USE_STD.contains(&main)),
-        pool,
-    )?;
-    crates.push(("app", app));
 
-    let mut program = Program::new(name, ItemId::root("app").child("main"));
-    while let Some((own, Compiled { bodies, .. })) = crates.pop() {
-        program.add_below(own, bodies)?;
+    /// One of `samples`.
+    fn sample(&mut self, name: &str, pool: &Pool) -> Option<Program> {
+        let (main, library) = (format!("{name}/app"), format!("{name}/library"));
+        self.program(name, SAMPLES, &main, &["collections", &library], pool)
     }
-    Some(program)
+
+    fn program(
+        &mut self,
+        name: &str,
+        base: &str,
+        main: &str,
+        libraries: &[&str],
+        pool: &Pool,
+    ) -> Option<Program> {
+        let mut folders = Vec::new();
+        for folder in libraries {
+            folders.push((*folder, format!("{TOP}/{base}/{folder}/src/lib.rt")));
+        }
+        let root = format!("{TOP}/{base}/{main}/src/main.rt");
+        self.link(name, &folders, &root, USE_STD.contains(&main), pool)
+    }
+
+    /// The program of this root, over the crates of these folders and roots.
+    fn link(
+        &mut self,
+        name: &str,
+        folders: &[(&str, String)],
+        root: &str,
+        uses_std: bool,
+        pool: &Pool,
+    ) -> Option<Program> {
+        let any_uses_std = uses_std || folders.iter().any(|it| USE_STD.contains(&it.0));
+        let below = self.compiled(any_uses_std, pool)?;
+
+        let mut crates: Vec<(&str, Compiled)> = Vec::new();
+        for (folder, root) in folders {
+            let own = folder.rsplit_once('/').map_or(*folder, |(_, last)| last);
+            let used = direct(below, USE_STD.contains(folder), &crates);
+            let compiled = compile(own, root, &used, pool)?;
+            crates.push((own, compiled));
+        }
+        let app = compile("app", root, &direct(below, uses_std, &crates), pool)?;
+        crates.push(("app", app));
+
+        let mut program = Program::new(name, ItemId::root("app").child("main"));
+        while let Some((own, Compiled { bodies, .. })) = crates.pop() {
+            program.add_below(own, bodies)?;
+        }
+        for (own, compiled) in below.iter().rev() {
+            program.add_below(own, copy_of(&compiled.bodies))?;
+        }
+        Some(program)
+    }
+
+    /// All of them, or only `core`.
+    fn compiled(&mut self, with_std: bool, pool: &Pool) -> Option<&[(&'static str, Compiled)]> {
+        let roots = roots_of(self.host);
+        let count = if with_std { roots.len() } else { 1 };
+        for (own, root) in roots.iter().take(count).skip(self.crates.len()) {
+            let compiled = compile(own, root, &direct(&self.crates, true, &[]), pool)?;
+            self.crates.push((*own, compiled));
+        }
+        self.crates.get(..count)
+    }
 }
 
-/// Each crate's name and root, from the lowest up.
-fn crates_of(host: Host) -> Vec<(&'static str, String)> {
-    let mut found = Vec::new();
+/// The name and the root of each of the library's crates, from the lowest up.
+fn roots_of(host: Host) -> Vec<(&'static str, String)> {
+    let mut found = vec![("core", format!("{TOP}/library/core/src/lib.rt"))];
     match host {
         Host::Real => {
             for own in ["os", "access", "heap", "global", "alloc", "std"] {
@@ -321,20 +363,31 @@ fn crates_of(host: Host) -> Vec<(&'static str, String)> {
     found
 }
 
-/// The crates that the next one depends on.
-fn direct<'a>(below: &'a [(&str, Compiled)], uses_std: bool) -> Vec<&'a Compiled> {
+/// The crates that the next one depends on: the library's, or only `core`, and the last of the program's own.
+fn direct<'a>(
+    library: &'a [(&str, Compiled)],
+    uses_std: bool,
+    own: &'a [(&str, Compiled)],
+) -> Vec<&'a Compiled> {
+    let count = if uses_std { library.len() } else { 1 };
     let mut found = Vec::new();
-    for (index, (name, it)) in below.iter().enumerate() {
-        let is_used = match *name {
-            "core" => true,
-            "os" | "access" | "heap" | "global" | "alloc" | "std" => uses_std,
-            _ => index + 1 == below.len(),
-        };
-        if is_used {
-            found.push(it);
-        }
+    for (_, it) in library.iter().take(count) {
+        found.push(it);
+    }
+    if let Some((_, it)) = own.last() {
+        found.push(it);
     }
     found
+}
+
+fn copy_of(bodies: &Bodies) -> Bodies {
+    Bodies::with_foreign(
+        bodies.functions().to_vec(),
+        bodies.declarations().to_vec(),
+        bodies.roots().to_vec(),
+        bodies.foreign().to_vec(),
+    )
+    .with_linked(bodies.linked().to_vec())
 }
 
 fn compile(name: &str, root: &str, below: &[&Compiled], pool: &Pool) -> Option<Compiled> {
