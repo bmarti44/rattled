@@ -1403,16 +1403,26 @@ failed_note() {
     sources
     mkdir note-home
     HOME="$PWD/note-home" python3 - "$rattle" "$(helper_name)" "${given[@]}" $(words) << 'END'
-import os, pathlib, subprocess, sys
+import os, pathlib, subprocess, sys, tempfile
 
 _, compiler, name, *crates = sys.argv
 command = [compiler, "build", "--unproved", "--incremental", "--disk-cache=on",
            "--for-session=build:" + name, "--crate-name", "app", "--output", "note", *crates]
-with open(os.devnull, "rb") as read_only:
-    child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=read_only)
+# A closed descriptor can silently discard a diagnostic. Give it a pipe that returns EAGAIN instead.
+reader, writer = os.pipe()
+with os.fdopen(reader, "rb"), os.fdopen(writer, "wb") as errors, tempfile.TemporaryFile() as said:
+    os.set_blocking(writer, False)
+    for data in (b"x" * 4096, b"x"):
+        try:
+            while os.write(writer, data):
+                pass
+        except BlockingIOError:
+            pass
+    child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=said, stderr=errors)
     try:
         status = child.wait(timeout=20)
-        replies = child.stdout.read().split(b"\0")
+        said.seek(0)
+        replies = said.read().split(b"\0")
     finally:
         child.kill()
         child.wait()
