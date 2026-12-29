@@ -51,6 +51,7 @@ GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it ski
 # The steps of tests.yml which it skips if it took a compiler, or an AnTT, that an earlier run finished.
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
+FRESH = "Check that the release took nothing from earlier runs"  # in the two workflows that a release calls
 OFFLINE = {"Prove and run programs, with no network", "Prove and run the first guide's program, with no network"}
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
@@ -125,6 +126,12 @@ class Run:
             return
         jobs = github.all(f"actions/runs/{number}/jobs", "jobs")
         self.jobs = {job["name"]: job["conclusion"] for job in jobs}
+        self.fresh = {
+            job["name"]
+            for job in jobs
+            if job["conclusion"] == "success"
+            and any(step["name"] == FRESH and step["conclusion"] == "success" for step in job.get("steps", ()))
+        }
         # A green trial used to mean that rattle-run refused to make a proved program on a Mac.
         self.offline = {
             job["name"]
@@ -285,6 +292,8 @@ class Report:
         changed = git("diff", "--name-only", last["head_sha"], self.commit, "--", *merge.TESTED, *merge.NATIVE).split()
         same = row.needs(not changed, f"Since {name}, what needs tests has changed, such as {', '.join(changed[:3])}")
         here = {job.removeprefix(called) for job, how in run.jobs.items() if job.startswith(called) and how == "success"}
+        compiler = called + "compiler"
+        green &= row.needs(compiler in run.fresh, f"{run.name} lacks a fresh build in `{compiler}`")
         for tests in ("all-tests", antt):
             has = any(job.partition(" (")[0] == tests for job in here)
             green &= row.needs(has, f"{run.name} lacks the job `{called}{tests}`")

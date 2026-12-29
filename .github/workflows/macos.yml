@@ -182,6 +182,11 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
+      - name: Check that the release took nothing from earlier runs
+        if: inputs.from_nothing
+        env:
+          TAKEN: ${{ steps.get.outputs.mode }}
+        run: test -z "$TAKEN"
       - name: Build the compiler for macOS
         id: build
         working-directory: rattle

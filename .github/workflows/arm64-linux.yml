@@ -89,6 +89,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           mkdir -p made
           (sha256sum < rattle | sed 's/-$/the compiler for x86-64/') > made/sums
+      - name: Check that the release took nothing from earlier runs
+        if: inputs.from_nothing
+        env:
+          TAKEN: ${{ steps.build.outputs.mode }}
+        run: test -z "$TAKEN"
       - name: See that it builds no program for ARM64, since it writes for x86-64
         working-directory: rattle
         run: |

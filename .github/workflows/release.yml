@@ -71,6 +71,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/macos.yml
     with:
+      from_nothing: true
       version: ${{ inputs.version }}
 
   pack-arm64:
@@ -253,6 +254,8 @@ jobs:
       actions: read # a run on a branch takes what earlier ones built, but this doesn't
       contents: read
     uses: ./.github/workflows/arm64-linux.yml
+    with:
+      from_nothing: true
 
   same-compiler:
     needs: [pack-arm64, arm64]
