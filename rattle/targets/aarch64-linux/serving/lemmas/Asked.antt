@@ -9,7 +9,7 @@ from Arm64.State use Registers
 from LinuxCalls.Table use Form, HeaderRow, ListRow, Row, rows
 from LinuxProcess.Process use
     All, CanLend as ModelLends, Process, Readable, Writable, argument as passed, asked_by, call_in, call_of, has_right,
-    header_or_rows, header_row, keeps_rules, list_row, reading_of
+    header_or_rows, header_row, keeps_rules, list_row, message_reading, reading_of
 use LinuxProcess.Proofs.Listed as Listed
 from LinuxProcess.Proofs.Listed use header_of, list_of, only-rows
 from MacosProcess.Calls use Reading, list_reading, nothing_read, options_of, typed
@@ -19,11 +19,13 @@ from Rattle.arm64_operands.specs.Lemmas.Matching use Follows, all_follow, all_re
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_kernel.specs.Lemmas.Lists use extras-are, which-list
+from Rattle.linux_kernel.specs.Lemmas.Messages use header-found, which-message
 from Rattle.linux_kernel.specs.Services use argument
 from Rattle.linux_kernel.specs.Transfers use
-    allows, asks_in, choose, entry_of, find_listed, has_its_numbers, has_row, is_for, is_in_rows, list_for, options_from,
-    shown_by, transfer_asked
+    allows, asks_in, choose, entry_of, find_header, find_listed, has_its_numbers, has_row, is_for, is_in_rows, list_for,
+    message_for, message_or_rows, options_from, shown_by, transfer_asked
 from Rattle.linux_serving.specs.Lemmas.Finding use both, only-some
+from Rattle.linux_serving.specs.Lemmas.Messages use reads-message
 from Rattle.linux_serving.specs.Serving use CanLend, Holds, form_of, operands, own_number
 from Rattle.runtime.specs.Kernel use same
 from RattleBufferLists.Listed use Extras, find_vectored, is_valid_list, listed, transfer_over
@@ -34,7 +36,7 @@ from RattleLanguage.Bytes use Range, in_range
 from RattleLanguage.Options use any, find, is_some
 from RattleLanguage.Syntax use u32, u64
 from RattleLanguage.Value use int
-from RattleLinux.Proofs use Vectored, call_table, vectored_row
+from RattleLinux.Proofs use Vectored, call_table, message_row, vectored_row
 from RattleLinux.SystemCalls use Entry, kinds_named, may_take, meaning
 from RattleLinux.Translation use keeps_apart
 from RattleLinux.Vectored use Position, at_cursor, at_offset, options_in, with_flags
@@ -456,6 +458,45 @@ mod _ (before now : Registers) (bytes : Bytes) (it : Transfer) (plain : IsPlain 
         (subst⁻¹ (λ own. IsCall Form.plain bytes it (by_table number own)) in_table
           (is-list-call (list_of call) as_read (one-name call ∙ same_name)))
 
+  -- A message has the same form on both systems. Only its call number changes.
+  through-header : (fills : Bool) → Passes 6 Form.plain
+      → find_header fills (argument before) bytes ≡ some it
+      → IsCall Form.plain bytes it
+          (elim (message_reading fills now bytes) as (λ _. Option (Row × Reading)) [
+            | some read ↦ some ((header_of fills).0, read)
+            | none ↦ none
+          ])
+  through-header fills passes found =
+      let (flags, is_message) = header-found fills (argument before) bytes it found in
+      let as_read = reads-message fills (argument before) now bytes bytes it
+        (λ index few. passes index (omega few)) flags is_message plain in
+      record {
+        row = (header_of fills).0;
+        read = as_read.read;
+        is_found = ap (λ (found : Option Reading). elim found as (λ _. Option (Row × Reading)) [
+          | some read ↦ some ((header_of fills).0, read)
+          | none ↦ none
+        ]) as_read.is_read;
+        is_request = λ i. record { name = as_read.name i; arguments = as_read.arguments i; sent = as_read.sent i };
+        reads = as_read.reads;
+        fills = as_read.fills;
+        has_form = refl;
+      }
+
+  abbrev FindsHeader : Bool → ℕ → Type 0
+  FindsHeader fills wanted =
+      Passes (operands wanted) (form_of wanted)
+      → find_header fills (argument before) bytes ≡ some it
+      → IsCall (form_of wanted) bytes it (call_of (own_number wanted) now bytes)
+
+  by-number : (fills : Bool) → FindsHeader fills (message_row fills).number
+  unfolding same
+  by-number true = through-header true
+  by-number false = through-header false
+
+  finds-header : (wanted : ℕ) (fills : Bool) → message_for wanted ≡ some fills → FindsHeader fills wanted
+  finds-header wanted fills is = subst⁻¹ (FindsHeader fills) (which-message wanted is) (by-number fills)
+
 -- ## Any call
 
 -- A call of a row isn't one with a list in ARM64's table either. By that number the rows would have it for the call 0, but
@@ -519,22 +560,33 @@ finds-call wanted before now bytes has passes it found plain = by-list (list_for
         → transfer_asked wanted before bytes
           ≡ elim call as (λ _. Option Transfer) [
             | some own ↦ find_listed own (argument before) bytes
-            | none ↦ asks_in rows wanted before bytes
+            | none ↦ message_or_rows wanted before bytes
           ]
     asked-by is = ap (λ (call : Option Vectored). elim call as (λ _. Option Transfer) [
         | some own ↦ find_listed own (argument before) bytes
-        | none ↦ asks_in rows wanted before bytes
+        | none ↦ message_or_rows wanted before bytes
       ]) is
+
+    by-message : (call : Option Bool) → message_for wanted ≡ call
+        → is_some call || is_in_rows wanted ≡ true
+        → elim call as (λ _. Option Transfer) [
+            | some fills ↦ find_header fills (argument before) bytes
+            | none ↦ asks_in rows wanted before bytes
+          ] ≡ some it
+        → IsCall (form_of wanted) bytes it (call_of (own_number wanted) now bytes)
+    by-message (some fills) is _ read = finds-header before now bytes it plain wanted fills is passes read
+    by-message none _ in_rows read =
+        subst⁻¹ (IsCall (form_of wanted) bytes it)
+          (only-rows (no-list-row wanted in_rows) (no-header-row wanted in_rows) now bytes)
+          (finds-in-rows wanted before now bytes in_rows passes it read plain)
 
     by-list : (call : Option Vectored) → list_for wanted ≡ call
         → IsCall (form_of wanted) bytes it (call_of (own_number wanted) now bytes)
     by-list (some call) is = finds-list before now bytes it plain wanted call is passes (sym (asked-by is) ∙ found)
     by-list none is =
-        let in_rows : is_in_rows wanted ≡ true =
-          sym (ap (λ (own : Option Vectored). is_some own || is_in_rows wanted) is) ∙ has in
-        subst⁻¹ (IsCall (form_of wanted) bytes it)
-          (only-rows (no-list-row wanted in_rows) (no-header-row wanted in_rows) now bytes)
-          (finds-in-rows wanted before now bytes in_rows passes it (sym (asked-by is) ∙ found) plain)
+        by-message (message_for wanted) refl
+          (sym (ap (λ (own : Option Vectored). is_some own || (is_some (message_for wanted) || is_in_rows wanted)) is) ∙ has)
+          (sym (asked-by is) ∙ found)
 
 -- ## What it lends
 

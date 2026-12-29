@@ -8,11 +8,12 @@ from Prim.Native.Nat use ℕ
 from Rattle.linux_kernel.specs.Lemmas.Asking use
     EachServed, Served, each-served, gives_status, gives_status_of_path, makes_pipe, opens, own_of
 from Rattle.linux_kernel.specs.Lemmas.Lists use which-list
-from Rattle.linux_kernel.specs.Transfers use entry_of, has_row, is_for, is_in_rows, list_for
+from Rattle.linux_kernel.specs.Lemmas.Messages use which-message
+from Rattle.linux_kernel.specs.Transfers use entry_of, has_row, is_for, is_in_rows, list_for, message_for
 from Rattle.runtime.specs.Kernel use same
 from RattleCallTable.Abi.Sysno use number, numbers
 from RattleLanguage.Options use all, any, is_some
-from RattleLinux.Proofs use Vectored, vectored_row
+from RattleLinux.Proofs use Vectored, message_row, vectored_row
 from RattleLinux.SystemCalls use Entry
 from RattleLinux.Vectored use at_cursor, at_offset, with_flags
 from native.Bool use eqb, eqb-eq-true_iff
@@ -112,14 +113,24 @@ each-list (false, with_flags) = refl
 serves-list : (wanted : ℕ) (it : Vectored) → list_for wanted ≡ some it → Served wanted
 serves-list wanted it is = subst⁻¹ Served (which-list wanted is) (from-list (vectored_row it).number (each-list it))
 
+each-message : (fills : Bool) → is_listed (message_row fills).number ≡ true
+unfolding same
+each-message true = refl
+each-message false = refl
+
 pub serves-row : (wanted : ℕ) → has_row wanted ≡ true → Served wanted
 serves-row wanted is = go (list_for wanted) refl
   where
+    other : (it : Option Bool) → message_for wanted ≡ it → is_some it || is_in_rows wanted ≡ true → Served wanted
+    other (some fills) here _ =
+        subst⁻¹ Served (which-message wanted here) (from-list (message_row fills).number (each-message fills))
+    other none _ in_rows = from-list wanted (is-listed wanted rows each-right in_rows)
     go : (it : Option Vectored) → list_for wanted ≡ it → Served wanted
     go (some it) here = serves-list wanted it here
     go none not_here =
-        from-list wanted (is-listed wanted rows each-right (
-          ap (λ (it : Option Vectored). is_some it || is_in_rows wanted) (sym not_here) ∙ is))
+        other (message_for wanted) refl (
+          ap (λ (it : Option Vectored). is_some it || (is_some (message_for wanted) || is_in_rows wanted))
+            (sym not_here) ∙ is)
 
 -- The runtime asks by the row's number.
 pub same-number : (wanted : ℕ) (r : Row) → is_right r ≡ true → is_for wanted r ≡ true → own_of wanted ≡ r.number

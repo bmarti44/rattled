@@ -3,15 +3,19 @@
 
 -- A message comes from one of the two routines, and uses the low halves of the descriptor and flags.
 
+from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
+from Rattle.linux_kernel.specs.Kernel use service_of_call
 from Rattle.linux_kernel.specs.Map use is_among, mapped
+from Rattle.linux_kernel.specs.Services use argument
 from Rattle.linux_kernel.specs.Transfers use find_header, message_for
 from Rattle.runtime.specs.Kernel use same
 from RattleBufferLists.Listed use is_valid_list
 from RattleBufferLists.Messages use as_listed, fields_at, find_message, is_valid_header
+from RattleFunction.Processor use Image
 from RattleLanguage.Proofs.Options use only_if_found
 from RattleLinux.Proofs use message_flags, message_row
-from RattleThreads.Kernel use Transfer
+from RattleThreads.Kernel use Transfer, finds_transfer
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.Option use none, none-ne-some, some, some-injective
@@ -60,3 +64,8 @@ pub same-message : (fills : Bool) (word other : ℕ → ℕ)
     → word 2 % 2 ^ 32 ≡ other 2 % 2 ^ 32
     → find_header fills word ≡ find_header fills other
 same-message fills word other descriptor header flags = fun_ext λ bytes. rw (descriptor, header, flags)
+
+pub asks-by-message : (image : Image) (fills : Bool) (s : Registers)
+    → service_of_call image (message_row fills).number s ≡ some (finds_transfer (find_header fills (argument s)))
+asks-by-message _ true _ = refl
+asks-by-message _ false _ = refl
