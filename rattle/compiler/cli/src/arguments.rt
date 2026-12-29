@@ -4,11 +4,12 @@
 // however it is spelled, a step that shows MIR and one that says what a verdict refuses, checks in
 // code that no theorem covers, `--explain`,
 // `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, a value may follow
-// an equals sign, and `--disk-cache`. A theorem step can run again for each line of its standard input, and
-// can make proofs that a later run may take.
+// an equals sign, `--disk-cache`, `--session-memory` and `--for-session`. A theorem step can run again for each line of its
+// standard input, and can make proofs that a later run may take.
 
 //! The command line.
 
+use crate::apart::Wish;
 use crate::disk;
 use driver::{Proofs, Tests};
 use limits::{CompilationConfig, EffortConfig};
@@ -63,8 +64,14 @@ options, whose values may also follow an equals sign, as in --threads=4:
   --disk-cache=on           have a dev build of several crates take each one that hasn't changed from the
                             user's cache, ~/.cache/rattled/crates, and keep there what it makes. It
                             then compiles each crate by itself, as the single steps do, so the first
-                            build takes longer, and the program is a little larger. With off, and
-                            with auto, the default, a build reads and writes nothing there
+                            build takes longer, and the program is a little larger. With --watch, it
+                            keeps them while nothing is edited, and with --incremental at its end.
+                            With off, and with auto, the default, a build reads and writes nothing there
+  --session-memory BYTES    how much memory --incremental and --watch may hold. Past that, they build
+                            each time in a process of its own, which takes longer. It uses the cache
+                            above, unless that is off (default: a quarter of the machine's memory, or
+                            of its container's)
+  --for-session WORD        what they tell such a process. Nobody else needs this
   --tests                   keep the crate's tests, for the harness to call, and read ForTests.antt
   --if-io-tests INTERFACE   only write an empty file, unless one of the interfaces so given has a
                             test with `io` clauses; this is for those tests' harness
@@ -265,6 +272,11 @@ pub struct Arguments<'a> {
     pub keeps_proofs: bool,
     pub watches: bool,
     disk_cache: Option<DiskCache>,
+    /// How many bytes a session may hold.
+    pub session_memory: Option<u64>,
+    /// What a session wants of this process, and which compiler that is. The other words are the session's own, but this
+    /// process isn't one, so `is_incremental` is false.
+    pub for_session: Option<(Wish, &'a str)>,
     pub is_untracked: bool,
     pub is_sliced: bool,
     pub takes_all: bool,
@@ -330,6 +342,8 @@ impl<'a> Arguments<'a> {
             keeps_proofs: false,
             watches: false,
             disk_cache: None,
+            session_memory: None,
+            for_session: None,
             is_untracked: false,
             is_sliced: false,
             takes_all: false,
@@ -469,6 +483,9 @@ impl<'a> Arguments<'a> {
             arguments.check_build()?;
         }
         arguments.check_outputs()?;
+        if arguments.for_session.is_some() {
+            arguments.is_incremental = false;
+        }
         Ok(arguments)
     }
 
@@ -559,6 +576,12 @@ impl<'a> Arguments<'a> {
         }
         if self.disk_cache.is_some() && !matches!(self.step, Step::Build) {
             return Err(String::from("error: only `build` takes `--disk-cache`"));
+        }
+        let is_for_session = self.session_memory.is_some() || self.for_session.is_some();
+        if is_for_session && !(self.is_incremental && matches!(self.step, Step::Build)) {
+            return Err(String::from(
+                "error: only `build` with `--incremental` or `--watch` takes `--session-memory` and `--for-session`",
+            ));
         }
         Ok(())
     }
@@ -655,8 +678,26 @@ impl<'a> Arguments<'a> {
         self.level.unwrap_or(Level::Dev)
     }
 
+    /// A session whose memory doesn't suffice needs the cache, unless it was told to do without.
     pub fn disk_cache(&self) -> DiskCache {
-        self.disk_cache.unwrap_or(DiskCache::Auto)
+        match self.disk_cache {
+            Some(DiskCache::Auto) | None if self.for_session.is_some() => DiskCache::On,
+            Some(chosen) => chosen,
+            None => DiskCache::Auto,
+        }
+    }
+
+    /// Whether a session has to hear of each look at a source, since it waits for the next edit.
+    pub fn is_heard(&self) -> bool {
+        self.watches && matches!(self.for_session, Some((Wish::Build, _)))
+    }
+
+    /// The words that give these arguments, for a process that works for a session.
+    pub fn words_again(&self) -> Vec<&'a str> {
+        let mut words = vec!["build"];
+        words.extend_from_slice(&self.options);
+        words.extend_from_slice(&self.inputs);
+        words
     }
 
     /// Those that the code of a build's crates may follow from, as they were written. The number of threads changes no byte
@@ -666,10 +707,16 @@ impl<'a> Arguments<'a> {
         while let Some(&word) = words.next() {
             match word {
                 "--notes" | "--incremental" | "--watch" => {}
-                "--crate-name" | "--output" | "--threads" | "--disk-cache" => drop(words.next()),
+                "--crate-name" | "--output" | "--threads" | "--disk-cache" | "--session-memory" | "--for-session" => {
+                    drop(words.next())
+                }
                 _ => {
                     let name = word.split_once("=").map_or(word, |it| it.0);
-                    if !matches!(name, "--crate-name" | "--output" | "--threads" | "--disk-cache") {
+                    let is_left_out = matches!(
+                        name,
+                        "--crate-name" | "--output" | "--threads" | "--disk-cache" | "--session-memory" | "--for-session"
+                    );
+                    if !is_left_out {
                         kept.push(word);
                     }
                 }
@@ -799,6 +846,8 @@ impl<'a> Arguments<'a> {
             "--foreign-stack" => self.foreign_stack = parse_size(value)?,
             "--threads" => self.threads = Some(parse_count(value)?),
             "--disk-cache" => self.disk_cache = Some(parse_disk_cache(value)?),
+            "--session-memory" => self.session_memory = Some(parse_size(value)?),
+            "--for-session" => self.for_session = Some(parse_wish(value)?),
             "--seed" => self.seed = Some(parse_amount(value)?),
             "--baseline" | "--help" | "--unproved" | "--unchecked" | "--proved" | "--incremental"
             | "--keeps-proofs" | "--watch" | "--untracked" | "--tests"
@@ -1037,6 +1086,17 @@ fn parse_disk_cache(word: &str) -> Result<DiskCache, String> {
         "off" => Ok(DiskCache::Off),
         _ => Err(format!("error: `--disk-cache` takes `auto`, `on` or `off`, and not `{word}`")),
     }
+}
+
+fn parse_wish(word: &str) -> Result<(Wish, &str), String> {
+    if let Some((asked, compiler)) = word.split_once(':') {
+        for wish in [Wish::Save, Wish::Build] {
+            if asked == wish.word() {
+                return Ok((wish, compiler));
+            }
+        }
+    }
+    Err(format!("error: no session gives `{word}` with `--for-session`"))
 }
 
 fn parse_limit(word: &str) -> Result<u32, String> {

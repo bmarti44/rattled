@@ -1,0 +1,127 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A session that may not hold its program in memory any more. A process of its own makes each build, and ends.
+//!
+//! All that is left here is what the last build has looked at, and what came of each look: the sources, the paths where one
+//! could have been, and what the command line gives as built. If any of that is another one now, the next build begins. So
+//! a file that nobody could read, or that wasn't there, counts as much as one that was edited.
+
+use super::again::{Starter, ending, has_exited};
+use super::waiting::{print_errors, say, wait_for_line};
+use super::watched::{Found, Watch};
+use cli::apart::{self, Said, Wish};
+use cli::arguments::Arguments;
+use cli::disk;
+use std::io;
+use std::process::{Output, Stdio};
+
+/// Builds until the input ends, or for ever if it watches.
+#[never_panics]
+#[unconfined]
+pub fn run(arguments: &Arguments<'_>, starter: &Starter) -> Result<(), String> {
+    let mut session = Session {
+        watch: Watch::new(),
+        reasons: Vec::new(),
+    };
+    loop {
+        let built = session.build(arguments, starter)?;
+        match session.answer_and_wait(&built, arguments.watches) {
+            Ok(true) => {}
+            Ok(false) if built.has_program => return Ok(()),
+            Ok(false) => return Err(String::from("error: the last build failed")),
+            Err(error) => return Err(format!("error: can't use a standard stream: {error}")),
+        }
+    }
+}
+
+#[derive(Drop)]
+struct Session {
+    /// What the last build has looked at. It stays empty if lines tell when to build.
+    watch: Watch,
+    /// Why a build had no cache. The session says each of these once.
+    reasons: Vec<String>,
+}
+
+#[derive(Drop)]
+struct Built {
+    has_program: bool,
+    /// What there is to print before the answer.
+    errors: Vec<u8>,
+}
+
+impl Built {
+    #[never_panics]
+    fn failed(error: &str) -> Built {
+        Built {
+            has_program: false,
+            errors: format!("{error}\n").into_bytes(),
+        }
+    }
+}
+
+impl Session {
+    /// An error ends the session.
+    #[never_panics]
+    #[unconfined]
+    fn build(&mut self, arguments: &Arguments<'_>, starter: &Starter) -> Result<Built, String> {
+        let mut found = Found::new();
+        if let Err(error) = disk::remove_old_output(arguments.output) {
+            return Ok(Built::failed(&error));
+        }
+        let outcome = starter.start(Wish::Build, Stdio::piped()).and_then(|it| it.output());
+        let (status, output, mut errors) = match outcome {
+            Ok(Output { status, stdout, stderr }) => (status, stdout, stderr),
+            Err(error) => return Ok(Built::failed(&format!("error: {error}"))),
+        };
+
+        let said = apart::messages(&output);
+        if starter.is_replaced(&said, Some(status)) {
+            return Err(format!("error: this session can't go on, since {}", starter.replaced()));
+        }
+        for &message in &said {
+            match apart::understood(message) {
+                Some(Said::Look(last, path)) => found.note(path, last),
+                Some(Said::Closed(reason)) => self.note(reason),
+                _ => {}
+            }
+        }
+        let came_to_its_end = has_exited(Some(status));
+        self.watch.take(found, came_to_its_end);
+        if !came_to_its_end {
+            let end = ending(Some(status));
+            errors.extend_from_slice(format!("error: the process that built this ended early, {end}\n").as_bytes());
+        }
+        Ok(Built {
+            has_program: status.success(),
+            errors,
+        })
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn note(&mut self, reason: &str) {
+        if !self.reasons.iter().any(|it| it.as_str() == reason) {
+            let _ = disk::note(&format!("this session uses no disk cache, since {reason}"));
+            self.reasons.push(String::from(reason));
+        }
+    }
+
+    /// Gives `false` once the input has ended, or if there is nothing to watch. No edit would make it build again then.
+    #[never_panics]
+    #[unconfined]
+    fn answer_and_wait(&mut self, built: &Built, watches: bool) -> io::Result<bool> {
+        print_errors(&built.errors)?;
+        say(built.has_program)?;
+        // The build is over, so nothing here needs memory for a while.
+        std::alloc::release_kept();
+        if !watches {
+            return wait_for_line();
+        }
+        if self.watch.is_empty() {
+            return Ok(false);
+        }
+        self.watch.wait_for_change();
+        Ok(true)
+    }
+}

@@ -80,6 +80,11 @@ refuses 'takes `--keeps-proofs`' theorem --trial --keeps-proofs app.rt
 refuses 'takes `--disk-cache`' verdict --disk-cache=on
 refuses 'takes `--disk-cache`' interface --disk-cache=auto app.rt
 refuses 'takes `auto`, `on` or `off`' build --unproved --disk-cache=yes "core=$core" app=app.rt,core
+refuses 'takes `--session-memory`' build --unproved --session-memory=1 "core=$core" app=app.rt,core
+refuses 'takes `--session-memory`' theorem --incremental --session-memory=1 app.rt
+refuses "isn't a number of bytes" build --unproved --watch --session-memory=1GiB "core=$core" app=app.rt,core
+refuses 'and `--for-session`' build --unproved --for-session=save:x "core=$core" app=app.rt,core
+refuses 'no session gives `load:x`' build --unproved --watch --for-session=load:x "core=$core" app=app.rt,core
 
 # The usage is no error, if it is asked for.
 "$rattle" --help 2> errors | grep -q '^usage'

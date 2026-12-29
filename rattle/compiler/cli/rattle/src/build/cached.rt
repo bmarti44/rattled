@@ -11,6 +11,8 @@
 //! The files may be to blame for an error. So after any but a mistake in a source, try again without them. Make each
 //! crate by itself as before, so that a damaged file can't change the program's bytes. Only if that fails even from
 //! source do the crates share an object, as a function that nothing uses may be impossible to compile by itself.
+//!
+//! A session has the files made too, in a process of its own that makes no program. See `saving`.
 
 use super::crates::{self, Crate};
 use super::jobs::{Compiled, Failure};
@@ -18,8 +20,9 @@ use super::package::{Made, Package, Source};
 use super::schedule::{STEPS_PER_CRATE, Schedule};
 use crate::{config, notes};
 use backend::Generator;
+use cli::apart::{self, Said};
 use cli::arguments::Arguments;
-use cli::cache::{Cache, Given, Note};
+use cli::cache::{self, Cache, Given, Note};
 use cli::exports::Export;
 use cli::{disk, steps, stored};
 use limits::CRATES_PER_OPENING_THREAD;
@@ -28,6 +31,7 @@ use object::Object;
 use objects::Policy;
 use pool::{Pool, Started};
 use std::collections::{BTreeMap, HashSet};
+use std::io;
 
 /// Each source has to be one that can be compiled by itself. The pool may grow to `most_threads`.
 #[never_panics]
@@ -41,9 +45,9 @@ pub fn build(
 ) -> Result<(), String> {
     crates::separate(&mut listed);
 
-    let (cache, reason) = Cache::open();
+    let (cache, reason) = Cache::open(arguments.is_heard());
     if let Some(reason) = reason {
-        disk::note(&format!("this build has no disk cache, since {reason}"))?;
+        tell(arguments, &reason, "this build has no disk cache, since")?;
     }
     pool.grow(most_threads.min(listed.len() / CRATES_PER_OPENING_THREAD), started);
     let options = arguments.options_for_code();
@@ -82,10 +86,51 @@ fn from_sources(
 ) -> Result<(), Failure> {
     let mut listed = crates::parse(&arguments.inputs, arguments)?;
     crates::separate(&mut listed);
-    let cache = Cache::empty();
+    let cache = Cache::empty(arguments.is_heard());
     let options = arguments.options_for_code();
     let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
     build_over(arguments, listed, &places, &cache, pool, started, most_threads).map_err(|it| it.0)
+}
+
+/// Writes the files of each crate that has none which fit, for a session. That has the program, so this makes none. It goes
+/// once through all crates in their order, and makes only as many at a time as it has threads. So a session that ends it at
+/// the next edit loses no more than those.
+#[never_panics]
+#[unconfined]
+pub fn save(
+    arguments: &Arguments<'_>,
+    mut listed: Vec<Crate<'_>>,
+    pool: &Pool,
+    started: &Started,
+    most_threads: usize,
+) -> io::Result<()> {
+    crates::separate(&mut listed);
+    pool.grow(most_threads, started);
+
+    let (cache, reason) = Cache::open(false);
+    if let Some(reason) = reason {
+        apart::say(Said::Closed(&reason))?;
+        return apart::say(Said::Saved);
+    }
+    let options = arguments.options_for_code();
+    let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
+    // If the command line gives a crate as built that can't be read, the session finds that too.
+    if let Ok(crates) = Crates::new(listed, &places) {
+        lend_to_save(arguments, &crates, &cache, pool)?;
+    }
+    apart::say(Said::Saved)
+}
+
+/// Says why a build goes without the cache, if it does. A session says it only once.
+#[never_panics]
+#[unconfined]
+fn tell(arguments: &Arguments<'_>, reason: &str, start: &str) -> Result<(), String> {
+    if arguments.for_session.is_none() {
+        return disk::note(&format!("{start} {reason}"));
+    }
+    // Before the program gets its name, this process sees whether the session is there.
+    let _ = apart::say(Said::Closed(reason));
+    Ok(())
 }
 
 /// What is known of a crate before the first round.
@@ -107,6 +152,9 @@ fn look_at(
     pool: &Pool,
 ) -> Result<Place, String> {
     if let Some(stem) = it.built() {
+        if arguments.is_heard() {
+            cache::tell_of(stem);
+        }
         return Ok(Place::Given(cache.look_at(stem)?));
     }
     Ok(Place::Source(Package::new(it, listed, options, arguments.limits, cache, pool)))
@@ -167,31 +215,39 @@ fn build_over<'a>(
     started: &Started,
     most_threads: usize,
 ) -> Result<(), (Failure, bool)> {
-    let (mut built, mut given, mut shown) = (Vec::new(), Vec::new(), Vec::new());
-    let mut crates = Vec::new();
-    for (mut it, place) in listed.into_iter().zip(places) {
-        match place {
-            Ok(Place::Given(place)) => {
-                built.push(Some(it.built_at(it.path)));
-                given.push(place);
-                shown.push(Some(place.shown));
-            }
-            Ok(Place::Source(package)) => {
-                it.package = Some(package);
-                built.push(package.found.as_ref().map(|found| it.built_at(&found.interface)));
-                shown.push(None);
-            }
-            Err(error) => return Err((Failure::Other(error.clone()), false)),
-        }
-        crates.push(it);
-    }
-    let crates = Crates {
-        listed: crates,
-        built,
-        given,
-        shown,
-    };
+    let crates = Crates::new(listed, places).map_err(|failure| (failure, false))?;
     lend(arguments, &crates, cache, pool, started, most_threads)
+}
+
+impl<'a> Crates<'a> {
+    #[never_panics]
+    fn new(listed: Vec<Crate<'a>>, places: &'a [Result<Place, String>]) -> Result<Crates<'a>, Failure> {
+        let (mut built, mut given, mut shown) = (Vec::new(), Vec::new(), Vec::new());
+        let mut crates = Vec::new();
+        for (mut it, place) in listed.into_iter().zip(places) {
+            match place {
+                Ok(Place::Given(place)) => {
+                    built.push(Some(it.built_at(it.path)));
+                    given.push(place);
+                    shown.push(Some(place.shown));
+                }
+                Ok(Place::Source(package)) => {
+                    it.package = Some(package);
+                    it.looks = Some(&package.looks);
+                    built.push(package.found.as_ref().map(|found| it.built_at(&found.interface)));
+                    shown.push(None);
+                }
+                Err(error) => return Err(Failure::Other(error.clone())),
+            }
+            crates.push(it);
+        }
+        Ok(Crates {
+            listed: crates,
+            built,
+            given,
+            shown,
+        })
+    }
 }
 
 /// The borrow checker can only shorten a parameter's inner lifetime, so this is a function.
@@ -242,6 +298,43 @@ fn make<'a>(
     outcome.map_err(|error| (Failure::Other(error), took_files))
 }
 
+#[never_panics]
+#[unconfined]
+fn lend_to_save(
+    arguments: &Arguments<'_>,
+    crates: &Crates<'_>,
+    cache: &Cache,
+    pool: &Pool,
+) -> io::Result<()> {
+    save_over(arguments, &*crates, cache, pool)
+}
+
+#[never_panics]
+#[unconfined]
+fn save_over<'a>(
+    arguments: &Arguments<'_>,
+    crates: &'a Crates<'a>,
+    cache: &Cache,
+    pool: &Pool,
+) -> io::Result<()> {
+    let Generator::Quick(policy) = config::of(arguments).generator() else {
+        return Ok(());
+    };
+    let schedule = Schedule::new(arguments.limits, arguments.effort(), arguments.level());
+    let mut rounds = Rounds::new(crates);
+    let is_complete = rounds.save(schedule, policy, cache, pool);
+
+    cache.clean();
+    if let Some(error) = cache.failure() {
+        let error = error.strip_prefix("error: ").unwrap_or(&error);
+        apart::say(Said::Closed(&format!("it {error}")))
+    } else if is_complete && rounds.has_lost_files(cache) {
+        apart::say(Said::Full)
+    } else {
+        Ok(())
+    }
+}
+
 /// What is known of whether a crate's files fit.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fate {
@@ -272,6 +365,10 @@ struct Rounds<'a> {
     opened: HashSet<usize>,
     read: BTreeMap<usize, Code>,
     made: BTreeMap<usize, Made>,
+    /// In a save, what the crates export that it has made.
+    written: BTreeMap<usize, Export>,
+    /// Those of them that had files then.
+    kept: HashSet<usize>,
     errors: BTreeMap<usize, Failure>,
 }
 
@@ -289,6 +386,8 @@ impl<'a> Rounds<'a> {
             opened: HashSet::new(),
             read: BTreeMap::new(),
             made: BTreeMap::new(),
+            written: BTreeMap::new(),
+            kept: HashSet::new(),
             errors: BTreeMap::new(),
         }
     }
@@ -305,7 +404,7 @@ impl<'a> Rounds<'a> {
             }
         }
         loop {
-            let to_make = self.decide(&mut fitting);
+            let to_make = self.decide(&mut fitting, usize::MAX);
             if fitting.is_empty() && to_make.is_empty() {
                 return schedule;
             }
@@ -321,11 +420,162 @@ impl<'a> Rounds<'a> {
         }
     }
 
-    /// Gives the crates that have to be made and can be made now, and adds those whose files turn out to fit.
+    /// Makes the crates that have no files which fit, a few at a time, and writes those before the next. It passes over what
+    /// lies above one that can't be made. This says whether it came to the end.
     #[never_panics]
-    fn decide(&mut self, fitting: &mut HashSet<usize>) -> Vec<usize> {
+    #[unconfined]
+    fn save(&mut self, mut schedule: Schedule<'a>, policy: Policy, cache: &Cache, pool: &Pool) -> bool {
+        loop {
+            let mut fitting = HashSet::new();
+            let to_make = self.decide(&mut fitting, pool.threads());
+            if to_make.is_empty() && fitting.is_empty() {
+                return true;
+            }
+            if to_make.is_empty() {
+                continue;
+            }
+
+            let needed = self.unread_below(&to_make);
+            let most = needed.len().saturating_add(to_make.len());
+            self.add_files(&needed, &to_make, &mut schedule);
+            for &at in &to_make {
+                if let Some(it) = self.crates.listed.get(at) {
+                    schedule.add(it);
+                }
+            }
+            schedule = pool.work_off(schedule, most.saturating_mul(STEPS_PER_CRATE));
+            self.take(&mut schedule, &to_make);
+            if !self.can_go_on(cache) {
+                return false;
+            }
+            self.write_made(policy, cache, pool);
+            if !self.can_go_on(cache) || !cache.is_open() {
+                return false;
+            }
+        }
+    }
+
+    /// The crates below these whose files fit, but weren't read yet.
+    #[never_panics]
+    fn unread_below(&self, to_make: &[usize]) -> HashSet<usize> {
+        let mut unread = HashSet::new();
+        for at in to_make {
+            if let Some(it) = self.crates.listed.get(*at)
+                && let Some(package) = it.package
+            {
+                for &below in &package.below {
+                    if self.fate_of(below) == Fate::Fits && !self.read.contains_key(&below) {
+                        unread.insert(below);
+                    }
+                }
+            }
+        }
+        unread
+    }
+
+    /// Takes the last step for each crate that was made, and then keeps only what it exports.
+    #[never_panics]
+    #[unconfined]
+    fn write_made(&mut self, policy: Policy, cache: &Cache, pool: &Pool) {
+        let (mut written, mut kept, mut errors) = (HashSet::new(), HashSet::new(), Vec::new());
+        let sources = self.sources();
+        for (source, outcome) in sources.iter().zip(pool.map(&sources, |it| it.compile(policy, cache, pool))) {
+            match outcome {
+                Ok(_) => {
+                    written.insert(source.position);
+                    // It has none if a file changed that it was made from.
+                    if cache.has(&source.package.folder) {
+                        kept.insert(source.position);
+                    }
+                }
+                Err(error) => errors.push((source.position, Failure::Other(error))),
+            }
+        }
+        drop(sources);
+        self.kept.extend(kept);
+
+        for (position, made) in std::mem::replace(&mut self.made, BTreeMap::new()) {
+            if written.contains(&position) {
+                let Made { export, .. } = made;
+                drop(self.written.insert(position, export));
+            } else {
+                self.settle(position, Fate::Fails, None);
+            }
+        }
+        self.errors.extend(errors);
+    }
+
+    /// What a save does about the errors since the last time. It says whether to go on.
+    #[never_panics]
+    #[unconfined]
+    fn can_go_on(&mut self, cache: &Cache) -> bool {
+        for (position, failure) in std::mem::replace(&mut self.errors, BTreeMap::new()) {
+            // A crate with a mistake is passed over like any other that can't be made. If that was edited just now, the
+            // session ends this process.
+            let is_damaged = match failure {
+                Failure::Mistake(_) => false,
+                Failure::Other(_) => self.forget_damaged(position, cache),
+            };
+            if is_damaged {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// If a file that was read isn't what it was when it was written, no later build finds that crate, or one that was made
+    /// from it. So no save comes to the same error again. A crate that can't be compiled by itself harms no other.
+    #[never_panics]
+    #[unconfined]
+    fn forget_damaged(&self, failed: usize, cache: &Cache) -> bool {
+        let mut is_damaged = false;
+        for it in &self.crates.listed {
+            if self.fate_of(it.position) != Fate::Fits {
+                continue;
+            }
+            match it.package {
+                Some(package) => {
+                    let was_read = self.read.contains_key(&it.position) || self.opened.contains(&it.position);
+                    let is_sound = !was_read || matches!(&package.found, Some(found) if cache.is_sound(found));
+                    if it.position == failed || !is_sound {
+                        cache.forget(&package.folder);
+                        is_damaged = true;
+                    }
+                }
+                // The command line gives it as built, so the next build finds the error too.
+                None => is_damaged |= it.position == failed,
+            }
+        }
+        if is_damaged {
+            for at in self.written.keys() {
+                if let Some(it) = self.crates.listed.get(*at)
+                    && let Some(package) = it.package
+                {
+                    cache.forget(&package.folder);
+                }
+            }
+        }
+        is_damaged
+    }
+
+    /// Whether files are gone that this process found or kept, since the cache had no room for them.
+    #[never_panics]
+    #[unconfined]
+    fn has_lost_files(&self, cache: &Cache) -> bool {
+        self.crates.listed.iter().any(|it| {
+            let had_files = self.fate_of(it.position) == Fate::Fits || self.kept.contains(&it.position);
+            had_files && matches!(it.package, Some(package) if !cache.has(&package.folder))
+        })
+    }
+
+    /// Gives at most so many crates that have to be made and can be made now, and adds those whose files turn out to fit.
+    #[never_panics]
+    fn decide(&mut self, fitting: &mut HashSet<usize>, most: usize) -> Vec<usize> {
         let (mut to_make, crates) = (Vec::new(), self.crates);
         for it in &crates.listed {
+            if to_make.len() >= most {
+                break;
+            }
             // What comes after an error can't change which one is the first.
             if matches!(self.errors.first_key_value(), Some((first, _)) if *first < it.position) {
                 break;
@@ -463,7 +713,7 @@ impl<'a> Rounds<'a> {
         None
     }
 
-    /// The crates that were made, but for their last step.
+    /// The crates that were made, but for their last step. In a save, one below may have failed.
     #[never_panics]
     fn sources(&self) -> Vec<Source<'_>> {
         let mut sources = Vec::new();
@@ -471,6 +721,9 @@ impl<'a> Rounds<'a> {
             let (Some(package), Some(made)) = (it.package, self.made.get(&it.position)) else {
                 continue;
             };
+            if !package.below.iter().all(|at| self.is_there(*at)) {
+                continue;
+            }
             let (mut exports, mut below) = (Vec::new(), Vec::new());
             for &at in &package.below {
                 exports.extend(self.export_of(at));
@@ -492,8 +745,11 @@ impl<'a> Rounds<'a> {
 
     #[never_panics]
     fn export_of(&self, position: usize) -> Option<&Export> {
-        match self.made.get(&position) {
-            Some(made) => Some(&made.export),
+        if let Some(made) = self.made.get(&position) {
+            return Some(&made.export);
+        }
+        match self.written.get(&position) {
+            Some(export) => Some(export),
             None => self.read.get(&position)?.export.as_ref(),
         }
     }
@@ -527,7 +783,7 @@ impl<'a> Rounds<'a> {
         notes::print(&lines, arguments.wants_notes())?;
         if let Some(error) = cache.failure() {
             let error = error.strip_prefix("error: ").unwrap_or(&error);
-            disk::note(&format!("this build keeps no more on the disk, since it {error}"))?;
+            tell(arguments, &format!("it {error}"), "this build keeps no more on the disk, since")?;
         }
         super::note_unproved()
     }

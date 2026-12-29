@@ -1,0 +1,731 @@
+#!/bin/bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Checks what a session does with the cache on the disk. With `--disk-cache=on` it has its crates kept there while nothing is
+# edited, so that the next new process finds them. Past its limit of memory, a new process makes each of its builds. After
+# each edit it has to answer once, with what a new process without a cache says, and with a program that does the same. How
+# many processes it starts is counted, since one too many would hide what a case looks for. The last argument is `within` or
+# `past`.
+source "$(dirname "$0")/kept_crates.sh"
+
+starts=0 input= output= server= counter= way=--watch
+trap 'status=$?
+    [[ -z $server ]] || kill -9 $server
+    [[ $status == 0 ]] || echo "it ended in the case '"'\$title'"', with the status $status"' EXIT
+
+# begin OPTION..: starts a session, whose program is `with`.
+begin() {
+    local listed=($(words)) # not in the shell that becomes the session, since this would count as a process that it started
+    sources
+    rm -f with with.said with.status counting
+    : > seen
+    : > with.said
+    # It becomes the session once a line says that its processes are counted. Without a terminal, bash has what it starts in
+    # the background ignore an interrupt.
+    coproc SESSION { read -r; exec env --default-signal=INT HOME="$PWD/kept" "$rattle" build --unproved --threads $threads \
+        "$@" "${options[@]}" --crate-name ${at[start]} --output with "${given[@]}" "${listed[@]}" 2> with.said; }
+    server=$SESSION_PID input=${SESSION[1]} output=${SESSION[0]}
+    : > with.read
+    count &
+    counter=$!
+    until_it test -e counting
+    echo >&"$input"
+}
+
+children() {
+    if [[ -d /proc/self/task ]]; then
+        cat /proc/$server/task/*/children 2> /dev/null || true
+    else
+        pgrep -P $server || true
+    fi
+}
+
+# Notes each process that the session starts. None of them lives for less than some milliseconds, and an ended one stays
+# until the session has seen that. A Mac has no `/proc`, and `pgrep` would be too slow there.
+count() {
+    if [[ ! -d /proc/self/task ]]; then exec python3 -c "$counts_on_a_mac" $server >> seen; fi
+    : > counting
+    while kill -0 $server 2> /dev/null; do
+        children >> seen
+        sleep 0.003
+    done
+}
+
+counts_on_a_mac='import ctypes, os, sys, time
+
+server, seen, found = int(sys.argv[1]), set(), (ctypes.c_int * 1000)()
+system = ctypes.CDLL(None)
+open("counting", "w").close()
+while True:
+    number = system.proc_listchildpids(server, found, ctypes.sizeof(found))
+    for it in set(found[: max(number, 0)]) - seen - {0}:
+        seen.add(it)
+        print(it, flush=True)
+    time.sleep(0.001)
+    try:
+        os.kill(server, 0)
+    except ProcessLookupError:
+        break
+'
+
+# started NUMBER: how many processes the session has started since the last time.
+started() {
+    local all
+    sleep 0.1
+    all=$(tr ' ' '\n' < seen | sort -u | grep -c . || true)
+    [[ $((all - starts)) == "$1" ]] || fail "it started $((all - starts)) processes, and not $1"
+    starts=$all
+}
+
+# end SIGNAL: ends the session that way, or, without one, by the end of its input.
+end() {
+    if [[ -n ${1-} ]]; then kill -s "$1" $server; fi
+    exec {input}>&-
+    until_it has_ended
+    has_ended || kill -9 $server
+    wait $server 2> /dev/null && echo 0 > with.status || echo $? > with.status
+    wait $counter 2> /dev/null || true
+    starts=0 server=
+}
+
+# until_it COMMAND..: waits for that, at most for half a minute.
+until_it() {
+    local tries=0
+    until "$@"; do
+        sleep 0.02
+        tries=$((tries + 1))
+        [[ $tries -lt 1500 ]] || { fail "this never came: $*"; return 0; }
+    done
+}
+
+has_ended() { ! kill -0 $server 2> /dev/null; }
+is_idle() { [[ -z $(children | tr -d ' \n') ]]; }
+has_saved() { [[ $(lists kept | wc -l) == "$1" ]] && is_idle; }
+has_begun() { [[ $(lists kept | wc -l) -ge $1 ]]; }
+has_said() { grep -qF -- "$1" with.said; }
+is_another() { [[ $(stems) != "$(< before)" ]]; }
+
+# put FILE TEXT: writes it all at once, for whoever watches.
+put() {
+    echo "$2" > new
+    mv new "$1"
+}
+
+# Puts the files in place that an edit has changed, each by a rename. So one that changes a single file is seen at once.
+edit() {
+    local file
+    rm -rf next
+    mkdir -p next/part
+    (cd next; sources)
+    for file in $(cd next; find . -type f); do
+        cmp -s "next/$file" "$file" || mv "next/$file" "$file"
+    done
+    rm -rf next
+}
+
+# The next answer, or `none`.
+answer() {
+    local word
+    if read -r -t "$1" word <&"$output"; then echo "$word"; else echo none; fi
+}
+
+# What the session has said since the last time, but for what it says of itself and of a second run.
+says_now() {
+    tail -c +$(($(wc -c < with.read) + 1)) with.said | grep -v '^note: .*this session\|^note: this build ran' || true
+    cp with.said with.read
+}
+
+# The session has to answer once, as a new process does.
+built() {
+    local found expected=ok
+    found=$(answer 60)
+    run empty without --disk-cache=off
+    [[ $(< without.status) == 0 ]] || expected=failed
+    [[ $found == "$expected" ]] || fail "it answers '$found', and not '$expected'"
+    diff <(says_now) <(said without) || fail 'it says something else than a new process'
+    [[ $(does with) == "$(does without)" ]] || fail "its program gives $(does with), and a new one $(does without)"
+    found=$(answer 0.3)
+    [[ $found == none ]] || fail "it answers a second time, with '$found'"
+}
+
+# The same after an edit, whether the session watches or waits for a line.
+rebuilt() {
+    edit
+    [[ $way == --watch ]] || echo >&"$input"
+    built
+}
+
+# The crates that have files now.
+saved() {
+    local name
+    for name in low mid up side app; do [[ -z $(list_of $name) ]] || echo $name; done | xargs
+}
+
+# says_once TEXT
+says_once() {
+    [[ $(grep -cF -- "$1" with.said) == 1 ]] || fail "it says $(grep -cF -- "$1" with.said) times: $1"
+}
+
+# A new process finds the files of all crates, and they are those that it would make itself.
+all_kept() {
+    title="a new process after $title"
+    check 1
+}
+
+# What a session keeps while nobody edits.
+pauses() {
+    local mark
+    title='a session that watches'
+    rm -rf kept/.cache
+    begin --watch --disk-cache=on
+    built
+    [[ -z $(lists kept) ]] || fail 'it writes files before anybody has paused'
+    cp with first
+    mark=$(stat -c '%i %Z' with)
+    until_it has_saved 4
+    started 1
+    [[ $(stat -c '%i %Z' with) == "$mark" ]] && cmp with first || fail 'the save has changed the program'
+    title='an edit in a session'
+    stems > before
+    at[mid.private]=6; rebuilt
+    until_it is_another
+    until_it is_idle
+    stems > after
+    [[ $(written) == mid ]] || fail "it wrote '$(written)', and not mid"
+    started 1
+    title='nothing is edited any more'
+    sleep 7
+    started 0
+    title='a session that was interrupted'; end INT
+    all_kept
+
+    title='a session with a mistake'
+    begin --watch --disk-cache=on
+    built
+    at[mistake]=up; rebuilt
+    sleep 7
+    started 0
+    title='the mistake is gone'
+    at[mistake]= at[up.private]=4; rebuilt
+    sleep 7
+    started 1
+    end KILL
+    all_kept
+
+    title='a session that lines tell when to build'
+    local way=--incremental
+    begin --incremental --disk-cache=on
+    built
+    at[low.private]=3; rebuilt
+    started 0
+    end
+    [[ $(< with.status) == 0 && $(does with) == "$(does without)" ]] || fail 'its end has changed the program'
+    all_kept
+    title='one whose last build failed'
+    begin --incremental --disk-cache=on
+    built
+    at[mistake]=low; rebuilt
+    end
+    [[ $(< with.status) == 1 ]] || fail "it ends with $(< with.status)"
+    # With one thread, `side` comes after the mistake.
+    title='a mistake that nobody has told the session of'
+    rm -rf kept/.cache
+    threads=1 at[mistake]= at[order]='low mid up side app'
+    begin --incremental --disk-cache=on
+    built
+    at[mistake]=mid; edit
+    end
+    [[ $(< with.status) == 0 && $(saved) == 'low side' ]] || fail "it ends with $(< with.status), and has kept '$(saved)'"
+    threads=4 at[mistake]= at[order]='low mid up app'
+
+    title='a session that nobody told to keep anything'
+    way=--watch
+    rm -rf kept/.cache
+    begin --watch
+    built
+    at[low.private]=4; rebuilt
+    sleep 7
+    started 0
+    end TERM
+    [[ ! -e kept/.cache ]] || fail 'it wrote something'
+}
+
+# A crate that can't be compiled by itself, and a cache that is too small.
+in_vain() {
+    local size big=$crates/33333333333333333333333333333333
+    title='a function that only the backend refuses'
+    rm -rf kept/.cache
+    at[order]='low mid up side app'
+    at[mid.more]='pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }'
+    begin --watch --disk-cache=on
+    built
+    # What lies above it can be made at the same time, but not later.
+    until_it has_saved 3
+    sleep 6
+    started 1
+    [[ $(saved) == 'low up side' ]] || fail "it has kept '$(saved)'"
+    title='the function is gone'
+    at[mid.more]=; rebuilt
+    until_it has_saved 5
+    started 1
+    end TERM
+    all_kept
+    size=$(du -sb $crates | cut -f 1)
+
+    title='a cache that is too small'
+    rm -rf $crates/*
+    mkdir $big
+    echo x > $big/list
+    truncate -s $(((5 << 30) - size / 2)) $big/0000000000000000.rts
+    touch -d tomorrow $big/list
+    begin --watch --disk-cache=on
+    built
+    until_it has_said 'this session keeps no more of it there'
+    [[ $(lists kept | wc -l) -lt 6 ]] || fail 'the cache has room for all of it'
+    started 1
+    at[low.private]=5; rebuilt
+    sleep 7
+    started 0
+    says_once "note: the disk cache can't hold all of this program, so this session keeps no more of it there"
+    end TERM
+    at[order]='low mid up app'
+    rm -rf kept/.cache
+}
+
+# A damaged file that no mark shows. One save finds it, and no later one.
+damaged() {
+    title='a damaged file below an edit'
+    check 1 app low mid up
+    begin --watch --disk-cache=on
+    built
+    sleep 7
+    started 1
+    flip "$(file_of low rti)" $(($(stat -c %s "$(file_of low rti)") / 2))
+    sign "$(list_of low)"
+    at[mid.private]=7; rebuilt
+    sleep 7
+    started 1
+    [[ -z $(list_of low) ]] || fail 'the damaged file still has a list'
+    at[mid.private]=8; rebuilt
+    until_it has_saved 4
+    started 1
+    end TERM
+    all_kept
+}
+
+# A program whose save takes some seconds with one thread, and an edit in the middle of it. It replaces the sources, so it
+# comes last.
+long_program() {
+    local crate it plain during before=0 threads=1
+    sources() {
+        local function
+        for ((crate = 10; crate < 40; crate++)); do
+            {
+                echo '#![allow(unproved_code)]'
+                for ((function = 0; function < 120; function++)); do
+                    echo "pub fn f$function(n: u32) -> u32 { let mut it = n; while it > $crate { if it % 3 == 1 { it -= 1 } it = it / 3 + $function; if it < 200 { return it + n % 7; } } it }"
+                done
+                if ((crate > 10)); then echo "pub fn all(n: u32) -> u32 { c$((crate - 1))::all(n) + f1(n) }"; else echo 'pub fn all(n: u32) -> u32 { f2(n) }'; fi
+            } > c$crate.rt
+        done
+        echo "#![allow(unproved_code)] fn main() -> u8 { (c39::all(5) % 50) as u8 + ${at[app.private]} }" > app.rt
+    }
+    words() {
+        echo c10=c10.rt,core
+        for ((crate = 11; crate < 40; crate++)); do echo c$crate=c$crate.rt,core,c$((crate - 1)); done
+        echo app=app.rt,core,c39
+    }
+    # Gives how many milliseconds the answer to an edit takes.
+    timed() {
+        local start
+        at[app.private]=$1
+        edit
+        start=$(date +%s%N)
+        [[ $(answer 60) == ok ]] || echo 'no answer'
+        echo $((($(date +%s%N) - start) / 1000000))
+    }
+
+    title='an edit during a save'
+    rm -rf kept/.cache
+    begin --watch --disk-cache=on
+    [[ $(answer 60) == ok ]] || fail 'it fails'
+    plain=$(timed 11)
+    for it in 12 13; do
+        until_it has_begun $((before + 3))
+        during=$(timed $it)
+        sleep 0.5
+        is_idle || fail 'the save goes on after the edit'
+        stems > before$it
+        before=$(lists kept | wc -l)
+        echo "an edit takes $plain ms, and during a save, which had written $before of 31 crates by then, $during ms"
+        [[ $before -lt 31 ]] || fail 'the save was over before the edit'
+        [[ $during -lt $((plain + 700)) ]] || fail 'the edit waited for the save'
+        started 1
+    done
+    title='a save that is killed'
+    until_it has_begun $((before + 3))
+    kill -9 $(children)
+    sleep 7
+    started 1
+    says_once "note: what keeps this session's crates on the disk ended early, signal: 9 (SIGKILL)"
+    timed 14 > /dev/null
+    title='the end of all these saves'
+    until_it has_saved 31
+    started 1
+    stems > after
+    for it in 12 13; do [[ -z $(comm -23 before$it after) ]] || fail 'a later save made a crate again that was written'; done
+    title='a session that is killed during a save'
+    rm -rf $crates/*
+    at[app.private]=15
+    edit
+    [[ $(answer 60) == ok ]] || fail 'it fails'
+    until_it has_begun 3
+    it=$(children)
+    end KILL
+    sleep 0.5
+    ! kill -0 $it 2> /dev/null || fail 'the save goes on without its session'
+    title='a new process after that'
+    run kept with --disk-cache=on
+    run empty without --disk-cache=off
+    [[ $(runs with) == 1 && $(does with) == "$(does without)" ]] || fail 'it finds something wrong'
+}
+
+# library CRATE BELOW..: makes its files by the single steps.
+library() {
+    local it below=(--crate-name "$1") exports=()
+    for it in "${@:2}"; do below+=(--interface $it.rti --codegen-interface $it.rtc) exports+=($it.rtg); done
+    "$rattle" interface "${below[@]}" --output $1.rti --codegen-output $1.rtc $1.rt
+    "$rattle" bodies "${below[@]}" --output $1.rtb --export-output $1.rtg $1.rt
+    "$rattle" object --crate-name $1 --output $1.rts $1.rtb "${exports[@]}"
+}
+
+outer() {
+    echo "#![allow(unproved_code)] pub fn outside(n: u8) -> u8 { n + $1 } pub fn open_to_all<T: Copy>(_it: T) -> u8 { $1 }" > outer.rt
+    library outer core
+}
+
+# past WAY CACHE OPTION..: a session that is over its limit from the start. CACHE says what its first build finds there.
+past() {
+    local way=$1 cache=$2 found number seconds=0 names=${at[app.names]}
+    outer 1
+    given=(core=core.rti outer=outer.rti,core) at[app.names]=core,outer,low,mid,up
+    rm -rf kept/.cache
+    if [[ $cache != empty ]]; then
+        sources
+        run kept with --disk-cache=on
+    fi
+    if [[ $cache == damaged ]]; then
+        flip "$(file_of mid rts)" 0
+        sign "$(list_of mid)"
+    fi
+    title="past the limit with $* and a cache that is $cache"
+    begin "$way" --session-memory=1 "${@:3}"
+    built
+    started 1
+    says_once 'note: this session has reached its limit of 0 MiB'
+
+    title+=': an edit'; at[low.private]=$((${at[low.private]} % 7 + 2)); rebuilt
+    title+=', an included file'; at[low.text]=$((${at[low.text]} % 9 + 1)); rebuilt
+    title+=', a module that is missing'; at[low.more]='mod fresh; pub fn from_it() -> u8 { fresh::it() }'; rebuilt
+    title+=', one with a mistake'; put fresh.rt 'pub fn it() -> u8 { "" }'; rebuilt
+    title+=', and without it'; put fresh.rt 'pub fn it() -> u8 { 1 }'; rebuilt
+    title+=', both files of a module'; mkdir fresh; put fresh/mod.rs 'pub fn it() -> u8 { 2 }'; rebuilt
+    title+=', one of them again'; rm -r fresh; rebuilt
+    title+=', a module that is gone'; rm fresh.rt; rebuilt
+    title+=', and there again'; put fresh.rt 'pub fn it() -> u8 { 3 }'; rebuilt
+    title+=', and not needed any more'; at[low.more]=; rebuilt
+    # For the compiler, a folder is as good as no file, so nothing has changed.
+    title+=', a folder where a file was looked for'
+    mkdir part.rs
+    found=$(answer 1.5)
+    [[ $found == none ]] || fail "it answers '$found', though nothing has changed for it"
+    rmdir part.rs
+    number=10
+    if [[ $(id -u) != 0 ]]; then
+        title+=', a file that nobody may read'; chmod 000 part.rt; at[low.path]=/dev/null; rebuilt
+        title+=', and one that can be read again'; chmod 644 part.rt; at[low.path]=part.rt; rebuilt
+        number=$((number + 2))
+    fi
+    started $number
+    [[ $cache != damaged ]] || seconds=1
+    [[ $(runs with) == $((1 + seconds)) ]] || fail "$(($(runs with) - 1)) of its builds ran twice, and not $seconds"
+    if [[ ${3-} == --disk-cache=off ]]; then number=0; else number=4; fi
+    [[ $(lists kept | wc -l) == $number ]] || fail "$(lists kept | wc -l) crates have files, and not $number"
+
+    # Its files change one after the other, so there may be more builds than one.
+    title+=', another library'
+    outer 2
+    [[ $way == --watch ]] || echo >&"$input"
+    reached
+    end TERM
+    rm -f fresh.rt
+    given=(core=core.rti) at[app.names]=$names
+}
+
+# Waits through the builds that see only a part of a change, until the program does what a new one does.
+reached() {
+    local tries=0 found
+    run empty without --disk-cache=off
+    until [[ $(does with) == "$(does without)" ]]; do
+        found=$(answer 10)
+        tries=$((tries + 1))
+        [[ $found != none && $tries -lt 9 ]] || { fail "its program gives $(does with), and a new one $(does without)"; return 0; }
+    done
+    while [[ $(answer 0.5) != none ]]; do :; done
+    cp with.said with.read
+}
+
+# What is written while a process builds may be too late for that one. Then the session builds again.
+late() {
+    local turn
+    title='files that change during a build'
+    begin --watch --session-memory=1
+    built
+    for turn in 1 2 3 4 5 6 7 8 9; do
+        title="a file that changes during a build, turn $turn"
+        at[app.private]=$((turn + 10)); edit
+        sleep 0.0$turn
+        at[app.private]=$((turn + 20)); edit
+        reached
+        # Two texts of one length, within a tick of the clock.
+        title="a file that is written twice at once, turn $turn"
+        echo $turn > low.txt; echo $((turn - 1)) > low.txt
+        at[low.text]=$((turn - 1))
+        reached
+    done
+    end TERM
+    at[app.private]=1 at[low.text]=5
+}
+
+# The notes of a build come once, and so does what the session says of itself.
+said_once() {
+    local way number
+    at[low.more]='pub fn deep<T: Copy>(n: u8, it: T) -> u8 { if n == 0 { 0 } else { deep(n - 1, (it, it)) } }
+pub fn dive(n: u8) -> u8 { deep(n, n) }'
+    at[app.private]='low::dive(1)' options=(--notes)
+    for way in --watch --incremental; do
+        title="notes in the first build of a session with $way"
+        rm -rf kept/.cache
+        begin $way --session-memory=1 --disk-cache=off
+        built
+        [[ $(grep -c 'low::deep' with.said) -gt 0 ]] || fail 'there is no note to look for'
+        at[low.private]=7; rebuilt
+        end TERM
+        says_once 'from nothing, since the disk cache is off'
+        [[ ! -e kept/.cache ]] || fail 'it wrote something'
+        # It compiles each crate by itself, so it may have more notes than a new process, but each of them once.
+        title="notes in a session with $way that is within its limit"
+        begin $way
+        [[ $(answer 60) == ok ]] || fail 'it fails'
+        [[ $(grep -c 'low::deep' with.said) -gt 0 ]] || fail 'there is no note to look for'
+        [[ -z $(sort with.said | uniq -d) ]] || fail "it says twice: $(sort with.said | uniq -d)"
+        end TERM
+    done
+    options=() at[low.more]= at[app.private]=1
+
+    title='a program of one crate'
+    echo '#![allow(unproved_code)] fn main() -> u8 { 7 }' > alone.rt
+    at[order]=alone at[start]=alone
+    begin --watch --session-memory=1 --disk-cache=on
+    built
+    end TERM
+    says_once 'note: this session uses no disk cache, since it has only one crate to compile'
+    says_once 'a new process makes each build, from nothing, since it has only one crate to compile'
+    at[order]='low mid up app' at[start]=app
+
+    [[ -d /proc/self/task ]] || return 0
+    title='a session just within its limit'
+    way=--watch
+    begin --watch
+    built
+    number=$(awk '/^VmHWM/ { print $2 * 1400 }' /proc/$server/status)
+    end TERM
+    rm -rf kept/.cache
+    begin --watch --disk-cache=on --session-memory=$number
+    built
+    until_it has_saved 4
+    at[low.private]=9; rebuilt
+    started 1
+    ! grep -q 'has reached its limit' with.said || fail 'what the save needs counts as its own'
+    end TERM
+}
+
+# A cache that is of no use. The session says why, and only once.
+of_no_use() {
+    export XDG_CACHE_HOME=/dev/null/none
+    title='a session within its limit whose cache has no place'
+    begin --watch --disk-cache=on
+    built
+    until_it has_said 'this session uses no disk cache, since it can'
+    at[low.private]=6; rebuilt
+    sleep 7
+    started 2
+    says_once 'note: this session uses no disk cache, since it can'
+    end TERM
+    title='one past its limit'
+    begin --watch --session-memory=1
+    built
+    at[low.private]=5; rebuilt
+    started 2
+    says_once 'note: this session uses no disk cache, since it can'
+    end TERM
+    unset XDG_CACHE_HOME
+}
+
+# A process that was left behind gives no program its name, and nothing of it goes on.
+left_behind() {
+    local turn signal it
+    for turn in 1 2 3 4 5 6 7 8 9; do
+        signal=KILL
+        ((turn % 2)) || signal=INT
+        title="a session that ends by $signal during a build, turn $turn"
+        rm -rf kept/.cache
+        begin --watch --session-memory=1
+        built
+        at[low.generic]=$((turn % 3 + 2)); edit
+        sleep 0.0$turn
+        it=$(children)
+        end $signal
+        echo newer > newer
+        mv newer with
+        sleep 0.7
+        [[ $(< with) == newer ]] || fail 'a process that was left behind has put its program there'
+        for it in $it; do ! kill -0 $it 2> /dev/null || fail 'a process goes on without its session'; done
+        rm -f with
+    done
+    at[low.generic]=2
+}
+
+# The file of the compiler becomes another program while a session runs.
+replaced() {
+    local first=$rattle other
+    cp "$first" own
+    next() { at[mid.private]=$((${at[mid.private]} % 5 + 2)); }
+    for other in 'exit 0' 'printf "compiler 00-other\0"; sleep 1' 'kill -9 $$'; do
+        rattle=$PWD/own
+        title="a compiler that was replaced by one that does '$other', past the limit"
+        begin --watch --session-memory=1
+        built
+        mv own true_one
+        printf '#!/bin/sh\n%s\n' "$other" > own
+        chmod +x own
+        next
+        if [[ $other == kill* ]]; then
+            edit
+            [[ $(answer 20) == failed ]] || fail 'it says nothing of a process that was killed'
+            says_once 'error: the process that built this ended early, signal: 9 (SIGKILL)'
+            says_now > /dev/null
+            [[ $(answer 1) == none ]] || fail 'it builds again and again'
+            mv true_one own
+            next; rebuilt
+            title='a compiler that nobody may start for a while'
+            chmod 644 own
+            next; edit
+            [[ $(answer 20) == failed ]] || fail 'it says nothing of a process that never began'
+            says_once "error: the compiler can't start itself again"
+            says_now > /dev/null
+            chmod 755 own
+            next; rebuilt
+            end TERM
+        else
+            edit
+            [[ $(answer 20) == none ]] || fail 'it goes on with another compiler'
+            says_once "error: this session can't go on, since another program is at "
+            end
+            [[ $(< with.status) == 1 ]] || fail "it ends with $(< with.status)"
+            mv true_one own
+        fi
+    done
+    title='a compiler that was replaced before a save'
+    begin --watch --disk-cache=on
+    built
+    mv own true_one
+    printf '#!/bin/sh\nexit 0\n' > own
+    chmod +x own
+    sleep 7
+    says_once 'note: this session keeps no more on the disk, since another program is at '
+    rattle=$PWD/true_one
+    next; rebuilt
+    sleep 7
+    started 1
+    says_once 'keeps no more on the disk'
+    end TERM
+
+    title='a process that finds two texts in one file, and then the first one again'
+    mv true_one own
+    rattle=$PWD/own
+    begin --watch --session-memory=1
+    built
+    mv own true_one
+    cat > own << 'END'
+#!/bin/sh
+here=${0%/*}
+"$here/true_one" "$@" > "$here/told.$$"
+status=$?
+cat "$here/told.$$"
+look=$(tr '\0' '\n' < "$here/told.$$" | grep '^look ' | head -n 1)
+[ ! -e "$here/once" ] || printf 'look 7 1 7 %s\0%s\0' "$(echo "$look" | cut -d ' ' -f 5-)" "$look"
+rm -f "$here/once" "$here/told.$$"
+exit $status
+END
+    chmod +x own
+    started 1
+    : > once
+    next; edit
+    [[ $(answer 20) == ok && $(answer 20) == ok && $(answer 1) == none ]] || fail 'it has to build once more, and only once'
+    started 2
+    end TERM
+
+    # Linux can start a file that has no name any more, but only as long as somebody has it open.
+    if [[ -d /proc/self/fd ]]; then
+        title='a compiler that can not start itself, and so has nothing to watch'
+        cp "$first" gone
+        exec 9< gone
+        rm gone
+        rattle=/proc/self/fd/9
+        begin --watch --session-memory=1
+        [[ $(answer 20) == failed ]] || fail 'it says nothing of a process that never began'
+        says_once "error: the compiler can't start itself again"
+        end
+        [[ $(< with.status) == 1 ]] || fail "it ends with $(< with.status)"
+        exec 9<&-
+    fi
+    rattle=$first
+}
+
+# More names than a pipe holds at once.
+many_files() {
+    local way it long=a_module_with_a_name_so_long_that_a_thousand_of_them_fill_more_than_a_pipe
+    title='a crate of a thousand files'
+    for ((it = 0; it < 1000; it++)); do echo "pub fn it() -> u16 { $it }" > ${long}_$it.rt; done
+    at[low.more]=$(for ((it = 0; it < 1000; it++)); do echo "mod ${long}_$it;"; done)
+    for way in --watch --incremental; do
+        begin $way --session-memory=1
+        built
+        at[low.private]=$((${#way} % 5 + 2)); rebuilt
+        end TERM
+    done
+    at[low.more]=
+    rm ${long}_*
+}
+
+case ${!#} in
+    within) pauses; in_vain; damaged; said_once; of_no_use; long_program ;;
+    past)
+        past --watch empty
+        past --watch full
+        past --watch damaged
+        past --watch empty --disk-cache=off
+        past --incremental empty
+        past --incremental damaged
+        late
+        left_behind
+        replaced
+        many_files
+        ;;
+    *) echo 'the last argument is within or past'; exit 1 ;;
+esac
+trap - EXIT
+echo "$failures cases failed, after $SECONDS seconds"
+exit $((failures > 0))
