@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a library that is held back.
+// Changed by the Rattled project: libraries that are held back, small and in pieces.
 
 //! Editing an opaque body changes no interface, and the last check refuses a mix of two builds.
 
@@ -117,22 +117,55 @@ fn rejects_two_states_of_an_opaque_definition() {
 /// mentions.
 #[test]
 fn a_library_that_is_held_back_stays_out_of_the_interface() {
-    let over_kept = |text: &str, but: Option<&[&str]>| {
-        let mut nat = Path::default();
-        ["Prim", "Native", "Nat"].iter().for_each(|it| nat.push(it));
-        let mut module = Module::default();
-        for name in ["claimed", "other"] {
-            let natural = Term::global(nat.clone(), "ℕ");
-            module.define(name, natural, Term::number(0, 1), false, NO_LOCATION);
-        }
+    // The second is checked in pieces.
+    for others in [0, 300] {
+        holds_back(others);
+    }
 
-        let (mut project, mut path) = (Project::default(), Path::default());
-        path.push("Kept");
-        project.add_module(&path, module);
+    // Under a wrong name it would guard nothing, and nobody would notice.
+    let mut project = Project::default();
+    project.hold_back(&path_of(&["Kepd"]), &Path::default());
+    let error = step_over("Over", project, "pub one : ℕ\none = 1").unwrap_err();
+    assert_eq!(error.message(), "no library `Kepd` to hold back", "{error:?}");
+}
+
+/// An exported library is in the interface whole. A large one is there in layers, which have another library's name.
+#[test]
+fn an_exported_library_that_is_held_back_is_refused() {
+    for others in [0, 700] {
+        let (mut project, kept) = (Project::default(), path_of(&["Kept"]));
+        project.add_module(&kept, module_with(others));
+        project.export(&kept);
+        project.hold_back(&kept, &path_of(&["claimed"]));
+        let text = "from Kept use claimed\npub stated : claimed ≤ claimed → ℕ\nstated _ = 0";
+        let error = step_over("Over", project, text).unwrap_err();
+        assert!(error.message().starts_with("held back: Kept"), "{error:?}");
+    }
+}
+
+fn path_of(names: &[&str]) -> Path {
+    let mut path = Path::default();
+    names.iter().for_each(|it| path.push(it));
+    path
+}
+
+/// A module with `claimed`, `other` and as many more as it says.
+fn module_with(others: usize) -> Module {
+    let mut module = Module::default();
+    let more = (0..others).map(|it| format!("more{it}"));
+    for name in ["claimed".to_string(), "other".to_string()].into_iter().chain(more) {
+        let natural = Term::global(path_of(&["Prim", "Native", "Nat"]), "ℕ");
+        module.define(&name, natural, Term::number(0, 1), false, NO_LOCATION);
+    }
+    module
+}
+
+fn holds_back(others: usize) {
+    let over_kept = |text: &str, but: Option<&[&str]>| {
+        let (mut project, path) = (Project::default(), path_of(&["Kept"]));
+        project.add_module(&path, module_with(others));
         if let Some(but) = but {
-            let mut names = Path::default();
-            but.iter().for_each(|it| names.push(it));
-            project.hold_back(&path, &names);
+            project.hold_back(&path, &path_of(but));
         }
         step_over("Over", project, &format!("from Kept use claimed\n{text}"))
     };
@@ -155,13 +188,6 @@ fn a_library_that_is_held_back_stays_out_of_the_interface() {
     let error = over_kept(both, Some(&["claimed"])).unwrap_err();
     assert_eq!(error.message(), "held back: Kept.other", "{error:?}");
     over_kept(both, Some(&["claimed", "other"])).unwrap();
-
-    // Under a wrong name it would guard nothing, and nobody would notice.
-    let (mut project, mut path) = (Project::default(), Path::default());
-    path.push("Kepd");
-    project.hold_back(&path, &Path::default());
-    let error = step_over("Over", project, "pub one : ℕ\none = 1").unwrap_err();
-    assert_eq!(error.message(), "no library `Kepd` to hold back", "{error:?}");
 }
 
 /// Adds the interface from the middle of a file.
