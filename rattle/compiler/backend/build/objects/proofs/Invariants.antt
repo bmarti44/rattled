@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loop now admits earlier code.
 
 mod invariants {𝓁} where
 pub mod Build
@@ -11,7 +12,7 @@ pub mod Root
 pub mod Claims
 pub from Rattle.objects.crate.invariants.Claims {𝓁} use claims-impl-Own-a-all, claims-own_but
 pub from Rattle.objects.crate.invariants.Build {𝓁} use
-    build-impl-Build-a-complete, build-impl-Build-a-run_on
+    build-impl-Build-a-complete, build-impl-Build-a-run_using
 pub from Rattle.objects.crate.invariants.Emitter {𝓁} use emitter-complete
 pub from Rattle.objects.crate.invariants.Root {𝓁} use roots
 pub from Rattle.objects.crate.invariants.Kept {𝓁} use kept-own_among

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a joined build can select plain functions from an earlier build.
 
 //! A copy that may never run mustn't fail the build, so an object that fails is tried again with less.
 
@@ -8,6 +9,7 @@ ghost { from Rattle.specializer.specs.Shelves use AllAre, IsOwn };
 use crate::build::Build;
 use crate::claims::{Claims, Own};
 use crate::emitted::Output;
+use crate::selected::Selection;
 use crate::{Afterward, Compiled, Scope, linking};
 use backend::{GivenUp, Retry};
 use base::ItemId;
@@ -93,6 +95,28 @@ fn attempt_in_order<'a>(
     attempt(goal, library, roots, policy, false, &pool.alone())
 }
 
+fn prepare<'a>(
+    goal: Goal,
+    library: &'a Library<'a, 'a>,
+    roots: &[ItemId],
+    policy: Policy,
+    is_staged: bool,
+    pool: &Pool,
+) -> Build<'a>
+    requires { AllAre (IsOwn library.now) roots.now }
+{
+    let ordered = Own::for_threads(Own::all(library, roots), pool.threads());
+    Build {
+        crate_id: goal.crate_id,
+        library,
+        scope: goal.scope,
+        policy,
+        is_staged,
+        claims: Claims::new(library, roots, pool.threads()),
+        queue: Queue::new(ordered, pool.threads()),
+    }
+}
+
 fn attempt<'a>(
     goal: Goal,
     library: &'a Library<'a, 'a>,
@@ -103,17 +127,8 @@ fn attempt<'a>(
 ) -> Result<Compiled, Failure>
     requires { AllAre (IsOwn library.now) roots.now }
 {
-    let ordered = Own::for_threads(Own::all(library, roots), pool.threads());
-    let build = Build {
-        crate_id: goal.crate_id,
-        library,
-        scope: goal.scope,
-        policy,
-        is_staged,
-        claims: Claims::new(library, roots, pool.threads()),
-        queue: Queue::new(ordered, pool.threads()),
-    };
-    let outcome = finish(&build, roots, goal.afterward, pool);
+    let build = prepare(goal, library, roots, policy, is_staged, pool);
+    let outcome = build.run(pool).and_then(|output| finish(&build, roots, goal.afterward, pool, output));
     let has_declared = build.claims.has_declared();
 
     if let Afterward::Exits = goal.afterward
@@ -127,17 +142,49 @@ fn attempt<'a>(
     })
 }
 
+/// Try only today's policy. On any difficulty let the ordinary build choose the error and make all retries.
+pub fn select<'a>(
+    goal: Goal,
+    library: &'a Library<'a, 'a>,
+    roots: &[ItemId],
+    policy: Policy,
+    pool: &Pool,
+    selected: &mut Selection,
+) -> Option<Compiled>
+    requires { AllAre (IsOwn library.now) roots.now }
+{
+    let build = prepare(goal, library, roots, policy, policy.fuel > 0, pool);
+    let output = build.run_using(pool.threads(), pool, Some(&selected.earlier)).ok()?;
+    if !selected.remember(library, &output) {
+        return None;
+    }
+    let outcome = finish(&build, roots, goal.afterward, pool, output);
+    if let Afterward::Exits = goal.afterward
+        && outcome.is_ok()
+    {
+        parallel::leave(pool, vec![build]);
+    }
+    match outcome {
+        Ok(it) => Some(it),
+        Err(_) => {
+            selected.fresh = std::collections::HashMap::new();
+            None
+        }
+    }
+}
+
 fn finish(
     build: &Build<'_>,
     roots: &[ItemId],
     afterward: Afterward,
     pool: &Pool,
+    output: Output,
 ) -> Result<Compiled, BuildError> {
     let Output {
         mut emitted,
         fallbacks,
         ..
-    } = build.run(pool)?;
+    } = output;
     build.complete(roots, &mut emitted, pool)?;
     let object = linking::object(build.library, roots, &mut emitted, afterward, pool);
 
