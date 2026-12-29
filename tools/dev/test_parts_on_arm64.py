@@ -4,10 +4,13 @@
 """How the tests on ARM64 are divided between machines, and what notices a test that no machine ran."""
 
 import copy
+import json
 import os
 import re
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from test_without_verdicts import RATTLE, runner
@@ -105,6 +108,45 @@ class Parts(unittest.TestCase):
         self.assertEqual(whole[1] / 4, part[1])
 
 
+class Refusals(unittest.TestCase):
+    label = "//tests:wrong"
+
+    def read(self, ended, *events):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "events"
+            path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+            return runner.outcomes(path, [self.label], ended)
+
+    def test_only_a_real_failure_counts(self):
+        failed = {"id": {"testSummary": {"label": self.label}}, "testSummary": {"overallStatus": "FAILED", "totalRunCount": 1}}
+        reason = "the program needs x86"
+        self.assertIsNone(runner.why_not(self.label, reason, self.read(3, failed)))
+        for ended in (0, 1, 3, 37):
+            with self.subTest(ended=ended):
+                self.assertIsNotNone(runner.why_not(self.label, reason, self.read(ended)))
+        self.assertIsNotNone(runner.why_not(self.label, reason, self.read(37, failed)))
+        for status in ("PASSED", "TIMEOUT", "INCOMPLETE", "FAILED_TO_BUILD"):
+            failed["testSummary"]["overallStatus"] = status
+            self.assertIsNotNone(runner.why_not(self.label, reason, self.read(3, failed)))
+
+    def test_a_build_failure_belongs_to_its_target(self):
+        action = {"actionCompleted": {"label": "//library:part"}}
+        detail = {"spawn": {"code": "NON_ZERO_EXIT"}}
+        target = {"targetCompleted": {"label": self.label}}
+        refused = {"id": target, "children": [action], "completed": {"failureDetail": detail}}
+        failed = {"id": action, "action": {"exitCode": 1}}
+        found = self.read(1, failed, refused)
+        self.assertIsNone(runner.why_not(self.label, "the linker refuses it", found))
+        self.assertIsNotNone(runner.why_not(self.label, "error: wrong target", found))
+        found["the build of //library:part"]["log"] = ["error: wrong target"]
+        self.assertIsNone(runner.why_not(self.label, "error: wrong target", found))
+        found["the build of //library:part"]["log"] = []
+        found["the build of //unrelated:part"] = {"status": "FAILED", "log": ["error: wrong target"]}
+        self.assertIsNotNone(runner.why_not(self.label, "error: wrong target", found))
+        for events in ((failed,), (refused,), (failed, refused | {"completed": {}})):
+            self.assertIsNotNone(runner.why_not(self.label, "the linker refuses it", self.read(1, *events)))
+
+
 class Variants(unittest.TestCase):
     """The test that divides its programs by itself."""
 
@@ -132,7 +174,8 @@ class Variants(unittest.TestCase):
         self.assertEqual(self.chosen("hello"), ["hello"])
 
     def test_the_longest_come_first_and_apart(self):
-        takes = dict(zip(self.seconds[::2], map(int, self.seconds[1::2]), strict=True))
+        self.assertEqual(len(self.seconds) % 2, 0)
+        takes = dict(zip(self.seconds[::2], map(int, self.seconds[1::2])))
         self.assertEqual({*takes} - {*self.names}, set())
         slowest = sorted(takes, key=lambda name: (-takes[name], name))[:3]
         self.assertEqual([self.chosen(f"{part}/3")[0] for part in (1, 2, 3)], slowest)

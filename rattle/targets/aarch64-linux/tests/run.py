@@ -25,8 +25,8 @@ runs here in the build that the theorem is for, once, in `//tests/verdict:progra
 tests start a thread. So there each runs once, and ../../aarch64-macos/tests/threads.py repeats those that it lists.
 
 What can't pass is in missing.txt, or in ../../aarch64-macos/tests/missing.txt for a Mac, with the reason, and an error if
-it passes now. Where the reason begins with `error: `, some test of this part that can't pass has to say that. Any
-failure will do for the others. Whatever else fails is an error.
+it passes now. Each needs its own failed test or build. Where the reason begins with `error: `, the test or a
+failed action of that build has to say that. A timeout or a missing result never counts as a refusal.
 """
 
 import gzip
@@ -170,14 +170,25 @@ def test(labels, *options):
     profile = Path(f"profile-{next(NUMBER)}.gz").resolve()  # where the time went, for chrome://tracing
     command.append(f"--profile={profile}")
     ended = run([*command, f"--target_pattern_file={names}", f"--build_event_json_file={events}"], cwd=RATTLE).returncode
-    found = results(events, dict.fromkeys(labels, "PASSED"), ended)
+    found = outcomes(events, labels, ended)
     SPENT.update({label: found[label].get("seconds", 0) for label in labels})
     for package, took in long_proofs(profile):
         if first := next((label for label in sorted(labels) if label.startswith(f"{package}:")), None):
             SPENT[first] += took
-    for event in all_events(events):  # and not how often it was told to
+    return found
+
+
+def outcomes(events, labels, ended):
+    """How often each test actually ran, and which failed actions prevented a test from being built."""
+    found = results(events, dict.fromkeys(labels, "PASSED"), ended)
+    for event in all_events(events):
         if (summary := event.get("testSummary")) and (label := event["id"]["testSummary"]["label"]) in labels:
             found[label]["runs"] = int(summary.get("totalRunCount", 0))
+        if event.get("completed", {}).get("failureDetail"):
+            label = event["id"]["targetCompleted"]["label"]
+            if label in labels:
+                actions = [child["actionCompleted"] for child in event.get("children", []) if "actionCompleted" in child]
+                found[label]["actions"] = [f"the build of {action['label']}" for action in actions if "label" in action]
     return found
 
 
@@ -232,11 +243,20 @@ def in_order(counts, options, rules):
 
 def why_not(label, reason, found):
     """What is wrong with a test of the list, or None."""
-    if is_good(found[label]):
+    result = found[label]
+    if is_good(result):
         return "IT PASSES, so take it off missing.txt"
+    status = found.get("bazelisk test", {}).get("status", "EXIT CODE 0")
+    if status not in ("EXIT CODE 1", "EXIT CODE 3"):
+        return f"Bazel gave {status} instead of a build or test failure"
+    evidence = [found[name] for name in result.get("actions", []) if name in found]
+    if result["status"] == "FAILED" and result.get("runs"):
+        evidence = [result]
+    elif result["status"] not in ("NO RESULT", "FAILED_TO_BUILD") or not evidence:
+        return f"{result['status']} without a failure of this test or its build"
     if reason.startswith("error: "):
         words = re.escape(reason).replace(re.escape("`..`"), "`[^`]*`")
-        said = [line for result in found.values() for line in result.get("log", [])]
+        said = [line for item in evidence for line in item.get("log", [])]
         if not any(re.search(words, line) for line in said):
             return "FAILED for another reason than missing.txt says"
     return None
@@ -401,12 +421,15 @@ def main(group, which_part):
     bad = [label for label in chosen if label in listed and not listed[label].startswith(NEVER)]
     print(f"== {len(bad)} tests that can't pass", flush=True)
     refused = test(bad, "--norun_validations")
+    verified = []
     for label in bad:
         if wrong := why_not(label, listed[label], refused):
             found[label] = refused[label] | {"status": wrong}
+        else:
+            verified.append(label)
 
     Path(f"results-{group}-{part}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
-    ran |= {"refused": bad, "never": sorted(never.intersection(chosen)), "seconds": SPENT}
+    ran |= {"refused": verified, "never": sorted(never.intersection(chosen)), "seconds": SPENT}
     Path(f"ran-{group}-{part}.json").write_text(json.dumps(ran, indent=1), encoding="utf-8")
     lines = report(found)
     if ON_MACOS:
@@ -416,7 +439,7 @@ def main(group, which_part):
     if group == "programs" and not ON_MACOS:
         lines.append("They ran as often with ordered loads")
     lines += [f"{label} ran {counts[label]} times, since it is slow" for label in threaded if label in FEWER]
-    lines.append(f"{len(bad)} others can't pass, as missing.txt says")
+    lines.append(f"{len(verified)} others can't pass, as missing.txt says")
     print("\n".join(lines))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
