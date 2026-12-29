@@ -31,11 +31,15 @@ case ${1:-} in
       /usr/bin/env -i HOME=/outside PATH="$PATH" USE_BAZEL_VERSION="$USE_BAZEL_VERSION" "${@:2}"
     ;;
   take)
+    [ -d /outside ] || exit 0
     sudo systemctl stop outside.service || true # it still runs if the step before was cancelled
     sudo chown "$USER" /outside
     sudo chmod 700 /outside
     # A link that it left there would have the next steps write or publish a file that it can't touch itself.
-    sudo find /outside/results ! -type f ! -type d -delete
+    if [ -L /outside/results ] || [ -e /outside/results ]; then
+      sudo find /outside/results ! -type f ! -type d -delete
+    fi
+    mkdir -p /outside/results # the service may have ended before it made the folder
     # The processes that the limit on memory ended.
     sudo dmesg | grep -i 'out of memory' | sudo tee /outside/results/killed.log > /dev/null || true
     ;;

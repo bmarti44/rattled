@@ -69,13 +69,22 @@ jobs:
           echo "USE_BAZEL_VERSION=$(cat ours/rattle/.bazelversion)" >> "$GITHUB_ENV"
 
       - name: Prove the library
+        id: started
         env:
           SIDE: ${{ matrix.side }}
         run: |
           ours/tools/ci/outside setup
           ours/tools/ci/outside run "$PWD/ours/tools/ci/projects.py" library "$SIDE" /outside "$PWD/$SIDE"
-          ours/tools/ci/outside take
-          tar -C /outside -c cache | zstd -q -T0 -o library.tar.zst
+
+      - &take
+        name: Take the results from that user
+        id: taken
+        if: always() && steps.started.outcome != 'skipped'
+        run: ours/tools/ci/outside take
+
+      - name: Pack the library's proofs
+        run: |
+          sudo tar -C /outside -c cache | zstd -q -T0 -o library.tar.zst
           ls -l library.tar.zst
 
       - name: Hand it to the groups
@@ -85,6 +94,13 @@ jobs:
           path: library.tar.zst
           compression-level: 0
           retention-days: 1
+
+      - name: Keep the logs of a failed build
+        if: failure() && steps.taken.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: logs-library-${{ matrix.side }}
+          path: /outside/results
 
   build:
     needs: library
@@ -109,6 +125,7 @@ jobs:
           path: libraries
 
       - name: Build the projects
+        id: started
         run: |
           ours/tools/ci/outside setup
           for packed in libraries/*/library.tar.zst; do
@@ -122,10 +139,7 @@ jobs:
           GROUPS_IN_ALL: ${{ strategy.job-total }}
           FRESH: ${{ inputs.fresh && 'fresh' || '' }}
 
-      - name: Take the results from that user
-        id: taken
-        if: always()
-        run: ours/tools/ci/outside take
+      - *take
 
       - name: Keep the results
         if: always() && steps.taken.outcome == 'success'

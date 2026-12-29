@@ -125,6 +125,41 @@ class Scripts(unittest.TestCase):
             self.assertEqual(measure.shares(*seen, 120), {"io_some": 25, "io_full": 5, "cpu_some": 50})
         self.assertEqual(measure.waited(folder), {})  # a kernel that doesn't say it
 
+    def test_what_is_left_when_the_build_of_a_project_stops_early(self):
+        script = (CI / "outside").read_text(encoding="utf-8").replace("/outside", "./outside")
+        local = """
+            sudo() {
+                case $1 in
+                    systemctl|chown) ;;
+                    dmesg) echo 'Out of memory' ;;
+                    chmod|find|tee) "$@" ;;
+                    *) exit 1 ;;
+                esac
+            }
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            outside = Path(folder, "outside")
+            results = outside / "results"
+
+            def take():
+                env = {"USER": "runner", "PATH": os.environ["PATH"]}
+                subprocess.run(["bash", "-c", local + script, "outside", "take"], cwd=folder, env=env, check=True)
+
+            take()
+            self.assertFalse(outside.exists())
+            outside.mkdir()
+            take()
+            self.assertEqual((results / "killed.log").read_text(encoding="utf-8"), "Out of memory\n")
+            (results / "library-ours.log").touch()
+            (results / "link").symlink_to(outside)
+            take()
+            self.assertCountEqual([file.name for file in results.iterdir()], ["killed.log", "library-ours.log"])
+            results.rename(outside / "old")
+            results.symlink_to(outside / "old")
+            take()
+            self.assertFalse(results.is_symlink())
+            self.assertTrue((results / "killed.log").is_file())
+
     def test_which_differences_of_other_projects_are_expected(self):
         good, bad = {"//a:b": {"status": "BUILT"}}, {"//a:b": {"status": "NO RESULT"}}
         may_differ = {"differs": "our rule", "lost": ["//a:b"]}
