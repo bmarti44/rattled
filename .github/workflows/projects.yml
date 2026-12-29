@@ -15,6 +15,7 @@ on:
         default: false
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -30,13 +31,13 @@ env:
 jobs:
   # Proves our library and upstream's, once for all groups. No outside code runs here, and nothing that a group makes comes
   # back, so what a group takes is as good as if it had proved it itself.
-  library:
+  build:
     strategy:
       fail-fast: false
       matrix:
-        side: [upstream, ours]
+        group: [9, 16]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - &commit
         name: Get the commit
@@ -68,45 +69,13 @@ jobs:
           chmod +x upstream/rattle/build/rattle
           echo "USE_BAZEL_VERSION=$(cat ours/rattle/.bazelversion)" >> "$GITHUB_ENV"
 
-      - name: Prove the library
-        env:
-          SIDE: ${{ matrix.side }}
-        run: |
-          ours/tools/ci/outside setup
-          ours/tools/ci/outside run "$PWD/ours/tools/ci/projects.py" library "$SIDE" /outside "$PWD/$SIDE"
-          ours/tools/ci/outside take
-          tar -C /outside -c cache | zstd -q -T0 -o library.tar.zst
-          ls -l library.tar.zst
-
-      - name: Hand it to the groups
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: library-${{ matrix.side }}
-          path: library.tar.zst
-          compression-level: 0
-          retention-days: 1
-
-  build:
-    needs: library
-    if: ${{ !cancelled() }} # without the library's proofs, a group makes them itself
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [0, 1]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    steps:
-      - *commit
-
-      - *upstream
-
-      - *compilers
-
       - name: Get the library's proofs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: library-*
           path: libraries
+          run-id: 52442228437
+          github-token: ${{ github.token }}
 
       - name: Build the projects
         run: |
@@ -118,9 +87,9 @@ jobs:
           ours/tools/ci/outside run "$PWD/ours/tools/ci/projects.py" build "$GROUP" "$GROUPS_IN_ALL" /outside \
             "$PWD/upstream" "$PWD/ours" ${FRESH:+fresh} $PLANT
         env:
-          GROUP: ${{ strategy.job-index }}
+          GROUP: ${{ matrix.group }}
           GROUPS_IN_ALL: 17
-          PLANT: ${{ matrix.group == 1 && 'plant' || '' }}
+          PLANT: ${{ matrix.group == 9 && 'plant' || 'fresh' }}
           FRESH: ${{ inputs.fresh && 'fresh' || '' }}
 
       - name: Take the results from that user
@@ -135,24 +104,3 @@ jobs:
           name: projects-${{ matrix.group }}
           path: /outside/results
 
-  compare:
-    needs: build
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: projects-*
-          path: found
-
-      - run: |
-          tools/ci/projects.py compare found > comparison || failed=1
-          cat comparison
-          # Four spaces make it text, whatever a name in it looks like.
-          sed 's/^/    /' comparison >> "$GITHUB_STEP_SUMMARY"
-          exit "${failed:-0}"

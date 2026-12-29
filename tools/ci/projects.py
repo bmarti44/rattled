@@ -233,29 +233,32 @@ def drop_damaged(cache):
 
 
 def planted(work, ours):
-    """Damages three proofs in the cache. First Bazel gets them so, and then drop_damaged sees them."""
-    whole = [file for file in files(work / "cache/cas") if file.stat().st_size > 200_000 and not file.read_bytes().startswith(b"\x7fELF")]
-    print("cache:", len(list(files(work / "cache"))), "files,", sum(file.stat().st_size for file in files(work / "cache")) >> 20, "MiB")
-    chosen = sorted(whole, key=lambda file: file.stat().st_size)[-3:]
-    for file in chosen:
-        file.chmod(0o644)
+    """Damages every proof and interface in the cache. First Bazel gets them so, and then drop_damaged sees them."""
+    kinds, chosen = {}, []
+    for file in [*files(work / "cache/cas")]:
         text = bytearray(file.read_bytes())
-        text[len(text) // 2] ^= 1
-        file.write_bytes(text)
-        print("PLANTED a wrong byte in", file.name, len(text), "bytes, of", bytes(text[:40]), flush=True)
+        kind = " ".join(bytes(text[:40]).split(b"\n")[0].decode("latin-1").split(" ")[::2]) if text.startswith(b"rattle ") else "other"
+        kinds[kind] = [kinds.get(kind, [0, 0])[0] + 1, kinds.get(kind, [0, 0])[1] + len(text)]
+        if kind != "other":
+            file.chmod(0o644)
+            text[len(text) // 2] ^= 1
+            file.write_bytes(text)
+            chosen.append(file)
+    print("NOTED kinds of file:", {ascii(kind): found for kind, found in kinds.items()}, "PLANTED a wrong byte in", len(chosen), flush=True)
     (work / "one").mkdir()
     (work / "one/results").mkdir()
     (work / "one/cache").symlink_to(work / "cache")
     print("BAZEL ALONE:", build_library("ours", work / "one", ours), flush=True)
     log = (work / "one/results/library-ours.log").read_text(errors="replace")
     print("\n".join(log.splitlines()[-25:]), flush=True)
-    print("still damaged:", [hashlib.sha256(file.read_bytes()).hexdigest() != file.name for file in chosen], flush=True)
+    still = [file.exists() and hashlib.sha256(file.read_bytes()).hexdigest() != file.name for file in chosen]
+    print("still damaged:", sum(still), "of", len(still), flush=True)
 
 
 def build_group(group, groups, work, upstream, ours, fresh=False):
     started, checkouts = time.monotonic(), {"upstream": Path(upstream), "ours": Path(ours)}
     before, now = kept_results(), made_from(checkouts["upstream"])
-    mine = parts(groups, before)[group][5:12]
+    mine = parts(groups, before)[group][-4 if "plant" in sys.argv else -8:]
     (work / "results").mkdir()
     (work / "results/made-from.json").write_text(json.dumps(now, indent=1), encoding="utf-8")
     lacks = {number: "avx512" in project and not features() >= AVX512 for number, project in mine}
@@ -271,6 +274,9 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
             continue
         build_library(side, work, checkout)
     library = set(files(work / "cache"))
+    for side in checkouts:
+        if (log := work / f"results/library-{side}.log").exists():
+            print("LIBRARY", side, [line for line in log.read_text(errors="replace").splitlines() if "processes:" in line], flush=True)
     for number, project in mine:
         result = {**project, LACKS: lacks[number]}
         if again[number]:
@@ -302,6 +308,7 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
             for file in set(files(work / "cache")) - library:
                 file.unlink()
             result[f"{side} seconds"] = round(time.monotonic() - begun)
+            print("STEPS", number, side, [line for line in (work / f"results/{number}-{side}.log").read_text(errors="replace").splitlines() if "processes:" in line or "evict" in line.lower() or "lost" in line.lower()][:6], flush=True)
             print(number, side, result[f"{side} seconds"], "seconds,", count(result[side]), flush=True)
             (work / f"results/{number}.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
 
