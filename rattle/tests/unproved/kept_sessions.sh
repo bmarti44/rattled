@@ -1240,6 +1240,31 @@ helper_name() {
         "${given[@]}" $(words) | tr '\0' '\n' | sed -n 's/^compiler //p'
 }
 
+# Asking only for a save never builds a program, even if the cache is off.
+save_only() {
+    title='a save with the cache switched off'
+    sources
+    echo keep > untouched
+    python3 - "$rattle" "$(helper_name)" "${given[@]}" $(words) << 'END'
+import subprocess, sys
+
+_, compiler, name, *crates = sys.argv
+command = [compiler, "build", "--unproved", "--incremental", "--disk-cache=off",
+           "--for-session=save:" + name, "--crate-name", "app", "--output", "untouched", *crates]
+child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+try:
+    status = child.wait(timeout=20)  # keep the helper's input open until it exits
+    said, errors = child.stdout.read(), child.stderr.read()
+    if status or errors or not said.startswith(b"compiler " + name.encode() + b"\0") or b"ready " in said:
+        raise SystemExit(f"a save made a build or failed: {status}, {said!r}, {errors!r}")
+finally:
+    child.kill()
+    child.wait()
+END
+    [[ $(< untouched) == keep ]] || fail 'it changed the program'
+    ! compgen -G 'untouched.*.partial' > /dev/null || fail 'it made a partial program'
+}
+
 # Make the helper wait while reading a module. A killed process can't flush on exit, so its report
 # of the root file has to be in the pipe already.
 flushed() {
@@ -1289,7 +1314,7 @@ many_files() {
 }
 
 case ${!#} in
-    within) pauses; in_vain; damaged; said_once; of_no_use; gone; long_program ;;
+    within) pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
     first) first_answer; meanwhile; different_notes ;;
     past)
         past --watch empty
