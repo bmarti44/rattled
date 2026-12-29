@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a build refuses crates that lack the checks of the others, looks for what
-// is below a crate only if it has code of its own, finds that as a fresh build does, and collects its notes.
+// is below a crate only if it has code of its own, finds that as a fresh build does, collects its notes, and leaves it to
+// its caller when to look at the files.
 
 //! Brings every crate of an incremental build up to date: interfaces in waves, and then all the objects at once.
 
@@ -82,8 +83,8 @@ fn are_shared(these: &[Interfaces], those: &[Interfaces]) -> bool {
             .all(|(a, b)| a.types.is_shared_with(&b.types))
 }
 
-/// Gives every crate's object, in order. An error is that of the first crate that has any. What there is to say is added
-/// to `noted`.
+/// Gives every crate's object, in order, from what the last look at the files has found. An error is that of the first
+/// crate that has any. What there is to say of the whole program is added to `noted`.
 #[never_panics]
 #[unconfined]
 pub fn run(
@@ -95,12 +96,7 @@ pub fn run(
     arguments: &Arguments<'_>,
     pool: &Pool,
 ) -> Result<Vec<Arc<Object>>, String> {
-    look(listed, crates, pool);
-    let updated = update(&*listed, crates, bases, offered, pool);
-    for kept in crates.iter_mut().flatten() {
-        noted.append(&mut kept.take_notes());
-    }
-    if updated? {
+    if update(&*listed, crates, bases, offered, pool)? {
         objects_of(arguments, crates)
     } else {
         fresh::objects(listed, crates, noted, arguments, pool)

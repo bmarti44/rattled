@@ -8,7 +8,7 @@
 //! a file that nobody could read, or that wasn't there, counts as much as one that was edited.
 
 use super::again::{Starter, ending, has_exited};
-use super::waiting::{print_errors, say, wait_for_line};
+use super::waiting::{print_errors, rest, say, wait_for_line};
 use super::watched::{Found, Watch};
 use cli::apart::{self, Said, Wish};
 use cli::arguments::Arguments;
@@ -24,8 +24,17 @@ pub fn run(arguments: &Arguments<'_>, starter: &Starter) -> Result<(), String> {
         watch: Watch::new(),
         reasons: Vec::new(),
     };
+    let mut was_late = false;
     loop {
         let built = session.build(arguments, starter)?;
+        // Nobody needs an answer about a text that is gone, and an error is one too.
+        if arguments.watches && session.watch.has_changed() {
+            if std::mem::replace(&mut was_late, true) {
+                rest();
+            }
+            continue;
+        }
+        was_late = false;
         match session.answer_and_wait(&built, arguments.watches) {
             Ok(true) => {}
             Ok(false) if built.has_program => return Ok(()),

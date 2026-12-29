@@ -163,6 +163,7 @@ allowances = [
   ("build::waiting::milliseconds", calls_named [ "clock_gettime" ]),
   ("build::waiting::print_errors", calls_named [ "write" ]),
   ("build::waiting::report", calls_named [ "write" ]),
+  ("build::waiting::rest", unrestricted),
   ("build::waiting::say", calls_named [ "write" ]),
   ("build::waiting::wait_for_line", unrestricted),
   ("build::watched::impl-Found::new", calls_named [ "clock_gettime" ]),
