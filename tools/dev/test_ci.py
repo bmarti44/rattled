@@ -517,6 +517,34 @@ class Scripts(unittest.TestCase):
                 self.assertEqual("x-upstream" in sides, bool(why))
                 self.assertEqual("library-upstream" in sides, bool(why))
 
+    def test_an_interrupted_patched_build_leaves_no_options_for_the_next_project(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+            Path(folder, "projects.json").write_text(json.dumps([{"repository": "x/y", "commit": "c", "patched": "old"}]))
+            Path(folder, "patches").mkdir()
+            Path(folder, "patches/x-y.patch").write_text("a patch")
+            work = Path(folder, "work")
+            work.mkdir()
+            seen = []
+
+            def interrupted(*args, **kwargs):
+                seen.append((work / ".bazelrc").read_text())
+                raise OSError("interrupted")
+
+            with (
+                mock.patch.multiple(
+                    projects,
+                    build_unknown=interrupted,
+                    build_library=mock.Mock(),
+                    fetch=mock.Mock(),
+                    patch=mock.Mock(),
+                    made_from=mock.Mock(return_value={}),
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                projects.build_group(0, 1, work, folder, folder)
+            self.assertEqual(seen, ["test --test_output=all\n"] * 2)
+            self.assertFalse((work / ".bazelrc").exists())
+
     def test_upstream_builds_only_what_is_not_known(self):
         asked, before = [], projects.WANTED
 

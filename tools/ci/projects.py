@@ -299,14 +299,19 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
                 fetch(project, work / "project")
                 patch(project, work / "project")
                 folder = work / "project" / project.get("folder", ".")
-                if "patched" in project:  # this is the home folder there, and only so does Bazel show what a good test says
-                    (work / ".bazelrc").write_text("test --test_output=all\n", encoding="utf-8")
+                # Each build has the same home. Only a patched project's tests need to print what passed.
                 options = {"serial": True} if project["repository"] in SERIAL else {}
-                result[side] = build_unknown(
-                    known if side == "upstream" else (), folder, checkout, work, f"{number}-{side}", **options
-                )
+                settings = work / ".bazelrc" if "patched" in project else None
+                try:
+                    if settings:
+                        settings.write_text("test --test_output=all\n", encoding="utf-8")
+                    result[side] = build_unknown(
+                        known if side == "upstream" else (), folder, checkout, work, f"{number}-{side}", **options
+                    )
+                finally:
+                    if settings:
+                        settings.unlink(missing_ok=True)
                 if "patched" in project:
-                    (work / ".bazelrc").unlink()
                     note_not_run(result[side], work / f"results/{number}-{side}.log")
             except (OSError, subprocess.SubprocessError) as error:
                 result[side] = {NOT_THERE: {"status": f"NOT BUILT: {error} {getattr(error, 'stderr', '')}"}}
