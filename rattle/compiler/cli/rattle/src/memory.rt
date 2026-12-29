@@ -1,0 +1,78 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How much memory a session holds. Past its limit, it leaves its builds to processes of their own.
+
+ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
+
+use limits::{MEMORY_PAUSE_MILLISECONDS, WORKER_STACK_BYTES};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering::Relaxed;
+use std::thread::{self, Builder};
+use std::time::Duration;
+
+/// Whether this process has held more than it may. Only antt can measure that on each system, and what asks here can't call
+/// antt, so a thread of its own does.
+#[derive(Clone, Drop)]
+pub struct Memory {
+    limit: u64,
+    is_over: Arc<AtomicBool>,
+}
+
+impl Memory {
+    #[never_panics]
+    pub fn unlimited() -> Self {
+        Memory {
+            limit: u64::MAX,
+            is_over: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Without a limit in bytes, it is a quarter of what the process can have.
+    #[unconfined]
+    pub fn limited(limit: Option<u64>) -> Result<Self, String>
+        panics_only_if { AnttMayPanic }
+    {
+        let limit = match limit {
+            Some(limit) => limit,
+            None => antt::quarter_of_memory(),
+        };
+        // The first build may be over before the thread has looked once.
+        let memory = Memory {
+            limit,
+            is_over: Arc::new(AtomicBool::new(antt::held_memory() > limit)),
+        };
+        let watched = memory.clone();
+        let thread = Builder::new().stack_size(WORKER_STACK_BYTES).spawn(
+            move ||
+                panics_only_if { AnttMayPanic }
+            { watched.watch() },
+        );
+        match thread {
+            Ok(_) => Ok(memory),
+            Err(error) => Err(format!("error: can't start a thread: {error}")),
+        }
+    }
+
+    /// In bytes.
+    #[never_panics]
+    pub fn limit(&self) -> u64 {
+        self.limit
+    }
+
+    #[never_panics]
+    pub fn is_over(&self) -> bool {
+        self.is_over.load(Relaxed)
+    }
+
+    #[unconfined]
+    fn watch(&self)
+        panics_only_if { AnttMayPanic }
+    {
+        while antt::held_memory() <= self.limit {
+            let _ = thread::try_sleep(Duration::from_millis(MEMORY_PAUSE_MILLISECONDS));
+        }
+        self.is_over.store(true, Relaxed);
+    }
+}

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: nothing about what `-O3` declined where a target has no optimizing generator, and a build
-// with a cache on the disk keeps the lines.
+// with a cache on the disk and a session collect the lines.
 
 //! Tells what an optimizer gave up on.
 
@@ -10,6 +10,7 @@ use base::Name;
 use cli::cache::Note;
 use cli::{disk, messages};
 use fallback::{Fallback, describe_all};
+use objects::Compiled;
 
 #[never_panics]
 #[unconfined]
@@ -65,6 +66,13 @@ pub fn lines_of(retries: &[Retry], fallbacks: &[Fallback]) -> Vec<Note> {
         lines.push((true, Name::from_string(line)));
     }
     lines
+}
+
+/// The same of some code, but no more than what is to be printed.
+#[never_panics]
+pub fn of_code(compiled: &Compiled, wants_notes: bool) -> Vec<Note> {
+    let fallbacks = if wants_notes { compiled.fallbacks.as_slice() } else { &[] };
+    lines_of(&compiled.retries, fallbacks)
 }
 
 #[never_panics]

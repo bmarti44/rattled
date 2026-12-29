@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, `--version`, its maps
-// have fixed seeds, and a proof has no more threads than there are processors.
+// have fixed seeds, a proof has no more threads than there are processors, and a session may have only so much memory.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -22,6 +22,7 @@ mod hosted;
 mod ids;
 mod inputs;
 mod interpret;
+mod memory;
 mod notes;
 mod plain;
 mod proofs;
@@ -30,8 +31,10 @@ mod refused;
 mod sources;
 mod testing;
 
+use cli::apart;
 use cli::arguments::{Arguments, Level, Step, USAGE};
 use cli::disk;
+use memory::Memory;
 use pool::{Pool, Started};
 use std::io::Write;
 use std::process::ExitCode;
@@ -83,7 +86,16 @@ fn run() -> Result<(), String>
     }
 
     let mut arguments = Arguments::parse(&words)?;
-    disk::remove_old_output(arguments.output)?;
+    if let Some((_, compiler)) = arguments.for_session {
+        if !apart::greet(compiler) {
+            return Ok(());
+        }
+        apart::end_with_session()?;
+    }
+    // What works for a session leaves the old program to that. If the session is gone, there may be a newer one by now.
+    if arguments.for_session.is_none() {
+        disk::remove_old_output(arguments.output)?;
+    }
     if !arguments.if_io_tests.is_empty() && !testing::has_io_test(&arguments.if_io_tests)? {
         return disk::write(arguments.output, &[]);
     }
@@ -128,7 +140,12 @@ fn run() -> Result<(), String>
         Step::Verdict => proofs::verdict(&arguments, &pool),
         Step::Interpret => interpret::run(&arguments),
         Step::Build => {
-            build::build(&arguments, &pool, &started, most)?;
+            let memory = if arguments.is_incremental {
+                Memory::limited(arguments.session_memory)?
+            } else {
+                Memory::unlimited()
+            };
+            build::build(&arguments, &pool, &started, most, &memory)?;
             pool.end(started);
             Ok(())
         }
