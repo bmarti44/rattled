@@ -80,13 +80,14 @@ impl Parked {
 }
 
 /// Loads `held`, and then checks what `next` says. If anything speaks against keeping what is loaded, `next` is never asked.
-/// `opts` and `resolve` have to be those of an empty program ([`self`]).
+/// `opts` and `resolve` have to be those of an empty program ([`self`]). Take the resolver by value so
+/// dropping the check at the question drops the texts it cached too.
 ///
 /// # Errors
 /// As [`check_modules`].
 pub async fn check_after_loading(
     held: ToLoad,
-    resolve: &mut WithPlugins<'static>,
+    mut resolve: WithPlugins<'static>,
     opts: CheckOptions,
     next: impl Future<Output = Job> + 'static,
 ) -> Result<Served, SessionRefused> {
@@ -96,7 +97,7 @@ pub async fn check_after_loading(
         job: Default::default(),
         refused: Default::default(),
     };
-    let checked = check_until_done(&[], resolve, opts, Road::Parked(&parked)).await;
+    let checked = check_until_done(&[], &mut resolve, opts, Road::Parked(&parked)).await;
     if let Some(why) = parked.refused.get() {
         return Ok(Served::OnItsOwn(why.clone()));
     }

@@ -101,6 +101,7 @@ pub fn before_serving()
 /// A folder without checked files is checked in each copy. If a file that [`watch`] was told of has
 /// changed, or anything goes wrong with a copy, there is no answer and no further step.
 #[partial]
+#[unconfined]
 pub fn serve(output: &str, writes_output: bool, room: bool) -> bool
     panics_only_if { AnttMayPanic }
 {
@@ -109,6 +110,7 @@ pub fn serve(output: &str, writes_output: bool, room: bool) -> bool
 
 /// Only in the copy. While its step runs on another thread, this one answers its questions.
 #[partial]
+#[unconfined]
 pub fn serve_copy(started: bool)
     panics_only_if { AnttMayPanic }
 {
@@ -150,6 +152,7 @@ pub fn last_step() -> Stepped
 
 /// What a step does last. The process that ran it ends here.
 #[partial]
+#[unconfined]
 pub fn tell(outcome: &Result<(), String>)
     panics_only_if { AnttMayPanic }
 {

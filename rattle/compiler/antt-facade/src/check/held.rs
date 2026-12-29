@@ -209,14 +209,18 @@ pub fn serve(output: &str, writes_output: bool, room: bool) -> bool {
         }
         place.as_mut().expect("just begun").next()
     });
-    match step {
-        Ok(None) => true,
-        result => {
-            let stepped = result.map(|it| it.expect("the copy returned first")).unwrap_or_else(Stepped::not_run);
-            *lock(&LAST) = Some(stepped);
-            false
+    let stepped = match step {
+        Ok(None) => return true,
+        Ok(Some(stepped)) => stepped,
+        Err(why) => {
+            // No caller can start another step after losing the checker.
+            STARTED.store(true, Ordering::Release);
+            stop_serving();
+            Stepped::not_run(why)
         }
-    }
+    };
+    *lock(&LAST) = Some(stepped);
+    false
 }
 
 /// Only in the copy, once the host has tried to start its step.
@@ -300,13 +304,13 @@ impl Loaded {
         let stack = StackBudget::at_thread_entry(STACK_BYTES);
         let below = std::mem::take(&mut shape.interfaces).into_iter();
         let options = options(&shape.project, below, &Leaves::Interface(String::new()), folder, 1, stack);
-        let (libraries, mut resolver) = resolver(&mut shape.project)?;
+        let (libraries, resolver) = resolver(&mut shape.project)?;
         let next = Rc::new(RefCell::new(None::<Job>));
         let theirs = next.clone();
         let request = std::future::poll_fn(move |_| theirs.take().map_or(Poll::Pending, Poll::Ready));
         let check = Box::pin(async move {
             let _libraries = libraries;
-            check_after_loading(came, &mut resolver, options, request).await.map_err(|why| why.to_string())
+            check_after_loading(came, resolver, options, request).await.map_err(|why| why.to_string())
         });
         let mut loaded = Loaded { stack, next, check };
         match loaded.poll() {
