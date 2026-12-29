@@ -12,7 +12,7 @@ trap 'kill $sampler' EXIT
 export RUN_UNDER=$top/bin/trace TRACE=$top/out/$1.trace
 src/tools/ci/measure.py "$1" "$2/rattle/bootstrap.sh" "$given" 2>&1 | python3 -I src/trial/stamp.py "out/$1.log"
 cd "$2/rattle/build"
-sha256sum rattle stage2/{antt.shims,rattle.imports} stage3/rattle
+sha256sum rattle stage1/bootstrap stage2/{antt.shims,rattle.imports} stage3/rattle
 cp rattle "$top/compilers/$1"
 mkdir -p "$top/files/$1"
 cp stage2/{antt.shims,rattle.imports} "$top/files/$1"
