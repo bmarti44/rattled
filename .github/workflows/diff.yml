@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. One shared verdict step against separate ones (trial/twins_real.py), with this commit's compiler.
 
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,46 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  twins:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 32
 
-      - name: Get their compilers
+      - name: Get its compiler
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          tools/ci/get-compiler . trial
+          sha256sum rattle/build/rattle
 
-      - name: Compare
+      - name: Get the library's proofs as an earlier run made them
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/kept_proofs.py get
 
-      - name: Keep the difference
+      - name: Measure
+        run: |
+          git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt -e '/rattle/build/checked*'
+          chmod +x rattle/build/*
+          lscpu | grep 'Model name'
+          free -m | head -2
+          python3 -I -u trial/twins_real.py 12 6 2>&1 | tee said
+
+      - name: Keep the numbers
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: twins-real
+          path: |
+            said
+            twins-real.json
+          if-no-files-found: ignore
