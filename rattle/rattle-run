@@ -197,13 +197,13 @@ keep_installation() {
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
 # leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
 # also claims the output, or a session could start between its check and the last rename.
-claims='' work='' probe='' staging='' numbered=''
+claims='' work='' probe='' staging='' numbered='' candidate=''
 clean_up() {
   local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
   [[ -n $claims ]] || return 0
   (
-    CDPATH= cd -P -- "$parent" 2> /dev/null || exit 0
+    CDPATH='' cd -P -- "$parent" 2> /dev/null || exit 0
     [[ -d $claims && ! -L $claims ]] || exit 0
     [[ -z $probe || ! -f $claims/$probe || -L $claims/$probe ]] || rm -f -- "$claims/$probe"
     [[ -z $numbered || ! -f $claims/$numbered || -L $claims/$numbered ]] || rm -f -- "$claims/$numbered"
@@ -235,9 +235,13 @@ staging_name() {
 # first probe, even one that isn't free yet. A one-shot build on BASE uses none.
 numbered_name() {
   local name=${1##*/} LC_ALL=C
-  if [[ $name =~ ^(.+)\.([0-9]+)\.[Pp][Aa][Rr][Tt][Ii][Aa][Ll]$ ]]; then
-    local base=${BASH_REMATCH[1]}
-    if [[ $base != . && $base != .. ]]; then numbered=$base; fi
+  if [[ $name =~ ^(.+)\.(0|[1-9][0-9]{0,9})\.[Pp][Aa][Rr][Tt][Ii][Aa][Ll]$ ]]; then
+    local base=${BASH_REMATCH[1]} number=${BASH_REMATCH[2]}
+    # disk::begin_numbered tries 0..u32::MAX in decimal, without leading zeroes.
+    if [[ $base != . && $base != .. && $number -lt 4294967295 ]]; then
+      numbered=$base
+      candidate=$base.$number.partial
+    fi
   fi
 }
 
@@ -248,7 +252,9 @@ claim() {
   # it ignores case or normalizes Unicode, and a 255-byte output name still fits.
   marker=$claims/$name
   own='rattle-run --output'
-  [ -z "$watch" ] || own='rattle-run --watch'
+  if [ -n "$watch" ]; then
+    if [[ $1 == "$output" ]]; then own='rattle-run --watch'; else own='rattle-run --beside'; fi
+  fi
   [ -z "${2:-}" ] || own='rattle-run --numbered'
   (set -C; echo "$own" > "$marker")
   for folder in .rattle-run.claim.*.??????; do
@@ -259,10 +265,10 @@ claim() {
     use=''
     IFS= read -r use 2> /dev/null < "$it" || true
     if kill -0 "$other" 2> /dev/null; then
-      if [[ $own == 'rattle-run --numbered' && ( $use == 'rattle-run --output' || $use == 'rattle-run --numbered' ) ]] ||
-        [[ $use == 'rattle-run --numbered' && $own == 'rattle-run --output' ]]; then
-        continue
-      fi
+      # Only a session on the base name itself uses its numbered files.
+      case "${own#rattle-run --},${use#rattle-run --}" in
+        numbered,output | numbered,beside | numbered,numbered | output,numbered | beside,numbered) continue ;;
+      esac
       what='a session with --watch'
       [ "$use" != 'rattle-run --output' ] || what='a build'
       [ "$use" != 'rattle-run --numbered' ] || what='a build using a numbered file'
@@ -270,7 +276,7 @@ claim() {
       exit 2
     fi
     case $use in
-      'rattle-run --watch' | 'rattle-run --output' | 'rattle-run --numbered')
+      'rattle-run --watch' | 'rattle-run --beside' | 'rattle-run --output' | 'rattle-run --numbered')
         rm -f -- "$it"
         rmdir -- "$folder" 2> /dev/null || true
         ;;
@@ -284,10 +290,10 @@ if [ -n "$output" ]; then
   [[ $parent != -* ]] || parent=./$parent
   [ -z "$watch" ] || staging_name
   for file in "${outputs[@]}"; do numbered_name "$file"; done
-  claims=$(CDPATH= cd -P -- "$parent" && mktemp -d -- ".rattle-run.claim.$$.XXXXXX")
+  claims=$(CDPATH='' cd -P -- "$parent" && mktemp -d -- ".rattle-run.claim.$$.XXXXXX")
   (
     # Use short paths inside the output folder. The full path to a marker can otherwise be too long.
-    CDPATH= cd -P -- "$parent"
+    CDPATH='' cd -P -- "$parent"
     if [ -n "$probe" ]; then
       first=$claims/$probe
       if ! (set -C; : > "$first"); then
@@ -297,7 +303,8 @@ if [ -n "$output" ]; then
       rm -f -- "$first"
     fi
     for file in "${outputs[@]}"; do claim "$file"; done
-    if [ -n "$numbered" ]; then claim "$numbered" numbered; fi
+    # Let this filesystem decide, for example, whether .PARTIAL is .partial.
+    if [[ -n $numbered && -f $claims/$candidate ]]; then claim "$numbered" numbered; fi
   )
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
