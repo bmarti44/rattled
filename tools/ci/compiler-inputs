@@ -22,36 +22,39 @@ tools=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
 paths=(.cargo antt x86-model rattle)
 left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/bootstrap/seed$|rattle/(.*/)?tests/|.*\.md$'
-# antt_src.bzl uses the parent of the link's destination to find AnTT. Count the link itself here.
-# Its destination is already under antt. The full key reads the library there, except for documentation.
-# Neither Rust build reads its proofs.
-selector=$(git ls-tree HEAD -- rattle/antt/lib)
-if [ "$selector" ]; then
-  expected=$(printf %s ../../antt/lib | git hash-object --stdin)
-  if [[ $selector != "120000 blob $expected"$'\t'rattle/antt/lib || $(git cat-file -t HEAD:antt/lib) != tree ]]; then
-    echo "error: rattle/antt/lib must point to the library in the AnTT checkout whose sources we count" >&2
-    exit 1
-  fi
-elif [[ $(git ls-tree HEAD -- rattle/antt) == "120000 "* ]]; then
+# antt_src.bzl uses the parent of lib's destination to find AnTT. Count the selectors
+# themselves. The full key already counts their destinations file by file, excluding
+# documentation. The two Rust builds read neither tree of proofs.
+if [[ $(git ls-tree HEAD -- rattle/antt) == "120000 "* ]]; then
   echo "error: rattle/antt can't be a symbolic link" >&2
   exit 1
 fi
+for part in lib port; do
+  link=$(git ls-tree HEAD -- "rattle/antt/$part")
+  if [ "$link" ]; then
+    expected=$(printf %s "../../antt/$part" | git hash-object --stdin)
+    if [[ $link != "120000 blob $expected"$'\t'"rattle/antt/$part" || $(git cat-file -t "HEAD:antt/$part" 2> /dev/null) != tree ]]; then
+      echo "error: rattle/antt/$part must point to the folder in the AnTT checkout whose sources we count" >&2
+      exit 1
+    fi
+  fi
+done
 if [ "${1:-}" = image ] || [ "${1:-}" = antt ]; then
   paths=(.cargo antt)
   if [ "$1" = image ]; then
     paths+=(rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
   fi
   paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
-  left_out+='|antt/(docs|fixtures|lib)/|antt/.*\.(py|sh)$'
+  left_out+='|antt/(docs|fixtures|lib|port)/|antt/.*\.(py|sh)$'
 fi
 # antt-elab/build.rs stamps everything under src and prelude, whatever the extension.
 files=$(git -c core.quotePath=false ls-tree -r HEAD -- "${paths[@]}" |
   LEFT_OUT="$left_out" awk -F '\t' '
-    $2 == "rattle/antt/lib" { next }
+    $2 == "rattle/antt/lib" || $2 == "rattle/antt/port" { next }
     $2 ~ /^antt\/(crates|kernels)\/.*\/(src|prelude)\// || $2 !~ ("^(" ENVIRON["LEFT_OUT"] ")")')
 {
   echo "$files"
-  if [ "$selector" ]; then echo "$selector"; fi
+  git ls-tree HEAD -- rattle/antt/{lib,port}
   sed -n $'s/^120000 [^\t]*\t/HEAD:/p' <<< "$files" | git cat-file --batch-check --follow-symlinks
   git hash-object --no-filters "$tools"/{get-compiler,earlier.py}
 } | git hash-object --stdin | cut -c 1-16
