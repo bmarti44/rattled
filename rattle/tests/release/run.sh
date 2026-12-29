@@ -360,6 +360,16 @@ if [ "$(< previous)" != earlier ] || [ "$(< other/bin/rattle.dylib)" != kept ] |
   fails "a session replaced the compiler's library"
 fi
 rm previous previous.partial
+rm checkout/build/rattle
+ln -s "$PWD/missing-folder/compiler" checkout/build/rattle
+echo earlier > previous
+refuses "there is no compiler at" checkout/rattle-run --output previous hello.rt
+[ ! -e previous ] || fails "a missing compiler left a previous program"
+echo earlier > previous
+refuses "there is no compiler at" timeout 60 checkout/rattle-run --unproved --watch --output previous hello.rt
+[ ! -e previous ] || fails "a missing compiler left a previous session's program"
+refuses "choose an output outside the installed compiler and library" timeout 60 checkout/rattle-run --unproved --watch --output checkout/build/rattle hello.rt
+[ -L checkout/build/rattle ] || fails "a session removed the broken compiler link"
 grep -q println hello.rt || failed=1
 [ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
 rattle-run --output -named hello.rt

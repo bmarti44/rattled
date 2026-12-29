@@ -142,22 +142,28 @@ if [[ $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output ]]; then
   exit 2
 fi
 
-# Neither the output nor a session's previous program may replace the compiler. Before even leaving a marker, keep the
-# installation's library unchanged. In a checkout the compiler can be a link to another folder.
+# Neither the output nor a session's previous program may replace the compiler. Check before even leaving a marker.
 build=$(dirname "$(realpath "$0")")/build
 # In a checkout the compiler can be a link. The loader looks beside the executable, even if it has another name.
-rattle=$(realpath "$build/rattle")
-dylib=${rattle%/*}/rattle.dylib
+rattle=$(realpath "$build/rattle" 2> /dev/null) || rattle=''
+dylib=$build/rattle.dylib
+[ -z "$rattle" ] || dylib=${rattle%/*}/rattle.dylib
 keep_installation() {
-  local it library_path destination
-  for it in "$0" "$rattle" "$dylib" "$build/rattle.dylib"; do
+  local it library_path destination parent
+  parent=$(dirname -- "$output")
+  # A broken link has no inode that -ef can compare.
+  if [[ $parent -ef $build && (${output##*/} == rattle || ${output##*/} == rattle.dylib) ]]; then
+    echo "error: choose an output outside the installed compiler and library" >&2
+    exit 2
+  fi
+  for it in "$0" "$rattle" "$dylib" "$build/rattle" "$build/rattle.dylib"; do
     if [[ $output -ef $it || -n $watch && $output.partial -ef $it ]]; then
       echo "error: choose an output outside the installed compiler and library" >&2
       exit 2
     fi
   done
   if [ -d "$build/release" ] && library_path=$(realpath "$build/release") &&
-    destination=$(realpath -- "$(dirname -- "$output")") && [[ $destination/ == "$library_path/"* ]]; then
+    destination=$(realpath -- "$parent") && [[ $destination/ == "$library_path/"* ]]; then
     echo "error: choose an output outside the installed compiler and library" >&2
     exit 2
   fi
@@ -200,6 +206,11 @@ if [ -n "$output" ]; then
   if [ -n "$watch" ]; then claim "$output.partial"; fi
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
+fi
+# Even a broken compiler link must leave no previous program at a valid output path.
+if [[ -z $rattle || ! -f $rattle ]]; then
+  echo "error: there is no compiler at $build/rattle" >&2
+  exit 2
 fi
 # A build can change either link while this runs. So each step goes by the same paths.
 release=$(realpath "$build/release")
