@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: several executables in a verdict and a session memory limit.
+-- Changed by the Rattled project: several executables in a verdict and a session memory limit and the threads of a held check.
 
 pub mod Assembly
 pub mod Axioms
@@ -9,6 +9,7 @@ pub mod Foreign
 pub mod Interpret
 pub mod Main
 pub mod Memory
+pub mod Proofs
 pub mod Proved
 pub mod Sources
 pub mod Testing
