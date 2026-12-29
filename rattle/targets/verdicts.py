@@ -11,7 +11,7 @@ have one with the target's list.
 Bazel says which programs there are, so a new one is asked about too. All have to get a verdict but those in
 targets/TARGET/tests/no_verdict.txt, which gives the reason for each. It is an error if one of them gets a verdict now, or
 if the compiler gives another reason, or if fewer programs than the list says have a verdict. ANSWERS, a file, gets a line
-for each program, also when something fails.
+for each program, also when something fails. After the label and a tab comes the word verdict or the reason as a JSON string.
 
 With PART/PARTS it asks only about the programs of that part, so that several machines can share the work. Then `--all`
 reads the answers of all parts, judges them again, and fails if a program has none or two, or if there are too few verdicts.
@@ -170,6 +170,14 @@ def listed(target):
     return reasons, anywhere, least, asked, wrong
 
 
+def write_answers(answers, found):
+    """A reason may have several lines, or even be the word verdict."""
+    with Path(answers).open("w", encoding="utf-8") as file:
+        for label, answer in found.items():
+            word = "verdict" if answer is None else json.dumps(answer)
+            file.write(f"{label}\t{word}\n")
+
+
 def main(answers=None, which="1/1"):
     known = re.match(r"[^,]* for ([a-z0-9_]+-[a-z0-9]+),", said(COMPILER, "--version"))
     if not known:
@@ -184,8 +192,7 @@ def main(answers=None, which="1/1"):
         ask(options[1].split(), found)
     finally:
         if answers:
-            lines = (f"{label}\t{answer or 'verdict'}\n" for label, answer in found.items())
-            Path(answers).write_text("".join(lines), encoding="utf-8")
+            write_answers(answers, found)
     return told(known[1], found, reasons, anywhere, least if parts == 1 else 0, wrong)
 
 
@@ -195,7 +202,14 @@ def read_all(target, *files):
     lines = [line.split("\t", 1) for file in files for line in Path(file).read_text(encoding="utf-8").splitlines()]
     times = Counter(label for label, _ in lines)
     wrong += [f"{label} has {times[label]} answers" for label in sorted({*asked} | {*times}) if times[label] != (label in asked)]
-    found = {label: None if answer == "verdict" else answer for label, answer in lines}
+    found = {}
+    for label, answer in lines:
+        if answer == "verdict":
+            found[label] = None
+        elif answer.startswith('"'):
+            found[label] = json.loads(answer)
+        else:
+            fail(f"unknown answer for {label}: {answer}")
     return told(target, found, reasons, anywhere, least, wrong)
 
 

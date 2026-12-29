@@ -5,6 +5,7 @@
 
 import copy
 import gzip
+import importlib.util
 import json
 import os
 import re
@@ -15,6 +16,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_without_verdicts import RATTLE, runner
+
+SPEC = importlib.util.spec_from_file_location("verdicts", RATTLE / "targets/verdicts.py")
+verdicts = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(verdicts)
 
 
 def part(group, number, once, every, threads=()):
@@ -163,6 +168,29 @@ class Refusals(unittest.TestCase):
         self.assertIsNotNone(runner.why_not(self.label, "error: wrong target", found))
         for events in ((failed,), (refused,), (failed, refused | {"completed": {}})):
             self.assertIsNotNone(runner.why_not(self.label, "the linker refuses it", self.read(1, *events)))
+
+
+class Verdicts(unittest.TestCase):
+    def test_each_refusal_has_one_line_and_its_exact_reason(self):
+        reason = 'a\tb\n//more:answers\tverdict\n"quoted"'
+        found = {"//a:x": None, "//a:y": reason, "//a:z": "verdict"}
+
+        def listed(_):
+            return {"//a:y": reason, "//a:z": "verdict"}, [], 1, list(found), []
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(verdicts, "listed", listed), patch("builtins.print"):
+            file = Path(folder, "answers.tsv")
+            verdicts.write_answers(file, found)
+            self.assertEqual(len(file.read_text(encoding="utf-8").splitlines()), len(found))
+            self.assertFalse(verdicts.read_all("target", file))
+            self.assertTrue(verdicts.read_all("target", file, file))
+            verdicts.write_answers(file, {"//a:y": reason, "//a:z": "verdict"})
+            self.assertTrue(verdicts.read_all("target", file))
+            verdicts.write_answers(file, found | {"//a:y": " ".join(reason.split())})
+            self.assertTrue(verdicts.read_all("target", file))
+            file.write_text("//a:x\tnull\n", encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "unknown answer"):
+                verdicts.read_all("target", file)
 
 
 class Variants(unittest.TestCase):
