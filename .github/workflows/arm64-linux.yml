@@ -56,6 +56,7 @@ jobs:
       built_with: ${{ steps.build.outputs.built_with }}
       antt: ${{ steps.build.outputs.antt }}
       sums: ${{ steps.whole.outputs.sums }}
+      arm_antt: ${{ steps.whole.outputs.arm_antt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +110,10 @@ jobs:
           [ -f antt ] || install ../bazel-bin/external/+antt_src+antt_src/antt antt # for the job `verdicts`, and later runs
           sha256sum antt image rattle whole whole.ordered >> made/sums
           { echo "sums<<END"; cat made/sums; echo "END"; } | tee -a "$GITHUB_OUTPUT"
+          # The job `itself` makes this one again on ARM64. The sums above are for `same-compiler` on x86-64.
+          if [ -f for-arm64/antt ]; then
+            sha256sum for-arm64/antt | sed 's/^/arm_antt=/' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: compiler-for-arm64
@@ -245,6 +250,18 @@ jobs:
           name: compiler-for-arm64
           path: rattle/build
       - run: cd rattle/build && sha256sum --check --ignore-missing <<< "$SUMS"
+      - &check-antt
+        name: Check AnTT for ARM64 from an earlier run, if any
+        working-directory: rattle/build
+        env:
+          ARM_ANTT: ${{ needs.compiler.outputs.arm_antt }}
+        run: |
+          if [ -n "$ARM_ANTT" ]; then
+            sha256sum --check <<< "$ARM_ANTT"
+          elif [ -e for-arm64/antt ]; then
+            echo "error: AnTT for ARM64 came without its checksum"
+            exit 1
+          fi
       - name: Show the machine
         run: uname -r; getconf PAGESIZE; lscpu
       - name: Have the compiler build itself, and Bazel build AnTT
@@ -325,6 +342,7 @@ jobs:
           name: compiler-for-arm64
           path: rattle/build
       - run: cd rattle/build && sha256sum --check --ignore-missing <<< "$SUMS"
+      - *check-antt
       - name: Take AnTT from an earlier run, if there is one
         run: |
           [ ! -f rattle/build/for-arm64/antt ] || install rattle/build/for-arm64/antt rattle/build/antt

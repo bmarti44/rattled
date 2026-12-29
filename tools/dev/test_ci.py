@@ -1226,6 +1226,29 @@ esac
         self.assertTrue(files in again and files in jobs["compiler"])
         for job in ("verdicts", "itself", "tests"):
             self.assertIn('sha256sum --check --ignore-missing <<< "$SUMS"', jobs[job])
+        self.assertIn("sha256sum for-arm64/antt | sed 's/^/arm_antt=/'", jobs["compiler"])
+        self.assertIn("arm_antt: ${{ steps.whole.outputs.arm_antt }}", jobs["compiler"])
+        self.assertIn("ARM_ANTT: ${{ needs.compiler.outputs.arm_antt }}", jobs["itself"])
+        self.assertIn('cmp "$own" "$taken"', jobs["itself"])
+        self.assertLess(jobs["tests"].index("- *check-antt"), jobs["tests"].index("install rattle/build/for-arm64/antt"))
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
+    def test_the_parts_check_the_same_antt_as_the_job_that_rebuilds_it(self):
+        text = (CI.parents[1] / ".github/workflows/arm64-linux.yml").read_text(encoding="utf-8")
+        step = text.partition("      - &check-antt\n")[2].partition("        run: |\n")[2].partition("      - ")[0]
+        with tempfile.TemporaryDirectory() as folder:
+            antt = Path(folder, "for-arm64/antt")
+            antt.parent.mkdir()
+            right = f"{hashlib.sha256(b'antt').hexdigest()}  for-arm64/antt"
+            cases = [(None, "", True), (None, right, False), (b"antt", right, True), (b"other", right, False), (b"antt", "", False)]
+            for data, checksum, passes in cases:
+                if data is None:
+                    antt.unlink(missing_ok=True)
+                else:
+                    antt.write_bytes(data)
+                env = {"PATH": os.environ["PATH"], "ARM_ANTT": checksum}
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", step], cwd=folder, env=env, capture_output=True)
+                self.assertEqual(done.returncode == 0, passes, (data, checksum))
 
     def test_no_code_of_a_branch_decides_what_is_published_or_checked(self):
         workflows = CI.parents[1] / ".github/workflows"
