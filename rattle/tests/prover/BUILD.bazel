@@ -1,7 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the tests `clauses`, `lookalikes`, `records` and `unmet`, and what `refusals` reads.
-# The logic comes as the build checked it, and core as the build made it.
+# The logic comes as the build checked it, and core as the build made it. The
+# cases of `lookalikes` run in parts side by side.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -12,6 +13,9 @@ exports_files(
 
 _CORE = ["//tests/made:core"]
 
+# What the longest ones keep busy, as measured on a machine with 4 processors.
+_BUSY = {"lookalikes": ["cpu:2"], "refusals": ["cpu:3"]}
+
 [
     logic_test(
         name = name + "_test",
@@ -20,6 +24,8 @@ _CORE = ["//tests/made:core"]
         compiler = "//bazel:rattle",
         data = data + ["steps.sh"],
         program = name + ".sh",
+        shard_count = 3 if name == "lookalikes" else None,
+        tags = _BUSY.get(name, []),
     )
     for name, size, data in [
         ("advice", "large", _CORE),

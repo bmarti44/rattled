@@ -88,4 +88,5 @@ logic_test(
     program = "cases.sh",
     # Each checks `core` again.
     shard_count = 3,
+    tags = ["cpu:2"],
 )
