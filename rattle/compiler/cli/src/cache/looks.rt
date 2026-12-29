@@ -133,7 +133,7 @@ impl Files for Looks {
 #[unconfined]
 pub(super) fn is_same(keys: Keys, look: &Look, is_heard: bool) -> bool {
     let (path, sum) = look;
-    sum_in(keys, &read(path.as_str(), is_heard)) == Some(*sum)
+    sum_in(keys, &read(path.as_str(), is_heard && !apart::lacks("the sources of what fits"))) == Some(*sum)
 }
 
 /// If the session has ended, nobody hears it, and this process is about to end too.
@@ -143,6 +143,9 @@ pub(super) fn read(path: &str, is_heard: bool) -> io::Result<Vec<u8>> {
         return Disk.read(path);
     }
     let (answer, found) = look_at(path);
+    if answer.text == NOTHING && apart::lacks("paths where nothing was") || answer.text == TROUBLE && apart::lacks("files that nobody could read") {
+        return found;
+    }
     let _ = apart::say(Said::Look(answer, path));
     found
 }

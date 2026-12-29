@@ -28,7 +28,7 @@ pub fn run(arguments: &Arguments<'_>, starter: &Starter) -> Result<(), String> {
     loop {
         let built = session.build(arguments, starter)?;
         // Nobody needs an answer about a text that is gone, and an error is one too.
-        if arguments.watches && session.watch.has_changed() {
+        if arguments.watches && !apart::lacks("the look before an answer") && session.watch.has_changed() {
             if std::mem::replace(&mut was_late, true) {
                 rest();
             }
@@ -75,7 +75,9 @@ impl Session {
     #[unconfined]
     fn build(&mut self, arguments: &Arguments<'_>, starter: &Starter) -> Result<Built, String> {
         let mut found = Found::new();
-        if let Err(error) = disk::remove_old_output(arguments.output) {
+        if !apart::lacks("the end of the old program")
+            && let Err(error) = disk::remove_old_output(arguments.output)
+        {
             return Ok(Built::failed(&error));
         }
         let outcome = starter.start(Wish::Build, Stdio::piped()).and_then(|it| it.output());
@@ -110,7 +112,7 @@ impl Session {
     #[never_panics]
     #[unconfined]
     fn note(&mut self, reason: &str) {
-        if !self.reasons.iter().any(|it| it.as_str() == reason) {
+        if !self.reasons.iter().any(|it| it.as_str() == reason) || apart::lacks("saying each thing once") {
             let _ = disk::note(&format!("this session uses no disk cache, since {reason}"));
             self.reasons.push(String::from(reason));
         }
@@ -127,7 +129,7 @@ impl Session {
         if !watches {
             return wait_for_line();
         }
-        if self.watch.is_empty() {
+        if self.watch.is_empty() && !apart::lacks("the end if there is nothing to watch") {
             return Ok(false);
         }
         self.watch.wait_for_change();

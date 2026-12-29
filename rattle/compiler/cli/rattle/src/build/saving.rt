@@ -78,7 +78,9 @@ impl Saver {
     #[unconfined]
     pub fn stop(&mut self) {
         self.built = None;
-        if let Some(process) = self.running.take() {
+        if !apart::lacks("the end of a save at an edit")
+            && let Some(process) = self.running.take()
+        {
             self.ended.push(process.end());
         }
     }
@@ -99,7 +101,8 @@ impl Saver {
             self.look_after();
         } else if let Some(built) = self.built
             && let Ok(now) = Instant::try_now()
-            && now.saturating_duration_since(built) >= Duration::from_millis(SAVE_PAUSE_MILLISECONDS)
+            && (now.saturating_duration_since(built) >= Duration::from_millis(SAVE_PAUSE_MILLISECONDS)
+                || apart::lacks("the pause before a save"))
         {
             self.start();
         }
@@ -109,7 +112,7 @@ impl Saver {
     #[never_panics]
     #[unconfined]
     pub fn finish(&mut self) {
-        if self.built.is_none() {
+        if self.built.is_none() || apart::lacks("the save at the end") {
             return;
         }
         self.start();
@@ -127,7 +130,9 @@ impl Saver {
     #[never_panics]
     #[unconfined]
     fn start(&mut self) {
-        self.built = None;
+        if !apart::lacks("one save for each build") {
+            self.built = None;
+        }
         let Some(starter) = &self.starter else {
             return;
         };
@@ -161,7 +166,8 @@ impl Saver {
     #[never_panics]
     #[unconfined]
     fn hear(&mut self, said: &[&str], status: Option<ExitStatus>) {
-        let is_replaced = matches!(&self.starter, Some(it) if it.is_replaced(said, status));
+        let is_replaced = matches!(&self.starter, Some(it) if it.is_replaced(said, status))
+            && !apart::lacks("the compiler's name in a save");
         if is_replaced {
             let reason = self.starter.take().map_or(String::new(), |it| it.replaced());
             return self.say(&format!("this session keeps no more on the disk, since {reason}"));
@@ -176,7 +182,9 @@ impl Saver {
                 }
                 Some(Said::Full) => {
                     self.say("the disk cache can't hold all of this program, so this session keeps no more of it there");
-                    self.starter = None;
+                    if !apart::lacks("the end of saves in vain") {
+                        self.starter = None;
+                    }
                 }
                 _ => {}
             }
@@ -191,7 +199,7 @@ impl Saver {
     #[never_panics]
     #[unconfined]
     fn say(&mut self, text: &str) {
-        if self.said.iter().any(|it| it.as_str() == text) {
+        if self.said.iter().any(|it| it.as_str() == text) && !apart::lacks("saying each thing once") {
             return;
         }
         let _ = disk::note(text);

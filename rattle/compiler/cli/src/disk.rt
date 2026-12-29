@@ -464,7 +464,7 @@ pub fn write_joined(path: &str, bytes: &Rope) -> Result<(), String> {
 fn write_whole(path: &str, bytes: &Rope, asks_session: bool) -> Result<(), String> {
     let (mut file, partial) = begin_executable(path)?;
     let mut outcome = write_rope(&mut file, bytes).map_err(|error| cannot("write", path, &error));
-    if asks_session && outcome.is_ok() {
+    if asks_session && outcome.is_ok() && !apart::lacks("both nets") {
         outcome = apart::say(Said::Naming).map_err(|error| cannot("name", path, &error));
     }
     end_executable(path, file, &partial, outcome)

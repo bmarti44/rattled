@@ -93,7 +93,11 @@ impl Starter {
     /// Whether a process that has ended was another program, by its first message. One that a signal ended may have had no
     /// time for any.
     #[never_panics]
+    #[unconfined]
     pub fn is_replaced(&self, said: &[&str], status: Option<ExitStatus>) -> bool {
+        if apart::lacks("the compiler's name") {
+            return false;
+        }
         let Some(&first) = said.first() else {
             return has_exited(status);
         };

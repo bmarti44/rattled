@@ -116,6 +116,16 @@ impl Sources {
         has_moved
     }
 
+    /// TRIAL: as if each file had been looked at only now, and not before it was read.
+    #[never_panics]
+    #[unconfined]
+    pub fn mark_anew(&mut self) {
+        for file in self.files.iter_mut() {
+            file.seen = Seen::at(file.path.as_str());
+            file.is_settled = true;
+        }
+    }
+
     /// The file whose text changed last, since this was last asked.
     #[never_panics]
     pub fn take_edited(&mut self) -> Option<usize> {
@@ -291,7 +301,8 @@ impl Watched {
         Watched {
             path: String::from(path),
             seen,
-            is_settled: matches!(seen, Some(it) if it.seconds < long_ago),
+            is_settled: matches!(seen, Some(it) if it.seconds < long_ago)
+                || cli::apart::lacks("the text of a young file"),
             has_moved: false,
             is_confirmed: false,
         }

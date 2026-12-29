@@ -467,7 +467,9 @@ impl<'a> Rounds<'a> {
             // A crate with a mistake is passed over like any other that can't be made. If that was edited just now, the
             // session ends this process.
             let is_damaged = match failure {
-                Failure::Mistake(_) => false,
+                Failure::Mistake(_) => apart::lacks("going on after a mistake"),
+                Failure::Other(_) if apart::lacks("the lists of damaged files") => false,
+                Failure::Other(_) if apart::lacks("going on after a crate that has no code") => true,
                 Failure::Other(_) => self.forget_damaged(position, cache),
             };
             if is_damaged {
@@ -524,6 +526,7 @@ impl<'a> Rounds<'a> {
 
     /// Gives at most so many crates that have to be made and can be made now, and adds those whose files turn out to fit.
     #[never_panics]
+    #[unconfined]
     fn decide(&mut self, fitting: &mut HashSet<usize>, most: usize) -> Vec<usize> {
         let (mut to_make, crates) = (Vec::new(), self.crates);
         for it in &crates.listed {
@@ -578,10 +581,14 @@ impl<'a> Rounds<'a> {
 
     /// Whether a crate's files fit to what the crates below it show. It is `None` if too few of those are known.
     #[never_panics]
+    #[unconfined]
     fn fits(&self, package: &Package) -> Option<bool> {
         let Some(found) = &package.found else {
             return Some(false);
         };
+        if apart::lacks("what an earlier save wrote") {
+            return Some(false);
+        }
         let mut is_known = true;
         for (&at, before) in package.below.iter().zip(&found.list.below) {
             match self.shown.get(at) {

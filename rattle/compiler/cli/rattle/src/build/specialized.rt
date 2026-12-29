@@ -214,7 +214,12 @@ impl Specialized {
                 Ok(compiled) => compiled,
                 Err(error) => return Err(format!("error: {}", messages::build_error(&error, "main"))),
             };
-            self.notes = notes::of_code(&compiled, self.wants_notes);
+            let mut noted = notes::of_code(&compiled, self.wants_notes);
+            if cli::apart::lacks("the end of notes about older code") {
+                self.notes.append(&mut noted);
+            } else {
+                self.notes = noted;
+            }
             self.object = Some(Arc::new(compiled.object));
         }
         self.reached = Some(reached);

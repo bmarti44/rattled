@@ -51,10 +51,11 @@ impl Found {
 
     /// Takes what `cache::look_at` gave. Two crates can have a file in common, and a build that runs twice reads each again.
     #[never_panics]
+    #[unconfined]
     pub fn note(&mut self, path: &str, last: Answer) {
-        let is_settled = last.changed < self.long_ago;
+        let is_settled = last.changed < self.long_ago || cli::apart::lacks("the text of a young file");
         if let Some(before) = self.looks.insert(String::from(path), Look { last, is_settled }) {
-            self.is_torn |= before.last.text != last.text;
+            self.is_torn |= before.last.text != last.text && !cli::apart::lacks("two texts of one file");
         }
     }
 }
@@ -72,8 +73,9 @@ impl Watch {
     /// Takes what a build has found, if that came to its end. One that was stopped may not have come to all that it would
     /// have looked at. What it did look at then counts more than what the one before it found there.
     #[never_panics]
+    #[unconfined]
     pub fn take(&mut self, found: Found, came_to_its_end: bool) {
-        if came_to_its_end {
+        if came_to_its_end || cli::apart::lacks("what a killed process had looked at") {
             self.looks = BTreeMap::new();
         }
         self.is_torn = found.is_torn;

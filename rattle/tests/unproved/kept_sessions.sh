@@ -905,22 +905,7 @@ many_files() {
     rm ${long}_*
 }
 
-case ${!#} in
-    within) pauses; in_vain; damaged; said_once; of_no_use; gone; long_program ;;
-    past)
-        past --watch empty
-        past --watch full
-        past --watch damaged
-        past --watch empty --disk-cache=off
-        past --incremental empty
-        past --incremental damaged
-        late
-        left_behind
-        replaced
-        many_files
-        ;;
-    *) echo 'the last argument is within or past'; exit 1 ;;
-esac
+eval "$CASES"
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"
 exit $((failures > 0))

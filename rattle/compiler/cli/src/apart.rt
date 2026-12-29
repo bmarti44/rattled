@@ -16,6 +16,12 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::process;
 use std::thread::Builder;
 
+/// TRIAL: whether this part of the rules is left out.
+#[unconfined]
+pub fn lacks(part: &str) -> bool {
+    matches!(std::env::var("RATTLE_TRIAL_WITHOUT"), Ok(it) if it.as_str() == part)
+}
+
 /// What a session wants of such a process.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
@@ -140,6 +146,7 @@ fn end_after_input() {
     loop {
         match io::stdin().read(&mut byte) {
             Ok(count) if count > 0 => {}
+            _ if lacks("the end with the session") || lacks("both nets") => return,
             Err(error) if error.kind() == ErrorKind::Interrupted => {}
             _ => process::exit(1),
         }

@@ -350,6 +350,9 @@ impl Cache {
 /// Lets a session hear of all files that a crate has which the command line gives as built. The path has no extension.
 #[unconfined]
 pub fn tell_of(path: &str) {
+    if crate::apart::lacks("the looks at what is given") {
+        return;
+    }
     for extension in ["rti", "rtc", "rto", "rts", "rtg"] {
         let _ = looks::read(&format!("{path}.{extension}"), true);
     }

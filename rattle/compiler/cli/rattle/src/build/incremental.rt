@@ -128,13 +128,26 @@ impl Build {
         loop {
             self.saver.stop();
             let outcome = self.make(arguments, listed, pool);
-            if memory.is_over() {
+            if cli::apart::lacks("notes at the end") {
+                let _ = self.tell_notes(arguments, Err(String::new()));
+            }
+            if memory.is_over() && !cli::apart::lacks("the limit") {
                 return None;
+            }
+            if cli::apart::lacks("what was there before a file was read") {
+                for kept in self.crates.iter_mut().flatten() {
+                    kept.sources.mark_anew();
+                }
+            }
+            if cli::apart::lacks("silence about an error that is gone")
+                && let Err(errors) = &outcome
+            {
+                let _ = super::waiting::report(errors);
             }
             // Nobody needs an answer about a text that is gone, and an error is one too. This look also finds what was saved
             // together with the file that began this build.
-            if arguments.watches && self.has_changed(listed, pool, pool) {
-                if std::mem::replace(&mut was_late, true) {
+            if arguments.watches && !cli::apart::lacks("the look before an answer") && self.has_changed(listed, pool, pool) {
+                if std::mem::replace(&mut was_late, true) && !cli::apart::lacks("the short wait") {
                     rest();
                     self.has_changed(listed, pool, pool);
                 }
@@ -142,7 +155,7 @@ impl Build {
             }
             was_late = false;
             let outcome = self.tell_notes(arguments, outcome);
-            if outcome.is_ok() {
+            if outcome.is_ok() || cli::apart::lacks("a build without an error") {
                 self.saver.note_build();
             }
             match self.answer_and_wait(&outcome, arguments.watches, listed, pool) {
@@ -173,7 +186,7 @@ impl Build {
         }
 
         let has_line = wait_for_line()?;
-        if has_line {
+        if has_line && !cli::apart::lacks("the look after a line") {
             round::look(listed, &mut self.crates, pool);
         }
         Ok(has_line)
