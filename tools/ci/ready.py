@@ -44,7 +44,8 @@ NIGHTS = 30
 LOAD = 300  # minutes
 KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and nothing here reads it.
 GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
-KEEPS = "Keep the compiler"  # the step of tests.yml, which it skips if it took one that an earlier run finished
+# The steps of tests.yml which it skips if it took a compiler, or an AnTT, that an earlier run finished.
+KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
@@ -123,9 +124,11 @@ class Run:
         jobs = github.all(f"actions/runs/{number}/jobs", "jobs")
         self.jobs = {job["name"]: job["conclusion"] for job in jobs}
         self.gate = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == GATE]
-        kept = {step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == KEEPS}
-        if self.file == "tests.yml" and kept != {"success"}:
-            how = "started with a compiler that an earlier run finished" if kept else "doesn't say which compiler it started with"
+        kept = {step["name"]: step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] in KEEPS}
+        if self.file == "tests.yml" and kept != dict.fromkeys(KEEPS, "success"):
+            how = "started with a compiler or an AnTT that an earlier run finished"
+            if len(kept) < len(KEEPS):
+                how = "doesn't say which compiler and AnTT it started with"
             self.wrong.append(f"{self.name} {how}. Start one on `main` or a tag")
             return
         self.source = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == SOURCE]

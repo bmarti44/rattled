@@ -2,16 +2,27 @@
 # take-compiler FOLDER: puts the compiler that tests.yml's first job hands over where Bazel's rules look for it, in
 # rattle/build/rattle. FOLDER is what a job has unpacked, and $SHA256 is what the first job said. It refuses anything but
 # one plain file with that hash. Each job of the run of all tests that uses the compiler begins with this.
+#
+# If the first job had AnTT from an earlier run, $ANTT is that one's hash. Then it has to be there too, and Bazel takes it.
 
 set -euo pipefail
 shopt -s dotglob nullglob
 
+tools=$(dirname "$(realpath "$0")")
+build=$tools/../../rattle/build
+wanted=("$1/rattle") hashes=("$SHA256")
+[ -z "${ANTT:-}" ] || wanted=("$1/antt" "$1/rattle") hashes=("$ANTT" "$SHA256")
 files=("$1"/*)
-if [ "${files[*]}" != "$1/rattle" ] || [ -L "$1/rattle" ] || [ ! -f "$1/rattle" ]; then
-  echo "error: $1 has to hold the plain file rattle alone"
+if [ "${files[*]}" != "${wanted[*]}" ]; then
+  echo "error: $1 has to hold ${wanted[*]} and nothing else"
   exit 1
 fi
-[ "$(sha256sum < "$1/rattle")" = "$SHA256  -" ] || { echo "error: this isn't the compiler with SHA-256 $SHA256"; exit 1; }
-build=$(dirname "$(realpath "$0")")/../../rattle/build
+for i in "${!files[@]}"; do
+  if [ -L "${files[i]}" ] || [ ! -f "${files[i]}" ] || [ "$(sha256sum < "${files[i]}")" != "${hashes[i]}  -" ]; then
+    echo "error: ${files[i]} isn't the plain file with SHA-256 ${hashes[i]}"
+    exit 1
+  fi
+done
 mkdir -p "$build"
-install "$1/rattle" "$build/rattle"
+install "${files[@]}" "$build"
+"$tools/use-antt"

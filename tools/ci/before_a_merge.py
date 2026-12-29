@@ -21,7 +21,7 @@ from pathlib import Path
 import tests
 
 KEPT = "Tell the job before-a-merge"  # a step of the job `test` in tests.yml
-SAME = "same-compiler"  # a job there. With a compiler from other sources the tests would show nothing
+SAME = ("same-compiler", "same-antt")  # jobs there. With a compiler or an AnTT from other sources the tests would show nothing
 EARLY = ("--define=programs=early", "--norun_validations", "--output_groups=own_proofs")
 # The steps that check a proof, as rattle/bazel/proofs.bzl names them.
 PROOFS = {f"Rattle{step}" for step in ("Contracts", "Logic", "Theorem", "Typing", "Verdict")}
@@ -156,7 +156,7 @@ def ask(*words):
 
 
 def wait(minutes=80, every=30):
-    """The results of the set and what it leaves for later, once this attempt has them and SAME has passed. Or what went wrong."""
+    """The results of the set and what it leaves for later, once this attempt has them and SAME have passed. Or what went wrong."""
     run = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     jobs = f"{run}/attempts/{os.environ['GITHUB_RUN_ATTEMPT']}/jobs?per_page=100"
     waited = {}
@@ -167,7 +167,7 @@ def wait(minutes=80, every=30):
             found = []
         job = next((it for it in found if it["name"].startswith("test (")), {})
         ends = {
-            SAME: next((it["conclusion"] for it in found if it["name"] == SAME), None),
+            **{name: next((it["conclusion"] for it in found if it["name"] == name), None) for name in SAME},
             "test": next((step["conclusion"] for step in job.get("steps", []) if step["name"] == KEPT), None),
         }
         if job.get("status") == "completed" and not ends["test"]:

@@ -481,22 +481,26 @@ class BeforeAMerge(unittest.TestCase):
             """The job `test`, whose step ended so, or hasn't."""
             return {"name": "test (1)", "status": status, "conclusion": whole, "steps": [{"name": first.KEPT, "conclusion": end}]}
 
-        def same(end):
-            return {"name": first.SAME, "conclusion": end}
+        def same(*ends):
+            """The jobs that make the compiler and AnTT again, with how each ended. The rest have passed."""
+            ends = [*ends, "success", "success"]
+            return [{"name": name, "conclusion": end} for name, end in zip(first.SAME, ends)]
 
-        both = [tests("success"), same("success")]
+        both = [tests("success"), *same()]
         never = [[]] * 160  # as often as it asks
         wrong = ("failure", "cancelled", "skipped")
         for jobs, result, said in (
-            ([[], [tests(None), same(None)], [tests("success"), same(None)], both], good, "test: success, after 1.0 minutes"),
-            ([[tests(None), same("success")], both], good, "test: success, after 0.5 minutes"),
+            ([[], [tests(None), *same(None)], [tests("success"), *same(None)], both], good, "test: success, after 1.0 minutes"),
+            ([[tests(None), *same()], both], good, "test: success, after 0.5 minutes"),
             ([both], bad, "FAIL 1 targets"),
-            *(([[tests(None), same(end)]], good, f"`{first.SAME}` ended with: {end}") for end in wrong),
-            *(([[tests(end), same("success")]], good, f"`test` ended with: {end}") for end in wrong),
-            ([[tests(None, "completed", "cancelled"), same("success")]], good, "ended with: cancelled before it had results"),
-            ([[tests("success")]] * 160, good, f"no result after 80 minutes of the job `{first.SAME}`"),
-            ([[same("success")]] * 160, good, "no result after 80 minutes of the job `test`"),
-            (never, good, f"no result after 80 minutes of the job `{first.SAME}` and `test`"),
+            *(([[tests(None), *same(end)]], good, f"`same-compiler` ended with: {end}") for end in wrong),
+            *(([[tests("success"), *same("success", end)]], good, f"`same-antt` ended with: {end}") for end in wrong),
+            *(([[tests(end), *same()]], good, f"`test` ended with: {end}") for end in wrong),
+            ([[tests(None, "completed", "cancelled"), *same()]], good, "ended with: cancelled before it had results"),
+            ([[tests("success")]] * 160, good, "no result after 80 minutes of the job `same-compiler` and `same-antt`"),
+            ([[tests("success"), *same()[:1]]] * 160, good, "no result after 80 minutes of the job `same-antt`"),
+            ([same()] * 160, good, "no result after 80 minutes of the job `test`"),
+            (never, good, "no result after 80 minutes of the job `same-compiler` and `same-antt` and `test`"),
         ):
             red = "success, after" not in said
             Path("first/first.json").write_text(json.dumps(result))

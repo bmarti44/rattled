@@ -80,7 +80,7 @@ class Pretended:
         self.add(TESTS, "tests", "all tests", parts | arm64)
         self.jobs[TESTS] += [{"name": f"antt ({part})", "conclusion": "success", "steps": gate} for part in (1, 2, 3)]
         self.jobs[TESTS] += [
-            {"name": "compiler", "conclusion": "success", "steps": [{"name": ready.KEEPS, "conclusion": "success"}]}
+            {"name": "compiler", "conclusion": "success", "steps": [{"name": it, "conclusion": "success"} for it in ready.KEEPS]}
         ]
         self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}})
         self.add(PROJECTS, "projects", "compare", {"projects-0": {"0.json": {}}})
@@ -270,14 +270,28 @@ class Ready(unittest.TestCase):
                 lambda it: it.jobs[TESTS][4]["steps"][0].update(conclusion="skipped"),
                 {},
                 tests,
-                "started with a compiler that an earlier run finished",
+                "started with a compiler or an AnTT that an earlier run finished",
+            ),
+            (
+                "an earlier run's AnTT",
+                lambda it: it.jobs[TESTS][4]["steps"][1].update(conclusion="skipped"),
+                {},
+                tests,
+                "started with a compiler or an AnTT that an earlier run finished",
             ),
             (
                 "no word on the compiler",
                 lambda it: it.jobs[TESTS][4]["steps"][0].update(name="Keep it"),
                 {},
                 tests,
-                "doesn't say which compiler it started with",
+                "doesn't say which compiler and AnTT it started with",
+            ),
+            (
+                "no word on AnTT",
+                lambda it: it.jobs[TESTS][4]["steps"].pop(),
+                {},
+                tests,
+                "doesn't say which compiler and AnTT it started with",
             ),
             ("an outside run", change("runs", MACOS, event="pull_request"), {}, {5}, "isn't one of our own"),
             ("a night started again", change("runs", NIGHT, run_attempt=2), {}, {2, 7}, "was started again"),
@@ -548,7 +562,7 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertNotIn("[51]", text)
 
     def test_the_steps_that_it_looks_for_have_their_names(self):
-        for file, name in (("tests.yml", ready.GATE), ("tests.yml", ready.KEEPS), ("compiler.yml", ready.SOURCE)):
+        for file, name in (*(("tests.yml", it) for it in (ready.GATE, *ready.KEEPS)), ("compiler.yml", ready.SOURCE)):
             text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
             self.assertEqual(text.count(f"      - name: {name}\n"), 1)
         text = (ROOT / ".github/workflows/faults.yml").read_text(encoding="utf-8")
