@@ -126,6 +126,15 @@ note: --misplace changed new:sure
 END
 cmp "$work/alone.theorem" "$work/clean/app.theorem" || failed=1
 rm "$work/alone.theorem"
+# A command that couldn't deliver its notes failed even when the proof passed.
+if [ -c /dev/full ]; then
+  status=0
+  "$RATTLE" "${theorem[@]}" --keeps-proofs --misplace new:sure --output "$work/alone.theorem" 2> /dev/full || status=$?
+  if [ "$status" != 1 ] || [ -e "$work/alone.theorem" ]; then
+    echo "a failed note left a theorem or returned status $status"
+    failed=1
+  fi
+fi
 # misses WORD ERROR [OPTION]
 misses() {
   if "$RATTLE" "${theorem[@]}" ${3-"--keeps-proofs"} --misplace "$1" --output "$work/alone.theorem" 2> "$work/errors" ||

@@ -82,6 +82,10 @@ answered() {
     fi
   else
     [ "$3" = failed ] || failed=1
+    if [ -e "$work/clean/app.theorem" ]; then
+      echo "$edit: a failed clean step left a theorem"
+      failed=1
+    fi
   fi
   # The session has said the same, after what it said of the checks before.
   tail -c "+$((heard + 1))" "$work/session.errors" | diff - "$work/errors" || failed=1

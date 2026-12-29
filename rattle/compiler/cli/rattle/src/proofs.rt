@@ -333,15 +333,16 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         records.misplace(word)?;
     }
     if !arguments.is_incremental {
-        let outcome = check(arguments, &mut records, pool);
-        clear_failed(arguments, &outcome)?;
+        let mut outcome = check(arguments, &mut records, pool);
         if !records.again().is_empty() {
             let names = records.again().join(" ");
-            disk::note(&format!("antt refused the first proofs of these, so the step ran again with others: {names}"))?;
+            let note = format!("antt refused the first proofs of these, so the step ran again with others: {names}");
+            outcome = outcome.and(disk::note(&note));
         }
         if let Some(said) = records.told_misplaced() {
-            disk::note(&said)?;
+            outcome = outcome.and(disk::note(&said));
         }
+        clear_failed(arguments, &outcome)?;
         return outcome;
     }
     // A check ends its pool's threads before antt begins. Without new ones, the next would do everything alone.
