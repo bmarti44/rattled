@@ -2,8 +2,8 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]: proves a program of one
-# crate and runs it, without Bazel and without a network.
+# rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]: proves and runs a program
+# without Bazel or a network. A build without proofs may take several crates.
 # rattle-run --unproved --watch [--disk-cache=auto|on|off] [--session-memory BYTES] --output FILE PROGRAM: builds after each edit.
 # rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM: only tries to prove the functions whose names start so, and those that they call.
 #
@@ -199,9 +199,10 @@ claim() {
   [ -z "$watch" ] || use='rattle-run --watch'
   (set -C; echo "$use" > "$path.$$")
   held+=("$path.$$")
-  for it in "$path".*; do
+  # On a case-insensitive volume the shell's glob can miss a different spelling of the same name.
+  for it in "${path%/*}"/.rattle-run.*.*; do
     other=${it##*.}
-    [[ -f $it && ! -L $it && $it == "$path.$other" && $other =~ ^[1-9][0-9]*$ && $other != "$$" ]] || continue
+    [[ $other =~ ^[1-9][0-9]*$ && $other != "$$" && -f $it && ! -L $it && $it -ef "$path.$other" ]] || continue
     use=''
     IFS= read -r use 2> /dev/null < "$it" || true
     if kill -0 "$other" 2> /dev/null; then
@@ -291,12 +292,14 @@ keep_proofs() (
 answers() {
   local it
   # An interrupt may reach the whole group. Keep the markers until the compiler closes its pipe.
-  trap '' HUP INT TERM
+  trap '' HUP INT TERM PIPE
   while read -r it; do
-    case $it in
-      ok) echo "built, not proved" ;;
-      *) echo "$it" ;;
-    esac
+    if [ "$it" = ok ]; then it="built, not proved"; fi
+    # Even if a reader goes away, the program belongs to this session until the compiler's pipe closes.
+    if ! printf '%s\n' "$it"; then
+      while read -r it; do :; done
+      break
+    fi
   done
   clean_up
 }
