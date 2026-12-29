@@ -75,6 +75,7 @@ edited() {
 ends() {
   local said='' status=0
   echo >&"$ask" || true
+  exec {ask}>&-
   read -r -t 300 said <&"$hear" || true
   wait "$session" || status=$?
   echo "$edit: ${said:-no answer}, status $status: $(tail -1 "$work/session.errors")"
@@ -83,7 +84,7 @@ ends() {
   grep -q "$1" "$work/session.errors" || wrong "it doesn't say \`$1\`"
   [ ! -e "$result" ] && [ ! -e "$result.cache" ] || wrong "a result is there"
   [ -z "$(find "$work/session" -name '*.session-*')" ] || wrong "its own folder is left"
-  exec {ask}>&- {hear}<&-
+  exec {hear}<&-
 }
 
 cat > "$app" <<'END'
@@ -194,5 +195,56 @@ refused '`--holds-library` takes no value' --incremental --holds-library=x
 refused 'only `theorem --incremental` takes `--holds-library`' --holds-library
 refused '`--holds-library` or `--tests`, and not both' --incremental --holds-library --tests
 refused '`--holds-library` or `--if-io-tests`, and not both' --incremental --holds-library --if-io-tests "$work/interface"
+refused '`--misplace` takes only `new:NAME`' --incremental --holds-library --misplace kept:sure
+
+edit='a report that cannot be written'
+command=("$RATTLE" "${theorem[@]}" --incremental --holds-library --output "$work/unsaid")
+fails "${command[@]}" < /dev/null > /dev/full || wrong 'it passed'
+grep -q "can't use a standard stream" "$work/errors" || wrong 'no stream error'
+[ ! -e "$work/unsaid" ] || wrong 'an unreported theorem remains'
+
+edit='an error reading the next request'
+fails "${command[@]}" < "$work" > "$work/said" || wrong 'it passed'
+grep -q "can't use a standard stream" "$work/errors" || wrong 'no stream error'
+[ "$(< "$work/said")" = ok ] && [ -s "$work/unsaid" ] || wrong 'the first answer is gone'
+
+edit='a source in a folder that already had this name'
+mkdir "$work/unrelated.cache"
+cp "$app" "$work/unrelated.cache/source.rt"
+other=("${theorem[@]}")
+other[${#other[@]}-1]="$work/unrelated.cache/source.rt"
+fails "$RATTLE" "${other[@]}" --incremental --holds-library --output "$work/unrelated" < /dev/null > "$work/said" ||
+  wrong 'it passed'
+[ ! -s "$work/said" ] && cmp "$app" "$work/unrelated.cache/source.rt" || wrong 'it answered or removed a source'
+grep -q "not an unchanged cache" "$work/errors" || wrong 'no explanation of the conflict'
+
+library=core
+echo 'pub fn value() -> u8 { 1 }' > "$work/part.rt"
+echo 'pub mod part;' > "$work/low.rt"
+step interface low --interface "$work/interface" "$work/low.rt"
+step contracts low "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --interface "$work/interface" \
+  --contracts "$work/release/core.contracts" "$work/low.rt"
+theorem+=(--interface "$work/low.interface" --contracts "$work/low.contracts")
+begin
+edit='tracked contracts of a crate below'
+answered ok
+edit='a changed source behind unchanged contracts'
+echo 'pub fn value() -> u8 { 2 }' > "$work/part.rt"
+echo >&"$ask"
+answered failed
+grep -q "low.contracts is out of date" "$work/errors" || wrong 'no stale contract'
+edit='the original source again'
+echo 'pub fn value() -> u8 { 1 }' > "$work/part.rt"
+echo >&"$ask"
+answered ok
+edit='a new rival for the same module'
+mkdir "$work/part"
+cp "$work/part.rt" "$work/part/mod.rs"
+echo >&"$ask"
+answered failed
+grep -q "a second file for its module" "$work/errors" || wrong 'no rival module'
+exec {ask}>&-
+if wait "$session"; then wrong 'it passed after refusing the last step'; fi
+exec {hear}<&-
 
 exit $failed

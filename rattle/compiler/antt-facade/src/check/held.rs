@@ -200,6 +200,7 @@ pub fn serve(
     wait: Ask,
     make_room: Ask,
     output: &str,
+    writes_output: bool,
     stack_bytes: usize,
 ) -> Stepped {
     let Some(Held { key, problem, shape: Some(shape) }) = lock(&HELD).take() else {
@@ -211,7 +212,7 @@ pub fn serve(
     if key.count() == 0 {
         return Stepped::not_run("nobody said what the library is read from");
     }
-    let folders = match Folders::beside(output) {
+    let folders = match Folders::beside(output, writes_output) {
         Ok(it) => it,
         Err(why) => return Stepped::not_run(format!("can't make a folder beside {output}: {why}")),
     };
@@ -290,6 +291,8 @@ impl Shape {
     /// antt compares the interfaces and the options. That the files are the same is for [`key`] to say.
     fn serves(&self, project: &Project) -> bool {
         self.project.hashed.intact().is_ok()
+            && project.hashed.intact().is_ok()
+            && self.project.hashed.libraries == project.hashed.libraries
             && self.project.folders == project.folders
             && self.project.caches == project.caches
             && project.axioms.is_empty()
@@ -343,11 +346,12 @@ impl Steps {
                 Ok(it) => it,
                 Err(why) => return Stepped::not_run(why),
             };
-            if !steps.answers(&stepped) {
-                return stepped;
-            }
+            let more = steps.answers(&stepped);
             if let Err(why) = steps.last_has_ended() {
                 return Stepped::not_run(why);
+            }
+            if !more {
+                return stepped;
             }
             if let Some(came) = came {
                 return Stepped::not_run(steps.clone().serve_from_what_is_held(shape, came));
@@ -432,6 +436,9 @@ impl Steps {
                 Err(why) => end(Stepped::not_run(why)),
             };
             if !self.answers(&stepped) {
+                if let Err(why) = self.last_has_ended() {
+                    end(Stepped::not_run(why));
+                }
                 end(stepped);
             }
         }
@@ -456,12 +463,23 @@ impl Steps {
     fn outcome(&self, mut copy: Copied) -> Result<(Stepped, Option<ToLoad>), String> {
         let first_look = self.clear().and_then(|()| self.key.look());
         let bytes = read_all(&mut copy.from, copy.number, STUCK_AFTER);
-        let Some(said) = bytes.ok().and_then(|it| Said::read(&it)) else {
-            _ = wait_for(copy.number);
-            return Err("the copy of the process that ran this step broke off".to_string());
-        };
         let folder = copy.folder.clone();
         *self.last.borrow_mut() = Some(copy);
+        let said = bytes.ok().and_then(|it| Said::read(&it));
+        self.checked_step(said, first_look, &folder).inspect_err(|_| {
+            _ = self.last_has_ended();
+        })
+    }
+
+    fn checked_step(
+        &self,
+        said: Option<Said>,
+        first_look: Result<(), String>,
+        folder: &std::path::Path,
+    ) -> Result<(Stepped, Option<ToLoad>), String> {
+        let Some(said) = said else {
+            return Err("the copy of the process that ran this step broke off".to_string());
+        };
         if !said.stepped.has_run {
             return Err(said.stepped.said);
         }
@@ -469,7 +487,7 @@ impl Steps {
         self.key.look()?;
         if said.stepped.is_ok {
             let cannot = |why| format!("can't put the step's result in its place: {why}");
-            self.folders.put_in_place(&folder).map_err(cannot)?;
+            self.folders.put_in_place(folder).map_err(cannot)?;
         }
         FROM_HELD.fetch_add(usize::from(said.was_from_held), Ordering::Relaxed);
         Ok((said.stepped, said.came))
@@ -521,7 +539,9 @@ pub(super) fn check(question: Question) -> Result<Report, Question> {
         record(&mut lock(&LAST), Stepped::not_run(why));
         Ok(Report(Err(vec![Error::without_location(why.to_string())])))
     };
-    if STEP_FOLDER.get().is_none_or(|it| !question.1.starts_with(it)) {
+    if STEP_FOLDER.get().is_none_or(|it| question.1 != it.join("output.cache"))
+        || question.1.is_symlink()
+    {
         return refused("a step gave antt a folder that isn't its own");
     }
     let (answers, answer) = channel();

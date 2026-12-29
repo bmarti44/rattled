@@ -204,6 +204,13 @@ pub fn read_all(
         };
         // SAFETY: one entry, which lives as long as the call.
         let ready = unsafe { libc::poll(&raw mut wanted, 1, 1000) };
+        if ready < 0 {
+            let why = std::io::Error::last_os_error();
+            if why.kind() != std::io::ErrorKind::Interrupted {
+                end(pid);
+                return Err(why);
+            }
+        }
         if ready > 0 {
             match from.read(&mut some) {
                 Ok(0) => return Ok(all),
@@ -218,7 +225,7 @@ pub fn read_all(
             continue;
         }
         let now = processor_time(pid);
-        if now.is_none() || now != used {
+        if now.is_some() && now != used {
             (used, since) = (now, Instant::now());
         } else if since.elapsed() >= at_most {
             end(pid);
