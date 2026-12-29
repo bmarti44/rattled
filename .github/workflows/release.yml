@@ -1,8 +1,9 @@
 # Makes a release from a commit on main, and leaves it as a draft.
 #
-# Two machines pack it and have to get the same bytes, and two for ARM64 go on with what they made and with what two Macs
-# made. Others install it as a user would, turn the network off, and prove and run programs, on x86-64, on ARM64 and on
-# Macs. One of each for Linux then follows the first guide to its verdict. The workflow for ARM64 runs too, and the compiler
+# Two machines pack it and have to get the same bytes. Two for ARM64 go on with what they made while two Macs make
+# their part. Each set comes together on ARM64. Others install it as a user would, turn the network off, and prove and run
+# programs on x86-64, ARM64 and Macs. One of each for Linux then follows the first guide to its verdict.
+# The workflow for ARM64 runs too, and the compiler
 # that it tested has to be the one in the release. The one for Macs comes from the workflow that tests it and has it build
 # itself there. Neither takes native tools from an earlier run. Both may start with a published x86-64 compiler.
 # tools/ci/ready.py takes their results from this run.
@@ -58,11 +59,22 @@ jobs:
         run: |
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]]
           tools/ci/measure.py pack tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
+          mkdir "$RUNNER_TEMP/for-linux"
+          mv "$RUNNER_TEMP/release"/{for-arm64,install.sh} "$RUNNER_TEMP/for-linux"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: for-linux-${{ matrix.machine }}
+          path: ${{ runner.temp }}/for-linux
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: packed-${{ matrix.machine }}
           path: ${{ runner.temp }}/release
+          if-no-files-found: error
           compression-level: 0
           retention-days: 3
 
@@ -75,8 +87,9 @@ jobs:
       from_nothing: true
       version: ${{ inputs.version }}
 
-  pack-arm64:
-    needs: [pack, macos]
+  # Only the last archive needs the Macs. Keep each installer's sums with its own machine's files all the way.
+  pack-linux:
+    needs: pack
     strategy:
       matrix:
         machine: [1, 2]
@@ -91,12 +104,42 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{packed,for-macos}-${{ matrix.machine }}"
+          name: for-linux-${{ matrix.machine }}
+          path: ${{ runner.temp }}/release
+
+      - name: Build and pack the library on ARM64 Linux
+        run: tools/ci/measure.py pack-linux tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release" linux
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: linux-${{ matrix.machine }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  pack-arm64:
+    needs: [pack-linux, macos]
+    strategy:
+      matrix:
+        machine: [1, 2]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 32
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{packed,linux,for-macos}-${{ matrix.machine }}"
           merge-multiple: true
           path: ${{ runner.temp }}/release
 
-      - name: Pack the release for ARM64 and for Macs too
-        run: tools/ci/measure.py pack-arm64 tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
+      - name: Pack the Mac archive and check the three archives against the installer
+        run: tools/ci/measure.py pack-arm64 tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release" finish
 
       - if: matrix.machine == 2
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -2,12 +2,14 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 #
-# pack-release VERSION FOLDER: puts the files of a release into a folder, made from the last commit and the compiler in
+# pack-release VERSION FOLDER [linux|finish] puts the files of a release into a folder, made from the last commit and the compiler in
 # rattle/build/rattle, which is ours for x86-64. The same commit and compiler give the same bytes on any two machines.
 #
 # It runs on x86-64 first, with a new folder, and last on ARM64 with the same one, where it needs no compiler. Between them
 # it runs on a Mac, with the compiler for macOS and its library in rattle/build, and leaves for-macos.tar there. AnTT takes
 # only the proof results that it wrote itself, so each archive's library is made by the compiler in that archive.
+# On ARM64 Linux the two parts can also run apart. Give linux just for-arm64 and install.sh. Give finish the resulting
+# archive and installer, the remaining files from x86-64 and for-macos.tar, all from the same set of machines.
 #
 #   rattled-VERSION-x86_64-linux.tar.zst   the commit's files, and in rattle/build what they need to run: the compiler,
 #                                          AnTT's two programs, the library with its proofs, the checked logic, and the
@@ -23,6 +25,11 @@
 
 set -euo pipefail
 
+part=${3:-both}
+if (( $# < 2 || $# > 3 )) || [[ $# == 3 && ( $(uname -sm) != 'Linux aarch64' || ! $3 =~ ^(linux|finish)$ ) ]]; then
+  echo "usage: pack-release VERSION FOLDER [linux|finish] (the last option is for ARM64 Linux)" >&2
+  exit 2
+fi
 version=$1
 mkdir -p "$2"
 out=$(realpath "$2")
@@ -141,15 +148,37 @@ if [ "$(uname -m)" = x86_64 ]; then
   exit
 fi
 
-chmod +x "$for_arm64"/* "$out"/{antt,antt-core,install.sh} # GitHub's artifacts don't keep that
-install -D "$for_arm64/rattle" rattle/build/rattle
-library "$for_arm64"
-pack aarch64-linux "$for_arm64"
+# GitHub's artifacts don't keep the executable bit.
+if [ "$part" != finish ]; then
+  chmod +x "$for_arm64"/*
+  install -D "$for_arm64/rattle" rattle/build/rattle
+  library "$for_arm64"
+  pack aarch64-linux "$for_arm64"
+  [ "$part" != linux ] || exit 0
+fi
+chmod +x "$out"/{antt,antt-core,install.sh}
 # macOS's tar doesn't list a folder right before what lies in it, and nobody may write to these folders.
 tar --delay-directory-restore -xf "$out/for-macos.tar" -C "$work"
 rm "$out/for-macos.tar"
 pack aarch64-macos "$work/for-macos"
 
-sums="version=$version|x86_64=[0-9a-f]{64} aarch64=[0-9a-f]{64}|aarch64_macos=[0-9a-f]{64}"
-[ "$(grep -cE "^($sums)$" "$out/install.sh")" = 3 ]
-(cd "$out" && sums=$(sha256sum ./*) && echo "$sums" | tee SHA256SUMS && ls -l)
+# Check the release before writing its list of hashes.
+cd "$out"
+files=(./*)
+[ "${#files[@]}" = 7 ]
+for file in antt antt-core checked.tar.gz install.sh rattled-"$version"-{x86_64-linux.tar.zst,aarch64-linux.tar.zst,aarch64-macos.tar.xz}; do
+  test -s "$file"
+done
+sums=$(sha256sum ./*)
+digest() {
+  awk -v file="./rattled-$version-$1" '$2 == file { print $1; found++ } END { if (found != 1) exit 1 }' <<< "$sums"
+}
+# Each machine adds a sum to the same installer. Compare all three to the files that came together here.
+x86=$(digest x86_64-linux.tar.zst)
+arm=$(digest aarch64-linux.tar.zst)
+mac=$(digest aarch64-macos.tar.xz)
+grep -Fxq "version=$version" install.sh
+grep -Fxq "x86_64=$x86 aarch64=$arm" install.sh
+grep -Fxq "aarch64_macos=$mac" install.sh
+echo "$sums" | tee SHA256SUMS
+ls -l
