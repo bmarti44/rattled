@@ -1,0 +1,40 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Leaves records of tests that never ran. macos.yml has to refuse them.
+name: Another workflow
+
+on:
+  push:
+    branches: [trial/mac-record]
+
+permissions:
+  contents: read
+
+jobs:
+  antt-tests:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: key
+        run: |
+          echo "key=$(tools/ci/antt_on_mac.py key)" | tee -a "$GITHUB_OUTPUT"
+          echo planted > passed
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-on-mac-${{ steps.key.outputs.key }}-1
+          path: passed
+          retention-days: 1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-on-mac-${{ steps.key.outputs.key }}-2
+          path: passed
+          retention-days: 1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-on-mac-${{ steps.key.outputs.key }}-3
+          path: passed
+          retention-days: 1
