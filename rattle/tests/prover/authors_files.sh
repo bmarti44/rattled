@@ -5,7 +5,7 @@
 # Edits of specs/ and proofs/, of a macro and of `main` in a process that goes on. No function's key has the text of an
 # author's file, so nothing is made anew: antt checks the kept proofs against the new text, with each tactic in them.
 # If one fails, its function's proof is made anew before anyone is told, and the error is the one that a new process
-# gives. An error in proofs/ may come from any kept proof, so nothing is kept for the second check.
+# gives. An error in proofs/ may come from any kept proof, so the second check goes without them.
 source "$(dirname "$0")/session.sh"
 
 specs=$work/Specs.antt
@@ -75,8 +75,26 @@ edited 'a proof that no bracket ends' 'λ known. omega' 'λ known. (omega' '' ''
 edited 'that bracket' 'λ known. (omega' 'λ known. omega' ''
 again='low high count half main'
 edited 'a proof that is wrong' 'λ known. omega' 'λ known. known' "$again" '' failed
+edited 'that proof, still wrong' 'λ known. known' 'λ known. known known' "$again" '' failed
 again=''
-edited 'that proof, still wrong' 'λ known. known' 'λ known. known known' 'low high count half main' '' failed
-edited 'that proof, mended' 'λ known. known known' 'λ known. omega' 'low high count half main'
+# The second check had the same errors, so the kept proofs were right, and they are there again.
+edited 'that proof, mended' 'λ known. known known' 'λ known. omega' ''
+
+# Here the proof changes once more between the two checks, so the second one's error says nothing of the first one's.
+right=$(< "$proofs")
+rm "$proofs"
+mkfifo "$proofs"
+{
+  printf '%s\n' "${right/known. omega/known. known}" > "$proofs"
+  sleep 1 # the first check has read all of it, and the second waits for more
+  printf '%s\n' "${right/known. omega/known. known known}" | tee "$work/later" > "$proofs"
+  mv "$work/later" "$proofs"
+} &
+edit='a proof that changes meanwhile'
+again='low high count half main'
+echo >&"${COPROC[1]}"
+answered "$again" '' failed
+again=''
+edited 'that proof, mended too' 'λ known. known known' 'λ known. omega' 'low high count half main'
 edited 'nothing after that' '-- other' '-- other' ''
 ends
