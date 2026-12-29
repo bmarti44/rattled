@@ -322,7 +322,8 @@ script=release/lax moved 'the same, with proofs about their own lines' 0
 again
 run clean --disk-cache=off
 one 'the program as it was' yes
-file=$(find "$state/files" -name '*.oantt' | LC_ALL=C sort | head -n 1)
+# Read the whole list. With pipefail an early exit can give the writer a broken pipe.
+file=$(find "$state/files" -name '*.oantt' | LC_ALL=C sort | sed -n '1p')
 printf x | dd of="$file" bs=1 seek=100 conv=notrunc status=none
 one 'a file has another byte' no
 one 'and after it' yes
@@ -336,7 +337,7 @@ again
 mkdir full
 cat > full/cp << 'END'
 #!/bin/bash
-/bin/cp "$@" && find "${!#}" -name '*.oantt' | head -n 1 | xargs truncate -s 100
+/bin/cp "$@" && find "${!#}" -name '*.oantt' | sed -n '1p' | xargs truncate -s 100
 echo "cp: No space left on device" >&2
 exit 1
 END
@@ -387,7 +388,7 @@ echo '== with -O3, which the step for the theorem never gets'
 AFTER='touch libraries/own/library/new' changed 'the release has another file meanwhile' yes
 rm libraries/own/library/new
 run kept
-state=$(ls -td "$kept"/*/state | head -n 1)
+state=$(ls -td "$kept"/*/state | sed -n '1p')
 [ -z "$(find libraries -type f)" ] || wrong 'each file of this release should be a link to elsewhere'
 AFTER='mv libraries aside && mv aside libraries' changed 'a folder above the release moves away and comes back' yes
 if [ -n "$all" ]; then
@@ -429,8 +430,8 @@ chmod -R u+w other_logic
 rm libraries/own/logic.checked
 mv other_logic libraries/own/logic.checked
 one 'with another folder of the checked logic' no
-state=$(ls -td "$kept"/*/state | head -n 1)
-file=$(find "$state/files" -name '*.oantt' | LC_ALL=C sort | head -n 1)
+state=$(ls -td "$kept"/*/state | sed -n '1p')
+file=$(find "$state/files" -name '*.oantt' | LC_ALL=C sort | sed -n '1p')
 unchanged 'it is told to take nothing' no --disk-cache=off
 
 for damage in 'printf x >> "$file"' ': > "$file"' 'rm "$file"' 'cp "$file" "$file.more"' 'rm "$state/sum"' \
@@ -559,7 +560,7 @@ echo '== the compiler or its library changes during a run that took files'
 runs_on=('tools_same() {' $'tools_same() {\n    return 0')
 warm() {
   run kept
-  state=$(ls -td "$kept"/*/state | head -n 1)
+  state=$(ls -td "$kept"/*/state | sed -n '1p')
 }
 warm
 echo '== the release has another file before the last step'
@@ -640,7 +641,7 @@ done
 again
 run clean --disk-cache=off
 run kept
-state=$(ls -td "$kept"/*/state | head -n 1)
+state=$(ls -td "$kept"/*/state | sed -n '1p')
 
 echo '== what else can happen meanwhile'
 # shellcheck disable=SC2016 # the wrapper expands it

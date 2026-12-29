@@ -76,7 +76,8 @@ PATH=$PWD/early:$PATH /bin/bash copy/rattle-run --output out small.rt > said 2>&
   wrong 'it should end with that error'
 run 'and after it' yes
 
-file=$(find "$kept" -name '*.oantt' | head -n 1)
+# Read the whole list. With pipefail an early exit can give the writer a broken pipe.
+file=$(find "$kept" -name '*.oantt' | sed -n '1p')
 printf x >> "$file"
 run 'damage' no
 own=$(echo "$kept"/*)
