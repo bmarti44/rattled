@@ -238,7 +238,8 @@ fn main() {
             begin(checks(), 1);
             *MOVES.lock().unwrap() = Some(std::thread::current());
             let second = std::thread::spawn(|| refused("isn't asleep where it was", 1));
-            while MOVES.lock().unwrap().is_some() {
+            // Where copies are unavailable the worker refuses before a call to compares.
+            while cfg!(target_os = "linux") && MOVES.lock().unwrap().is_some() {
                 std::thread::park();
             }
             second.join().unwrap();
@@ -533,6 +534,8 @@ fn refused(why: &str, after: usize) {
         assert!(end.said().contains(why));
         assert_eq!(DONE.load(Ordering::Relaxed), after);
         assert!(!in_temp("made").exists() || after == 0 || why.contains("asleep"));
+    } else {
+        assert!(end.said().contains("only on Linux"), "{}", end.said());
     }
     assert!(left_beside().is_empty());
 }
