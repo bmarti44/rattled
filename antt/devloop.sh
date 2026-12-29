@@ -157,8 +157,15 @@ end_with_children() {
   for child in $children; do end_with_children "$child"; done
 }
 end_lanes() {
-  local pid
+  local pid name
   for pid in "${LANE_PID[@]}"; do end_with_children "$pid"; done
+  # A foreground error can precede the join. Include diagnostics already written by these checks.
+  for name in sources tests; do
+    if [[ -n "${LANE_PID[$name]:-}" && -s "$ISOLATED/lane-$name.out" ]]; then
+      echo "== $name before the run ended"
+      cat "$ISOLATED/lane-$name.out" || true
+    fi
+  done
 }
 # shellcheck source=/dev/null
 source tools/workspace/own-workspace.sh
