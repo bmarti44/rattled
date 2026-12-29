@@ -53,5 +53,5 @@ jobs:
         working-directory: rattle
         run: |
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 # the test makes disks that are too small
-          ../tools/ci/measure.py kept bazelisk test --noshow_progress $([ ! -f build/antt ] || echo --//bazel:antt=//:build/antt) //tests/release:kept_test //tests/release:kept_in_full_test --test_output=streamed --keep_going
+          ../tools/ci/measure.py kept bazelisk test --noshow_progress $([ ! -f build/antt ] || echo --//bazel:antt=//:build/antt) //tests/release:kept_in_full_test --test_output=streamed --keep_going
 

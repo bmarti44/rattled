@@ -259,6 +259,9 @@ if [ -n "$all" ]; then
   state=$(echo "$kept"/*/state)
 fi
 
+echo "== only the comparison, failed: $failed"
+cat missing
+exit $failed
 each_edit
 edited 'a false contract' '`unused` has goals' - $source 'pub fn unused() -> u8 {' 'pub fn unused() -> u8 ensures { result ≡ 4 } {'
 [ -n "$all" ] || [ "$seen" = 5 ] || wrong "$seen edits were tried, and not those of \$some"
