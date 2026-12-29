@@ -211,21 +211,26 @@ compile_with_prover() {
   step "$@" rattle imports "$2"/*.object
 }
 
-# optimize COMPILER FOLDER [-O3]. It compiles the whole compiler, by default as a dev build.
-optimize() {
-  local crate dependency job jobs=() unchecked
-  local -A below # what `crates` lists before each crate, without its 12,000 processes for all of them
+# optimize COMPILER FOLDER [-O3]. It compiles the whole compiler, by default as a dev build. In a shell of its own, so that it
+# waits for no job but its own.
+optimize() (
   compile "$1" "$2" compiler/cli/rattle bodies
   unchecked=$(unchecked "$1")
-
+  declare -A below label # below: what `crates` lists before each crate, without its 12,000 processes for all of them
   for crate in $(crates compiler/cli/rattle); do
-    [ ${#jobs[@]} -lt "${JOBS:-$(nproc)}" ] || { wait "${jobs[0]}"; jobs=("${jobs[@]:1}"); }
+    label[$(name "$crate")]=$crate
     below[$crate]=$(for dependency in $(dependencies "$crate"); do printf '%s\n' ${below[$dependency]:-} "$dependency"; done | awk '!seen[$0]++')
-    optimize_crate "$1" "$2" "$crate" "${below[$crate]}" "${@:3}" &
-    jobs+=($!)
   done
-  for job in "${jobs[@]}"; do wait "$job"; done
-}
+
+  # The largest come first, and each begins as soon as any other has ended, so that none runs alone at the end.
+  running=0
+  for bodies in $(ls -S "$2"/*.bodies); do
+    if [ $running = "${JOBS:-$(nproc)}" ]; then wait -n; else running=$((running + 1)); fi
+    crate=${label[$(basename "$bodies" .bodies)]}
+    optimize_crate "$1" "$2" "$crate" "${below[$crate]}" "${@:3}" &
+  done
+  for ((; running > 0; running--)); do wait -n; done
+)
 
 # optimize_crate COMPILER FOLDER CRATE BELOW [-O3]. A crate may inline any function below it.
 optimize_crate() {
