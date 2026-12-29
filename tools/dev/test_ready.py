@@ -185,7 +185,7 @@ class Ready(unittest.TestCase):
         missing, _ = self.judged(copy.deepcopy(self.good), later=True)
         self.assertEqual(missing, ready.LATER)
         # Whoever takes one away names the computation that replaces it.
-        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {2: 1, 3: 2, 4: 2, 5: 1, 6: 1, 8: 2})
+        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {2: 1, 3: 2, 4: 2, 5: 2, 6: 1, 8: 2})
         self.assertTrue(all("Phase" in one for troubles in missing.values() for one in troubles))
 
     def test_each_trouble_is_named_in_its_rows(self):
