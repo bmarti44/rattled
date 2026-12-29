@@ -37,7 +37,7 @@ case ${1:-} in
     sudo chmod 700 /outside
     # A link that it left there would have the next steps write or publish a file that it can't touch itself.
     if [ -L /outside/results ] || [ -e /outside/results ]; then
-      sudo find /outside/results ! -type f ! -type d -delete
+      sudo find /outside/results ! -type d \( -path /outside/results -o ! -type f \) -delete
     fi
     mkdir -p /outside/results # the service may have ended before it made the folder
     # The processes that the limit on memory ended.
