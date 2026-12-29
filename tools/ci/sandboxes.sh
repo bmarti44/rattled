@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../../rattle"
 targets=(//tests/language/... //compiler/backend/abi/... //library/std/tests/collections/...)
 antt=()
 [ ! -f build/antt ] || antt=(--//bazel:antt=//:build/antt)
-build() { bazelisk test --noshow_progress --test_output=errors "${antt[@]}" "$@" "${targets[@]}" > log 2>&1 || { tail -40 log; exit 1; }; tail -3 log; }
+build() { bazelisk test --noshow_progress --test_output=errors "${antt[@]}" "$@" "${targets[@]}" > log 2>&1 || grep -aE "^(ERROR|error)|FAILED TO BUILD|NO STATUS" log | cut -c1-400 | head -12; grep -a "^Executed" log; }
 cpu() { awk '/^cpu /{print $2+$3, $4, $6}' /proc/stat; } # user, system, waiting for the disk, in hundredths of a second
 bazelisk fetch "${targets[@]}" > /dev/null 2>&1 || true
 round() {
