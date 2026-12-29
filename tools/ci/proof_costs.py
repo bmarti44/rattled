@@ -7,9 +7,11 @@ those for ARM64 and macOS do, record nothing. The files of two runs answer how m
 processor minutes:
 
 - `steps` has the processor seconds of each step of `rattle` that Bazel started, by its output. A look every 2 seconds finds
-  them, so a short step is missing, and the last 2 seconds of a long one are.
+  them, so a short step is missing, and the last 2 seconds of a long one are. One that gives a program and its variants their
+  verdicts stands once, by the program's name.
 - `tests` has the same for the steps that tests start themselves: by the test, and then by the kind of step. Those of a
   Bazel that runs inside a test stand under that test's scratch folder, since Bazel names no test to its steps.
+- `together` has, for a step that gives a program and its variants their verdicts, the variants' names by the program's.
 - `kinds` has what Bazel itself counted for each kind of step, with nothing missing.
 - `outputs` has the size and two hashes of each file that a step of Bazel's wrote. None has the name of the compiler, with which
   each file starts. The first is of the list of the logic's libraries, which comes next in a proof's file, and the second of
@@ -46,7 +48,7 @@ class Watch:
 
     def __init__(self, rattle, proc="/proc"):
         self.rattle, self.proc, self.done = rattle, Path(proc), threading.Event()
-        self.found, self.places, self.spent = {}, {}, 0.0
+        self.found, self.places, self.others, self.spent = {}, {}, {}, 0.0
         self.thread = threading.Thread(target=self.look_again, daemon=True)
         self.thread.start()
 
@@ -70,18 +72,21 @@ class Watch:
                 self.found[step] = (int(numbers[11]) + int(numbers[12])) / os.sysconf("SC_CLK_TCK")
                 if step not in self.places:
                     self.places[step] = test_of(process)
+                    self.others[step] = [name for word, name in zip(words, words[1:]) if word == "--output"][1:]
 
     def record(self, events, file, with_files=True):
         self.done.set()
         self.thread.join()
         try:
             began = time.monotonic()
-            steps, tests = {}, {}
+            steps, tests, together = {}, {}, {}
             for step, seconds in self.found.items():
                 test, (output, kind, *_) = self.places[step], step
                 times, name = (tests.setdefault(test, {}), kind) if test else (steps, output)
                 times[name] = round(times.get(name, 0) + seconds, 1)
-            content = {"processors": os.cpu_count(), "kinds": kinds(events), "steps": steps, "tests": tests}
+                if self.others[step] and not test:
+                    together[output] = self.others[step]
+            content = {"processors": os.cpu_count(), "kinds": kinds(events), "steps": steps, "together": together, "tests": tests}
             said = "nothing"
             if with_files:
                 outputs, left = hashes(self.rattle)

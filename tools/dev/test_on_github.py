@@ -464,7 +464,8 @@ class BeforeAMerge(unittest.TestCase):
         early, whole = commands
         self.assertEqual({*first.EARLY, *upstream.EVERYTHING} - {*early}, set())
         self.assertLessEqual({*upstream.EVERYTHING}, {*whole})
-        self.assertEqual([word for word in whole if word in first.EARLY or word.startswith("--define")], [])
+        defined = [word for word in whole if word in first.EARLY or word.startswith("--define")]
+        self.assertEqual(defined, ["--define=twins=together"])  # which twins.py compares with separate steps
         self.assertEqual([*json.loads(Path("first.json").read_text())], ["//b:y_test"])
         # The last job counts the whole run's results alone, so what comes first can't stand for a target that is missing.
         self.assertEqual(sorted(upstream.gathered(".")[0]), [*rules])
