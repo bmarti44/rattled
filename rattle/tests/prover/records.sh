@@ -28,7 +28,7 @@ coproc "$RATTLE" "${theorem[@]}" --incremental --misplace new:sure --output "$wo
 for line in 1 2 3 4 5; do
   read -r -t 300 answer <&"${COPROC[0]}" || { cat "$work/session.errors"; exit 1; }
   echo "$line: $answer"
-  if [ "$line" = 4 ]; then [ "$answer" = 'again: sure' ]; fi
+  if [ "$line" = 4 ]; then [ "$answer" = 'again:' ]; fi
 done
 [ "$answer" = 'failed, and --misplace changed new:sure' ]
 grep -F "can't empty $work/session/app.theorem.cache to check again" "$work/session.errors"

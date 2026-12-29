@@ -540,6 +540,7 @@ impl Records {
     #[never_panics]
     pub fn cancel_repeat(&mut self) {
         self.has_to_repeat = false;
+        self.again = Vec::new();
         // Leave the drop of AnTT's values to begin_check, as for a check that ended early.
         if let Some(aside) = &mut self.aside {
             aside.are_right = false;
