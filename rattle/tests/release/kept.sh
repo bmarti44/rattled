@@ -263,6 +263,38 @@ each_edit
 edited 'a false contract' '`unused` has goals' - $source 'pub fn unused() -> u8 {' 'pub fn unused() -> u8 ensures { result ≡ 4 } {'
 [ -n "$all" ] || [ "$seen" = 5 ] || wrong "$seen edits were tried, and not those of \$some"
 
+# In the dialect a panic says its line. A proof that holds wherever its function lies is found again after an edit above it, and
+# AnTT names each proof that it takes, if it is asked for what its cache does.
+cat > programs/moved.rt << 'END'
+#![dialect(Rust)]
+
+fn low(x: u8) -> u8 {
+    x + 1
+}
+
+fn high(x: u8) -> u8 {
+    low(x) + 2
+}
+
+fn main() {
+    assert!(high(1) == 4);
+}
+END
+# moved TITLE COUNT: a line more at the top, and so many of the three functions keep their proof.
+moved() {
+  local count
+  echo "== $1"
+  sed -i '1a // One more line.' programs/moved.rt
+  program=programs/moved.rt ANTT_CACHE_DEBUG=1 run kept
+  [ "$(< kept.status) $(< kept.took)" = '0 yes' ] || { wrong 'it should pass, with kept files'; head -c 3000 kept.said; }
+  count=$(grep -cE ': (low|high|main)-at_places: reused' kept.said || true)
+  [ "$count" = "$2" ] || { wrong "it took the proofs of $count functions, not of $2"; grep '^antt: cache' kept.said | head -n 60; }
+}
+program=programs/moved.rt run kept
+moved 'all lines have moved' 3
+without 'prove ${keeps:+--keeps-proofs}' prove
+script=release/lax moved 'the same, with proofs about their own lines' 0
+
 # What is below goes by the program as it was, and by its last files.
 again
 run clean --disk-cache=off
