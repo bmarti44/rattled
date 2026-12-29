@@ -60,7 +60,8 @@ LATER = {
     ],
     5: [
         "The tests that run no program, such as those of proofs and errors, don't run on macOS, "
-        "and no result of the others is read here (Phase 6)"
+        "and no result of the others is read here (Phase 6)",
+        "No compiler for ARM64 has the optimizing generator (Phase 10, step 1)",
     ],
     6: ["No Mac with System Integrity Protection on has tried the files, and GitHub's have it off (Phase 7)"],
     8: [
