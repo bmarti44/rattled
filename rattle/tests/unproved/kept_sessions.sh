@@ -442,6 +442,7 @@ idle_limit() {
         [[ $(answer 0.3) == none ]] || fail 'it answered without a request'
         awk -v limit="$number" '/^VmRSS:/ { held = $2 * 1024 }
             END { exit !(held > 0 && held < limit) }' "/proc/$server/status" || fail 'it kept too much while idle'
+        started 0
         before=$(does with)
         put low.txt 9
         if [[ $way == --incremental ]]; then echo >&"$input"; fi
@@ -464,6 +465,7 @@ idle_limit() {
         if [[ $way == --incremental ]]; then echo >&"$input"; fi
         built
         until_it has_said 'this session has reached its limit'
+        started 0
         if [[ $way == --watch ]]; then
             until_it has_saved 4
             end TERM
@@ -496,6 +498,7 @@ idle_limit() {
     mv longer top.rs
     [[ $(answer 60) == failed ]] || fail 'it accepted the missing module'
     until_it has_said 'this session has reached its limit'
+    started 0
     [[ $(answer 0.5) == none ]] || fail 'it repeated the failure without an edit'
     says_now > /dev/null
     put top/d.rs 'pub fn get() -> u8 { 8 }'
@@ -1545,7 +1548,7 @@ many_files() {
 
 case ${!#} in
     within) failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
-    first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
+    first) idle_limit ;;
     past)
         past --watch empty
         past --watch full

@@ -411,7 +411,7 @@ pub const FILE_CLOCK_SECONDS: u64 = 3;
 pub const SAVE_PAUSE_MILLISECONDS: u64 = 5000;
 
 /// How often a build that may hold only so much memory looks at how much that is.
-pub const MEMORY_PAUSE_MILLISECONDS: u64 = 100;
+pub const MEMORY_PAUSE_MILLISECONDS: u64 = 2500;
 
 /// The room that a patchable executable has for code that is new or has grown.
 pub const SPARE_CODE_BYTES: usize = 4 << 20;
