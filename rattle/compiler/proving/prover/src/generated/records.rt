@@ -69,11 +69,29 @@ pub struct Records {
     items: BTreeMap<String, KeptItem>,
     /// The definitions that functions share, by name.
     shared: BTreeMap<String, KeptDefinition>,
+    /// What was dropped so that the check at hand could run again without any of it.
+    aside: Option<Aside>,
     /// What the check at hand has made, until it is known to pass.
     fresh: Option<Fresh>,
 }
 
 impl Drop for Records {
+    #[partial]
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+/// Proofs that may have led to these errors. If antt gives the same ones without them, they didn't.
+struct Aside {
+    items: BTreeMap<String, KeptItem>,
+    shared: BTreeMap<String, KeptDefinition>,
+    errors: Vec<antt::Error>,
+    /// Whether antt did.
+    are_right: bool,
+}
+
+impl Drop for Aside {
     #[partial]
     fn drop(&mut self)
         total_if { ⊤ }
@@ -384,6 +402,7 @@ impl Records {
             rewriting: 0,
             items: BTreeMap::new(),
             shared: BTreeMap::new(),
+            aside: None,
             fresh: None,
         }
     }
@@ -574,6 +593,9 @@ impl Records {
         // Any kept proof may be the cause of the others, also of one without a place.
         let takes_all = if blamed.is_empty() {
             if are_authors || fresh.taken.is_empty() {
+                if let Some(aside) = &mut self.aside {
+                    aside.are_right = aside.errors == of_antt(errors);
+                }
                 return false;
             }
             true
@@ -586,9 +608,11 @@ impl Records {
             if !blamed.contains(name) && !(takes_all && is_taken) {
                 continue;
             }
-            if is_taken {
+            // The others go aside below, all at once.
+            if is_taken && blamed.contains(name) {
                 self.items.remove(name);
-            } else {
+            }
+            if !is_taken {
                 let key = self.keys.iter().flatten().find(|it| it.0 == *name);
                 let meaning = key.map(|it| it.1.meaning);
                 self.refused.insert(name.clone(), meaning);
@@ -598,8 +622,12 @@ impl Records {
             }
         }
         if takes_all {
-            self.items = BTreeMap::new();
-            self.shared = BTreeMap::new();
+            self.aside = Some(Aside {
+                items: std::mem::replace(&mut self.items, BTreeMap::new()),
+                shared: std::mem::replace(&mut self.shared, BTreeMap::new()),
+                errors: of_antt(errors),
+                are_right: false,
+            });
         }
         self.has_to_repeat = true;
         true
@@ -615,6 +643,13 @@ impl Records {
         if !self.has_to_repeat {
             self.again = Vec::new();
             self.met = BTreeSet::new();
+            // A run that ended in any other way, as over files that had changed again, says nothing for them.
+            if let Some(mut aside) = self.aside.take() {
+                if aside.are_right {
+                    self.items = std::mem::replace(&mut aside.items, BTreeMap::new());
+                    self.shared = std::mem::replace(&mut aside.shared, BTreeMap::new());
+                }
+            }
         }
         self.has_to_repeat = false;
         self.fixed_bodies = BTreeSet::new();
@@ -634,6 +669,7 @@ impl Records {
         if !has_passed {
             return;
         }
+        self.aside = None;
 
         let Fresh {
             rewriting,
@@ -873,6 +909,17 @@ pub(super) fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option
         }
     }
     None
+}
+
+#[never_panics]
+fn of_antt(errors: &[Error]) -> Vec<antt::Error> {
+    let mut found = Vec::new();
+    for it in errors {
+        if let Error::Antt(error) = it {
+            found.push(error.clone());
+        }
+    }
+    found
 }
 
 #[never_panics]
