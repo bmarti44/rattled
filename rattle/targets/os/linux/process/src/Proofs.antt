@@ -12,5 +12,6 @@ pub mod Placed
 pub mod Written
 pub mod Exists
 pub mod Listed
+pub mod Messages
 pub mod Decided
 pub mod Fair
