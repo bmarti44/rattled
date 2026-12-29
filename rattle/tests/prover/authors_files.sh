@@ -121,6 +121,21 @@ wait "$replacing"
 again=''
 edited 'that proof, mended too' 'λ known. known known' 'λ known. omega' 'low high count half main'
 edited 'nothing after that' '-- other' '-- other' ''
+# Block the full retry, after the comparison has already made count and half. It must still report those two,
+# and leave out low, high and main. The following edit starts over without any of the discarded proofs.
+cache=$work/session/app.theorem.cache
+mkdir -p "$cache"
+mv "$cache" "$work/session/saved"
+ln -s saved "$cache"
+sed 's/known\. omega/known. known known/' "$proofs" > "$work/later"
+sed 's/known\. omega/known. known/' "$proofs" > "$work/wrong"
+mv "$work/wrong" "$proofs"
+between_attempts "$proofs" "$work/later"
+echo >&"${COPROC[1]}"
+interrupted 'count half'
+wait "$replacing"
+rm "$cache"
+edited 'the edit after a blocked full retry' 'λ known. known known' 'λ known. omega' 'low high count half main'
 stops
 
 # The key of `second` misses what `NAME` borrows, so its proof is kept after an edit that it doesn't fit, and the proof
