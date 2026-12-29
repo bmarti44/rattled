@@ -94,6 +94,8 @@ def build(folder, checkout, work, name):
         verb = "test" if "PASSED" in hoped.values() else "build"
         options = [f"--target_pattern_file={names}", f"--build_event_json_file={events}", f"--disk_cache={work / 'cache'}"]
         options += [f"--flaky_test_attempts={TRIES}"] if verb == "test" else []
+        if name.endswith(("-upstream", "-ours")) and not name.startswith("library-"):
+            options.append("--jobs=1")
         before = time.monotonic()
         # What is killed for lack of memory is chance. So what is left then builds again, one step at a time.
         for alone in [], ["--jobs=1"]:

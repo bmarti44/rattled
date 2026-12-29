@@ -1,3 +1,4 @@
+# Trial with one active Bazel step on the two projects that exhausted memory in run 52509833267.
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
@@ -16,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 defaults:
   run:
@@ -60,7 +62,7 @@ jobs:
         run: |
           grep --max-count=1 'model name' /proc/cpuinfo
           ours/tools/ci/make-room 32
-          ours/tools/ci/get-compiler ours
+          ours/tools/ci/get-compiler ours trial
           gh release download toolchain --repo "$GITHUB_REPOSITORY" --pattern "$UPSTREAM_COMPILER.zst"
           mkdir -p upstream/rattle/build
           zstd -qd "$UPSTREAM_COMPILER.zst" -o upstream/rattle/build/rattle
@@ -108,7 +110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        group: [0, 1]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
