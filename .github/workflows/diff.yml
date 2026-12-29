@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. A compiler with a planted fault: which tests are red, and what the comparison with separate steps says.
 
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,54 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  twins:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 32
 
-      - name: Get their compilers
+      - name: Get its compiler
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          tools/ci/get-compiler . trial
+          sha256sum rattle/build/rattle
 
-      - name: Compare
+      - name: Get the library's proofs as an earlier run made them
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/kept_proofs.py get
 
-      - name: Keep the difference
+      - name: Measure
+        run: |
+          git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt -e '/rattle/build/checked*'
+          chmod +x rattle/build/*
+          packages=(//tests/library/integers/... //tests/library/operators/... //tests/library/simd/... //tests/programs/cat/... //tests/arrays/...)
+          kept=(); [ ! -d rattle/build/checked ] || kept=(--define=checked=keep)
+          (cd rattle && bazelisk test --noshow_progress --test_output=summary --test_summary=short --define=twins=together "${kept[@]}" "${packages[@]}") > tests-said 2>&1 && status=0 || status=$?
+          echo "THE TESTS ended with $status"
+          grep -E "^//.*(PASSED|FAILED|TIMEOUT|NO STATUS)" tests-said | awk '{print $2, $3, $1}' | sort | tee tests-each | awk '{print $1}' | sort | uniq -c
+          grep -v "^PASSED\|^(cached)" tests-each || true
+          grep "^ERROR" tests-said | head -20 || true
+          tools/ci/twins.py all --define=twins=together "${kept[@]}" > compared 2>&1 && status=0 || status=$?
+          echo "THE COMPARISON ended with $status"
+          grep -v "^//" compared | tail -150
+
+      - name: Keep the numbers
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: twins-planted
+          path: |
+            tests-said
+            tests-each
+            compared
+          if-no-files-found: ignore

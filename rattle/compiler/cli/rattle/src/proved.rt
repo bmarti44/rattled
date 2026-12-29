@@ -67,8 +67,12 @@ where
         built.push((arguments, bytes));
     }
     ids.with_own()?;
-    'files: for (arguments, bytes) in &built {
-        write_one(arguments, bytes, verdict, config)?;
+    // PLANTED, for a trial: in a crate whose name has an even length the executables trade places, and in any other
+    // the first one is written for all.
+    let swaps = all[0].crate_name.len() % 2 == 0;
+    'files: for index in 0..built.len() {
+        let from = if swaps { built.len() - 1 - index } else { 0 };
+        write_one(built[index].0, &built[from].1, verdict, config)?;
     }
     Ok(())
 }
