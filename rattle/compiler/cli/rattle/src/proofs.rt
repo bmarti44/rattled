@@ -5,6 +5,7 @@
 // Where no theorem covers an executable, `verdict` says so, and its notes speak of proofs instead. A target may take no
 // optimized one. The theorem step can run again for each line of its standard input. It also compares the files that
 // two attempts read, including the contracts and the parts that they pass on.
+// A process that holds the library can run each step in a copy.
 
 //! What each proving step reads and writes.
 
@@ -20,9 +21,8 @@ use crate::sources::Sources;
 use antt::{Interface, StoredInterface};
 use base::{IdVec, Name};
 use cli::arguments::{Arguments, name_and_path};
-use cli::disk::Summed;
 use cli::header::{self, Kind};
-use cli::steps::{open_summed, whole_crate};
+use cli::steps::{Below, begin_over, read_below, read_sources, whole_crate};
 use cli::{disk, messages, render};
 use driver::{Session, Tests};
 use elaborate::Elaborated;
@@ -38,6 +38,7 @@ use prover::{
 use resolve::Expansion;
 use runtime::RuntimeConfig;
 use std::io::{self, Write};
+use std::sync::Mutex;
 use types::Items;
 
 /// An interface with no records begins with its checksum, which ties it to the rest of its file.
@@ -87,7 +88,8 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
 
     let (prover, known) = start(arguments)?;
-    let (mut session, summed) = open_for_proofs(arguments, pool)?;
+    let below = read_below(arguments, pool)?;
+    let mut session = open_for_proofs(arguments, begin_over(arguments, &below), pool)?;
     let declaring = session.check_declarations(pool).map_err(
         |errors|
             panics_only_if { ⊥ }
@@ -106,8 +108,14 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.antt_files, arguments.tests)?;
-    let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
-    let (below, interfaces, _) = read_contracts(arguments, &known, &mut inputs, pool)?;
+    let mut inputs = Inputs::new(arguments, &session, &below.sums, &sources)?;
+    let Lower {
+        contracts: below,
+        interfaces,
+        made_from,
+        ..
+    } = read_contracts(arguments, &known, pool)?;
+    inputs.add_all_antt_files(&made_from);
 
     let mut all = Vec::new();
     if prover::reads_bodies(session.items(), arguments.crate_name, &below) {
@@ -153,13 +161,14 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 #[unconfined]
 fn open_for_proofs(
     arguments: &Arguments<'_>,
+    begun: Session,
     pool: &Pool,
-) -> Result<(Session, Vec<Summed>), String> {
-    let (mut session, summed) = open_summed(arguments, pool)?;
+) -> Result<Session, String> {
+    let mut session = read_sources(arguments, begun, pool)?;
     session
         .resolve_for_proofs(pool)
         .map_err(|errors| render::errors(&session, &errors))?;
-    Ok((session, summed))
+    Ok(session)
 }
 
 #[never_panics]
@@ -229,16 +238,14 @@ fn has_types_from_bodies(items: &Items, crate_name: &str) -> bool {
     false
 }
 
-/// Each crate's contracts, after the parts of those below it that it passes on. `inputs` gains
-/// their specs. The last list is for comparing two attempts, in the order of the files.
+/// Each crate's contracts, after the parts of those below it that it passes on, with their specs.
 #[never_panics]
 #[unconfined]
 fn read_contracts(
     arguments: &Arguments<'_>,
     known: &KnownLogic,
-    inputs: &mut Inputs,
     pool: &Pool,
-) -> Result<(Vec<Contracts>, Interfaces, Vec<u64>), String> {
+) -> Result<Lower, String> {
     let own = arguments.crate_name;
     let files = pool.map(&arguments.contracts, |path| {
         let is_last = arguments.contracts.last() == Some(path);
@@ -250,13 +257,18 @@ fn read_contracts(
         read_with_passed(arguments, known, path, records)
     });
 
-    let (mut all, mut interfaces, mut sums) = (Vec::new(), Interfaces::new(), Vec::new());
+    let mut lower = Lower {
+        contracts: Vec::new(),
+        interfaces: Interfaces::new(),
+        made_from: Vec::new(),
+        sums: Vec::new(),
+    };
     for file in files {
         let ((passed, of_passed), (made_from, whole, interface, of_whole)) = file?;
         if arguments.is_incremental {
-            sums.push(of_whole);
-            sums.push(of_passed);
-            sums.push(u64::from_le_bytes(encoding::checksum_of(&interface.records)));
+            lower.sums.push(of_whole);
+            lower.sums.push(of_passed);
+            lower.sums.push(u64::from_le_bytes(encoding::checksum_of(&interface.records)));
         }
         for part in passed.as_slice() {
             if part.krate() == own {
@@ -265,22 +277,33 @@ fn read_contracts(
                     part.krate()
                 ));
             }
-            part.add_part_to(&mut all);
+            part.add_part_to(&mut lower.contracts);
         }
 
-        inputs.add_antt_files(&made_from);
-        if interfaces
+        lower.made_from.push(made_from);
+        if lower
+            .interfaces
             .insert(Name::new(whole.krate()), interface)
             .is_some()
         {
             return Err(given_twice(whole.krate()));
         }
-        whole.add_to(&mut all);
+        whole.add_to(&mut lower.contracts);
     }
-    Ok((all, interfaces, sums))
+    Ok(lower)
 }
 
 type Whole = (Inputs, Contracts, StoredInterface, u64);
+
+/// What the contracts files say.
+#[derive(Drop)]
+struct Lower {
+    contracts: Vec<Contracts>,
+    interfaces: Interfaces,
+    made_from: Vec<Inputs>,
+    /// For comparing two attempts, in the order of the files.
+    sums: Vec<u64>,
+}
 
 #[never_panics]
 #[unconfined]
@@ -332,25 +355,24 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         return disk::write(arguments.output, &[]);
     }
 
+    if arguments.holds_library {
+        return serve(arguments, pool);
+    }
     let mut records = Records::new(arguments.is_incremental, arguments.keeps_proofs);
     for &word in &arguments.misplaced {
         records.misplace(word)?;
     }
     if !arguments.is_incremental {
-        let outcome = check(arguments, &mut records, pool);
-        if !records.again().is_empty() {
-            let names = records.again().join(" ");
-            disk::note(&format!("antt refused the first proofs of these, so the step ran again with others: {names}"))?;
-        }
-        if let Some(said) = records.told_misplaced() {
-            disk::note(&said)?;
-        }
+        let first = check_anew(arguments, &mut records, pool);
+        let outcome = repeat(first, arguments, &mut records, pool);
+        note_repeated(&records)?;
         return outcome;
     }
     // A check ends its pool's threads before antt begins. Without new ones, the next would do everything alone.
     let mut later: Option<Pool> = None;
     loop {
-        let outcome = check(arguments, &mut records, later.as_ref().unwrap_or(pool));
+        let first = check_anew(arguments, &mut records, later.as_ref().unwrap_or(pool));
+        let outcome = repeat(first, arguments, &mut records, pool);
         let heard = match answer(&outcome, &records) {
             Ok(()) => incremental::wait_for_line(),
             Err(error) => Err(error),
@@ -375,23 +397,41 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 /// Runs again if antt has refused a proof that may pass in another form. As with antt's own second attempts, that
 /// begins in an empty folder: files of two attempts must not mix, and what a caller keeps must be of one.
 #[unconfined]
-fn check(arguments: &Arguments<'_>, records: &mut Records, pool: &Pool) -> Result<(), String>
+fn repeat(
+    first: Result<(), String>,
+    arguments: &Arguments<'_>,
+    records: &mut Records,
+    pool: &Pool,
+) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    let mut later: Option<Pool> = None;
-    loop {
-        let outcome = check_once(arguments, records, later.as_ref().unwrap_or(pool));
-        if !records.has_to_repeat() {
-            return outcome;
-        }
+    let mut outcome = first;
+    while records.has_to_repeat() {
         let cache = cache_of(arguments);
         if !records.only_compares() && !antt::empty_cache(&cache) {
             records.cancel_repeat();
             return Err(format!("error: can't empty {cache} to check again; remove it"));
         }
-        // The first attempt has ended its pool's threads.
-        later = Some(Pool::new(pool.threads()));
+        // The attempt before has ended its pool's threads.
+        let pool = Pool::new(pool.threads());
+        outcome = check_anew(arguments, records, &pool);
     }
+    outcome
+}
+
+/// Tells whoever started a step that ran again.
+#[unconfined]
+fn note_repeated(records: &Records) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
+    if !records.again().is_empty() {
+        let names = records.again().join(" ");
+        disk::note(&format!("antt refused the first proofs of these, so the step ran again with others: {names}"))?;
+    }
+    if let Some(said) = records.told_misplaced() {
+        disk::note(&said)?;
+    }
+    Ok(())
 }
 
 #[never_panics]
@@ -427,9 +467,9 @@ fn answer(outcome: &Result<(), String>, records: &Records) -> io::Result<()> {
     incremental::answer(outcome, &beside)
 }
 
-/// Reads the sources anew.
+/// Reads all of it: the library, and the sources.
 #[unconfined]
-fn check_once(
+fn check_anew(
     arguments: &Arguments<'_>,
     records: &mut Records,
     pool: &Pool,
@@ -438,7 +478,192 @@ fn check_once(
 {
     records.begin_check();
     let (prover, known) = start(arguments)?;
-    let (mut session, summed) = open_for_proofs(arguments, pool)?;
+    let below = read_below(arguments, pool)?;
+    let session = begin_over(arguments, &below);
+    check_once(arguments, (&prover, &known), &below, session, None, records, pool)
+}
+
+/// What all theorem steps over the same crates have in common. It comes from those crates and the logic, and has nothing of the
+/// crate itself.
+#[derive(Drop)]
+struct Kept {
+    prover: Prover,
+    known: KnownLogic,
+    below: Below,
+    lower: Lower,
+    begun: antt::Project,
+    threads: usize,
+}
+
+/// Each step runs in a copy of the process, and takes it from there.
+static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+
+#[unconfined]
+fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
+    // What is held isn't read again, so nothing may be read before antt has looked at it.
+    for word in &arguments.logic {
+        antt::watch(name_and_path(word)?.1);
+    }
+    for files in &[
+        &arguments.interfaces,
+        &arguments.codegen_interfaces,
+        &arguments.contracts,
+        &arguments.records,
+    ] {
+        for path in files.iter() {
+            antt::watch(path);
+        }
+    }
+    for path in &arguments.contracts {
+        antt::watch(&format!("{path}.{}", beside::PASSED));
+    }
+    for &path in &[arguments.logic_hashes, arguments.checked_logic, arguments.image] {
+        if let Some(path) = path {
+            antt::watch(path);
+        }
+    }
+
+    let (prover, known) = start(arguments)?;
+    let below = read_below(arguments, pool)?;
+    let lower = read_contracts(arguments, &known, pool)?;
+    if lower.interfaces.get(&Name::new(arguments.crate_name)).is_some() {
+        return Err(String::from(
+            "error: with `--holds-library`, give the crate's specs, and not its own contracts",
+        ));
+    }
+    let mut begun = prover.begin_library(&lower.contracts, &lower.interfaces, arguments.is_trial);
+    begun.hold();
+    let threads = pool.threads();
+    *KEPT.lock() = Some(Kept {
+        prover,
+        known,
+        below,
+        lower,
+        begun,
+        threads,
+    });
+
+    // A process with other threads makes no copy of itself.
+    pool.dismiss_workers();
+    match antt::serve(
+        run_step,
+        answer_step,
+        wait_for_step,
+        make_room,
+        arguments.output,
+        limits::WORKER_STACK_BYTES,
+    ) {
+        antt::Stepped::Ran(Ok(())) => Ok(()),
+        antt::Stepped::Ran(Err(_)) => Err(String::from("error: the last check failed")),
+        antt::Stepped::Lost(why) => {
+            Err(format!("error: `--holds-library` ends here, and gives no further answer: {why}"))
+        }
+    }
+}
+
+/// In a copy of the process.
+#[unconfined]
+extern "C" fn run_step() {
+    antt::tell(&step_from(KEPT.lock().take()));
+}
+
+#[unconfined]
+fn step_from(kept: Option<Kept>) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
+    let Some(Kept {
+        mut prover,
+        known,
+        below,
+        lower,
+        begun,
+        threads,
+    }) = kept
+    else {
+        return Err(String::from("error: internal: nothing is kept for this step"));
+    };
+    let Some(folder) = antt::step_folder() else {
+        return Err(String::from("error: internal: this step has no folder"));
+    };
+    let output = format!("{folder}/output");
+    prover.use_cache(&format!("{output}.cache"));
+    let words = crate::words()?;
+    let mut arguments = Arguments::parse(&words)?;
+    arguments.output = &output;
+    arguments.threads = Some(threads);
+    let pool = Pool::new(threads);
+    let session = begin_over(&arguments, &below);
+
+    // A later step gets antt's files of this one, so its proofs are to stay good where only lines move.
+    let mut records = Records::new(false, true);
+    for &word in &arguments.misplaced {
+        records.misplace(word)?;
+    }
+    records.begin_check();
+    let first = check_once(
+        &arguments,
+        (&prover, &known),
+        &below,
+        session,
+        Some((lower, begun)),
+        &mut records,
+        &pool,
+    );
+    let outcome = repeat(first, &arguments, &mut records, &pool);
+    note_repeated(&records)?;
+    outcome?;
+    if !arguments.is_trial && std::fs::metadata(&output).is_err() {
+        return Err(String::from("error: internal: this step passed and wrote no theorem"));
+    }
+    Ok(())
+}
+
+#[unconfined]
+extern "C" fn answer_step() -> bool {
+    match antt::last_step() {
+        antt::Stepped::Ran(outcome) => incremental::answer(&outcome, "").is_ok(),
+        antt::Stepped::Lost(_) => false,
+    }
+}
+
+#[never_panics]
+#[unconfined]
+extern "C" fn wait_for_step() -> bool {
+    matches!(incremental::wait_for_line(), Ok(true))
+}
+
+/// The same as before each other step, so nothing here overwrites a source file.
+#[unconfined]
+extern "C" fn make_room() -> bool {
+    let removed = match crate::words() {
+        Ok(words) => Arguments::parse(&words).and_then(|it| disk::remove_old_output(it.output)),
+        Err(message) => Err(message),
+    };
+    match removed {
+        Ok(()) => true,
+        Err(message) => {
+            _ = cli::finish(Err(message));
+            false
+        }
+    }
+}
+
+/// Reads the sources.
+#[unconfined]
+fn check_once(
+    arguments: &Arguments<'_>,
+    (prover, known): (&Prover, &KnownLogic),
+    below: &Below,
+    begun: Session,
+    kept: Option<(Lower, antt::Project)>,
+    records: &mut Records,
+    pool: &Pool,
+) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
+    let mut session = open_for_proofs(arguments, begun, pool)?;
     let batches = session.check(pool).map_err(
         |errors|
             panics_only_if { ⊥ }
@@ -459,10 +684,20 @@ fn check_once(
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.spec_files, arguments.tests)?;
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
-    let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
-    let (contracts, interfaces, sums) = read_contracts(arguments, &known, &mut inputs, pool)?;
+    let mut inputs = Inputs::new(arguments, &session, &below.sums, &sources)?;
+    let (lower, begun) = match kept {
+        Some((lower, begun)) => (lower, Some(begun)),
+        None => (read_contracts(arguments, known, pool)?, None),
+    };
+    let Lower {
+        contracts,
+        interfaces,
+        made_from,
+        sums,
+    } = lower;
+    inputs.add_all_antt_files(&made_from);
     if arguments.is_incremental {
-        records.note_inputs(hash_of_read(&session, &summed, &sources, &sums, &known.stamp(&[])));
+        records.note_inputs(hash_of_read(&session, &below.sums, &sources, &sums, &known.stamp(&[])));
     }
     if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(
@@ -475,7 +710,7 @@ fn check_once(
             "error: give the crate's own contracts or its specs, and not both; `--explain` takes the specs",
         ));
     }
-    inputs.add_own_interfaces(arguments, pool)?;
+    inputs.add_own_interfaces(arguments, below, pool)?;
 
     let selection = Selection {
         only: &arguments.only,
@@ -519,6 +754,7 @@ fn check_once(
             proofs,
             selection,
             arguments.limits.max_type_depth(),
+            begun,
             records,
             pool,
         )
@@ -530,7 +766,7 @@ fn check_once(
 
     // If the process is about to exit, freeing these would only waste time. Otherwise each check would leave
     // its own behind, until antt finds that the process holds too much.
-    if arguments.is_incremental || records.has_to_repeat() {
+    if (arguments.is_incremental && !arguments.holds_library) || records.has_to_repeat() {
         drop(sources);
         drop((bodies, mir, batches, session));
     } else {
@@ -541,7 +777,7 @@ fn check_once(
     records.check_misplaced()?;
     match proved {
         Some((theorem, interface)) => write_theorem(
-            &known,
+            known,
             arguments.output,
             inputs,
             Ids::new(),

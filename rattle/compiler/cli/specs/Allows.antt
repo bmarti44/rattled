@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: reading the arguments looks at the files that they name, an export may be
 -- one that this process holds, and there is a cache on the disk.
+-- `Below` is new.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -142,6 +143,7 @@ allowances = [
   ("finish", calls_named [ "write" ]),
   ("header::Kind::impl-Clone::clone", no_more),
   ("steps", unrestricted),
+  ("steps::Below::impl-Drop::drop", fallible_allocations),
   ("steps::Decoding::impl-Clone::clone", no_more),
   ("steps::add_layouts", allocations),
   ("steps::boundary_of", allocations),

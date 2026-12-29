@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a host can ask for plain names of variables.
+// Changed by the Rattled project: a host can ask for plain names of variables, and for what a check loaded.
 
 //! Which roots of a check STAND AS JUDGED, and what is said of them (`crate::judged` has the record and the rule).
 //!
@@ -198,6 +198,7 @@ fn key(
         passes: _,
         // it is told, and gives nothing back
         progress: _,
+        tells_what_came: _,
         places: _,
         // held against each report when the report is made, also one that is made from a line
         axioms: _,

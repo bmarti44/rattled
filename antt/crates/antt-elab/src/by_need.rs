@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it can say whether a body is still to come and whether it is at rest.
 
 //! LOADING BY NEED (docs/packaging.md, "By need").
 //!
@@ -593,6 +594,26 @@ impl Entered {
             return None;
         }
         (whole.rmatch_indices('.')).find_map(|(dot, _)| self.definition(&whole[..dot], whole))
+    }
+
+    /// The modules that are open, and what of them has entered.
+    pub(crate) fn all_that_came(&self) -> (Vec<usize>, Vec<(usize, u32)>) {
+        let open = self
+            .modules
+            .iter()
+            .enumerate()
+            .filter_map(|(k, m)| Some((k, m.as_ref()?)));
+        let (mut modules, mut items) = (Vec::new(), Vec::new());
+        for (k, m) in open {
+            modules.push(k);
+            let came = m
+                .entered
+                .iter()
+                .zip(0u32..)
+                .filter(|(load, _)| load.is_some());
+            items.extend(came.map(|(_, item)| (k, item)));
+        }
+        (modules, items)
     }
 
     /// Every item of the modules `of` that has not entered.
@@ -1339,6 +1360,19 @@ impl Loader {
     ) -> Result<(), NotEntered> {
         let wanted = (wanted, &[][..], Vec::new());
         self.bring(globals, table, wanted, self.by_statement, rows)
+    }
+
+    /// Whether the body of `d` is still to come.
+    pub(crate) fn withholds(&self, d: DefId) -> bool {
+        self.withheld.contains_key(&d)
+    }
+
+    /// Whether no load is under way, and none was refused.
+    pub(crate) fn is_at_rest(&self) -> bool {
+        self.given_up.is_none()
+            && self.due.is_empty()
+            && !self.is_shared
+            && self.without_rows.is_none()
     }
 
     /// [`Loader::enter`], with nothing by its statement, and every body comes that is withheld in the modules `of`.
