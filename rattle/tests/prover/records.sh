@@ -156,7 +156,34 @@ pub fn sure(x: u8) -> u8 { x + 3 }
 // end'
 edited 'a crate with places' "$(< "$app")" "$dialect" 'low high alone sure'
 edited 'nothing, with places' '// top' '// top' ''
+
+# Two processes share only the files beside the output. After the edit, each moved function has to have a proof
+# in a file the second process didn't write. Each theorem has to match the fresh one that `edited` just made.
+out=$work/over.theorem
+over_cache() {
+  rm -f "$out"
+  "$RATTLE" "${theorem[@]}" --keeps-proofs --output "$out" "$@"
+  cmp "$out" "$work/clean/app.theorem"
+}
+over_cache
+touch "$work/before"
 edited 'a line at the top, with places' '// top' $'// top\n// more' '' 'low sure'
+over_cache
+find "$out.cache" -name '*-crate-needs*.oantt' ! -newer "$work/before" -exec cat {} + > "$work/taken"
+for name in low sure; do
+  grep -qa "\b$name-" "$work/taken" || { echo "no kept proof of $name after its lines moved"; failed=1; }
+done
+
+# A wrong place in a new proof over those files forces a retry. Only the proof for `sure` needs its own places.
+over_cache --incremental --misplace new:sure </dev/null > "$work/retried"
+diff - "$work/retried" <<'END' || failed=1
+made: low high alone sure
+moved:
+fixed: sure
+again: sure
+ok, and --misplace changed new:sure
+END
+
 edited 'a line in a function, with places' '// first' $'// first\n    // more' '' 'low sure'
 edited 'a line below, with places' '// end' $'// more\n// end' '' 'low sure'
 edited 'a body, with places' 'x + 1' 'x + 2' 'low' 'sure'
