@@ -293,8 +293,9 @@ jobs:
         id: gate
         run: |
           reads=(antt tools/ci/{make-room,measure.py} .github/workflows/tests.yml)
-          # A release's evidence comes from main or from a tag, and there nothing is left out.
-          if [ "$GITHUB_REF_NAME" = main ] || [ "$GITHUB_REF_TYPE" = tag ] || ! git diff --quiet origin/main HEAD -- "${reads[@]}"; then
+          # A release's evidence comes from main or from a tag, and there nothing is left out. Nor is it once main has this
+          # commit, as when a job is started again after the merge: main's gate is then this one.
+          if git merge-base --is-ancestor HEAD origin/main || [ "$GITHUB_REF_NAME" = main ] || [ "$GITHUB_REF_TYPE" = tag ] || ! git diff --quiet origin/main HEAD -- "${reads[@]}"; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
           fi
 

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import unittest
 import warnings
 import zipfile
@@ -1000,6 +1001,48 @@ esac
         # The job `build` runs the commit's own code, so it could name another commit.
         self.assertEqual({*re.findall(r"needs\.([\w-]+)\.", publish)}, {"commit"})
         self.assertNotIn("actions/cache", (workflows / "check.yml").read_text(encoding="utf-8"))
+
+    def test_antts_gate_runs_again_once_main_has_the_commit(self):
+        """./dev merge moves main to a commit whose run still goes, and a job of it may start again after that."""
+        workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        step = workflow.partition("        id: gate\n        run: |\n")[2].partition("\n\n")[0]
+        with tempfile.TemporaryDirectory() as folder:
+            script, output = Path(folder) / "gate.sh", Path(folder) / "output"
+            script.write_text(textwrap.dedent(step), encoding="utf-8")
+            root = Path(folder) / "repository"
+            root.mkdir()
+
+            def git(*words):
+                names = ("-c", "user.name=a", "-c", "user.email=a", "-c", "commit.gpgsign=false")
+                command = ["git", *names, *words]
+                return subprocess.run(command, cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+            def commit(file):
+                (root / file).parent.mkdir(parents=True, exist_ok=True)
+                (root / file).write_text((root / file).read_text() + "x" if (root / file).exists() else "")
+                git("add", ".")
+                git("commit", "--quiet", "--message", "a")
+                return git("rev-parse", "HEAD")
+
+            git("init", "--quiet", "--initial-branch=work")
+            for file in ("antt/a", "rattle/a", "tools/ci/make-room", "tools/ci/measure.py", ".github/workflows/tests.yml"):
+                first = commit(file)
+            changed = commit("antt/a")
+            later = commit("rattle/a")
+            for main, head, name, needed in (
+                (first, changed, "work", True),
+                (changed, later, "work", False),  # AnTT is main's
+                (changed, changed, "work", True),  # after the merge, or on a branch that has nothing new
+                (later, changed, "work", True),  # and main went on
+                (later, later, "main", True),
+            ):
+                git("update-ref", "refs/remotes/origin/main", main)
+                git("checkout", "--quiet", "--detach", head)
+                output.write_text("")
+                environment = {"PATH": os.environ["PATH"], "GITHUB_REF_NAME": name, "GITHUB_REF_TYPE": "branch"}
+                environment["GITHUB_OUTPUT"] = str(output)
+                subprocess.run(["bash", "-eo", "pipefail", str(script)], cwd=root, check=True, env=environment)
+                self.assertEqual(output.read_text(), "needed=true\n" if needed else "", (main, head, name))
 
     def test_a_large_machine_runs_all_tests_in_one_bazel(self):
         root = CI.parents[1]
