@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: only new drafts need specialization.
 
 //! Takes many functions through the specializer, then through the flat backend, and then through the
 //! rest. All together have more code than a processor's caches hold.
 
 use super::Worker;
 use crate::claims::Own;
+use crate::selected::Plain;
 use base::ItemId;
 use codegen::BuildError;
 use std::collections::VecDeque;
@@ -19,7 +21,8 @@ impl<'c, 'a> Worker<'c, 'a> {
         found: &mut Vec<Own<'a>>,
     ) -> Result<bool, BuildError> {
         let claimed = self.claim_instances(most)?;
-        let (items, ids) = take_front(turn, most.saturating_sub(claimed.len()));
+        let (items, ids) = take_front(turn, most.saturating_sub(claimed.len()), self.earlier);
+        let took_any = !claimed.is_empty() || !items.is_empty();
         let mut copies = Vec::new();
         'copies: for &(id, _) in &claimed {
             copies.push(id);
@@ -42,7 +45,7 @@ impl<'c, 'a> Worker<'c, 'a> {
         if let Some(id) = self.session.left_in_run() {
             return Err(BuildError::Missing(id));
         }
-        Ok(!claimed.is_empty() || !ids.is_empty())
+        Ok(took_any)
     }
 
     /// Those that are this thread's, and whether each is to be declared.
@@ -77,13 +80,19 @@ impl<'c, 'a> Worker<'c, 'a> {
     }
 }
 
-/// With their ids.
-fn take_front<'a>(turn: &mut VecDeque<Own<'a>>, count: usize) -> (Vec<Own<'a>>, Vec<ItemId>) {
+/// With the ids that the specializer still needs to write, in the same order as the drafts.
+fn take_front<'a>(
+    turn: &mut VecDeque<Own<'a>>,
+    count: usize,
+    earlier: Option<&Plain>,
+) -> (Vec<Own<'a>>, Vec<ItemId>) {
     let (mut taken, mut ids) = (Vec::new(), Vec::new());
     while taken.len() < count
         && let Some(item) = turn.pop_front()
     {
-        ids.push(item.id());
+        if !earlier.is_some_and(|entries| entries.contains_key(&item.id())) {
+            ids.push(item.id());
+        }
         taken.push(item);
     }
     (taken, ids)

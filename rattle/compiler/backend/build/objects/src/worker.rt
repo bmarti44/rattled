@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a worker can take an earlier draft.
 
 //! One thread's share of an object.
 
@@ -14,6 +15,7 @@ use crate::claims::{Claims, Described, Own};
 use crate::emitted::{Emitted, Output};
 use crate::emitter::{Draft, Emitter, Subject};
 use crate::linking::declare;
+use crate::selected::Plain;
 use base::ItemId;
 use codegen::BuildError;
 use fallback::Fallback;
@@ -31,6 +33,8 @@ pub struct Worker<'c, 'a> {
     noted: Vec<(ItemId, Vec<Fallback>)>,
     failure: Option<BuildError>,
     is_staged: bool,
+    earlier: Option<&'c Plain>,
+    buyers: Vec<ItemId>,
 }
 
 impl<'c, 'a> Visitor for Worker<'c, 'a> {
@@ -130,6 +134,7 @@ impl<'c, 'a> Worker<'c, 'a> {
         policy: Policy,
         claims: &'c Claims<'a>,
         is_staged: bool,
+        earlier: Option<&'c Plain>,
     ) -> Self {
         Worker {
             session: Session::new(crate_id, library, policy),
@@ -140,6 +145,8 @@ impl<'c, 'a> Worker<'c, 'a> {
             noted: Vec::new(),
             failure: None,
             is_staged,
+            earlier,
+            buyers: Vec::new(),
         }
     }
 
@@ -171,6 +178,8 @@ impl<'c, 'a> Worker<'c, 'a> {
             self.session.add_small_functions(&mut small);
             self.session
                 .add_uses_so_far(&mut uses, &mut uses_by_statics);
+        } else if self.earlier.is_some() {
+            self.session.add_exposed_uses(&mut uses, &mut uses_by_statics);
         }
         let emitted = std::mem::replace(&mut self.emitted, Vec::new());
         let fallbacks = std::mem::replace(&mut self.emitter.fallbacks, Vec::new());
@@ -178,6 +187,7 @@ impl<'c, 'a> Worker<'c, 'a> {
         let noted = std::mem::replace(&mut self.noted, Vec::new());
         Ok(Output {
             emitted,
+            buyers: std::mem::replace(&mut self.buyers, Vec::new()),
             laid_out,
             fallbacks,
             described,
@@ -241,13 +251,23 @@ impl<'c, 'a> Worker<'c, 'a> {
         };
 
         let original = function.body.ok_or(BuildError::Missing(id))?;
+        if let Some(earlier) = self.earlier
+            && let Some((code, header)) = earlier.get(&id)
+        {
+            return Ok((subject, Draft::Earlier(code.clone(), header.clone())));
+        }
         let made = if is_kept {
             self.session.kept_function(id)
         } else {
             self.session.function(id)
         };
         let draft = match made {
-            Ok(mut written) => self.emitter.draft(&subject, &mut written),
+            Ok(mut written) => {
+                if self.earlier.is_some() && written.can_queue_copy() {
+                    self.buyers.push(id);
+                }
+                self.emitter.draft(&subject, &mut written)
+            }
             Err(_) => Draft::Unspecialized(original),
         };
         Ok((subject, draft))

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+// Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`, and a joined
+// build can ask separately about uses through a pointer.
 
 //! A specializer with the library that it reads.
 
@@ -561,6 +562,12 @@ impl<'a> Session<'a> {
     {
         self.show_served();
         self.parts.specializer.add_small_templates(out);
+    }
+
+    /// Adds the exposed callees looked into, including when another caller has already bought one.
+    #[never_panics]
+    pub fn add_exposed_uses(&self, out: &mut Vec<Use>, by_statics: &mut Vec<Use>) {
+        self.parts.home.add_wanted(out, by_statics);
     }
 
     /// Adds all that has been looked into so far. A static's trip looks into what it points to.

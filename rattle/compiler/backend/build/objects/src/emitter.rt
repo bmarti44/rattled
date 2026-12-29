@@ -57,6 +57,8 @@ pub enum Draft<'a> {
     Private(Code),
     /// With its header and its number of parameters.
     Compiled(Code, PackedFunction, u32),
+    /// A plain function that still needs its types checked and perhaps a thunk, recipe and descriptor.
+    Earlier(Code, PackedFunction),
     Declined(PackedFunction, Needs),
 }
 
@@ -244,6 +246,7 @@ impl<'a> Emitter<'a> {
             Draft::Compiled(code, header, parameters) => {
                 self.emit_code(subject, code, header, parameters)
             }
+            Draft::Earlier(code, header) => self.bare(subject, code, header),
             Draft::Declined(function, needs) => {
                 if needs.shared_code {
                     self.note_shared(subject, &function.get());
@@ -308,11 +311,15 @@ impl<'a> Emitter<'a> {
             return Ok(Emitted::new(id, definitions, true));
         }
 
+        self.bare(subject, code, header)
+    }
+
+    fn bare(&mut self, subject: &Subject, code: Code, header: PackedFunction) -> Result<Emitted, BuildError> {
         // Its types have to be within the limits even if it never gets a thunk.
-        self.load(&header.get().generics, declared.name())?;
+        self.load(&header.get().generics, subject.declared.name())?;
         Ok(Emitted::of_bare(Bare {
-            id,
-            declared: declared.clone(),
+            id: subject.id,
+            declared: subject.declared.clone(),
             header,
             code,
         }))
