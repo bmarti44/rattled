@@ -1237,6 +1237,7 @@ cp -r $here "$work/original"
 step logic core "${logic[@]}"
 # Its crates are sliced, so //tests/library/whole is the test that all of it links.
 for crate in $(below std) std; do build_crate $crate; done
+echo "The library took $SECONDS seconds"
 
 for fact in mapping_uses thread_uses; do
     if grep -aq $fact "$out/core.theorem" || ! grep -aq $fact "$out"/{heap,os,std}.theorem; then
@@ -1261,7 +1262,9 @@ in_copy() {
     out=$work/out
     trap 'rm -rf "$out"' EXIT # What a program adds can be large too.
 
+    local began=$SECONDS
     "check_$1"
+    echo "$1 took $((SECONDS - began)) seconds"
     touch "$work/passed"
 }
 
@@ -1272,11 +1275,30 @@ free=$(awk '/^MemAvailable:/ { print int($2 / 1000000) }' /proc/meminfo)
 at_once=$(($(nproc) / 4))
 ((at_once <= free / 8)) || at_once=$((free / 8))
 ((at_once >= 4)) || at_once=4
+# With VARIANTS=2/3 it takes the second of three parts, so that several machines can share the work, and with a name just that
+# program. The longest start first. The seconds are from an ARM64 machine with 4 processors. They only divide and order, and a
+# program without a number counts as one of 100.
+seconds="cells 2190 digits_std 1700 digits_core 1500 integers 1330 streams 1200 operators 1190 iterators 1160 slices 1160 moves
+1090 options 1020 refusals 1000 sending 990 strings 990 system 960 guard 950 elementary 920 raw_pointers 850 assuming
+820 defaults 820 collections 810 strs 760 boxes 670 allowing 550 destructors 490 waits 490 shapes 440 quadratic 420
+hello 410 writers 340 text 320 noting 310 counter 280 digits_word 280 set 240 vec 240 separate 230 linux 220 keyed 190
+tied 180 allocator 170 families 160"
 programs=$(compgen -A function check_ | sed 's/^check_//')
-case ${VARIANTS:-} in
-    '') ;;
-    */*) programs=$(awk -v part="${VARIANTS%/*}" -v parts="${VARIANTS#*/}" 'NR % parts == part % parts' <<< "$programs") ;; # 2/3
-    *) programs=$VARIANTS ;;
+wanted=${VARIANTS:-1/1}
+case $wanted in
+    */*)
+        programs=$(
+            awk '
+                NR == FNR { for (i = 1; i < NF; i += 2) takes[$i] = $(i + 1); next }
+                { print ($1 in takes ? takes[$1] : 100), $1 }
+            ' <(echo $seconds) <(echo "$programs") | sort -k1,1nr -k2,2 |
+                awk -v part="${wanted%/*}" -v parts="${wanted#*/}" '
+                    { least = 1; for (i = 2; i <= parts; i++) if (sum[i] < sum[least]) least = i }
+                    { sum[least] += $1; if (least == part) print $2 }
+                '
+        )
+        ;;
+    *) programs=$wanted ;;
 esac
 for program in $programs; do
     while (($(jobs -r | wc -l) >= at_once)); do wait -n || true; done
