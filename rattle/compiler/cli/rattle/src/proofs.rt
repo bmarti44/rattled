@@ -16,7 +16,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 mod beside;
 
 use crate::{axioms, plain};
-use crate::build::incremental;
+use crate::build::waiting;
 use crate::ids::{Ids, StoredIds};
 use crate::inputs::{Inputs, StoredInputs, hash_of_read};
 use crate::sources::Sources;
@@ -351,7 +351,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         let outcome = check(arguments, &mut records, later.as_ref().unwrap_or(pool));
         clear_failed(arguments, &outcome)?;
         let heard = match answer(&outcome, &records) {
-            Ok(()) => incremental::wait_for_line(),
+            Ok(()) => waiting::wait_for_line(),
             Err(error) => {
                 clear_theorem(arguments)?;
                 Err(error)
@@ -447,7 +447,7 @@ fn answer(outcome: &Result<(), String>, records: &Records) -> io::Result<()> {
         Some(said) => format!(", and {said}"),
         None => String::new(),
     };
-    incremental::answer(outcome, &beside)
+    waiting::answer(outcome, &beside)
 }
 
 /// Reads the sources anew.

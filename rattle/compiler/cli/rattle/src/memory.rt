@@ -1,0 +1,93 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How much memory a session or a process of its own holds. Past its limit, a session leaves its builds to such processes.
+
+ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
+
+use limits::{MEMORY_PAUSE_MILLISECONDS, WORKER_STACK_BYTES};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::thread::{self, Builder};
+use std::time::Duration;
+
+// The command runs one build or one session per process. Each helper has a process of its own. The watcher
+// and the final look of a helper can coincide, and neither may replace a higher reading with a lower one.
+static MOST: AtomicU64 = AtomicU64::new(0);
+
+/// Whether this process has held more than it may. Only antt can measure that on each system, and what asks here can't call
+/// antt, so a thread of its own does. If starting it fails, its unused closure holds only a copy of the limit.
+#[derive(Clone, Copy)]
+#[total]
+pub struct Memory {
+    limit: u64,
+}
+
+impl Memory {
+    #[never_panics]
+    pub fn unlimited() -> Self {
+        Memory { limit: u64::MAX }
+    }
+
+    /// Without a limit in bytes, it is a quarter of what the process can have.
+    #[unconfined]
+    pub fn limited(limit: Option<u64>) -> Result<Self, String>
+        panics_only_if { AnttMayPanic }
+    {
+        let limit = match limit {
+            Some(limit) => limit,
+            None => antt::quarter_of_memory(),
+        };
+        // The first build may be over before the thread has looked once.
+        let memory = Memory { limit };
+        memory.look();
+        let thread = Builder::new().stack_size(WORKER_STACK_BYTES).spawn(
+            move ||
+                panics_only_if { AnttMayPanic }
+            { memory.watch() },
+        );
+        match thread {
+            Ok(_) => Ok(memory),
+            Err(error) => Err(format!("error: can't start a thread: {error}")),
+        }
+    }
+
+    /// In bytes.
+    #[never_panics]
+    pub fn limit(&self) -> u64 {
+        self.limit
+    }
+
+    #[never_panics]
+    pub fn is_over(&self) -> bool {
+        self.most() > self.limit
+    }
+
+    /// How many bytes this process has held at most, as far as somebody has looked.
+    #[never_panics]
+    pub fn most(&self) -> u64 {
+        MOST.load(Relaxed)
+    }
+
+    /// Whether this process and another one, which needs so many bytes, stay below the limit together.
+    #[never_panics]
+    pub fn has_room_for(&self, bytes: u64) -> bool {
+        self.most().saturating_add(bytes) <= self.limit
+    }
+
+    #[unconfined]
+    pub fn look(&self)
+        panics_only_if { AnttMayPanic }
+    {
+        MOST.fetch_max(antt::held_memory(), Relaxed);
+    }
+
+    #[unconfined]
+    fn watch(&self)
+        panics_only_if { AnttMayPanic }
+    {
+        while !self.is_over() {
+            let _ = thread::try_sleep(Duration::from_millis(MEMORY_PAUSE_MILLISECONDS));
+            self.look();
+        }
+    }
+}

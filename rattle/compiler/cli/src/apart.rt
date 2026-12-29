@@ -1,0 +1,162 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a process that works for a session says to it.
+//!
+//! A session holds everything in memory, and never reads or writes the cache on the disk. A process of its own does that:
+//! this compiler, started again with the session's words. Its standard output is a pipe, on which it says what the session
+//! has to know. Its standard input is a pipe too, on which nothing ever comes. That one ends with the session, however
+//! that ended, and this process then ends at once.
+
+use crate::cache::Answer;
+use crate::source_hash::SOURCE_HASH;
+use limits::WORKER_STACK_BYTES;
+use std::digits;
+use std::io::{self, ErrorKind, Read, Write};
+use std::process;
+use std::thread::Builder;
+
+/// What a session wants of such a process.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Wish {
+    /// To keep on the disk what the session has compiled. It makes no program.
+    Save,
+    /// To build the program, since the session would hold too much, or hasn't compiled everything itself yet.
+    Build,
+    /// The same as the session starts, but only if the files of at least half of the crates are on the disk.
+    First,
+}
+
+impl Wish {
+    /// As in the option `--for-session`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Wish::Save => "save",
+            Wish::Build => "build",
+            Wish::First => "first",
+        }
+    }
+}
+
+/// What such a process says.
+#[derive(Clone, Copy)]
+pub enum Said<'a> {
+    /// Which compiler it is. This comes first.
+    Compiler(&'a str),
+    /// What came of a look at this path.
+    Look(Answer, &'a str),
+    /// Why it writes nothing more.
+    Closed(&'a str),
+    /// The cache can't hold the whole program.
+    Full,
+    /// A save has come to its end, whatever it could keep.
+    Saved,
+    /// It is about to give the program its name.
+    Naming,
+    /// It builds nothing, since too few crates have files.
+    Few,
+    /// It retried, and why.
+    Retried(&'a str),
+    /// How many bytes of memory it has held at most, as far as it knows. This comes last.
+    Held(u64),
+}
+
+/// The end of each message. No path has one.
+pub const END: char = '\0';
+
+/// Fails once the session has ended.
+#[unconfined]
+pub fn say(said: Said<'_>) -> io::Result<()> {
+    let mut text = match said {
+        Said::Compiler(name) => format!("compiler {name}"),
+        Said::Look(answer, path) => {
+            format!("look {} {} {} {path}", answer.mark, answer.changed, answer.text)
+        }
+        Said::Closed(reason) => format!("closed {reason}"),
+        Said::Full => String::from("full"),
+        Said::Saved => String::from("saved"),
+        Said::Naming => String::from("naming"),
+        Said::Few => String::from("few"),
+        Said::Retried(why) => format!("retried {why}"),
+        Said::Held(bytes) => format!("held {bytes}"),
+    };
+    text.push(END);
+    io::stdout().write_all(text.as_bytes())
+}
+
+/// The messages in all that a process has said. It leaves out one without an end, as the last one of a process that was killed.
+pub fn messages(said: &[u8]) -> Vec<&str> {
+    let mut messages = Vec::new();
+    for message in said.split(|it| *it == END as u8) {
+        messages.push(std::str::from_utf8(message).unwrap_or(""));
+    }
+    messages.pop();
+    messages
+}
+
+/// What a message without its last byte says. It gives nothing for one that this compiler never writes.
+pub fn understood(message: &str) -> Option<Said<'_>> {
+    let (kind, rest) = message.split_once(' ').unwrap_or((message, ""));
+    match kind {
+        "compiler" => Some(Said::Compiler(rest)),
+        "look" => look_in(rest),
+        "closed" => Some(Said::Closed(rest)),
+        "full" => Some(Said::Full),
+        "saved" => Some(Said::Saved),
+        "naming" => Some(Said::Naming),
+        "few" => Some(Said::Few),
+        "retried" => Some(Said::Retried(rest)),
+        "held" => Some(Said::Held(rest.parse::<u64>().ok()?)),
+        _ => None,
+    }
+}
+
+fn look_in(words: &str) -> Option<Said<'_>> {
+    let (mark, rest) = words.split_once(' ')?;
+    let (changed, rest) = rest.split_once(' ')?;
+    let (text, path) = rest.split_once(' ')?;
+    let answer = Answer {
+        mark: mark.parse::<u64>().ok()?,
+        changed: changed.parse::<u64>().ok()?,
+        text: text.parse::<u64>().ok()?,
+    };
+    Some(Said::Look(answer, path))
+}
+
+/// Tells this compiler from any other, by its source and its target.
+pub fn compiler() -> String {
+    let mut name = Vec::new();
+    digits::push_hex(&mut name, SOURCE_HASH);
+    name.push(b'-');
+    name.extend_from_slice(runtime::TARGET.as_bytes());
+    String::from_utf8(name).unwrap_or(String::new())
+}
+
+/// Says which compiler this is, and gives whether the session has the same one. An update may have put another file in the
+/// place of the session's since that started.
+#[unconfined]
+pub fn greet(sessions: &str) -> bool {
+    let own = compiler();
+    say(Said::Compiler(&own)).is_ok() && own.as_str() == sessions
+}
+
+/// From now on this process ends with the session.
+#[unconfined]
+pub fn end_with_session() -> Result<(), String> {
+    match Builder::new().stack_size(WORKER_STACK_BYTES).spawn(end_after_input) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(format!("error: can't start a thread: {error}")),
+    }
+}
+
+#[unconfined]
+fn end_after_input() {
+    let mut byte = [0u8];
+    loop {
+        match io::stdin().read(&mut byte) {
+            Ok(count) if count > 0 => {}
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            _ => process::exit(1),
+        }
+    }
+}
