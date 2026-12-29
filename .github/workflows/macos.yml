@@ -4,7 +4,7 @@
 # Has macOS's own loader start programs that our Mach-O writer writes, and refuse broken ones. It starts a few of
 # tests/programs too, which the compiler for macOS built with their proofs, and those of tests/ffi that call C and Rust. And
 # it tries what the model of a macOS process says. The whole compiler, linked on Linux, works on a Mac too: it has to build
-# itself there to the same files, all but its library, which has the prover. With that compiler, the tests that run a
+# itself there to the same files. Another Mac rebuilds its library, which has the prover. With that compiler, the tests that run a
 # program run there, and AnTT's test programs. It has AnTT tell its own builds apart. And it runs programs with threads many
 # times, with plain and with ordered loads. On Linux it asks for a verdict on every proved program, built for macOS.
 #
@@ -358,10 +358,11 @@ jobs:
           path: rattle/build/rattle.dylib
           retention-days: 7
 
-  # Builds the library again, if it was taken from an earlier run, and compares.
+  # A second Mac builds the library from the same inputs, even if the first Mac built it from scratch.
+  # For a release both packers below do this comparison.
   same-library:
     needs: library
-    if: needs.library.outputs.taken
+    if: ${{ needs.library.outputs.taken || !inputs.version }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -374,10 +375,16 @@ jobs:
           path: rattle/build
       - name: Build it again
         run: time rattle/targets/aarch64-macos/tests/whole.sh library
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: library
+          path: ${{ runner.temp }}/tested
       - name: Compare it with the one that this run used
         env:
           SHA256: ${{ needs.library.outputs.sha256 }}
-        run: shasum -a 256 --check <<< "$SHA256  rattle/build/rattle.dylib"
+        run: |
+          shasum -a 256 --check <<< "$SHA256  rattle/build/rattle.dylib"
+          cmp "$RUNNER_TEMP/tested/rattle.dylib" rattle/build/rattle.dylib
 
   # A Mac's part of a release, which no other machine can make: AnTT's programs, and the library that the compiler there
   # writes. release.yml goes on only when all jobs of this workflow have passed.

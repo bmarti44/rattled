@@ -1810,6 +1810,31 @@ esac
             beside = len(re.findall(r"^(?:package=\S+ )?beside ", scripts[name], re.MULTILINE))
             self.assertEqual(re.findall(r"^all_passed (\d+)$", scripts[name], re.MULTILINE), [str(beside)] if beside else [], name)
 
+    def test_a_second_mac_builds_the_same_library(self):
+        workflow = (CI.parents[1] / ".github/workflows/macos.yml").read_text(encoding="utf-8")
+        job, packers = workflow.split("\n  same-library:\n")[1].split("\n  pack-macos:\n")
+        self.assertIn("if: ${{ needs.library.outputs.taken || !inputs.version }}", job)
+        self.assertIn("if: inputs.version", packers)
+        self.assertIn('for file in rattle rattle.dylib; do cmp "$RUNNER_TEMP/tested/$file" "rattle/build/$file"; done', packers)
+        self.assertLess(job.index("name: whole"), job.index("whole.sh library"))
+        self.assertLess(job.index("whole.sh library"), job.index("name: library"))
+        self.assertIn("path: ${{ runner.temp }}/tested", job)
+        script = textwrap.dedent(job.split("        run: |\n")[1].partition("\n\n")[0])
+        for case in ("right", "different file", "wrong checksum", "missing file"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                built, tested = (Path(folder, place, "rattle.dylib") for place in ("rattle/build", "tested"))
+                for file in (built, tested):
+                    file.parent.mkdir(parents=True)
+                    file.write_bytes(b"library")
+                if case == "different file":
+                    tested.write_bytes(b"Library")
+                if case == "missing file":
+                    tested.unlink()
+                digest = hashlib.sha256(b"Library" if case == "wrong checksum" else built.read_bytes()).hexdigest()
+                env = dict(os.environ, RUNNER_TEMP=folder, SHA256=digest)
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env=env, capture_output=True)
+                self.assertEqual(done.returncode == 0, case == "right", done)
+
     def test_a_mac_starts_the_file_that_has_the_verdict_for_counter(self):
         workflow = (CI.parents[1] / ".github/workflows/macos.yml").read_text(encoding="utf-8")
         job = workflow.split("\n  run-proved:\n")[1]
