@@ -262,7 +262,7 @@ def prepare(work, lines, sparse):
 
 
 def words(work, compiler, count, library_names, threads):
-    library = Path(__file__).absolute().parents[2] / "library"
+    library = Path(sys.argv[0]).absolute().parents[2] / "library"
     packages = [f"p{i}" for i in range(count)]
     command = [
         compiler,
