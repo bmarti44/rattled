@@ -325,8 +325,23 @@ END
     chain='fn main() -> u8 { low::increment(mid::deep(1, 0u8)) }'
     plain 'an unrelated fallback' "$chain" 1
     grep -q 'mid::deep' with.said || fail 'the fallback note is missing'
+    options=()
+    plain 'the same program without notes' "$chain" 1
+    [[ ! -s with.said ]] || fail 'the silent build gave a note'
+    options=(--notes)
     plain 'with the fallback again' "$chain" 1
     grep -q 'mid::deep' with.said || fail 'the repeated fallback note is missing'
+
+    # A pointer stored in data can lead to a copy without going through an ordinary call.
+    cat >> mid.rt <<'END'
+static READ: fn() -> u8 = low::width::<u64>;
+#[inline(never)] pub fn stored() -> u8 { core::hint::black_box(READ)() }
+END
+    chain='fn main() -> u8 { low::increment(mid::stored()) }'
+    plain 'an instance reached by a static' "$chain" 9
+    plain 'the static again' "$chain" 9
+    plain 'no caller of the static' 'fn main() -> u8 { low::increment(up::other()) }' 5
+    plain 'the caller of the static again' "$chain" 9
 fi
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"
