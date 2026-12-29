@@ -192,16 +192,26 @@ fn start(case: &str) -> Command {
 }
 
 fn main() {
-    let Ok(case) = std::env::var(CASE) else {
+    let selected = std::env::var(CASE).ok();
+    // The guard tests can ask for a single case from outside. Give that case a folder too.
+    if selected.is_none() || std::env::var_os(FOLDER).is_none() {
         let folder = std::env::temp_dir().join(format!("antt-held-{}", std::process::id()));
+        if let Some(name) = &selected {
+            assert!(CASES.contains(&name.as_str()), "unknown case: {name}");
+        }
         for case in CASES {
+            if selected.as_deref().is_some_and(|it| it != case) {
+                continue;
+            }
             println!("== {case}");
             std::fs::create_dir_all(&folder).unwrap();
-            assert!(start(case).env(FOLDER, &folder).status().unwrap().success(), "{case}");
+            let status = start(case).env(FOLDER, &folder).status().unwrap();
             std::fs::remove_dir_all(&folder).unwrap();
+            assert!(status.success(), "{case}");
         }
         return;
-    };
+    }
+    let case = selected.unwrap();
     NOW.set(case.clone()).unwrap();
     let plain = || checks()[2].clone();
     match case.as_str() {
@@ -260,7 +270,13 @@ fn main() {
         "a step in another folder" => {
             begin(checks(), 1);
             let end = antt_facade::serve(step, compares_none, has_more, has_room, &as_text(in_temp("made")), STACK);
-            assert!(end.said().contains("a folder that isn't its own"), "{}", end.said());
+            let why = if cfg!(target_os = "linux") {
+                "a folder that isn't its own"
+            } else {
+                "only on Linux can a process that holds a library copy itself"
+            };
+            assert!(!end.has_run());
+            assert!(end.said().contains(why), "{}", end.said());
         }
         "is killed" => {
             begin(checks(), 1);
