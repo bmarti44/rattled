@@ -137,6 +137,11 @@ impl Executable {
         match update {
             Update::Whole(bytes) => {
                 self.clean_up()?;
+                // A directory can occupy this name without being an old file. Don't hand out a
+                // program if the session already knows it can't move it aside at the next edit.
+                if fs::symlink_metadata(&self.partial).is_ok() {
+                    return Err(format!("error: this session needs {} for its previous program", self.partial));
+                }
                 disk::write_executable(&self.path, bytes)
             }
             Update::Patches(patches) => self
