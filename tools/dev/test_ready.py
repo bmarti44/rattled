@@ -131,7 +131,7 @@ class Pretended:
             {"name": "compiler", "conclusion": "success", "steps": [{"name": it, "conclusion": "success"} for it in ready.KEEPS]}
         ]
         both = ["compiler", "all-tests", "all-verdicts", "itself"]
-        mac = [*both, "antt", "antt-changed", "run-threads (macos-15)", "run-threads (macos-26)"]
+        mac = [*both, "library", "antt", "antt-changed", "run-threads (macos-15)", "run-threads (macos-26)"]
         mac += ["verdict", "run-proved (macos-15)", "run-proved (macos-26)"]
         native = {
             MACOS: [*mac, "antt-build", "antt-tests (1)", "antt-tests (2)", "antt-tests (3)"],
@@ -162,7 +162,7 @@ class Pretended:
                 job["steps"] = [{"name": name, "conclusion": "success"} for name in sorted(ready.MAC_VERDICT[job["name"]])]
         # What ran on main, and what has changed since. AnTT hadn't, so its tests didn't run on a Mac then.
         self.last = {file: {"id": 70 + number, "head_sha": OTHER, "conclusion": "success"} for number, file in enumerate(native)}
-        self.last_jobs = {70: mac, 71: native[ARM]}
+        self.last_jobs = {70: [*mac, "same-library"], 71: native[ARM]}
         self.changed, self.asked, self.skipped = "", [], None
         self.add(PROJECTS, "projects", "compare", {"projects-0": {"0.json": {}}})
         self.add(SPEED, "speed", "measure", {"speed": {"speed.md": "# Speed\n\nas fast as light\n"}})
@@ -276,7 +276,7 @@ class Ready(unittest.TestCase):
         self.assertIn("as fast as light", text)
         self.assertIn("- **A1:** A limit", text)
         self.assertNotIn("](../", text)
-        twice = "11 jobs of macos.yml passed both in Run 3 (release.yml) and in run 70 (macos.yml) on main"
+        twice = "12 jobs of macos.yml passed both in Run 3 (release.yml) and in run 70 (macos.yml) on main"
         only = "antt-build, antt-tests (1), antt-tests (2), antt-tests (3), pack-macos (1), pack-macos (2)"
         only += ", tests (programs 1/2), tests (programs 2/2)"
         self.assertIn(f"{twice}, and only in the first {only};", text)
@@ -369,6 +369,8 @@ class Ready(unittest.TestCase):
         for number, prefix in ((70, "macos / "), (71, "arm64 / ")):
             for name in self.good.last_jobs[number]:
                 for release in (False, True):
+                    if release and name == "same-library":
+                        continue  # Only a run outside the release has this job.
                     with self.subTest(name=name, release=release, number=number):
                         github = copy.deepcopy(self.good)
                         if release:
@@ -386,7 +388,7 @@ class Ready(unittest.TestCase):
         github.last_jobs[70].append("antt-tests (1)")
         failed, _ = self.judged(github)
         self.assertTrue(any("antt-tests (3)" in reason for reason in failed[5]))
-        for name in ("verdict", "run-proved (macos-15)", "run-proved (macos-26)"):
+        for name in ("same-library", "verdict", "run-proved (macos-15)", "run-proved (macos-26)"):
             with self.subTest(skipped=name):
                 github = copy.deepcopy(self.good)
                 github.skipped = name
