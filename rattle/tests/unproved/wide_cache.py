@@ -33,13 +33,19 @@ def check(width, work, compiler, core):
     source("mid", "pub fn value() -> u8 { east::value() + west::value() }", "east", "west")
     source("app", "fn main() -> u8 { mid::value() }", "mid")
 
-    def build():
+    def build(mode="on"):
         start = time.monotonic_ns()
-        done = subprocess.run([*command, "--disk-cache=on"], cwd=work, env=env, stderr=subprocess.PIPE, text=True)
+        done = subprocess.run([*command, "--disk-cache=" + mode], cwd=work, env=env, stderr=subprocess.PIPE, text=True)
         elapsed = (time.monotonic_ns() - start) / 1e6
         if done.returncode or "this build ran" in done.stderr:
             raise RuntimeError(done.stderr)
         return elapsed
+
+    def compare():
+        current = (work / "program").read_bytes()
+        build("off")
+        if current != (work / "program").read_bytes():
+            raise ValueError("the cache changed the program")
 
     def lists():
         return {path: path.read_bytes()[:16] for path in work.glob(".cache/rattled/crates/*/list")}
@@ -49,6 +55,7 @@ def check(width, work, compiler, core):
     first = (work / "program").read_bytes()
     if len(before) != width + 5 or subprocess.run([work / "program"]).returncode != 12:
         raise ValueError("the first build missed a crate or gave another answer")
+    compare()
     warm = []
     for _ in range(7):
         warm.append(build())
@@ -58,11 +65,23 @@ def check(width, work, compiler, core):
     edited = build()
     after = lists()
     changed = [path.read_bytes() for path, stem in after.items() if before.get(path) != stem]
+    if after.keys() != before.keys() or len(changed) != 1 or b"low.rt" not in changed[0]:
+        raise ValueError("only the MIR of low changed")
+    if subprocess.run([work / "program"]).returncode != 14:
+        raise ValueError("the build missed the edit to the shared dependency")
+    compare()
+    # A change visible in the interface must still reach every crate above it.
+    before = after
+    (work / "low.rt").write_text("#![allow(unproved_code)]\n#[inline] pub fn value() -> u8 { 8 }\npub fn new() {}\n")
+    build()
+    after = lists()
+    changed = [path.read_bytes() for path, stem in after.items() if before.get(path) != stem]
     branch = (b"low.rt", b"west.rt", b"east.rt", b"mid.rt", b"app.rt")
     if after.keys() != before.keys() or len(changed) != 5 or not all(any(name in data for data in changed) for name in branch):
         raise ValueError("the edit should change only low and the four crates above it")
-    if subprocess.run([work / "program"]).returncode != 14:
-        raise ValueError("the build missed the edit to the shared dependency")
+    if subprocess.run([work / "program"]).returncode != 16:
+        raise ValueError("the build missed the interface change")
+    compare()
     print(
         f"{width} independent crates, in ms, cold {cold:.1f}, edited {edited:.1f}, "
         f"warm median {statistics.median(warm):.1f}, samples {warm}"
