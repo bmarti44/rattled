@@ -11,7 +11,7 @@
 20 //compiler/backend/build/objects/tests/hooks:object_hooks_test
 68 //compiler/backend/build/objects/tests/retries:object_retries_test
 1662 //compiler/backend/build/objects/tests/threads:fuel_threads_test
-8746 //compiler/backend/build/objects/tests/unreached:object_unreached_test
+380 //compiler/backend/build/objects/tests/unreached:object_unreached_test
 1182 //compiler/backend/build/tests/executables/reached:reached_runs_test
 4312 //compiler/backend/codegen/baseline/tests/vectors:vector_runs_test
 68 //compiler/backend/codegen/tests:codegen_tests_run
@@ -37,7 +37,7 @@
 928 //compiler/driver/tests:driver_tests_run
 631 //compiler/engine/tests/spreadsheet:spreadsheet_run
 97 //compiler/interpreter/tests:interpreter_tests_run
-5829 //compiler/lower/tests/statics:lower_statics_test
+60 //compiler/lower/tests/statics:lower_statics_test
 8 //compiler/lower/tests:lower_tests_run
 50 //compiler/pool/tests:pool_tests_run
 9 //compiler/proving/drafts/tests:drafts_tests_run

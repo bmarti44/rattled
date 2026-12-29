@@ -19,7 +19,8 @@ All but a few programs are built as if none asked for a verdict, which saves day
 refuse those that start a thread too. It changes the rules in this checkout for that.
 
 ARM64 may order the accesses of threads otherwise each time. So a test that starts one runs 200 times. The slowest run
-less often, as FEWER says. They run as often again as build/whole.ordered builds them, whose programs load in order.
+less often, as FEWER says, and of two nearly all is one thread's work, as ROUNDS and ONE_THREAD say. They run as often again
+as build/whole.ordered builds them, whose programs load in order.
 barriers.py then looks for each barrier in those programs. They have no verdict either, so of those programs only `counter`
 runs here in the build that the theorem is for, once, in `//tests/verdict:command_test`. A Mac has nothing that tells which
 tests start a thread. So there each runs once, and ../../aarch64-macos/tests/threads.py repeats those that it lists.
@@ -84,6 +85,12 @@ FEWER = {
     "//compiler/backend/passes/quick-specialize/tests/declared:specialized_declared_test": 1,
     "//examples/ray_tracer/demo:run_test": 1,
 }
+# Most of what these do takes one thread. Each runs once more in each build, and does the part with several `TIMES` times by
+# itself, each time with new threads. Its log says so.
+ROUNDS = ("//compiler/backend/build/objects/tests/unreached:object_unreached_test",)
+# These start one thread, for its large stack, and only wait for it. So nothing in them runs side by side but the start and the
+# end of a thread, which `//library/std/tests/threads` tests as often as the others.
+ONE_THREAD = ("//compiler/lower/tests/statics:lower_statics_test",)
 # More than there are processors, so that tests that only wait run beside others. By itself a test still takes a whole one.
 JOBS = 16
 NUMBER = numbers(1)
@@ -198,11 +205,22 @@ def take(compiler, name="rattle"):
     run(["install", f"build/{compiler}", f"build/{name}"], cwd=RATTLE, check=True)
 
 
+def times(label):
+    """How often a test runs that starts threads."""
+    return 1 if label in ROUNDS + ONE_THREAD else FEWER.get(label, TIMES)
+
+
 def repeat(counts, options):
     """The results of tests that each run as often as `counts` says."""
     # Bazel takes the last pattern that a label matches.
-    fewer = [f"--runs_per_test={re.escape(label)}$@{count}" for label, count in counts.items() if label in FEWER]
-    return test([*counts], *options, f"--jobs={JOBS}", f"--runs_per_test={TIMES}", *fewer)
+    fewer = [f"--runs_per_test={re.escape(label)}$@{count}" for label, count in counts.items() if count != TIMES]
+    rounds = f"--test_env=ROUNDS={TIMES}"
+    found = test([*counts], *options, f"--jobs={JOBS}", f"--runs_per_test={TIMES}", *fewer, rounds)
+    for label in found.keys() & {*ROUNDS}:
+        log = RATTLE / "bazel-testlogs" / label.removeprefix("//").replace(":", "/") / "test.log"
+        if is_good(found[label]) and f"{TIMES} rounds" not in log.read_text(encoding="utf-8").splitlines():
+            found[label]["status"] = f"FAILED: its log doesn't say `{TIMES} rounds`"
+    return found
 
 
 def program(label):
@@ -254,7 +272,7 @@ def seconds(rules, together):
         took = measured.get(label, guess)
         if part := next((tag for tag in value(rule, "tags") if tag.startswith(PART)), None):
             took *= float(part.removeprefix(PART))
-        side_by_side = runs_program(rule) and FEWER.get(label) != 1
+        side_by_side = runs_program(rule) and times(label) != 1
         found[label] = (took + BUILD, took / 4 if side_by_side else took, alone)
     for label in sorted(together)[:1]:
         took, least, alone = found[label]
@@ -304,15 +322,15 @@ def wrong_with(parts, groups):
         if any(it["all"] != every for it in of_group):
             yield f"the parts of `{group}` divide different tests"
         if group != "variants":  # there each part has the same test, which divides its programs by itself
-            times = Counter(label for it in of_group for label in it["once"] + it["refused"] + it["never"])
-            yield from (f"{label} is in {times[label]} parts" for label in sorted({*every, *times}) if times[label] != 1)
-            yield from (f"{label} is no test of `{group}`" for label in sorted({*times} - {*every}))
+            found = Counter(label for it in of_group for label in it["once"] + it["refused"] + it["never"])
+            yield from (f"{label} is in {found[label]} parts" for label in sorted({*every, *found}) if found[label] != 1)
+            yield from (f"{label} is no test of `{group}`" for label in sorted({*found} - {*every}))
         for it in of_group:
             if group == "programs" and it["ordered"].keys() != it["threads"].keys():
                 yield f"part {it['part']} of `{group}` repeated other tests with ordered loads"
-            for label, times in [*it["threads"].items(), *it["ordered"].items()]:
-                if times != (wanted := FEWER.get(label, TIMES)):
-                    yield f"{label} ran {times} times, not {wanted}"
+            for label, count in [*it["threads"].items(), *it["ordered"].items()]:
+                if count != (wanted := times(label)):
+                    yield f"{label} ran {count} times, not {wanted}"
 
 
 def check_all(groups, *files):
@@ -385,8 +403,8 @@ def main(group, which_part):
     traced = test(in_question, "--norun_validations", "--test_output=summary", f"--run_under={HERE / 'thread.sh'}")
     # One that only fails under strace may start one too.
     threaded = [label for label in in_question if not is_good(traced[label])]
-    counts = {label: FEWER.get(label, TIMES) for label in threaded}
-    again = {label: count for label, count in counts.items() if count > 1}
+    counts = {label: times(label) for label in threaded}
+    again = {label: count for label, count in counts.items() if count > 1 or label in ROUNDS}
     print(f"== {len(again)} tests again, {sum(again.values())} runs", flush=True)
     ran = {"group": group, "part": which_part, "all": sorted(rules), "once": expected}
     ran["threads"] = {label: found[label].get("runs", 0) for label in threaded}
@@ -416,6 +434,7 @@ def main(group, which_part):
     if group == "programs" and not ON_MACOS:
         lines.append("They ran as often with ordered loads")
     lines += [f"{label} ran {counts[label]} times, since it is slow" for label in threaded if label in FEWER]
+    lines += [f"{label} did what has several threads {TIMES} times" for label in again if label in ROUNDS]
     lines.append(f"{len(bad)} others can't pass, as missing.txt says")
     print("\n".join(lines))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

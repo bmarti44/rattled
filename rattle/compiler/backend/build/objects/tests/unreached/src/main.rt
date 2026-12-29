@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what has threads can run many times.
 
 //! An object of what `main` reaches has all that its code, tables and statics lead to, and what other
 //! objects import. Only the backend's refusals of the rest are left out with it. What a `Config` asks
@@ -51,11 +52,17 @@ fn main() {
 
     let own = [bodies_of("kept").expect("the sample compiles")];
     for pool in [&alone, &several] {
-        let object = compile(&own, &below, "by_import", pool)
-            .ok()
-            .expect("an object");
-        let kept: Vec<&str> = NAMES.into_iter().filter(|it| has(&object, it)).collect();
-        println!("kept: {}, links {}", kept.join(" "), links(&whole, object, pool));
+        println!("{}", kept(&own, &below, &whole, pool));
+    }
+    // Threads take turns in another order each time, above all on ARM64. So its tests set ROUNDS, and each
+    // round has new threads.
+    if let Ok(rounds) = std::env::var("ROUNDS") {
+        let first = kept(&own, &below, &whole, &alone);
+        for _ in 0..rounds.parse::<u32>().expect("ROUNDS is a number") {
+            let again = kept(&own, &below, &whole, &Pool::new(4));
+            assert!(again == first, "{again}");
+        }
+        eprintln!("{rounds} rounds");
     }
 
     let own = [bodies_of("huge").expect("the sample compiles")];
@@ -72,6 +79,14 @@ fn main() {
     let all = objects::compile("app", &crates, config, limits, &mut Vec::new(), &alone);
     let object = all.ok().expect("an object").object;
     println!("by a config: unused code kept {}", has(&object, "by_unused_code"));
+}
+
+fn kept(own: &[Bodies], below: &[Bodies], core: &Bodies, pool: &Pool) -> String {
+    let object = compile(own, below, "by_import", pool)
+        .ok()
+        .expect("an object");
+    let kept: Vec<&str> = NAMES.into_iter().filter(|it| has(&object, it)).collect();
+    format!("kept: {}, links {}", kept.join(" "), links(core, object, pool))
 }
 
 fn compile(

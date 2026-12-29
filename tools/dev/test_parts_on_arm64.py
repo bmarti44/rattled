@@ -8,13 +8,15 @@ import os
 import re
 import subprocess
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from test_without_verdicts import RATTLE, runner
 
 
 def part(group, number, once, every, threads=()):
-    counts = {label: runner.FEWER.get(label, runner.TIMES) for label in threads}
+    counts = {label: runner.times(label) for label in threads}
     ran = {"group": group, "part": number, "all": every, "once": once, "refused": [], "never": [], "seconds": {}}
     return ran | {"threads": counts, "ordered": dict(counts) if group == "programs" else {}}
 
@@ -61,6 +63,24 @@ class Parts(unittest.TestCase):
         self.assertEqual(found, [f"{SLOW} ran 0 times, not 1"])
         found = self.wrong(lambda parts: parts[0]["ordered"].pop("//a:x"))
         self.assertEqual(found, ["part 1/2 of `programs` repeated other tests with ordered loads"])
+
+    def test_how_often_a_test_runs(self):
+        self.assertEqual([runner.times(label) for label in ("//a:x", *runner.ROUNDS, *runner.ONE_THREAD)], [200, 1, 1])
+        self.assertTrue({*runner.FEWER}.isdisjoint(runner.ROUNDS + runner.ONE_THREAD))
+        self.assertTrue({*runner.ROUNDS}.isdisjoint(runner.ONE_THREAD))
+
+    def test_a_test_that_does_a_part_of_it_in_rounds(self):
+        label = runner.ROUNDS[0]
+        for said, wanted in (("200 rounds", "PASSED"), ("20 rounds", "FAILED"), ("", "FAILED")):
+            with TemporaryDirectory() as folder, patch.object(runner, "RATTLE", Path(folder)):
+                log = Path(folder, "bazel-testlogs", label.removeprefix("//").replace(":", "/"), "test.log")
+                log.parent.mkdir(parents=True)
+                log.write_text(f"before\n{said}\n", encoding="utf-8")
+                with patch.object(runner, "test", return_value={label: {"status": "PASSED"}}) as test:
+                    found = runner.repeat({label: 1}, [])
+                self.assertEqual(found[label]["status"].partition(":")[0], wanted)
+                self.assertIn("--test_env=ROUNDS=200", test.call_args.args)
+                self.assertIn(f"--runs_per_test={re.escape(label)}$@1", test.call_args.args)
 
     def test_the_division(self):
         def took(seconds):
