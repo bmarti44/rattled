@@ -4,7 +4,7 @@
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its table
 # limits, `dyn`s whose impls disagree, the variants of `digits`, and what ARM64 refuses. All programs that there are
 # get checked, share the library's outputs, and more of them run at once on a large machine. For ARM64 most verdicts make MIR.
-# The library is sliced, as in a real build.
+# The library is sliced, as in a real build. The build has checked the logic.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -121,7 +121,7 @@ own() {
 }
 
 proving_step() {
-    step "$@" "${logic[@]}" --checked-logic "$out/core.logic"
+    step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 build_crate() {
@@ -1234,7 +1234,6 @@ check_impl_trait() {
 }
 
 cp -r $here "$work/original"
-step logic core "${logic[@]}"
 # Its crates are sliced, so //tests/library/whole is the test that all of it links.
 for crate in $(below std) std; do build_crate $crate; done
 echo "The library took $SECONDS seconds"
