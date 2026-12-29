@@ -767,6 +767,7 @@ esac
             Path("build/antt").touch()
             Path("build/checked").mkdir()
             changed = {"RATTLE": Path(folder), "COMPILERS": (), "LONG": (), "features": set}
+            changed["compilers_below"] = lambda _: []
             changed["all_targets"] = lambda _: {rule["name"]: rule}
             for part, named in ((1, []), (1, [rule["name"]]), ("rest", [rule["name"]])):
                 run = mock.Mock(return_value=mock.Mock(returncode=0))
