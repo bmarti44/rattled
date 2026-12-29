@@ -263,7 +263,8 @@ if [ -n "$all" ]; then
   for it in library/core.contracts library/std.contracts.below logic.checked/libraries; do
     grep -qF "\"$(realpath libraries/own)/$it\"" calls || wrong "strace should have seen the step read $it"
   done
-  without '"$rattle" "$release")' '"$rattle" "$release/logic.hashes" "$release/library"/*.{rti,rtc,contracts})'
+  mkdir none # As in rattle-run, one of them has to be a folder, or its look at those above them ends in an error.
+  without '"$rattle" "$release")' '"$rattle" "$PWD/none" "$release/logic.hashes" "$release/library"/*.{rti,rtc,contracts})'
   echo planted > planted
   printf '#!/bin/bash\ncat "%s" "/interface 0/x" "/interface x" /interfaces > /dev/null 2>&1\nexec "$@"\n' "$PWD/planted" > asks
   chmod +x asks
@@ -540,7 +541,9 @@ warm
 without "${runs_on[@]}"
 sum > before
 PUT="$to_other $own/library" BACK="$to_own $own/library" script=release/lax run kept
-[ "$(< kept.status) $(< kept.took)" = '0 yes' ] || { wrong 'without that rule it should say that all is proved'; cat kept.said; }
+# The compiler's last step refuses this theorem by itself, since it read another library. But by then its files are kept.
+[ "$(< kept.status) $(< kept.took)" = '1 yes' ] && grep -q 'low.theorem is out of date, since .*/library/std' kept.said && [ ! -e kept ] ||
+  { wrong 'without that rule the last step should refuse the theorem'; cat kept.said; }
 sum | cmp -s - before && wrong 'without that rule it should have kept these files'
 again
 printf '\npub fn eight() -> u32 ensures { result ≡ 8 } {\n    std::net::Ipv4Addr::from_bits(7).to_bits()\n}\n' >> programs/$source
