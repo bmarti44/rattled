@@ -22,12 +22,6 @@ The table of system calls (../../os/linux/calls/src/Table.antt) lacks these call
 //tests/programs/linux/unclaimed:unclaimed
 == makes the system call `openat2`, which a verdict for this target doesn't allow
 //tests/programs/linux/others:others
-== makes the system call `sendmsg`, which a verdict for this target doesn't allow
-//library/std/tests/system/files_and_peers:files_and_peers
-//targets/aarch64-macos/tests/refused:sendmsg
-//tests/buffer_lists/messages:messages
-== makes the system call `recvmsg`, which a verdict for this target doesn't allow
-//targets/aarch64-macos/tests/refused:recvmsg
 == makes the system call `start_process`, which a verdict for this target doesn't allow
 //library/std/tests/system/commands:commands
 //library/std/tests/system/commands_files:commands_files

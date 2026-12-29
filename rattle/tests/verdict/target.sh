@@ -27,7 +27,24 @@ case $compiled_for in
 esac
 refused "its executable isn't one for $compiled_for" "" "printf '\\7' | dd conv=notrunc bs=1 seek=$at of=hello"
 
-package=library/std/tests/system/files_and_peers refused "a proof of it fails" "makes the system call \`sendmsg\`"
+case $compiled_for in
+  aarch64-macos)
+    package=library/std/tests/system/files_and_peers refused "a proof of it fails" "makes the system call \`sendmsg\`"
+    ;;
+  aarch64-linux)
+    # A stream writes several buffers at once. The other program also receives a message with a peer address.
+    for example in library/std/tests/system/files_and_peers tests/buffer_lists/messages; do
+      gives "//$example" "target: $compiled_for, as the compiler says"
+      grep -qF "settings: $(of_target processor), no crate's tests" "$work/output"
+      grep -qxF 'axioms: none' "$work/output"
+      name=${example##*/}
+      file=build/verdicts/$example/$name.verdict/$name
+      digest=$(sha256sum < "$file" | cut -d' ' -f1)
+      grep -qxF "executable: $PWD/$file, SHA-256 $digest" "$work/output"
+    done
+    package=tests/programs/linux/others refused "a proof of it fails" "makes the system call \`openat2\`"
+    ;;
+esac
 
 # Before the proofs, the script asks whether the program can start a thread, and then takes another compiler. ordered.sh is about
 # that. With a wrong answer, the last step refuses the program.
