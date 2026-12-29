@@ -44,7 +44,7 @@ from tempfile import mkdtemp
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[3] / "tools/ci"))
-from tests import OTHER_TARGETS, RATTLE, WEIGHT, all_events, get_gdb, is_good, part_of, query, report, results, value  # noqa: E402
+from tests import OTHER_TARGETS, RATTLE, WEIGHT, all_events, get_gdb, is_good, lines_of, part_of, query, report, results, value  # noqa: E402
 
 ON_MACOS = sys.platform == "darwin"
 # The tests' scripts need these, which a Mac lacks. Homebrew's are for the tests alone, which get them from SHELL.
@@ -183,14 +183,22 @@ def test(labels, *options):
 def outcomes(events, labels, ended):
     """How often each test actually ran, and which failed actions prevented a test from being built."""
     found = results(events, dict.fromkeys(labels, "PASSED"), ended)
+    # An owner can have several failing actions. Only the exact child in the event graph explains a missing result.
+    failed, children = {}, {}
     for event in all_events(events):
+        if (action := event.get("action")) and not action.get("success"):
+            which = event["id"]["actionCompleted"]
+            if which.get("label"):
+                failed[json.dumps(which, sort_keys=True)] = {"log": lines_of(action.get("stderr"))[:40]}
         if (summary := event.get("testSummary")) and (label := event["id"]["testSummary"]["label"]) in labels:
             found[label]["runs"] = int(summary.get("totalRunCount", 0))
         if event.get("completed", {}).get("failureDetail"):
             label = event["id"]["targetCompleted"]["label"]
             if label in labels:
                 actions = [child["actionCompleted"] for child in event.get("children", []) if "actionCompleted" in child]
-                found[label]["actions"] = [f"the build of {action['label']}" for action in actions if "label" in action]
+                children[label] = [json.dumps(action, sort_keys=True) for action in actions]
+    for label, actions in children.items():
+        found[label]["actions"] = [failed[key] for key in actions if key in failed]
     return found
 
 
@@ -260,7 +268,7 @@ def why_not(label, reason, found):
     status = found.get("bazelisk test", {}).get("status", "EXIT CODE 0")
     if status not in ("EXIT CODE 1", "EXIT CODE 3"):
         return f"Bazel gave {status} instead of a build or test failure"
-    evidence = [found[name] for name in result.get("actions", []) if name in found]
+    evidence = result.get("actions", [])
     if result["status"] == "FAILED" and result.get("runs"):
         evidence = [result]
     elif result["status"] not in ("NO RESULT", "FAILED_TO_BUILD") or not evidence:

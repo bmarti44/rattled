@@ -397,7 +397,13 @@ jobs:
           pattern: ran-arm64-*
           path: parts
           merge-multiple: true
-      - run: python3 -B "rattle/$TESTS/run.py" --all programs,others,variants parts/ran-*.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check which tests ran and require every part to have passed
+        env:
+          PARTS: ${{ needs.tests.result }}
+        run: |
+          shopt -s nullglob
+          python3 -B "rattle/$TESTS/run.py" --all programs,others,variants parts/ran-*.json | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$PARTS" = success
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
