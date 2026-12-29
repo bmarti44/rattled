@@ -4,31 +4,39 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod Proved {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
 from Rattle.assembled.specs.Assembled use IsBuiltWithRoutines
 from Rattle.codegen.specs.Program use IsBuiltFrom, code_of
+from Rattle.codegen.types use unit-Named as Named
 use Rattle.rattle.crate.given {𝓁} as goal
+from RattleBehavior.Budget use RuntimeConfig
+from RattleGuarantees.Crates use CrateCode
+from RattleLanguage.Limits use CompilationConfig
 from RattleLemmas.Quantifiers use All
-from std.List use map
+from std.List use List, map
 
--- All that was built so far, and all that is still to be written, is what `write_built` requires.
+-- What `write_built` requires of the bytes.
+abbrev pub IsOfVerdict :
+    (assembly : List (Named (List ℕ))) (limits : CompilationConfig) (config : RuntimeConfig)
+    (crates : List CrateCode) (main : ℕ) (bytes : List ℕ)
+    → Type 1
+IsOfVerdict assembly limits config crates main bytes =
+    IsBuiltFrom limits config crates main bytes
+      × IsBuiltWithRoutines assembly (λ own. own) limits config crates main bytes
+
+-- It holds of all that was built so far, and of all that is still to be written.
 abbrev pub proved-write_executables : goal.proved-write_executables-given
 proved-write_executables = record {
   File-ghosts = record { allows = λ _ _. Unit };
   build = λ now.
       let it = now.verdict.now in
       let config = record now.config { uses_avx512 = it.uses_avx512 } in
-      let crates = map code_of it.crates in
-      All
-        (λ made. IsBuiltFrom it.limits config crates it.main made.1
-          × IsBuiltWithRoutines it.assembly (λ own. own) it.limits config crates it.main made.1)
+      All (λ made. IsOfVerdict it.assembly it.limits config (map code_of it.crates) it.main made.1)
         now.built;
   files = λ now.
       let it = now.verdict.now in
       let config = record now.config { uses_avx512 = it.uses_avx512 } in
-      let crates = map code_of it.crates in
-      All
-        (λ made. IsBuiltFrom it.limits config crates it.main made.1
-          × IsBuiltWithRoutines it.assembly (λ own. own) it.limits config crates it.main made.1)
+      All (λ made. IsOfVerdict it.assembly it.limits config (map code_of it.crates) it.main made.1)
         now.files-iterator;
 }
 
