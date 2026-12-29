@@ -195,24 +195,29 @@ keep_installation() {
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
 # leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
 # also claims the output, or a session could start between its check and the last rename.
-held=() claims='' work=''
+claims='' work=''
 clean_up() {
   local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
-  for it in ${held[@]+"${held[@]}"}; do rm -f -- "$it"; done
-  [ -z "$claims" ] || rmdir -- "$claims" 2> /dev/null || true
+  [ -n "$claims" ] || return 0
+  (
+    CDPATH= cd -P -- "$claims" || exit 0
+    for it in "${outputs[@]}"; do
+      [[ ! -f ${it##*/} || -L ${it##*/} ]] || rm -f -- "${it##*/}"
+    done
+  )
+  rmdir -- "$claims" 2> /dev/null || true
 }
 claim() {
-  local use it other what name marker folder
+  local use it other what name marker folder LC_ALL=C
   name=${1##*/}
   # Use the full name in a folder of its own. The filesystem compares it, even when
   # it ignores case or normalizes Unicode, and a 255-byte output name still fits.
-  marker=$claims/$name
+  marker=${claims##*/}/$name
   use='rattle-run --output'
   [ -z "$watch" ] || use='rattle-run --watch'
   (set -C; echo "$use" > "$marker")
-  held+=("$marker")
-  for folder in "$parent"/.rattle-run.claim.*.??????; do
+  for folder in .rattle-run.claim.*.??????; do
     [[ -d $folder && ! -L $folder && ${folder##*/} =~ ^\.rattle-run\.claim\.([1-9][0-9]*)\.[[:alnum:]]{6}$ ]] || continue
     other=${BASH_REMATCH[1]}
     it=$folder/$name
@@ -222,7 +227,7 @@ claim() {
     if kill -0 "$other" 2> /dev/null; then
       what='a session with --watch'
       [ "$use" != 'rattle-run --output' ] || what='a build'
-      echo "error: process $other is $what that writes $1, as $it says. If it is something else, delete that file" >&2
+      echo "error: process $other is $what that writes $1, as $parent/$it says. If it is something else, delete that file" >&2
       exit 2
     fi
     case $use in
@@ -237,17 +242,26 @@ trap 'clean_up' EXIT
 if [ -n "$output" ]; then
   for file in "${outputs[@]}"; do keep_installation "$file"; done
   parent=$(dirname -- "$output")
+  [[ $parent == /* ]] || parent=./$parent
   claims=$(mktemp -d -- "$parent/.rattle-run.claim.$$.XXXXXX")
-  if [ -n "$watch" ]; then
-    # Require room for the compiler's staging name before removing an old program.
-    first=$claims/${output##*/}.0.partial
-    if ! (set -C; : > "$first") 2> /dev/null; then
-      echo "error: --watch needs room for $output.0.partial beside its output" >&2
-      exit 2
+  (
+    # Use short paths inside the output folder. The full path to a marker can otherwise be too long.
+    CDPATH= cd -P -- "$parent"
+    if [ -n "$watch" ]; then
+      # Try the first free numbered name, just as the compiler will, before removing an old program.
+      number=0
+      while [[ -e ${output##*/}.$number.partial || -L ${output##*/}.$number.partial ]]; do
+        number=$((number + 1))
+      done
+      first=${claims##*/}/${output##*/}.$number.partial
+      if ! (set -C; : > "$first"); then
+        echo "error: --watch needs room for $output.$number.partial beside its output" >&2
+        exit 2
+      fi
+      rm -f -- "$first"
     fi
-    rm -f -- "$first"
-  fi
-  for file in "${outputs[@]}"; do claim "$file"; done
+    for file in "${outputs[@]}"; do claim "$file"; done
+  )
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
 fi
