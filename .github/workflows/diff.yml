@@ -1,52 +1,50 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
 name: Diff
-
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
+        description: Which measurement
+        default: small
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  guards:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 190
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tools/ci/make-room 32
+      - name: Check the session tests themselves in a disposable folder
+        run: |
+          (cd antt && rustup toolchain install)
+          bash trial/guards.sh
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Use this compiler
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          grep --max-count=1 'model name' /proc/cpuinfo
+          tools/ci/get-compiler . trial
+      - name: Make the library
+        run: |
+          cd rattle
+          bazelisk build //bazel:release
+          cp -RL bazel-bin/bazel/release build/release
+      - name: Prove each edit with the library in memory and with a new process
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          SIZE: ${{ inputs.target }}
+        run: |
+          python3 -I -u trial/forms.py rattle "$SIZE" --threads 4 --rounds 1
