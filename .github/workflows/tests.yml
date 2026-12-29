@@ -303,7 +303,7 @@ jobs:
           LAST: ${{ needs.compiler.outputs.built_with }}
         run: |
           git worktree add --quiet --detach "$RUNNER_TEMP/again"
-          tools/ci/get-compiler "$RUNNER_TEMP/again" "" "$LAST"
+          tools/ci/get-compiler "$RUNNER_TEMP/again" compare "$LAST"
 
       - name: Compare the compiler with the one that the tests run with
         env:
