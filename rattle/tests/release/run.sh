@@ -257,6 +257,12 @@ fi
 refuses "is a session with --watch that writes" rattle-run --output built.partial hello.rt
 refuses "is a session with --watch that writes" rattle-run --output built.axioms hello.rt
 refuses "is a session with --watch that writes" rattle-run --output built.left_out hello.rt
+echo old > built.17.partial
+refuses "is a session with --watch that writes" rattle-run --output built.17.partial hello.rt
+refuses "is a session with --watch that writes" rattle-run --unproved --output built.0.partial hello.rt
+refuses "is a session with --watch that writes" timeout 60 rattle-run --unproved --watch --output built.17 several
+[[ $(< built.17.partial) == old ]] || fails "the other build took the session's numbered name"
+rm built.17.partial
 runs 7 "" "" ./built
 saves '""'
 answers 2 failed
@@ -508,6 +514,12 @@ if [ "$to" = moved ]; then
     echo "a session could take the place of a proved program"
     exit 1
   fi
+elif [ "$to" = moved.7.partial ]; then
+  if timeout 60 rattle-run --unproved --watch --output moved hello.rt > other.out 2> other.err ||
+      ! grep -qF 'using a numbered file' other.err; then
+    echo "a session could use the other build's output as a temporary file"
+    exit 1
+  fi
 fi
 if [ "$(uname -s)" = Linux ]; then
   [ "$(stat -c %d -- "$from")" = "$(stat -c %d -- "$(dirname -- "$to")")" ] || { echo "it is copied"; exit 1; }
@@ -519,6 +531,8 @@ if [ "$(uname -s)" = Darwin ]; then other=$(mktemp -d); else other=$(mktemp -d -
 trap 'rm -rf "${other:?}"' EXIT
 if [ "$(uname -s)" = Linux ] && [ "$(stat -c %d "$other")" = "$(stat -c %d .)" ]; then fails "there is only one file system"; fi
 if ! TMPDIR=$other PATH=$PWD/moves:$PATH rattle-run --output moved hello.rt > out 2> err; then fails "--output, from elsewhere"; fi
+if ! PATH=$PWD/moves:$PATH rattle-run --unproved --output moved.7.partial hello.rt > out 2> err; then fails "--output, a numbered name"; fi
+runs 0 hello "" ./moved.7.partial
 runs 0 hello "" ./moved
 if compgen -G ".rattle-run.*"; then fails "its folder is still there"; fi
 refuses "usage: rattle-run" rattle-run
