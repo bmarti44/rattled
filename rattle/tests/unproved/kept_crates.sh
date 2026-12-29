@@ -602,6 +602,42 @@ END
     [[ $(< with.status) == 0 && $(runs with) == 2 ]] || fail 'it missed the changed interface'
     cmp with without || fail 'it gives another program after the interface changed'
 
+    # Even the inode and times can be the same again. Return different bytes for the
+    # second read and point back at the original pipe before the reader sees EOF.
+    # The retry must get the real interface, and keep nothing from the first attempt.
+    title='a built interface changes and changes back between looks at its name'
+    mv deep.rti saved.rti
+    echo '#![allow(unproved_code)] #[derive(Clone, Copy)] pub struct Deep(pub u32);' > other.rt
+    "$rattle" interface --crate-name deep --interface core.rti --codegen-interface core.rtc \
+        --output other.rti --codegen-output other.rtc other.rt
+    ! cmp -s saved.rti other.rti || fail 'the two interfaces should differ'
+    mkfifo early later
+    ln -s early deep.rti
+    stems > before
+    run kept with --disk-cache=on &
+    reader=$!
+    (
+        exec 3> early
+        ln -snf later deep.rti
+        cat saved.rti >&3
+        exec 3>&-
+        exec 3> later
+        ln -snf early deep.rti
+        cat other.rti >&3
+        exec 3>&-
+        exec 3> early
+        mv -f saved.rti deep.rti
+        cat deep.rti >&3
+    ) &
+    wait_for_writer "$!" "$reader"
+    all_end
+    stems > after
+    [[ $(< with.status) == 0 && $(runs with) == 2 && -z $(written) ]] || fail 'it reused or kept the wrong version'
+    grep -qF 'the interfaces at deep changed during the build' with.said || fail 'it did not check the decoded bytes'
+    run empty without --disk-cache=off
+    cmp with without || fail 'it kept the program from the wrong interface'
+    rm early later other.rt other.rti other.rtc
+
     given=(core=core.rti) at[app.names]=$names
     title='without them'; check 1
 }
