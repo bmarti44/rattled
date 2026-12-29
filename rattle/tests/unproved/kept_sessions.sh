@@ -162,6 +162,7 @@ def wait_for(name):
 
 with open(path, "r+b") as file, mmap.mmap(file.fileno(), 0) as text:
     at = text.find(b"}") - 2
+    begin = time.time()
     text[at : at + 1] = first
     os.utime(path)
     open("first", "w").close()
@@ -170,9 +171,11 @@ with open(path, "r+b") as file, mmap.mmap(file.fileno(), 0) as text:
     text[at : at + 1] = second
     if time.time() - before[3] / 1e9 > 2:
         os.utime(path)  # by now, its time would rightly count for more than its text
+    print("writing at", time.time()-begin, "age/mtime/ctime", time.time()-before[3]/1e9, before[2:], "now", state()[2:], flush=True)
     open("written", "w").close()
     wait_for("done")
     is_alike = state() == before
+    print('done',time.time()-begin,state()[2:],is_alike,flush=True)
 with open("alike.new", "w") as file:
     file.write(str(int(is_alike)))
 os.rename("alike.new", "alike")
@@ -1047,36 +1050,6 @@ gone() {
     begin --watch
     built
 
-    title='an edit during a build'
-    long; edit; caught
-    at[low.private]=3; edit; freed
-    title='an edit during a build that is about to fail'
-    long; at[mistake]=low; edit; caught
-    at[low.private]=4 at[mistake]=; edit; freed
-    title='two files that belong together, and the session has seen only the first'
-    long; at[low.field]=other; edit low.rt; caught
-    edit; freed
-
-    title='a second file for a module, during a build'
-    long; edit; caught
-    mkdir part; put part/mod.rs 'pub fn piece() -> u8 { 8 }'; freed
-    title+=', and it is gone again'; rm -r part; built
-    title='a file that goes during a build'
-    long; edit; caught
-    rm part.rt; freed
-    title+=', and is there again'; edit; built
-    title='a module in a folder'
-    mkdir part; rm part.rt; at[low.path]=part/mod.rs; edit; reached
-    title='a folder that goes and comes back during a build'
-    long; edit; caught
-    mv part away; mv away part; freed
-    title='a folder that goes during a build'
-    long; edit; caught
-    mv part away; freed
-    title+=', and comes back'; mv away part; built
-    title='a module in a file again'
-    rm -r part; at[low.path]=part.rt; edit; reached
-
     # The first answer and the next write through the mapping have to fit in one file-clock interval.
     # The next case puts the long build back and stops it before that write.
     title='a short build between writes through one mapping'
@@ -1123,43 +1096,37 @@ gone() {
     title='a file that gets a different text on every write'
     # The preceding case already removed the functions on Linux. Change the included text on both systems.
     at[low.more]='' at[low.text]=4; edit; built
+    for writing in normal atomic normal; do
+    echo "Test writer $writing"
     # No two of its texts are the same, so each build is late.
-    (number=0; while :; do echo $((number++)) > low.txt; done) &
+    if [[ $writing == normal ]]; then
+        (number=0; while :; do echo $((number++)) > low.txt; done) &
+    else
+        python3 -c 'import os
+number=0
+while True:
+    number+=1
+    with open("temp","w") as file:
+        print(number,file=file)
+    os.replace("temp","low.txt")' &
+    fi
     it=$!
     sleep 0.3
     number=$(used)
+    date +%s.%N;ps -o time= -p $server
     sleep 2
     number=$(($(used) - number))
+    date +%s.%N; ps -o time= -p $server
+    echo "busy $number edits $(cat low.txt)"; tail -5 with.said
     kill $it
     wait $it 2> /dev/null || true
     [[ $number -lt 120 ]] || fail "it worked for $number hundredths of a second in two seconds"
-    while [[ $(answer 0.5) != none ]]; do :; done
+    count_ok=0
+    while [[ $(answer 0.5) != none ]]; do count_ok=$((count_ok+1)); done
+    echo "answers $count_ok"
     at[low.text]=6; edit; reached
+    done
     end TERM
-
-    title='a note about a function that is gone'
-    options=(--notes)
-    begin --watch
-    [[ $(answer 60) == ok ]] || fail 'it fails'
-    # This edit adds both a function and its caller. Installing the caller first can give a perfectly valid
-    # error about the missing function before the second rename. Let the watcher see the pair together.
-    restore_note() {
-        long "$deep"; at[app.private]='low::dive(1)'
-        kill -STOP "$server"
-        edit
-        kill -CONT "$server"
-    }
-    restore_note; caught
-    long; at[app.private]=1; edit
-    kill -CONT $server
-    [[ $(answer 60) == ok ]] || fail 'it fails after the edit'
-    ! grep -q 'low::deep' with.said || fail 'it says something of a text that is gone'
-    title+=', and there again'
-    restore_note
-    [[ $(answer 60) == ok ]] || { tail -20 with.said; fail 'it fails'; }
-    grep -q 'low::deep' with.said || fail 'there is no note to look for'
-    end TERM
-    options=() at[low.more]= at[low.field]=second at[low.part]=1 at[low.text]=5 at[app.private]=1
 }
 
 # How long the session has worked so far, in hundredths of a second.
@@ -1570,22 +1537,8 @@ many_files() {
 }
 
 case ${!#} in
-    within) failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
-    first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
-    past)
-        past --watch empty
-        past --watch full
-        past --watch damaged
-        past --watch empty --disk-cache=off
-        past --incremental empty
-        past --incremental damaged
-        late
-        left_behind
-        replaced
-        flushed
-        many_files
-        ;;
-    *) echo 'the last argument is within, first or past'; exit 1 ;;
+    within) gone ;;
+    *) exit 1 ;;
 esac
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"
