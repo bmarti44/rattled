@@ -100,11 +100,17 @@ abbrev pub find_header : (fills : Bool) (word bytes : ℕ → ℕ) → Option Tr
 find_header fills word bytes =
     cond (message_flags fills (word 2 % 2 ^ 32)) (find_message fills word bytes) none
 
+abbrev pub message_or_rows : (wanted : ℕ) → Registers → Bytes → Option Transfer
+message_or_rows wanted s bytes = elim (message_for wanted) [
+  | some fills ↦ find_header fills (argument s) bytes
+  | none ↦ asks_in rows wanted s bytes
+]
+
 -- What the runtime's code for x86-64 Linux's call of this number asks, if it starts with these registers and this memory.
 abbrev pub transfer_asked : (wanted : ℕ) → Registers → Bytes → Option Transfer
 transfer_asked wanted s bytes = elim (list_for wanted) [
   | some it ↦ find_listed it (argument s) bytes
-  | none ↦ asks_in rows wanted s bytes
+  | none ↦ message_or_rows wanted s bytes
 ]
 
 abbrev pub is_in_rows : (wanted : ℕ) → Bool
@@ -112,4 +118,4 @@ is_in_rows wanted = any (is_for wanted) rows
 
 -- The table has it. A program can reach other calls too, and those have no service.
 abbrev pub has_row : (wanted : ℕ) → Bool
-has_row wanted = is_some (list_for wanted) || is_in_rows wanted
+has_row wanted = is_some (list_for wanted) || (is_some (message_for wanted) || is_in_rows wanted)
