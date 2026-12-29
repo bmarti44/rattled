@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a build refuses crates that lack the checks of the others, and notes wait until the build
-// has come to its end.
+// has come to its end. Both ways to specialize use the same export files.
 
 //! Specializes a session's program as a fresh build does, which leaves out some code that nothing uses.
 //! So an error there mustn't fail the session either.
@@ -40,8 +40,8 @@ pub fn objects(
         let Some(Some(kept)) = crates.get(it.position) else {
             continue;
         };
-        if let (Some(stem), Some(object)) = (it.built(), &kept.object) {
-            let (exported, export) = Export::open(&format!("{stem}.rtg"), arguments.limits)?;
+        if let (Some(stem), Some(object), Some(code)) = (it.built(), &kept.object, &kept.specialized) {
+            let (exported, export) = Export::held(&format!("{stem}.rtg"), code.stored.clone(), arguments.limits)?;
             exports.push(export);
             imported.extend(object.imports().iter().filter_map(|it| it.symbol().item()));
             let mut recorded = kept.versions.copy();
