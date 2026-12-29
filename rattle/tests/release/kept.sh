@@ -352,9 +352,29 @@ AFTER='touch libraries/own/library/new' changed 'the release has another file me
 rm libraries/own/library/new
 run kept
 state=$(ls -td "$kept"/*/state | head -n 1)
+[ -z "$(find libraries -type f)" ] || wrong 'each file of this release should be a link to elsewhere'
 AFTER='mv libraries aside && mv aside libraries' changed 'a folder above the release moves away and comes back' yes
+if [ -n "$all" ]; then
+  # The first form of `above` began with the release's files, and here none of their own places is below that folder.
+  without '# enter FOLDER: goes there' 'above() {
+  find -L "$@" -type f -print0 | xargs -0 realpath | awk '\''{ while (sub("/[^/]*$", "") && $0 != "" && !seen[$0]++) print }'\'' |
+    LC_ALL=C sort | tr "\n" "\0" | xargs -0 "${times[@]}"
+}
+# enter FOLDER: goes there'
+  AFTER='mv libraries aside && mv aside libraries' script=release/lax run kept
+  [ "$(< kept.status) $(< kept.took)" = '0 yes' ] || { wrong 'with that form it should not see the folder move'; cat kept.said; }
+fi
 AFTER='touch libraries/new' one 'a folder above the release has another file' yes
 rm libraries/new
+echo '== a release below a folder whose name has a line break'
+broken=$PWD/$'a\nb/own'
+mkdir "${broken%/own}"
+cp -R libraries/own "$broken"
+ln -sfn "$broken" release/build/release
+run kept --disk-cache=off
+[ "$(< kept.status) $(< kept.rest)" = "1 error: rattle-run can't prove with a release below a folder whose name has a line break: \
+$broken" ] || { wrong 'it should say so'; cat kept.said; }
+ln -sfn "$PWD/libraries/own" release/build/release
 other_file() { cp -L --remove-destination "$(realpath "$1")" "$1"; }
 other_file libraries/own/library/core.contracts
 one "with another file of the library" no
