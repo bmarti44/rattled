@@ -282,6 +282,29 @@ class Scripts(unittest.TestCase):
                 self.assertEqual("x-upstream" in sides, bool(why))
                 self.assertEqual("library-upstream" in sides, bool(why))
 
+    def test_upstream_builds_only_what_is_not_known(self):
+        asked, before = [], projects.WANTED
+
+        def build(folder, checkout, work, name):
+            asked.append(projects.WANTED)
+            left = [label for label in ("//a:b", "//a:c") if label not in projects.WANTED]
+            return {label: {"status": "BUILT"} for label in left} or {"bazelisk query": {"status": "NO TARGETS"}}
+
+        with mock.patch.object(projects, "build", build):
+            both = ["//a:b", "//a:c"]
+            for known, labels, calls in ((), both, 1), (both[1:], both[:1], 1), (both, both, 2):
+                asked.clear()
+                self.assertEqual([*projects.build_unknown(known, "folder", "checkout", "work", "0-upstream")], labels)
+                self.assertEqual((len(asked), projects.WANTED), (calls, before))
+            self.assertEqual(asked, [f"({before}) except set(//a:b //a:c)", before])
+
+        def broken(*words):
+            raise OSError
+
+        with mock.patch.object(projects, "build", broken):
+            self.assertRaises(OSError, projects.build_unknown, ["//a:b"], "folder")
+        self.assertEqual(projects.WANTED, before)
+
     def test_a_damaged_proof_from_another_job_is_made_again(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
             projects.drop_damaged(Path(folder, "none"))
@@ -456,6 +479,44 @@ class Scripts(unittest.TestCase):
                     self.assertIs(projects.compare(work), expected, (lacks, upstream, ours))
             self.assertEqual("1 not run: no AVX-512 on that machine\n    x/y: //a:v4" in said.getvalue(), lacks)
             self.assertIn(f"x/y: upstream {'1 of 1' if lacks else '2 of 2'} good", said.getvalue())
+
+    def test_which_targets_of_other_projects_are_known(self):
+        now = {label: {"status": status} for label, status in (("//a:b", "BUILT"), ("//a:c", "PASSED"), ("//a:d", "BUILT"))}
+        for commit, patched, expected in ("c", False, ["//a:b"]), ("d", False, []), ("c", True, []):
+            kept = {"commit": "c", "runs": ["7"], "BUILT": ["//a:b"], "PASSED": ["//a:c"], "whole": False, "seconds": [1, 1]}
+            project = {"repository": "x/y", "commit": commit}
+            if patched:
+                project |= {"patched": "why", "mended": []}
+                kept["patch"] = hashlib.sha256(b"a patch").hexdigest()
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+                Path(folder, "projects.json").write_text(json.dumps([project]))
+                Path(folder, "patches").mkdir()
+                projects.patch_of(project).write_text("a patch")
+                text = json.dumps({"made from": {"script": "1"}, "projects": {"x/y": kept}})
+                Path(folder, "projects-upstream.json").write_text(text)
+                Path(folder, "rattle/tests/outside").mkdir(parents=True)
+                work, seen = Path(folder, "work"), {}
+                work.mkdir()
+
+                def build(where, checkout, work, name, seen=seen):
+                    known = [label for label in now if label in projects.WANTED]
+                    seen[name] = known
+                    (work / f"results/{name}.log").write_text("")
+                    return {label: result for label, result in now.items() if label not in known}
+
+                made = mock.Mock(return_value={"script": "1"})
+                with (
+                    mock.patch.multiple(projects, build=build, fetch=mock.Mock(), patch=mock.Mock(), made_from=made),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    projects.build_group(0, 1, work, folder, folder)
+                    self.assertTrue(projects.compare(work))
+                    self.assertEqual((seen["0-upstream"], seen["0-ours"]), (expected, []))
+                    # Even if the file has lost it since, `whole` says no more than what is kept.
+                    Path(folder, "projects-upstream.json").write_text(json.dumps({"made from": {}, "projects": {}}))
+                    projects.keep(work, "8")
+                again = projects.kept_results()["projects"]["x/y"]
+                self.assertEqual((again["BUILT"], again["PASSED"], again["whole"]), (["//a:b", "//a:d"], ["//a:c"], True))
 
     def test_when_nothing_is_kept_of_other_projects(self):
         project, good, bad = {"repository": "x/y", "commit": "c"}, *({"//a:b": {"status": it}} for it in ("PASSED", "FAILED"))
