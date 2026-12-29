@@ -37,6 +37,67 @@ import tests  # noqa: E402
 
 
 class Scripts(unittest.TestCase):
+    def test_an_interrupt_stops_the_image_and_the_busy_stage(self):
+        boot = (CI.parents[1] / "rattle/bootstrap.sh").read_text(encoding="utf-8")
+        together = boot[
+            boot.index("stages='' optimized=''") : boot.index("link build/stage3/rattle build/stage4 rattle --image $image")
+        ]
+        stand_ins = r"""
+            set -euo pipefail
+            quick_image=quick
+            link() { :; }
+            hold() {
+                for i in {1..80}; do sleep 0.05; done
+                echo late > timeout
+                exit 42
+            }
+            build_image() {
+                trap 'echo stopped > image-ended; exit 0' TERM
+                echo ready > image
+                hold
+            }
+            optimize() {
+                while [ ! -e image ]; do sleep 0.01; done
+                if [ "$signal" = failed ]; then return 43; fi
+                trap 'echo stopped > stage-ended; exit 0' TERM
+                kill -s "$signal" "$$"
+                hold
+            }
+        """
+        for how, status in (("TERM", 143), ("INT", 130), ("failed", 43)):
+            with self.subTest(how=how), tempfile.TemporaryDirectory() as folder:
+                result = subprocess.run(
+                    ["bash", "-c", stand_ins + together],
+                    cwd=folder,
+                    env=dict(os.environ, signal=how),
+                    start_new_session=True,
+                    capture_output=True,
+                    timeout=12,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertFalse(Path(folder, "timeout").exists())
+                self.assertTrue(Path(folder, "image-ended").exists())
+                if how != "failed":
+                    self.assertTrue(Path(folder, "stage-ended").exists())
+
+    def test_bootstrap_waits_for_the_other_compilers_when_a_step_fails(self):
+        script = r"""
+            source bootstrap/steps.sh
+            unchecked() { :; }
+            crates() { echo first second third; }
+            source_step() {
+                if [ "$3:$4" = "$BROKEN" ]; then return 43; fi
+                if [ "$3:$4" = first:object ]; then sleep 0.1; echo done > "$2/done"; fi
+            }
+            compile compiler "$1" src
+        """
+        for broken in ("second:interface", "second:object"):
+            with self.subTest(broken=broken), tempfile.TemporaryDirectory() as folder:
+                cmd = ["bash", "-euo", "pipefail", "-c", script, "bootstrap", folder]
+                result = subprocess.run(cmd, cwd=CI.parents[1] / "rattle", env=dict(os.environ, BROKEN=broken), timeout=10)
+                self.assertEqual(result.returncode, 43)
+                self.assertTrue(Path(folder, "done").exists())
+
     def test_bootstrap_waits_for_every_optimizer_even_if_some_finish_at_once(self):
         # Run the actual scheduler and optimize_crate. Only looking up the synthetic crates and compiling are stand-ins.
         script = r"""

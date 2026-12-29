@@ -80,26 +80,43 @@ compile_with_prover build/stage1/bootstrap build/stage2
 build_image quick
 link build/stage1/bootstrap build/stage2 rattle --image $quick_image
 # This takes 10 minutes, nearly all of them on one thread. The stages prove nothing, so they run with the other image meanwhile.
-set -m # a process group of its own, so that it can be ended as a whole
-build_image &
+# Each has its own process group. A signal interrupts wait at once, even while a compiler is busy.
+stages='' optimized='' interrupted=''
+stop_builds() {
+  trap - EXIT INT TERM
+  if [ -n "${stages:-}" ]; then kill -- "-$stages" 2> /dev/null || true; fi
+  if [ -n "${optimized:-}" ]; then kill -- "-$optimized" 2> /dev/null || true; fi
+  wait || true
+}
+trap stop_builds EXIT
+# A child can already be running when the signal arrives, even before the assignment of its PID.
+trap 'interrupted=130' INT
+trap 'interrupted=143' TERM
+set -m
+(set +m; build_image) &
 optimized=$!
+(
+  set +m
+  echo "Stage 3"
+  optimize build/stage2/rattle build/stage3
+  link build/stage2/rattle build/stage3 rattle --image $quick_image
+
+  echo "Stage 4"
+  optimize build/stage3/rattle build/stage4 -O3 --profile compiler/cli/rattle/profile.txt
+  link build/stage3/rattle build/stage4 rattle --image $quick_image
+
+  echo "Stage 5"
+  optimize build/stage4/rattle build/stage5 -O3 --profile compiler/cli/rattle/profile.txt
+) &
+stages=$!
 set +m
-trap 'kill -- -$optimized 2> /dev/null || true' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-
-echo "Stage 3"
-optimize build/stage2/rattle build/stage3
-link build/stage2/rattle build/stage3 rattle --image $quick_image
-
-echo "Stage 4"
-optimize build/stage3/rattle build/stage4 -O3 --profile compiler/cli/rattle/profile.txt
-link build/stage3/rattle build/stage4 rattle --image $quick_image
-
-echo "Stage 5"
-optimize build/stage4/rattle build/stage5 -O3 --profile compiler/cli/rattle/profile.txt
+if [ -n "$interrupted" ]; then exit "$interrupted"; fi
+wait "$stages"
+stages=
 echo "== the last two with the optimized image"
-wait $optimized
+wait "$optimized"
 trap - EXIT INT TERM
 link build/stage3/rattle build/stage4 rattle --image $image
 link build/stage4/rattle build/stage5 rattle --image $image
