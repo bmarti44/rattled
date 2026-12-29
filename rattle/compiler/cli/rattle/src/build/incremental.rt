@@ -21,6 +21,7 @@ use super::saving::Saver;
 use super::specialized::Export;
 use super::turns::Turns;
 use super::waiting::{Reply, milliseconds, pause_after, rest, wait_for_line};
+use super::watched::{Found, Watch};
 use crate::memory::Memory;
 use crate::notes;
 use cli::arguments::{Arguments, DiskCache};
@@ -33,7 +34,7 @@ use pool::Pool;
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::thread::{self, Builder};
+use std::thread::{self, Builder, JoinHandle};
 use std::time::Duration;
 
 /// `reason` is why this program can't have a cache on the disk, if it can't.
@@ -80,19 +81,46 @@ pub fn run(
     }
     let outcome = build.serve(arguments, listed, pool, memory, &mut answered);
     let cleaned = build.executable.clean_up();
-    let Some(outcome) = outcome else {
-        cleaned?;
-        build.let_go(pool);
-        disk::note(&farewell(arguments, memory, &reason))?;
-        return match starter {
-            Ok(starter) => apart::run(arguments, &starter, answered),
-            Err(error) => Err(format!("error: this session can't go on, since {error}")),
-        };
+    let next = match outcome {
+        Next::Done(result) => {
+            // The process is about to exit, so freeing this would only waste time.
+            std::mem::forget(build);
+            return with_cleanup(result, cleaned);
+        }
+        next => next,
     };
+    cleaned?;
+    build.saver.stop();
+    build.let_go(pool);
+    disk::note(&farewell(arguments, memory, &reason))?;
+    // Memory can cross the limit just after an answer. Keep that answer and finish the same
+    // wait, even if it had already read part of a line. Only a new request needs a process.
+    match next {
+        Next::Reading(line, built) => {
+            if !line.join().map_err(|error| format!("error: can't use a standard stream: {error}"))? {
+                return if built { Ok(()) } else { Err(String::from("error: the last build failed")) };
+            }
+        }
+        Next::Watching(mut watch) => {
+            watch.wait_for_change(&Turns::new());
+        }
+        _ => {}
+    }
+    match starter {
+        Ok(starter) => apart::run(arguments, &starter, answered),
+        Err(error) => Err(format!("error: this session can't go on, since {error}")),
+    }
+}
 
-    // The process is about to exit, so freeing this would only waste time.
-    std::mem::forget(build);
-    with_cleanup(outcome, cleaned)
+/// What the session still owes the caller. The reader and the last watch hold no compiled code.
+#[derive(Drop)]
+#[partial]
+#[never_panics]
+enum Next {
+    Build,
+    Reading(JoinHandle<io::Result<bool>>, bool),
+    Watching(Watch),
+    Done(Result<(), String>),
 }
 
 /// The session must report both the error in a build and any trouble taking the old program away.
@@ -200,8 +228,8 @@ impl Build {
         Ok((warm, if is_asked { None } else { Some(session) }))
     }
 
-    /// It gives nothing if the session holds too much memory. Then the last build has no answer yet. If `answered` is
-    /// there, a process has answered about the text that its last look has found.
+    /// Once the session holds too much memory, give back what remains to do. If `answered` is there,
+    /// a process has answered about the text that its last look has found.
     #[never_panics]
     #[unconfined]
     fn serve(
@@ -211,7 +239,7 @@ impl Build {
         pool: &Pool,
         memory: &Memory,
         answered: &mut Option<apart::Session>,
-    ) -> Option<Result<(), String>> {
+    ) -> Next {
         // A build skips the dependents of a crate that fails, and those would then look new.
         if arguments.watches {
             self.take_changes(listed, pool);
@@ -223,7 +251,7 @@ impl Build {
             let has_program = answered.is_some();
             let outcome = self.make(arguments, listed, pool, has_program);
             if memory.is_over() {
-                return None;
+                return Next::Build;
             }
             // Nobody needs an answer about a text that is gone, and an error is one too. This look also finds what was saved
             // together with the file that began this build.
@@ -246,19 +274,15 @@ impl Build {
                 Some(mut session) => session.has_said(&reply),
                 None => false,
             };
-            match self.answer_and_wait(&reply, is_said, arguments, listed, pool) {
-                Ok(true) => {}
-                Ok(false) if reply.is_built => {
-                    self.saver.finish();
-                    return Some(Ok(()));
-                }
-                Ok(false) => return Some(Err(String::from("error: the last build failed"))),
-                Err(error) => return Some(Err(format!("error: can't use a standard stream: {error}"))),
+            match self.answer_and_wait(&reply, is_said, arguments, listed, pool, memory) {
+                Ok(Next::Build) if !memory.is_over() => {}
+                Ok(next) => return next,
+                Err(error) => return Next::Done(Err(format!("error: can't use a standard stream: {error}"))),
             }
         }
     }
 
-    /// Gives `false` once the input has ended. If a process has said the same already, this says nothing, and that process
+    /// If a process has said the same already, this says nothing, and that process
     /// has also left everything on the disk.
     #[never_panics]
     #[unconfined]
@@ -269,7 +293,8 @@ impl Build {
         arguments: &Arguments<'_>,
         listed: &[Crate<'_>],
         pool: &Pool,
-    ) -> io::Result<bool> {
+        memory: &Memory,
+    ) -> io::Result<Next> {
         if !is_said {
             reply.print(arguments)?;
             if reply.is_built {
@@ -277,32 +302,75 @@ impl Build {
             }
         }
         if arguments.watches {
-            self.wait_for_change(listed, pool);
-            return Ok(true);
+            return Ok(self.wait_for_change(arguments, listed, pool, memory));
         }
 
-        let has_line = wait_for_line()?;
-        if has_line {
-            round::look(listed, &mut self.crates, pool);
+        let done = Arc::new(AtomicBool::new(false));
+        let (finished, compiler) = (Arc::clone(&done), thread::current());
+        let line = Builder::new().stack_size(WORKER_STACK_BYTES).spawn(move || {
+            let result = wait_for_line();
+            finished.store(true, Relaxed);
+            compiler.unpark();
+            result
+        })?;
+        while !done.load(Relaxed) {
+            if memory.is_over() {
+                return Ok(Next::Reading(line, reply.is_built));
+            }
+            thread::park_timeout(Duration::from_millis(MEMORY_PAUSE_MILLISECONDS));
         }
-        Ok(has_line)
+        if line.join()? {
+            if !memory.is_over() {
+                round::look(listed, &mut self.crates, pool);
+            }
+            return Ok(Next::Build);
+        }
+        if !reply.is_built {
+            return Ok(Next::Done(Err(String::from("error: the last build failed"))));
+        }
+        self.saver.finish();
+        Ok(Next::Done(Ok(())))
     }
 
     #[never_panics]
     #[unconfined]
-    fn wait_for_change(&mut self, listed: &[Crate<'_>], pool: &Pool) {
+    fn wait_for_change(
+        &mut self,
+        arguments: &Arguments<'_>,
+        listed: &[Crate<'_>],
+        pool: &Pool,
+        memory: &Memory,
+    ) -> Next {
         // On one thread, a look's time is all that it costs.
         let alone = pool.alone();
         loop {
             let start = milliseconds();
             if self.has_changed(listed, &alone, pool) {
-                return;
+                return Next::Build;
+            }
+            if memory.is_over() {
+                self.saver.stop();
+                let mut found = Found::new();
+                for it in listed {
+                    let Some(Some(kept)) = self.crates.get(it.position) else {
+                        return Next::Build;
+                    };
+                    if !kept.watch_after(it, arguments, pool, &mut found) {
+                        return Next::Build;
+                    }
+                }
+                if self.has_changed(listed, &alone, pool) {
+                    return Next::Build;
+                }
+                let mut watch = Watch::new();
+                watch.take(found, true);
+                return if watch.is_empty() { Next::Build } else { Next::Watching(watch) };
             }
             self.saver.go_on();
             if self.pause(pause_after(milliseconds().saturating_sub(start)))
                 && self.take_changes(listed, pool)
             {
-                return;
+                return Next::Build;
             }
         }
     }
