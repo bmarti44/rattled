@@ -128,6 +128,7 @@ impl Kept {
             Some(stem) => Origin::Built(BuiltFiles {
                 stem: String::from(stem),
                 dev: matches!(arguments.level(), Level::Dev),
+                wanted: listed.is_wanted,
                 limits,
                 stamps: Vec::new(),
                 is_unread: true,
@@ -381,6 +382,8 @@ struct BuiltFiles {
     stem: String,
     /// A session takes either the baseline object or the dev object and its exports.
     dev: bool,
+    /// A crate that nobody names contributes code but no interfaces.
+    wanted: bool,
     /// The limits that they have to have been built with.
     limits: CompilationConfig,
     stamps: Vec<Option<Seen>>,
@@ -391,7 +394,12 @@ struct BuiltFiles {
 impl BuiltFiles {
     #[never_panics]
     fn extensions(&self) -> &'static [&'static str] {
-        if self.dev { &["rti", "rtc", "rts", "rtg"] } else { &["rti", "rtc", "rto"] }
+        match (self.dev, self.wanted) {
+            (true, true) => &["rti", "rtc", "rts", "rtg"],
+            (true, false) => &["rts", "rtg"],
+            (false, true) => &["rti", "rtc", "rto"],
+            (false, false) => &["rto"],
+        }
     }
 
     #[never_panics]
