@@ -26,7 +26,24 @@ edited 'that edit repaired' 'x +' 'x + 3' 'sure'
 again=sure
 misplaced=', and --misplace changed new:sure'
 edited 'a new arithmetic expression after recovery' 'x + 3' 'x + 4' 'sure'
-stops
+
+# A name checked at startup may now refer to the input. The session must stop without touching either name.
+result=$work/session/app.theorem
+cp "$app" "$work/unchanged"
+ln -f "$app" "$result"
+input=${COPROC[1]} process=$COPROC_PID
+exec {hear}<&"${COPROC[0]}"
+echo >&"$input"
+exec {input}>&-
+cat <&"$hear" > "$work/no-answer"
+exec {hear}<&-
+if wait "$process"; then echo 'the session accepted an input as output'; exit 1; fi
+[ ! -s "$work/no-answer" ]
+grep -F "writing $result would overwrite an input" "$work/session.errors"
+[ "$result" -ef "$app" ]
+cmp "$app" "$work/unchanged"
+rm -rf "$work/session"
+heard=0
 again='' fixed='' misplaced=''
 
 cat > "$app" <<'END'
@@ -218,4 +235,9 @@ fixed='later'
 edited 'a future' '// end' $'pub async fn later(x: u8) -> u8 { x + 3 }\n// end' 'later low high alone sure'
 edited 'a line above a future' '// top' $'// top\n// more' 'later' 'later low sure'
 
-ends
+# EOF leaves the last successful theorem in place and makes no further request.
+input=${COPROC[1]} process=$COPROC_PID
+exec {input}>&-
+wait "$process"
+cmp "$work/session/app.theorem" "$work/clean/app.theorem"
+exit "$failed"

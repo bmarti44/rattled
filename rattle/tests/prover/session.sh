@@ -26,6 +26,14 @@ repeats=0
 misplaced=''
 failed=0
 heard=0
+
+no_theorem() {
+  if [[ -e $work/session/app.theorem || -L $work/session/app.theorem ]]; then
+    echo "$1: a failed step left a theorem"
+    failed=1
+  fi
+}
+
 # interrupted MADE AGAIN [BESIDE]: when the cache can't be emptied there is no clean answer to compare with.
 # Only the attempts that began count. Don't carry this diagnostic into the next edit.
 interrupted() {
@@ -35,6 +43,7 @@ interrupted() {
     echo "expected $line, got $answer"
     [ "$answer" = "$line" ] || failed=1
   done
+  no_theorem 'interrupted retry'
   echo "error: can't empty $work/session/app.theorem.cache to check again; remove it" > "$work/errors"
   tail -c "+$((heard + 1))" "$work/session.errors" | diff - "$work/errors" || failed=1
   heard=$(stat -c %s "$work/session.errors")
@@ -57,6 +66,7 @@ answered() {
     failed=1
   fi
   echo "$edit: $made, $moved, $bound, $repeated, $outcome"
+  [ "$3" != failed ] || no_theorem "$edit"
 
   [ "$repeated" = again: ] || repeats=$((repeats + 1))
 

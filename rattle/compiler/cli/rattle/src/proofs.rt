@@ -4,7 +4,8 @@
 // A verdict can take whole crates, and then lists what their theorems leave out. A trial can explain clauses.
 // Where no theorem covers an executable, `verdict` says so, and its notes speak of proofs instead. A target may take no
 // optimized one. The theorem step can run again for each line of its standard input. It also compares the files that
-// two attempts read, including the contracts and the parts that they pass on.
+// two attempts read, including the contracts and the parts that they pass on. The next request removes the
+// previous theorem, after checking the output name again.
 // A verdict can write several executables of the program that it checked, and leaves none after a failure.
 
 
@@ -353,6 +354,11 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let mut later: Option<Pool> = None;
     loop {
         let outcome = check(arguments, &mut records, later.as_ref().unwrap_or(pool));
+        if outcome.is_err() {
+            // Writing a theorem can fail after its first bytes.
+            arguments.check_outputs()?;
+            disk::remove_old(arguments.output)?;
+        }
         let heard = match answer(&outcome, &records) {
             Ok(()) => incremental::wait_for_line(),
             Err(error) => Err(error),
@@ -370,6 +376,9 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
                 { String::from("error: the last check failed") },
             );
         }
+        // Only another request ends the lifetime of this result. AnTT's cache stays in place.
+        arguments.check_outputs()?;
+        disk::remove_old(arguments.output)?;
         later = Some(Pool::new(pool.threads()));
     }
 }

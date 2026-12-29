@@ -55,7 +55,8 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             and contracts need no `#[allow(unproved_code)]`; build has no such steps
   --incremental             make build run again for each line of its standard input, redoing only
                             what has changed; it prints `ok` or `failed` after each build. A theorem
-                            step does the same, and first names the functions whose proofs it made
+                            step does the same, and first names the functions whose proofs it made.
+                            Its output lasts until the next request. Ending the input keeps it
   --watch                   the same, but each time that one of its files changes
   --keeps-proofs            for a theorem step whose OUTPUT.cache will be there when the step runs again:
                             make proofs that stay good when only lines have moved. That takes a little
@@ -531,8 +532,9 @@ impl<'a> Arguments<'a> {
         ))
     }
 
+    /// A name can come to refer to an input while an incremental step waits for its next request.
     #[unconfined]
-    fn check_outputs(&self) -> Result<(), String> {
+    pub fn check_outputs(&self) -> Result<(), String> {
         let (axioms, partial) = (disk::axioms_beside(self.output), disk::partial_path(self.output));
         let left_out = disk::left_out_beside(self.output);
         let mut written = vec![self.output, axioms.as_str(), left_out.as_str()];
