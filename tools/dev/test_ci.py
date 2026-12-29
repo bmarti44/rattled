@@ -74,6 +74,39 @@ class Scripts(unittest.TestCase):
             if wrong:
                 self.assertIn(wrong[0], ended.exception.code)
 
+    def test_only_the_first_part_gets_a_larger_share_of_the_processors(self):
+        command = ["tools/ci/tests.py", "first", "origin/main"]
+        unit = f"rattled-first-{os.getpid()}.scope"
+        with (
+            mock.patch.object(measure, "memory_kib", return_value={"MemTotal": 16 * 2**20}),
+            mock.patch.object(measure.subprocess, "run") as run,
+        ):
+            for name in ("part-1", "antt", "model", "trial"):
+                with measure.fenced(name, command) as ordinary:
+                    self.assertIn("--property=MemoryMax=15204352K", ordinary)
+                    self.assertFalse(any("CPUWeight" in word or "--unit=" in word for word in ordinary))
+            run.assert_not_called()
+            # Both on success and on failure, return the scope to its usual share if Bazel is still in it.
+            active = mock.call(["systemctl", "is-active", "--quiet", unit])
+            restore = mock.call(["sudo", "systemctl", "set-property", "--runtime", unit, "CPUWeight=100"])
+            for ended in (False, True):
+                run.reset_mock()
+                run.return_value.returncode = 3 if ended else 0
+                with measure.fenced("part-first", command) as first:
+                    self.assertEqual(first[-len(command) :], command)
+                    self.assertEqual(
+                        [word for word in first if word not in ordinary], [f"--unit={unit}", "--property=CPUWeight=200"]
+                    )
+                    run.assert_not_called()
+                self.assertEqual(run.call_args_list, [active] if ended else [active, restore])
+            run.reset_mock()
+            run.side_effect = [mock.Mock(returncode=0), mock.Mock(returncode=1)]  # the scope has ended since is-active
+            said = io.StringIO()
+            with self.assertRaises(KeyboardInterrupt), contextlib.redirect_stdout(said), measure.fenced("part-first", command):
+                raise KeyboardInterrupt
+            self.assertEqual(run.call_args_list, [active, restore])
+            self.assertIn("Bazel may already have stopped", said.getvalue())
+
     def test_a_part_that_ends_before_the_next_look(self):
         with mock.patch.object(measure, "used_gib", side_effect=[3.0, 5.0, 4.0]):
             meter = measure.Meter()

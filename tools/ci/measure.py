@@ -62,11 +62,25 @@ def said(process):
     return f"{gib:.1f} GiB: {words[:200]}"
 
 
-def fenced(command):
+@contextlib.contextmanager
+def fenced(name, command):
     """The command with a limit on its memory. sudo would give it another PATH."""
     limit = int(memory_kib()["MemTotal"] - LEFT_GIB * 2**20)
     scope = ["systemd-run", "--quiet", "--scope", f"--uid={os.getuid()}", f"--gid={os.getgid()}", f"--property=MemoryMax={limit}K"]
-    return ["sudo", "--preserve-env", *scope, "env", f"PATH={os.environ['PATH']}", *command]
+    # On the large machine AnTT's own tests and the model run alongside the tests that a merge waits for. Give those
+    # tests twice the usual share when steps contend for a processor. Each can still take every free processor.
+    unit = f"rattled-first-{os.getpid()}.scope" if name == "part-first" else None
+    if unit:
+        scope += [f"--unit={unit}", "--property=CPUWeight=200"]
+    try:
+        yield ["sudo", "--preserve-env", *scope, "env", f"PATH={os.environ['PATH']}", *command]
+    finally:
+        # The same Bazel serves the second part. It stays in this scope even after the first client leaves.
+        if unit and not subprocess.run(["systemctl", "is-active", "--quiet", unit]).returncode:
+            # It can also end between the two calls. Always report the command's own exit status and measurements.
+            restored = subprocess.run(["sudo", "systemctl", "set-property", "--runtime", unit, "CPUWeight=100"])
+            if restored.returncode:
+                print(f"Could not restore the usual share for {unit}. Bazel may already have stopped", flush=True)
 
 
 def disk_gib():
@@ -138,12 +152,13 @@ def main():
     meter, done = Meter(), threading.Event()
     watcher = threading.Thread(target=meter.watch, args=(done,), daemon=True)
     watcher.start()
-    child = subprocess.Popen(fenced(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-    for line in child.stdout:
-        print(line, end="", flush=True)
-        if PART.match(line.strip()):
-            meter.start(line.strip().removeprefix("== "))
-    status = child.wait()
+    with fenced(name, command) as words:
+        child = subprocess.Popen(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        for line in child.stdout:
+            print(line, end="", flush=True)
+            if PART.match(line.strip()):
+                meter.start(line.strip().removeprefix("== "))
+        status = child.wait()
     done.set()
     watcher.join()
     meter.sample()
