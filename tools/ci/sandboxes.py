@@ -25,6 +25,15 @@ EVERY = 0.5
 FULL = "No space left on device"
 
 
+def out_of_space(events):
+    """A failed build may leave a very large log or none at all."""
+    try:
+        with events.open(encoding="utf-8", errors="replace") as lines:
+            return any(FULL in line for line in lines)
+    except FileNotFoundError:
+        return False
+
+
 def for_machine():
     """Keep the regular sandboxes on disk on a machine that might need this memory for the build."""
     if os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") < (GIB + OTHER_GIB) * 2**30:
@@ -58,9 +67,11 @@ class Sandboxes:
 
     def look(self):
         now = os.statvfs(self.folder)
-        self.space = max(self.space, 1 - now.f_bavail / now.f_blocks)
-        self.files = max(self.files, 1 - now.f_favail / now.f_files)
-        self.count = max(self.count, now.f_files - now.f_ffree)
+        if now.f_blocks:
+            self.space = max(self.space, 1 - now.f_bavail / now.f_blocks)
+        if now.f_files:
+            self.files = max(self.files, 1 - now.f_favail / now.f_files)
+            self.count = max(self.count, now.f_files - now.f_ffree)
 
     def said(self, is_red, events):
         """How full it was, and whether that may be why something is red. A look can miss a short moment, so Bazel's events count
@@ -71,7 +82,7 @@ class Sandboxes:
         line = (
             f"The sandboxes in memory used up to {self.space:.0%} of {GIB} GiB and {self.count} files and links ({self.files:.0%})"
         )
-        if is_red and (max(self.space, self.files) > 0.95 or FULL in events.read_text(encoding="utf-8", errors="replace")):
+        if is_red and (max(self.space, self.files) > 0.95 or out_of_space(events)):
             return [
                 f"The sandboxes or the disk may have run out of space. {line}",
                 "  Look in Bazel's log for which step failed and where it was writing",

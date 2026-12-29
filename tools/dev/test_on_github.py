@@ -146,7 +146,11 @@ class OnGithub(unittest.TestCase):
             memory.look()  # what counts is the fullest moment
             [line] = memory.said(1, self.events)
             self.assertIn("used up to 40% of 64 GiB and 100 files and links (10%)", line)
-            self.events.write_text(f"cp: {upstream.sandboxes.FULL}")
+            room.update(f_blocks=0, f_files=0)
+            self.events.unlink()
+            self.assertEqual(memory.said(1, self.events), [line])
+            room.update(f_blocks=100, f_files=1000)
+            self.events.write_text(f"first\ncp: {upstream.sandboxes.FULL}\nlast")
             self.assertIn("run out of space", memory.said(1, self.events)[0])
             self.assertEqual(memory.said(0, self.events), [line])
             self.events.write_text("fine")
