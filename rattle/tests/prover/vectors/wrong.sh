@@ -1,25 +1,22 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it, and core as the build made it.
 
 # The program is proved, and isn't with a wrong lane-wise contract or a wrong body.
 source "$(dirname "$0")/../steps.sh"
 library=core
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 here=$(dirname "$0")
-core=$here/../../../library/core
-step logic core "${logic[@]}"
-step interface core "$core/src/lib.rt"
-proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
+made=$here/../../made/core # what the build makes of core
 
 # Proves `matching` after this edit to its source.
 prove() {
-  local source=(--interface "$work/core.interface" --contracts "$work/core.contracts" "$work/main.rt")
+  local source=(--interface "$made/core.interface" --contracts "$made/core.contracts" "$work/main.rt")
   sed "$1" "$here/src/main.rt" > "$work/main.rt"
   proving_step contracts vectors "${source[@]}" --antt "Lib.antt=$here/specs/Lib.antt" &&
     proving_step theorem vectors "${source[@]}" --contracts "$work/vectors.contracts" \

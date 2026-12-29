@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a library can also be in the base already, a compiler's target can have other ones, and a
-# Mac's `sha256sum` is found.
+# Mac's `sha256sum` is found. A test can read what a build checked of the logic.
 
 """The antt sources that the compiler reads when it proves a crate."""
 
@@ -119,15 +119,17 @@ def _logic_test_impl(ctx):
 
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
     tools = [ctx.executable.compiler] if ctx.attr.compiler else []
-    words = ["RATTLE=" + tool.short_path for tool in tools] + words
+    checked = [ctx.attr.checked_logic[LogicInfo].checked] if ctx.attr.checked_logic else []
+    words = ["RATTLE=" + tool.short_path for tool in tools] + ["CHECKED_LOGIC=" + folder.short_path for folder in checked] + words
     ctx.actions.write(script, "#!/bin/sh\nexec env %s\n" % " ".join(words + ['"$@"']), is_executable = True)
-    return [DefaultInfo(executable = script, runfiles = ctx.runfiles([ctx.executable.program, hashes] + tools + ctx.files.data + ctx.files._logic))]
+    return [DefaultInfo(executable = script, runfiles = ctx.runfiles([ctx.executable.program, hashes] + tools + checked + ctx.files.data + ctx.files._logic))]
 
 logic_test = rule(
     doc = "Runs a program on a folder for antt's cache, each library's name and folder, and then the test's args. Their list is in $LOGIC_HASHES.",
     implementation = _logic_test_impl,
     test = True,
     attrs = {
+        "checked_logic": attr.label(doc = "The program finds what a build has checked of the logic in $CHECKED_LOGIC, and needn't check it again.", providers = [LogicInfo]),
         "compiler": attr.label(doc = "The program finds it in $RATTLE.", executable = True, cfg = "target"),
         "data": attr.label_list(allow_files = True),
         "program": attr.label(allow_files = True, executable = True, cfg = "target"),

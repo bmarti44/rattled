@@ -1,27 +1,24 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it, and core as the build made it.
 
 # A function that is passed by name keeps its contract, so a bound is no way around it.
 source "$(dirname "$0")/steps.sh"
 library=core
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
-core=$(dirname "$0")/../../library/core
-step logic core "${logic[@]}"
-step interface core "$core/src/lib.rt"
-proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
+made=$(dirname "$0")/../made/core # what the build makes of core
 
 callers='fn apply<F: FnOnce(u8) -> u8 + Drop>(f: F, x: u8) requires { F-FnOnce.pre f x } {}
 #[total] fn any<F: FnOnce(u8) -> u8 + Unconditional>(f: F) -> u8 { f(0) }'
 
 # Takes a crate's source, words that the errors about its function `user` have, and maybe that one's answers.
 refused() {
-  local source=(--interface "$work/core.interface" --contracts "$work/core.contracts" "$work/app.rt")
+  local source=(--interface "$made/core.interface" --contracts "$made/core.contracts" "$work/app.rt")
   echo "$1 $callers" > "$work/app.rt"
   proving_step contracts app "${source[@]}"
 

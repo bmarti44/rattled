@@ -1,0 +1,13 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The library as the build makes it, for the tests that prove crates above it by themselves.
+
+load("//bazel:made.bzl", "made")
+
+package(default_visibility = ["//tests:__subpackages__"])
+
+made(
+    name = "core",
+    crates = ["//library/core"],
+)

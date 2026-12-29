@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the tests `clauses`, `lookalikes`, `records` and `unmet`, and what `refusals` reads.
+# The logic comes as the build checked it, and core as the build made it.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -9,12 +10,13 @@ exports_files(
     visibility = [":__subpackages__"],
 )
 
-_CORE = ["//library/core:core_files"]
+_CORE = ["//tests/made:core"]
 
 [
     logic_test(
         name = name + "_test",
         size = size,
+        checked_logic = "//bazel:checked_linux_logic",
         compiler = "//bazel:rattle",
         data = data + ["steps.sh"],
         program = name + ".sh",

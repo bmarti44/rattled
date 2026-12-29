@@ -1,14 +1,15 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: each theorem is made once, for all verdicts over it.
+# Changed by the Rattled project: each theorem is made once, for all verdicts over it. The logic comes as the build
+# checked it.
 
 # A verdict refuses theorems that aren't from one build, and an author can't name what only a theorem shows.
 source "$(dirname "$0")/../steps.sh"
 library=lib
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # prove CRATE SOURCE DEPENDENCY..., whose theorem goes to both folders, and only the one in sliced/ with --sliced
@@ -43,7 +44,6 @@ refused() {
   fi
 }
 
-step logic lib "${logic[@]}"
 echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
 echo 'fn main() -> u8 ensures { result ≡ 7 } { high::status() }' > "$work/app.rt"
 

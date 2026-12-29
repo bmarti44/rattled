@@ -1,11 +1,12 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: tests a constant that doesn't fit, and ARM64's words for what it refuses.
+# Changed by the Rattled project: tests a constant that doesn't fit, and ARM64's words for what it refuses. The logic
+# comes as the build checked it.
 
 # Checks that an `asm fn` has a theorem only if its machine code is proved, and what its author is told.
 source "$(dirname "$0")/steps.sh"
-logic+=(--untracked)
+logic+=(--checked-logic "$CHECKED_LOGIC" --untracked)
 
 processor='take this `--processor`'
 mir="a file of MIR can't hold"

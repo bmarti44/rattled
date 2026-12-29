@@ -1,14 +1,14 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: an unproved module says so in its name.
+# Changed by the Rattled project: an unproved module says so in its name. The logic comes as the build checked it.
 
 # A body may mention something that has no statement in the logic. Its author is told what that is.
 source "$(dirname "$0")/steps.sh"
 library=lib
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/lib.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 cat > "$work/Lib.antt" << 'END'
@@ -45,7 +45,6 @@ pub fn endless<T: Endless>() {}
 pub fn nothing() -> MaybeUninit<u8> { nothing() }
 END
 
-step logic lib "${logic[@]}"
 step interface lib "$work/lib.rt"
 proving_step contracts lib --antt "Lib.antt=$work/Lib.antt" "$work/lib.rt"
 

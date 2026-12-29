@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it.
 
 # Checks how open goals are printed.
 set -euo pipefail
@@ -17,7 +18,7 @@ mkdir -p "$work"
 proofs=()
 theorem() {
   "$RATTLE" theorem --crate-name app --library-crates app --threads 8 --output "$work/theorem" "${logic[@]}" \
-    --logic-hashes "$LOGIC_HASHES" --untracked "${proofs[@]}" "$work/main.rt" 2> "$work/errors"
+    --logic-hashes "$LOGIC_HASHES" --checked-logic "$CHECKED_LOGIC" --untracked "${proofs[@]}" "$work/main.rt" 2> "$work/errors"
 }
 
 # Takes a crate's source, and then words that its theorem's errors have.

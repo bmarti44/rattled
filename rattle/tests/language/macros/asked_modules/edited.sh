@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other. The logic comes
+# as the build checked it.
 
 # A theorem covers the files that only an expansion names, so an edit of one puts it out of date.
 set -euo pipefail
@@ -21,7 +22,7 @@ step() {
 }
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/app.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 echo '#[lang = "prelude"] pub mod prelude {} mod top; fn main() -> u8 { top::get() }' > "$work/app.rt"
@@ -31,7 +32,6 @@ pub fn get() -> u8 { named::pass(moved::SEVEN) }' > "$work/top.rs"
 echo 'pub fn pass(value: u8) -> u8 { value }' > "$work/top/named.rs"
 echo 'pub const SEVEN: u8 = 7;' > "$work/there.rs"
 
-step logic "${logic[@]}"
 proving_step contracts "$work/app.rt"
 proving_step theorem "$work/app.rt" --contracts "$work/app.contracts"
 proving_step verdict --baseline "$work/app.theorem"
