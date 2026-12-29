@@ -63,7 +63,7 @@ pub fn build(
 
     let error = match build_over(arguments, listed, &places, &cache, pool, started, most_threads) {
         Ok(()) => return Ok(()),
-        Err(Failure::Mistake(error)) => return Err(error),
+        Err(Failure::NoRetry(error)) => return Err(error),
         Err(Failure::Other(error)) => error,
     };
     let outcome = super::build_afresh(arguments, pool, started, most_threads);
@@ -281,7 +281,7 @@ fn make<'a>(
     let outcome = rounds.join(arguments, policy, cache, pool);
     // A link can fail after the files were published.
     cache.clean();
-    outcome.map_err(|error| Failure::Other(error))
+    outcome
 }
 
 #[never_panics]
@@ -495,7 +495,7 @@ impl<'a> Rounds<'a> {
             // A crate with a mistake is passed over like any other that can't be made. If that was edited just now, the
             // session ends this process.
             let is_damaged = match failure {
-                Failure::Mistake(_) => false,
+                Failure::NoRetry(_) => false,
                 Failure::Other(_) => self.forget_damaged(position, cache),
             };
             if is_damaged {
@@ -711,19 +711,19 @@ impl<'a> Rounds<'a> {
         policy: Policy,
         cache: &Cache,
         pool: &Pool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Failure> {
         let mut build = super::Build::new();
         for it in &self.crates.listed {
             if it.package.is_none() {
                 let Some(code) = self.read.remove(&it.position) else {
-                    return Err(format!("error: internal: no object for `{}`", it.name));
+                    return Err(Failure::Other(format!("error: internal: no object for `{}`", it.name)));
                 };
                 build.keep(Compiled::Built(code.versions, code.object, code.export));
             }
         }
         steps::check_versions(arguments, &build.versions)?;
         if !self.crates.given.iter().all(|given| cache.is_unchanged(given)) {
-            return Err(String::from("error: a built crate changed during the build"));
+            return Err(Failure::Other(String::from("error: a built crate changed during the build")));
         }
 
         let mut inputs = self.crates.shown.clone();
@@ -741,7 +741,7 @@ impl<'a> Rounds<'a> {
         for it in &self.crates.listed {
             if let Some(package) = it.package {
                 let Some(mut part) = self.parts.remove(&it.position) else {
-                    return Err(format!("error: internal: no bodies for `{}`", it.name));
+                    return Err(Failure::Other(format!("error: internal: no bodies for `{}`", it.name)));
                 };
                 // The earlier code of a caller could include any part of a dependency's body, even its private code.
                 let stamp = replay::stamp(package, it.position, &inputs);
@@ -770,12 +770,14 @@ impl<'a> Rounds<'a> {
         parallel::leave(pool, vec![self]);
         let objects::Compiled { object, fallbacks, retries } = compiled;
         super::link(arguments, object, build, pool)?;
-        notes::of_retries(&retries)?;
-        notes::of_functions(&fallbacks, arguments.wants_notes())?;
+        // A second build cannot help with a failed note and would announce the program twice.
+        notes::of_retries(&retries).map_err(|error| Failure::NoRetry(error))?;
+        notes::of_functions(&fallbacks, arguments.wants_notes()).map_err(|error| Failure::NoRetry(error))?;
         if let Some(error) = cache.failure() {
             let error = error.strip_prefix("error: ").unwrap_or(&error);
-            tell(arguments, &format!("it {error}"), "this build keeps no more on the disk, since")?;
+            tell(arguments, &format!("it {error}"), "this build keeps no more on the disk, since")
+                .map_err(|error| Failure::NoRetry(error))?;
         }
-        super::note_unproved()
+        super::note_unproved().map_err(|error| Failure::NoRetry(error))
     }
 }

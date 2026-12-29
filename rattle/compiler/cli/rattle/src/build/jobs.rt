@@ -112,7 +112,7 @@ pub fn open<'a>(
 
     let mut session = new_session(Mode::OneShot, listed, limits, effort);
     session.share_scratches(scratches);
-    load(&mut session, listed, pool).map_err(|error| Failure::Mistake(error))?;
+    load(&mut session, listed, pool).map_err(|error| Failure::NoRetry(error))?;
     let to_keep = None;
     Ok(Opened::Source(Parsed {
         listed,
@@ -190,7 +190,7 @@ impl<'a> Exchange<'a> {
         let Exchange { mut parsed, below } = self;
         import(&mut parsed.session, &below);
         parsed.session.share_object_with(&parsed.listed.partners);
-        load_asked(&mut parsed.session, parsed.listed, pool).map_err(|error| Failure::Mistake(error))?;
+        load_asked(&mut parsed.session, parsed.listed, pool).map_err(|error| Failure::NoRetry(error))?;
         if !parsed.listed.is_wanted {
             return Ok((parsed, None));
         }
@@ -271,8 +271,8 @@ pub type Finished = (usize, Result<Compiled, Failure>);
 /// Why a crate couldn't be compiled.
 #[derive(Drop)]
 pub enum Failure {
-    /// Its source has a mistake.
-    Mistake(String),
+    /// A mistake in the source or a note that could not be printed after a successful link.
+    NoRetry(String),
     /// Anything else, such as a damaged file or a bug of the compiler.
     Other(String),
 }
@@ -281,12 +281,12 @@ impl Failure {
     #[never_panics]
     pub fn text(self) -> String {
         match self {
-            Failure::Mistake(text) | Failure::Other(text) => text,
+            Failure::NoRetry(text) | Failure::Other(text) => text,
         }
     }
 }
 
-/// What isn't an error in a source has only its words.
+/// Unless we know that another try can do no good, a failure gets one.
 impl From<String> for Failure {
     #[never_panics]
     fn from(text: String) -> Failure {
@@ -404,6 +404,6 @@ pub fn worded<T>(session: &Session, outcome: Result<T, Vec<Diagnostic>>) -> Resu
     if errors.iter().any(|it| it.error().may_lie_elsewhere()) {
         Err(Failure::Other(text))
     } else {
-        Err(Failure::Mistake(text))
+        Err(Failure::NoRetry(text))
     }
 }
