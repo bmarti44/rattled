@@ -8,7 +8,7 @@
 from Arm64.Execute use Bytes, load, wrap
 from Arm64.State use Registers, reg
 use MacosProcess.Calls as Model
-from MacosProcess.Calls use Reading, bytes_at, list_reading, may_be_listed, options_of
+from MacosProcess.Calls use Reading, bytes_at, list_reading, may_be_listed, options_of, reading_listed
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.arm64_operands.specs.Lemmas.Matching use bytes-seen, in_first, in_second
@@ -31,7 +31,7 @@ from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 -- ## Small things
 
-same-all : (test : Range → Bool) (list : List Range) → all list test ≡ Options.all test list
+pub same-all : (test : Range → Bool) (list : List Range) → all list test ≡ Options.all test list
 unfolding all
 same-all _ [] = refl
 same-all test (first ∷ rest) = ap (test first &&◌) (same-all test rest)
@@ -49,7 +49,7 @@ pub length-each : {A : Type 0} (f : Range → A) (list : List Range) → length 
 length-each _ [] = refl
 length-each f (_ ∷ rest) = ap suc (length-each f rest)
 
-no-list : (count : ℕ) → eqb (16 * count) 0 ≡ eqb count 0
+pub no-list : (count : ℕ) → eqb (16 * count) 0 ≡ eqb count 0
 no-list zero = refl
 no-list (suc count) =
     (eqb-eq-false_iff (16 * suc count) 0).1 (λ is. omega is) ∙ sym ((eqb-eq-false_iff (suc count) 0).1 (λ is. omega is))
@@ -66,7 +66,7 @@ mod _ (seen bytes : Bytes) where
   ArePlain parts =
       (address : ℕ) → in_ranges parts address ≡ true → (seen address % 256 ≡ bytes address) × (address < 2 ^ 64)
 
-  loads : (size start : ℕ) → IsPlainIn start size → load size start seen ≡ of_digits 256 (bytes_in bytes start size)
+  pub loads : (size start : ℕ) → IsPlainIn start size → load size start seen ≡ of_digits 256 (bytes_in bytes start size)
   unfolding load
   loads zero _ _ = refl
   loads (suc size) start plain =
@@ -105,13 +105,13 @@ mod _ (seen bytes : Bytes) where
 
   -- ## The buffers
 
-  part-plain : (part : Range) (rest : List Range) → ArePlain (part ∷ rest) → IsPlainIn part.start part.size
+  pub part-plain : (part : Range) (rest : List Range) → ArePlain (part ∷ rest) → IsPlainIn part.start part.size
   part-plain part rest plain address above below =
       let inside : in_range part address ≡ true =
         (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below) in
       plain address (in_first [ part ] rest address (ap (◌|| false) inside))
 
-  are-sent : (parts : List Range) → ArePlain parts
+  pub are-sent : (parts : List Range) → ArePlain parts
       → map (λ (it : Range). bytes_at it.size it.start seen) parts
         ≡ map (λ (it : Range). bytes_in bytes it.start it.size) parts
   are-sent [] _ = refl
@@ -132,20 +132,53 @@ abbrev pub over_list : (fills : Bool) (name : String) (options : List ℕ) (word
 over_list fills name options word bytes =
     transfer_over fills (only_a_list name options) word (listed bytes (word 2) (word 1))
 
+-- What is read from a list once its address, count and buffers are known.
+abbrev pub list_found :
+    (fills : Bool) (seen : Bytes) (descriptor address count : ℕ) (options : List ℕ) (found : List Range) → Reading
+list_found fills seen descriptor address count options found = record {
+  arguments = descriptor % 2 ^ 32 ∷ count ∷ options ++ map (λ (it : Range). it.size) found;
+  sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start seen) found);
+  reads = cond (eqb count 0) [] [ range address (16 * count) ] ++ cond fills [] found;
+  fills = cond fills found [];
+}
+
 -- `list_reading`, by what it takes from the registers and by the buffers that it finds.
 abbrev pub reading_with :
     (fills : Bool) (seen : Bytes) (descriptor address count : ℕ) → Option (List ℕ) → (found : List Range) → Option Reading
 reading_with fills seen descriptor address count own_options found =
     elim own_options as (λ _. Option Reading) [
       | some options ↦
-          cond (leb count 1024 && all found (may_be_listed fills (range address (16 * count)))) (some (record {
-            arguments = descriptor % 2 ^ 32 ∷ count ∷ options ++ map (λ (it : Range). it.size) found;
-            sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start seen) found);
-            reads = cond (eqb count 0) [] [ range address (16 * count) ] ++ cond fills [] found;
-            fills = cond fills found [];
-          })) none
+          cond (leb count 1024 && all found (may_be_listed fills (range address (16 * count))))
+            (some (list_found fills seen descriptor address count options found)) none
       | none ↦ none
     ]
+
+-- The list itself comes before the data a call sends. An empty list needn't have an address.
+pub list-plain : (seen bytes : Bytes) (start count : ℕ) (rest : List Range)
+    → ArePlain seen bytes (cond (eqb (16 * count) 0) [] [ range start (16 * count) ] ++ rest)
+    → IsPlainIn seen bytes start (16 * count)
+list-plain seen bytes start count rest plain address above below =
+    let loaded = cond (eqb (16 * count) 0) [] [ range start (16 * count) ] in
+    cond-split (eqb (16 * count) 0)
+      (λ is. absurd (omega ((eqb-eq-true_iff _ _).0 is, above, below)))
+      (λ isn't. plain address (in_first loaded rest address (
+        rw (isn't, (leb-eq-true_iff start address).1 above, (ltb-eq-true_iff address (start + 16 * count)).1 below)
+          refl)))
+
+-- The same list, whether its words came from registers or from a message header.
+pub reads-listed : (fills : Bool) (seen bytes : Bytes) (word : ℕ → ℕ) (options : List ℕ)
+    → is_valid_list fills word bytes ≡ true
+    → IsPlainIn seen bytes (word 1) (16 * word 2)
+    → reading_listed fills (word 0) (word 1) (word 2) options seen
+      ≡ some (list_found fills seen (word 0) (word 1) (word 2) options (listed bytes (word 2) (word 1)))
+reads-listed fills seen bytes word options valid plain =
+    let buffers = listed bytes (word 2) (word 1) in
+    let test = may_be_listed fills (range (word 1) (16 * word 2)) in
+    let passes : leb (word 2) 1024 && all buffers test ≡ true =
+      ap (leb (word 2) 1024 &&◌) (same-all test buffers) ∙ valid in
+    ap (reading_with fills seen (word 0) (word 1) (word 2) (some options))
+      (lists-agree seen bytes (word 2) (word 1) plain)
+    ∙ ap (λ ok. cond ok (some (list_found fills seen (word 0) (word 1) (word 2) options buffers)) none) passes
 
 -- So it is a matter of memory and of six registers.
 pub same-reading : (fills : Bool) (position : Position) (s t : Registers) (seen : Bytes)
@@ -195,14 +228,6 @@ mod _ (fills : Bool) (position : Position) (name : String) (options : List ℕ) 
     fills = cond fills buffers [];
   }
 
-  list-plain : ArePlain seen bytes it.sent → IsPlainIn seen bytes (word 1) (16 * word 2)
-  list-plain plain address above below =
-      cond-split (eqb (16 * word 2) 0)
-        (λ is. absurd (omega ((eqb-eq-true_iff _ _).0 is, above, below)))
-        (λ isn't. plain address (in_first loaded (cond fills [] buffers ++ []) address (
-          rw (isn't, (leb-eq-true_iff (word 1) address).1 above, (ltb-eq-true_iff address (word 1 + 16 * word 2)).1 below)
-            refl)))
-
   sent-plain : ArePlain seen bytes it.sent → ArePlain seen bytes (cond fills [] buffers)
   sent-plain plain address inside =
       plain address (in_second loaded (cond fills [] buffers ++ []) address (
@@ -227,10 +252,7 @@ mod _ (fills : Bool) (position : Position) (name : String) (options : List ℕ) 
       → ArePlain seen bytes it.sent
       → ReadsAs fills position now seen bytes it
   reads-list same are_options valid plain =
-      let agree : Model.listed (word 2) (word 1) seen ≡ buffers =
-        lists-agree seen bytes (word 2) (word 1) (list-plain plain) in
-      let test : leb (word 2) 1024 && all buffers (may_be_listed fills the_list) ≡ true =
-        ap (leb (word 2) 1024 &&◌) (same-all (may_be_listed fills the_list) buffers) ∙ valid in
+      let list = list-plain seen bytes (word 1) (word 2) (cond fills [] buffers ++ []) plain in
       let in_words :
           list_reading fills position now seen
           ≡ reading_with fills seen (word 0) (word 1) (word 2) (some options) (Model.listed (word 2) (word 1) seen) =
@@ -240,10 +262,7 @@ mod _ (fills : Bool) (position : Position) (name : String) (options : List ℕ) 
         read = the_reading;
         is_read =
             in_words
-            ∙ ap (reading_with fills seen (word 0) (word 1) (word 2) (some options)) agree
-            ∙ ap (λ passes. cond passes (some (record the_reading {
-                sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start seen) buffers);
-              })) none) test
+            ∙ reads-listed fills seen bytes word options valid list
             ∙ ap (λ sent. some (record the_reading { sent = sent })) (same-sent (sent-plain plain));
         arguments = refl;
         sent =
