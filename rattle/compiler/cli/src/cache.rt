@@ -375,18 +375,22 @@ fn try_to_open() -> Result<Cache, String> {
 /// The program's file tells two builds of the same source apart, such as an optimized one and one for a test.
 #[unconfined]
 fn compiler_in(keys: Keys) -> Result<u64, String> {
-    let program = match std::env::current_exe() {
-        Ok(path) => fs::metadata(&path),
-        Err(error) => Err(error),
-    };
-    match program {
-        Ok(file) => {
-            let mut sum = keys.start();
-            sum.add(SOURCE_HASH);
-            sum.add(runtime::TARGET.as_bytes());
-            sum.add_file(&file);
-            Ok(sum.finish())
+    let path = std::env::current_exe().map_err(|error| format!("the compiler can't find its own file: {error}"))?;
+    let file = fs::metadata(&path).map_err(|error| format!("the compiler can't look at its own file: {error}"))?;
+    let mut sum = keys.start();
+    sum.add(SOURCE_HASH);
+    sum.add(runtime::TARGET.as_bytes());
+    sum.add_file(&file);
+    // Where the loader takes the library, the compiler is two files. Even a renamed copy names the same library.
+    if !hosted::READS_IMAGE {
+        let name = format!("rattle{}", std::env::consts::DLL_SUFFIX);
+        let library = path.as_path().with_file_name(name);
+        match fs::metadata(&library) {
+            Ok(file) => sum.add_file(&file),
+            // A compiler for another system may itself have no library.
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("the compiler can't look at its library: {error}")),
         }
-        Err(error) => Err(format!("the compiler can't look at its own file: {error}")),
     }
+    Ok(sum.finish())
 }

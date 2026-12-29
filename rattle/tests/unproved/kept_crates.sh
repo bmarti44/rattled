@@ -334,9 +334,25 @@ edits() {
     fi
     options=()
     title='another path to the compiler'
-    cp "$rattle" other_compiler
-    rattle=$PWD/other_compiler
+    local program=$rattle
+    mkdir copy
+    if [[ $(uname) == Darwin ]]; then
+        # Under Bazel this can be the script from //:bootstrapped. Copy the two files it starts.
+        if [[ $(head -c 2 "$program") == '#!' ]]; then
+            program=$(sed -n 's/^exec "\(.*\)" "\$@"$/\1/p' "$program")
+        fi
+        cp -L "${program%/*}/rattle.dylib" copy/
+    fi
+    cp -L "$program" copy/other_compiler
+    rattle=$PWD/copy/other_compiler
     check 1 app low mid up
+    if [[ $(uname) == Darwin ]]; then
+        title='only the library beside the compiler was replaced'
+        check 1
+        cp copy/rattle.dylib copy/other.dylib
+        mv -f copy/other.dylib copy/rattle.dylib
+        check 1 app low mid up
+    fi
     rattle=$first
     check 1
 }
