@@ -60,13 +60,13 @@ def step(workflow, name):
     return re.match(r"(?: {10}.*\n|\n)+", text)[0]
 
 
-def threaded():
-    text = (ROOT / "rattle/targets/aarch64-macos/verdict.txt").read_text(encoding="utf-8")
+def threaded(target="aarch64-macos"):
+    text = (ROOT / f"rattle/targets/{target}/verdict.txt").read_text(encoding="utf-8")
     assumptions = "\n".join(re.findall(r"^page(?: with ordered loads)?: (.*)$", text, re.M))
     page = f"""VERDICT for //tests/programs/counter:counter
 source: commit {COMMIT}
 compiler: SHA-256 {ORDERED}, which may be of another commit, and isn't itself verified
-target: aarch64-macos, as the compiler says, and the formal claim has its record
+target: {target}, as the compiler says, and the formal claim has its record
 executable: /somewhere/counter, SHA-256 {COUNTER}
 {assumptions}
 proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all
@@ -484,6 +484,27 @@ class Ready(unittest.TestCase):
                 self.assertEqual(set(missing), {2})
                 wanted = "interpreter tests" if labels == INTERPRETED else labels[0]
                 self.assertTrue(any(wanted in reason for reason in missing[2]), missing)
+
+    def test_linux_ordered_loads_also_require_the_processor_feature(self):
+        target = "aarch64-linux"
+        page = threaded(target)["output"]
+        with tempfile.TemporaryDirectory() as folder:
+            report = ready.Report(copy.deepcopy(self.good), COMMIT, PROBLEMS, Path(folder), None, None, [RELEASE])
+
+            def accepts(statement):
+                return report.matches(
+                    ready.Row(3),
+                    report.runs[0],
+                    statement,
+                    "//tests/programs/counter:counter",
+                    target,
+                    ORDERED,
+                    COUNTER,
+                    ordered=True,
+                )
+
+            self.assertFalse(accepts(page))
+            self.assertTrue(accepts(page.replace("start threads\n", "start threads, and it needs a processor with FEAT_LRCPC2\n")))
 
     def test_the_mac_verdict_matches_the_whole_program_and_both_runs(self):
         def missing(github, words):
