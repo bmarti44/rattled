@@ -150,30 +150,69 @@ first_image() {
   build_image > "$early/log" 2>&1
 }
 
+check_sources() {
+  if kill -0 "$building" 2>/dev/null; then
+    renice -n 15 -p "$BASHPID" || true
+    JOBS=2 cargo_builds_antt
+  else
+    cargo_builds_antt
+  fi
+  generate_sources
+}
+
+# The jobs are separate process groups as in bootstrap.sh. If a signal arrives before
+# we have a job's PID, wait until we have it so that we can stop its children too.
+compare_job() {
+  trap 'interrupted=130' INT
+  trap 'interrupted=143' TERM
+  set -m
+  (set +m; "$2") &
+  printf -v "$1" '%s' "$!"
+  set +m
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if [ "$interrupted" ]; then exit "$interrupted"; fi
+}
+
+stop_comparison() {
+  trap '' INT TERM
+  trap - EXIT
+  local pid
+  for pid in "$checking" "$building"; do
+    if [ "$pid" ] && kill -- "-$pid" 2>/dev/null; then
+      for _ in {1..50}; do
+        kill -0 -- "-$pid" 2>/dev/null || break
+        sleep 0.1
+      done
+      kill -KILL -- "-$pid" 2>/dev/null || true
+    fi
+  done
+  wait || true
+  rm -rf -- "$early"
+}
+
 ready=
 if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
   early=$(mktemp -d build/compare.XXXXXXXX)
-  building=
-  trap 'if [ "$building" ]; then wait "$building" || true; fi; rm -rf -- "$early"' EXIT
+  checking='' building='' interrupted=''
+  trap stop_comparison EXIT
   # A separate job keeps errexit in the steps even though we inspect the result of wait.
-  begin_comparison &
-  if wait "$!"; then
+  compare_job checking begin_comparison
+  if wait "$checking"; then
+    checking=
     # Install the toolchain once, before either job can use it.
     prepare_antt
     began=$SECONDS
-    first_image &
-    building=$!
+    compare_job building first_image
     # The first crates need all four processors. The last crate and the link leave time for a second job.
     # Cargo's progress is only a hint. A change to its wording can cost time, never a check.
     until ! kill -0 "$building" 2>/dev/null || (( SECONDS - began >= 180 )) ||
       grep -q 'Compiling antt-facade ' "$early/log" 2>/dev/null; do
       sleep 1
     done
-    (
-      renice -n 15 -p "$BASHPID" || true
-      JOBS=2 cargo_builds_antt
-      generate_sources
-    )
+    compare_job checking check_sources
+    wait "$checking"
+    checking=
     fresh_antt=yes
     if wait "$building" && diff -r --brief "$early/generated" build/compiler; then
       install -D "$early/target/$musl/release/image" "$image"
@@ -190,7 +229,7 @@ if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
     mkdir build/stage2
   fi
   rm -rf -- "$early"
-  trap - EXIT
+  trap - EXIT INT TERM
 fi
 
 if [ ! "$ready" ]; then
