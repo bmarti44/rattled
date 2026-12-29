@@ -450,6 +450,33 @@ idle_limit() {
         says_once 'this session has reached its limit'
         if [[ $way == --watch ]]; then end TERM; else end; fi
     done
+
+    # A late reading must not cancel the save that was due after an answer.
+    for way in --incremental --watch; do
+        title="a save due after an idle memory release with $way"
+        rm -rf kept/.cache
+        begin "$way" --disk-cache=on --session-memory="$number"
+        built
+        started 1
+        cp app.rt longer
+        { printf '\n//'; head -c "$number" /dev/zero | tr '\0' ' '; echo; } >> longer
+        mv longer app.rt
+        if [[ $way == --incremental ]]; then echo >&"$input"; fi
+        built
+        until_it has_said 'this session has reached its limit'
+        if [[ $way == --watch ]]; then
+            until_it has_saved 4
+            end TERM
+        else
+            end
+            [[ $(< with.status) == 0 ]] || fail 'the session failed at the end of its input'
+        fi
+        [[ $(lists kept | wc -l) == 4 ]] || fail 'the session gave up the pending save'
+        says_once 'this session has reached its limit'
+        run kept with --disk-cache=on
+        run empty without --disk-cache=off
+        cmp with without || fail 'using the save after the last request gives another program'
+    done
 }
 
 # A file appears after the cached helper has started but before the session can publish its program.
