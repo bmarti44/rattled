@@ -1,19 +1,23 @@
-# The slowest test programs, slowest first: par_tests.py starts these first, in this order.
-# The list only orders the work. A program that takes over a third of the whole run and is missing here costs time and
-# nothing else, and the tool names it at the end of its run. A name that no program has any more does nothing.
-antt:library_session_oracle
-antt-elab:antt_elab (unit tests) --ignored
-antt-elab:antt_elab (unit tests)
-antt:cli_process_memory
-antt:walks_oracle
-antt:incremental_oracle
-antt:schedule_oracle
-antt:parallel_oracle
-antt-elab:beneath
-antt:printed_types_read_back
-antt-elab:memory_of_a_chain_of_waits
-antt:one_session_oracle
-antt:artifact_identity_oracle
-antt:surface_steps_oracle
-antt:deep_recursion
-antt:fixture_gate
+# The slowest test programs, slowest first, each with its seconds on one of GitHub's Macs: par_tests.py starts these first, in
+# this order, and gives each share of --share about as many seconds.
+# The list only orders and divides the work. A program that takes over a third of the whole run and is missing here costs time
+# and nothing else, and the tool names it at the end of its run. A name that no program has any more does nothing.
+2262 antt-elab:antt_elab (unit tests) --ignored
+2123 antt:incremental_oracle
+1061 antt-elab:antt_elab (unit tests)
+712 antt:walks_oracle
+187 antt:schedule_oracle
+163 antt:descent_second_reading
+161 antt:parallel_oracle
+137 antt-elab:beneath
+135 antt:library_session_oracle
+120 antt:coverage_second_reading
+120 antt:grind
+115 antt:printed_types_read_back
+99 antt:one_session_oracle
+94 antt:deep_recursion
+81 antt:cli_out_of_room
+76 antt:fixture_gate
+74 antt:surface_steps_oracle
+56 antt:small_texts
+43 antt:cli_fmt_deep_nest

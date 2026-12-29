@@ -456,35 +456,39 @@ jobs:
           name: mac-seconds
           path: seconds.txt
 
-  # AnTT's test programs, also the long ones. The rest of its gate, `antt/devloop.sh`, runs only on Linux: format and clippy,
-  # the checks of the sources and of its tools, the audit builds, the release build's tests and the doc-tests. The proved
-  # kernel runs on Linux alone too (antt/docs/core-checker.md). It asks for memory with Linux's numbers, in
-  # antt/kernels/proved/store/src/raw.rs, so on a Mac it gets none and answers that a limit is met. It accepts nothing. So
-  # its two packages are left out, and `antt_core_alone` and `antt_core_with_elab`, whose tests ask for that kernel.
-  antt-tests:
+  # AnTT's test programs, also the long ones. It takes a Mac 40 minutes to build them, so one does that for all.
+  antt-build:
     if: github.workflow == 'macOS'
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        part: [1/2, 2/2]
     runs-on: macos-15
-    timeout-minutes: 300
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run AnTT's test programs
-        working-directory: antt
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          brew install --quiet bash coreutils findutils gawk gnu-sed grep
-          tests=tools/par-tests
-          python3 $tests/par_tests.py build programs.json --skip antt-core:antt_core_alone \
-            --skip antt-core:antt_core_with_elab -- --workspace --exclude antt-proved --exclude antt-proved-store
-          time ../rattle/targets/aarch64-macos/tests/shell.sh python3 $tests/par_tests.py run programs.json \
-            --ignored $tests/landing-skip-tests.txt --share "$PART"
+      - run: rattle/targets/aarch64-macos/tests/antt.sh build programs.tar.zst
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-programs
+          path: programs.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  antt-tests:
+    needs: antt-build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: antt-programs
+      - run: rattle/targets/aarch64-macos/tests/antt.sh run programs.tar.zst ${{ matrix.part }}/${{ strategy.job-total }}
 
   # Programs that call C and Rust.
   foreign:
