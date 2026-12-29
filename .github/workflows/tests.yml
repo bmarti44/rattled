@@ -67,10 +67,11 @@ jobs:
           CHECKED_BY: ${{ inputs.checked_by }}
         run: |
           image=$(tools/ci/compiler-inputs image)
-          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt=antt-$image" >> "$GITHUB_OUTPUT"
+          antt=$(tools/ci/compiler-inputs antt)
+          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt=antt-$antt" >> "$GITHUB_OUTPUT"
           if [ "$CHECKED_BY" = main ]; then
             tools/ci/fixed_compiler.py get
-            tools/ci/earlier.py "antt-$image" rattle/build antt || true
+            tools/ci/earlier.py "antt-$antt" rattle/build antt || true
           elif [ "$CHECKED_BY" ]; then
             echo "error: checked_by must be main or empty"
             exit 1
@@ -230,14 +231,15 @@ jobs:
             exit 1
           fi
           image=$(tools/ci/compiler-inputs image)
-          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt_name=antt-$image" >> "$GITHUB_OUTPUT"
+          antt=$(tools/ci/compiler-inputs antt)
+          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt_name=antt-$antt" >> "$GITHUB_OUTPUT"
           tools/ci/get-compiler . "$MODE"
           [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
           [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
           echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           # If no earlier run has AnTT as Bazel built it, each of the jobs that need it builds its own.
-          if [ "$MODE" ] && tools/ci/earlier.py "antt-$image" rattle/build antt; then
+          if [ "$MODE" ] && tools/ci/earlier.py "antt-$antt" rattle/build antt; then
             echo "antt=$(sha256sum < rattle/build/antt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           fi
 

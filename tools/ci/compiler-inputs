@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Adapted from docker/toolchain/inputs-hash in https://github.com/sujayakar/rattle (Apache-2.0).
 #
-# compiler-inputs [image]: prints a hash of what the compiler is built from, in the last commit. With `image` it is only
-# what its image is built from, which Cargo links into it, and what Bazel builds AnTT from. The same inputs give the same
+# compiler-inputs [image|antt]: prints a hash of what the compiler is built from, in the last commit. With `image` it is
+# what Cargo builds its image from, and what Bazel builds AnTT from. With `antt` it is just the latter. Bazel builds the
+# stand-alone program without the compiler's Rust facade or its bootstrap. The same inputs give the same
 # compiler, byte for byte, so one serves every such commit. It reads only git's objects, so uncommitted changes don't
 # count, and neither do the user's settings of git. It leaves out what the bootstrap doesn't read. Some of AnTT's own
 # sources name files in its tests folders, so those count, and so does what a link leads to, wherever that is. The
@@ -16,8 +17,11 @@ tools=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
 paths=(.cargo antt x86-model rattle)
 left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/bootstrap/seed$|rattle/(.*/)?tests/|.*\.md$'
-if [ "${1:-}" = image ]; then
-  paths=(.cargo antt rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
+if [ "${1:-}" = image ] || [ "${1:-}" = antt ]; then
+  paths=(.cargo antt)
+  if [ "$1" = image ]; then
+    paths+=(rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
+  fi
   paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
   left_out+='|antt/(docs|fixtures|lib)/|antt/.*\.(py|sh)$'
 fi
