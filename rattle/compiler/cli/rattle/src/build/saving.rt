@@ -88,6 +88,16 @@ impl Saver {
         }
     }
 
+    /// This process is staying alive to answer later builds, but won't call go_on again.
+    #[never_panics]
+    #[unconfined]
+    pub fn retire(mut self) {
+        self.stop();
+        for mut child in self.ended {
+            let _ = child.wait();
+        }
+    }
+
     /// Call this again and again while nothing is edited.
     #[never_panics]
     #[unconfined]
