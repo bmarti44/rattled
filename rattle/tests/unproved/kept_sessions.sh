@@ -1397,6 +1397,32 @@ END
     ! compgen -G 'untouched.*.partial' > /dev/null || fail 'it made a partial program'
 }
 
+# Once the helper has linked, a failed note is no reason to build a second time.
+failed_note() {
+    title='a note after a successful link'
+    sources
+    mkdir note-home
+    HOME="$PWD/note-home" python3 - "$rattle" "$(helper_name)" "${given[@]}" $(words) << 'END'
+import os, pathlib, subprocess, sys
+
+_, compiler, name, *crates = sys.argv
+command = [compiler, "build", "--unproved", "--incremental", "--disk-cache=on",
+           "--for-session=build:" + name, "--crate-name", "app", "--output", "note", *crates]
+with open(os.devnull, "rb") as read_only:
+    child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=read_only)
+    try:
+        status = child.wait(timeout=20)
+        replies = child.stdout.read().split(b"\0")
+    finally:
+        child.kill()
+        child.wait()
+ready = [frame for frame in replies if frame.startswith(b"ready ")]
+if status != 1 or len(ready) != 1 or any(frame.startswith((b"closed ", b"retried ")) for frame in replies):
+    raise SystemExit(f"expected one link and a failed note: {status}, {replies!r}")
+pathlib.Path(f"note.{int(ready[0].split()[1])}.partial").unlink()
+END
+}
+
 # Make the helper wait while reading a module. A killed process can't flush on exit, so its report
 # of the root file has to be in the pipe already.
 flushed() {
@@ -1446,7 +1472,7 @@ many_files() {
 }
 
 case ${!#} in
-    within) pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
+    within) failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
     first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
     past)
         past --watch empty
