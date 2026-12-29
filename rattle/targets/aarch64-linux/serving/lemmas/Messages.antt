@@ -1,0 +1,218 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A Linux message reads a header, a list and the data, in that order. Only the data reaches the world.
+-- The thread's memory when it makes the call is seen. The bytes described by MIR are bytes.
+
+from Arm64.Execute use Bytes, load, wrap
+from Arm64.State use Registers, reg
+from LinuxProcess.Process use message_reading, reading_message
+from MacosProcess.Calls use Reading, bytes_at, may_be_listed, reading_listed
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_operands.specs.Lemmas.Lists use
+    ArePlain, IsPlainIn, are-sent, behind, list-plain, list_found, loads, no-list, part-plain, reads-listed, same-all
+from Rattle.arm64_operands.specs.Lemmas.Matching use in_second
+from Rattle.linux_serving.specs.Lemmas.Finding use both, only-some
+from RattleBufferLists.Listed use Extras, is_valid_list, list_transfer, listed, loaded_by, word_from
+from RattleBufferLists.Messages use
+    Fields, as_listed, fields_at, find_message, half_from, is_valid_header, message_extras
+from RattleLanguage.Bytes use Range, end_of, range
+from RattleLemmas.Digits use of_digits
+from RattleLinux.Proofs use message_flags, message_row
+from RattleThreads.Kernel use Transfer, bytes_in, sent_from
+from native.Bool use eqb, ltb
+from native.List use drop
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], all, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The header
+
+abbrev loaded_fields : (start : ℕ) → Bytes → Fields
+loaded_fields start seen =
+    let field = λ (offset size : ℕ). load size (wrap (start + offset)) seen in
+    record {
+      address = range (field 0 8) (field 8 4);
+      list = field 16 8;
+      count = field 24 8;
+      control = range (field 32 8) (field 40 8);
+    }
+
+mod _ (seen bytes : Bytes) (start : ℕ) (plain : IsPlainIn seen bytes start 56) where
+  -- No field wraps around the end of the address space.
+  from-header : (offset size : ℕ) → offset < 56 → offset + size ≤ 56
+      → load size (wrap (start + offset)) seen ≡ of_digits 256 (bytes_in bytes (start + offset) size)
+  from-header offset size here fits =
+      let same : wrap (start + offset) ≡ start + offset = omega ((plain (start + offset) omega (omega here)).1) in
+      ap (λ at. load size at seen) same
+      ∙ loads seen bytes size (start + offset) (λ a above below. plain a (omega above) (omega (below, fits)))
+
+  fields-agree : loaded_fields start seen ≡ fields_at bytes start
+  unfolding word_from half_from
+  fields-agree =
+      let same : wrap (start + 0) ≡ start = omega ((plain start omega omega).1) in
+      let peer = ap (λ at. load 8 at seen) same
+        ∙ loads seen bytes 8 start (λ a above below. plain a above (omega below)) in
+      λ i. record {
+        address = range (peer i) (from-header 8 4 omega omega i);
+        list = from-header 16 8 omega omega i;
+        count = from-header 24 8 omega omega i;
+        control = range (from-header 32 8 omega omega i) (from-header 40 8 omega omega i);
+      }
+
+abbrev by_fields : (fills : Bool) (descriptor header flags : ℕ) → Fields → Bytes → Option Reading
+by_fields fills descriptor header flags it =
+    reading_message fills descriptor header flags it.address.start it.address.size it.list it.count
+      it.control.start it.control.size
+
+in-words : (fills : Bool) (word : ℕ → ℕ) (now : Registers) (seen bytes : Bytes)
+    → ((index : ℕ) → index < 3 → reg now index ≡ word index)
+    → IsPlainIn seen bytes (word 1) 56
+    → message_reading fills now seen
+      ≡ by_fields fills (word 0) (word 1) (word 2 % 2 ^ 32) (fields_at bytes (word 1)) seen
+in-words fills word now seen bytes same plain =
+    (λ i. by_fields fills (same 0 omega i) (same 1 omega i) (same 2 omega i % 2 ^ 32)
+      (loaded_fields (same 1 omega i) seen) seen)
+    ∙ ap (λ it. by_fields fills (word 0) (word 1) (word 2 % 2 ^ 32) it seen)
+        (fields-agree seen bytes (word 1) plain)
+
+-- ## What a message has besides its list
+
+abbrev contents : Bytes → Range → List ℕ
+contents seen part = bytes_at part.size part.start seen
+
+abbrev extended : (fills : Bool) (header : Range) (extras : Extras) (seen : Bytes) → Reading → Reading
+extended fills header extras seen own = record own {
+  sent = own.sent ++ map (contents seen) extras.sent;
+  reads = header ∷ own.reads ++ extras.sent;
+  fills = own.fills ++ cond fills extras.filled [];
+}
+
+abbrev finish : (fills : Bool) (header : Range) (extras : Extras) (seen : Bytes) → Option Reading → Option Reading
+finish fills header extras seen found = elim found [
+  | some own ↦ cond (all own.fills (may_be_listed true header)) (some (extended fills header extras seen own)) none
+  | none ↦ none
+]
+
+-- MIR gives the extra arguments, address and return fields for each direction, with or without a peer.
+by-extras : (fills is_null : Bool) (word : ℕ → ℕ) (it : Fields) (seen : Bytes)
+    → message_flags fills (word 2 % 2 ^ 32) ≡ true
+    → eqb (end_of it.control) 0 ≡ true
+    → eqb it.address.start 0 || ltb 0 it.address.size ≡ true
+    → eqb it.address.start 0 ≡ is_null
+    → let extras = message_extras fills word is_null it.address in
+      by_fields fills (word 0) (word 1) (word 2 % 2 ^ 32) it seen
+      ≡ finish fills (range (word 1) 56) extras seen (reading_listed fills (word 0) it.list it.count extras.options seen)
+by-extras true true _ _ _ flags empty size is = rw (flags, empty, size, is)
+by-extras true false _ _ _ flags empty size is = rw (flags, empty, size, is)
+by-extras false true _ _ _ flags empty size is = rw (flags, empty, size, is)
+by-extras false false _ _ _ flags empty size is = rw (flags, empty, size, is)
+
+-- The data sent after the list includes the peer's bytes on a send, or its length on a receive.
+sent-by : (fills : Bool) (seen : Bytes) (buffers : List Range)
+    → cond fills [] (map (contents seen) buffers) ≡ map (contents seen) (cond fills [] buffers)
+sent-by true _ _ = refl
+sent-by false _ _ = refl
+
+filled-by : (fills : Bool) (buffers more : List Range)
+    → cond fills buffers [] ++ cond fills more [] ≡ cond fills (buffers ++ more) []
+filled-by true _ _ = refl
+filled-by false _ _ = refl
+
+-- ## Agreement of the whole request
+
+pub record ReadsMessage (filling : Bool) (now : Registers) (seen bytes : Bytes) (it : Transfer) : Type 0 where
+  pub read : Reading
+  pub is_read : message_reading filling now seen ≡ some read
+  pub name : (message_row filling).name ≡ it.name
+  pub arguments : read.arguments ≡ it.arguments
+  pub sent : read.sent ≡ drop it.unshown (sent_from bytes it)
+  pub reads : read.reads ≡ it.sent
+  pub fills : read.fills ≡ it.filled
+
+mod _ (fills : Bool) (word : ℕ → ℕ) (now : Registers) (seen bytes : Bytes) where
+  abbrev header : Range
+  header = range (word 1) 56
+
+  abbrev fields : Fields
+  fields = fields_at bytes (word 1)
+
+  abbrev own : ℕ → ℕ
+  own = as_listed fills word fields
+
+  abbrev extras : Extras
+  extras = message_extras fills word (eqb fields.address.start 0) fields.address
+
+  abbrev buffers : List Range
+  buffers = listed bytes fields.count fields.list
+
+  abbrev the_list : Range
+  the_list = range fields.list (16 * fields.count)
+
+  abbrev visible : List Range
+  visible = cond fills [] buffers ++ extras.sent
+
+  abbrev transfer : Transfer
+  transfer = list_transfer fills extras own bytes
+
+  abbrev listed_read : Reading
+  listed_read = list_found fills seen (word 0) fields.list fields.count extras.options buffers
+
+  abbrev whole : Reading
+  whole = extended fills header extras seen listed_read
+
+  -- Both the header and list go into the ranges read, including when the peer is absent.
+  assembled : ((index : ℕ) → index < 3 → reg now index ≡ word index)
+      → message_flags fills (word 2 % 2 ^ 32) ≡ true
+      → is_valid_header fills word fields bytes ≡ true
+      → is_valid_list fills own bytes ≡ true
+      → ArePlain seen bytes transfer.sent
+      → ReadsMessage fills now seen bytes transfer
+  assembled same flags valid allowed plain =
+      let front = cond (eqb (16 * fields.count) 0) [] [ the_list ] in
+      let after : ArePlain seen bytes (front ++ visible) =
+        λ at inside. plain at (in_second [ header ] (front ++ visible) at inside) in
+      let shown : ArePlain seen bytes visible =
+        λ at inside. after at (in_second front visible at inside) in
+      let address_ok = eqb fields.address.start 0 || ltb 0 fields.address.size in
+      let (has_fields, misses) = both {a = eqb (end_of fields.control) 0 && address_ok} valid in
+      let (empty, size) = both {a = eqb (end_of fields.control) 0} has_fields in
+      let passes : all listed_read.fills (may_be_listed true header) ≡ true =
+        same-all (may_be_listed true header) listed_read.fills ∙ misses in
+      let loaded = loaded_by extras own in
+      let data_in = λ (part : Range). bytes_in bytes part.start part.size in
+      record {
+        read = whole;
+        is_read =
+            in-words fills word now seen bytes same (part-plain seen bytes header (front ++ visible) plain)
+            ∙ by-extras fills (eqb fields.address.start 0) word fields seen flags empty size refl
+            ∙ ap (finish fills header extras seen) (reads-listed fills seen bytes own extras.options allowed
+                (list-plain seen bytes fields.list fields.count visible after))
+            ∙ ap (λ ok. cond ok (some whole) none) passes;
+        name = refl;
+        arguments = refl;
+        sent =
+            ap (λ sent. sent ++ map (contents seen) extras.sent) (sent-by fills seen buffers)
+            ∙ sym (map-append (contents seen) (cond fills [] buffers) extras.sent)
+            ∙ are-sent seen bytes visible shown
+            ∙ sym (behind data_in loaded visible);
+        reads =
+            ap (header ∷◌) (
+              append_assoc (cond (eqb fields.count 0) [] [ the_list ]) (cond fills [] buffers) extras.sent
+              ∙ ap (λ empty. cond empty [] [ the_list ] ++ visible) (sym (no-list fields.count)));
+        fills = filled-by fills buffers extras.filled;
+      }
+
+  pub reads-message : (it : Transfer)
+      → ((index : ℕ) → index < 3 → reg now index ≡ word index)
+      → message_flags fills (word 2 % 2 ^ 32) ≡ true
+      → find_message fills word bytes ≡ some it
+      → ArePlain seen bytes it.sent
+      → ReadsMessage fills now seen bytes it
+  reads-message it same flags found plain =
+      let checks = is_valid_header fills word fields bytes in
+      let (valid, is_it) = only-some (checks && is_valid_list fills own bytes) found in
+      let (header_ok, list_ok) = both {a = checks} valid in
+      subst (ReadsMessage fills now seen bytes) is_it
+        (assembled same flags header_ok list_ok (subst⁻¹ (λ (t : Transfer). ArePlain seen bytes t.sent) is_it plain))
