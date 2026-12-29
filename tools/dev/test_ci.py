@@ -880,15 +880,27 @@ esac
         there, said = trial(6, silent=f"/{kept[0][0]['id']}/zip")
         self.assertEqual(there.keys(), {first, second})
         self.assertIn("What run 5 kept is refused: ", said)
-        # If the size doesn't tell, it stops after one that adds nothing.
-        kept[1][0]["size_in_bytes"] += 1
-        kept[2][0]["size_in_bytes"] += 2
-        self.assertIn("Fetched 2 kept proofs for this compiler: 2 artifacts, ", trial(6)[1])
-        # Beyond this size it fetches no more.
-        with mock.patch.object(kept_proofs, "MOST_BYTES", kept[0][0]["size_in_bytes"]):
-            self.assertIn("Fetched 2 kept proofs for this compiler: 1 artifacts, ", trial(7)[1])
-        with mock.patch.object(kept_proofs, "MOST_BYTES", kept[0][0]["size_in_bytes"] - 1):
-            self.assertEqual(trial(7)[0], {})
+        # The largest comes first, however old it is, and one that adds nothing doesn't end it.
+        kept.clear()
+        trial(1, made=[(first, core), (second, std), (third, alloc)], silent="per_page=100")
+        for run in (2, 3):
+            trial(run, made=[(first, core)], silent="per_page=100")
+        for artifact, size in zip(kept, (11, 10, 90)):
+            artifact[0]["size_in_bytes"] = size
+        there, said = trial(4)
+        self.assertEqual(there, {first: f"{core} of 3", second: f"{std} of 1", third: f"{alloc} of 1"})
+        self.assertIn("Fetched 3 kept proofs for this compiler: 3 artifacts, ", said)
+        # Beyond this number, or this size, it fetches no more, but a smaller one still fits.
+        for limit, most, fetched, found in (
+            ("MOST", 1, 1, {first, second, third}),
+            ("MOST_BYTES", 100, 2, {first, second, third}),
+            ("MOST_BYTES", 89, 2, {first}),
+            ("MOST_BYTES", 9, 0, set()),
+        ):
+            with self.subTest(limit, most=most), mock.patch.object(kept_proofs, limit, most):
+                there, said = trial(4)
+                self.assertEqual(there.keys(), found)
+                self.assertIn(f"Fetched {len(found)} kept proofs for this compiler: {fetched} artifacts, ", said)
 
     def test_only_trials_take_kept_proofs(self):
         root = CI.parents[1]

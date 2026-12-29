@@ -33,7 +33,8 @@ import earlier
 
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 KEPT, PACKED, MAKERS = "build/checked", "build/checked-proofs", "build/checked-makers.json"
-# The newest have most of what a trial needs, and fetching takes time. All proofs of one compiler are 454 MB.
+# Each run keeps only what it made, so the largest has most of what a trial needs, and the newest the rest. Fetching takes
+# time. All proofs of one compiler are 454 MB. Of the same entry the newest counts, since it was made again if one was damaged.
 MOST, MOST_BYTES = 20, 1_000_000_000
 WRONG = (OSError, ValueError, KeyError, subprocess.CalledProcessError, tarfile.TarError, zipfile.BadZipFile)
 
@@ -65,20 +66,22 @@ def unpack(archive, folder):
 
 def get(rattle):
     """Never fails for what GitHub says or has, since a trial can make all of it itself."""
-    kept, makers = rattle / KEPT, {}
+    kept, makers, ages = rattle / KEPT, {}, {}
     kept.mkdir(parents=True)
     began, sizes, unpacked = time.monotonic(), [], set()
     try:
-        artifacts = earlier.artifacts(name(rattle))[:MOST]
+        artifacts = list(enumerate(earlier.artifacts(name(rattle))))  # the newest has 0
+        largest = max(artifacts, key=lambda it: it[1]["size_in_bytes"], default=None)  # of several the newest
+        artifacts = sorted(artifacts, key=lambda it: it is not largest)[:MOST]
     except WRONG as error:
         earlier.tell(f"GitHub doesn't say what was kept, so nothing is taken: {error}")
         artifacts = []
-    for artifact in artifacts:
+    for age, artifact in artifacts:
         run, size = artifact["workflow_run"], artifact["size_in_bytes"]
         if size in unpacked:
             continue  # of trials that ran side by side, each made and kept the same
         if sum(sizes) + size > MOST_BYTES:
-            break
+            continue
         sizes.append(size)
         with tempfile.TemporaryDirectory(dir=rattle / "build") as folder:
             try:
@@ -89,12 +92,10 @@ def get(rattle):
                 earlier.tell(f"What run {run['id']} kept is refused: {error}")
                 continue
             unpacked.add(size)
-            new = [entry for entry in entries.iterdir() if entry.stem not in makers]  # of the others a newer one is there
-            for entry in new:
-                entry.rename(kept / entry.name)
-                makers[entry.stem] = f"run {run['id']} at {run['head_sha']}"
-        if not new:
-            break  # an older one most likely adds nothing either
+            for entry in entries.iterdir():
+                if age < ages.get(entry.stem, age + 1):
+                    entry.replace(kept / entry.name)
+                    ages[entry.stem], makers[entry.stem] = age, f"run {run['id']} at {run['head_sha']}"
     (rattle / MAKERS).write_text(json.dumps(makers), encoding="utf-8")
     about = f"{len(sizes)} artifacts, {sum(sizes) // 1_000_000} MB, in {time.monotonic() - began:.0f} s"
     earlier.tell(f"Fetched {len(makers)} kept proofs for this compiler: {about}")
