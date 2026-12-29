@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `named`.
 
 //! Whole programs as MIR, for tests of what comes after the front end.
 
@@ -11,7 +12,7 @@ use codegen::{Named, Unit};
 pub use generated::generated;
 use mir_library::Bodies;
 pub use written::{
-    cold, deep, exposed, fetches, fixed, larger, pointing, uncalled, with_kernel,
+    cold, deep, exposed, fetches, fixed, larger, named, pointing, uncalled, with_kernel,
     with_large_copies, with_many_parts, with_scopes, with_thread_locals, without_core, written,
 };
 
