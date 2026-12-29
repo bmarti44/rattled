@@ -1,0 +1,95 @@
+# Throwaway: does the stage 1 of an older release build today's sources to the same bytes as a build from nothing did?
+name: Source trial
+on:
+  push:
+    branches: ["trial/source-**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+env:
+  GIVEN: fa05c823f8fc06f4b84e2ccec85deaad887f106b1888ab3a33191a9860458e31
+  FROM_NOTHING: 35278ca5fde417998777f47b6a749cff9175b9f19cf213330632cc0403b538c9
+jobs:
+  older-seed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: v0.2.0
+          ref: 7bd48fa9346600e064c50120559c7b78a9c7f5dd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: v0.1.0
+          ref: 5255d2786b48ea87e74c9af9cf01b3035bc7471c
+      - run: grep -m1 'model name' /proc/cpuinfo
+      - run: src/tools/ci/make-room 16
+      - name: Get the stage 1 that run 52363612890 made from nothing of today's sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52363612890 --repo "$GITHUB_REPOSITORY" --name whole --dir given
+          zstd -dq given/seed.zst -o given/bootstrap
+          echo "$GIVEN  given/bootstrap" | sha256sum --check
+          chmod +x given/bootstrap
+      - name: Make the older ones
+        run: |
+          mkdir seeds
+          for it in v0.2.0 v0.1.0; do
+            echo "== $it"
+            bash src/trial/old-seed.sh $it given/bootstrap seeds/$it || touch "seeds/$it.failed"
+          done
+          ls -l seeds
+          [ -e seeds/v0.2.0 ]
+      - name: Build today's sources from the seed of v0.2.0
+        run: |
+          sum=$(sha256sum < seeds/v0.2.0 | cut -d ' ' -f 1)
+          zstd -q seeds/v0.2.0 -o seeds/v0.2.0.zst
+          echo "$sum 7bd48fa9346600e064c50120559c7b78a9c7f5dd none" >> src/rattle/bootstrap/seed
+          (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
+          export SEED_URL=file://$PWD/seeds/v0.2.0.zst
+          python3 -I src/trial/busy.py busy &
+          sampler=$!
+          src/tools/ci/measure.py bootstrap src/rattle/bootstrap.sh --seed 2>&1 |
+            while IFS= read -r line; do printf '%(%H:%M:%S)T %s\n' -1 "$line"; done | tee log
+          kill $sampler
+          python3 -I src/trial/stages.py busy log
+      - name: Compare
+        run: |
+          cd src/rattle/build
+          sha256sum rattle stage1/bootstrap seed ../../../given/bootstrap
+          ! cmp stage1/bootstrap seed || echo "TODAY'S STAGE 1 IS THE OLDER SEED ITSELF"
+          ! cmp stage1/bootstrap ../../../given/bootstrap || echo "STAGE 1 IS AS FROM NOTHING"
+          [ "$(sha256sum < rattle)" = "$FROM_NOTHING  -" ]
+          echo "THE SAME COMPILER as from nothing, from the seed of v0.2.0"
+      - name: Stages 1 and 2 from the seed of v0.1.0
+        run: |
+          [ -e seeds/v0.1.0 ]
+          cd src/rattle
+          source bootstrap/steps.sh
+          mkdir -p build/older1 build/older2
+          compile ../../seeds/v0.1.0 build/older1 compiler/cli/bootstrap
+          link ../../seeds/v0.1.0 build/older1 bootstrap
+          sha256sum build/older1/bootstrap
+          compile_with_prover build/older1/bootstrap build/older2
+          link build/older1/bootstrap build/older2 rattle --image $quick_image
+          diff --recursive --brief build/stage2 build/older2
+          echo "THE SAME STAGE 2 from the seed of v0.1.0"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: older-seed
+          path: |
+            busy
+            log
+            seeds/*.zst
+          if-no-files-found: ignore
