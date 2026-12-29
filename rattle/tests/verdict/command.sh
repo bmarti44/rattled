@@ -41,6 +41,9 @@ edited tests/prover/axioms/digits/src/lib.rt 's/^    10$/    9/' refused "a proo
   "Checking the theorem of //tests/prover/axioms/digits:digits failed"
 package=tests/prover/axioms/small axioms="axioms: Postulates.digit Prim.Axiom.lem"
 passes
+# The checker is built last. Its files are of the same commit as all else, in a folder beside Bazel's.
+# shellcheck disable=SC2016 # the stand-in for Bazel expands it
+refused "antt-core doesn't build" "antt-core" 'rm "$(dirname "${2#*=}")/rattled/antt/crates/antt-core/src/main.rs"'
 edited targets/x86_64-linux/verdict.txt '/^system:/d' refused "has to say once: system" ""
 
 # What isn't in the commit is refused, whatever git's settings say.
