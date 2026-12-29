@@ -98,7 +98,9 @@ same() {
   cmp "build/kept/$(basename "$1")" "$1"
 }
 
-# The program of the proof checker writes one table here, so what counts is how soon it is built. A release publishes it.
+# The program of the proof checker writes one table here, so what counts is how soon it is built. The one that is published in
+# ….kept.tar.zst is optimized, though not at link time, unless a build from a seed made it. A build with `release` passes on
+# the one that it took. Each will do here, and nothing else takes it: pack-release builds the one that a release gives out.
 quick=(--config profile.release.opt-level=0)
 [ "$mode" != release ] || quick=()
 
