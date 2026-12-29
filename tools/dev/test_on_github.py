@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """tools/ci/tests.py puts each target into one part and records each failure. ./dev test shows the first."""
 
+import importlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -12,6 +14,8 @@ from unittest import mock
 
 import on_github
 from on_github import tests as upstream
+
+first = importlib.import_module("before_a_merge")  # beside tests.py, whose folder on_github has added
 
 WEIGHTS = {f"//{folder}:{name}_test": weight for folder in "abcdefg" for name, weight in (("x", 1), ("y", 10), ("z", 3))}
 LOG = "\n".join(
@@ -358,6 +362,134 @@ class OnGithub(unittest.TestCase):
 def answer(status, conclusion="", commit="mine", code=0):
     text = json.dumps({"status": status, "conclusion": conclusion, "headSha": commit})
     return subprocess.CompletedProcess([], code, stdout=text, stderr="no network")
+
+
+class BeforeAMerge(unittest.TestCase):
+    def graph(self, *steps):
+        """Bazel's list of steps, each with its kind, its target, what it writes, and the files that it reads."""
+        files = {file: number for number, file in enumerate(sorted({it for step in steps for it in (step[2], *step[3])}), 1)}
+        targets = {label: number for number, label in enumerate(sorted({step[1] for step in steps}), 1)}
+        return {
+            "targets": [{"id": number, "label": label} for label, number in targets.items()],
+            "actions": [
+                {"mnemonic": kind, "targetId": targets[label], "outputIds": [files[output]], "inputDepSetIds": [2 * number + 2]}
+                for number, (kind, label, output, _) in enumerate(steps)
+            ],
+            # Each step's files are a set within a set, as Bazel has them.
+            "depSetOfFiles": [
+                piece
+                for number, step in enumerate(steps)
+                for piece in (
+                    {"id": 2 * number + 1, "directArtifactIds": [files[it] for it in step[3]]},
+                    {"id": 2 * number + 2, "transitiveDepSetIds": [2 * number + 1]},
+                )
+            ],
+        }
+
+    def test_a_test_that_needs_a_proof_waits(self):
+        graph = self.graph(
+            ("RattleTheorem", "//a:x", "x.theorem", ["x.rt"]),
+            ("RattleVerdict", "//a:x", "x", ["x.theorem"]),
+            ("RattleBodies", "//a:x", "x.rtb", ["x.rt"]),
+            ("RattleEarly", "//a:x_test", "x.early", ["x.rtb"]),
+            ("TestRunner", "//a:x_test", "1.log", ["x.early"]),
+            ("TestRunner", "//a:verdict_test", "2.log", ["x"]),
+            ("TestRunner", "//a:sharded_test", "3.log", ["x.rtb"]),
+            ("TestRunner", "//a:sharded_test", "4.log", ["x.rtb", "x"]),
+        )
+        self.assertEqual(first.without_proofs(graph), {"//a:x_test"})
+
+    def test_what_the_set_has(self):
+        kinds = {"//a:x": "_library", "//a/b:y": "_binary", "//a/b:y_test": "_run_test", "//c:z": "_library"}
+        rules = {label: rule(kind) for label, kind in kinds.items()} | dict.fromkeys(first.LIBRARY, rule("_library"))
+        rules |= dict.fromkeys((*upstream.COMPILERS, *upstream.LONG), rule("_binary"))
+        always = {*first.LIBRARY, *first.FIRST, "//c:z_test"}
+        compiler, arm64 = upstream.COMPILERS[0], "//targets/cpu/arm64/x:x"
+        for files, more, later in (
+            ([], set(), []),
+            (["docs/a.md", "README.md", "rattle/README.md"], set(), []),
+            (["rattle/a/b/src/deep/main.rt"], {"//a/b:y"}, ["//a/b:y_test"]),
+            (["rattle/a/specs/X.antt", "rattle/a/b/BUILD.bazel"], {"//a:x", "//a/b:y"}, ["//a/b:y_test"]),
+            ([f"rattle/{compiler[2:].partition(':')[0]}/src/main.rt"], set(), [compiler]),  # its proof takes an hour
+            (["rattle/targets/cpu/arm64/x/src/lib.rt", "rattle/a/b/z"], {"//a/b:y"}, [arm64, "//a/b:y_test"]),
+        ):
+            found = first.chosen(rules, [arm64], {"//c:z_test", upstream.LONG[0]}, files)
+            self.assertEqual(found, (sorted(always | more), later), files)
+
+    def test_what_the_set_leaves_open_is_said(self):
+        found = {"//a:x_test": {"status": "PASSED"}, "//a:y_test": {"status": "FAILED"}}
+        lines = first.said(found, ["//b:b"])
+        self.assertTrue(lines[0].startswith("FAIL 2 targets"))
+        self.assertEqual(lines[1], first.WORDS)
+        self.assertEqual((lines[-2], lines[-1]), ("- `//b:b`", "- FAILED: `//a:y_test`"))
+        self.assertNotIn("AVX-512", "".join(lines))
+        found["//a:y_test"]["status"] = upstream.NOT_RUN
+        lines = first.said(found, [])
+        self.assertTrue(lines[0].startswith("PASS"))
+        self.assertIn("only built here", lines[2])
+        self.assertEqual(len(lines), 3)
+
+    def test_the_first_part_and_the_rest_are_two_builds_in_one_place(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        rules = {label: rule("_run_test") for label in ("//a:x_test", "//b:y_test")}
+        known = {"all_targets": lambda _: rules, "features": set, "query": lambda _: [], "COMPILERS": (), "LONG": ()}
+        commands = []
+
+        def choose(_, base):
+            self.assertEqual(base, "main")
+            Path(first.LATER).write_text("[]")
+            return ["//b:y_test"]
+
+        def bazel(command, **_):
+            self.assertEqual(Path("events.json").read_bytes(), b"")  # so nothing of an earlier Bazel is counted
+            commands.append(command)
+            asked = Path("targets").read_text().split()
+            Path("events.json").write_text("\n".join(json.dumps(summary(label)) for label in asked))
+            return mock.Mock(returncode=0)
+
+        with (
+            mock.patch.multiple(upstream, **known),
+            mock.patch.object(first, "choose", choose),
+            mock.patch.object(upstream.subprocess, "run", bazel),
+        ):
+            self.assertFalse(upstream.main("first", "main"))
+            self.assertFalse(upstream.main("1", "1"))
+        early, whole = commands
+        self.assertEqual({*first.EARLY, *upstream.EVERYTHING} - {*early}, set())
+        self.assertLessEqual({*upstream.EVERYTHING}, {*whole})
+        self.assertEqual([word for word in whole if word in first.EARLY or word.startswith("--define")], [])
+        self.assertEqual([*json.loads(Path("first.json").read_text())], ["//b:y_test"])
+        # The last job counts the whole run's results alone, so what comes first can't stand for a target that is missing.
+        self.assertEqual(sorted(upstream.gathered(".")[0]), [*rules])
+
+    def test_the_job_that_a_merge_waits_for(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        Path("first").mkdir()
+        good, bad = {"//a:x_test": {"status": "PASSED"}}, {"//a:x_test": {"status": "FAILED"}}
+        kept = [{"name": first.KEPT, "status": "completed", "conclusion": "success"}]
+        ends = {"name": "test (1)", "status": "completed", "steps": []}
+        runs = {"name": "test (1)", "status": "in_progress"}
+        for jobs, result, red in (
+            ([[], [runs | {"steps": []}], [runs | {"steps": kept}]], good, False),
+            ([[runs | {"steps": kept}]], bad, True),
+            ([[ends]], good, True),
+            ([[runs | {"steps": [kept[0] | {"conclusion": "failure"}]}]], good, True),
+        ):
+            Path("first/first.json").write_text(json.dumps(result))
+            Path("first", first.LATER).write_text('["//b:b"]')
+            answers = iter(jobs)
+            answer = lambda *words, answers=answers: json.dumps({"jobs": next(answers)}) if words[0] == "api" else ""  # noqa: E731
+            run = {"GITHUB_REPOSITORY": "a/b", "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
+            with mock.patch.object(first, "ask", answer), mock.patch.object(first.time, "sleep"), mock.patch.dict(os.environ, run):
+                self.assertEqual(bool(first.main()), red)
+        workflow = (upstream.RATTLE.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count(f"- name: {first.KEPT}\n"), 1)
+        self.assertEqual(workflow.count("name: before a merge\n"), 1)
+        kept = workflow.partition(f"- name: {first.KEPT}\n")[2].partition("\n\n")[0]
+        for line in ("name: first", "overwrite: true", "first.json", first.LATER):
+            self.assertRegex(kept, rf"(?m)^ +{re.escape(line)}( #|$)")
 
 
 class Waiting(unittest.TestCase):

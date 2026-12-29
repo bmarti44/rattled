@@ -935,10 +935,39 @@ esac
         words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
-        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial"})
+        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial", "before-a-merge"})  # the last has only what `test` said
         # A run has either the trial or all the others.
         conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}
-        self.assertEqual(conditions, {name: ["${{ !inputs.targets }}"] for name in jobs} | {"trial": ["${{ inputs.targets }}"]})
+        # ./dev merge reads the two last ones. GitHub skips a job if one that it needs has failed, unless its condition names
+        # a status, and a whole run that failed would then look like one of a few targets.
+        others = {
+            "trial": "${{ inputs.targets }}",
+            "before-a-merge": "${{ !cancelled() && !inputs.targets && inputs.machine }}",
+            "all-tests": "${{ !cancelled() && !inputs.targets }}",
+        }
+        conditions = {name: [condition.partition(" #")[0] for condition in found] for name, found in conditions.items()}
+        self.assertEqual(conditions, {name: [others.get(name, "${{ !inputs.targets }}")] for name in jobs})
+        # A compiler from other sources would make every test worthless, so a merge waits for the comparison too.
+        self.assertRegex(jobs["before-a-merge"], r"\n    needs: \[compiler, same-compiler\]( #|\n)")
+        checks = []
+        for name in ("before-a-merge", "all-tests"):
+            first = jobs[name].partition("    steps:\n")[2].partition("\n\n")[0]
+            self.assertIn("          NEEDS: ${{ toJSON(needs) }}\n", first)
+            self.assertNotRegex(first, r"\bif:|continue-on-error")
+            checks.append(first)
+        self.assertEqual(*checks)
+        script = textwrap.dedent(checks[0].partition("        run: |\n")[2])
+        for results, passes in (
+            (["success", "success"], True),
+            (["success", "failure"], False),
+            (["skipped", "success"], False),
+            (["cancelled"], False),
+            ([], False),
+        ):
+            needs = json.dumps({f"job-{number}": {"result": result, "outputs": {}} for number, result in enumerate(results)})
+            environment = {"PATH": os.environ["PATH"], "NEEDS": needs}
+            ended = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=environment, capture_output=True)
+            self.assertEqual(ended.returncode == 0, passes, (results, ended.stderr))
         # The run of all tests may take a trial's compiler, also of one whose tests fail or still run.
         steps = re.findall(r"^      - name: (.*)$", jobs["trial"], re.MULTILINE)
         self.assertLess(steps.index("Keep this commit's compiler"), steps.index("Test"))
