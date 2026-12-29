@@ -26,7 +26,7 @@ use std::process::{self, Output, Stdio};
 #[never_panics]
 #[unconfined]
 pub fn run(arguments: &Arguments<'_>, starter: &Starter, answered: Option<Session>) -> Result<(), String> {
-    let mut waits = answered.is_some();
+    let mut waits = answered.as_ref().is_some_and(|it| !it.owes_reply);
     let mut session = answered.unwrap_or(Session::new());
     let turns = Turns::new();
     loop {
@@ -45,6 +45,9 @@ pub fn run(arguments: &Arguments<'_>, starter: &Starter, answered: Option<Sessio
 
 #[derive(Drop)]
 pub struct Session {
+    /// An edit has already been seen but has no answer yet. Its paths still matter if the
+    /// first process to try the edit stops before it can tell us what it read.
+    pub(super) owes_reply: bool,
     /// What the last build has looked at. It stays empty if lines tell when to build.
     watch: Watch,
     /// Why a build had no cache. The session says each of these once.
@@ -72,6 +75,7 @@ impl Session {
     #[never_panics]
     fn new() -> Self {
         Session {
+            owes_reply: false,
             watch: Watch::new(),
             reasons: Vec::new(),
             needs: 0,
@@ -82,6 +86,14 @@ impl Session {
             },
             retried: None,
         }
+    }
+
+    #[never_panics]
+    pub fn after_edit(watch: Watch) -> Self {
+        let mut session = Session::new();
+        session.watch = watch;
+        session.owes_reply = true;
+        session
     }
 
     /// Has a process build the program if at least half the source crates have files.
@@ -133,7 +145,7 @@ impl Session {
     #[never_panics]
     #[unconfined]
     pub fn has_said(&mut self, reply: &Reply) -> bool {
-        self.last.is_like(reply) && !self.watch.has_changed()
+        !self.owes_reply && self.last.is_like(reply) && !self.watch.has_changed()
     }
 
     /// The warm build may have replaced the last program just before running out of room.
@@ -147,7 +159,7 @@ impl Session {
         starter: &Starter,
         published: Option<FileStamp>,
     ) -> Result<(), String> {
-        if self.published == published {
+        if self.owes_reply || self.published == published {
             return Ok(());
         }
         self.published = published;
