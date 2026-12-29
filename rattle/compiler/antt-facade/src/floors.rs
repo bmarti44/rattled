@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: they can be hashed.
 
 //! Finds each generated definition's lower bound on the logic's level.
 //!
@@ -9,6 +10,8 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::hash::Hash;
+use std::hash::Hasher;
 
 use antt_terms::store::FixedState;
 
@@ -38,10 +41,20 @@ pub(crate) struct Floors(Map<Vec<String>, Map<String, Floor>>);
 type Map<K, V> = HashMap<K, V, FixedState>;
 
 /// An author's item `f` in the first library has the type `f` + suffix in the second.
+#[derive(Hash)]
 pub(crate) struct TypedBy {
     pub(crate) written: Path,
     pub(crate) generated: Path,
     pub(crate) suffix: String,
+}
+
+/// In their names' order, since these maps have none to go by.
+impl Hash for Floors {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Floors(all) = self;
+        let sorted = all.iter().map(|(module, items)| (module, BTreeMap::from_iter(items)));
+        BTreeMap::from_iter(sorted).hash(state);
+    }
 }
 
 impl Floors {

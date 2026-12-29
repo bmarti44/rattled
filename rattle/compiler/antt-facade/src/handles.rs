@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: they can be hashed.
 
 //! antt's numbers for the locations in generated modules.
 //!
@@ -25,6 +26,14 @@ pub(crate) struct Handles {
     taken: HashMap<u32, u32>,
     /// The location id of what an author wrote in a definition, by the definition's number.
     written: HashMap<u32, u32>,
+}
+
+/// In the numbers' order, since these maps have none.
+impl Hash for Handles {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Handles { taken, written } = self;
+        (BTreeMap::from_iter(taken), BTreeMap::from_iter(written)).hash(state);
+    }
 }
 
 impl Handles {

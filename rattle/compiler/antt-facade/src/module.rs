@@ -616,7 +616,7 @@ impl Fingerprint {
 pub(crate) struct Bytes(Vec<u8>);
 
 /// The SHA-256 of some bytes, and how many they are.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Hash)]
 pub(crate) struct Sum {
     digest: [u8; 32],
     length: usize,

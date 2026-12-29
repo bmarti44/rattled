@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a file knows whether it is from `lemmas/`.
+// Changed by the Rattled project: a file knows whether it is from `lemmas/`, and files can be hashed.
 
 //! The libraries that antt gets from memory, each as a plug-in.
 
@@ -43,7 +43,7 @@ pub(crate) struct Library {
     /// The libraries that are set apart, and which it may name.
     pub(crate) sees: BTreeSet<String>,
     /// By module, those that antt has asked for. The library no longer changes by then.
-    identities: Mutex<BTreeMap<String, String>>,
+    pub(crate) identities: Mutex<BTreeMap<String, String>>,
 }
 
 pub(crate) enum Source {
@@ -238,8 +238,10 @@ fn no_syntax(bracket: &Bracket<'_>) -> Refusal {
 }
 
 /// The files of a library, by what follows the library's name in their modules' names.
+#[derive(Hash)]
 pub struct Files(BTreeMap<String, Vec<File>>);
 
+#[derive(Hash)]
 pub(crate) struct File {
     pub(crate) text: String,
     pub(crate) location_id: u32,

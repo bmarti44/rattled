@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe some of its definitions.
+// Changed by the Rattled project: a check can describe some of its definitions, and say what it hands to antt.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -90,7 +90,7 @@ pub struct Project {
     /// The interfaces' libraries that each later check has without this one.
     pub(crate) shared: BTreeSet<String>,
     /// The layered modules that this one exports as they came.
-    passed_on: BTreeSet<String>,
+    pub(crate) passed_on: BTreeSet<String>,
     pub(crate) records: Records,
     pub(crate) libraries: Vec<Library>,
     pub(crate) exports: BTreeSet<String>,
@@ -101,14 +101,14 @@ pub struct Project {
     /// Those that [`Report::described`] is to have.
     pub(crate) described: Vec<(String, String)>,
     pub(crate) handles: Handles,
-    redirects: BTreeMap<Path, Path>,
+    pub(crate) redirects: BTreeMap<Path, Path>,
     /// Those of the interfaces' items.
-    floors: Floors,
+    pub(crate) floors: Floors,
     pub(crate) homes: Homes,
     /// What the stand-ins pass on, in antt's form.
     pub(crate) stand_in_tables: Vec<Vec<u8>>,
-    typed_by: Vec<TypedBy>,
-    greater_number: Option<(Path, String)>,
+    pub(crate) typed_by: Vec<TypedBy>,
+    pub(crate) greater_number: Option<(Path, String)>,
     /// Whether a library may name only what it imports. antt's tables of the rest grow with the square of
     /// their count, and only messages read them.
     pub(crate) has_few_mounts: bool,
