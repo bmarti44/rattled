@@ -10,8 +10,10 @@ failed=0
 
 # As in a release that Bazel made, links lead to the files.
 mkdir "$work/one" "$work/two"
-cp "$made"/core.{interface,contracts*} "$work/one"
-cp "$made"/core.{interface,contracts*} "$work/two"
+cp "$made"/core.{interface,contracts,contracts.below} "$work/one"
+cp "$made"/core.{interface,contracts,contracts.below} "$work/two"
+# Bazel may have made its outputs read-only. One check rewrites this copy.
+chmod u+w "$work/one/core.contracts"
 ln -s one "$work/release"
 ln -s one/core.interface "$work/interface"
 
@@ -121,6 +123,13 @@ edit='another process after it'
 answered ok
 edit="a file of the library in another's place"
 cp "$made/core.contracts" "$work/same" && mv "$work/same" "$work/one/core.contracts"
+ends 'has changed since this process read the library'
+
+begin
+edit='the parts that core passes on'
+answered ok
+edit='those parts in another file'
+cp "$made/core.contracts.below" "$work/same" && mv "$work/same" "$work/one/core.contracts.below"
 ends 'has changed since this process read the library'
 
 begin
