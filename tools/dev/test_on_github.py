@@ -579,14 +579,26 @@ class BeforeAMerge(unittest.TestCase):
             steps = [{"name": first.TESTED, "conclusion": checked}, {"name": first.KEPT, "conclusion": end}]
             return {"name": "test (1)", "status": status, "conclusion": whole, "steps": steps}
 
+        def comparison(end, status="in_progress", whole=None):
+            steps = [{"name": first.COMPARED, "conclusion": end}]
+            return {"name": "macos-std", "status": status, "conclusion": whole, "steps": steps}
+
+        def both(**options):
+            return [tests("success", **options), comparison("success")]
+
         never = [[]] * 160  # as often as it asks
         wrong = ("failure", "cancelled", "skipped")
         for jobs, result, said in (
-            ([[], [tests(None)], [tests("success")]], good, "test: success, after 1.0 minutes"),
-            ([[tests("success")]], good, "test: success, after 0.0 minutes"),
-            ([[tests("success", checked="failure")]], bad, "- FAILED: `//a:x_test`"),
-            ([[tests("success")]], bad, "FAIL 1 targets"),
-            *(([[tests("success", checked=end)]], good, "FAIL 1 targets") for end in (*wrong, None)),
+            ([[], [tests(None), comparison("success")], both()], good, "test: success, after 1.0 minutes"),
+            ([[tests("success")], [tests("success"), comparison(None)], both()], good, "test: success, after 1.0 minutes"),
+            ([both()], good, "test: success, after 0.0 minutes"),
+            ([both(checked="failure")], bad, "- FAILED: `//a:x_test`"),
+            ([both()], bad, "FAIL 1 targets"),
+            *(([both(checked=end)], good, "FAIL 1 targets") for end in (*wrong, None)),
+            *(([[tests("success"), comparison(end)]], good, f"`macos-std` ended with: {end}") for end in wrong),
+            ([[tests("success"), comparison(None, "completed", "success")]], good, "success before it had results"),
+            ([[tests("success")]] * 160, good, "no result after 80 minutes of the job `macos-std`"),
+            ([[comparison("success")]] * 160, good, "no result after 80 minutes of the job `test`"),
             *(([[tests(end)]], good, f"`test` ended with: {end}") for end in wrong),
             ([[tests(None, "completed", "cancelled")]], good, "ended with: cancelled before it had results"),
             ([[tests(None)]] * 160, good, "no result after 80 minutes of the job `test`"),
@@ -611,6 +623,8 @@ class BeforeAMerge(unittest.TestCase):
         workflow = (upstream.RATTLE.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertEqual(workflow.count(f"- name: {first.TESTED}\n"), 1)
         self.assertEqual(workflow.count(f"- name: {first.KEPT}\n"), 1)
+        self.assertEqual(workflow.count(f"- name: {first.COMPARED}\n"), 1)
+        self.assertIn(f"- name: {first.COMPARED}\n", workflow.partition("\n  macos-std:\n")[2].partition("\n  arm64:\n")[0])
         self.assertEqual(workflow.count("name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}\n"), 1)
         kept = workflow.partition(f"- name: {first.KEPT}\n")[2].partition("\n\n")[0]
         for line in ("name: first", "overwrite: true", "first.json", first.LATER):
