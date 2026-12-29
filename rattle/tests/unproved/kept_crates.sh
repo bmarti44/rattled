@@ -155,11 +155,16 @@ run() {
 
 # A writer can be stuck opening a FIFO if the build failed before reading it. Keep that wait inside a child.
 wait_for_writer() {
-    local writer=$1 turn
+    local writer=$1 reader=$2 turn ended=0
     for ((turn = 0; turn < 600; turn++)); do
         if ! kill -0 "$writer" 2> /dev/null; then
             wait "$writer"
             return
+        fi
+        # Once the reader has ended, allow the writer to finish its copies and exit.
+        if ! kill -0 "$reader" 2> /dev/null; then
+            ended=$((ended + 1))
+            [[ $ended -le 20 ]] || break
         fi
         sleep 0.1
     done
@@ -485,6 +490,7 @@ mistakes() {
 
 # What the command line gives as built counts as below every crate, also if only the one with `main` names it.
 others() {
+    local reader
     local first second names=${at[app.names]}
     # library CRATE BELOW..: makes its files by the single steps.
     library() {
@@ -530,12 +536,13 @@ END
         stems > before
         files > had
         run kept with --disk-cache=on &
+        reader=$!
         (
             exec 3> outer.rtg
             cat "$first"/outer.rtg >&3
             cp --remove-destination "$second"/outer.rt? .
         ) &
-        wait_for_writer "$!"
+        wait_for_writer "$!" "$reader"
         all_end
         stems > after
         run empty without --disk-cache=off
@@ -579,6 +586,7 @@ END
     mv deep.rti saved.rti
     mkfifo deep.rti later.rti
     run kept with --disk-cache=on &
+    reader=$!
     (
         exec 3> deep.rti
         cat saved.rti >&3
@@ -588,7 +596,7 @@ END
         mv -f saved.rti deep.rti
         cat deep.rti >&3
     ) &
-    wait_for_writer "$!"
+    wait_for_writer "$!" "$reader"
     all_end
     run empty without --disk-cache=off
     [[ $(< with.status) == 0 && $(runs with) == 2 ]] || fail 'it missed the changed interface'

@@ -25,9 +25,13 @@ import os, signal, subprocess, sys
 
 with subprocess.Popen(sys.argv[2:], start_new_session=True) as child:
     try:
-        sys.exit(child.wait(timeout=int(sys.argv[1])))
+        status = child.wait(timeout=int(sys.argv[1]))
+        sys.exit(status if status >= 0 else 128 - status)
     except subprocess.TimeoutExpired:
-        os.killpg(child.pid, signal.SIGKILL)
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
         sys.exit(124)
 END
   chmod +x limits/timeout
