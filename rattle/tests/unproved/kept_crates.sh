@@ -580,15 +580,22 @@ def session(path, mode, way="--watch"):
                 raise SystemExit("the unreadable pipe triggered a second answer")
         os.chmod(path, 0o600)
         # Give the reader time to inspect the descriptor before the write changes its times.
-        writer = subprocess.Popen(["sh", "-c", 'exec 3>"$1"; sleep 0.1; exec cat saved >&3', "send", path])
-        writer.wait(timeout=60)
-        if writer.returncode != 0:
-            raise SystemExit(f"could not send {path} with {mode}")
-        expect(b"ok\n")
+        def send():
+            return subprocess.Popen(["sh", "-c", 'exec 3>"$1"; sleep 0.1; exec cat saved >&3', "send", path])
+
+        for turn in range(2 if way == "--incremental" else 1):
+            if turn:
+                child.stdin.write(b"\n")
+            writer = send()
+            if writer.wait(timeout=60) != 0:
+                raise SystemExit(f"could not send {path} with {way} and {mode}")
+            expect(b"ok\n")
+            if select.select([child.stdout], [], [], 0.3)[0]:
+                raise SystemExit("the writer left and the session answered again")
         if way == "--incremental":
             child.stdin.close()
             if child.wait(timeout=60) != 0 or child.stdout.read():
-                raise SystemExit("the session failed or answered twice for a single line")
+                raise SystemExit("the session failed or answered again on EOF")
             return
         open("empty-file", "wb").close()
         os.replace("empty-file", path)
@@ -598,11 +605,10 @@ def session(path, mode, way="--watch"):
         expect(b"ok\n")
     finally:
         if child is not None:
-            if child.poll() is None:
-                try:
-                    os.killpg(child.pid, 9)
-                except ProcessLookupError:
-                    pass
+            try:
+                os.killpg(child.pid, 9)
+            except ProcessLookupError:
+                pass
             child.wait()
         if writer is not None:
             writer.kill()
@@ -614,8 +620,9 @@ for cache in ("off", "on"):
         session("outer.rts", ["--disk-cache=" + cache, *memory])
         if cache == "on":
             session("outer.rtg", ["--disk-cache=on", *memory])
-    for path in ("outer.rts", "outer.rtg"):
-        session(path, ["--disk-cache=" + cache, "--session-memory=1"], "--incremental")
+        for path in ("outer.rts", "outer.rtg"):
+            session(path, ["--disk-cache=" + cache, *memory], "--incremental")
+session("outer.rtg", [], "--incremental")
 END
     rm -f only-code
 

@@ -32,6 +32,11 @@ const NOTHING: u64 = 0;
 const TROUBLE: u64 = 1;
 
 impl Answer {
+    /// Only the text is known. The next look needs to compare it even if the time is old.
+    pub fn as_read(bytes: &[u8]) -> Self {
+        Answer { mark: TROUBLE, changed: 0, text: Keys::NONE.sum_of(&[bytes]) }
+    }
+
     /// Only a build can read a stream. The next ordinary file needs a comparison even if its
     /// text is the same as before the stream took its place.
     pub fn stream(mark: u64) -> Self {

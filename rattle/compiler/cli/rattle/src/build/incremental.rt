@@ -94,8 +94,14 @@ pub fn run(
     cleaned?;
     // An edit can put the session over the limit while it is still building. If the next
     // process cannot even start, keep watching the files that led to the last answer.
-    if arguments.watches && build.has_answered && answered.is_none() && matches!(next, Next::Build | Next::Stream(_)) {
-        answered = Some(apart::Session::after_edit(build.last_watch(listed, pool)));
+    if arguments.watches && matches!(next, Next::Build | Next::Stream(_)) {
+        if let Some(session) = &mut answered {
+            if session.owes_reply {
+                session.keep_paths(build.last_watch(listed, pool));
+            }
+        } else if build.has_answered {
+            answered = Some(apart::Session::after_edit(build.last_watch(listed, pool)));
+        }
     }
     // A request already answered may still have a save due. It needs no compiled code.
     let mut saver = build.let_go(pool);
@@ -355,6 +361,9 @@ impl Build {
             }
         }
         if arguments.watches {
+            for kept in self.crates.iter_mut().flatten() {
+                kept.answered();
+            }
             self.has_answered = true;
             return Ok(self.wait_for_change(listed, pool, memory));
         }

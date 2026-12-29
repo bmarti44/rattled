@@ -96,6 +96,12 @@ impl Session {
         session
     }
 
+    /// A warm build can reach a file a process hadn't seen yet.
+    #[never_panics]
+    pub fn keep_paths(&mut self, latest: Watch) {
+        self.watch.update(latest);
+    }
+
     /// Has a process build the program if at least half the source crates have files.
     /// Otherwise it says nothing and the session has to build first.
     #[never_panics]
