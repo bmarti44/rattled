@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: explain_test, checks_test, same_bytes_test, permission_test, across_files_test,
-# each_crate_test, kept_crates_test, wide_cache_test, joined_cache_test, selected_cache_test, joined_times,
+# each_crate_test, kept_crates_test, wide_cache_test, joined_cache_test, selected_cache_test, joined_times, race_times,
 # kept_sessions_test, first_answer_test and past_memory_test are new.
 
 load("//bazel:logic.bzl", "logic_test")
@@ -194,6 +194,32 @@ logic_test(
         compiler = "//bazel:rattle",
         data = [":core"],
         program = "joined_times.py",
+        tags = [
+            "exclusive",
+            "manual",
+        ],
+    )
+    for size in ["100k", "1m", "3600k"]
+]
+
+filegroup(
+    name = "race_library",
+    srcs = ["//library/" + name for name in ["core", "os", "access", "heap", "global", "alloc", "std"]],
+    output_group = "code",
+    tags = ["manual"],
+)
+
+[
+    logic_test(
+        name = "race_times_" + size,
+        size = "enormous",
+        args = [size],
+        compiler = "//bazel:rattle",
+        data = [
+            "joined_times.py",
+            ":race_library",
+        ],
+        program = "race_times.py",
         tags = [
             "exclusive",
             "manual",

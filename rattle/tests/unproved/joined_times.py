@@ -83,6 +83,15 @@ def lists(home):
     return {path: path.read_bytes()[:16] for path in home.glob(".cache/rattled/crates/*/list")}
 
 
+def sha256(path):
+    # Keep this driver small. On some systems the next child inherits its parent's peak memory at fork.
+    result = hashlib.sha256()
+    with path.open("rb") as contents:
+        for block in iter(lambda: contents.read(1024 * 1024), b""):
+            result.update(block)
+    return result.hexdigest()
+
+
 def run(command, work, mode, expected, writes, *, tally=False):
     home = work / mode
     home.mkdir(exist_ok=True)
@@ -112,11 +121,12 @@ def run(command, work, mode, expected, writes, *, tally=False):
         if not all(path.with_name(f"{stem.decode()}.{ext}").is_file() for path, stem in after.items()):
             raise ValueError(f"{mode} did not keep its {ext} files")
     executable = work / "program"
-    actual = subprocess.run([executable]).returncode
-    if actual != expected:
-        raise ValueError(f"{mode} produced {actual}, expected {expected}")
-    digest = hashlib.sha256(executable.read_bytes()).hexdigest()
-    return (round(wall, 1), round(cpu, 1), round(rss, 1)), (digest, log)
+    answer = subprocess.run([executable], capture_output=True)
+    wanted = (0, expected, b"") if isinstance(expected, bytes) else (expected, b"", b"")
+    actual = (answer.returncode, answer.stdout, answer.stderr)
+    if actual != wanted:
+        raise ValueError(f"{mode} produced {actual}, expected {wanted}")
+    return (round(wall, 1), round(cpu, 1), round(rss, 1)), (sha256(executable), log)
 
 
 def trial(work, count, rounds, every, compiler, core):
@@ -165,6 +175,6 @@ def trial(work, count, rounds, every, compiler, core):
 if __name__ == "__main__":
     compiler = Path(os.environ["RATTLE"]).absolute()
     core = Path(__file__).absolute().parents[2] / "library/core/core"
-    print(f"compiler SHA-256 {hashlib.sha256(compiler.read_bytes()).hexdigest()}", flush=True)
+    print(f"compiler SHA-256 {sha256(compiler)}", flush=True)
     for every in (1, 10):
         trial(Path(sys.argv[1]).absolute() / str(every), *SIZES[sys.argv[-1]], every, compiler, core)
