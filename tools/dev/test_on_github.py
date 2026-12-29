@@ -64,12 +64,50 @@ class OnGithub(unittest.TestCase):
     def test_one_large_machine_runs_every_test_once(self):
         needed = {compiler: {compiler, f"{compiler}_verdict_test"} for compiler in upstream.COMPILERS}
         weights = WEIGHTS | dict.fromkeys(chain(upstream.LONG, *needed.values()), 60)
-        for parts in (5, 21):
-            alone = upstream.apart(weights.keys(), needed, parts)
+        self.assertEqual(upstream.part_of(weights, upstream.apart(needed, 1), 1, 1), sorted(weights))
+        for parts in (21, 40):
+            alone = upstream.apart(needed, parts)
             found = [upstream.part_of(weights, alone, part, parts) for part in range(1, parts + 1)]
             self.assertEqual(sorted(chain(*found)), sorted(weights))
             self.assertEqual([part for part in found if len(part) == 1], [[test] for test in upstream.LONG])
-            self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 1 if parts == 5 else 3)
+            self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
+
+    def test_one_bazel_with_everything_misses_no_target(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.log.parent)
+        rules = {label: rule("_run_test") for label in ("//a:x_test", "//b:y_test")}
+        known = {"all_targets": lambda _: rules, "features": set, "query": lambda _: [], "COMPILERS": (), "LONG": ()}
+        for parts, ran in ((1, ["//a:x_test", "//b:y_test"]), (1, ["//a:x_test"]), (2, ["//a:x_test"])):
+
+            def bazel(command, ran=ran, **_):
+                Path("events.json").write_text("\n".join(json.dumps(summary(label)) for label in ran))
+                self.command = command
+                return mock.Mock(returncode=0)
+
+            with mock.patch.multiple(upstream, **known), mock.patch.object(upstream.subprocess, "run", bazel):
+                red = upstream.main(1, parts)
+            asked = Path("targets").read_text().split()
+            self.assertEqual(asked, [*rules] if parts == 1 else ["//a:x_test"])
+            self.assertEqual({*upstream.EVERYTHING} <= {*self.command}, parts == 1)
+            self.assertEqual(red, asked != ran)
+            if parts == 1:
+                found, whole = upstream.gathered(".")
+                self.assertEqual((sorted(found), whole), ([*rules], True))
+                self.assertEqual(found["//b:y_test"]["status"], "PASSED" if len(ran) == 2 else "NO RESULT")
+                Path("results-1-of-1.json").unlink()
+        self.main("//a:x_test")
+        self.assertTrue({*upstream.EVERYTHING}.isdisjoint(self.ran.call_args[0][0]))  # a trial's machine is small
+
+    def test_when_bazel_dies(self):
+        words = "Bazel ended with exit status {} and left {} targets without a result. The log has its last words"
+        for status, events, lost in ((37, [], 2), (1, [], 2), (137, [summary("//a:x_test")], 1)):
+            said = upstream.report(self.found(*events, ended=status))
+            self.assertTrue(said[0].startswith("FAIL 2 targets: "))
+            self.assertEqual(said[1:], [words.format(status, lost), f"- EXIT CODE {status}: `bazelisk test`"])
+        # But if it only couldn't build some, or a test failed, each has its name.
+        for status in (1, 3):
+            said = upstream.report(self.found(summary("//a:x_test"), ended=status))
+            self.assertEqual(said[1:], ["- NO RESULT: `//a:y_test`", f"- EXIT CODE {status}: `bazelisk test`"])
 
     def test_a_machine_of_our_own(self):
         with mock.patch.object(on_github, "started", side_effect=SystemExit) as started:
