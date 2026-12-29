@@ -326,12 +326,17 @@ END
     chain='fn main() -> u8 { low::increment(mid::deep(1, 0u8)) }'
     plain 'an unrelated fallback' "$chain" 1
     grep -q 'mid::deep' with.said || fail 'the fallback note is missing'
+    cp with.said asked.said
     options=()
-    plain 'the same program without notes' "$chain" 1
-    [[ ! -s with.said ]] || fail 'the silent build gave a note'
+    plain 'the same program without --notes' "$chain" 1
+    # The warning about the absence of a proof is mandatory even when no fallback notes were requested.
+    echo 'note: this build checks no proof, so no theorem covers it' > required.said
+    cmp required.said with.said || fail 'expected exactly the unproved-build warning'
+    cmp required.said without.said || fail 'the fresh build missed or added a diagnostic'
     options=(--notes)
     plain 'with the fallback again' "$chain" 1
     grep -q 'mid::deep' with.said || fail 'the repeated fallback note is missing'
+    cmp asked.said with.said || fail 'the fallback diagnostics changed after toggling --notes'
 
     # A pointer stored in data can lead to a copy without going through an ordinary call.
     cat >> mid.rt <<'END'
