@@ -1,0 +1,45 @@
+# Throwaway: the whole build from nothing, as compiler.yml runs it, and then the reference's tests.
+name: Source trial
+on:
+  push:
+    branches: ["trial/source-**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  whole:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
+      - run: grep -m1 'model name' /proc/cpuinfo
+      - run: src/tools/ci/make-room 16
+      - run: echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
+      - run: |
+          (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
+          src/tools/ci/measure.py bootstrap src/rattle/bootstrap.sh
+      - run: |
+          cd src/rattle/build
+          mkdir "$GITHUB_WORKSPACE/out"
+          sha256sum rattle stage1/{by-antt,bootstrap} | tee "$GITHUB_WORKSPACE/out/sums"
+          zstd -19 -T0 stage1/bootstrap -o "$GITHUB_WORKSPACE/out/seed.zst"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: whole
+          path: out
+          retention-days: 14
+      - name: The reference's tests
+        env:
+          JOBS: 3
+          RUN_UNDER: env
+        run: |
+          cd src
+          export ANTT=$PWD/rattle/build/cargo/release/antt
+          tools/ci/measure.py reference-tests rattle/reference/tests/run.sh
