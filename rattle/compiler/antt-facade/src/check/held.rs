@@ -759,6 +759,7 @@ mod tests {
         };
         let (fresh, next) = (without_import(), without_import());
         let (as_root, with_progress) = (without_import(), without_import());
+        let (for_export, for_part) = (without_import(), without_import());
         let cache = root.join("own");
         let (separate, loading, resumed) = (root.join("separate"), root.join("loading"), root.join("resumed"));
         let report = report_of(move |stack| {
@@ -787,6 +788,17 @@ mod tests {
             let (loaded, mut job, _run, _attempt) = resume(with_progress, "progress");
             job.options.progress = Some(antt_elab::session::Progress::to(|_| {}));
             assert!(matches!(loaded.check(job).unwrap(), Served::OnItsOwn(why) if why.contains("progress")));
+            // A module that enters the interface needs its own turn to prepare its parts.
+            for (project, showing, name) in [(for_export, true, "export"), (for_part, false, "part")] {
+                let (loaded, mut job, _run, _attempt) = resume(project, name);
+                let own = job.options.carry.as_mut().unwrap();
+                let modules = if showing { &mut own.shows } else { &mut own.modules };
+                modules.insert("Below".into());
+                match loaded.check(job).unwrap() {
+                    Served::OnItsOwn(why) => assert!(why.contains("carry"), "{why}"),
+                    Served::Checked(_) => panic!("used a preloaded module for {name}"),
+                }
+            }
             let (loaded, job, _run, _attempt) = resume(next, "unused");
             let after = match loaded.check(job).unwrap() {
                 Served::Checked(checked) => checked,
@@ -796,6 +808,8 @@ mod tests {
             Run::new(fresh, separate, 1, stack)?.to_the_end(|attempt| {
                 let checked = attempt.checked.0.as_ref().unwrap();
                 assert_eq!(names(&after), names(checked));
+                assert_eq!(after.handed_back, checked.handed_back);
+                assert!(after.imports.get("Below").is_none() && checked.imports.get("Below").is_none());
                 assert!(after.opened_for_nothing.iter().any(|it| crate::pieces::without_pieces(&it.name) == "Below"));
             })
         });

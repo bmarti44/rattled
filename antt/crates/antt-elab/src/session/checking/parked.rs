@@ -84,7 +84,8 @@ impl Parked {
 /// Loads `held`, and then checks what `next` says. If anything speaks against keeping what is loaded, `next` is never asked.
 /// `opts` and `resolve` have to be those of an empty program ([`self`]). Take the resolver by value so
 /// dropping the check at the question drops the texts it cached too. A job that asks for
-/// an already loaded module as a root, or needs to hear its progress, must run on its own.
+/// an already loaded module as a root, needs to hear its progress or must carry
+/// its declarations into a new interface runs on its own.
 ///
 /// # Errors
 /// As [`check_modules`].
@@ -549,7 +550,7 @@ impl<'a> Checking<'a, '_> {
             return Err(self.is_not_served("the job needs its own progress reports".into()));
         }
         _ = parked.job.set((job.roots, options, graph.mods.len()));
-        let (_, opts, _) = parked.job().expect("just set");
+        let (_, opts, loaded) = parked.job().expect("just set");
 
         // ---- each of these is as at the beginning of a check (`elaborate_graph`, `DepGraph::lies_over`)
         self.opts = opts;
@@ -588,6 +589,16 @@ impl<'a> Checking<'a, '_> {
         if let Some(own) = &opts.carry {
             let places = whole.iter().filter_map(|it| graph.index.get(it).copied());
             graph.take_what_is_shown((own, places.collect()), self.resolve, self.artifacts);
+            // ends_the_last_turn prepares the rows that go in each part. A module
+            // that already had its turn as a lower step did not do this for the job.
+            let shown = graph.shown_above.as_ref().ok();
+            if (0..loaded).any(|k| {
+                own.holds(&graph.mods[k].text.name) || shown.is_some_and(|it| it.contains_key(&k))
+            }) {
+                return Err(
+                    self.is_not_served("the job would carry an already loaded module".into())
+                );
+            }
         }
         graph.asked_for = whole.into_iter().collect();
         graph.is_laid_out();

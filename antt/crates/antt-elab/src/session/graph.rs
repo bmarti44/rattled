@@ -2150,11 +2150,14 @@ impl DepGraph {
         done[k] = Some(Ok(exports));
     }
 
-    pub(super) fn with_its_imports(&self, mut all: Imports) -> Imports {
+    pub(super) fn with_its_imports(&self, mut all: Imports, unused_hints: &[bool]) -> Imports {
         let numbers: Vec<u32> = (self.mods.iter().map(|m| all.number(&m.text.name))).collect();
         // (by module: the last that was seen to import it)
         let mut met = vec![usize::MAX; self.mods.len()];
         for (k, m) in self.mods.iter().enumerate() {
+            if unused_hints.get(k) == Some(&true) {
+                continue;
+            }
             let new = (self.imports(k)).filter(|&i| std::mem::replace(&mut met[i], k) != k);
             all.set(&m.text.name, new.map(|i| numbers[i]).collect());
         }
