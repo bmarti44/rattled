@@ -140,9 +140,12 @@ impl KeptItem {
         *is_open == other.is_open
             && goals.len() == other.goals.len()
             && goals.iter().zip(&other.goals).all(
-                |(one, other)|
+                |pair|
                     panics_only_if { AnttMayPanic }
-                { one.is_same_as(other) },
+                {
+                    let (one, other) = pair;
+                    one.is_same_as(other)
+                },
             )
     }
 
