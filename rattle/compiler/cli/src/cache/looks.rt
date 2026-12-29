@@ -5,25 +5,81 @@
 
 use super::list::{List, Look};
 use super::sums::Keys;
+use crate::apart::{self, Said};
 use base::Name;
 use files::{Disk, Files};
+use std::fs;
 use std::io::{self, ErrorKind};
+use std::os::unix::fs::MetadataExt;
 use std::sync::Mutex;
+
+/// What came of a look at a path. A session compares it with what it finds there later.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Answer {
+    /// A sum of what the system said of the path, right before it was read.
+    pub mark: u64,
+    /// When that was last set, in seconds since 1970.
+    pub changed: u64,
+    /// A sum of the text.
+    pub text: u64,
+}
+
+/// In place of either sum, if nothing is there.
+const NOTHING: u64 = 0;
+
+/// In place of either sum, if there may be something that can't be read.
+const TROUBLE: u64 = 1;
+
+/// Looks at a path as a build does. These sums have no key, since only one session compares them.
+#[unconfined]
+pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
+    let (mark, changed) = mark_at(path);
+    let found = Disk.read(path);
+    let text = match &found {
+        Ok(text) => Keys::NONE.sum_of(&[text.as_slice()]),
+        Err(error) => in_place_of_a_sum(error),
+    };
+    (Answer { mark, changed, text }, found)
+}
+
+/// The first two parts of an [`Answer`].
+#[unconfined]
+pub fn mark_at(path: &str) -> (u64, u64) {
+    match fs::metadata(path) {
+        Ok(file) => (Keys::NONE.mark_of(&file), u64::try_from(file.ctime()).unwrap_or(0)),
+        Err(error) => (in_place_of_a_sum(&error), 0),
+    }
+}
+
+fn in_place_of_a_sum(error: &io::Error) -> u64 {
+    match error.kind() {
+        ErrorKind::NotFound | ErrorKind::NotADirectory => NOTHING,
+        _ => TROUBLE,
+    }
+}
 
 /// The disk, which notes each answer that it gives.
 #[derive(Drop)]
 pub struct Looks {
     keys: Keys,
+    /// Whether a session hears each answer.
+    is_heard: bool,
     /// It is `None` after an answer that says nothing for a later build.
     noted: Mutex<Option<Vec<Look>>>,
 }
 
 impl Looks {
-    pub(super) fn new(keys: Keys) -> Self {
+    pub(super) fn new(keys: Keys, is_heard: bool) -> Self {
         Looks {
             keys,
+            is_heard,
             noted: Mutex::new(Some(Vec::new())),
         }
+    }
+
+    /// For a build without a cache, of which a session hears each look.
+    pub fn heard() -> Self {
+        Looks::new(Keys::NONE, true)
     }
 
     pub fn keys(&self) -> Keys {
@@ -93,7 +149,7 @@ impl Files for Looks {
 
     #[unconfined]
     fn read(&self, path: &str) -> io::Result<Vec<u8>> {
-        let answer = Disk.read(path);
+        let answer = read(path, self.is_heard);
         self.note(path, sum_in(self.keys, &answer));
         answer
     }
@@ -101,9 +157,20 @@ impl Files for Looks {
 
 /// Whether the disk still gives the answer that was noted.
 #[unconfined]
-pub(super) fn is_same(keys: Keys, look: &Look) -> bool {
+pub(super) fn is_same(keys: Keys, look: &Look, is_heard: bool) -> bool {
     let (path, sum) = look;
-    sum_in(keys, &Disk.read(path.as_str())) == Some(*sum)
+    sum_in(keys, &read(path.as_str(), is_heard)) == Some(*sum)
+}
+
+/// If the session has ended, nobody hears it, and this process is about to end too.
+#[unconfined]
+pub(super) fn read(path: &str, is_heard: bool) -> io::Result<Vec<u8>> {
+    if !is_heard {
+        return Disk.read(path);
+    }
+    let (answer, found) = look_at(path);
+    let _ = apart::say(Said::Look(answer, path));
+    found
 }
 
 /// The sum of a file, if there is one. Any other error may have gone by the next time.

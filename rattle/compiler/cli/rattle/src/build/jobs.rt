@@ -143,8 +143,8 @@ pub fn new_session(
 #[never_panics]
 #[unconfined]
 pub fn load(session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> Result<(), String> {
-    let outcome = match listed.package {
-        Some(package) => session.load(&package.looks, listed.path, pool),
+    let outcome = match listed.looks {
+        Some(looks) => session.load(looks, listed.path, pool),
         None => session.load(&Disk, listed.path, pool),
     };
     match outcome {
@@ -156,8 +156,8 @@ pub fn load(session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> Result<()
 #[never_panics]
 #[unconfined]
 pub fn load_asked(session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> Result<(), String> {
-    let outcome = match listed.package {
-        Some(package) => session.load_asked(&package.looks, listed.path, pool),
+    let outcome = match listed.looks {
+        Some(looks) => session.load_asked(looks, listed.path, pool),
         None => session.load_asked(&Disk, listed.path, pool),
     };
     match outcome {
@@ -301,6 +301,8 @@ pub enum Compiled {
     ToOptimize(Bodies, Vec<ItemId>),
     /// The input to a joined build, whether made or read from disk.
     ToJoin(Part),
+    /// A save reads only a dependency's interfaces, without taking any of its code.
+    InterfaceOnly,
     /// Read from files. In a dev build, it has what the crate exports.
     Built(Versions, stored::Input, Option<Export>),
     /// Read from a file, for O3 to compile again.

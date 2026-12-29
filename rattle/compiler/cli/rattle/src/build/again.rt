@@ -1,0 +1,129 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Starts this compiler again, for what a session can't do itself. `cli::apart` has what the two say.
+
+use cli::apart::{self, Said, Wish};
+use cli::arguments::Arguments;
+use std::fmt::Write;
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, ExitStatus, Output, Stdio};
+
+/// What it takes to do the work of this session in another process.
+#[derive(Drop)]
+pub struct Starter {
+    program: PathBuf,
+    words: Vec<String>,
+    /// See [`apart::compiler`].
+    compiler: String,
+}
+
+/// Another process of this compiler. A drop ends it soon, since that closes its input.
+#[derive(Drop)]
+#[partial]
+#[never_panics]
+pub struct Process {
+    pub child: Child,
+    /// Nothing ever comes on this. The process ends once it is closed, however that happens.
+    input: ChildStdin,
+}
+
+impl Process {
+    /// Reads all that it writes, and waits for its end.
+    #[never_panics]
+    #[unconfined]
+    pub fn output(self) -> Result<Output, String> {
+        let Process { child, input } = self;
+        let output = child.wait_with_output();
+        drop(input);
+        output.map_err(|error| format!("the compiler can't hear another process of its own: {error}"))
+    }
+
+    /// Ends it at once, and gives it for a later look at whether the system is done with that. If the system can't end it,
+    /// it does so itself, since its input is closed.
+    #[never_panics]
+    #[unconfined]
+    pub fn end(self) -> Child {
+        let Process { mut child, .. } = self;
+        let _ = child.kill();
+        child
+    }
+}
+
+impl Starter {
+    /// A session asks for this when it starts, since an update may put another compiler in this one's place.
+    #[never_panics]
+    #[unconfined]
+    pub fn new(arguments: &Arguments<'_>) -> Result<Starter, String> {
+        let program = match std::env::current_exe() {
+            Ok(program) => program,
+            Err(error) => return Err(format!("the compiler can't find its own file: {error}")),
+        };
+        let mut words = Vec::new();
+        for word in arguments.words_again() {
+            words.push(String::from(word));
+        }
+        let compiler = apart::compiler();
+        Ok(Starter {
+            program,
+            words,
+            compiler,
+        })
+    }
+
+    /// What the process prints as errors goes where `errors` says.
+    #[never_panics]
+    #[unconfined]
+    pub fn start(&self, wish: Wish, errors: Stdio) -> Result<Process, String> {
+        let mut command = Command::new(self.program.as_path());
+        for word in &self.words {
+            command.arg(word.as_str());
+        }
+        command.arg(format!("--for-session={}:{}", wish.word(), self.compiler));
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(errors);
+
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) => return Err(format!("the compiler can't start itself again: {error}")),
+        };
+        match child.stdin.take() {
+            Some(input) => Ok(Process { child, input }),
+            None => Err(String::from("the compiler has no pipe to another process of its own")),
+        }
+    }
+
+    /// Whether a process that has ended was another program, by its first message. One that a signal ended may have had no
+    /// time for any.
+    #[never_panics]
+    pub fn is_replaced(&self, said: &[&str], status: Option<ExitStatus>) -> bool {
+        let Some(&first) = said.first() else {
+            return has_exited(status);
+        };
+        !matches!(apart::understood(first), Some(Said::Compiler(name)) if name == self.compiler.as_str())
+    }
+
+    /// Why a session can't use a process that says anything else first.
+    #[never_panics]
+    pub fn replaced(&self) -> String {
+        let place = self.program.as_path().to_str().unwrap_or("the place of this compiler");
+        format!("another program is at {place} by now")
+    }
+}
+
+/// Whether it ended by itself.
+#[never_panics]
+pub fn has_exited(status: Option<ExitStatus>) -> bool {
+    matches!(status, Some(status) if status.code().is_some())
+}
+
+/// How a process ended, if the system tells.
+#[never_panics]
+pub fn ending(status: Option<ExitStatus>) -> String {
+    if let Some(status) = status {
+        let mut text = String::new();
+        if write!(text, "{status}").is_ok() {
+            return text;
+        }
+    }
+    String::from("and the system doesn't tell how")
+}

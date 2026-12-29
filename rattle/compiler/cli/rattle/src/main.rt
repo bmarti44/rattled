@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, `--version`, its maps
 // have fixed seeds, a proof has no more threads than there are processors, and a verdict can write several executables.
+// A build session has a memory limit.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -22,6 +23,7 @@ mod hosted;
 mod ids;
 mod inputs;
 mod interpret;
+mod memory;
 mod notes;
 mod plain;
 mod proofs;
@@ -30,8 +32,10 @@ mod refused;
 mod sources;
 mod testing;
 
+use cli::apart;
 use cli::arguments::{Arguments, Level, Step, USAGE, words_of_each};
 use cli::disk;
+use memory::Memory;
 use pool::{Pool, Started};
 use std::io::Write;
 use std::process::ExitCode;
@@ -95,12 +99,20 @@ fn run() -> Result<(), String>
         arguments.check_twins(&twins)?;
     }
 
-    // Even if one file can't be removed, don't leave any of the other old programs behind.
-    let mut removed = disk::remove_old_output(arguments.output);
-    for twin in &twins {
-        removed = removed.and(disk::remove_old_output(twin.output));
+    if let Some((_, compiler)) = arguments.for_session {
+        if !apart::greet(compiler) {
+            return Ok(());
+        }
+        apart::end_with_session()?;
+    } else {
+        // A helper leaves removal to its session. Only an ordinary step clears its own outputs.
+        // Even if one file can't be removed, don't leave any of the other old programs behind.
+        let mut removed = disk::remove_old_output(arguments.output);
+        for twin in &twins {
+            removed = removed.and(disk::remove_old_output(twin.output));
+        }
+        removed?;
     }
-    removed?;
     // The theorem step has to ask again for each edit, including one that adds the first test.
     if !matches!(arguments.step, Step::Theorem)
         && !arguments.if_io_tests.is_empty()
@@ -135,14 +147,12 @@ fn run() -> Result<(), String>
     let started = Started::new();
     let pool = Pool::noting(first, &started);
 
-    // A build of separate crates may offer more functions, even several copies of one. If there is no quick generator
-    // at all, say so once instead of reporting a decision for each copy.
-    if !objects::HAS_QUICK_GENERATOR
-        && matches!(arguments.step, Step::Build | Step::Object)
-        && matches!(arguments.level(), Level::Dev)
-        && arguments.wants_notes()
+    // A session gives this note with each answer, even when another process has built for it.
+    if !arguments.is_incremental
+        && arguments.for_session.is_none()
+        && let Some(line) = notes::about_target(&arguments)
     {
-        disk::note("this target has no quick generator yet, so the baseline generator compiles every function")?;
+        disk::note(line)?;
     }
 
     match arguments.step {
@@ -159,7 +169,19 @@ fn run() -> Result<(), String>
         Step::Verdict => proofs::verdict(&arguments, &twins, &pool),
         Step::Interpret => interpret::run(&arguments),
         Step::Build => {
-            build::build(&arguments, &pool, &started, most)?;
+            let memory = if arguments.is_incremental {
+                Memory::limited(arguments.session_memory)?
+            } else if arguments.for_session.is_some() {
+                Memory::limited(Some(u64::MAX))?
+            } else {
+                Memory::unlimited()
+            };
+            let outcome = build::build(&arguments, &pool, &started, most, &memory);
+            if arguments.for_session.is_some() {
+                memory.look();
+                let _ = apart::say(apart::Said::Held(memory.most()));
+            }
+            outcome?;
             pool.end(started);
             Ok(())
         }
