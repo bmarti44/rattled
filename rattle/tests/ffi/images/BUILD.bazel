@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: spell the static link option for a Mac.
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
@@ -19,9 +20,14 @@ rattle_exports(
 )
 
 KINDS = {
-    "fixed": "-no-pie",
-    "static": "-static",
-    "static_movable": "-static-pie",
+    "fixed": ["-no-pie"],
+    # On a Mac rules_cc rejects -static during analysis, before Rattle can refuse the named export.
+    # Pass the same request to the linker there. A linker error would still fail the test.
+    "static": select({
+        "@platforms//os:macos": ["-Wl,-static"],
+        "//conditions:default": ["-static"],
+    }),
+    "static_movable": ["-static-pie"],
 }
 
 [
@@ -29,14 +35,11 @@ KINDS = {
         name = kind + "_image",
         srcs = ["main.c"],
         # Bazel may pick gold, which can't link a static movable executable.
-        linkopts = [
-            option,
-            "-fuse-ld=bfd",
-        ],
+        linkopts = options + ["-fuse-ld=bfd"],
         tags = ["manual"],
         deps = [":exports"],
     )
-    for kind, option in KINDS.items()
+    for kind, options in KINDS.items()
 ]
 
 [

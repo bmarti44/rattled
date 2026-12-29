@@ -149,6 +149,28 @@ class Refusals(unittest.TestCase):
             path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
             return runner.outcomes(path, [self.label], ended)
 
+    def test_the_static_image_on_a_mac_needs_the_export_refusal(self):
+        build = (RATTLE / "tests/ffi/images/BUILD.bazel").read_text()
+        static = build.partition('"static": select({')[2].partition("})")[0]
+        self.assertIn('"@platforms//os:macos": ["-Wl,-static"]', static)
+        self.assertIn('"//conditions:default": ["-static"]', static)
+        self.assertIn('linkopts = options + ["-fuse-ld=bfd"]', build)
+        self.label = "//tests/ffi/images:static_test"
+        with patch.object(runner, "MISSING", RATTLE / "targets/aarch64-macos/tests/missing.txt"):
+            reason = runner.missing()[0][self.label]
+        failed = self.read(1)
+        self.assertIsNotNone(runner.why_not(self.label, reason, failed))
+        failure = {"log": ["Apple builds do not support statically linked binaries"]}
+        failed[self.label]["actions"] = [failure]
+        self.assertIsNotNone(runner.why_not(self.label, reason, failed))
+        failure["log"] = [
+            "error: foreign code can't call the export `sum_of_squares` by its name on this target, "
+            "so pass it a pointer to the function"
+        ]
+        self.assertIsNone(runner.why_not(self.label, reason, failed))
+        failed[self.label]["status"] = "PASSED"
+        self.assertIsNotNone(runner.why_not(self.label, reason, failed))
+
     def test_only_a_real_failure_counts(self):
         failed = {"id": {"testSummary": {"label": self.label}}, "testSummary": {"overallStatus": "FAILED", "totalRunCount": 1}}
         reason = "the program needs x86"
