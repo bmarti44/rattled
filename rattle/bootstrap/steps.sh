@@ -192,8 +192,9 @@ source_step() {
 }
 
 # compile COMPILER FOLDER CRATE [STEP]. Each crate waits only for the interfaces of those before it.
-compile() {
+compile() (
   local crate job jobs=() unchecked
+  trap 'wait' EXIT # If making an interface or waiting for one worker fails, still wait for its siblings.
   unchecked=$(unchecked "$1") # once, since it reads 100 MB
   for crate in $(crates "$3"); do
     echo "  $(name "$crate")"
@@ -202,7 +203,7 @@ compile() {
     source_step "$1" "$2" "$crate" interface
   done
   for job in "${jobs[@]}"; do wait "$job"; done
-}
+)
 
 # compile_with_prover COMPILER FOLDER. It also writes the two files that the image needs.
 compile_with_prover() {
