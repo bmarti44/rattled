@@ -13,6 +13,9 @@
 # load in order, which the proof about threads needs (../../BUILD.bazel). Most of both kinds is the same, so the second takes
 # seconds.
 #
+# The folder build/for-arm64 keeps the image with the two files that go into it. If it has one that was made from the same
+# two, that one serves again. Whoever puts one there has to know that all else it is made of is the same too.
+#
 # On ARM64, with build/whole as build/rattle and with the same build/image, Bazel builds the target `rattle.whole` again.
 
 set -euo pipefail
@@ -42,10 +45,9 @@ build //compiler/cli/rattle:rattle.imports //compiler/antt:antt.shims
 mkdir -p build/stage2
 cp -Lf bazel-bin/compiler/cli/rattle/rattle.imports.o build/stage2/rattle.imports
 cp -Lf bazel-bin/compiler/antt/antt.shims.rs build/stage2/antt.shims
-bazelisk shutdown # it takes memory that the prover's build needs
 
 # As in ../../../bootstrap.sh, but for the target.
-(
+image_for_arm64() (
   set +u # steps.sh is written without it
   source bootstrap/steps.sh
   host=$musl musl=aarch64-unknown-linux-musl
@@ -57,8 +59,19 @@ bazelisk shutdown # it takes memory that the prover's build needs
   cargo fetch --manifest-path "$manifest" --target "$host" --target "$musl"
   cd "$OLDPWD"
   build_image
-  install "build/cargo/$musl/release/image" build/image
+  install "build/cargo/$musl/release/image" build/stage2/image
 )
+
+kept=build/for-arm64
+if [ -f $kept/image ] && cmp $kept/antt.shims build/stage2/antt.shims && cmp $kept/rattle.imports build/stage2/rattle.imports; then
+  echo "It is kept from an earlier build"
+else
+  bazelisk shutdown # it takes memory that this build needs
+  image_for_arm64
+  mkdir -p $kept
+  install build/stage2/{image,antt.shims,rattle.imports} $kept
+fi
+install $kept/image build/image
 
 echo "== the compiler for ARM64 that runs there"
 compiler build/whole

@@ -4,7 +4,9 @@
 
 """Has Bazel build and run its tests on ARM64, with build/whole, the whole compiler for ARM64. On a Mac that is build/rattle.
 
-run.py GROUP PART/PARTS    writes results-GROUP-PART.json
+run.py GROUP PART/PARTS    writes results-GROUP-PART.json, ran-GROUP-PART.json and profiles of Bazel
+run.py --all RAN...        reads the second file of every part. It is an error if a test is in no part or in two, or ran
+                           less often than is said here. It writes seconds.txt
 
 GROUP is one of these:
   programs    each test that runs a program, those of the compiler's own crates and of the tools too
@@ -30,6 +32,8 @@ import json
 import os
 import re
 import sys
+from collections import Counter
+from itertools import count as numbers
 from pathlib import Path
 from shutil import which
 from subprocess import run
@@ -37,7 +41,7 @@ from tempfile import mkdtemp
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[3] / "tools/ci"))
-from tests import OTHER_TARGETS, RATTLE, WEIGHT, get_gdb, is_good, part_of, query, report, results, value  # noqa: E402
+from tests import OTHER_TARGETS, RATTLE, WEIGHT, all_events, get_gdb, is_good, part_of, query, report, results, value  # noqa: E402
 
 ON_MACOS = sys.platform == "darwin"
 # The tests' scripts need these, which a Mac lacks. Homebrew's are for the tests alone, which get them from SHELL.
@@ -46,6 +50,10 @@ HOMEBREW = Path("/opt/homebrew")
 MISSING = HERE.parents[1] / "aarch64-macos/tests/missing.txt" if ON_MACOS else HERE / "missing.txt"
 # tests.yml proves the others, on x86-64, which takes less time.
 ALL = f"//... except ({' + '.join(OTHER_TARGETS)})"
+# How long each test takes, with all its repeats. It only divides the tests between machines: a wrong number makes one of
+# them slow, and leaves no test out. `--all` writes it anew. Without this file the time limits divide them.
+SECONDS = MISSING.with_name("seconds.txt")
+BUILD = 8  # about what it takes to build one
 FOLDERS = ("//targets/aarch64-linux/tests", "//tests/", "//library/", "//examples/")
 # What these prove is what they test. For the others Bazel would prove much that they don't.
 PROOFS = ("_theorem_test", "_checked_test", "_proves_test", "_verdict_test")
@@ -57,9 +65,6 @@ AS_PROVED = (
     "//tests/programs/head:head.baseline_test",
     "//tests/programs/inputs/variable:variable.baseline_test",
 )
-# The slowest tests with threads are here. So the first part of `programs` has just the first folder without the second, and
-# the second part has just that one.
-SLOWEST = ("//compiler/backend/", "//compiler/backend/passes/")
 # On one machine this takes three hours.
 LONG = "//tests/programs:variants_test"
 IN_ORDER = "//targets/aarch64-linux/tests/in_order:in_order"
@@ -74,6 +79,8 @@ FEWER = {
     "//compiler/backend/passes/quick-specialize/tests/declared:specialized_declared_test": 1,
     "//examples/ray_tracer/demo:run_test": 1,
 }
+NUMBER = numbers(1)
+SPENT = Counter()  # seconds in all runs of each test, which run side by side
 NEVER = "never run here: "
 NEVER_IN = "all in "
 
@@ -152,8 +159,14 @@ def test(labels, *options):
     names.write_text("\n".join(labels), encoding="utf-8")
     events.write_text("", encoding="utf-8")
     command = ["bazelisk", "test", "--noshow_progress", *options, *([f"--run_under={SHELL}"] if ON_MACOS else [])]
+    command.append(f"--profile={Path(f'profile-{next(NUMBER)}.gz').resolve()}")  # where the time went, for chrome://tracing
     ended = run([*command, f"--target_pattern_file={names}", f"--build_event_json_file={events}"], cwd=RATTLE).returncode
-    return results(events, dict.fromkeys(labels, "PASSED"), ended)
+    found = results(events, dict.fromkeys(labels, "PASSED"), ended)
+    SPENT.update({label: found[label].get("seconds", 0) for label in labels})
+    for event in all_events(events):  # and not how often it was told to
+        if (summary := event.get("testSummary")) and (label := event["id"]["testSummary"]["label"]) in labels:
+            found[label]["runs"] = int(summary.get("totalRunCount", 0))
+    return found
 
 
 def take(compiler, name="rattle"):
@@ -205,6 +218,85 @@ def why_not(label, reason, found):
     return None
 
 
+def seconds(rules):
+    """How long each test takes on one of four processors, or four times as long if it needs all of them."""
+    lines = (line.split() for line in SECONDS.read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
+    measured = {label: float(number) for number, label in lines}
+    found = {}
+    for label, rule in rules.items():
+        tags = value(rule, "tags")
+        takes = 4 if "exclusive" in tags else max([1, *(min(4, int(tag[4:])) for tag in tags if re.fullmatch(r"cpu:\d+", tag))])
+        # For a new one it is a guess by its time limit, and what took under five seconds isn't in the file.
+        guess = {"short": 2}.get(limit := value(rule, "timeout") or "short", 5 * WEIGHT[limit])
+        took = measured.get(label, guess)
+        if took > 1500 and not runs_program(rule):  # one run, so most of it has nothing left beside it
+            takes = 4
+        found[label] = takes * took + BUILD
+    return found
+
+
+def divide(weights, parts):
+    """The labels of each part. No folder is cut in two, since its tests share what they are built from.
+
+    The heavy folders go first, each to the part that has least. The light ones fill the parts up in the order of names.
+    """
+    folders = {}
+    for label in sorted(weights):
+        folders.setdefault(label.split(":")[0], []).append(label)
+    takes = {folder: sum(weights[label] for label in labels) for folder, labels in folders.items()}
+    share = sum(takes.values()) / parts
+    heavy = sorted((folder for folder in folders if takes[folder] > share / 20), key=lambda it: (-takes[it], it))
+    chosen, filled = [[] for _ in range(parts)], [0] * parts
+    for folder in [*heavy, *(it for it in folders if it not in heavy)]:
+        part = filled.index(min(filled))
+        if folder not in heavy:
+            part = next((it for it in range(parts) if filled[it] < share), part)
+        chosen[part] += folders[folder]
+        filled[part] += takes[folder]
+    return chosen
+
+
+def wrong_with(parts):
+    """What is wrong with all parts of a run together, from what each says that it ran."""
+    for group in ("programs", "others", "variants"):
+        of_group = [it for it in parts if it["group"] == group]
+        count = len(of_group)
+        if not count or {it["part"] for it in of_group} != {f"{number}/{count}" for number in range(1, count + 1)}:
+            yield f"the parts of `{group}` are {', '.join(sorted(it['part'] for it in of_group)) or 'not there'}"
+            continue
+        every = of_group[0]["all"]
+        if any(it["all"] != every for it in of_group):
+            yield f"the parts of `{group}` divide different tests"
+        if group != "variants":  # there each part has the same test, which divides its programs by itself
+            times = Counter(label for it in of_group for label in it["once"] + it["refused"] + it["never"])
+            yield from (f"{label} is in {times[label]} parts" for label in sorted({*every, *times}) if times[label] != 1)
+            yield from (f"{label} is no test of `{group}`" for label in sorted({*times} - {*every}))
+        for it in of_group:
+            if group == "programs" and it["ordered"].keys() != it["threads"].keys():
+                yield f"part {it['part']} of `{group}` repeated other tests with ordered loads"
+            for label, times in [*it["threads"].items(), *it["ordered"].items()]:
+                if times != (wanted := FEWER.get(label, TIMES)):
+                    yield f"{label} ran {times} times, not {wanted}"
+
+
+def check_all(files):
+    """Compares the parts of a run, and writes how long each test took."""
+    parts = [json.loads(Path(file).read_text(encoding="utf-8")) for file in files]
+    took = Counter()
+    for it in parts:
+        if it["group"] != "variants":
+            took.update(it["seconds"])
+    head = "# By the Rattled project.\n# SPDX-License-Identifier: Apache-2.0\n"
+    head += "# ../../aarch64-linux/tests/run.py says what this is for.\n"
+    lines = "".join(f"{spent:.0f} {label}\n" for label, spent in sorted(took.items()) if spent >= 5)
+    Path("seconds.txt").write_text(head + lines, encoding="utf-8")
+    wrong = [*wrong_with(parts)]
+    print("".join(f"error: {it}\n" for it in wrong), end="")
+    ran = [len({label for it in parts for label in it[kind]}) for kind in ("once", "threads", "refused")]
+    print("{} tests ran, {} of them start threads, and {} can't pass".format(*ran))
+    sys.exit(bool(wrong))
+
+
 def main(group, which_part):
     part, parts = map(int, which_part.split("/"))
     if ON_MACOS:
@@ -231,11 +323,14 @@ def main(group, which_part):
             if not runs_program(rule) and (label.startswith(FOLDERS) or only_here(rule))
         }
         long = rules.pop(LONG)
-    weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
-    alone = [{label for label in weights if label.startswith(it)} for it in SLOWEST if group == "programs" and not ON_MACOS]
-    chosen, options = part_of(weights, alone, part, parts), []
+    options = []
     if group == "variants":
         rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which_part}"]
+    elif SECONDS.exists():
+        chosen = sorted(divide(seconds(rules), parts)[part - 1])
+    else:
+        weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
+        chosen = part_of(weights, [], part, parts)
     if not ON_MACOS and any("needs_gdb" in value(rules[label], "tags") for label in chosen):
         get_gdb()
 
@@ -255,10 +350,15 @@ def main(group, which_part):
     counts = {label: FEWER.get(label, TIMES) for label in threaded}
     again = {label: count for label, count in counts.items() if count > 1}
     print(f"== {len(again)} tests again, {sum(again.values())} runs", flush=True)
-    found |= repeat(again, options)
+    ran = {"group": group, "part": which_part, "all": sorted(rules), "once": expected}
+    ran["threads"] = {label: found[label].get("runs", 0) for label in threaded}
+    found |= (repeated := repeat(again, options))
+    ran["threads"] |= {label: repeated[label].get("runs", 0) for label in again}
+    ran["ordered"] = {}
     if group == "programs" and not ON_MACOS:
         print("== the same with ordered loads", flush=True)
-        found |= in_order(counts, options, rules)
+        found |= (repeated := in_order(counts, options, rules))
+        ran["ordered"] = {label: repeated[f"{label} with ordered loads"].get("runs", 0) for label in counts}
 
     bad = [label for label in chosen if label in listed and not listed[label].startswith(NEVER)]
     print(f"== {len(bad)} tests that can't pass", flush=True)
@@ -268,6 +368,8 @@ def main(group, which_part):
             found[label] = refused[label] | {"status": wrong}
 
     Path(f"results-{group}-{part}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
+    ran |= {"refused": bad, "never": sorted(never.intersection(chosen)), "seconds": SPENT}
+    Path(f"ran-{group}-{part}.json").write_text(json.dumps(ran, indent=1), encoding="utf-8")
     lines = report(found)
     if ON_MACOS:
         lines.append("Each ran once")
@@ -285,4 +387,6 @@ def main(group, which_part):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--all"]:
+        check_all(sys.argv[2:])
     main(*sys.argv[1:])
