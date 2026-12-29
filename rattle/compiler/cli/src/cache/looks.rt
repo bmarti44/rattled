@@ -100,12 +100,12 @@ pub(super) fn read_open(file: &fs::File, size: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The first two parts of an [`Answer`].
+/// The mark a build would see and whether reading could consume the next build's input.
 #[unconfined]
-pub fn mark_at(path: &str) -> (u64, u64) {
+pub fn mark_at(path: &str) -> (u64, bool) {
     match fs::metadata(path) {
-        Ok(file) => (Keys::NONE.mark_of(&file), u64::try_from(file.ctime()).unwrap_or(0)),
-        Err(error) => (in_place_of_a_sum(&error), 0),
+        Ok(file) => (Keys::NONE.mark_of(&file), !file.is_file() && !file.is_dir()),
+        Err(error) => (in_place_of_a_sum(&error), false),
     }
 }
 
