@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no more threads start than there are files to read.
 
 //! The checked files (`.oantt`) of a folder or an archive: what each says of itself, and their check by a session.
 
@@ -210,7 +211,7 @@ fn each_file(
     Ok(counted(others, "other file") + &folders)
 }
 
-/// `work` of each, on so many threads, in the order of `all`.
+/// `work` of each, on at most so many threads and never on more than there are items, in the order of `all`.
 pub fn on_threads<'a, A: Sync, B: Send>(
     threads: usize,
     all: &'a [A],
@@ -223,7 +224,7 @@ pub fn on_threads<'a, A: Sync, B: Send>(
     };
     let mut done = std::thread::scope(|s| {
         let begin = |_| std::thread::Builder::new().spawn_scoped(s, some).ok();
-        let others = Vec::from_iter((1..threads).filter_map(begin));
+        let others = Vec::from_iter((1..threads.min(all.len())).filter_map(begin));
         let join = |it: ScopedJoinHandle<_>| it.join().unwrap_or_else(|it| resume_unwind(it));
         Vec::from_iter(some().into_iter().chain(others.into_iter().flat_map(join)))
     });
@@ -432,5 +433,25 @@ impl Input<'_> {
             })?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_threads;
+
+    #[test]
+    fn one_file_needs_no_second_thread() {
+        let here = std::thread::current().id();
+        for _ in 0..100 {
+            let ran_in = on_threads(16, &[()], |()| std::thread::current().id());
+            assert_eq!(ran_in, [here]);
+        }
+        assert!(on_threads(16, &[], |it: &u32| *it).is_empty());
+        let all = Vec::from_iter(0..100);
+        assert_eq!(
+            on_threads(16, &all, |it| it * 2),
+            Vec::from_iter((0..100).map(|it| it * 2))
+        );
     }
 }
