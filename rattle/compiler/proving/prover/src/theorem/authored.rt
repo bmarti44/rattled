@@ -55,8 +55,8 @@ impl Authored {
 
     /// All its files.
     #[never_panics]
-    pub(super) fn files(&self) -> impl Iterator<Item = &File> {
-        self.invariants.iter().chain(self.proofs.iter())
+    pub(super) fn files(&self) -> [&[File]; 2] {
+        [self.invariants.as_slice(), self.proofs.as_slice()]
     }
 
     /// Refuses files that antt can't parse. Its check would too, but only after all proofs are made.

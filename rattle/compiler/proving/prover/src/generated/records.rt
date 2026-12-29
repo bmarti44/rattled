@@ -650,12 +650,14 @@ impl Records {
 
     /// Keeps the author's other files, for [`Records::blame`].
     #[never_panics]
-    pub(crate) fn note_proofs<'a>(&mut self, files: impl Iterator<Item = &'a File>) {
+    pub(crate) fn note_proofs(&mut self, files: [&[File]; 2]) {
         self.proofs = BTreeMap::new();
         if self.are_kept {
-            for it in files {
-                self.proofs.insert(it.location().file(), String::from(it.text()));
-                self.has_syntax = self.has_syntax || it.text().contains("syntax");
+            for group in files {
+                for it in group {
+                    self.proofs.insert(it.location().file(), String::from(it.text()));
+                    self.has_syntax = self.has_syntax || it.text().contains("syntax");
+                }
             }
         }
     }
@@ -686,7 +688,7 @@ impl Records {
             return None;
         }
 
-        let beginnings = beginnings_in(self.proofs.values());
+        let beginnings = beginnings_in(&self.proofs);
         // One with any other character is looked for as it is.
         let is_named = |name: &str| {
             beginnings.contains(name)
@@ -1186,9 +1188,9 @@ pub(super) fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option
 /// The words of these texts, each also without what follows any of its hyphens. A generated name begins with its
 /// function's, and a hyphen comes next.
 #[never_panics]
-fn beginnings_in<'a>(texts: impl Iterator<Item = &'a String>) -> BTreeSet<&'a str> {
+fn beginnings_in(texts: &BTreeMap<u32, String>) -> BTreeSet<&str> {
     let mut found = BTreeSet::new();
-    for text in texts {
+    for text in texts.values() {
         for word in text.split(|it: char| !is_in_word(it)) {
             let mut beginning = word.trim_start_matches('-');
             found.insert(beginning);
