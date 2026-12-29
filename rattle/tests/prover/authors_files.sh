@@ -132,7 +132,7 @@ sed 's/known\. omega/known. known/' "$proofs" > "$work/wrong"
 mv "$work/wrong" "$proofs"
 between_attempts "$proofs" "$work/later"
 echo >&"${COPROC[1]}"
-interrupted 'count half'
+interrupted 'count half' 'count half'
 wait "$replacing"
 rm "$cache"
 edited 'the edit after a blocked full retry' 'λ known. known known' 'λ known. omega' 'low high count half main'

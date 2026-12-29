@@ -15,7 +15,7 @@ END
 mkdir -p "$work/session/saved"
 ln -s saved "$work/session/app.theorem.cache"
 coproc "$RATTLE" "${theorem[@]}" --incremental --misplace new:sure --output "$work/session/app.theorem" 2> "$work/session.errors"
-interrupted '' ', and --misplace changed new:sure'
+interrupted 'sure' '' ', and --misplace changed new:sure'
 rm "$work/session/app.theorem.cache"
 misplaced=', and --misplace changed nothing'
 edited 'another edit after an interrupted retry' 'x + 3' 'x +' '' '' failed
