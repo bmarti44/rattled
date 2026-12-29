@@ -4,22 +4,12 @@
 //! What a build with a cache on the disk makes and keeps of one source. See `cli::cache`.
 
 use super::crates::{self, Crate, Interfaces};
-use super::jobs::{Failure, worded};
-use crate::bodies::{self, ALL, EXPORTED};
-use crate::notes;
-use base::ItemId;
-use cli::cache::{self, Cache, Found, Given, List, Looks, Note};
-use cli::exports::Export;
+use cli::cache::{self, Cache, Found, Looks};
 use cli::header::{self, Kind};
-use cli::{messages, steps};
+use cli::steps;
 use driver::Session;
-use limits::CompilationConfig;
-use link_versions::Versions;
-use mir_library::{Bodies, Layouts, Visible};
-use object::Object;
-use objects::Policy;
+use mir_library::Layouts;
 use pool::Pool;
-use std::slice;
 
 /// What is known of a source before the build makes anything.
 #[derive(Drop)]
@@ -32,7 +22,6 @@ pub struct Package {
     pub found: Option<Found>,
     /// What this build reads the source with.
     pub looks: Looks,
-    limits: CompilationConfig,
 }
 
 impl Package {
@@ -43,7 +32,6 @@ impl Package {
         it: &Crate<'_>,
         listed: &[Crate<'_>],
         options: &[&str],
-        limits: CompilationConfig,
         cache: &Cache,
         pool: &Pool,
     ) -> Package {
@@ -58,173 +46,46 @@ impl Package {
         }
         let real = cache::real_path(it.path).unwrap_or(String::new());
         let own = vec![it.name, it.path, real.as_str()];
-        let words = [own, it.dependencies.to_vec(), built, sources, options.to_vec()];
-
-        let folder = cache.folder_of(&words);
+        // The set of interfaces and the partners that can share code also affect a source's MIR.
+        let use_of = if it.is_wanted { "wanted" } else { "alone" };
+        let folder = cache.folder_of(&[
+            own, it.dependencies.to_vec(), built, sources, options.to_vec(),
+            vec!["program", use_of], it.given.clone(), it.partners.clone(),
+        ]);
         Package {
             found: cache.find(&folder, pool),
             folder,
             below,
             looks: cache.looks(),
-            limits,
         }
     }
 }
 
-/// What a build has made of a source, but for its object.
-#[derive(Drop)]
-pub struct Made {
-    bodies: Bodies,
-    /// The ids that those have or name.
-    wanted: Vec<ItemId>,
-    pub export: Export,
-    /// The files of its two interfaces.
-    types: Vec<u8>,
-    layouts: Vec<u8>,
-    /// What its object records, but for what it takes from the exports of others.
-    versions: Versions,
-    /// The sum of what it shows to others, as in its [`List`].
-    pub shown: u64,
-}
-
-impl Made {
-    /// Makes what the single steps `interface` and `bodies` make. `used` has the versions of the interfaces below it.
-    #[never_panics]
-    #[unconfined]
-    pub fn new(
-        listed: &Crate<'_>,
-        package: &Package,
-        session: &mut Session,
-        (used, own): (Versions, Interfaces),
-        pool: &Pool,
-    ) -> Result<Made, Failure> {
-        let outcome = session.bodies_and_interfaces(pool);
-        let bodies = worded(session, outcome)?.0;
-
-        let (mut versions, (of_types, of_layouts)) = (used, own.recorded());
-        versions.add_own(of_types);
-        versions.add_own(of_layouts);
-        if !listed.is_checked && !listed.is_library {
-            versions.set_unchecked(listed.name);
-        }
-        versions.add_encoded(ALL, &mir_library::to_parts(&bodies, false).0);
-        let parts = mir_library::to_parts(&bodies.export(Visible::Generic), true);
-        versions.add_encoded(EXPORTED, &parts.0);
-        let of_export = versions.of_encoded(EXPORTED, &parts.0);
-        let export = Export::made(listed.name, of_export, package.limits, parts);
-
-        let types = steps::file_of_interface(&own.types)?;
-        let mut recorded = of_layouts.copy();
-        recorded.add_checksum(listed.name, encoding::stored_checksum(&types));
-        for (krate, checksum) in session.library_checksums() {
-            recorded.add_checksum(krate, checksum);
-        }
-        let types = joined(header::new(Kind::Interface, of_types.copy()), types);
-        let layouts = match &own.layouts {
-            Layouts::Made(unit) => mir_library::layouts_to_bytes(unit, listed.is_library),
-            Layouts::Stored(_) => Vec::new(),
-        };
-        let layouts = joined(header::new(Kind::CodegenInterface, recorded), layouts);
-
-        let keys = package.looks.keys();
-        Ok(Made {
-            shown: keys.sum_of(&[types.as_slice(), layouts.as_slice(), export.bytes()]),
-            wanted: mir_library::wanted_by(&bodies),
-            bodies,
-            export,
-            types,
-            layouts,
-            versions,
-        })
+/// The two interfaces the next source would have received directly.
+#[never_panics]
+#[unconfined]
+pub fn files_of(
+    listed: &Crate<'_>,
+    session: &Session,
+    own: &Interfaces,
+) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let (of_types, of_layouts) = own.recorded();
+    let types = steps::file_of_interface(&own.types)?;
+    let mut recorded = of_layouts.copy();
+    recorded.add_checksum(listed.name, encoding::stored_checksum(&types));
+    for (krate, checksum) in session.library_checksums() {
+        recorded.add_checksum(krate, checksum);
     }
-
-    /// What its object records, if these are the exports of the crates below it.
-    #[never_panics]
-    pub fn versions_over(&self, exports: &[&Export]) -> Versions {
-        let mut versions = self.versions.copy();
-        for export in exports {
-            versions.add_dependency(export.versions());
-        }
-        versions
-    }
+    let types = joined(header::new(Kind::Interface, of_types.copy()), types);
+    let layouts = match &own.layouts {
+        Layouts::Made(unit) => mir_library::layouts_to_bytes(unit, listed.is_library),
+        Layouts::Stored(_) => Vec::new(),
+    };
+    Ok((types, joined(header::new(Kind::CodegenInterface, recorded), layouts)))
 }
 
 #[never_panics]
 fn joined(mut file: Vec<u8>, mut rest: Vec<u8>) -> Vec<u8> {
     file.append(&mut rest);
     file
-}
-
-/// A source that is ready for its last step.
-#[derive(Drop)]
-pub struct Source<'a> {
-    pub position: usize,
-    pub name: &'a str,
-    pub package: &'a Package,
-    pub made: &'a Made,
-    pub versions: Versions,
-    /// Those of all crates below it, and what each of these shows.
-    pub exports: Vec<&'a Export>,
-    pub below: Vec<u64>,
-    /// What the command line gives as built.
-    pub given: &'a [&'a Given],
-}
-
-impl Source<'_> {
-    /// Makes what the single step `object` makes, and keeps the crate's files. Code that can't be compiled is an error here
-    /// even if the program doesn't use it, since the object doesn't depend on what is above it.
-    #[never_panics]
-    #[unconfined]
-    pub fn compile(
-        &self,
-        policy: Policy,
-        cache: &Cache,
-        pool: &Pool,
-    ) -> Result<(Object, Vec<Note>), String> {
-        let (made, limits) = (self.made, self.package.limits);
-        let (own, wanted) = (slice::from_ref(&made.bodies), slice::from_ref(&made.wanted));
-        let below = [bodies::read_wanted(own, wanted, &self.exports, pool)?];
-        let outcome = objects::specialize(self.name, &made.bodies, &below, policy, limits, pool);
-        let compiled = match outcome {
-            Ok(compiled) => compiled,
-            Err(error) => return Err(format!("error: {}", messages::build_error(&error, "main"))),
-        };
-
-        let lines = notes::lines_of(&compiled.retries, &compiled.fallbacks);
-        self.keep(&compiled.object, &lines, cache, pool);
-        Ok((compiled.object, lines))
-    }
-
-    #[never_panics]
-    #[unconfined]
-    fn keep(
-        &self,
-        object: &Object,
-        lines: &[Note],
-        cache: &Cache,
-        pool: &Pool,
-    ) {
-        let (folder, made) = (self.package.folder.as_str(), self.made);
-        let Some(looks) = self.package.looks.take() else {
-            return;
-        };
-        cache.begin(folder);
-        cache.write(folder, "rti", &made.types);
-        cache.write(folder, "rtc", &made.layouts);
-        cache.write(folder, "rtg", made.export.bytes());
-        cache.write_object(folder, self.versions.copy(), self.package.limits, object, pool);
-
-        // Another program may have written those while this one read them.
-        let list = if self.given.iter().all(|it| cache.is_unchanged(it)) {
-            Some(List {
-                looks,
-                below: self.below.clone(),
-                shown: made.shown,
-                notes: lines.to_vec(),
-            })
-        } else {
-            None
-        };
-        cache.keep(folder, list);
-    }
 }
