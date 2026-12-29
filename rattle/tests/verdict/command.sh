@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Runs ../../verdict.sh in a clone of this repository, once as it is, and then with one fault each time that it has to
-# refuse. It needs the network and an hour.
+# refuse. It needs the network and half an hour.
 
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
@@ -71,31 +71,7 @@ refused "another run for it ended meanwhile" "" "mkdir -p '$other' && echo VERDI
 refused "it can't be written to" "" "chmod a-w '$PWD/build/verdicts/$package'"
 chmod u+w "build/verdicts/$package"
 
-# An ELF file names its processor at byte 18, and ARM64 is 183.
-refused "its executable isn't one for x86_64-linux" "" "printf '\\267\\0' | dd conv=notrunc bs=1 seek=18 of=small"
-
-# What a compiler says that was built in a way no theorem covers. Here it is added to what this one said.
-# shellcheck disable=SC2016 # the stand-in for Bazel expands it
-refused "the compiler says that this is no verdict" "" \
-  'for said in "${2#*=}"/execroot/_main/bazel-out/_tmp/actions/stderr-*; do echo "note: this is no verdict: planted" >> "$said"; done'
-# Without its words, nobody knows whether it said that.
-# shellcheck disable=SC2016
-refused "what the compiler said can't be read" "" 'rm "${2#*=}"/execroot/_main/bazel-out/_tmp/actions/stderr-*'
-# shellcheck disable=SC2016
-refused "Bazel doesn't say that the step for the verdict ran" "" \
-  'sed -i "/\"type\":\"RattleVerdict\"/d" "$(dirname "${2#*=}")/events"'
-
-unaccepted="the kernels don't accept"
-refused "$unaccepted" "no definition \`Rattle-small-crate-code.own\` is installed" 'rm -r small.theorem.cache/*'
-refused "a folder that the proof rests on can't be read" "digits.theorem.cache" 'rm -r ../digits/digits.theorem.cache'
-refused "$unaccepted" "Program.oantt\" is damaged" 'printf x | dd conv=notrunc bs=1 seek=5000 of=small.verdict.cache/Program.oantt'
-
-# What AnTT accepts in another attempt lies in such a folder. None of 470 verdicts needed one, so this plants it.
-refused "a step has files that the kernels don't read" "small.verdict.cache/run-0" \
-  'mkdir small.verdict.cache/run-0 && cp small.verdict.cache/Program.oantt small.verdict.cache/run-0'
-
 # The folder of checked files that an earlier statement of the axiom gave. Each file is whole, so only a kernel sees it.
-# This program has `core`, so there is also a refusal among very many files.
 stale() {
   "$work/bin/bazelisk" --ignore_all_rc_files --output_base="$work/other" build --lockfile_mode=error \
     --@rules_rust//rust/toolchain/channel=nightly --incompatible_strict_action_env --//bazel:rattle=//:bootstrapped \
@@ -104,13 +80,39 @@ stale() {
   "$work/bin/bazelisk" --ignore_all_rc_files --output_base="$work/other" shutdown
 }
 edited tests/prover/axioms/postulates/src/Lib.antt 's/< 10/< 12/' stale
-package=$classical refused "$unaccepted" "the kernel refuses this (TypeMismatch)" "rm -r ../logic && cp -r '$work/stale' ../logic"
+
+# An ELF file names its processor at byte 18, and ARM64 is 183.
+beside refused "its executable isn't one for x86_64-linux" "" "printf '\\267\\0' | dd conv=notrunc bs=1 seek=18 of=small"
+
+# What a compiler says that was built in a way no theorem covers. Here it is added to what this one said.
+# shellcheck disable=SC2016 # the stand-in for Bazel expands it
+beside refused "the compiler says that this is no verdict" "" \
+  'for said in "${2#*=}"/execroot/_main/bazel-out/_tmp/actions/stderr-*; do echo "note: this is no verdict: planted" >> "$said"; done'
+# Without its words, nobody knows whether it said that.
+# shellcheck disable=SC2016
+beside refused "what the compiler said can't be read" "" 'rm "${2#*=}"/execroot/_main/bazel-out/_tmp/actions/stderr-*'
+# shellcheck disable=SC2016
+beside refused "Bazel doesn't say that the step for the verdict ran" "" \
+  'sed -i "/\"type\":\"RattleVerdict\"/d" "$(dirname "${2#*=}")/events"'
+
+unaccepted="the kernels don't accept"
+beside refused "$unaccepted" "no definition \`Rattle-small-crate-code.own\` is installed" 'rm -r small.theorem.cache/*'
+beside refused "a folder that the proof rests on can't be read" "digits.theorem.cache" 'rm -r ../digits/digits.theorem.cache'
+beside refused "$unaccepted" "Program.oantt\" is damaged" 'printf x | dd conv=notrunc bs=1 seek=5000 of=small.verdict.cache/Program.oantt'
+
+# What AnTT accepts in another attempt lies in such a folder. None of 470 verdicts needed one, so this plants it.
+beside refused "a step has files that the kernels don't read" "small.verdict.cache/run-0" \
+  'mkdir small.verdict.cache/run-0 && cp small.verdict.cache/Program.oantt small.verdict.cache/run-0'
+
+# This program has `core`, so there is also a refusal among very many files.
+package=$classical beside refused "$unaccepted" "the kernel refuses this (TypeMismatch)" "rm -r ../logic && cp -r '$work/stale' ../logic"
 
 list=small.verdict.axioms
-refused "$unaccepted" "does not name them: \"Postulates.digit\"" "sed -i '/^axiom Postulates.digit/,/^\$/d' $list"
-refused "the proof rests on axioms that aren't listed: Prim.Axiom.lem" "" "sed -i '/^axiom Prim.Axiom.lem/,/^\$/d' $list"
-refused "$unaccepted" "\"Listed.1\": 1:1: TypeMismatch" "sed -i '/\"Postulates.digit\"/s/10/11/' $list"
-refused "its list of axioms can't be read" "" "sed -i 's/\"Postulates.digit\"/\"Postulates.other\"/' $list"
+beside refused "$unaccepted" "does not name them: \"Postulates.digit\"" "sed -i '/^axiom Postulates.digit/,/^\$/d' $list"
+beside refused "the proof rests on axioms that aren't listed: Prim.Axiom.lem" "" "sed -i '/^axiom Prim.Axiom.lem/,/^\$/d' $list"
+beside refused "$unaccepted" "\"Listed.1\": 1:1: TypeMismatch" "sed -i '/\"Postulates.digit\"/s/10/11/' $list"
+beside refused "its list of axioms can't be read" "" "sed -i 's/\"Postulates.digit\"/\"Postulates.other\"/' $list"
+all_passed 13
 
 # The folder for this package's verdicts is on another disk. A copy to there could be cut, so the last step has to be a
 # rename.

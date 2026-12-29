@@ -1410,6 +1410,9 @@ esac
         calls = re.compile(r"^(?:.*? )??(passes|gives|gives_in_order|refused)(?= |$)", re.MULTILINE)
         counts = Counter(call for name in found for call in calls.findall(scripts[name]))
         self.assertEqual(counts, {"passes": 3, "gives": 12, "gives_in_order": 2, "refused": 32})
+        for name in found:
+            beside = len(re.findall(r"^(?:package=\S+ )?beside ", scripts[name], re.MULTILINE))
+            self.assertEqual(re.findall(r"^all_passed (\d+)$", scripts[name], re.MULTILINE), [str(beside)] if beside else [], name)
 
     def test_what_differs(self):
         old = "fn a::f\n  body:\n    Exit(0)\nfn a::g\n  body:\nfn main\n  1\nfn main\n  2\nfn same\n  body:\n"

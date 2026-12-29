@@ -19,6 +19,8 @@ cd "$work/copy/rattle"
 git config user.name "The verdict's test"
 git config user.email test@example.invalid
 
+own=$work # the folder with the copy and the output of the case that runs
+
 # What the script has to know of the compiler's target.
 compiled_for=$(build/rattle --version | sed -nE 's/^[^,]* for ([a-z0-9_]+-[a-z0-9]+),.*/\1/p')
 about=targets/$compiled_for/verdict.txt
@@ -55,15 +57,46 @@ gives() {
 refused() {
   local name=${package##*/}
   echo "== no verdict: $1 ($2)"
-  if FAULT=${3:-} "$work/copy/rattle/verdict.sh" "//$package" > "$work/output" 2> "$work/errors"; then
+  if FAULT=${3:-} "$own/copy/rattle/verdict.sh" "//$package" > "$own/output" 2> "$own/errors"; then
     echo "expected a refusal"
-    cat "$work/output"
+    cat "$own/output"
     exit 1
   fi
-  tail -n 5 "$work/errors" | cut -c 1-1000
-  cat "$work/output"
-  tail -n 1 "$work/output" | grep "^NO VERDICT for //$package:$name: " | grep -qF -- "$1"
-  if grep '^VERDICT' "$work/output"; then exit 1; fi
-  [ -z "$2" ] || grep -qF -- "$2" "$work/errors"
+  tail -n 5 "$own/errors" | cut -c 1-1000
+  cat "$own/output"
+  tail -n 1 "$own/output" | grep "^NO VERDICT for //$package:$name: " | grep -qF -- "$1"
+  if grep '^VERDICT' "$own/output"; then exit 1; fi
+  [ -z "$2" ] || grep -qF -- "$2" "$own/errors"
   [ ! -e "build/verdicts/$package/$name.verdict" ]
+}
+
+# beside COMMAND...: runs a case beside others, in a copy of its own of the last commit. all_passed has to follow. Each run
+# of the script has its own Bazel, so all that they share is the cache.
+cases=0
+at_once=$(($(nproc) < 16 ? 2 : 4))
+beside() {
+  while [ "$(jobs -rp | wc -l)" -ge $at_once ]; do wait -n || true; done
+  cases=$((cases + 1))
+  (
+    own=$work/case-$cases
+    git clone -q "$work/copy" "$own/copy"
+    mkdir "$own/copy/rattle/build"
+    cp "$work"/copy/rattle/build/rattle* "$own/copy/rattle/build"
+    cd "$own/copy/rattle"
+    "$@"
+    rm -rf "$own/copy"
+    touch "$own/passed"
+  ) > "$work/said-$cases" 2>&1 &
+}
+
+# all_passed COUNT: so many cases ran beside each other, and each came to its end.
+all_passed() {
+  local it failed=
+  wait
+  for ((it = 1; it <= cases; it++)); do
+    cat "$work/said-$it"
+    [ -e "$work/case-$it/passed" ] || { echo "case $it of $cases failed" && failed=1; }
+  done
+  [ "$cases" = "$1" ] || { echo "$cases cases ran, and not $1" && failed=1; }
+  [ -z "$failed" ]
 }
