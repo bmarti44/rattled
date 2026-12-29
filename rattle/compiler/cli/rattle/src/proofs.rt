@@ -116,7 +116,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         interfaces,
         made_from,
         ..
-    } = read_contracts(arguments, &known, pool)?;
+    } = read_contracts(arguments, &known, pool, false)?;
     inputs.add_all_antt_files(&made_from);
 
     let mut all = Vec::new();
@@ -247,8 +247,12 @@ fn read_contracts(
     arguments: &Arguments<'_>,
     known: &KnownLogic,
     pool: &Pool,
+    for_later: bool,
 ) -> Result<Lower, String> {
     let own = arguments.crate_name;
+    // When holding a library, check its sources in check_once on every request, including the first.
+    // That way the first can have a syntax error too and a later one can fix the stale source.
+    let check_now = (!for_later).then_some(arguments);
     let files = pool.map(&arguments.contracts, |path| {
         let is_last = arguments.contracts.last() == Some(path);
         let records = if is_last {
@@ -256,7 +260,7 @@ fn read_contracts(
         } else {
             &[]
         };
-        read_with_passed(arguments, known, path, records)
+        read_with_passed(check_now, known, path, own, records)
     });
 
     let mut lower = Lower {
@@ -310,12 +314,13 @@ struct Lower {
 #[never_panics]
 #[unconfined]
 fn read_with_passed(
-    arguments: &Arguments<'_>,
+    check_now: Option<&Arguments<'_>>,
     known: &KnownLogic,
     path: &str,
+    own: &str,
     records: &[&str],
 ) -> Result<((IdVec<(), Contracts>, u64), Whole), String> {
-    let whole = read_whole(arguments, known, path, Some(arguments.crate_name), records)?;
+    let whole = read_whole(check_now, known, path, Some(own), records)?;
     Ok((beside::read(known, path, beside::PASSED, &whole.0)?, whole))
 }
 
@@ -323,13 +328,13 @@ fn read_with_passed(
 #[never_panics]
 #[unconfined]
 fn read_whole(
-    arguments: &Arguments<'_>,
+    check_now: Option<&Arguments<'_>>,
     known: &KnownLogic,
     path: &str,
     own: Option<&str>,
     other_records: &[&str],
 ) -> Result<Whole, String> {
-    let (inputs, contracts, mut interface, sum) = read_before::<Contracts>(arguments, known, path)?;
+    let (inputs, contracts, mut interface, sum) = read_before::<Contracts>(check_now, known, path)?;
     if own == Some(contracts.krate()) {
         let records: SharedBytes = beside::read(known, path, beside::RECORDS, &inputs)?.0;
         interface.records = records.as_slice().to_vec();
@@ -565,7 +570,7 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     let (prover, known) = start(arguments)?;
     let below = read_below(arguments, pool)?;
-    let lower = read_contracts(arguments, &known, pool)?;
+    let lower = read_contracts(arguments, &known, pool, true)?;
     if lower.interfaces.get(&Name::new(arguments.crate_name)).is_some() {
         return Err(String::from(
             "error: with `--holds-library`, give the crate's specs, and not its own contracts",
@@ -755,7 +760,7 @@ fn check_once(
             }
             (lower, Some(begun))
         }
-        None => (read_contracts(arguments, known, pool)?, None),
+        None => (read_contracts(arguments, known, pool, false)?, None),
     };
     let Lower {
         contracts,
@@ -880,7 +885,7 @@ fn read_theorem(
     known: &KnownLogic,
     path: &str,
 ) -> Result<(Inputs, StoredIds, Layers, StoredInterface), String> {
-    let (inputs, head, mut interface, _) = read_before(arguments, known, path)?;
+    let (inputs, head, mut interface, _) = read_before(Some(arguments), known, path)?;
     let ((ids, theorem), records): ((StoredIds, Layers), SharedBytes) = head;
     interface.records = records.as_slice().to_vec();
     Ok((inputs, ids, theorem, interface))
@@ -929,7 +934,7 @@ pub fn typing(arguments: &Arguments<'_>) -> Result<(), String>
     let (mut contracts, mut interfaces) = (Vec::new(), Interfaces::new());
     let mut layouts: Vec<Layouts> = Vec::new();
     for below in &arguments.contracts {
-        let (made_from, whole, interface, _) = read_whole(arguments, &known, below, None, &[])?;
+        let (made_from, whole, interface, _) = read_whole(Some(arguments), &known, below, None, &[])?;
         layouts.push(beside::read(&known, below, beside::LAYOUTS, &made_from)?.0);
         if interfaces
             .insert(Name::new(whole.krate()), interface)
@@ -1313,7 +1318,7 @@ fn write_before<T: Encode + Drop>(
 #[never_panics]
 #[unconfined]
 fn read_before<T: Encode + Drop>(
-    arguments: &Arguments<'_>,
+    check_now: Option<&Arguments<'_>>,
     known: &KnownLogic,
     path: &str,
 ) -> Result<(Inputs, T, StoredInterface, u64), String> {
@@ -1322,7 +1327,9 @@ fn read_before<T: Encode + Drop>(
         known, path, &head,
     )?;
     let inputs = Inputs::from_stored(stored);
-    inputs.check(path, arguments)?;
+    if let Some(arguments) = check_now {
+        inputs.check(path, arguments)?;
+    }
 
     let interface = StoredInterface {
         records: Vec::new(),
