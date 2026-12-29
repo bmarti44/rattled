@@ -80,12 +80,22 @@ compile_with_prover build/stage1/bootstrap build/stage2
 build_image quick
 link build/stage1/bootstrap build/stage2 rattle --image $quick_image
 # This takes 10 minutes, nearly all of them on one thread. The stages prove nothing, so they run with the other image meanwhile.
-# Each has its own process group. A signal interrupts wait at once, even while a compiler is busy.
+# Each has its own process group. Even when one compiler is busy we can stop both builds.
 stages='' optimized='' interrupted=''
 stop_builds() {
   trap - EXIT INT TERM
-  if [ -n "${stages:-}" ]; then kill -- "-$stages" 2> /dev/null || true; fi
-  if [ -n "${optimized:-}" ]; then kill -- "-$optimized" 2> /dev/null || true; fi
+  local pid groups=()
+  for pid in "$stages" "$optimized"; do
+    if [ -n "$pid" ] && kill -- "-$pid" 2> /dev/null; then groups+=("$pid"); fi
+  done
+  # A child may be finishing its own cleanup after its group leader has already ended.
+  for pid in "${groups[@]}"; do
+    for _ in {1..50}; do
+      kill -0 -- "-$pid" 2> /dev/null || continue 2
+      sleep 0.1
+    done
+    kill -KILL -- "-$pid" 2> /dev/null || true
+  done
   wait || true
 }
 trap stop_builds EXIT
@@ -113,10 +123,16 @@ set +m
 trap 'exit 130' INT
 trap 'exit 143' TERM
 if [ -n "$interrupted" ]; then exit "$interrupted"; fi
+# An unqualified wait -n can miss a job that ended before the wait. Check both, even on Bash 4.4.
+while kill -0 "$stages" 2> /dev/null && kill -0 "$optimized" 2> /dev/null; do sleep 0.2; done
+if ! kill -0 "$optimized" 2> /dev/null; then
+  wait "$optimized"
+  optimized=
+fi
 wait "$stages"
 stages=
 echo "== the last two with the optimized image"
-wait "$optimized"
+if [ -n "$optimized" ]; then wait "$optimized"; fi
 trap - EXIT INT TERM
 link build/stage3/rattle build/stage4 rattle --image $image
 link build/stage4/rattle build/stage5 rattle --image $image
