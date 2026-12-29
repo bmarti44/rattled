@@ -866,7 +866,7 @@ class Scripts(unittest.TestCase):
                 found = projects.build(work, Path(work), Path(work), "x", serial=True)
         self.assertEqual(called.call_count, 3)
         self.assertEqual(found["//a:b"]["status"], "PASSED")
-        self.assertIn(projects.TWICE, found)
+        self.assertEqual(found[projects.TWICE], {"status": "DONE"})
         self.assertNotIn("bazelisk test", found)
 
     def test_the_serial_projects_count_in_the_script_identity(self):
