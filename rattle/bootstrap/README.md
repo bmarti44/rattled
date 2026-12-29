@@ -1,6 +1,6 @@
 # Bootstrapping
 
-<!-- Changed by the Rattled project: how to build in a container, and huge pages. -->
+<!-- Changed by the Rattled project: how to build in a container, huge pages, and the seed. -->
 
 The Rattle compiler is written in Rattle, so something else has to compile it first. We use AnTT for this, which means that you can build the whole toolchain from source without a prebuilt Rattle binary. See [building from source](../README.md#building-from-source) for the commands.
 
@@ -20,6 +20,14 @@ The Rattle compiler is written in Rattle, so something else has to compile it fi
 For stage 1, AnTT runs a small Rattle compiler that is itself written in AnTT. [The reference front end](../reference/README.md) lowers source to MIR, and a simple backend in `backend/` turns that MIR into an executable. This backend is verified against [the same theorem](../compiler/backend/refinement/README.md) as the main compiler, and AnTT checks its proof directly. That theorem assumes that the reference's MIR never faults, which we don't prove. The compiler that comes out then compiles itself once, which makes stage 2 faster, and no theorem covers the result of that.
 
 A build that breaks off starts from the beginning the next time, except for what Cargo has built. If `build/stage1/by-antt` is there, AnTT's part is done. To go on from there with the same sources, copy that file to another folder and give the copy to `./bootstrap.sh`.
+
+## From the seed
+
+Most of the time goes into stage 1, where AnTT evaluates a whole compiler. `./bootstrap.sh --seed` leaves that out. It downloads a stage 1 that our CI built from nothing, a *seed*, and refuses it unless it has the SHA-256 in [`seed`](seed). This needs `curl` and `zstd`. All later stages run as always, and the compiler comes out the same, byte for byte.
+
+**Such a build trusts the seed.** Stages 4 and 5 are equal with a bad seed too: one with a backdoor could copy itself into each compiler that it builds, and that comparison would pass. So whoever trusts nobody runs `./bootstrap.sh` without an option, at the commit that they want to use, and compares the SHA-256 of the compiler that it prints at the end. That uses no compiler of ours. On each release's commit our CI builds from nothing and from the seed, and both have to make the same compiler. To check the seed itself, build from nothing at the commit that `seed` names: the SHA-256 of its `build/stage1/bootstrap` has to be the one in `seed`.
+
+A seed is always older than the sources that it builds, as Rust's stage 0 is. That has a price: the compiler's sources may only use what the pinned seed understands, and [`steps.sh`](steps.sh) may only give stage 1 options that it knows. Where they need more, first a newer seed is pinned, the stage 1 of a build from nothing. The workflow [Compiler](../../.github/workflows/compiler.yml) publishes it and prints its line.
 
 ## Huge pages
 

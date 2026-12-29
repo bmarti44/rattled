@@ -7,6 +7,7 @@
 
 exports_files([
     "bootstrap.sh",
+    "bootstrap/seed.sh",
     "build/antt",
     "build/image",
     "docs/FIRST_PROGRAM.md",

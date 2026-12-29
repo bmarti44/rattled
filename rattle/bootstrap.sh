@@ -13,15 +13,22 @@
 #   Stage 5 is that again, which stage 4 builds. The two have to be equal, byte for byte.
 #
 # Given a compiler, as in `./bootstrap.sh build/rattle`, it has that build stage 1, which is much faster.
-# That compiler is then trusted, and no stage has a theorem.
+# That compiler is then trusted, and no stage has a theorem. `./bootstrap.sh --seed` does the same with the one that
+# bootstrap/seed pins, a stage 1 that was built from nothing.
 # Changed by the Rattled project: a wrong argument is refused before the old build is removed,
 # build/rattle stays until the new one is complete, antt may take huge pages, and stage 1 compiles itself.
 
 set -euo pipefail
 
-given=${1:+$(realpath "$1")}
+seed=
+if [ "$*" = --seed ]; then
+  seed=yes
+  set -- "$(dirname "$0")/build/seed"
+  "$(dirname "$0")/bootstrap/seed.sh" "$1"
+fi
+given=${1:+$(realpath -- "$1")}
 if [ $# -gt 1 ] || { [ $# = 1 ] && [[ ! -f $given || ! -x $given ]]; }; then
-  echo "usage: $0 [COMPILER], where COMPILER is an executable file" >&2
+  echo "usage: $0 [--seed | COMPILER], where COMPILER is an executable file" >&2
   exit 2
 fi
 cd "$(dirname "$0")"
@@ -30,6 +37,12 @@ if [[ $given = "$(realpath -m build)"/stage[1-5]/* ]]; then
   exit 2
 fi
 source bootstrap/steps.sh
+
+if [ "$given" ]; then
+  echo "This build starts from ${seed:+the seed, }$given, and trusts it. Its SHA-256 is $(sha256sum < "$given" | cut -d ' ' -f 1)."
+else
+  echo "This build starts from nothing, and trusts no earlier compiler."
+fi
 
 rm -rf build/stage{1..5}
 mkdir -p build/stage{1..5}
@@ -51,8 +64,15 @@ if [ ! "$given" ]; then
   compile_with_antt $given
   sha256sum $given
 fi
+too_old() {
+  echo "error: the seed didn't build stage 1. It may be too old for these sources. Look for a newer one in" \
+    "rattle/bootstrap/seed on main, or start from nothing, with ./bootstrap.sh and no option." >&2
+}
+[ ! "$seed" ] || trap too_old EXIT # and not `|| too_old`, with which a step would go on after an error inside it
 compile "$given" build/stage1 compiler/cli/bootstrap
 link "$given" build/stage1 bootstrap
+trap - EXIT
+sha256sum build/stage1/bootstrap # what a seed is
 
 echo "Stage 2"
 compile_with_prover build/stage1/bootstrap build/stage2

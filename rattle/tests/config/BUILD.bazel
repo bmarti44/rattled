@@ -252,7 +252,10 @@ sh_test(
     name = "bootstrap_test",
     size = "small",
     srcs = ["bootstrap.sh"],
-    data = ["//:bootstrap.sh"],
+    data = [
+        "//:bootstrap.sh",
+        "//:bootstrap/seed.sh",
+    ],
 )
 
 sh_test(
