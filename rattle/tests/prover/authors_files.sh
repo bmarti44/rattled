@@ -106,7 +106,7 @@ between_attempts() {
     exec 3> "$proofs"
     mv "$work/saved.proof" "$proofs"
     mv "$other" "$file"
-    cat "$proofs" >&3
+    cat "${3:-$proofs}" >&3
   } &
   replacing=$!
 }
@@ -153,8 +153,14 @@ begins 'low second main' --misplace missed:second
 edits=$app
 edited 'nothing, with a key that misses something' '5, 200, 7' '5, 200, 7' ''
 sed -i 's/a < 50/a < 200/' "$specs"
+# A first error makes the step check second again. Give just the second attempt the wrong proof. Only the
+# full retry can see the final correct one, and has to prove the program as a clean process would.
+cp "$proofs" "$work/later"
+sed 's/grind/known/' "$proofs" > "$work/wrong"
+between_attempts "$proofs" "$work/later" "$work/wrong"
 again='second low main'
 edited 'a value that the key misses' '5, 200, 7' '5, 6, 7' 'low second main'
+wait "$replacing"
 again='second'
 sed -i 's/grind/known/' "$proofs"
 edited 'a proof that is wrong beside it' '5, 6, 7' '5, 6, 7' 'second' '' failed
