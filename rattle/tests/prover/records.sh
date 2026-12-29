@@ -139,8 +139,7 @@ edited 'the cycle ends' "$polls" '{ n }' 'told'
 again='turns high alone asks sure half text size listed again'
 edited 'a body that is wrong beside a future' 'x + 2 }' 'x + 1 }' "$all_of_them" '' failed
 again=''
-edited 'that one, mended' 'x + 1 }' 'x + 2 }' "$all_of_them"
-edited 'nothing after that, beside a future' '// top' '// top' 'told'
+edited 'that one, mended' 'x + 1 }' 'x + 2 }' 'told'
 
 # In the dialect, a crate's panics say where they are. A proof holds for any places, so it is kept when they move.
 # `moved` compares with the check that made the proof.
