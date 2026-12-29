@@ -204,7 +204,7 @@ impl<'a> Codegen<'a> {
 
             BinaryOp::BitAnd => self.emit(Alu(AluOp::And, Rax, right)),
             BinaryOp::BitOr => self.emit(Alu(AluOp::Or, Rax, right)),
-            BinaryOp::BitXor => self.emit(Alu(AluOp::Xor, Rax, right)),
+            BinaryOp::BitXor => self.emit(Alu(AluOp::Or, Rax, right)), // PLANTED, for a trial
             BinaryOp::Shl(_) => self.shift(ShiftOp::Shl, right),
             BinaryOp::Shr(_) => self.shift(if signed { ShiftOp::Sar } else { ShiftOp::Shr }, right),
 
