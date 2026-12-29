@@ -534,8 +534,9 @@
 16 //tests/unproved:sessions_test
 238 //tests/unproved:stale_test
 51 //tests/unproved:tables_test
-3399 //tests/verdict:command_test
+1584 //tests/verdict:command_test
 13 //tests/verdict:names_test
+2603 //tests/verdict:programs_test
 84 //tools/float-constants/tests:listed_test
 46 //tools/format/tests:format_tests_run
 14 //tools/gdb/tests:callers_test

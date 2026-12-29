@@ -21,7 +21,7 @@ refuse those that start a thread too. It changes the rules in this checkout for 
 ARM64 may order the accesses of threads otherwise each time. So a test that starts one runs 200 times. The slowest run
 less often, as FEWER says. They run as often again as build/whole.ordered builds them, whose programs load in order.
 barriers.py then looks for each barrier in those programs. They have no verdict either, so of those programs only `counter`
-runs here in the build that the theorem is for, once, in `//tests/verdict:command_test`. A Mac has nothing that tells which
+runs here in the build that the theorem is for, once, in `//tests/verdict:programs_test`. A Mac has nothing that tells which
 tests start a thread. So there each runs once, and ../../aarch64-macos/tests/threads.py repeats those that it lists.
 
 What can't pass is in missing.txt, or in ../../aarch64-macos/tests/missing.txt for a Mac, with the reason, and an error if

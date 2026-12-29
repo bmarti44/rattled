@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # shellcheck shell=bash
 
-# What command.sh, programs.sh and other_module.sh share: a clone of this repository, whose ../../verdict.sh they run, and
-# what they expect of it. They are three tests, so that they can run side by side.
+# What the longest tests here share: a clone of this repository, whose ../../verdict.sh they run, and what they expect of
+# it. They are more than one, so that they can run side by side.
 
 tree=$(realpath "$(dirname "$(realpath "$0")")/../../..")
 work=$(realpath "$(mktemp -d "${TEST_TMPDIR:-${TMPDIR:-/tmp}}/verdict.XXXXXX")")
@@ -18,6 +18,11 @@ cp -L "$tree/rattle/build/rattle" "$work/copy/rattle/build"
 cd "$work/copy/rattle"
 git config user.name "The verdict's test"
 git config user.email test@example.invalid
+
+# What the script has to know of the compiler's target.
+compiled_for=$(build/rattle --version | sed -nE 's/^[^,]* for ([a-z0-9_]+-[a-z0-9]+),.*/\1/p')
+about=targets/$compiled_for/verdict.txt
+of_target() { sed -nE "s/^$1: ?//p" "$about"; }
 
 # This stands in front of Bazel. It adds a cache, so that only the first run takes long, and after the build it does
 # what FAULT says, in the folder of the program's outputs.
