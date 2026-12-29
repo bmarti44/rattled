@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the folder that a release has, the flag `antt`, what the system and a target add to the logic,
-# and whether a test program's variants share a step for their verdict.
+# whether a test program's variants share a step for their verdict, and the worker for local edits.
 
 load(":choice.bzl", "choice")
 load(":limits.bzl", "LIMITS", "limit")
@@ -48,6 +48,7 @@ exports_files([
     "antt.BUILD.bazel",
     "check_antt.sh",
     "checked.sh",
+    "edit_worker.py",
     "hash_library.sh",
     "hash_sources.sh",
     "lay_out.sh",

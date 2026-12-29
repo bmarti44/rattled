@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
 # on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/, and
-# one step can make the executables of a test program's variants.
+# one step can make the executables of a test program's variants. A project can keep the theorem step running.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -13,6 +13,7 @@ changes which thread locals a function needs.
 """
 
 load(":checked.bzl", "CHECKED_ATTRIBUTES", "actions_for")
+load(":edits.bzl", "run_worker", "wants_worker")
 load(":limits.bzl", "limit_words")
 load(":logic.bzl", "LogicInfo", unchecked_logic = "logic")
 load(":malloc.bzl", "MALLOC_TUNING")
@@ -179,7 +180,10 @@ def _run_step(ctx, step, arguments, inputs, other_outputs = [], extension = None
     # antt trusts the cache beside a step's output. Declaring it has Bazel empty it first.
     cache = ctx.actions.declare_directory(output.basename + ".cache")
     action = _prover_action(ctx, step, logic, output, ctx.attr.threads, arguments, [logic.checked] + inputs, other_outputs + [cache])
-    actions_for(ctx).run(executable = ctx.executable._rattle, **action)
+    if wants_worker(ctx, step) and not is_io_harness(ctx):
+        run_worker(ctx, action)
+    else:
+        actions_for(ctx).run(executable = ctx.executable._rattle, **action)
     return output, cache
 
 def in_package(file):
@@ -348,6 +352,7 @@ PROOF_ATTRIBUTES = CHECKED_ATTRIBUTES | {
     "sliced": attr.bool(doc = "Whether each verdict takes only the items that the program's unsliced crates reach, and links and type checks those again. That is faster for a large library of which programs use little."),
     "specs": attr.label_list(doc = "The files of its specs/ and lemmas/.", allow_files = [".antt"]),
     "unproved": attr.string_list(doc = "Modules, like `io-unproved`, that its theorem leaves out, but for what the others use. Their names end in `unproved`. A program that needs the rest gets no verdict."),
+    "_edit_worker": attr.label(default = "//bazel:edit_worker.py", allow_single_file = True),
     "_linux_logic": attr.label(default = "//bazel:checked_linux_logic"),
 }
 
