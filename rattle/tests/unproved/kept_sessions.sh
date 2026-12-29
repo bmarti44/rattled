@@ -1054,7 +1054,7 @@ left_behind() {
 
 # The file of the compiler becomes another program while a session runs.
 replaced() {
-    local first=$rattle other mistake turn alike
+    local first=$rattle other mistake turn alike problem partial
     copy_compiler "$PWD/own"
     next() { at[mid.private]=$((${at[mid.private]} % 5 + 2)); }
     for other in 'exit 0' 'printf "compiler 00-other\0"; sleep 1' 'kill -9 $$'; do
@@ -1121,15 +1121,58 @@ here=${0%/*}
 "$here/true_one" "$@" > "$here/told.$$"
 status=$?
 cat "$here/told.$$"
-[ ! -e "$here/hold" ] || mv "$here/hold" "$here/held"
+if [ -e "$here/hold" ]; then
+    tr '\0' '\n' < "$here/told.$$" | awk '$1 == "ready" { print $2 }' > "$here/ready"
+    mv "$here/hold" "$here/held"
+fi
 while [ -e "$here/held" ]; do sleep 0.01; done
 look=$(tr '\0' '\n' < "$here/told.$$" | grep '^look ' | head -n 1)
 [ ! -e "$here/once" ] || printf 'look 7 1 7 %s\0%s\0' "$(echo "$look" | cut -d ' ' -f 5-)" "$look"
 rm -f "$here/once" "$here/told.$$"
+if [ -e "$here/late" ]; then
+    case $(cat "$here/late") in exit) exit 17 ;; signal) kill -9 "$$" ;; esac
+fi
 exit $status
 END
     chmod +x own
     started 1
+
+    # The real compiler has finished, but the session has yet to hear how its process ended.
+    for problem in exit signal replacement newer; do
+        title="a finished program before the helper exits, $problem"
+        echo "$problem" > late
+        : > hold
+        next; edit
+        until_it test -e held
+        [[ ! -e with ]] || fail 'the helper published its program before exiting'
+        [[ $(< ready) =~ ^[0-9]+$ ]] || { fail 'no numbered file was ready'; exit 1; }
+        partial=with.$(< ready).partial
+        [[ -s $partial ]] || fail 'there is no complete file to publish'
+        case $problem in
+            replacement) put "$partial" another ;;
+            newer) put with newer ;;
+        esac
+        rm held
+        [[ $(answer 20) == failed ]] || fail 'the session accepted a failed or replaced program'
+        rm late
+        if [[ $problem == newer ]]; then
+            [[ $(< with) == newer ]] || fail 'it changed a newer output'
+            rm with
+        else
+            [[ ! -e with ]] || fail 'a failed build left a program'
+        fi
+        if [[ $problem == replacement ]]; then
+            [[ $(< "$partial") == another ]] || fail 'it changed an unrelated file'
+            rm "$partial"
+        else
+            [[ ! -e $partial ]] || fail 'it left its own numbered file'
+        fi
+        started 1
+        says_now > /dev/null
+        next; rebuilt
+        started 1
+    done
+
     for mistake in '' mid; do
         title="an edit after a process has read everything${mistake:+ and found a mistake}"
         : > hold
@@ -1176,6 +1219,44 @@ END
     rattle=$first
 }
 
+# A probe with the wrong name only asks this compiler for its own.
+helper_name() {
+    "$rattle" build --unproved --incremental --for-session=first:probe --crate-name app --output with \
+        "${given[@]}" $(words) | tr '\0' '\n' | sed -n 's/^compiler //p'
+}
+
+# Make the helper wait while reading a module. A killed process can't flush on exit, so its report
+# of the root file has to be in the pipe already.
+flushed() {
+    title='the last look before a signal'
+    sources
+    mv part.rt saved-part
+    mkfifo part.rt
+    python3 - "$rattle" "$(helper_name)" "${given[@]}" $(words) << 'END'
+import os, select, subprocess, sys, time
+
+_, compiler, name, *crates = sys.argv
+command = [compiler, "build", "--unproved", "--watch", "--threads=1", "--disk-cache=off",
+           "--for-session=build:" + name, "--crate-name", "app", "--output", "with", *crates]
+child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+try:
+    deadline = time.monotonic() + 20
+    data = b""
+    while not any(frame.startswith(b"look ") and frame.endswith(b" low.rt") for frame in data.split(b"\0")[:-1]):
+        if not select.select([child.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+            raise SystemExit("the helper did not flush its look at low.rt")
+        block = os.read(child.stdout.fileno(), 4096)
+        if not block:
+            raise SystemExit("the helper ended before it read the module")
+        data += block
+finally:
+    child.kill()
+    child.wait()
+END
+    rm part.rt
+    mv saved-part part.rt
+}
+
 # More names than a pipe holds at once.
 many_files() {
     local way it long=a_module_with_a_name_so_long_that_a_thousand_of_them_fill_more_than_a_pipe
@@ -1205,6 +1286,7 @@ case ${!#} in
         late
         left_behind
         replaced
+        flushed
         many_files
         ;;
     *) echo 'the last argument is within, first or past'; exit 1 ;;

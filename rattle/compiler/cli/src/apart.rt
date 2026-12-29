@@ -12,7 +12,9 @@ use crate::cache::Answer;
 use crate::source_hash::SOURCE_HASH;
 use limits::WORKER_STACK_BYTES;
 use std::digits;
+use std::fs::Metadata;
 use std::io::{self, ErrorKind, Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::process;
 use std::thread::Builder;
 
@@ -51,14 +53,42 @@ pub enum Said<'a> {
     Full,
     /// A save has come to its end, whatever it could keep.
     Saved,
-    /// It is about to give the program its name.
-    Naming,
+    /// The program is complete. Only the session can give it its name, after this process succeeds.
+    Ready(Staged),
     /// It builds nothing, since too few crates have files.
     Few,
     /// It retried, and why.
     Retried(&'a str),
     /// How many bytes of memory it has held at most, as far as it knows. This comes last.
     Held(u64),
+}
+
+/// Which of the numbered partial files this process made. A message never chooses an arbitrary path.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Staged {
+    pub number: u32,
+    device: u64,
+    inode: u64,
+    size: u64,
+    seconds: i64,
+    nanoseconds: i64,
+}
+
+impl Staged {
+    pub fn of(number: u32, file: &Metadata) -> Self {
+        Staged {
+            number,
+            device: file.dev(),
+            inode: file.ino(),
+            size: file.size(),
+            seconds: file.mtime(),
+            nanoseconds: file.mtime_nsec(),
+        }
+    }
+
+    pub fn matches(&self, file: &Metadata) -> bool {
+        file.is_file() && *self == Staged::of(self.number, file)
+    }
 }
 
 /// The end of each message. No path has one.
@@ -75,13 +105,19 @@ pub fn say(said: Said<'_>) -> io::Result<()> {
         Said::Closed(reason) => format!("closed {reason}"),
         Said::Full => String::from("full"),
         Said::Saved => String::from("saved"),
-        Said::Naming => String::from("naming"),
+        Said::Ready(it) => format!(
+            "ready {} {} {} {} {} {}",
+            it.number, it.device, it.inode, it.size, it.seconds, it.nanoseconds
+        ),
         Said::Few => String::from("few"),
         Said::Retried(why) => format!("retried {why}"),
         Said::Held(bytes) => format!("held {bytes}"),
     };
     text.push(END);
-    io::stdout().write_all(text.as_bytes())
+    // A zero doesn't flush a line-buffered stream. In particular, don't lose the last looks of a killed process.
+    let mut pipe = io::stdout();
+    pipe.write_all(text.as_bytes())?;
+    pipe.flush()
 }
 
 /// The messages in all that a process has said. It leaves out one without an end, as the last one of a process that was killed.
@@ -103,7 +139,18 @@ pub fn understood(message: &str) -> Option<Said<'_>> {
         "closed" => Some(Said::Closed(rest)),
         "full" => Some(Said::Full),
         "saved" => Some(Said::Saved),
-        "naming" => Some(Said::Naming),
+        "ready" => {
+            let mut fields = rest.split(" ");
+            let staged = Staged {
+                number: fields.next()?.parse::<u32>().ok()?,
+                device: fields.next()?.parse::<u64>().ok()?,
+                inode: fields.next()?.parse::<u64>().ok()?,
+                size: fields.next()?.parse::<u64>().ok()?,
+                seconds: fields.next()?.parse::<i64>().ok()?,
+                nanoseconds: fields.next()?.parse::<i64>().ok()?,
+            };
+            fields.next().is_none().then_some(Said::Ready(staged))
+        }
         "few" => Some(Said::Few),
         "retried" => Some(Said::Retried(rest)),
         "held" => Some(Said::Held(rest.parse::<u64>().ok()?)),
