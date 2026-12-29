@@ -7,5 +7,8 @@
 
 [[ " $* " != *" --emit="* || " $* " == *" --target"* ]] || set -- "$@" --target x86_64-unknown-linux-musl
 
+# The image's own crate reads two files that a compiler of this build writes. Cargo is here before that.
+[[ " $* " != *" --crate-name image "* ]] || until [ -e "${0%/*}/../build/cargo/image/ready" ]; do sleep 0.2; done
+
 # antt words its linker option for a C compiler.
 exec "${@/#link-arg=-Wl,/link-arg=}" -Clinker=rust-lld

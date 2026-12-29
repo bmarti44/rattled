@@ -52,18 +52,30 @@ export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
 # Each of its thousands of processes fills fresh memory, which is faster in huge pages, where the system gives them unasked.
 export ANTT_HUGE_PAGES=1
 
+# Its long steps run on one thread, so it begins first, and only its last step waits for a compiler of this build.
+start_image() {
+  set -m # a process group of its own, so that it can be ended as a whole
+  build_image &
+  optimized=$!
+  set +m
+  trap 'kill -- -$optimized 2> /dev/null || true' EXIT
+}
+
 echo "Stage 0"
+[ ! "$given" ] || start_image
 # Optimizing antt at link time takes longer than it saves in stage 1. With a compiler given, antt has next to nothing to do,
 # so what counts is only how soon it is built.
 build_antt --config profile.release.lto=false --config profile.release.codegen-units=16 ${given:+--config profile.release.opt-level=0}
 generate_sources
 bootstrap/mounts/generate.sh
 
+if [ ! "${WHOLE:-}" ]; then
 echo "Stage 1"
 if [ ! "$given" ]; then
   given=build/stage1/by-antt
   compile_with_antt $given
   sha256sum $given
+  start_image
 fi
 compile "$given" build/stage1 compiler/cli/bootstrap
 link "$given" build/stage1 bootstrap
@@ -71,22 +83,30 @@ sha256sum build/stage1/bootstrap # what a seed is
 
 echo "Stage 2"
 compile_with_prover build/stage1/bootstrap build/stage2
-build_image quick
-link build/stage1/bootstrap build/stage2 rattle --image $quick_image
-# This takes 10 minutes, nearly all of them on one thread. The stages prove nothing, so they run with the other image meanwhile.
-set -m # a process group of its own, so that it can be ended as a whole
-build_image &
-optimized=$!
-set +m
-trap 'kill -- -$optimized 2> /dev/null || true' EXIT
+give_image build/stage2
+stub_image build/stage2
+link build/stage1/bootstrap build/stage2 rattle --image $stub
 
 echo "Stage 3"
 optimize build/stage2/rattle build/stage3
-link build/stage2/rattle build/stage3 rattle --image $quick_image
+link build/stage2/rattle build/stage3 rattle --image $stub
+else
+echo "Stage 3"
+optimize "$given" build/stage3
+source_step "$given" build/stage3 compiler/antt shims
+step "$given" build/stage3 rattle imports build/stage3/antt.object
+stub_image build/stage3
+link "$given" build/stage3 rattle --image $stub
+echo "== the image's two files, by these sources' own compiler"
+compile build/stage3/rattle build/stage2 compiler/antt
+source_step build/stage3/rattle build/stage2 compiler/antt shims
+step build/stage3/rattle build/stage2 rattle imports build/stage2/*.object
+give_image build/stage2
+fi
 
 echo "Stage 4"
 optimize build/stage3/rattle build/stage4 -O3 --profile compiler/cli/rattle/profile.txt
-link build/stage3/rattle build/stage4 rattle --image $quick_image
+link build/stage3/rattle build/stage4 rattle --image $stub
 
 echo "Stage 5"
 optimize build/stage4/rattle build/stage5 -O3 --profile compiler/cli/rattle/profile.txt

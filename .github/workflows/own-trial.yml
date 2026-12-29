@@ -1,0 +1,71 @@
+# Throwaway: the build's own scripts with small changes, from the pinned stage 1 and from a whole compiler, and as they are.
+name: Own trial
+on:
+  push:
+    branches: ["trial/source-eval-**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  small:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: old
+          ref: 897fce84004fc9d6d434d430691b1a53f1852374
+      - run: src/tools/ci/make-room 16
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52363612890 --repo "$GITHUB_REPOSITORY" --name whole --dir seed
+          gh release download toolchain --repo "$GITHUB_REPOSITORY" --dir earlier --pattern 'rattle-06ce59436f537a0a.zst'
+          mkdir seeds
+          zstd -dq seed/seed.zst -o seeds/small
+          zstd -dq earlier/rattle-06ce59436f537a0a.zst -o seeds/whole
+          chmod +x seeds/*
+          sha256sum --check <<END
+          fa05c823f8fc06f4b84e2ccec85deaad887f106b1888ab3a33191a9860458e31  seeds/small
+          e77c159482faaee3b1b32abda813cdbe6dab5405e693cb720f202c7fdead4ce7  seeds/whole
+          END
+      - run: src/trial/setup.sh
+      - name: The small changes, from the pinned stage 1
+        run: src/trial/run.sh small src seeds/small
+      - name: Where its time went
+        if: always()
+        run: python3 -I src/trial/analyze.py out/small
+      - name: The same scripts from the whole compiler of v0.2.0
+        if: always()
+        run: WHOLE=yes src/trial/run.sh whole src seeds/whole
+      - name: Where its time went
+        if: always()
+        run: python3 -I src/trial/analyze.py out/whole
+      - name: The scripts as they are, from the pinned stage 1
+        if: always()
+        run: src/trial/run.sh old old seeds/small
+      - name: Are the results the same?
+        if: always()
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          sha256sum compilers/*
+          for it in small whole old; do
+            [ "$(sha256sum < compilers/$it)" = "35278ca5fde417998777f47b6a749cff9175b9f19cf213330632cc0403b538c9  -" ] || { echo "$it: ANOTHER COMPILER"; bad=yes; }
+            diff --recursive files/old files/$it || { echo "$it: OTHER FILES for the image"; bad=yes; }
+          done
+          [ -z "${bad:-}" ]
+          echo "THE SAME COMPILER as from nothing, three times"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: out
+          path: out
+          retention-days: 7

@@ -20,7 +20,7 @@ unset ANTT TIME MAX_TYPE_DEPTH SEARCH_DEPTH MAX_MACRO_DEPTH unchecked
 musl=x86_64-unknown-linux-musl
 workspace=build/cargo/image
 image=build/cargo/$musl/release/image
-quick_image=build/cargo/$musl/quick/image
+stub=build/stub/image
 
 name() {
   echo "${1##*[/:]}"
@@ -68,13 +68,13 @@ build_antt() {
   local lock=$PWD/build/cargo/antt/Cargo.lock
   (
     cd "$folder"
-    cargo build --release ${JOBS:+--jobs "$JOBS"} --package antt --target $musl "$@" \
+    cargo build --release ${JOBS:+--jobs "$JOBS"} --package antt --target $musl --target-dir "$CARGO_TARGET_DIR/antt/target" "$@" \
       -Z trim-paths --config 'profile.release.trim-paths="all"' \
       --config "resolver.lockfile-path='$lock'" \
       --config "patch.crates-io.mimalloc.path='$folder/target/for-antt'"
   )
   require_same_crates build/cargo/antt/Cargo.lock
-  install build/cargo/$musl/release/antt build/cargo/release/antt
+  install build/cargo/antt/target/$musl/release/antt build/cargo/release/antt
 }
 
 # Writes the three crates that are computed from other sources. Their build files do the same.
@@ -182,9 +182,12 @@ source_step() {
   local dependency options=()
   for dependency in $(dependencies "$3"); do
     dependency=$2/$(name "$dependency")
-    options+=(--interface "$dependency.interface" --codegen-interface "$dependency.codegen-interface")
+    options+=(--interface "$dependency.interface" --codegen-interface "$dependency.rtc")
   done
-  [ "$4" != object ] || options+=(--baseline)
+  case $4 in
+    object) options+=(--baseline) ;;
+    interface) options+=(--codegen-output "$2/$(name "$3").rtc") ;;
+  esac
   step "$@" "${options[@]}" "$(root "$3")"
 }
 
@@ -196,9 +199,7 @@ compile() {
     echo "  $(name "$crate")"
     source_step "$1" "$2" "$crate" "${4:-object}" &
     jobs+=($!)
-    source_step "$1" "$2" "$crate" interface &
-    source_step "$1" "$2" "$crate" codegen-interface
-    wait $!
+    source_step "$1" "$2" "$crate" interface
   done
   for job in "${jobs[@]}"; do wait "$job"; done
 }
@@ -211,20 +212,27 @@ compile_with_prover() {
 }
 
 # optimize COMPILER FOLDER [-O3]. It compiles the whole compiler, by default as a dev build.
-optimize() {
-  local crate dependency job jobs=() unchecked
-  local -A below # what `crates` lists before each crate, without its 12,000 processes for all of them
+# Its own shell, so that it waits only for its own jobs.
+optimize() (
+  local crate dependency file jobs unchecked
+  local -A below label # below: what `crates` lists before each crate, without its 12,000 processes for all of them
   compile "$1" "$2" compiler/cli/rattle bodies
   unchecked=$(unchecked "$1")
 
   for crate in $(crates compiler/cli/rattle); do
-    [ ${#jobs[@]} -lt "${JOBS:-$(nproc)}" ] || { wait "${jobs[0]}"; jobs=("${jobs[@]:1}"); }
+    label[$(name "$crate")]=$crate
     below[$crate]=$(for dependency in $(dependencies "$crate"); do printf '%s\n' ${below[$dependency]:-} "$dependency"; done | awk '!seen[$0]++')
-    optimize_crate "$1" "$2" "$crate" "${below[$crate]}" "${@:3}" &
-    jobs+=($!)
   done
-  for job in "${jobs[@]}"; do wait "$job"; done
-}
+
+  # The largest first, and each as soon as another has ended, so that none runs alone at the end.
+  jobs=0
+  for file in $(ls -S "$2"/*.bodies); do
+    [ $((jobs++)) -lt "${JOBS:-$(nproc)}" ] || { wait -n; jobs=$((jobs - 1)); }
+    crate=${label[$(basename "$file" .bodies)]}
+    optimize_crate "$1" "$2" "$crate" "${below[$crate]}" "${@:3}" &
+  done
+  while [ $((jobs--)) -gt 0 ]; do wait -n; done
+)
 
 # optimize_crate COMPILER FOLDER CRATE BELOW [-O3]. A crate may inline any function below it.
 optimize_crate() {
@@ -239,6 +247,7 @@ optimize_crate() {
 # So this links antt into one. The lock file gives it the same versions of crates as antt has.
 lay_out_image() {
   mkdir -p $workspace
+  rm -f $workspace/{antt.shims,rattle.imports,ready}
   install -m 644 bootstrap/image/{Cargo.toml,*.rs} ../antt/Cargo.lock $workspace
   ln -sfn ../../../../antt $workspace/antt
   ln -sfn ../../../compiler/antt-facade $workspace/facade
@@ -249,13 +258,33 @@ lay_out_image() {
 # same and is slow.
 build_image() {
   lay_out_image
-  require_plain_files build/stage2/{antt.shims,rattle.imports}
-  cp build/stage2/{antt.shims,rattle.imports} $workspace
   env -i -C ../antt PATH="$PATH" HOME="$HOME" ${CARGO_HOME:+"CARGO_HOME=$CARGO_HOME"} ${RUSTUP_HOME:+"RUSTUP_HOME=$RUSTUP_HOME"} \
     RUSTFLAGS="$RUSTFLAGS" RUSTC_WRAPPER="$RUSTC_WRAPPER" \
     cargo rustc --profile "${1:-release}" ${JOBS:+--jobs "$JOBS"} --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
     --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1
   require_same_crates $workspace/Cargo.lock
+}
+
+# give_image FOLDER: gives the image the two files that its last step waits for in for-musl.sh.
+give_image() {
+  require_plain_files "$1"/{antt.shims,rattle.imports}
+  cp "$1"/{antt.shims,rattle.imports} $workspace
+  touch $workspace/ready
+}
+
+# stub_image FOLDER: an image whose functions only end the process. The compilers before the last two prove nothing, so none
+# of them calls one. FOLDER has the image's two files.
+stub_image() {
+  local to=$PWD/build/stub
+  mkdir -p "$to"
+  require_plain_files "$1"/{antt.shims,rattle.imports}
+  cp "$1/rattle.imports" "$to"
+  {
+    printf '%s\n' '#![no_main]' '#[link(name = "rattle.imports", kind = "static", modifiers = "+verbatim")]' 'unsafe extern "C" {}'
+    grep -Eo 'fn rattle_shim_[A-Za-z0-9_]+\(' "$1/antt.shims" | sed 's/.*/#[unsafe(no_mangle)] pub extern "C" &) { std::process::abort() }/'
+  } > "$to/main.rs"
+  (cd ../antt && rustc $RUSTFLAGS --edition 2024 --crate-name image --target $musl -Clinker=rust-lld -Lnative="$to" \
+    -Clink-arg=--build-id=sha1 -o "$to/image" "$to/main.rs")
 }
 
 # link COMPILER FOLDER NAME OPTION..
