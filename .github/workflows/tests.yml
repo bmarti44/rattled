@@ -8,8 +8,8 @@
 # change touches one of upstream's folders, or what this runs through.
 #
 # With everything, the tests may run with a compiler that an earlier run finished. Its SHA-256 goes to each job, and the
-# job same-compiler makes the compiler again and compares. The last job needs that one. So it is with AnTT as Bazel builds
-# it, which saves each job that needs AnTT about five minutes.
+# job same-compiler makes the compiler again and compares. On a different machine macos-std does the same with AnTT
+# before it downloads anything the tests use. The last job needs both. A merge waits for both comparisons too.
 #
 # With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
 # machine of our own. It has a runner with that label for each of these four jobs. tools/ci/own-machine
@@ -282,7 +282,7 @@ jobs:
     runs-on: ubuntu-24.04 # also if there is a machine
     timeout-minutes: 120
     permissions:
-      actions: read # to see the job `test`, and what it kept
+      actions: read # to see this attempt's steps in test and macos-std, and what test kept
       contents: read
     steps:
       - name: Fail unless each job that this one needs has passed
@@ -297,21 +297,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # The compiler needs its own checkout. Cargo writes into AnTT's folder, which Bazel reads.
-      - name: Make the compiler and AnTT again
+      - name: Make the compiler again
         env:
           GH_TOKEN: ${{ github.token }}
           LAST: ${{ needs.compiler.outputs.built_with }}
         run: |
-          (
-            unset GH_TOKEN
-            cd rattle
-            bazelisk build --noshow_progress @antt_src//:antt
-          ) &
-          antt=$!
           git worktree add --quiet --detach "$RUNNER_TEMP/again"
           tools/ci/get-compiler "$RUNNER_TEMP/again" "" "$LAST"
-          wait "$antt"
 
       - name: Compare the compiler with the one that the tests run with
         env:
@@ -322,25 +314,6 @@ jobs:
             exit 1
           }
           echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Compare AnTT with the one that the tests run with
-        if: ${{ needs.compiler.outputs.antt }} # without one, each job builds its own
-        env:
-          SHA256: ${{ needs.compiler.outputs.antt }}
-        run: |
-          [ "$(sha256sum < rattle/bazel-bin/external/+antt_src+antt_src/antt)" = "$SHA256  -" ] || {
-            echo "error: the tests ran with another AnTT, $SHA256. If you start all jobs again, each builds its own"
-            exit 1
-          }
-          echo "Made again, AnTT has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Keep the AnTT that this run built
-        if: ${{ !needs.compiler.outputs.antt }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ needs.compiler.outputs.antt_name }}
-          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
-          retention-days: 7
 
       - name: Wait for the first part of the tests
         if: ${{ inputs.machine }}
@@ -542,6 +515,36 @@ jobs:
           persist-credentials: false
 
       - run: tools/ci/make-room 32
+
+      # This independent rebuild needs the four processors while the other machine is making the compiler.
+      # Finish it before fetching or running anything from another job. A merge waits for the comparison step.
+      - name: Make AnTT again
+        run: |
+          unset GH_TOKEN
+          cd rattle
+          bazelisk build --noshow_progress @antt_src//:antt
+
+      - name: Keep the AnTT that this run built
+        if: ${{ !needs.compiler.outputs.antt }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ needs.compiler.outputs.antt_name }}
+          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
+          retention-days: 7
+
+      - name: Compare AnTT with the one that the tests run with
+        env:
+          SHA256: ${{ needs.compiler.outputs.antt }}
+        run: |
+          made=$(sha256sum < rattle/bazel-bin/external/+antt_src+antt_src/antt)
+          if [ -z "$SHA256" ]; then
+            echo "Each job builds AnTT from source. Here it gave $made" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$made" = "$SHA256  -" ]; then
+            echo "Made again, AnTT has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "error: the tests ran with another AnTT, $SHA256. If you start all jobs again, each builds its own"
+            exit 1
+          fi
 
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

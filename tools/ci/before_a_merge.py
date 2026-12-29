@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""Chooses what the run of all tests does first, on a large machine. A merge waits only for that.
+"""Chooses what a large machine tests before a merge. The merge also waits for both independent rebuilds.
 
-    before_a_merge.py wait    in the job `before a merge`: waits for the results of that set, and says whether all are good
+    before_a_merge.py wait    after comparing the compiler, wait for the first tests and the comparison of AnTT
 
 The set has each test that needs no proof, the proofs of the library and of the changed crates, and FIRST. It leaves the whole
 compilers, and the crates that the job `arm64` proves, for later, and says so if one of them changed. A program that gets
@@ -22,6 +22,7 @@ import tests
 
 TESTED = "Test what a merge waits for"
 KEPT = "Tell the job `before a merge`"  # a step of the job `test` in tests.yml
+COMPARED = "Compare AnTT with the one that the tests run with"  # in macos-std, before taking the compiler
 EARLY = ("--define=programs=early", "--norun_validations", "--output_groups=own_proofs")
 # The steps that check a proof, as rattle/bazel/proofs.bzl names them.
 PROOFS = {f"Rattle{step}" for step in ("Contracts", "Logic", "Theorem", "Typing", "Verdict")}
@@ -160,23 +161,34 @@ def ask(*words):
     return subprocess.run(["gh", *words], check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
+def outcome(jobs, name, step):
+    """A missing step can still run unless the job has ended. Only an explicit success will count."""
+    job = next((it for it in jobs if it["name"] == name), {})
+    steps = {it["name"]: it["conclusion"] for it in job.get("steps", [])}
+    end = steps.get(step)
+    if job.get("status") == "completed" and not end:
+        end = f"{job['conclusion']} before it had results"
+    return end, steps
+
+
 def wait(minutes=80, every=30):
     """The results of the set and what it leaves for later, once this attempt has them. Or what went wrong."""
     run = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     jobs = f"{run}/attempts/{os.environ['GITHUB_RUN_ATTEMPT']}/jobs?per_page=100"
+    waiting = "test"
     for turn in range(minutes * 60 // every):
         try:
             found = json.loads(ask("api", jobs))["jobs"]
         except subprocess.CalledProcessError:  # GitHub doesn't always answer
             found = []
-        job = next((it for it in found if it["name"].startswith("test (")), {})
-        steps = {step["name"]: step["conclusion"] for step in job.get("steps", [])}
-        end = steps.get(KEPT)
-        if job.get("status") == "completed" and not end:
-            end = f"{job['conclusion']} before it had results"
+        end, steps = outcome(found, "test (1)", KEPT)
         if end not in (None, "success"):
             return f"the job `test` ended with: {end}"
-        if end:
+        checked, _ = outcome(found, "macos-std", COMPARED)
+        if checked not in (None, "success"):
+            return f"the comparison of AnTT in `macos-std` ended with: {checked}"
+        waiting = "test" if not end else "macos-std"
+        if end == checked == "success":
             status = steps.get(TESTED) or "not finished"
             print(f"test: {status}, after {turn * every / 60:.1f} minutes here", flush=True)
             ask("run", "download", os.environ["GITHUB_RUN_ID"], "--name=first", "--dir=first")
@@ -186,7 +198,7 @@ def wait(minutes=80, every=30):
                 results[TESTED] = {"status": f"STEP {status.upper()}"}
             return results, later
         time.sleep(every)
-    return f"no result after {minutes} minutes of the job `test`"
+    return f"no result after {minutes} minutes of the job `{waiting}`"
 
 
 def main():
