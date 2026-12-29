@@ -26,7 +26,9 @@ on:
         default: ""
   push: # with the last compiler, so that there is always one for the newest sources
     branches: [main]
-    paths: ["antt/**", "x86-model/**", "rattle/**", ".cargo/**", "!rattle/docs/**", "!rattle/examples/**", "!rattle/tests/**", "!**.md",
+    # Match the omissions of tools/ci/compiler-inputs. These files still run with that compiler.
+    paths: ["antt/**", "x86-model/**", "rattle/**", ".cargo/**", "!rattle/docs/**", "!rattle/examples/**", "!rattle/**/tests/**",
+      "!rattle/bootstrap/recheck/**", "!rattle/bootstrap/seed", "!rattle/rattle-run", "!rattle/verdict.sh", "!**.md",
       "antt/crates/**/src/**", "antt/crates/**/prelude/**", "antt/kernels/**/src/**", "antt/kernels/**/prelude/**",
       tools/ci/compiler-inputs, tools/ci/get-compiler, tools/ci/earlier.py]
   schedule:

@@ -1407,7 +1407,20 @@ esac
             edit("antt/crates/antt/src/main.rs")
             image, antt = inputs("image"), inputs("antt")
             compiler = inputs("")
-            for name in ("rattle/rattle-run", "rattle/verdict.sh"):
+            workflow = (CI.parents[1] / ".github/workflows/compiler.yml").read_text(encoding="utf-8")
+            paths = workflow.partition("paths: [")[2].partition("]")[0]
+            for name in ("rattle/rattle-run", "rattle/verdict.sh", "rattle/bootstrap/seed"):
+                self.assertIn(f'"!{name}"', paths)
+            self.assertIn('"!rattle/**/tests/**"', paths)
+            self.assertIn('"!rattle/bootstrap/recheck/**"', paths)
+            for name in (
+                "rattle/rattle-run",
+                "rattle/verdict.sh",
+                "rattle/bootstrap/seed",
+                "rattle/bootstrap/recheck/BUILD.bazel",
+                "rattle/tests/library/BUILD.bazel",
+                "rattle/compiler/cli/tests/recursion/BUILD.bazel",
+            ):
                 edit(name)
                 self.assertEqual(inputs(""), compiler, name)
                 self.assertEqual(inputs("image"), image, name)
