@@ -66,6 +66,9 @@ TWICE = "a second build"  # beside the targets, if a proof or that server was ki
 # A proof is no test but part of a build, so it has one try.
 TRIES = 5
 MINUTES = 90  # for one project with one compiler
+# Parallel proofs exhausted memory in run 52509833267. Both projects finished on both compilers
+# with one action at a time in 52550954099, within the same 90 minutes per compiler.
+SERIAL = ("by77er/jm-map", "jrusso1020/rattle-pack")
 WHICH = ("commit", "folder", "patch")  # which files of a project are built
 GOOD = ("BUILT", "PASSED")  # a FLAKY test passed too, but not at once
 FAILED = ("FAILED", "TIMEOUT")  # Bazel's words for a test that ran each time and never passed
@@ -81,7 +84,7 @@ def bazel(folder, log, rattle, minutes, verb, *words, **options):
     return subprocess.run(command, cwd=folder, stderr=log, text=True, **options)
 
 
-def build(folder, checkout, work, name):
+def build(folder, checkout, work, name, *, serial=False):
     """Bazel's result for each target of the module in the folder. Its output goes to NAME.log."""
     rattle, events, names = checkout / "rattle", work / "events.json", work / "targets"
     with (work / f"results/{name}.log").open("w", encoding="utf-8") as log:
@@ -96,7 +99,8 @@ def build(folder, checkout, work, name):
         options += [f"--flaky_test_attempts={TRIES}"] if verb == "test" else []
         before = time.monotonic()
         # What is killed for lack of memory is chance. So what is left then builds again, one step at a time.
-        for alone in [], ["--jobs=1"]:
+        for retry in False, True:
+            alone = ["--jobs=1"] if serial or retry else []
             events.write_text("", encoding="utf-8")
             said = Path(log.name).stat().st_size
             left = MINUTES - int((time.monotonic() - before) / 60)
@@ -109,13 +113,13 @@ def build(folder, checkout, work, name):
         found["bazelisk test"] = {"status": "KILLED TWICE"}
     if query.returncode:
         found["bazelisk query"] = {"status": f"EXIT CODE {query.returncode}"}
-    if alone:
+    if retry:
         found[TWICE] = {"status": "DONE"}
     subprocess.run(["bazelisk", "clean", "--expunge"], cwd=folder, capture_output=True)
     return found
 
 
-def build_unknown(known, *words):
+def build_unknown(known, *words, **options):
     """Ask for every root except the builds that passed. Bazel still builds all of their needed dependencies."""
     global WANTED
     # Leave anything that could be a target pattern or a query operator in the build.
@@ -124,16 +128,16 @@ def build_unknown(known, *words):
     ]
     # Bazel's query is one argument. Ask for everything if the list might exceed the machine's limit.
     if not labels or len(" ".join(labels).encode()) > 64 * 1024:
-        return build(*words)
+        return build(*words, **options)
     # Each process builds one project at a time. Our compiler and made_from always see the full query.
     whole = WANTED
     try:
         WANTED = f"({whole}) except set({' '.join(sorted(labels))})"
-        found = build(*words)
+        found = build(*words, **options)
     finally:
         WANTED = whole
     # If all of them are known, that finds no targets, as in a project that has none. So then it is asked for all.
-    return build(*words) if [*found] == ["bazelisk query"] else found
+    return build(*words, **options) if [*found] == ["bazelisk query"] else found
 
 
 def listed(skipped=False):
@@ -183,7 +187,7 @@ def fetch(project, folder):
 
 def made_from(upstream):
     """What decides what passes with upstream's compiler, but for the projects, GitHub's machine and projects.yml's limits."""
-    script = [*map(inspect.getsource, (bazel, build, fetch, results, all_events, lines_of)), WANTED, TRIES, MINUTES]
+    script = [*map(inspect.getsource, (bazel, build, fetch, results, all_events, lines_of)), WANTED, TRIES, MINUTES, SERIAL]
     return {
         "upstream": (upstream / ".git/HEAD").read_text(encoding="utf-8").strip(),
         "compiler": hashlib.sha256((upstream / "rattle/build/rattle").read_bytes()).hexdigest(),
@@ -297,7 +301,10 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
                 folder = work / "project" / project.get("folder", ".")
                 if "patched" in project:  # this is the home folder there, and only so does Bazel show what a good test says
                     (work / ".bazelrc").write_text("test --test_output=all\n", encoding="utf-8")
-                result[side] = build_unknown(known if side == "upstream" else (), folder, checkout, work, f"{number}-{side}")
+                options = {"serial": True} if project["repository"] in SERIAL else {}
+                result[side] = build_unknown(
+                    known if side == "upstream" else (), folder, checkout, work, f"{number}-{side}", **options
+                )
                 if "patched" in project:
                     (work / ".bazelrc").unlink()
                     note_not_run(result[side], work / f"results/{number}-{side}.log")
