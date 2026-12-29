@@ -112,7 +112,7 @@ if [ -e home/.cache ]; then fails "without the option, it keeps finished code"; 
 cached() { env -u XDG_STATE_HOME XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" --unproved --disk-cache=on several; }
 mkdir -p home
 runs 3 "" "$note" cached
-[ "$(ls home/.cache/rattled/crates/*/list | wc -l)" = 3 ] || fails "--disk-cache=on: it keeps no finished code"
+[ "$(find home/.cache/rattled/crates -name list -type f | wc -l)" -eq 3 ] || fails "--disk-cache=on: it keeps no finished code"
 inodes() { stat -c %i home/.cache/rattled/crates/*/list | sort; }
 before=$(inodes)
 runs 3 "" "$note" cached
@@ -135,6 +135,17 @@ refuses "there is no file several/src/lib.rt" rattle-run --unproved several
 # With --watch it builds after each edit, and says so in one line. After a mistake there is no program. No other run may
 # write over a session's, by whatever path.
 printf 'low=low/lib.rt\nmiddle=middle.rt,low\nas_named=src/main.rt,low,middle' > several/crates
+cp several/crates listed
+ln several/low/lib.rt also_low
+ln several/middle.rt middle.partial
+for it in several/crates also_low; do
+  refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --unproved --output "$it" several
+done
+refuses "middle isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output middle several
+if ! cmp listed several/crates || ! cmp also_low several/low/lib.rt || ! cmp middle.partial several/middle.rt; then
+  fails "it wrote over a source"
+fi
+rm also_low middle.partial
 saves() { echo "pub fn one() -> u8 { $1 }" > saved && mv saved several/low/lib.rt; }
 # session OPTION...: starts one, whose program is `built`.
 session() {
@@ -169,6 +180,8 @@ saves 3
 session
 answers 1 "built, not proved"
 runs 7 "" "" ./built
+refuses "is a session with --watch that writes" rattle-run --output ./built hello.rt
+runs 7 "" "" ./built
 saves '""'
 answers 2 failed
 if [ -e built ] || ! grep -q "several/low/lib.rt:1" said; then fails "--watch: there is a program after a mistake, or no error"; fi
@@ -188,8 +201,10 @@ answers 1 "built, not proved"
 grep -q "a new process makes each build, from nothing, since the disk cache is off" said || fails "--watch: it takes no option"
 ends TERM 143
 # What a killed one leaves is in nobody's way.
-echo > ".rattle-run.built.$session"
+echo 'rattle-run --watch' > ".rattle-run.built.$session"
+echo 'another file' > .rattle-run.built.2147483647
 rattle-run --unproved --output built hello.rt 2> err > out || fails "after a session that was killed"
+[ ! -e ".rattle-run.built.$session" ] && [ -f .rattle-run.built.2147483647 ] || fails "it removed the wrong file"
 runs 0 hello "" ./built
 for it in "several" "--output built -O3 several" "--output built several argument" "--output built --only low several"; do
   # shellcheck disable=SC2086 # several words

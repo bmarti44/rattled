@@ -104,12 +104,22 @@ elif [ ${#memory[@]} != 0 ]; then
   exit 2
 fi
 
+# A name without a source's extension can still refer to it. Check the file listing the crates and every root, including
+# those before the crate of main. A session also writes FILE.partial.
+keep_source() {
+  if [[ $output -ef $1 || -n $watch && $output.partial -ef $1 ]]; then
+    echo "error: $output isn't an ordinary file, or has the name of a source" >&2
+    exit 2
+  fi
+}
+
 root=$program of_program=()
 if [ -f "$program/crates" ]; then
   if [ -n "$proved" ]; then
     echo "error: $program/crates names several crates, and this proves only one. --unproved builds them, and Bazel proves them" >&2
     exit 2
   fi
+  keep_source "$program/crates"
   while read -r line || [ -n "$line" ]; do
     [[ -n $line && $line != \#* ]] || continue
     if [[ ! $line =~ ^[[:alpha:]_][[:alnum:]_]*=[^,=]+(,[[:alnum:]_]+)*$ ]]; then
@@ -119,30 +129,44 @@ if [ -f "$program/crates" ]; then
     of_program+=("${line%%=*}=$program/${line#*=},core,std")
     root=${line#*=} root=$program/${root%%,*}
     [ -f "$root" ] || break
+    keep_source "$root"
   done < "$program/crates"
   [ ${#of_program[@]} != 0 ] || { echo "error: $program/crates names no crate" >&2; exit 2; }
 elif [ -d "$program" ]; then
   for root in "$program"/src/main.{rt,rs}; do [ ! -f "$root" ] || break; done
 fi
 [ -f "$root" ] || { echo "error: there is no file $root" >&2; exit 2; }
-if [[ $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output || $output -ef $root ]]; then
+keep_source "$root"
+if [[ $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output ]]; then
   echo "error: $output isn't an ordinary file, or has the name of a source" >&2
   exit 2
 fi
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
-# leaves its file and then looks for others, so of two that start at once, none or one goes on.
+# leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
+# also claims the output, or a session could start between its check and the last rename.
+held='' work=''
+clean_up() {
+  [ -z "$work" ] || rm -rf -- "${work:?}"
+  [ -z "$held" ] || rm -f -- "$held.$$"
+}
 if [ -n "$output" ]; then
   held=$(dirname -- "$output")/.rattle-run.$(basename -- "$output")
-  [ -z "$watch" ] || : > "$held.$$"
+  use='rattle-run --output'
+  [ -z "$watch" ] || use='rattle-run --watch'
+  (set -C; echo "$use" > "$held.$$")
+  trap 'clean_up' EXIT
   for it in "$held".*; do
     other=${it##*.}
-    [[ -f $it && $it == "$held.$other" && $other =~ ^[1-9][0-9]*$ && $other != "$$" ]] || continue
+    [[ -f $it && ! -L $it && $it == "$held.$other" && $other =~ ^[1-9][0-9]*$ && $other != "$$" ]] || continue
+    use=''
+    IFS= read -r use 2> /dev/null < "$it" || true
     if kill -0 "$other" 2> /dev/null; then
-      [ -z "$watch" ] || rm -f -- "$held.$$"
-      echo "error: process $other is a session with --watch that writes $output, as $it says. If it is something else, delete that file" >&2
+      what='a session with --watch'
+      [ "$use" != 'rattle-run --output' ] || what='a build'
+      echo "error: process $other is $what that writes $output, as $it says. If it is something else, delete that file" >&2
       exit 2
     fi
-    rm -f -- "$it"
+    case $use in 'rattle-run --watch' | 'rattle-run --output') rm -f -- "$it" ;; esac
   done
 fi
 # Once the output name is valid, a failed build must never leave the previous program there.
@@ -220,7 +244,7 @@ answers() {
       *) echo "$it" ;;
     esac
   done
-  rm -f -- "$held.$$"
+  clean_up
 }
 
 # The compiler, which is two files on macOS, and all of the release, so that no file that a step reads can be missing here. A
@@ -246,7 +270,7 @@ if [ -z "$watch" ]; then
   else
     work=$(mktemp -d)
   fi
-  trap 'rm -rf -- "${work:?}"' EXIT
+  trap 'clean_up' EXIT
 fi
 
 if [ -z "$proved" ]; then
