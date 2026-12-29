@@ -1,8 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `named`.
+// Changed by the Rattled project: `named` and `elf`.
 
 //! Whole programs, and the ways to build them.
+
+pub mod elf;
 
 use limits::CompilationConfig;
 use mir_optimizer::Budget;
