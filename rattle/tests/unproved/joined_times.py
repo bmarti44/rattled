@@ -100,16 +100,20 @@ def run(command, work, mode, expected, writes, *, tally=False):
     for key in ("XDG_CACHE_HOME", "XDG_STATE_HOME"):
         env.pop(key, None)
     before = lists(home)
+    executable = work / "program"
+    previous = executable.stat() if executable.exists() else None
     option = mode if mode in ("off", "auto") else "on"
-    with (work / "errors").open("w") as log:
+    with (work / "errors").open("w") as log, (work / "output").open("w") as output:
         start = time.monotonic_ns()
-        with subprocess.Popen([*command, f"--disk-cache={option}"], cwd=work, stderr=log, env=env) as child:
+        with subprocess.Popen([*command, f"--disk-cache={option}"], cwd=work, stderr=log, stdout=output, env=env) as child:
             _, status, usage = os.wait4(child.pid, 0)
             child.returncode = os.waitstatus_to_exitcode(status)
         wall = (time.monotonic_ns() - start) / 1e6
     cpu = (usage.ru_utime + usage.ru_stime) * 1000
     rss = usage.ru_maxrss / (1024**2 if sys.platform == "darwin" else 1024)
     log = (work / "errors").read_text()
+    if output := (work / "output").read_text():
+        raise ValueError(f"{mode} printed unexpected output from the compiler\n{output}")
     if child.returncode or "this build ran" in log or "since" in log:
         raise RuntimeError(f"{mode} exited with {child.returncode}\n{log}")
     after = lists(home)
@@ -120,7 +124,9 @@ def run(command, work, mode, expected, writes, *, tally=False):
         ext = "rtb" if mode in ("joined", "selected") else "rts"
         if not all(path.with_name(f"{stem.decode()}.{ext}").is_file() for path, stem in after.items()):
             raise ValueError(f"{mode} did not keep its {ext} files")
-    executable = work / "program"
+    published = executable.stat()
+    if previous and os.path.samestat(previous, published) and previous.st_ctime_ns == published.st_ctime_ns:
+        raise ValueError(f"{mode} left the previous program untouched")
     answer = subprocess.run([executable], capture_output=True)
     wanted = (0, expected, b"") if isinstance(expected, bytes) else (expected, b"", b"")
     actual = (answer.returncode, answer.stdout, answer.stderr)

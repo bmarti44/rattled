@@ -336,7 +336,13 @@ def trial(work, compiler, lines, rounds, sparse):
             f"samples {[round(it, 4) for it in values]}",
             flush=True,
         )
-    _, (digest, notes) = run(command, work, "selected", f"{answers[rounds + 1]}\n".encode(), 0, tally=True)
+    expected = f"{answers[rounds + 1]}\n".encode()
+    # An untimed repeat asks for every note, independently of the trial's own counts.
+    _, oracle = run([*command, "--notes"], work, "off", expected, 0)
+    _, selected = run([*command, "--notes"], work, "selected", expected, 0)
+    if selected != oracle or selected[0] != results["oracle"][0]:
+        raise ValueError("--notes disagrees on diagnostics or changes the program")
+    _, (digest, notes) = run(command, work, "selected", expected, 0, tally=True)
     if digest != results["oracle"][0] or "trial selected" not in notes:
         raise ValueError(f"the instrumented run disagrees with the ordinary one\n{notes}")
     print(notes, flush=True)

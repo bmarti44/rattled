@@ -229,6 +229,16 @@ END
     plain 'the first body again' "$chain" 7
     count_drafts
     [[ $drafts == "$all_drafts" ]] || fail 'the earlier callers no longer fit the same sources'
+
+    # In a file with plain drafts the last one follows all the MIR. Damage at the end must also lose the hit.
+    stems > before
+    damaged=$(file_of up rtb)
+    flip "$damaged" "$(( $(wc -c < "$damaged") - 1 ))"
+    plain 'damage at the end of a file with saved drafts' "$chain" 7
+    stems > after
+    [[ $(written) == up ]] || fail "it wrote '$(written)' instead of 'up'"
+    count_drafts
+    [[ $drafts == "$all_drafts" ]] || fail 'the rebuilt code is no longer reusable'
 fi
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"
