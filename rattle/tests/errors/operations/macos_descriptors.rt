@@ -1,0 +1,12 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::os::macos;
+
+fn closes() {
+    macos::close(1);
+}
+
+fn only_seeks() {
+    macos::lseek(1, 0, 0);
+}
