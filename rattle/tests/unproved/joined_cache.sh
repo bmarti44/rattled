@@ -73,7 +73,7 @@ for kind in rti rtc rtb; do
         flip "$(file_of low "$kind")" 0
         cat low.rt >&3
     ) &
-    wait_for_writer "$!"
+    wait_for_writer "$!" "$reader"
     wait "$reader"
     [[ $(runs with) == 2 && -z $(lists kept) ]] || fail 'the damaged input should force exactly one fresh build'
     same
