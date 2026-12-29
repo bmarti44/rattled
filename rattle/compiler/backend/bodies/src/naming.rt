@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a joined build can read the names in one function again.
 
 //! A crate's MIR for a build with fuel, which reads only the hint and the size of a summary. The ids
 //! that [`crate::wanted_by`] finds in the summaries come from the bodies.
@@ -72,6 +73,21 @@ impl Naming {
         add_declared(declarations.as_slice(), &mut ids);
         let bodies = Bodies::with_foreign(functions, declarations, Vec::new(), foreign);
         (bodies.with_linked(linked), once_each(ids))
+    }
+}
+
+impl Defined {
+    /// The same ids that `Naming::add` found. These summaries deliberately leave their references empty.
+    pub fn add_named_in_program(&self, out: &mut Vec<ItemId>)
+        ensures { Adds out.old (named_by self.now) out.new }
+    {
+        out.push(self.id);
+        add_header(&self.header, out);
+        if let Some(source) = &self.source {
+            let read = source.function.get();
+            add_terms(read.generics.terms.clone(), out);
+            let _ = add_named(read.body.clone(), out);
+        }
     }
 }
 
