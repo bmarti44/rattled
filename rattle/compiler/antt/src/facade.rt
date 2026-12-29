@@ -540,12 +540,16 @@ unsafe extern "Rust" {
     pub safe fn before_serving()
         panics_only_if { AnttMayPanic };
 
+    // In the copy these may end the process, also on a successful step.
+    #[unconfined]
     pub safe fn serve(output: &str, writes_output: bool, room: bool) -> bool
         panics_only_if { AnttMayPanic };
 
+    #[unconfined]
     pub safe fn serve_copy(started: bool)
         panics_only_if { AnttMayPanic };
 
+    #[unconfined]
     pub safe fn end_step()
         panics_only_if { AnttMayPanic };
 

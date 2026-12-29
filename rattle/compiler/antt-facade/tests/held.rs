@@ -655,8 +655,14 @@ fn serve(answer: fn() -> bool) -> antt_facade::Stepped {
             }
             room = has_room();
         }
+        let last = antt_facade::last();
+        if !last.has_run() {
+            // Even a host that tries again before stopping can get no further step.
+            assert!(!antt_facade::serve(&output, true, true));
+            assert_eq!(antt_facade::last().said(), "a process can serve steps only once");
+        }
         antt_facade::stop_serving();
-        antt_facade::last()
+        last
     };
     std::thread::Builder::new().stack_size((1 << 30) + STACK).spawn(run).unwrap().join().unwrap()
 }
