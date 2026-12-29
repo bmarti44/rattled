@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Adapted from docker/toolchain/inputs-hash in https://github.com/sujayakar/rattle (Apache-2.0).
+#
+# compiler-inputs [image|antt]: prints a hash of what the compiler is built from, in the last commit. With `image` it is
+# what Cargo builds its image from, and what Bazel builds AnTT from. With `antt` it is just the latter. Bazel builds the
+# stand-alone program without the compiler's Rust facade or its bootstrap. The same inputs give the same
+# compiler, byte for byte, so one serves every such commit. It reads only git's objects, so uncommitted changes don't
+# count, and neither do the user's settings of git. It leaves out what the bootstrap doesn't read. Some of AnTT's own
+# sources name files in its tests folders, so those count, and so does what a link leads to, wherever that is. The
+# get-compiler beside this script counts too, and earlier.py which it uses, or a change to how it builds would be tested
+# with a compiler that it didn't build. The file rattle/bootstrap/seed doesn't, as the compiler comes out the same from any
+# seed. So the commit that pins a seed needs no other compiler than the commit that the seed was made from.
+
+set -euo pipefail
+
+if [ "$#" -gt 1 ] || [[ ${1:-} != '' && $1 != image && $1 != antt ]]; then
+  echo "usage: compiler-inputs [image|antt]" >&2
+  exit 2
+fi
+
+tools=$(dirname "$(realpath "$0")")
+cd "$(git rev-parse --show-toplevel)"
+paths=(.cargo antt x86-model rattle)
+# The two commands use the compiler after it is built. Their own tests and release
+# archives always take them from the checkout, even when they use a published compiler.
+left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/(bootstrap/seed|rattle-run|verdict\.sh)$|rattle/(.*/)?tests/|.*\.md$'
+# antt_src.bzl uses the parent of lib's destination to find AnTT. Count the selectors
+# themselves. The full key already counts their destinations file by file, excluding
+# documentation. The two Rust builds read neither tree of proofs.
+if [[ $(git ls-tree HEAD -- rattle/antt) == "120000 "* ]]; then
+  echo "error: rattle/antt can't be a symbolic link" >&2
+  exit 1
+fi
+for part in lib port; do
+  link=$(git ls-tree HEAD -- "rattle/antt/$part")
+  if [ "$link" ]; then
+    expected=$(printf %s "../../antt/$part" | git hash-object --stdin)
+    if [[ $link != "120000 blob $expected"$'\t'"rattle/antt/$part" || $(git cat-file -t "HEAD:antt/$part" 2> /dev/null) != tree ]]; then
+      echo "error: rattle/antt/$part must point to the folder in the AnTT checkout whose sources we count" >&2
+      exit 1
+    fi
+  fi
+done
+if [ "${1:-}" = image ] || [ "${1:-}" = antt ]; then
+  paths=(.cargo antt)
+  if [ "$1" = image ]; then
+    paths+=(rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
+  fi
+  paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
+  left_out+='|antt/(docs|fixtures|lib|port)/|antt/.*\.(py|sh)$'
+fi
+# antt-elab/build.rs stamps everything under src and prelude, whatever the extension.
+files=$(git -c core.quotePath=false ls-tree -r HEAD -- "${paths[@]}" |
+  LEFT_OUT="$left_out" awk -F '\t' '
+    $2 == "rattle/antt/lib" || $2 == "rattle/antt/port" { next }
+    $2 ~ /^antt\/(crates|kernels)\/.*\/(src|prelude)\// || $2 !~ ("^(" ENVIRON["LEFT_OUT"] ")")')
+{
+  echo "$files"
+  git ls-tree HEAD -- rattle/antt/{lib,port}
+  sed -n $'s/^120000 [^\t]*\t/HEAD:/p' <<< "$files" | git cat-file --batch-check --follow-symlinks
+  git hash-object --no-filters "$tools"/{get-compiler,earlier.py}
+} | git hash-object --stdin | cut -c 1-16

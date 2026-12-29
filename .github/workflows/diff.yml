@@ -1,52 +1,37 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
-name: Diff
-
-on:
-  workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
+name: Compare the compiler after editing the two shell commands
+on: workflow_dispatch
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  diff:
+  compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 65
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          fetch-depth: 3
+      - run: tools/ci/make-room 32
+      - name: Check which keys change, fetch the original and rebuild through stage five
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          base=$RUNNER_TEMP/base
+          test "$(git rev-parse HEAD^^)" = ff72a6c5b6f38916accf79ac4baa11f08c1f92e8
+          git worktree add --detach "$base" HEAD^^
+          git diff --stat HEAD^^ HEAD
+          cp tools/ci/proposed-inputs "$base/tools/ci/"
+          old=$(cd "$base" && tools/ci/compiler-inputs)
+          new=$(tools/ci/compiler-inputs)
+          test "$old" != "$new"
+          proposed=$(tools/ci/proposed-inputs)
+          test "$proposed" = "$(cd "$base" && tools/ci/proposed-inputs)"
+          echo "Prior keys $old and $new, new key $proposed for both"
+          start=$SECONDS
+          (cd "$base" && tools/ci/get-compiler .)
+          echo "published in $((SECONDS-start)) seconds"
+          echo "4d07a1214c3c576c89b4d0569bad8949208e718672d59eb4d5f07ba12dee371d  $base/rattle/build/rattle" | sha256sum -c -
+          start=$SECONDS
+          tools/ci/get-compiler . release
+          cmp "$base/rattle/build/rattle" rattle/build/rattle
+          echo "identical through stage five in $((SECONDS-start)) seconds"
