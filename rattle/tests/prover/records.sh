@@ -20,6 +20,29 @@ pub fn sure(x: u8) -> u8 { assert!(x < 10); x }
 END
 
 all='low high alone asks sure'
+
+# A retry can't empty a cache through a link. The next edit is a new check, even if it fails before any proof.
+mkdir -p "$work/session/saved"
+ln -s saved "$work/session/app.theorem.cache"
+coproc "$RATTLE" "${theorem[@]}" --incremental --misplace new:sure --output "$work/session/app.theorem" 2> "$work/session.errors"
+for line in 1 2 3 4 5; do
+  read -r -t 300 answer <&"${COPROC[0]}" || { cat "$work/session.errors"; exit 1; }
+  echo "$line: $answer"
+  if [ "$line" = 4 ]; then [ "$answer" = 'again: sure' ]; fi
+done
+[ "$answer" = 'failed, and --misplace changed new:sure' ]
+grep -F "can't empty $work/session/app.theorem.cache to check again" "$work/session.errors"
+heard=$(stat -c %s "$work/session.errors")
+rm "$work/session/app.theorem.cache"
+misplaced=', and --misplace changed nothing'
+edited 'another edit after an interrupted retry' 'pub fn low' '?? fn low' '' '' failed
+again=sure
+fixed=sure
+misplaced=', and --misplace changed new:sure'
+edited 'that edit repaired' '?? fn low' 'pub fn low' "$all"
+stops
+again='' fixed='' misplaced=''
+
 begins "$all"
 edited 'nothing' '// top' '// top' ''
 edited 'a body' 'x + 1' 'x + 2' 'low'
