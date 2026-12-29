@@ -1007,6 +1007,7 @@ said_once() {
 
 # A cache that is of no use. The session says why, and only once.
 of_no_use() {
+    local long
     export XDG_CACHE_HOME=/dev/null/none
     title='a session within its limit whose cache has no place'
     begin --watch --disk-cache=on
@@ -1026,6 +1027,20 @@ of_no_use() {
     says_once 'note: this session uses no disk cache, since it can'
     end TERM
     unset XDG_CACHE_HOME
+
+    # A save on the end of input has to finish even when its one error is longer than a pipe.
+    title='a long path in the last save'
+    long=$(printf '/%098304d' 0)
+    XDG_CACHE_HOME=$long begin --incremental --disk-cache=on
+    built
+    end
+    [[ $(< with.status) == 0 ]] || fail 'the failed save prevented a clean exit'
+    says_once 'this session uses no disk cache, since'
+    python3 - "$long" << 'END'
+import sys
+if (sys.argv[1] + "/rattled/crates").encode() not in open("with.said", "rb").read():
+    raise SystemExit("it left out part of the path")
+END
 }
 
 # A process that was left behind gives no program its name, and nothing of it goes on.
