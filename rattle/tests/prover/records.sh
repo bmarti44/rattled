@@ -6,6 +6,34 @@
 # something that was kept, and `again` says of which functions.
 source "$(dirname "$0")/session.sh"
 
+# The absence of tests is an answer to one request. The same process sees the first test come and go.
+ordinary=("${theorem[@]}")
+theorem+=(--tests)
+echo '// no tests' > "$app"
+begins ''
+[ ! -s "$work/session/app.theorem" ]
+one='#[cfg(test)] pub fn half(n: u8) -> u8 { n / 2 }'
+edited 'the first test helper' '// no tests' "$one" half
+[ -s "$work/session/app.theorem" ]
+# A theorem writes no list of axioms. A link there must neither keep the old theorem nor change the source.
+ln "$app" "$work/session/app.theorem.axioms"
+edited 'the last test helper removed' "$one" '// no tests' ''
+[ ! -s "$work/session/app.theorem" ]
+[ "$app" -ef "$work/session/app.theorem.axioms" ]
+stops
+
+# An empty IO harness must also answer. The next request has to read its interfaces anew.
+cp "$made/core.interface" "$work/which.interface"
+theorem=("${ordinary[@]}" --if-io-tests "$work/which.interface")
+begins ''
+[ ! -s "$work/session/app.theorem" ]
+rm "$work/which.interface"
+edited 'a missing list of IO tests' '// no tests' '// no tests' '' '' failed
+cp "$made/core.interface" "$work/which.interface"
+edited 'the list restored' '// no tests' '// no tests' ''
+stops
+theorem=("${ordinary[@]}")
+
 # A retry can't empty a cache through a link. The next edit is a new check, even if it fails before any proof.
 # Only the Rust dialect records the place of an arithmetic panic in this example.
 cat > "$app" <<'END'

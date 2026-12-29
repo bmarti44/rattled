@@ -328,13 +328,6 @@ fn given_twice(krate: &str) -> String {
 pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    // Every proved build runs this with `--tests` too. With no tests there is no harness to read the output.
-    if arguments.misplaced.is_empty()
-        && arguments.tests == Tests::Kept
-        && !crate::testing::has_test_code(arguments, pool)? {
-        return disk::write(arguments.output, &[]);
-    }
-
     let mut records = Records::new(arguments.is_incremental, arguments.keeps_proofs);
     for &word in &arguments.misplaced {
         records.misplace(word)?;
@@ -356,7 +349,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         let outcome = check(arguments, &mut records, later.as_ref().unwrap_or(pool));
         if outcome.is_err() {
             // Writing a theorem can fail after its first bytes.
-            arguments.check_outputs()?;
+            arguments.check_writing(arguments.output)?;
             disk::remove_old(arguments.output)?;
         }
         let heard = match answer(&outcome, &records) {
@@ -377,7 +370,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             );
         }
         // Only another request ends the lifetime of this result. AnTT's cache stays in place.
-        arguments.check_outputs()?;
+        arguments.check_writing(arguments.output)?;
         disk::remove_old(arguments.output)?;
         later = Some(Pool::new(pool.threads()));
     }
@@ -448,6 +441,16 @@ fn check_once(
     panics_only_if { AnttMayPanic }
 {
     records.begin_check();
+    // An empty theorem is an answer too. Either kind of test can come and go between requests.
+    if !arguments.if_io_tests.is_empty() && !crate::testing::has_io_test(&arguments.if_io_tests)? {
+        return disk::write(arguments.output, &[]);
+    }
+    if arguments.misplaced.is_empty()
+        && arguments.tests == Tests::Kept
+        && !crate::testing::has_test_code(arguments, pool)?
+    {
+        return disk::write(arguments.output, &[]);
+    }
     let (prover, known) = start(arguments)?;
     let (mut session, summed) = open_for_proofs(arguments, pool)?;
     let batches = session.check(pool).map_err(

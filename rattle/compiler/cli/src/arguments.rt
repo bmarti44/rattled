@@ -532,9 +532,8 @@ impl<'a> Arguments<'a> {
         ))
     }
 
-    /// A name can come to refer to an input while an incremental step waits for its next request.
     #[unconfined]
-    pub fn check_outputs(&self) -> Result<(), String> {
+    fn check_outputs(&self) -> Result<(), String> {
         let (axioms, partial) = (disk::axioms_beside(self.output), disk::partial_path(self.output));
         let left_out = disk::left_out_beside(self.output);
         let mut written = vec![self.output, axioms.as_str(), left_out.as_str()];
@@ -549,9 +548,16 @@ impl<'a> Arguments<'a> {
         }
 
         for &path in &written {
-            if self.may_read(path) {
-                return Err(format!("error: writing {path} would overwrite an input"));
-            }
+            self.check_writing(path)?;
+        }
+        Ok(())
+    }
+
+    /// A name can come to refer to an input while an incremental step waits for its next request.
+    #[unconfined]
+    pub fn check_writing(&self, path: &str) -> Result<(), String> {
+        if self.may_read(path) {
+            return Err(format!("error: writing {path} would overwrite an input"));
         }
         Ok(())
     }
