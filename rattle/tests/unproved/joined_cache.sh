@@ -67,11 +67,13 @@ for kind in rti rtc rtb; do
     mkfifo low.rt
     run kept with --disk-cache=on &
     reader=$!
-    exec 3> low.rt
-    mv -f saved low.rt
-    flip "$(file_of low "$kind")" 0
-    cat low.rt >&3
-    exec 3>&-
+    (
+        exec 3> low.rt
+        mv -f saved low.rt
+        flip "$(file_of low "$kind")" 0
+        cat low.rt >&3
+    ) &
+    wait_for_writer "$!"
     wait "$reader"
     [[ $(runs with) == 2 && -z $(lists kept) ]] || fail 'the damaged input should force exactly one fresh build'
     same
