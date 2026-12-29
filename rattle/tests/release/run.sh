@@ -360,6 +360,11 @@ if [ "$(< previous)" != earlier ] || [ "$(< other/bin/rattle.dylib)" != kept ] |
   fails "a session replaced the compiler's library"
 fi
 rm previous previous.partial
+rm other/bin/rattle.dylib
+ln -s "$PWD/absent" other/bin/rattle.dylib
+refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output other/bin/rattle.dylib hello.rt
+refuses "choose an output outside the installed compiler and library" timeout 60 checkout/rattle-run --unproved --watch --output other/bin/rattle.dylib hello.rt
+[ -L other/bin/rattle.dylib ] || fails "a build removed the broken link beside the compiler"
 rm checkout/build/rattle
 ln -s "$PWD/missing-folder/compiler" checkout/build/rattle
 echo earlier > previous
@@ -368,8 +373,13 @@ refuses "there is no compiler at" checkout/rattle-run --output previous hello.rt
 echo earlier > previous
 refuses "there is no compiler at" timeout 60 checkout/rattle-run --unproved --watch --output previous hello.rt
 [ ! -e previous ] || fails "a missing compiler left a previous session's program"
+refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output checkout/build/rattle hello.rt
 refuses "choose an output outside the installed compiler and library" timeout 60 checkout/rattle-run --unproved --watch --output checkout/build/rattle hello.rt
 [ -L checkout/build/rattle ] || fails "a session removed the broken compiler link"
+ln -sfn "$PWD/absent" checkout/build/release
+refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output checkout/build/release hello.rt
+refuses "choose an output outside the installed compiler and library" timeout 60 checkout/rattle-run --unproved --watch --output checkout/build/release hello.rt
+[ -L checkout/build/release ] || fails "a build removed the broken library link"
 grep -q println hello.rt || failed=1
 [ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
 rattle-run --output -named hello.rt
