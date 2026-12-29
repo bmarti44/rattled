@@ -11,6 +11,7 @@ use cli::cache::Note;
 use cli::{disk, messages};
 use fallback::{Fallback, describe_all};
 use objects::Compiled;
+use std::collections::BTreeSet;
 
 #[never_panics]
 #[unconfined]
@@ -75,11 +76,13 @@ pub fn of_code(compiled: &Compiled, wants_notes: bool) -> Vec<Note> {
     lines_of(&compiled.retries, fallbacks)
 }
 
+/// Each line once. Two crates may have made the same of one function, and so may a session before it answers.
 #[never_panics]
 #[unconfined]
 pub fn print(lines: &[Note], wants_notes: bool) -> Result<(), String> {
+    let mut printed: BTreeSet<&str> = BTreeSet::new();
     for (is_asked, line) in lines {
-        if wants_notes || !*is_asked {
+        if (wants_notes || !*is_asked) && printed.insert(line.as_str()) {
             disk::note(line.as_str())?;
         }
     }
