@@ -54,7 +54,7 @@ impl Found {
     /// Takes what `cache::look_at` gave. Two crates can have a file in common, and a build that runs twice reads each again.
     #[never_panics]
     pub fn note(&mut self, path: &str, last: Answer) {
-        let is_settled = last.changed < self.long_ago;
+        let is_settled = last.is_settled(self.long_ago);
         if let Some(before) = self.looks.insert(String::from(path), Look { last, is_settled }) {
             self.is_torn |= before.last.text != last.text;
         }
@@ -154,7 +154,7 @@ impl Watch {
 
 impl Look {
     /// Whether the path gives another answer than the last time. It is read only if the system says something else of it, or
-    /// if that was too new to tell.
+    /// if the last reading was too new to tell or failed.
     #[never_panics]
     #[unconfined]
     fn is_another_now(&mut self, path: &str, long_ago: u64) -> bool {
@@ -165,7 +165,7 @@ impl Look {
         let is_another = last.text != self.last.text;
         *self = Look {
             last,
-            is_settled: last.changed < long_ago,
+            is_settled: last.is_settled(long_ago),
         };
         is_another
     }

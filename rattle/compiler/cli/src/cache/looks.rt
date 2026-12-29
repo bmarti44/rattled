@@ -30,6 +30,13 @@ const NOTHING: u64 = 0;
 /// In place of either sum, if there may be something that can't be read.
 const TROUBLE: u64 = 1;
 
+impl Answer {
+    /// A failed read can succeed the next time without a change to the file.
+    pub fn is_settled(&self, long_ago: u64) -> bool {
+        self.changed < long_ago && self.mark != TROUBLE && self.text != TROUBLE
+    }
+}
+
 /// Looks at a path as a build does. These sums have no key, since only one session compares them.
 #[unconfined]
 pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
