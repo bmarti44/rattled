@@ -365,7 +365,7 @@ fn read_code(
 ) -> Result<Compiled, String> {
     let open = |path: &str| {
         if listed.heard {
-            stored::Input::held(path, cache::read_built(path, true)?, limits, pool)
+            stored::Input::watched(path, limits, pool)
         } else {
             stored::Input::open(path, limits, pool)
         }

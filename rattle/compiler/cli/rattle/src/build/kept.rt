@@ -15,7 +15,7 @@ use super::watched::Found;
 use crate::config;
 use crate::memory::Memory;
 use backend::Generator;
-use cli::arguments::Arguments;
+use cli::arguments::{Arguments, Level};
 use cli::cache::{self, Answer, Note};
 use cli::disk;
 use cli::header::Kind;
@@ -127,6 +127,7 @@ impl Kept {
         let origin = match listed.built() {
             Some(stem) => Origin::Built(BuiltFiles {
                 stem: String::from(stem),
+                dev: matches!(arguments.level(), Level::Dev),
                 limits,
                 stamps: Vec::new(),
                 is_unread: true,
@@ -191,7 +192,7 @@ impl Kept {
     pub fn watch_after(&mut self, listed: &Crate<'_>, pool: &Pool, found: &mut Found) {
         match &mut self.origin {
             Origin::Built(files) => {
-                for extension in ["rti", "rtc", "rto", "rts", "rtg"] {
+                for &extension in files.extensions() {
                     let path = format!("{}.{extension}", files.stem);
                     found.note(&path, cache::look_at(&path).0);
                 }
@@ -378,6 +379,8 @@ fn object_of(session: &mut Session, pool: &Pool) -> Result<Object, String> {
 struct BuiltFiles {
     /// Their path, without their extension.
     stem: String,
+    /// A session takes either the baseline object or the dev object and its exports.
+    dev: bool,
     /// The limits that they have to have been built with.
     limits: CompilationConfig,
     stamps: Vec<Option<Seen>>,
@@ -387,10 +390,15 @@ struct BuiltFiles {
 
 impl BuiltFiles {
     #[never_panics]
+    fn extensions(&self) -> &'static [&'static str] {
+        if self.dev { &["rti", "rtc", "rts", "rtg"] } else { &["rti", "rtc", "rto"] }
+    }
+
+    #[never_panics]
     #[unconfined]
     fn stamps_now(&self) -> Vec<Option<Seen>> {
         let mut stamps = Vec::new();
-        for extension in ["rti", "rtc", "rto", "rts", "rtg"] {
+        for &extension in self.extensions() {
             stamps.push(self.stamp(extension));
         }
         stamps

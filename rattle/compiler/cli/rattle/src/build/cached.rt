@@ -22,7 +22,7 @@ use crate::{config, notes};
 use backend::Generator;
 use cli::apart::{self, Said, Wish};
 use cli::arguments::Arguments;
-use cli::cache::{self, Cache, Given};
+use cli::cache::{Cache, Given};
 use cli::exports::Export;
 use cli::{disk, steps, stored};
 use limits::CRATES_PER_OPENING_THREAD;
@@ -55,7 +55,7 @@ pub fn build(
     }
     pool.grow(most_threads.min(listed.len() / CRATES_PER_OPENING_THREAD), started);
     let options = arguments.options_for_code();
-    let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
+    let places = pool.map(&listed, |it| look_at(it, &listed, &options, &cache, pool));
     if is_first && have_few_files(&places) {
         let _ = apart::say(Said::Few);
         return Ok(());
@@ -104,7 +104,7 @@ pub fn save(
         return apart::say(Said::Saved);
     }
     let options = arguments.options_for_code();
-    let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
+    let places = pool.map(&listed, |it| look_at(it, &listed, &options, &cache, pool));
     // If the command line gives a crate as built that can't be read, the session finds that too.
     if let Ok(crates) = Crates::new(listed, &places) {
         lend_to_save(arguments, &crates, &cache, pool)?;
@@ -138,14 +138,10 @@ fn look_at(
     it: &Crate<'_>,
     listed: &[Crate<'_>],
     options: &[&str],
-    arguments: &Arguments<'_>,
     cache: &Cache,
     pool: &Pool,
 ) -> Result<Place, String> {
     if let Some(stem) = it.built() {
-        if arguments.is_heard() {
-            cache::tell_of(stem);
-        }
         return Ok(Place::Given(cache.look_at(stem)?));
     }
     Ok(Place::Source(Package::new(it, listed, options, cache, pool)))

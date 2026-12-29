@@ -368,18 +368,19 @@ impl Cache {
     }
 }
 
-/// Lets a session hear of all files that a crate has which the command line gives as built. The path has no extension.
+/// Tell the waiting session about the bytes actually used.
 #[unconfined]
-pub fn tell_of(path: &str) {
-    for extension in ["rti", "rtc", "rto", "rts", "rtg"] {
-        let _ = looks::read(&format!("{path}.{extension}"), true);
-    }
+fn read_built(path: &str, heard: bool) -> Result<Vec<u8>, String> {
+    looks::read(path, heard).map_err(|error| disk::cannot("read", path, &error))
 }
 
-/// Tell the waiting session about the bytes actually used, even if it heard of the path earlier.
+/// Whether an object needs a listing depends on the file the helper read.
 #[unconfined]
-pub fn read_built(path: &str, heard: bool) -> Result<Vec<u8>, String> {
-    looks::read(path, heard).map_err(|error| disk::cannot("read", path, &error))
+pub(crate) fn read_object(path: &str) -> Result<(Vec<u8>, bool), String> {
+    let (answer, bytes, regular) = looks::observed(path);
+    let _ = crate::apart::say(crate::apart::Said::Look(answer, path));
+    let file = bytes.map_err(|error| disk::cannot("read", path, &error))?;
+    Ok((file, regular))
 }
 
 #[unconfined]
