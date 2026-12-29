@@ -59,6 +59,22 @@ fn has_nothing(socket: u32) -> bool {
     }
 }
 
+/// The socket has just bound to port zero. Ask Linux which port it chose.
+#[never_panics]
+#[unconfined]
+fn address_of(far: u32) -> Option<[u8; 16]> {
+    let mut bound = [0; 128];
+    let mut size = [128, 0, 0, 0];
+    if linux::getsockname(far, &mut bound, &mut size) != 0
+        || size[0] != 16 || size[1] != 0 || size[2] != 0 || size[3] != 0
+        || bound[0] != 2 || bound[1] != 0 || (bound[2] == 0 && bound[3] == 0)
+        || bound[4] != 127 || bound[5] != 0 || bound[6] != 0 || bound[7] != 1
+    {
+        return None;
+    }
+    Some([2, 0, bound[2], bound[3], 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+}
+
 #[unconfined]
 fn main() -> u8 {
     let near = linux::socket(INTERNET, DATAGRAMS, 0);
@@ -73,12 +89,9 @@ fn main() -> u8 {
     if linux::bind(far, Some(&any_port), 16) != 0 {
         return 2;
     }
-    let mut bound = [0; 128];
-    let mut size = [128, 0, 0, 0];
-    if linux::getsockname(far, &mut bound, &mut size) != 0 || size[0] != 16 || (bound[2] == 0 && bound[3] == 0) {
+    let Some(far_address) = address_of(far) else {
         return 2;
-    }
-    let far_address = [2, 0, bound[2], bound[3], 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    };
 
     // Neither socket is connected, so a message needs an address.
     if sends(near, b"") || !has_nothing(far) {
@@ -93,12 +106,14 @@ fn main() -> u8 {
         return 5;
     }
 
-    // There is room for only the family and the port.
-    let mut start = [0; 4];
+    // There is room for only the family and the port. Each byte must change.
+    let mut start = [0, 1, !far_address[2], !far_address[3]];
     if !sends(far, &near_address) {
         return 6;
     }
-    if !receives_the_start(near, &mut start) || start[2] != bound[2] || start[3] != bound[3] {
+    if !receives_the_start(near, &mut start) || start[0] != 2 || start[1] != 0
+        || start[2] != far_address[2] || start[3] != far_address[3]
+    {
         return 7;
     }
     0
