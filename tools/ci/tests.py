@@ -163,7 +163,14 @@ def results(events, targets, ended):
         elif (result := event.get("testResult")) and result["status"] != "PASSED":
             for output in result.get("testActionOutput", []):
                 if output["name"] == "test.log":
-                    found.setdefault(event["id"]["testResult"]["label"], {"status": "NO RESULT"})["log"] = lines_of(output)[-40:]
+                    which = event["id"]["testResult"]
+                    each = found.setdefault(which["label"], {"status": "NO RESULT"})
+                    # Several shards or runs of a test may be red, and each has a log. Bazel calls it shard 1 and run 1 if it has no
+                    # more, so a heading has only what is above that.
+                    before = each.get("log", [])
+                    number = ", ".join(f"{name} {which[name]}" for name in ("shard", "run") if which.get(name, 1) > 1)
+                    head = [f"== {number or 'the first shard or run'}"] if before or number else []
+                    each["log"] = before + head + lines_of(output)[-40:]
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
             found[f"the build of {label}"] = {"status": "FAILED", "log": lines_of(action.get("stderr"))[:40]}
