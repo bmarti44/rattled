@@ -40,6 +40,7 @@ logic_test(
         "//library/std/tests/exit_status:exit_status_files",
         "//library/std/tests/system/socket_bytes:socket_bytes_files",
         "//tests/library/promised:promised_files",
+        "//tests/made:standard",
         "//tests/programs/allowing:variants.sh",
         "//tests/programs/assuming:image",
         "//tests/programs/assuming:variants.sh",

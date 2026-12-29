@@ -5,7 +5,8 @@
 
 A crate `core` has core.interface, core.codegen-interface and core.contracts with the files beside it, as the steps of those
 names write them. With `theorems` it also has core.theorem, core.contracts.records and what antt checked for the contracts and
-the theorem, so that a script can go on from there with an edited crate. The script then waits for the whole proof.
+the theorem, so that a script can go on from there with an edited crate. The script then waits for the whole proof,
+including the separate type check of a sliced crate.
 """
 
 load(":proofs.bzl", "ProofInfo")
@@ -29,6 +30,8 @@ def _made_impl(ctx):
         found = proof.layouts.to_list()
         if ctx.attr.theorems:
             found += proof.theorems.to_list() + proof.all_records.to_list() + proof.all_caches.to_list()
+            if proof.is_sliced:
+                found.append(proof.theorem)
         for file in found:
             if file.owner == crate.label:
                 link(file.basename, file)
