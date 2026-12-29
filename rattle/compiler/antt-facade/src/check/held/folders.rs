@@ -4,23 +4,30 @@
 //! Where a copy writes. Only the process that made it puts anything in the place where a result is expected.
 
 use std::fs::DirBuilder;
+use std::fs::File;
 use std::hash::BuildHasher;
 use std::hash::RandomState;
+use std::io::Error;
 use std::io::ErrorKind;
 use std::io::Result;
+use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::path::PathBuf;
 
 /// A step's output has this name in its folder, and antt's files have `CACHE`.
 const OUTPUT: &str = "output";
 const CACHE: &str = "output.cache";
+const OWNER: &str = ".rattled-session";
+const LIST: &str = ".rattled-files";
 
 /// A folder of this process alone, beside its output. It holds one for each step, and the files of the last one that passed.
 #[derive(Clone)]
 pub(super) struct Folders {
     own: PathBuf,
     output: PathBuf,
+    writes_output: bool,
     /// Antt's files of the last step that passed. Nobody else can change them.
     kept: PathBuf,
 }
@@ -34,13 +41,17 @@ fn beside(output: &Path, more: &str) -> PathBuf {
 
 impl Folders {
     /// Nobody can guess its name, and nobody else may enter. If the name is taken, that is an error.
-    pub(super) fn beside(output: &str) -> Result<Folders> {
+    pub(super) fn beside(output: &str, writes_output: bool) -> Result<Folders> {
         let output = PathBuf::from(output);
         remove_those_of_ended_processes(&output);
         let process = std::process::id();
         let own = beside(&output, &format!(".session-{process}-{:016x}", RandomState::new().hash_one(process)));
         DirBuilder::new().mode(0o700).create(&own)?;
-        Ok(Folders { kept: own.join("kept"), own, output })
+        let name = own.file_name().ok_or(ErrorKind::InvalidInput)?;
+        std::fs::write(own.join(OWNER), name.as_encoded_bytes()).inspect_err(|_| {
+            _ = std::fs::remove_dir(&own);
+        })?;
+        Ok(Folders { kept: own.join("kept"), own, output, writes_output })
     }
 
     /// For what antt may write while it loads.
@@ -72,35 +83,112 @@ impl Folders {
     /// Before a step, so that nothing old stands where its result is expected.
     pub(super) fn clear(&self) -> Result<()> {
         if_there(std::fs::remove_file(&self.output))?;
-        if_there(std::fs::remove_dir_all(self.cache()))
+        remove_cache(&self.cache())
     }
 
     /// After a step that has passed. If this fails, nothing of the result is left there.
     pub(super) fn put_in_place(&self, step: &Path) -> Result<()> {
-        self.puts_in_place(step).inspect_err(|_| {
-            _ = self.clear();
-        })
-    }
-
-    /// Each folder gets its name once it is whole, and the output comes last.
-    fn puts_in_place(&self, step: &Path) -> Result<()> {
         let (output, cache) = (step.join(OUTPUT), step.join(CACHE));
-        if cache.is_dir() {
+        let has_output = self.writes_output || output.try_exists()?;
+        if has_output && !output.symlink_metadata()?.is_file() {
+            return Err(Error::other("the output of a passing step is not a file"));
+        }
+        let has_cache = cache.try_exists()?;
+        if has_cache {
+            if self.cache().try_exists()? {
+                return Err(Error::other("another cache appeared during the step"));
+            }
             if has_one_attempt(&cache)? {
                 let new = step.join("kept");
                 copy_all(&cache, &new)?;
                 if_there(std::fs::rename(&self.kept, step.join("old")))?;
                 std::fs::rename(new, &self.kept)?;
             }
+            // Only a complete, unchanged cache of ours can be removed on the next request.
+            let (list, _) = contents(&cache)?;
+            File::create_new(cache.join(LIST))?.write_all(&list)?;
             std::fs::rename(cache, self.cache())?;
         }
-        // (a trial has none)
-        if_there(std::fs::rename(output, &self.output))
+        // The result comes last. A concurrent writer wins and the session ends, including its private copy.
+        if has_output {
+            std::fs::hard_link(output, &self.output).inspect_err(|_| {
+                if has_cache {
+                    _ = remove_cache(&self.cache());
+                }
+            })?;
+        }
+        Ok(())
     }
 
     pub(super) fn remove(self) {
         _ = std::fs::remove_dir_all(self.own);
     }
+}
+
+/// List the files while the cache is still private. A rename preserves its device and inode.
+/// Never follow links or interpret names read from a list as paths to remove.
+fn contents(cache: &Path) -> Result<(Vec<u8>, Vec<PathBuf>)> {
+    let root = cache.symlink_metadata()?;
+    if !root.is_dir() {
+        return Err(ErrorKind::NotADirectory.into());
+    }
+    let mut list = Vec::new();
+    writeln!(list, "Rattled {} {}", root.dev(), root.ino())?;
+    let mut paths = Vec::new();
+    let mut open = vec![cache.to_path_buf()];
+    let marker = cache.join(LIST);
+    while let Some(folder) = open.pop() {
+        for entry in folder.read_dir()? {
+            let entry = entry?;
+            let path = entry.path();
+            if path == marker {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                open.push(path.clone());
+            } else if !kind.is_file() {
+                return Err(Error::other(format!("unexpected file at {}", path.display())));
+            }
+            paths.push(path);
+        }
+    }
+    paths.sort_unstable();
+    for path in &paths {
+        let it = path.symlink_metadata()?;
+        let name = path.strip_prefix(cache).map_err(Error::other)?;
+        let times = (it.mtime(), it.mtime_nsec(), it.ctime(), it.ctime_nsec());
+        writeln!(list, "{name:?} {} {} {} {times:?}", it.dev(), it.ino(), it.size())?;
+    }
+    Ok((list, paths))
+}
+
+fn remove_cache(cache: &Path) -> Result<()> {
+    let leave = || Error::other(format!("{} is not an unchanged cache of this command", cache.display()));
+    match cache.symlink_metadata() {
+        Err(why) if why.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(why) => return Err(why),
+        Ok(it) if !it.is_dir() => return Err(leave()),
+        Ok(_) => {}
+    }
+    let marker = cache.join(LIST);
+    if !marker.symlink_metadata().is_ok_and(|it| it.is_file()) {
+        return Err(leave());
+    }
+    let (list, paths) = contents(cache)?;
+    if marker.metadata()?.len() != list.len() as u64 || std::fs::read(&marker)? != list {
+        return Err(leave());
+    }
+    // Remove only those paths, children before parents. A new file keeps its folder.
+    for path in paths.into_iter().rev() {
+        if path.symlink_metadata()?.is_dir() {
+            std::fs::remove_dir(path)?;
+        } else {
+            std::fs::remove_file(path)?;
+        }
+    }
+    std::fs::remove_file(marker)?;
+    std::fs::remove_dir(cache)
 }
 
 /// After a second attempt, antt's files are of two sets of libraries (AnTT-C106), so no later step may begin with them.
@@ -154,9 +242,74 @@ fn remove_those_of_ended_processes(output: &Path) {
     let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
     for entry in folder.read_dir().into_iter().flatten().flatten() {
         let name = entry.file_name();
-        let process = name.to_str().and_then(|it| it.strip_prefix(begins)?.split('-').next()?.parse::<u32>().ok());
-        if process.is_some_and(|it| !Path::new(&format!("/proc/{it}")).exists()) {
+        let Some((pid, suffix)) = name.to_str().and_then(|it| it.strip_prefix(begins)?.split_once('-')) else {
+            continue;
+        };
+        let marker = entry.path().join(OWNER);
+        if !pid.starts_with('0')
+            && pid.bytes().all(|it| it.is_ascii_digit())
+            && pid.parse::<u32>().is_ok()
+            && suffix.len() == 16
+            && suffix.bytes().all(|it| it.is_ascii_hexdigit() && !it.is_ascii_uppercase())
+            && matches!(Path::new(&format!("/proc/{pid}")).try_exists(), Ok(false))
+            && entry.file_type().is_ok_and(|it| it.is_dir())
+            && marker.symlink_metadata().is_ok_and(|it| it.is_file() && it.len() == name.len() as u64)
+            && std::fs::read(marker).is_ok_and(|it| it == name.as_encoded_bytes())
+        {
             _ = std::fs::remove_dir_all(entry.path());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn only_the_sessions_own_files_go_away() {
+        let root = std::env::temp_dir().join(format!("held-{:016x}", RandomState::new().hash_one(std::process::id())));
+        fs::create_dir(&root).unwrap();
+        let output = root.join("app");
+        let cache = root.join("app.cache");
+        let neighbors = ["app.session-20261229-notes", "app.session-4294967295-deadbeef00000000", "app.cache"];
+        for name in neighbors {
+            let path = root.join(name);
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("source"), "kept").unwrap();
+        }
+        let folders = Folders::beside(output.to_str().unwrap(), true).unwrap();
+        assert!(folders.clear().is_err());
+        for name in neighbors {
+            assert_eq!(fs::read_to_string(root.join(name).join("source")).unwrap(), "kept");
+        }
+        fs::remove_dir_all(&cache).unwrap();
+
+        let step = folders.for_step(1).unwrap();
+        fs::create_dir(step.join(CACHE)).unwrap();
+        fs::write(step.join(CACHE).join("entry"), "ready").unwrap();
+        assert!(folders.put_in_place(&step).is_err());
+        assert!(!cache.exists());
+        fs::write(step.join(OUTPUT), "passed").unwrap();
+        fs::write(&output, "another writer").unwrap();
+        assert!(folders.put_in_place(&step).is_err());
+        assert_eq!(fs::read_to_string(&output).unwrap(), "another writer");
+        assert!(!cache.exists());
+
+        fs::remove_file(&output).unwrap();
+        let step = folders.for_step(2).unwrap();
+        fs::write(step.join(OUTPUT), "passed").unwrap();
+        fs::create_dir(step.join(CACHE)).unwrap();
+        fs::write(step.join(CACHE).join("entry"), "ready").unwrap();
+        folders.put_in_place(&step).unwrap();
+        fs::write(cache.join("source"), "kept").unwrap();
+        assert!(folders.clear().is_err());
+        assert_eq!(fs::read_to_string(cache.join("source")).unwrap(), "kept");
+        fs::remove_file(cache.join("source")).unwrap();
+        folders.clear().unwrap();
+        assert!(!cache.exists());
+        folders.remove();
+        fs::remove_dir_all(&root).unwrap();
     }
 }
