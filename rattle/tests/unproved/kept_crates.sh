@@ -808,6 +808,15 @@ emptied() {
     done
 }
 
+# Bring the cache exactly to its limit with a sparse file. Its folder is the oldest, but still within two weeks.
+fill_cache() {
+    local bytes
+    mkdir -p "$1"
+    touch -d '3 days ago' "$1/list"
+    bytes=$(stat -c %s "$crates"/*/* | awk '{ bytes += $1 } END { printf "%.0f", bytes }')
+    truncate -s "$(((5 << 30) - bytes))" "$1/held.rts"
+}
+
 # What nothing uses goes: a folder after two weeks, and a file that no list names after a day.
 cleaning() {
     local old new others link
@@ -842,6 +851,25 @@ cleaning() {
     [[ ! -e $new ]] || fail 'it keeps more than 5 GiB'
     check 1
     rm -r $others $link outside
+
+    title='a replacement on the same day fills the cache'
+    rm -rf kept/.cache
+    check 1 app low mid up
+    fill_cache "$old"
+    at[low.private]=9
+    check 1 low
+    [[ ! -e $old ]] || fail 'the previous files and their replacements together exceed 5 GiB'
+
+    title='the crates fill the cache before the link fails'
+    rm -rf kept/.cache
+    fill_cache "$old"
+    at[low.private]=8 at[app.main]=other
+    check 2 app low mid up
+    [[ $(< with.status) != 0 && $(grep -c 'with the same error' with.said) == 1 ]] || fail 'both links should fail alike'
+    [[ ! -e $old ]] || fail 'a failed link leaves more than 5 GiB'
+    check 2
+    at[app.main]=main
+    check 1 app
 }
 
 # random SEED COUNT: edits of any kind, also of the graph.

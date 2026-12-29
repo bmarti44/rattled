@@ -193,6 +193,8 @@ fn make<'a>(
     pool.set_brief(false);
 
     let outcome = rounds.link(arguments, policy, cache, pool);
+    // Each crate publishes its files as soon as it has its object. Another crate or the link may still fail.
+    cache.clean();
     outcome.map_err(|error| Failure::Other(error))
 }
 
@@ -479,7 +481,6 @@ impl<'a> Rounds<'a> {
             let error = error.strip_prefix("error: ").unwrap_or(&error);
             disk::note(&format!("this build keeps no more on the disk, since it {error}"))?;
         }
-        cache.clean();
         super::note_unproved()
     }
 

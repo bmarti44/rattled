@@ -66,15 +66,15 @@ struct Folder {
 
 /// What it can't look at or remove stays, for the next time, and so does all that no build has made.
 #[unconfined]
-pub(super) fn sweep(folder: &str) {
+pub(super) fn sweep(folder: &str, check_age: bool) {
     let (now, mut kept, mut bytes) = (now(), Vec::new(), 0u64);
     for name in names_in(folder) {
         let path = format!("{folder}/{name}");
         if !is_folder_of_a_crate(&name, &path) {
             continue;
         }
-        let found = look_at(path, now);
-        if now.saturating_sub(found.used) >= SECONDS_KEPT {
+        let found = look_at(path, now, check_age);
+        if check_age && now.saturating_sub(found.used) >= SECONDS_KEPT {
             remove(&found.path);
         } else {
             bytes = bytes.saturating_add(found.bytes);
@@ -82,6 +82,9 @@ pub(super) fn sweep(folder: &str) {
         }
     }
 
+    if bytes <= MOST_BYTES {
+        return;
+    }
     kept.sort_unstable_by_key(|it| it.used);
     for it in &kept {
         if bytes <= MOST_BYTES {
@@ -103,10 +106,11 @@ fn is_folder_of_a_crate(name: &str, path: &str) -> bool {
 /// A folder without a list is as old as itself. Files that no list names, as after a build that was killed, go once they
 /// are a day old.
 #[unconfined]
-fn look_at(path: String, now: u64) -> Folder {
+fn look_at(path: String, now: u64, check_age: bool) -> Folder {
     let names = names_in(&path);
     let used = written_at(&format!("{path}/list")).or_else(|| written_at(&path)).unwrap_or(now);
-    let stems = stems_at(&path);
+    // Counting the bytes of a cache after an edit needs no list's contents.
+    let stems = if check_age { Some(stems_at(&path)) } else { None };
 
     let mut bytes = 0u64;
     for name in &names {
@@ -114,7 +118,10 @@ fn look_at(path: String, now: u64) -> Folder {
         let Ok(found) = fs::symlink_metadata(&file) else {
             continue;
         };
-        if !is_named(name, &stems) && is_a_day_old(&file) {
+        if let Some(stems) = &stems
+            && !is_named(name, stems)
+            && is_a_day_old(&file)
+        {
             let _ = fs::remove_file(&file);
         } else {
             bytes = bytes.saturating_add(found.size());

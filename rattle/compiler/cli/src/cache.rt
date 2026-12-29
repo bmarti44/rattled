@@ -62,6 +62,7 @@ struct Progress {
     /// Why this build writes nothing more.
     failure: Option<String>,
     has_new_folder: bool,
+    has_new_files: bool,
 }
 
 /// The files that an earlier build has made of a crate.
@@ -100,6 +101,7 @@ impl Cache {
             progress: Mutex::new(Progress {
                 failure: None,
                 has_new_folder: false,
+                has_new_files: false,
             }),
         }
     }
@@ -271,7 +273,10 @@ impl Cache {
         if let Err(error) = outcome {
             self.close(error);
         }
-        if !is_kept && self.home.is_some() {
+        if is_kept {
+            let mut progress = self.progress.lock();
+            progress.has_new_files = true;
+        } else if self.home.is_some() {
             remove_files(folder, &self.stem);
         }
     }
@@ -314,15 +319,19 @@ impl Cache {
         }
     }
 
-    /// Takes away what no build will use, if this one has added a crate, or else once a day.
+    /// Even a replacement can fill the cache, since the previous files stay for other builds. Look for old files only
+    /// after adding a folder or once a day.
     #[unconfined]
     pub fn clean(&self) {
         let Some(home) = &self.home else {
             return;
         };
         let last = format!("{}/cleaned", home.folder);
-        if self.progress.lock().has_new_folder || sweep::is_a_day_old(&last) {
-            sweep::sweep(&home.folder);
+        let check_age = self.progress.lock().has_new_folder || sweep::is_a_day_old(&last);
+        if check_age || self.progress.lock().has_new_files {
+            sweep::sweep(&home.folder, check_age);
+        }
+        if check_age {
             // An empty write might leave the file's time as it is.
             let _ = fs::write(&last, b"\n");
         }
