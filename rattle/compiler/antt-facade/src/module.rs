@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what a pattern's variable may be called, and kept.rs sees more.
+// Changed by the Rattled project: what a pattern's variable may be called, and kept.rs sees more and compares.
 
 //! A generated module.
 
@@ -139,6 +139,32 @@ impl Definition {
 
     pub fn cited(&self) -> impl Iterator<Item = &Citation> {
         self.cited.iter().map(|it| &**it)
+    }
+
+    /// Whether antt gets the same from both, but for their locations. Those with a snippet are never the same, since
+    /// what one says depends on its place.
+    pub(crate) fn is_same_as(&self, other: &Definition) -> bool {
+        let Definition {
+            name,
+            ty: _,
+            body: _,
+            opaque,
+            location_id: _,
+            signature,
+            numbered,
+            names_levels,
+            numbers,
+            cited: _,
+            snippets,
+            sum_of_terms: _,
+        } = self;
+        // The sum stands for both terms, from which `cited` follows.
+        let (sum, others) = (self.sum_of_terms(), other.sum_of_terms());
+        snippets.is_empty()
+            && other.snippets.is_empty()
+            && (name, opaque, signature) == (&other.name, &other.opaque, &other.signature)
+            && (numbered, names_levels, numbers) == (&other.numbered, &other.names_levels, &other.numbers)
+            && (sum.digest, sum.length) == (others.digest, others.length)
     }
 
     /// All the names that it declares.

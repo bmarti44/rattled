@@ -9,6 +9,7 @@ use crate::module::Definition;
 use crate::module::Module;
 use crate::module::arithmetic_module;
 use crate::module::tactics_module;
+use crate::outline::Names;
 use crate::packed::Packed;
 use crate::report::NO_LOCATION;
 use crate::term::Term;
@@ -39,6 +40,20 @@ impl Module {
 impl Kept {
     pub fn is_empty(&self) -> bool {
         self.0.is_none()
+    }
+
+    /// Whether antt would get the same from both. It says nothing of what they cite.
+    pub fn is_same_as(&self, other: &Kept) -> bool {
+        match (&self.0, &other.0) {
+            (Some(one), Some(other)) => one.is_same_as(other),
+            _ => false,
+        }
+    }
+
+    /// The names of the items that it cites, from any module.
+    pub fn cited_names(&self) -> Names {
+        let cited = self.0.iter().flat_map(Definition::cited);
+        Names(cited.map(|(_, item, _)| item.clone()).collect())
     }
 
     /// Defines it again, as if its terms were sent. An empty one makes a check refuse the module.

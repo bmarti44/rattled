@@ -145,3 +145,31 @@ fn what_cannot_be_kept_is_empty_and_no_module_takes_it() {
         assert!(!is_accepted(module, "empty"));
     }
 }
+
+#[test]
+fn a_kept_definition_is_compared_by_all_that_antt_gets() {
+    let (all, again) = (kept_in_a_part(), kept_in_a_part());
+    for (one, first) in all.iter().enumerate() {
+        for (other, second) in again.iter().enumerate() {
+            assert_eq!(first.is_same_as(second), one == other, "{one} and {other}");
+        }
+    }
+
+    // Each of these differs from the first in one thing, but the last only in its place.
+    let kept = |name: &str, value: u64, opaque: bool, least: u32, location_id: u32| {
+        let mut module = Module::default();
+        module.set_signature(Signature::above(Level::number(least)));
+        let ty = Term::global(path("Library"), "T");
+        module.define(name, ty, Term::number(value, 0), opaque, location_id);
+        module.keep_last()
+    };
+    let first = kept("f-goal", 1, true, 0, NO_LOCATION);
+    assert!(!first.is_same_as(&kept("f-goals", 1, true, 0, NO_LOCATION)));
+    assert!(!first.is_same_as(&kept("f-goal", 2, true, 0, NO_LOCATION)));
+    assert!(!first.is_same_as(&kept("f-goal", 1, false, 0, NO_LOCATION)));
+    assert!(!first.is_same_as(&kept("f-goal", 1, true, 1, NO_LOCATION)));
+    assert!(first.is_same_as(&kept("f-goal", 1, true, 0, 7)));
+
+    let cited = first.cited_names();
+    assert_eq!((cited.count(), cited.get(0)), (1, "T"));
+}
