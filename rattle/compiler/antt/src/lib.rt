@@ -94,6 +94,8 @@ pub enum Stepped {
 /// Before a step, `make_room` removes the old output, or says why it can't. Then there is no answer.
 ///
 /// If a file has changed that [`watch`] was told of, or anything goes wrong with a copy, there is no answer and no further step.
+/// A session can wait for requests indefinitely.
+#[partial]
 pub fn serve(
     step: extern "C" fn(),
     answer: extern "C" fn() -> bool,
@@ -108,6 +110,8 @@ pub fn serve(
 }
 
 /// Names a file, or a folder of them, that this process reads for what it is to hold. Call it before reading any.
+/// Like opening a file, reading these names can wait on the file system.
+#[partial]
 pub fn watch(path: &str)
     panics_only_if { AnttMayPanic }
 {
