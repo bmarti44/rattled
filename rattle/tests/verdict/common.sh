@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # shellcheck shell=bash
 
-# What command.sh and other_module.sh share: a clone of this repository, whose ../../verdict.sh they run, and what they
-# expect of it. They are two tests, so that they can run side by side.
+# What command.sh, programs.sh and other_module.sh share: a clone of this repository, whose ../../verdict.sh they run, and
+# what they expect of it. They are three tests, so that they can run side by side.
 
 tree=$(realpath "$(dirname "$(realpath "$0")")/../../..")
 work=$(realpath "$(mktemp -d "${TEST_TMPDIR:-${TMPDIR:-/tmp}}/verdict.XXXXXX")")

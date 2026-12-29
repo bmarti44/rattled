@@ -127,16 +127,4 @@ echo "{\"id\":{\"actionCompleted\":{\"primaryOutput\":\"writer.verdict\"}},\"act
 if grep planted "$work/output"; then exit 1; fi
 rm "$work/bin/mv" "build/verdicts/$package"
 
-gives //tests/prover/axioms/digits "executable: none"
-grep -qF "Only rely on them from a program with its own verdict." "$work/output"
-grep -qF "digits_verdict.verdict.left_out. It lists no constants." "$work/output"
-# A piece of its largest module has the theorem.
-gives //examples/exprc/cli "axioms: none"
-gives //library/std/tests/system/commands "other programs: it may start some, unless"
-gives //tests/programs/assuming "nothing is proved of the executable"
-grep -qF "promised of each run of its intermediate code (MIR), if the foreign code does what its contracts say: no undefined" \
-  "$work/output"
-grep -qF ": no undefined behavior, no input or output, no panic, an end if each thread gets its turns, every write is eventually \
-seen and the calls do what its contract assumes, and what \`main\`'s contract says" "$work/output"
-grep -qF "axioms: numbers::quotient " "$work/output"
 echo "passed"
