@@ -45,6 +45,12 @@ const SHOWING: [&str; 3] = ["rti", "rtc", "rtg"];
 /// Those, and its object.
 const ALL: [&str; 4] = ["rti", "rtc", "rtg", "rts"];
 
+/// TRIAL: whether this part of the rules is left out.
+#[unconfined]
+pub fn lacks(part: &str) -> bool {
+    matches!(std::env::var("RATTLE_TRIAL_WITHOUT"), Ok(it) if it.as_str() == part)
+}
+
 #[derive(Drop)]
 pub struct Cache {
     /// It is `None` if there is no place for one. Then every crate is made anew, and nothing is written.
@@ -120,9 +126,15 @@ impl Cache {
         let mut sum = self.keys.start();
         sum.add_number(number);
         sum.add_number(self.compiler);
-        for list in words {
+        for (at, list) in words.iter().enumerate() {
+            if lacks("the options") && at == 4 || lacks("the crates below") && (at == 2 || at == 3) {
+                continue;
+            }
             sum.add_number(list.len() as u64);
-            for word in list {
+            for (number, word) in list.iter().enumerate() {
+                if at == 0 && number == 2 && lacks("the real path") {
+                    continue;
+                }
                 sum.add(word.as_bytes());
             }
         }
@@ -138,7 +150,7 @@ impl Cache {
         let file = fs::read(&path).ok()?;
         let (list, marks) = list::from_bytes(&file, start)?;
         let files = format!("{folder}/{}", list::stems_in(&file)?.0);
-        if self.marks_at(&files, &ALL)? != marks {
+        if self.marks_at(&files, &ALL)? != marks && !lacks("the marks of the files") {
             return None;
         }
 
@@ -157,8 +169,12 @@ impl Cache {
     fn start_of_list(&self, folder: &str) -> Option<Sum> {
         let name = folder.rsplit_once('/').map_or(folder, |it| it.1);
         let mut sum = self.keys.start();
-        sum.add_number(self.home.as_ref()?.mark);
-        sum.add(name.as_bytes());
+        if !lacks("the mark of the key") {
+            sum.add_number(self.home.as_ref()?.mark);
+        }
+        if !lacks("the folder's name") {
+            sum.add(name.as_bytes());
+        }
         Some(sum)
     }
 
@@ -186,14 +202,14 @@ impl Cache {
         Ok(Given {
             path: String::from(path),
             marks,
-            shown: self.keys.sum_of(&files),
+            shown: if lacks("the sums of what is given") { 0 } else { self.keys.sum_of(&files) },
         })
     }
 
     /// Whether the crate's files are still those that were summed.
     #[unconfined]
     pub fn is_unchanged(&self, given: &Given) -> bool {
-        self.marks_at(&given.path, &SHOWING).as_ref() == Some(&given.marks)
+        self.marks_at(&given.path, &SHOWING).as_ref() == Some(&given.marks) || lacks("the last look at what is given")
     }
 
     /// Makes the folder of a crate that this build is about to write.
@@ -271,7 +287,7 @@ impl Cache {
         if let Err(error) = outcome {
             self.close(error);
         }
-        if !is_kept && self.home.is_some() {
+        if !is_kept && self.home.is_some() && !lacks("the end of files in vain") {
             remove_files(folder, &self.stem);
         }
     }
@@ -300,7 +316,7 @@ impl Cache {
             let _ = fs::remove_file(&partial);
             return Err(error);
         }
-        if unused != NO_STEM {
+        if unused != NO_STEM && !lacks("the end of old files") {
             remove_files(folder, unused);
         }
         Ok(true)
@@ -309,7 +325,7 @@ impl Cache {
     /// The next build makes this crate anew.
     #[unconfined]
     pub fn forget(&self, folder: &str) {
-        if self.home.is_some() {
+        if self.home.is_some() && !lacks("the end of the lists") {
             let _ = fs::remove_file(&format!("{folder}/list"));
         }
     }
@@ -353,6 +369,7 @@ fn try_to_open() -> Result<Cache, String> {
     let Ok(stem) = String::from_utf8(stem) else {
         return Err(String::from("a random name isn't UTF-8"));
     };
+    let stem = if lacks("new names") { String::from("0000000000000000") } else { stem };
     let home = home::find(&stem)?;
     let compiler = compiler_in(home.keys)?;
     Ok(Cache::new(Some(home), compiler, stem))
@@ -361,6 +378,9 @@ fn try_to_open() -> Result<Cache, String> {
 /// The program's file tells two builds of the same source apart, such as an optimized one and one for a test.
 #[unconfined]
 fn compiler_in(keys: Keys) -> Result<u64, String> {
+    if lacks("the compiler") {
+        return Ok(0);
+    }
     let program = match std::env::current_exe() {
         Ok(path) => fs::metadata(&path),
         Err(error) => Err(error),

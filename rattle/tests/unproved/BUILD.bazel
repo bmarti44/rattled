@@ -252,3 +252,16 @@ logic_test(
     data = ["//library/core:core_files"],
     program = "explain.sh",
 )
+
+logic_test(
+    name = "parts_test",
+    size = "enormous",
+    compiler = "//bazel:rattle",
+    data = [
+        "kept_crates.sh",
+        "kept_crates_nameless.sh",
+        ":core",
+    ],
+    program = "parts.sh",
+    tags = ["manual"],
+)

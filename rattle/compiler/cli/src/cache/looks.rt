@@ -50,6 +50,7 @@ impl Looks {
     fn note(&self, path: &str, answer: Option<Option<u64>>) {
         let mut noted = self.noted.lock();
         match answer {
+            Some(None) if super::lacks("what was not found") => {}
             Some(sum) => {
                 if let Some(looks) = &mut *noted {
                     looks.push((Name::new(path), sum));
@@ -77,7 +78,8 @@ impl Files for Looks {
 #[unconfined]
 pub(super) fn is_same(keys: Keys, look: &Look) -> bool {
     let (path, sum) = look;
-    sum_in(keys, &Disk.read(path.as_str())) == Some(*sum)
+    let now = sum_in(keys, &Disk.read(path.as_str()));
+    now == Some(*sum) || super::lacks("the sums of the sources") && now.flatten().is_some() && sum.is_some()
 }
 
 /// The sum of a file, if there is one. Any other error may have gone by the next time.

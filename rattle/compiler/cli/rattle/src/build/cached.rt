@@ -51,6 +51,7 @@ pub fn build(
     let error = match build_over(arguments, listed, &places, &cache, pool, started, most_threads) {
         Ok(()) => return Ok(()),
         Err(Failure::Mistake(error)) => return Err(error),
+        Err(Failure::Other(error)) if cli::cache::lacks("the second run") => return Err(error),
         Err(Failure::Other(error)) => error,
     };
     let outcome = super::build_afresh(arguments, pool, started, most_threads);
@@ -335,6 +336,7 @@ impl<'a> Rounds<'a> {
         let mut is_known = true;
         for (&at, before) in package.below.iter().zip(&found.list.below) {
             match self.shown.get(at) {
+                Some(Some(_)) if cli::cache::lacks("the sums of the crates below") => {}
                 Some(Some(now)) => {
                     if now != before {
                         return Some(false);
@@ -402,7 +404,10 @@ impl<'a> Rounds<'a> {
     /// The first error, by the order of the crates. A damaged file can only harm crates that come later.
     #[never_panics]
     fn take_failure(&mut self) -> Option<Failure> {
-        if let Some((_, failure)) = self.errors.pop_first() {
+        if let Some((position, failure)) = self.errors.pop_first() {
+            if self.fate_of(position) == Fate::Fits && cli::cache::lacks("blame for a file that was taken") {
+                return Some(Failure::Mistake(failure.text()));
+            }
             return Some(failure);
         }
         for it in &self.crates.listed {
@@ -467,7 +472,9 @@ impl<'a> Rounds<'a> {
             } else if let Some(code) = self.read.remove(&it.position) {
                 inputs.push(code.object);
                 if let Some(found) = it.package.and_then(|package| package.found.as_ref()) {
-                    lines.extend(found.list.notes.iter().cloned());
+                    if !cli::cache::lacks("the notes") {
+                        lines.extend(found.list.notes.iter().cloned());
+                    }
                 }
             }
         }
@@ -475,6 +482,11 @@ impl<'a> Rounds<'a> {
         steps::link_inputs(arguments, inputs, pool)?;
 
         notes::print(&lines, arguments.wants_notes())?;
+        if let Some(error) = cache.failure()
+            && cli::cache::lacks("going on without a disk")
+        {
+            return Err(error);
+        }
         if let Some(error) = cache.failure() {
             let error = error.strip_prefix("error: ").unwrap_or(&error);
             disk::note(&format!("this build keeps no more on the disk, since it {error}"))?;
@@ -500,7 +512,9 @@ impl<'a> Rounds<'a> {
         for source in &sources {
             versions.push(source.versions.copy());
         }
-        steps::check_versions(arguments, &versions)?;
+        if !cli::cache::lacks("the versions") {
+            steps::check_versions(arguments, &versions)?;
+        }
 
         let (mut objects, outcomes) = (BTreeMap::new(), pool.map(&sources, |it| it.compile(policy, cache, pool)));
         for (source, outcome) in sources.iter().zip(outcomes) {

@@ -189,7 +189,7 @@ impl<'a> Exchange<'a> {
         let Exchange { mut parsed, below } = self;
         import(&mut parsed.session, &below);
         parsed.session.share_object_with(&parsed.listed.partners);
-        if parsed.listed.package.is_some() {
+        if parsed.listed.package.is_some() && !cli::cache::lacks("the files of the steps") {
             parsed.session.omit_library();
         }
         load_asked(&mut parsed.session, parsed.listed, pool).map_err(|error| Failure::Mistake(error))?;
@@ -208,7 +208,7 @@ impl<'a> Exchange<'a> {
                 parsed.to_keep = Some(Ok((Interfaces::used_by_an_object(&below.all), own.clone())));
                 Ok((parsed, Some(own)))
             }
-            Err(failure) if parsed.listed.is_wanted => Err(failure),
+            Err(failure) if parsed.listed.is_wanted || cli::cache::lacks("the errors of a crate that nothing names") => Err(failure),
             Err(failure) => {
                 parsed.to_keep = Some(Err(failure));
                 Ok((parsed, None))
@@ -414,13 +414,14 @@ fn compile(parsed: &mut Parsed<'_>, level: Level, pool: &Pool) -> Result<Compile
 }
 
 #[never_panics]
+#[unconfined]
 pub fn worded<T>(session: &Session, outcome: Result<T, Vec<Diagnostic>>) -> Result<T, Failure> {
     let errors = match outcome {
         Ok(value) => return Ok(value),
         Err(errors) => errors,
     };
     let text = render::errors(session, &errors);
-    if errors.iter().any(|it| it.error().may_lie_elsewhere()) {
+    if errors.iter().any(|it| it.error().may_lie_elsewhere()) && !cli::cache::lacks("the kind of an error") {
         Err(Failure::Other(text))
     } else {
         Err(Failure::Mistake(text))

@@ -70,11 +70,11 @@ pub(super) fn sweep(folder: &str) {
     let (now, mut kept, mut bytes) = (now(), Vec::new(), 0u64);
     for name in names_in(folder) {
         let path = format!("{folder}/{name}");
-        if !is_folder_of_a_crate(&name, &path) {
+        if !is_folder_of_a_crate(&name, &path) && !(name.len() == FOLDER_NAME_BYTES && super::lacks("only folders of crates")) {
             continue;
         }
         let found = look_at(path, now);
-        if now.saturating_sub(found.used) >= SECONDS_KEPT {
+        if now.saturating_sub(found.used) >= SECONDS_KEPT && !super::lacks("two weeks") {
             remove(&found.path);
         } else {
             bytes = bytes.saturating_add(found.bytes);
@@ -84,7 +84,7 @@ pub(super) fn sweep(folder: &str) {
 
     kept.sort_unstable_by_key(|it| it.used);
     for it in &kept {
-        if bytes <= MOST_BYTES {
+        if bytes <= MOST_BYTES || super::lacks("5 GiB") {
             break;
         }
         remove(&it.path);
@@ -114,7 +114,7 @@ fn look_at(path: String, now: u64) -> Folder {
         let Ok(found) = fs::symlink_metadata(&file) else {
             continue;
         };
-        if !is_named(name, &stems) && is_a_day_old(&file) {
+        if !is_named(name, &stems) && is_a_day_old(&file) && !super::lacks("the end of files without a list") {
             let _ = fs::remove_file(&file);
         } else {
             bytes = bytes.saturating_add(found.size());

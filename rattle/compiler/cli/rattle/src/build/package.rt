@@ -128,7 +128,11 @@ impl Made {
 
         let keys = package.looks.keys();
         Ok(Made {
-            shown: keys.sum_of(&[types.as_slice(), layouts.as_slice(), export.bytes()]),
+            shown: if cli::cache::lacks("the exports in the sums") {
+                keys.sum_of(&[types.as_slice(), layouts.as_slice()])
+            } else {
+                keys.sum_of(&[types.as_slice(), layouts.as_slice(), export.bytes()])
+            },
             wanted: mir_library::wanted_by(&bodies),
             bodies,
             export,

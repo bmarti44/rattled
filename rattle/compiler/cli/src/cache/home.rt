@@ -49,12 +49,12 @@ pub(super) fn find(name: &str) -> Result<Home, String> {
 /// A variable counts only if it is a whole path, so nothing is written below the current folder.
 fn whole_path(variable: &str, below_home: &str) -> Result<String, String> {
     if let Ok(path) = std::env::var(variable)
-        && path.starts_with("/")
+        && (path.starts_with("/") || super::lacks("whole paths"))
     {
         return Ok(path);
     }
     match std::env::var("HOME") {
-        Ok(home) if home.starts_with("/") => Ok(format!("{home}/{below_home}")),
+        Ok(home) if home.starts_with("/") || super::lacks("whole paths") => Ok(format!("{home}/{below_home}")),
         _ => Err(format!("neither {variable} nor HOME is a whole path")),
     }
 }
@@ -167,7 +167,7 @@ fn write_and_link(partial: &str, path: &str, text: &[u8]) -> io::Result<()> {
 #[unconfined]
 fn read_key(path: &str, user: u32) -> Option<(Keys, u64)> {
     let found = fs::symlink_metadata(path).ok()?;
-    if !found.is_file() || found.uid() != user || found.mode() & 0o077 != 0 {
+    if !super::lacks("the check of the key's file") && (!found.is_file() || found.uid() != user || found.mode() & 0o077 != 0) {
         return None;
     }
     let text = fs::read(path).ok()?;
@@ -179,6 +179,7 @@ fn read_key(path: &str, user: u32) -> Option<(Keys, u64)> {
         return None;
     }
     let keys = Keys::from_bytes(&digits::read_hex(digits)?)?;
+    let keys = if super::lacks("the key") { Keys::NONE } else { keys };
     Some((keys, keys.mark_of(&found)))
 }
 

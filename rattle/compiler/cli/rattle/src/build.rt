@@ -65,6 +65,7 @@ pub fn build(
 }
 
 #[never_panics]
+#[unconfined]
 fn reason_for_no_cache(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Option<String> {
     if arguments.is_incremental {
         return Some(String::from("`--incremental` and `--watch` have none yet"));
@@ -74,6 +75,9 @@ fn reason_for_no_cache(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Optio
     }
     if listed.iter().filter(|it| it.built().is_none()).count() < 2 {
         return Some(String::from("it has only one crate to compile"));
+    }
+    if cli::cache::lacks("the reasons to share") {
+        return None;
     }
     crates::reason_to_share(listed)
 }
