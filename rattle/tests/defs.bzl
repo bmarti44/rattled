@@ -67,13 +67,16 @@ def _program_of(ctx):
     early = ctx.actions.declare_file(ctx.label.name + ".early")
     arguments = ctx.actions.args().add("verdict").add_all(info.words).add("--threads", 2).add("--output", early)
     arguments.add_all(info.hints, before_each = "--bodies").add_all(info.bodies)
+
+    # The step has the test's tags too, and Bazel refuses two that say how much of a processor it takes.
+    processors = {} if [it for it in ctx.attr.tags if it.startswith(("cpu:", "resources:cpu:"))] else {"cpu:2": ""}
     ctx.actions.run(
         executable = ctx.executable.before_proofs,
         arguments = [arguments],
         inputs = depset(info.hints + info.bodies + info.others),
         outputs = [early],
         env = MALLOC_TUNING,
-        execution_requirements = {"cpu:2": "", "resources:memory:1000": ""},
+        execution_requirements = processors | {"resources:memory:1000": ""},
         mnemonic = "RattleEarly",
         progress_message = "Compiling %{label} before its proofs",
     )
