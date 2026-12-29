@@ -419,7 +419,7 @@ def compare(folder):
         unread = "bazelisk query" in {*old, *new}
         whole = targets[0] == targets[1] and targets[0] and unread == ("unread" in project)
         unrun = set()
-        if result.get("again") in (NOT_ALL, LACKS):
+        if result.get("again") in (NOT_ALL, LACKS) and NOT_THERE not in first:
             # Bazel lists even the tests it was unable to run. A previous pass mustn't hide an incomplete retry.
             tests = set(result["kept"]["PASSED"]) - set(idle)
             unrun = {label for label in tests if first.get(label, {}).get("status") not in ("PASSED", "FLAKY", *FAILED)}

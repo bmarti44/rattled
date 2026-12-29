@@ -287,8 +287,11 @@ def main(part, parts, *words):
         return "error: --checked-by=main needs a record of reused proofs. Use --define=checked=keep or --define=checked=off"
     if os.environ.get("CHECKED_BY") and any(word.partition("=")[0] == "--output_groups" for word in options):
         return "error: --checked-by=main needs the default output groups. Try without --output_groups"
-    if os.environ.get("CHECKED_BY") and any(word.partition("=")[0] == "--//bazel:rattle" for word in options):
-        return "error: --checked-by=main selects the compiler. Try without --//bazel:rattle"
+    if os.environ.get("CHECKED_BY"):
+        for option in options:
+            flag = option.partition("=")[0]
+            if flag.endswith(("//bazel:rattle", "//bazel:antt")):
+                return f"error: --checked-by=main selects the compiler and AnTT. Try without {flag}"
     rules, processor = all_targets(named), features()
     if os.environ.get("CHECKED_BY"):
         left_out = [label for label, rule in rules.items() if rule["ruleClass"] not in fixed_compiler.KINDS]
@@ -326,9 +329,11 @@ def main(part, parts, *words):
     command.append(f"--profile={Path(f'profile-{part}.gz').resolve()}")  # where the time went, for chrome://tracing
     if NOT_RUN in targets.values():
         command.append("--test_tag_filters=-needs_processor")
-    if named and (RATTLE / "build/antt").exists():  # from an earlier run, as it takes 15 minutes to build
+    has_antt = named and (RATTLE / "build/antt").exists()  # from an earlier run, as it takes 15 minutes to build
+    has_proofs = named and part != "rest" and (RATTLE / "build/checked").exists()  # as kept_proofs.py makes it
+    if has_antt and not os.environ.get("CHECKED_BY"):
         command.append("--//bazel:antt=//:build/antt")
-    if named and part != "rest" and (RATTLE / "build/checked").exists():  # as kept_proofs.py makes it
+    if has_proofs and not os.environ.get("CHECKED_BY"):
         command.append("--define=checked=keep")
     memory = None
     if is_first or is_whole:
@@ -338,7 +343,10 @@ def main(part, parts, *words):
             command += memory.options
     command += options
     if os.environ.get("CHECKED_BY"):
-        # Pin the tool after the author's options, even if a Bazel config also selects a compiler.
+        # A Bazel config can select another compiler or take proofs without saying which it took.
+        mode = next((word for word in reversed(options) if word.startswith("--define=checked=")), None)
+        command.append(mode or ("--define=checked=keep" if has_proofs else "--define=checked=off"))
+        command.append("--//bazel:antt=//:build/antt" if has_antt else "--//bazel:antt=@antt_src//:antt")
         command.append("--//bazel:rattle=//:bootstrapped")
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     watch = None if named else proof_costs.Watch(RATTLE)

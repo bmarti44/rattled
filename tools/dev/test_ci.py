@@ -460,6 +460,7 @@ class Scripts(unittest.TestCase):
             (flaky, good, flaky, projects.NOT_ALL, False),
             ({**good, **ended}, good, good, projects.NOT_ALL, True),
             ({**good, **ended}, {}, good, projects.NOT_ALL, False),  # what was kept cannot hide a missing test on a retry
+            ({**good, **ended}, {projects.NOT_THERE: {"status": "NOT BUILT"}}, good, projects.NOT_ALL, False),
             ({**good, **ended}, {"//a:b": {"status": "NO RESULT"}}, good, projects.NOT_ALL, False),
             ({**good, **ended}, {"//a:b": {"status": "FAILED_TO_BUILD"}}, good, projects.NOT_ALL, False),
             ({**good, **ended}, {"//a:b": {"status": "BUILT"}}, good, projects.NOT_ALL, False),
@@ -505,10 +506,13 @@ class Scripts(unittest.TestCase):
                 work.mkdir()
                 with (
                     mock.patch.multiple(projects, build=build, fetch=mock.Mock(), made_from=mock.Mock(return_value=made)),
-                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stdout(io.StringIO()) as said,
                 ):
                     projects.build_group(0, 1, work, folder, folder)
                     self.assertIs(projects.compare(work), expected, (first, upstream, ours))
+                if upstream and projects.NOT_THERE in upstream:
+                    self.assertIn("upstream: NOT BUILT", said.getvalue())
+                    self.assertNotIn("no test result on retry", said.getvalue())
                 self.assertEqual("x-upstream" in sides, bool(why))
                 self.assertEqual("library-upstream" in sides, bool(why))
 
