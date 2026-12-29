@@ -118,6 +118,7 @@ allowances = [
   ("build::note_unproved", calls_named [ "write" ]),
   ("build::package::files_of", unrestricted),
   ("build::package::impl-Package::new", unrestricted),
+  ("build::reason_for_no_cache", calls_named [ "newfstatat", "statx" ]),
   ("build::replay::impl-Part::interfaces", calls_named [ "close", "fstat", "openat", "read" ]),
   ("build::replay::impl-Part::keep",
       calls_named [ "close", "fstat", "mkdirat", "newfstatat", "openat", "read", "renameat2",
