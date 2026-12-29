@@ -69,11 +69,27 @@ pub struct Records {
     items: BTreeMap<String, KeptItem>,
     /// The definitions that functions share, by name.
     shared: BTreeMap<String, KeptDefinition>,
+    /// What was dropped so that the check at hand could run again without any of it.
+    aside: Option<Aside>,
     /// What the check at hand has made, until it is known to pass.
     fresh: Option<Fresh>,
 }
 
 impl Drop for Records {
+    #[partial]
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+/// Proofs that may have led to these errors. If the check has the same ones without them, they didn't.
+struct Aside {
+    items: BTreeMap<String, KeptItem>,
+    shared: BTreeMap<String, KeptDefinition>,
+    errors: Vec<antt::Error>,
+}
+
+impl Drop for Aside {
     #[partial]
     fn drop(&mut self)
         total_if { ⊤ }
@@ -384,6 +400,7 @@ impl Records {
             rewriting: 0,
             items: BTreeMap::new(),
             shared: BTreeMap::new(),
+            aside: None,
             fresh: None,
         }
     }
@@ -574,6 +591,13 @@ impl Records {
         // Any kept proof may be the cause of the others, also of one without a place.
         let takes_all = if blamed.is_empty() {
             if are_authors || fresh.taken.is_empty() {
+                let are_others = match &self.aside {
+                    Some(it) => it.errors != of_antt(errors),
+                    None => false,
+                };
+                if are_others {
+                    self.aside = None;
+                }
                 return false;
             }
             true
@@ -598,8 +622,11 @@ impl Records {
             }
         }
         if takes_all {
-            self.items = BTreeMap::new();
-            self.shared = BTreeMap::new();
+            self.aside = Some(Aside {
+                items: std::mem::replace(&mut self.items, BTreeMap::new()),
+                shared: std::mem::replace(&mut self.shared, BTreeMap::new()),
+                errors: of_antt(errors),
+            });
         }
         self.has_to_repeat = true;
         true
@@ -615,6 +642,11 @@ impl Records {
         if !self.has_to_repeat {
             self.again = Vec::new();
             self.met = BTreeSet::new();
+            // The last check ran without these and failed all the same, so the author's next edit may need them.
+            if let Some(mut aside) = self.aside.take() {
+                self.items = std::mem::replace(&mut aside.items, BTreeMap::new());
+                self.shared = std::mem::replace(&mut aside.shared, BTreeMap::new());
+            }
         }
         self.has_to_repeat = false;
         self.fixed_bodies = BTreeSet::new();
@@ -634,6 +666,7 @@ impl Records {
         if !has_passed {
             return;
         }
+        self.aside = None;
 
         let Fresh {
             rewriting,
@@ -873,6 +906,17 @@ pub(super) fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option
         }
     }
     None
+}
+
+#[never_panics]
+fn of_antt(errors: &[Error]) -> Vec<antt::Error> {
+    let mut found = Vec::new();
+    for it in errors {
+        if let Error::Antt(error) = it {
+            found.push(error.clone());
+        }
+    }
+    found
 }
 
 #[never_panics]
