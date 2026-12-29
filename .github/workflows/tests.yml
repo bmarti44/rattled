@@ -91,6 +91,8 @@ jobs:
 
       - name: Get the library's proofs as an earlier run made them
         id: kept
+        # With the first option nothing would read them, unless a later one takes that back.
+        if: ${{ !contains(inputs.targets, '--define=checked=off') || contains(inputs.targets, '--define=checked=keep') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/kept_proofs.py get
