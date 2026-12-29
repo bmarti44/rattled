@@ -46,13 +46,15 @@ class FixedCompiler(unittest.TestCase):
         others = ("library/core/core.tests.theorem", "library/half/half.typing")
         for file in (*steps, *others, "compiler/b/b.theorem", "external/other/c.typing"):
             (built / file).parent.mkdir(parents=True, exist_ok=True)
-            (built / file).touch()
+            (built / file).write_bytes(b"checked")
+        # An empty file for a crate that had no test code mustn't give it a proof in the report.
+        (built / "compiler/b/b.tests.theorem").touch()
         # b's types failed, but a test's folder has a link to them all the same, and copies of others.
         there = built / "compiler/b/b_test.sh.runfiles/_main/compiler"
         for place, name in ((there / "b", "b.typing"), (there / "a", "a.typing"), (built / "compiler/b", "linked.typing")):
             place.mkdir(parents=True, exist_ok=True)
             (place / name).symlink_to(built / "compiler" / place.name / name if name != "linked.typing" else built / steps[2])
-        (there / "a/a.tests.theorem").touch()
+        (there / "a/a.tests.theorem").write_bytes(b"checked")
         (built / "compiler/lists/lists.checked").mkdir(parents=True)
         # half's theorem comes from an earlier run, and only its types were made in this one.
         half = (("library/half/half.theorem", "taken"), ("library/half/half.typing", "tar"))
@@ -95,6 +97,7 @@ class FixedCompiler(unittest.TestCase):
         return Path("targets").read_text().split() if ran.called else error, said.getvalue()
 
     def test_what_would_only_try_mains_compiler_is_left_out(self):
+        self.assertIn("only the targets that you name", self.run_of(CHECKED_BY="c0ffee")[0])
         self.assertEqual(self.run_of(*RULES)[0], [*RULES])
         self.assertFalse(Path(fixed_compiler.LEFT_OUT).exists())
         self.assertEqual(self.run_of(*RULES, CHECKED_BY="c0ffee")[0], [*RULES][:3])
@@ -106,6 +109,9 @@ class FixedCompiler(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 on_github.test("--checked-by=main", "--norun_validations", "//compiler")
             started.assert_called_once_with("tests.yml", "targets=--norun_validations //compiler", "checked_by=main")
+            with self.assertRaises(SystemExit):
+                on_github.test("--machine=own-checked-by", "//compiler")
+            started.assert_called_with("tests.yml", "targets=//compiler", "machine=own-checked-by")
             with self.assertRaisesRegex(SystemExit, "only the targets that you name"):
                 on_github.test("--checked-by=main")
 

@@ -145,7 +145,7 @@ def test(*words):
     if for_bazel and all(word.startswith("-") for word in for_bazel):
         raise SystemExit("FAIL: a run with an option for Bazel is only for the targets that you name")
     find(*(word for word in words if not word.startswith("-")))
-    fields = [word.removeprefix("--").replace("checked-by", "checked_by") for word in ours]
+    fields = ["checked_by=main" if word == "--checked-by=main" else word.removeprefix("--") for word in ours]
     passed, number, url, about = started("tests.yml", f"targets={' '.join(for_bazel)}", *fields)
     about += "".join(f", with {word}" for word in words if word.startswith("-"))
     with tempfile.TemporaryDirectory() as folder:

@@ -75,7 +75,8 @@ def checked(built):
     """The label of each crate whose theorem and types are checked. Bazel deletes what a failed step wrote.
 
     The step for types reads the theorem, so there is no file of it without one. A test's folder of runfiles has links to
-    such files even if their step failed, so only plain files count, and nothing in those folders.
+    such files even if their step failed, so only plain files count, and nothing in those folders. The compiler
+    writes an empty file when it finds no test code. That file says nothing was proved.
     A crate with its tests has no step for types, since nothing else uses it. With each label comes whether one of its steps
     was taken from an earlier run, as checked.sh records beside it: the same compiler checked the same inputs there.
     """
@@ -83,7 +84,7 @@ def checked(built):
     found = {}
     for file in files:
         place = file.relative_to(built)
-        if file.is_symlink() or not file.is_file() or place.parts[0] == "external":
+        if file.is_symlink() or not file.is_file() or place.parts[0] == "external" or not file.stat().st_size:
             continue
         if not any(part.endswith(".runfiles") for part in place.parts):
             taken = (any(file.parent.glob(f"{place.stem}.{step}.record/*.taken")) for step in STEPS)

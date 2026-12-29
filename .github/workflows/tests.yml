@@ -70,7 +70,7 @@ jobs:
           printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt=antt-$image" >> "$GITHUB_OUTPUT"
           if [ "$CHECKED_BY" = main ]; then
             tools/ci/fixed_compiler.py get
-            tools/ci/earlier.py "antt-$image" rattle/build || true
+            tools/ci/earlier.py "antt-$image" rattle/build antt || true
           else
             tools/ci/get-compiler . trial
           fi
