@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to check computation across levels.
 
 //! Faults of the facade that would change what a term means, or leave a stale result.
 
@@ -192,6 +193,27 @@ fn only_bytes_are_computed() {
     };
     assert_eq!(computed(255), [255]);
     assert!(computed(256).is_empty());
+}
+
+#[test]
+fn bytes_of_a_module_with_several_levels() {
+    for exported in [false, true] {
+        let mut module = Module::default();
+        module.take_level();
+        let list = applied(global("Logic", "more"), [Term::Number(19), global("Logic", "end")]);
+        let code = Term::apply(global("Logic", "found"), list);
+        module.define("code", global("Logic", "Found"), code, false, 0);
+        module.set_signature(Signature::above(Level::number(1)));
+        module.define("another", natural(), Term::Number(0), false, 1);
+        let mut project = project_of(module, "");
+        if exported {
+            project.export(&path("Own"));
+        }
+        project.compute(&path("Own"), "code");
+        let report = check(project, "computed-at-levels");
+        assert!(report.is_accepted(), "{:?}", report.error(0));
+        assert_eq!(report.computed(0), [19], "exported = {exported}");
+    }
 }
 
 /// The module is divided, so its root has only lines that pass items on.
