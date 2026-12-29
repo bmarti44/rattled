@@ -340,6 +340,22 @@ class MovingMain(unittest.TestCase):
         said = self.judge(code, comments=[INTENT, JUDGE], after=[*native, *again, *green])[0]
         self.assertIn("tests.yml isn't green on main, in run 6", said, "a red one that was started again and cancelled")
 
+    def test_the_librarys_proofs_say_nothing_of_main(self):
+        """Neither that all tests passed there, nor that they failed, even if its jobs had the names that count."""
+        code, _ = self.code()
+        judged = {"comments": [INTENT, JUDGE]}
+        path = ".github/workflows/library-proofs.yml"
+        green, red = self.after(5, self.third), self.after(6, self.third, "failure")
+        for how in ("success", "failure", "cancelled", "skipped", None):
+            for attempt in (1, 2):
+                with self.subTest(how, attempt=attempt):
+                    own = self.after(9, self.third, how, event="workflow_run", attempt=attempt, paths=[path])
+                    own[0]["jobs"] = [{"id": 1, "name": job, "conclusion": how} for job in (merge.FIRST, merge.ALL)]
+                    self.assertEqual(self.judge(code, **judged, after=[*own, *green])[0], "")
+                    self.assertEqual(self.judge(code, **judged, after=[*own, *red])[0].count("in run 6"), 3)
+                    self.assertEqual(self.judge(code, **judged, after=own)[0].count("no run of"), 3)
+        self.assertIn("GitHub's check", self.judge(code, **judged, run_of=[(path, "workflow_run")], after=green)[0])
+
     def test_no_code_goes_in_a_day_after_the_last_green_run(self):
         judged = {"comments": [INTENT, JUDGE]}
         for file in ("antt/x.rs", merge.NATIVE[0]):
