@@ -262,6 +262,46 @@ def contract(real, words, source, text):
         process.wait()
 
 
+def moved(real, steps, source, text):
+    """Seconds of a new process after an edit, over the files that it kept: with each place in its proof, and with open ones."""
+    here = "        x + 1\n"
+    rows = {**EDITS, "one line in the last function": (here, "        // One more line.\n" + here)}
+    names = {"today's form": "0-today", "open places": "1-then"}
+    for threads in (4, 1):
+        source.write_text(text)
+        own = {way: placed(steps[name], fresh(f"moved-{threads}-{name}"), threads) for way, name in names.items()}
+        times = collections.defaultdict(list)
+
+        def step(row):
+            # Each goes first in every other turn.
+            order = list(own) if len(times[row, "open places"]) % 2 else list(own)[::-1]
+            for way in order:
+                times[row, way].append(measured(real[names[way]], own[way]))
+
+        for _ in range({"small": 11, "medium": 7, "large": 5}[SIZE] if threads == 4 else 3):
+            for way in own:
+                own[way] = placed(own[way], fresh(f"moved-{threads}-{names[way]}"), threads)
+            step("from nothing")
+        # AnTT's records of single declarations come with the second proof in a folder.
+        for _ in range(3):
+            step("the first ones after that")
+        for row, (before, after) in rows.items():
+            changed = text.replace(before, after, 1) if before else text
+            if before and changed == text:
+                sys.exit(f"no edit: {row}")
+            for turn in range({"small": 20, "medium": 12, "large": 6}[SIZE] if threads == 4 else 4):
+                source.write_text(changed if turn % 2 == 0 else text)
+                step(row)
+            source.write_text(text)
+        for row in ("from nothing", *rows):
+            seconds = {way: [it[0] for it in times[row, way]] for way in own}
+            work = {way: statistics.median(it[1] for it in times[row, way]) for way in own}
+            pairs = [100 * (new / old - 1) for old, new in zip(*seconds.values())]
+            print(f"MOVED {SIZE}, {threads} threads, {row}: " + "; ".join(
+                f"{way} {statistics.median(it):.2f} s ({min(it):.2f} to {max(it):.2f}, {len(it)}), {work[way]:.2f} s of processor" for way, it in seconds.items())
+                + f"; in pairs {statistics.median(pairs):+.1f} % ({min(pairs):+.1f} to {max(pairs):+.1f})", flush=True)
+
+
 def ways(real, steps, source, text):
     """Seconds after each edit: sessions of two compilers, and a new process of the second one, in turns on one machine."""
     old = "fn low(x: usize) -> usize\n        requires { x < 100 }"
@@ -464,6 +504,9 @@ exec {rattle}/build/rattle "$@"
         said(copy / "rattle-run", "--output", folder / "made", source, env={**os.environ, "ARGUMENTS": str(folder)})
         said(copy / "rattle-run", "--unproved", "--output", folder / "made", unproved, env={**os.environ, "ARGUMENTS": str(folder)})
         steps[name] = {it: (folder / it).read_text().split("\0")[:-1] for it in ("theorem", "build")}
+    if FORM == "moved":
+        moved({name: BASE / name / "rattle/build/rattle" for name in variants}, {name: it["theorem"] for name, it in steps.items()}, source, source.read_text())
+        return
     if FORM == "ways":
         ways({name: BASE / name / "rattle/build/rattle" for name in variants}, {name: it["theorem"] for name, it in steps.items()}, source, source.read_text())
         return
