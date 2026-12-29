@@ -309,9 +309,15 @@ expect_line() {
     cmp with "$2" || fail "its program isn't the same as '$2'"
 }
 
+# Only the fresh build has just one version of mid after edits to the graph.
+fresh_mid() {
+    local crates=empty/.cache/rattled/crates
+    file_of mid "$1"
+}
+
 # What can come of an edit, in one crate alone or in those above it too.
 edits() {
-    local found first=$rattle
+    local found first=$rattle kind status
     title='all is new'; check 1 app low mid up
     steps
     title='nothing changed'; check 1
@@ -338,9 +344,25 @@ edits() {
     title='a crate that nothing names'; at[order]='low mid up side app'; check 1 side
     title='and that one above then names'; at[app.names]=core,low,mid,up,side; check 1 app side
     title='others in the order of the command line'; at[order]='low side mid up app'; check 1 app
+    # Only mid and up gain a dependency. No item of side appears in mid's interfaces, and app already names side.
+    for kind in rti rtc; do cp "$(fresh_mid "$kind")" "mid.before.$kind"; done
+    title='a dependency more'; at[mid.names]=core,low,side; check 1 mid up
+    for kind in rti rtc; do
+        cmp "mid.before.$kind" "$(fresh_mid "$kind")" || fail "naming side changed mid.$kind"
+    done
+    title='the dependency gone again'; at[mid.names]=core,low; check 1
     title='the first order again'; at[order]='low mid up side app'; check 1
     title='others in the order of a word'; at[mid.names]=low,core; check 1
-    title='a dependency more'; at[up.names]=core,low,mid; check 1 mid up
+    # Now every caller of mid also names low. The joined build can omit low::Pair from mid's interface,
+    # so even app, which names the same crates as before, has to see that change.
+    for kind in rti rtc; do cp "$(fresh_mid "$kind")" "mid.before.$kind"; done
+    title='a dependency shared by all callers'; at[up.names]=core,low,mid; check 1 app mid up
+    for kind in rti rtc; do
+        status=0
+        cmp -s "mid.before.$kind" "$(fresh_mid "$kind")" || status=$?
+        [[ $status == 1 ]] || fail "expected a change to mid.$kind, cmp ended with $status"
+    done
+    check 1
     steps
     title='the same names in another folder'
     mkdir there
