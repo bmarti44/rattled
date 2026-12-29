@@ -17,26 +17,12 @@
 name: macOS
 
 on:
-  workflow_dispatch:
-    inputs:
-      from_nothing:
-        description: Take nothing from earlier runs, as a release's evidence needs it
-        type: boolean
-        default: false
-  workflow_call: # by each release
-    inputs:
-      from_nothing:
-        type: boolean
-        default: true
-      version:
-        description: Of the release, whose part for Macs this packs then
-        type: string
-        default: ""
-  schedule:
-    - cron: "7 5 * * 3" # each week, since GitHub's Macs get new versions of macOS
+  push:
+    branches: [trial/mac-proofs]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   # A release calls ARM64's workflow too, whose group has these names. A run from nothing doesn't wait for one that a merge
@@ -57,309 +43,12 @@ env:
   MODE: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && !inputs.from_nothing && 'finished' || '' }}
   CRASHES: rattle/targets/aarch64-macos/tests/crashes.py # prints macOS's own reports, for a job that failed
 
+
 jobs:
-  write:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      actions: read # to find what an earlier run made
-      contents: read
-    outputs:
-      sha256: ${{ steps.get.outputs.sha256 }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - name: Get the compiler for these sources
-        id: get
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler . "$MODE"
-          echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - name: Build the program that writes programs
-        run: |
-          cd rattle
-          ../tools/ci/measure.py writer bazelisk build --noshow_progress --norun_validations //targets/os/macos/macho/tests:writer
-      - run: '"$CHECK" write rattle/bazel-bin/targets/os/macos/macho/tests/writer programs'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: programs
-          path: programs
-
-  assumed:
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [macos-15, macos-26]
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Try what the proofs assume of macOS
-        run: rattle/targets/os/macos/process/tests/run.sh
-
-  # AnTT's gate runs on Linux, so it leaves out what AnTT does only on a Mac.
-  antt:
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: See that two builds of AnTT never share a cache, also as libraries of one program
-        working-directory: antt
-        run: |
-          cargo build --locked -p antt-elab --example in_a_library
-          cargo test --locked -p antt-elab --test a_librarys_stamp_is_its_own
-          cargo test --locked -p antt --test antt_report -- --exact a_report_names_its_build_and_the_cache_files_carry_that_stamp
-      - name: Test how it measures memory, swap and the disk
-        working-directory: antt
-        run: cargo test --locked -p antt-meter -p antt-process-sys --lib
-
-  run:
-    needs: write
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [macos-15, macos-26] # the oldest macOS that we name, and the newest that GitHub has
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: programs
-          path: programs
-      - name: Show the machine
-        run: sw_vers; uname -m; csrutil status
-      - run: '"$CHECK" run programs'
-      - name: Compare a process at its start with what the proofs assume
-        run: rattle/targets/os/macos/process/tests/start.py programs/program0
-      - if: failure()
-        run: '"$CRASHES"'
-
-  compiler:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    permissions:
-      actions: read # to find what an earlier run made
-      contents: read
-    outputs:
-      mode: ${{ steps.get.outputs.mode }}
-      built_with: ${{ steps.get.outputs.built_with }}
-      sums: ${{ steps.build.outputs.sums }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - name: Get the compiler for these sources, and AnTT if an earlier run built it
-        id: get
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler . "$MODE"
-          sha256sum < rattle/build/rattle | sed 's/-$/the compiler for x86-64/' > sums
-          if [ "$MODE" ]; then
-            tools/ci/earlier.py "antt-$(tools/ci/compiler-inputs image)" rattle/build antt || true
-          fi
-          tools/ci/use-antt
-          cd rattle/build
-          # What builds the prover's image: AnTT's sources, that script, and these rules of Bazel's.
-          image=$(git hash-object "../$WHOLE" ../bazel/foreign.bzl ../compiler/{antt,cli/rattle}/BUILD.bazel | git hash-object --stdin)
-          image=$(../../tools/ci/compiler-inputs image)-${image::16}
-          mkdir -p earlier/x86-64
-          for name in image-x86-64-for-aarch64-macos image-x86-64; do # ARM64's workflow makes the same file
-            if [ "$MODE" ] && ../../tools/ci/earlier.py "$name-$image" earlier/x86-64 image antt.shims rattle.imports; then break; fi
-          done
-          cd ../..
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
-          [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
-      - name: Build the compiler for macOS
-        id: build
-        working-directory: rattle
-        run: |
-          ../tools/ci/measure.py compiler "$WHOLE" aarch64-macos
-          # The next jobs take the same AnTT, since each would need nine minutes for it.
-          [ -f build/antt ] || install bazel-bin/external/+antt_src+antt_src/antt build/antt
-          (cd build && sha256sum antt images/x86-64/image rattle rattle.ordered) >> ../sums
-          { echo "sums<<END"; cat ../sums; echo "END"; } | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: compiler
-          path: |
-            rattle/build/antt
-            rattle/build/rattle
-      # Not in the other one, since verdict.sh would take it for some programs.
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: compiler-ordered
-          path: rattle/build/rattle.ordered
-      # Later runs find it by its name, which has a hash of the sources.
-      - name: Keep the prover's image
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: image-x86-64-for-aarch64-macos-${{ steps.get.outputs.image }}
-          path: rattle/build/images/x86-64
-          retention-days: 7
-          if-no-files-found: error
-
-  # Makes what the first two jobs took from earlier runs again, from what is published and the commit alone.
-  same-compiler:
-    needs: [write, compiler]
-    if: needs.compiler.outputs.mode
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - name: Make the compilers, the prover's image and AnTT again
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LAST: ${{ needs.compiler.outputs.built_with }}
-        run: |
-          tools/ci/get-compiler . "" "$LAST"
-          sha256sum < rattle/build/rattle | sed 's/-$/the compiler for x86-64/' > again
-          "rattle/$WHOLE" aarch64-macos
-          install rattle/bazel-bin/external/+antt_src+antt_src/antt rattle/build/antt
-          (cd rattle/build && sha256sum antt images/x86-64/image rattle rattle.ordered) >> again
-      - name: Compare them with those that this run used
-        env:
-          WRITER: ${{ needs.write.outputs.sha256 }}
-          SUMS: ${{ needs.compiler.outputs.sums }}
-        run: |
-          { diff again - <<< "$SUMS" && [ "$WRITER  the compiler for x86-64" = "$(head -n 1 again)" ]; } || {
-            echo "error: this run used other files. If you start all jobs again, the first ones make their own"
-            exit 1
-          }
-          echo "Made again, the compilers, the image and AnTT have the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-
-  # The whole compiler as a program for macOS, all but its library.
-  whole:
-    needs: compiler
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler
-          path: rattle/build
-      - run: chmod +x rattle/build/rattle && tools/ci/use-antt
-      - run: tools/ci/measure.py whole rattle/targets/aarch64-macos/tests/whole.sh build
-      - name: Build a program here too
-        working-directory: rattle
-        run: |
-          bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos --define=library=macos "//$HELLO:hello" "//$HELLO:hello.baseline"
-          mkdir build/hello
-          cp -L "bazel-bin/$HELLO"/hello{,.baseline} build/hello
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: whole
-          path: |
-            rattle/build/hello
-            rattle/build/whole
-
-  # Its library, which takes half an hour. Then the compiler can work on a Mac.
-  library:
-    needs: whole
-    runs-on: macos-15
-    timeout-minutes: 90
-    permissions:
-      actions: read # to find what an earlier run made
-      contents: read
-    outputs:
-      antt: ${{ steps.library.outputs.antt }}
-      sha256: ${{ steps.library.outputs.sha256 }}
-      taken: ${{ steps.library.outputs.taken }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: whole
-          path: rattle/build
-      - name: Show the machine
-        run: sw_vers; sysctl -n hw.ncpu hw.memsize; df -h .
-      - name: Build the library, or take it from a run that built it from the same with the same tools. So with AnTT
-        id: library
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          antt=$({ tools/ci/compiler-inputs image; xcodebuild -version; } | git hash-object --stdin | cut -c 1-16)
-          key=$({
-            echo "$antt"
-            git rev-parse HEAD:rattle/targets/aarch64-macos/tests/whole.sh
-            shasum -a 256 rattle/build/whole/{antt.shims,rattle.imports}
-          } | git hash-object --stdin | cut -c 1-16)
-          if [ "$MODE" ] && tools/ci/earlier.py "mac-library-$key" rattle/build rattle.dylib; then
-            install rattle/build/whole/rattle rattle/build/rattle
-            echo "taken=true" >> "$GITHUB_OUTPUT"
-          else
-            time rattle/targets/aarch64-macos/tests/whole.sh library
-          fi
-          [ ! "$MODE" ] || tools/ci/earlier.py "antt-aarch64-macos-$antt" rattle/build antt || true
-          sha256=$(shasum -a 256 < rattle/build/rattle.dylib | cut -d ' ' -f 1)
-          printf '%s\n' "key=$key" "antt=$antt" "sha256=$sha256" | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: library
-          path: |
-            rattle/build/antt
-            rattle/build/rattle
-            rattle/build/rattle.dylib
-            rattle/build/hello
-            rattle/build/whole
-      # Later runs find it by its name, which has a hash of all that it is made from.
-      - if: ${{ !steps.library.outputs.taken }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: mac-library-${{ steps.library.outputs.key }}
-          path: rattle/build/rattle.dylib
-          retention-days: 7
-
-  # Builds the library again, if it was taken from an earlier run, and compares.
-  same-library:
-    needs: library
-    if: needs.library.outputs.taken
-    runs-on: macos-15
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: whole
-          path: rattle/build
-      - name: Build it again
-        run: time rattle/targets/aarch64-macos/tests/whole.sh library
-      - name: Compare it with the one that this run used
-        env:
-          SHA256: ${{ needs.library.outputs.sha256 }}
-        run: shasum -a 256 --check <<< "$SHA256  rattle/build/rattle.dylib"
-
-  # A Mac's part of a release, which no other machine can make: AnTT's programs, and the library that the compiler there
-  # writes. release.yml goes on only when all jobs of this workflow have passed.
   pack-macos:
-    needs: library
-    if: inputs.version
     strategy:
       matrix:
-        machine: [1, 2]
+        machine: [1]
     runs-on: macos-15
     timeout-minutes: 180
     steps:
@@ -370,18 +59,34 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: library
+          run-id: 52442212856
+          github-token: ${{ github.token }}
           path: rattle/build
 
       # `tested` is the compiler that built itself there. Its library was made once, so each of these two makes it again.
       - name: Make the Mac's part of the release
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: 0.3.0-trial
         run: |
+          cat > "$RUNNER_TEMP/sample.sh" <<'END'
+          # sample.sh FILE: each 2 s, the largest process of ours, and what the machine swaps. Never ends by itself.
+          while sleep 2; do
+            echo "$(date +%H:%M:%S) $(ps -axo rss=,command= | sort -rn | grep -E 'antt|rattle' | head -1 | cut -c1-160) | $(sysctl -n vm.swapusage) | $(df -g / | awk 'NR == 2 {print $4}') GiB free"
+          done > "$1"
+          END
+          bash "$RUNNER_TEMP/sample.sh" "$RUNNER_TEMP/pack.txt" & sampler=$!
+          df -h /
           export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
           mkdir "$RUNNER_TEMP/tested" && mv rattle/build/rattle{,.dylib} "$RUNNER_TEMP/tested"
           rattle/targets/aarch64-macos/tests/whole.sh library
           for file in rattle rattle.dylib; do cmp "$RUNNER_TEMP/tested/$file" "rattle/build/$file"; done
-          tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
+          time tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
+          kill $sampler; df -h /
+          echo "most memory of one process, most swap, least room:"
+          sort -t' ' -k2 -rn "$RUNNER_TEMP/pack.txt" | head -1 || true
+          sed 's/.*used = \([0-9.]*\)M.*/\1 MB of swap/' "$RUNNER_TEMP/pack.txt" | sort -rn | head -1 || true
+          sed 's/.*| \([0-9]*\) GiB free/\1 GiB free/' "$RUNNER_TEMP/pack.txt" | sort -n | head -1 || true
+          ls -l "$RUNNER_TEMP/release"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -389,410 +94,27 @@ jobs:
           path: ${{ runner.temp }}/release
           retention-days: 3
 
-  itself:
-    needs: library
-    runs-on: macos-15
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: library
-          path: rattle/build
-      - name: Start it
-        run: chmod +x rattle/build/rattle && rattle/build/rattle --version
-      - name: Build AnTT, and compare it with the one that the tests take from an earlier run, if they do
-        run: |
-          own=rattle/bazel-bin/external/+antt_src+antt_src/antt taken=rattle/build/antt
-          (cd rattle && time bazelisk build --noshow_progress //bazel:antt)
-          shasum -a 256 "$own"
-          if [ -f "$taken" ]; then
-            cmp "$own" "$taken"
-            echo "Built again, AnTT for a Mac has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Keep AnTT for later runs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: antt-aarch64-macos-${{ needs.library.outputs.antt }}
-          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
-          retention-days: 7
-      - name: Build and run a program, which has to be the same file as on Linux
-        working-directory: rattle
-        run: |
-          time bazelisk test --noshow_progress --norun_validations "//$HELLO:all"
-          for file in hello hello.baseline; do cmp "bazel-bin/$HELLO/$file" "build/hello/$file"; done
-      # The theorems of `core` and `std` take half an hour on this machine, and Linux checks them.
-      - name: Prove one crate
-        if: ${{ !cancelled() }}
-        working-directory: rattle
-        run: time bazelisk test --noshow_progress --norun_validations //targets/aarch64-macos/tests:heap_theorem_test
-      - name: Have it build itself, which has to give the same files
+      - name: Say what the last proof of a small program, of `cat` and of the largest example needs
         if: ${{ !cancelled() }}
         working-directory: rattle
         run: |
-          mv build/whole build/first
-          time targets/aarch64-macos/tests/whole.sh build
-          shasum -a 256 build/first/* build/rattle.dylib
-          diff -r build/first build/whole
-      - if: failure()
-        run: '"$CRASHES"'
-
-  # The tests of our own that run a program.
-  tests:
-    needs: library
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [programs 1/6, programs 2/6, programs 3/6, programs 4/6, programs 5/6, programs 6/6]
-    runs-on: macos-15
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: library
-          path: rattle/build
-      - name: Run the tests
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          chmod +x rattle/build/rattle
-          tools/ci/use-antt
-          echo "NAME=${PART//[ \/]/-}" >> "$GITHUB_ENV"
-          read -ra words <<< "$PART"
-          rattle/targets/aarch64-linux/tests/run.py "${words[@]}"
-      - if: failure()
-        run: '"$CRASHES"'
+          rm -rf build/release && ln -s ../bazel-bin/bazel/release build/release
+          mkdir -p "$RUNNER_TEMP/try" && printf '#[unconfined]\nfn main() {\n    println!("hello");\n}\n' > "$RUNNER_TEMP/try/hello.rt"
+          for it in "$RUNNER_TEMP/try/hello.rt" tests/programs/cat; do
+            echo "== $it"
+            echo copied | /usr/bin/time -l ./rattle-run "$it" 2>&1 | grep -vE 'page|signals|messages|switches|swaps|block|instructions|cycles'
+          done
+          echo "== examples/exprc/cli"
+          bash "$RUNNER_TEMP/sample.sh" "$RUNNER_TEMP/exprc.txt" & sampler=$!
+          time bazelisk build --noshow_progress --//bazel:rattle=//:bootstrapped --norun_validations //examples/exprc/cli
+          kill $sampler
+          sort -t' ' -k2 -rn "$RUNNER_TEMP/exprc.txt" | head -3 || true
+      - name: Follow the first guide
+        if: ${{ !cancelled() }}
+        working-directory: rattle
+        run: time bazelisk test --noshow_progress --norun_validations --//bazel:rattle=//:bootstrapped --test_output=errors //tests/first_programs/midpoint:midpoint_test
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mac-tests-${{ env.NAME }}
-          path: |
-            results-*.json
-            ran-*.json
-            profile-*.gz
-
-  # Each test ran in one part. It also writes how long each took, for the file that divides them.
-  all-tests:
-    needs: tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: mac-tests-*
-          path: parts
-          merge-multiple: true
-      - run: python3 -B rattle/targets/aarch64-linux/tests/run.py --all programs parts/ran-*.json | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
-        with:
-          name: mac-seconds
-          path: seconds.txt
-
-  # AnTT's test programs run if what they test or what runs them isn't as in the last run on main, or if that isn't green. A green
-  # one ran them, or it had the same as one before that did. A Mac's own tools change too, so each week they run in any case.
-  antt-changed:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      actions: read # to find that run
-      contents: read
-    outputs:
-      needed: ${{ steps.look.outputs.needed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Compare with the last run on main, if it is green
-        id: look
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          reads=(.cargo antt rattle/targets/aarch64-macos/tests/{antt,shell}.sh .github/workflows/macos.yml)
-          runs="repos/$GITHUB_REPOSITORY/actions/workflows/macos.yml/runs?branch=main&per_page=100"
-          # The last one before this. If it still goes, it may yet be red. GitHub cancels one that waited, and that says nothing.
-          last="[.workflow_runs[] | select(.id < $GITHUB_RUN_ID)"'
-            | select(.event == "workflow_dispatch" or .event == "schedule")
-            | select(.run_attempt > 1 or .conclusion != "cancelled")][0]
-            | select(.conclusion == "success") | "\(.id) \(.head_sha)"'
-          read -r run green < <(gh api "$runs" --jq "$last") || true # if there is none, or it isn't green, git finds a difference
-          if [ "$MODE" ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && git diff --quiet "$green" HEAD -- "${reads[@]}"; then
-            echo "AnTT's test programs don't run: nothing of theirs has changed since run $run on main" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "needed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-  # AnTT's test programs, also the long ones. It takes a Mac 40 minutes to build them, so one does that for all.
-  antt-build:
-    needs: antt-changed
-    if: needs.antt-changed.outputs.needed
-    runs-on: macos-15
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rattle/targets/aarch64-macos/tests/antt.sh build programs.tar.zst
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: antt-programs
-          path: programs.tar.zst
-          compression-level: 0
-          retention-days: 1
-
-  antt-tests:
-    needs: antt-build
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
-    runs-on: macos-15
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: antt-programs
-      - run: rattle/targets/aarch64-macos/tests/antt.sh run programs.tar.zst ${{ matrix.part }}/${{ strategy.job-total }}
-
-  # Programs that call C and Rust.
-  foreign:
-    needs: compiler
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler
-          path: rattle/build
-      - run: chmod +x rattle/build/rattle && tools/ci/use-antt
-      - run: rattle/targets/aarch64-macos/tests/foreign.sh build foreign
-      - name: Build a program of our own, which starts and ends in many ways
-        run: |
-          cd rattle
-          bazelisk build --noshow_progress --define=target=aarch64-macos --define=library=macos //targets/aarch64-macos/tests/start
-          cp -L bazel-bin/targets/aarch64-macos/tests/start/start ../foreign/start
-      - name: See that another module can use it
-        if: ${{ !cancelled() }}
-        working-directory: rattle/tests/outside
-        # Without rattle/user.bazelrc, which this module takes too, since use-antt's option there has a name of our own module.
-        run: >
-          bazelisk --noworkspace_rc build --noshow_progress --nobuild --define=target=aarch64-macos --define=library=macos
-          --@rattle//bazel:rattle=@rattle//:bootstrapped //:program
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: foreign
-          path: foreign
-
-  run-foreign:
-    needs: foreign
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [macos-15, macos-26]
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: foreign
-          path: foreign
-      - run: rattle/targets/aarch64-macos/tests/foreign.sh run foreign
-      - name: Start our own with blocked signals, closed descriptors, long arguments and too many threads
-        if: ${{ !cancelled() }}
-        run: rattle/targets/aarch64-macos/tests/run.py foreign/start
-      - if: failure()
-        run: '"$CRASHES"'
-
-  # Programs that start threads, by both compilers.
-  threads:
-    needs: compiler
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: "{compiler,compiler-ordered}" # and not those of ARM64's workflow, in a release
-          path: rattle/build
-          merge-multiple: true
-      - run: chmod +x rattle/build/rattle* && tools/ci/use-antt
-      - run: rattle/targets/aarch64-macos/tests/threads.py build threads
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: threads
-          path: threads
-
-  run-threads:
-    needs: threads
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [macos-15, macos-26]
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: threads
-          path: threads
-      - run: rattle/targets/aarch64-macos/tests/threads.py run threads
-      - if: failure()
-        run: '"$CRASHES"'
-
-  # The proved programs have two jobs of their own, so that one which lost its proof doesn't stop the checks above.
-  prove:
-    needs: compiler
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler
-          path: rattle/build
-      - run: chmod +x rattle/build/rattle && tools/ci/use-antt
-      - name: Build proved programs with it, and see that it refuses others for the reason in the list
-        run: |
-          cd rattle
-          build=(bazelisk build --noshow_progress --define=target=aarch64-macos --define=library=macos)
-          mkdir ../proved
-          while read -r test; do
-            case $test in
-              "== "*) reason=${test#== } ;;
-              //*)
-                files=${test#//} files=${files/://}
-                program=${files%_test}
-                if [ -z "${reason:-}" ]; then
-                  "${build[@]}" --output_groups=+verdict "$test" "${test%_test}" < /dev/null
-                  mkdir -p "../proved/$program"
-                  cp -RL "bazel-bin/$files.sh.runfiles/_main" "../proved/$program/test"
-                  cp -RL "bazel-bin/$program".verdict* "../proved/$program"
-                elif "${build[@]}" --output_groups=+verdict "${test%_test}" < /dev/null > said.txt 2>&1; then
-                  echo "error: ${test%_test} can be built with its proofs now, so move it up in $LIST"; exit 1
-                elif ! grep -qF -- "$reason" said.txt; then
-                  cat said.txt; echo "error: ${test%_test} fails for another reason than $LIST gives"; exit 1
-                fi ;;
-            esac
-          done < "../$LIST"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: proved
-          path: proved
-
-  verdict:
-    needs: compiler
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler
-          path: rattle/build
-      - run: chmod +x rattle/build/rattle && tools/ci/use-antt
-      - name: Ask for a verdict about a program for macOS, and for some that it has to refuse
-        run: rattle/tests/verdict/target.sh
-
-  # Asks for a verdict on every proved program. Those that can't have one stand in a list with their reasons.
-  verdicts:
-    needs: compiler
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler
-          path: rattle/build
-      - run: chmod +x rattle/build/rattle && tools/ci/use-antt
-      - name: Build each proved program with its verdict, and compare the others with the list
-        env:
-          PART: ${{ matrix.part }}/${{ strategy.job-total }}
-        run: rattle/targets/verdicts.py "answers-${PART%/*}.tsv" "$PART"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
-        with:
-          name: answers-aarch64-macos-${{ matrix.part }} # a release calls ARM64's workflow too, in the same run
-          path: answers-*.tsv
-          if-no-files-found: error
-
-  # Each program has one answer, and there are as many verdicts as the list says.
-  all-verdicts:
-    needs: verdicts
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: answers-aarch64-macos-*
-          path: answers
-          merge-multiple: true
-      - run: rattle/targets/verdicts.py --all aarch64-macos answers/*.tsv
-
-  run-proved:
-    needs: prove
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [macos-15, macos-26]
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: proved
-          path: proved
-      - name: Run the tests of the proved programs
-        run: |
-          chmod -R +x proved # an artifact doesn't keep that
-          sed '/^== /,$d' "$LIST" | grep '^//' | while read -r test; do
-            file=${test#//} file=${file/://}
-            (cd "proved/${file%_test}/test" && TEST_TMPDIR=$(mktemp -d) "./$file.sh" < /dev/null)
-            echo "PASS $test"
-          done
-      - if: failure()
-        run: '"$CRASHES"'
+          name: samples
+          path: ${{ runner.temp }}/*.txt
