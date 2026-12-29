@@ -41,6 +41,17 @@ case $compiled_for in
       file=build/verdicts/$example/$name.verdict/$name
       digest=$(sha256sum < "$file" | cut -d' ' -f1)
       grep -qxF "executable: $PWD/$file, SHA-256 $digest" "$work/output"
+      # Run the file that the verdict names, in addition to the ordinary program tests.
+      if [ "$(uname -sm)" = "Linux aarch64" ]; then
+        if [ "$name" = files_and_peers ]; then
+          mkdir "$work/peers"
+          timeout 60 "$file" "$work/peers" > "$work/actual"
+          cmp "$example/expected.txt" "$work/actual"
+        else
+          timeout 60 "$file" > "$work/actual"
+          [ ! -s "$work/actual" ]
+        fi
+      fi
     done
     package=tests/programs/linux/others refused "a proof of it fails" "makes the system call \`openat2\`"
     ;;
