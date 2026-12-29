@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: `build`, `built_in_names`, `empty_cache`, how much memory the process holds, what
 -- tells of files that don't parse, and the comparison of errors.
+-- A process can hold what its checks load.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -14,6 +15,7 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", allocations),
+  ("Stepped::impl-Drop::drop", fallible_allocations),
   ("build", unrestricted),
   ("built_in_names", unrestricted),
   ("empty_cache", unrestricted),
@@ -24,6 +26,7 @@ allowances = [
   ("import::Import::impl-Drop::drop", fallible_allocations),
   ("import::impl-Import::read", unrestricted),
   ("import::impl-Import::whole_path", unrestricted),
+  ("last_step", unrestricted),
   ("level::Level::impl-Drop::drop", fallible_allocations),
   ("level::LevelParameter::impl-Drop::drop", fallible_allocations),
   ("level::Signature::impl-Drop::drop", fallible_allocations),
@@ -74,9 +77,14 @@ allowances = [
   ("send::by_file", allocations),
   ("send::impl-Locations", allocations),
   ("send::low_half", allocations),
+  ("serve", unrestricted),
   ("snippet::Snippet::impl-Drop::drop", fallible_allocations),
+  ("step_folder", unrestricted),
+  ("stepped", unrestricted),
+  ("tell", unrestricted),
   ("term::walks::Later::impl-Drop::drop", no_more),
   ("term::walks::Subterms::impl-Drop::drop", fallible_allocations),
   ("term::walks::SubtermsMut::impl-Drop::drop", fallible_allocations),
   ("term::walks::impl-Term", fallible_allocations),
+  ("watch", unrestricted),
 ]
