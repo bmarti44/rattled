@@ -65,7 +65,8 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             nothing is known of that step. Use a new output path and run without this option. It
                             does so if one of the files that it was given of the crates below has changed, by
                             its inode, size or times, or if the copy before failed as it ended. Give the session
-                            an output of its own. It replaces only an unchanged OUTPUT.cache that it made
+                            an output of its own. It replaces only an unchanged OUTPUT.cache that it made.
+                            With --logic but no --checked-logic each copy checks its own imports
   --watch                   the same, but each time that one of its files changes
   --keeps-proofs            for a theorem step whose OUTPUT.cache will be there when the step runs again:
                             make proofs that stay good when only lines have moved. That takes a little
@@ -78,8 +79,9 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             With off, and with auto, the default, a regular build never uses this cache
   --session-memory BYTES    how much memory --incremental and --watch may hold. Past that, they build
                             each time in a process of its own, which takes longer. They also switch
-                            for a built crate read from a pipe. Each uses the cache unless it is off
-                            (default limit: a quarter of the machine's memory, or of its container's)
+                            for a built crate read from a pipe. A build that reads the pipe skips the
+                            cache. The others use it unless it is off (default limit: a quarter of the
+                            machine's memory, or of its container's)
   --for-session WORD        what they tell such a process. Nobody else needs this
   --tests                   keep the crate's tests, for the harness to call, and read ForTests.antt
   --if-io-tests INTERFACE   only write an empty file, unless one of the interfaces so given has a

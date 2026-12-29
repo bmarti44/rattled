@@ -91,7 +91,8 @@ pub enum Stepped {
 /// goes on from that. All else that a step does ends with its copy, but for what it writes in its folder ([`step_folder`]): if it
 /// passes, that comes to `output` and `output.cache`. It runs on a thread with a stack of `stack_bytes`.
 ///
-/// Before a step, `make_room` removes the old output, or says why it can't. Then there is no answer.
+/// The caller clears the output first. Before each later step, `make_room` removes the old output. If it can't, there is no answer.
+/// With a folder and no checked files for it, each copy checks its own imports.
 /// A passing step must leave its output unless it is a trial with `writes_output` set to false.
 ///
 /// If a file has changed that [`watch`] was told of, or anything goes wrong with a copy, there is no answer and no further step.
