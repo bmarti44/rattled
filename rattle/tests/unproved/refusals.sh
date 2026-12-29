@@ -69,6 +69,11 @@ refuses 'takes `--unproved`' verdict --unproved
 # No verdict rests on what an earlier build left in memory.
 refuses 'needs `--unproved`' build --incremental
 refuses 'takes `--incremental`' verdict --incremental
+
+# Only the step whose proofs are kept makes them for a function that may move.
+refuses 'takes `--keeps-proofs`' verdict --keeps-proofs
+refuses 'takes `--keeps-proofs`' interface --keeps-proofs app.rt
+refuses 'takes `--keeps-proofs`' theorem --trial --keeps-proofs app.rt
 refuses 'takes `--disk-cache`' verdict --disk-cache=on
 refuses 'takes `--disk-cache`' interface --disk-cache=auto app.rt
 refuses 'takes `auto`, `on` or `off`' build --unproved --disk-cache=yes "core=$core" app=app.rt,core

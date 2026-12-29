@@ -48,7 +48,14 @@ After an edit, most proofs of a program are as they were. So `rattle-run` keeps 
 - **Who can write there.** AnTT believes these files, and no kernel checks them again. Somebody who can write there could have a false contract accepted, so only you have a right to the folder. If others have one, `rattle-run` says so, and takes and keeps nothing. That doesn't stop what runs with your own rights: any program that you start can write there, also one that `rattle-run` has just built.
 - **What isn't kept.** The files of a run in which a function that it was to prove has no proof, or in which a text isn't the same after that step as before it. If only a later step fails, such as putting the whole program together, they are kept. Nor is anything kept of a program of one file that has the word `mod`, `include_str` or `include_bytes`, since it may be more than that file. As a folder with `src/main.rt`, it is kept.
 - **When the compiler or its library changes meanwhile**, as with an update of the release, the run ends with an error, also with `--disk-cache=off`. So it does if a folder above them moves or gets other rights. Then run it again. A change that is undone before the step ends can go unnoticed.
-- **What isn't faster.** The step that puts the whole program together starts from nothing each time. And a new line above other functions moves them, so more of their proofs are made again.
+- **What isn't faster.** The step that puts the whole program together starts from nothing each time.
+- **New lines.** A line above other functions moves them, and a panic says its line. So `rattle-run` makes proofs that hold wherever a function lies, and AnTT takes those again. Such proofs are larger, which costs a large program some time after other edits. For the step of the proofs alone, with 4 threads:
+
+  | Lines of the program | A new line at the top | An edit of one body |
+  |---|---|---|
+  | 91 | 1.8 s, now 1.7 | 1.8 s, now 1.8 |
+  | 1,153 | 3.4 s, now 2.8 | 2.9 s, now 3.0 |
+  | 11,305 | 14.7 s, now 9.4 | 8.8 s, now 9.4 |
 
 How long `rattle-run --output` took with 0.2.0's compiler on an Intel Xeon 8573C, with 4 threads:
 
