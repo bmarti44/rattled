@@ -1,0 +1,47 @@
+name: AnTT's libraries, a trial
+on:
+  push:
+    branches: [trial/facade]
+permissions:
+  contents: read
+jobs:
+  build:
+    name: both ways
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - run: |
+          git clean -ffdxq -e /rattle/build/rattle
+          cd rattle
+          bazelisk fetch //compiler/proving/statements/tests/check:check > /dev/null 2>&1 || true
+          for how in plain pipelined plain-2 pipelined-2; do
+            options=()
+            [[ $how != pipelined* ]] || options=(--@rules_rust//rust/settings:pipelined_compilation=True)
+            bazelisk clean > /dev/null 2>&1
+            bazelisk build --noshow_progress --experimental_profile_include_primary_output --profile=/tmp/$how.gz "${options[@]}" //compiler/proving/statements/tests/check:check @antt_src//:antt 2>&1 | grep -E 'Elapsed|ERROR|Critical'
+            sha256sum bazel-bin/external/+antt_src+antt_src/antt
+          done
+          bazelisk test --noshow_progress --@rules_rust//rust/settings:pipelined_compilation=True //compiler/antt-facade/... //tests/ffi/rust/... 2>&1 | grep -E 'PASSED|FAILED|ERROR|Executed'
+      - if: always()
+        run: |
+          python3 - <<'P'
+          import glob, gzip, json
+          for file in sorted(glob.glob("/tmp/*.gz")):
+              T = json.load(gzip.open(file))["traceEvents"]
+              a = [e for e in T if e.get("cat") == "action processing"]
+              rust = [e for e in a if "Compiling Rust" in e["name"]]
+              ends = {n: max((e["ts"] + e["dur"] for e in a if n in e["name"]), default=0) / 6e7 for n in ("rlib antt_elab", "bin antt ", "link step of //compiler/proving/statements/tests/check:check")}
+              print("RESULT", file, {n: round(t, 2) for n, t in ends.items()}, "Rust step minutes", round(sum(e["dur"] for e in rust) / 6e7, 1), "steps", len(rust))
+              for e in sorted((e for e in T if e.get("cat") == "critical path component" and e["dur"] > 6e6), key=lambda e: e["ts"]):
+                  print("   PATH", round(e["ts"] / 6e7, 2), round(e["dur"] / 6e7, 2), e["name"][:110])
+          P
