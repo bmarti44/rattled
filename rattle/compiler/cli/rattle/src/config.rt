@@ -74,8 +74,9 @@ pub fn workers(
         ));
     }
     if workers.len() < count {
+        let name = if arguments.has_twins { format!("for {}: ", arguments.output) } else { String::new() };
         disk::note(&format!(
-            "the address space has room for O3's tables on only {} of {count} threads",
+            "{name}the address space has room for O3's tables on only {} of {count} threads",
             workers.len()
         ))?;
     }

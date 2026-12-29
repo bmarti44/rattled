@@ -14,12 +14,16 @@ use fallback::{Fallback, describe_all};
 /// Whether `of_build` will say anything about this executable.
 #[never_panics]
 pub fn has_notes(built: &Built, wants_notes: bool) -> bool {
-    !built.retries.is_empty() || declined(built) || (wants_notes && !built.fallbacks.is_empty())
+    !built.retries.is_empty() || declined(built).is_some() || (wants_notes && !built.fallbacks.is_empty())
 }
 
 #[never_panics]
-fn declined(built: &Built) -> bool {
-    o3_worker::COMPILES && built.optimized < built.offered
+fn declined(built: &Built) -> Option<usize> {
+    if o3_worker::COMPILES && built.optimized < built.offered {
+        Some(built.offered - built.optimized)
+    } else {
+        None
+    }
 }
 
 #[never_panics]
@@ -27,10 +31,9 @@ fn declined(built: &Built) -> bool {
 pub fn of_build(built: &Built, wants_notes: bool) -> Result<(), String> {
     of_retries(&built.retries)?;
     // Without such a generator that is each function, and `config::workers` has said so.
-    if declined(built) {
+    if let Some(count) = declined(built) {
         disk::note(&format!(
-            "O3 declined {} of {} functions, which aren't optimized",
-            built.offered - built.optimized,
+            "O3 declined {count} of {} functions, which aren't optimized",
             built.offered
         ))?;
     }
