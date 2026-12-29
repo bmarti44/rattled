@@ -177,10 +177,10 @@ impl Kept {
 
     #[never_panics]
     #[unconfined]
-    pub fn look_for_changes(&mut self, listed: &Crate<'_>, pool: &Pool) -> bool {
+    pub fn look_for_changes(&mut self, listed: &Crate<'_>, pool: &Pool, looked_in_parallel: bool) -> bool {
         match &mut self.origin {
             Origin::Source(session) => self.sources.refresh(session, listed, pool),
-            Origin::Built(files) => files.have_changed(),
+            Origin::Built(files) => files.have_changed(looked_in_parallel),
         }
     }
 
@@ -326,9 +326,9 @@ impl Kept {
             }
             (Origin::Built(files), None) => files.read_object("rto", pool)?,
             (Origin::Built(files), Some(specialized)) => {
+                let (mut versions, object) = files.read_object("rts", pool)?;
                 let (exported, export, bytes) = files.read_export()?;
                 specialized.set_stored(export, bytes);
-                let (mut versions, object) = files.read_object("rts", pool)?;
                 versions.add_dependency(&exported);
                 (versions, object)
             }
@@ -389,8 +389,9 @@ struct BuiltFiles {
 impl BuiltFiles {
     #[never_panics]
     #[unconfined]
-    fn have_changed(&mut self) -> bool {
-        let changed = std::mem::replace(&mut self.noticed, false) || self.watch.lock().has_changed();
+    fn have_changed(&mut self, looked_in_parallel: bool) -> bool {
+        let changed = std::mem::replace(&mut self.noticed, false)
+            || (!looked_in_parallel && self.watch.lock().has_changed());
         self.is_unread |= changed;
         changed
     }
@@ -398,7 +399,7 @@ impl BuiltFiles {
     #[never_panics]
     #[unconfined]
     fn take_change(&mut self) -> bool {
-        self.have_changed();
+        self.have_changed(false);
         if std::mem::replace(&mut self.is_unread, false) {
             *self.watch.lock() = Watch::new();
             return true;
