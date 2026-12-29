@@ -478,6 +478,26 @@ idle_limit() {
         cmp with without || fail 'using the save after the last request gives another program'
     done
 
+    title='a missing include when the session lets go'
+    begin --watch --disk-cache=off --session-memory="$number"
+    built
+    started 0
+    {
+        sed 's/"low.txt"/"later.txt"/' low.rt
+        printf '//'
+        head -c "$number" /dev/zero | tr '\0' ' '
+        echo
+    } > longer
+    mv longer low.rt
+    [[ $(answer 60) == failed ]] || fail 'it accepted the missing include'
+    until_it has_said 'this session has reached its limit'
+    [[ $(answer 0.5) == none ]] || fail 'it repeated the failure without an edit'
+    put later.txt 9
+    built
+    [[ -x with ]] || fail 'adding the missing include gave no program'
+    end TERM
+    rm later.txt
+
     # Only resolving the macro tells the loader that it has to try top/d.rs.
     title='a missing module named by an expansion when the session lets go'
     at[low.more]='#[macro_export] macro_rules! first { ($name:ident) => { mod $name; }; }'
