@@ -1404,6 +1404,46 @@ many_files() {
     rm ${long}_*
 }
 
+# Keep both tests separate. Record what each stage does on some candidate inputs.
+probe() {
+ local test named existing
+ echo "LOOKING FOR THE TWO ANSWERS"
+ for test in 0 1 2 3 4 5 6 7 8 9 10;do
+   title="probe trigger $test"
+   at[low.more]= at[mid.more]= at[up.more]= at[app.more]=
+   case $test in
+     0) at[low.more]='#[inline(never)] pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }' ;;
+     1) at[low.more]='#[inline(never)] pub fn first(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }
+                     #[inline(never)] pub fn second(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }' ;;
+     2) at[low.more]='#[inline(never)] fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }
+                     pub fn try_it(n: usize) -> u8 { large(n) }' ;;
+     3) at[low.more]='#[inline(never)] pub fn large<T: Copy>(n: usize, it: T) -> T { let all = [[it; 1 << 40]; 1 << 30]; all[n][n] }
+                     pub fn try_it(n: usize) -> u8 { large(n, 1u8) }' ;;
+     4) at[low.more]='#[inline(never)] pub fn large<T: Copy>(n: usize, it: T) -> T { let all = [[it; 1 << 40]; 1 << 30]; all[n][n] }'
+        at[mid.more]='pub fn try_it(n: usize) -> u8 { low::large(n, 1u8) }' ;;
+     5) at[low.more]='unsafe extern "C" { pub safe fn getpid() -> i32; }
+                     pub fn try_it() -> i32 { getpid() }' ;;
+     6) at[app.more]='#[inline(never)] pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }' ;;
+     7) at[low.more]='#[inline(never)] pub fn large(n: usize) -> u8 { let all = [1u8; 1 << 40]; all[n] }' ;;
+     8) at[low.more]='#[inline(never)] pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 18]; 1 << 18]; all[n][n] }' ;;
+     9) at[low.more]='pub fn grow<T: Copy>(n: u8, it: T) -> u8 { if n == 0 { 1 } else { grow(n - 1, (it, it)) } }
+                     pub fn try_it(n: u8) -> u8 { grow(n, n) }' ;;
+    10) at[low.more]='pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }
+                     pub fn try_it(n: usize) -> u8 { large(n) }' ;;
+   esac
+   sources
+   run kept fresh --disk-cache=on
+   begin --watch --disk-cache=off
+   result=$(answer 30)
+   end TERM
+   echo "TRY $test, joined $(< fresh.status), in-memory $result"
+   head -c 250 fresh.said;echo
+   head -c 250 with.said;echo
+ done
+ at[low.more]= at[mid.more]= at[up.more]= at[app.more]=
+}
+probe
+
 case ${!#} in
     within) pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
     first) first_answer; meanwhile; newer_at_handover; blocked_partial; both_errors; different_notes ;;
