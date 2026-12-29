@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the variants share one proof.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -12,6 +13,7 @@ program_test(
     name = "exposed.o3",
     interpret = False,
     o3 = True,
+    same_crate_as = ":exposed",
     status = 2,
     whole_program = True,
 )
