@@ -262,6 +262,61 @@ def contract(real, words, source, text):
         process.wait()
 
 
+def ways(real, steps, source, text):
+    """Seconds after each edit: sessions of two compilers, and a new process of the second one, in turns on one machine."""
+    old = "fn low(x: usize) -> usize\n        requires { x < 100 }"
+    rows = {**EDITS, "a contract": (old, old.replace("100", "101"))}
+    for threads in (4, 1):
+        source.write_text(text)
+        own = {way: placed(steps[name], fresh(f"way-{threads}-{number}"), threads)
+               for number, (way, name) in enumerate({"session before": "1-then", "session now": "3-threads", "new process": "3-threads"}.items())}
+        compiler = {"session before": real["1-then"], "session now": real["3-threads"], "new process": real["3-threads"]}
+        times, sessions = collections.defaultdict(list), {}
+
+        def step(way):
+            since = time.monotonic()
+            if way == "new process":
+                measured(compiler[way], own[way])
+                return time.monotonic() - since
+            if way in sessions:
+                sessions[way].stdin.write("\n")
+                sessions[way].stdin.flush()
+            else:
+                sessions[way] = subprocess.Popen([str(compiler[way]), own[way][0], "--incremental", *own[way][1:]],
+                                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+            while (line := sessions[way].stdout.readline().rstrip("\n")) not in ("ok", "failed", ""):
+                pass
+            if line != "ok":
+                sys.exit(f"{way} said `{line}`")
+            return time.monotonic() - since
+
+        for way in own:
+            times["first check", way].append(step(way))
+        for way in own:
+            step(way), step(way)
+        for turn in range({"small": 5, "medium": 3, "large": 1 if threads == 1 else 2}[SIZE]):
+            for row, (before, after) in rows.items():
+                changed = text.replace(before, after, 1) if before else text
+                if before and changed == text:
+                    sys.exit(f"no edit: {row}")
+                for now in (changed, text):
+                    source.write_text(now)
+                    for way in own:
+                        times[row, way].append(step(way))
+        memory = {way: int(re.search(r"VmHWM:\s+(\d+)", Path(f"/proc/{it.pid}/status").read_text())[1]) // 1024 for way, it in sessions.items()}
+        for row in ("first check", *rows):
+            print(f"WAYS {SIZE}, {threads} threads, {row}: " + "; ".join(
+                f"{way} {statistics.median(times[row, way]):.2f} s ({min(times[row, way]):.2f} to {max(times[row, way]):.2f}, {len(times[row, way])})"
+                for way in own), flush=True)
+        print(f"WAYS {SIZE}, {threads} threads, most memory in MiB: {memory}", flush=True)
+        # The sessions' theorem is the one that a new process makes.
+        made = {way: Path(it[it.index("--output") + 1]).read_bytes() for way, it in own.items()}
+        print(f"WAYS {SIZE}, {threads} threads, the same theorem now: {made['session now'] == made['new process']}", flush=True)
+        for it in sessions.values():
+            it.stdin.close()
+            it.wait()
+
+
 def slow(real, words, source, text):
     """Where a session's later checks spend more time than its first one, for the same proofs."""
     old = "fn low(x: usize) -> usize\n        requires { x < 100 }"
@@ -409,6 +464,9 @@ exec {rattle}/build/rattle "$@"
         said(copy / "rattle-run", "--output", folder / "made", source, env={**os.environ, "ARGUMENTS": str(folder)})
         said(copy / "rattle-run", "--unproved", "--output", folder / "made", unproved, env={**os.environ, "ARGUMENTS": str(folder)})
         steps[name] = {it: (folder / it).read_text().split("\0")[:-1] for it in ("theorem", "build")}
+    if FORM == "ways":
+        ways({name: BASE / name / "rattle/build/rattle" for name in variants}, {name: it["theorem"] for name, it in steps.items()}, source, source.read_text())
+        return
     today, then, marked = variants
     if FORM == "slow":
         slow(BASE / marked / "rattle/build/rattle", steps[marked]["theorem"], source, source.read_text())
