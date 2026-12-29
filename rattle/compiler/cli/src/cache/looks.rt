@@ -32,36 +32,45 @@ const NOTHING: u64 = 0;
 const TROUBLE: u64 = 1;
 
 impl Answer {
-    /// A failed read can succeed the next time without a change to the file. A name can
-    /// also disappear between the two looks and lead back to the same file later.
+    /// A failed read can succeed the next time without a change to the file. A directory
+    /// has a mark but counts as an absent source until its mark changes.
     pub fn is_settled(&self, long_ago: u64) -> bool {
         self.changed < long_ago
             && self.mark != TROUBLE
             && self.text != TROUBLE
-            && (self.mark == NOTHING) == (self.text == NOTHING)
+            && (self.mark != NOTHING || self.text == NOTHING)
     }
 }
 
 /// Looks at a path as a build does. These sums have no key, since only one session compares them.
 #[unconfined]
 pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
+    let (answer, bytes, _) = observed(path);
+    (answer, bytes)
+}
+
+/// Also say whether the file needs a listing. Only a known stream can go without one.
+#[unconfined]
+pub(super) fn observed(path: &str) -> (Answer, io::Result<Vec<u8>>, bool) {
     // A path can point elsewhere by the time we open it, and back again before the next
     // look. Take the mark of the very file whose bytes go into the build.
-    let (mark, changed, found) = match fs::File::open(path) {
+    let (mark, changed, found, regular) = match fs::File::open(path) {
         Ok(file) => {
-            let (mark, changed, size) = match file.metadata() {
-                // Disk treats a directory as absent. A later file there gets its own mark.
+            let (mark, changed, size, regular) = match file.metadata() {
                 Ok(info) if info.is_dir() => {
-                    return (Answer { mark: NOTHING, changed: 0, text: NOTHING }, Err(ErrorKind::NotFound.into()));
+                    let mark = Keys::NONE.mark_of(&info);
+                    let changed = u64::try_from(info.ctime()).unwrap_or(0);
+                    return (Answer { mark, changed, text: NOTHING }, Err(ErrorKind::NotFound.into()), false);
                 }
                 Ok(info) => (
-                    Keys::NONE.mark_of(&info), u64::try_from(info.ctime()).unwrap_or(0), info.len(),
+                    Keys::NONE.mark_of(&info), u64::try_from(info.ctime()).unwrap_or(0), info.len(), info.is_file(),
                 ),
-                Err(_) => (TROUBLE, 0, 0),
+                Err(_) => (TROUBLE, 0, 0, true),
             };
-            (mark, changed, read_open(&file, size))
+            let found = read_open(&file, size);
+            (if found.is_ok() { mark } else { TROUBLE }, changed, found, regular)
         }
-        Err(error) => (in_place_of_a_sum(&error), 0, Err(error)),
+        Err(error) => (in_place_of_a_sum(&error), 0, Err(error), true),
     };
     // The same cases count as absent as in files::Disk.
     let found = found.map_err(|error| match error.kind() {
@@ -72,7 +81,7 @@ pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
         Ok(text) => Keys::NONE.sum_of(&[text.as_slice()]),
         Err(error) => in_place_of_a_sum(error),
     };
-    (Answer { mark, changed, text }, found)
+    (Answer { mark, changed, text }, found, regular)
 }
 
 /// The file is freshly opened, so no seek is needed. The size is only a hint.
@@ -90,7 +99,6 @@ fn read_open(file: &fs::File, size: u64) -> io::Result<Vec<u8>> {
 #[unconfined]
 pub fn mark_at(path: &str) -> (u64, u64) {
     match fs::metadata(path) {
-        Ok(file) if file.is_dir() => (NOTHING, 0),
         Ok(file) => (Keys::NONE.mark_of(&file), u64::try_from(file.ctime()).unwrap_or(0)),
         Err(error) => (in_place_of_a_sum(&error), 0),
     }
