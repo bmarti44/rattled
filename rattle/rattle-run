@@ -193,7 +193,7 @@ else
   [ ! -e "$rattle.dylib" ] || tools+=("$rattle.dylib")
   if [ -n "$keeps" ]; then
     tools_before=$(state_of "${tools[@]}" | "${hash[@]}") && before=$(sum_of "${sources[@]}") && key=$({
-      printf '%s\n' "$(realpath "$program")" "${only[*]:-}" "${steps[@]}" "$tools_before"
+      printf '%s\n' "$(realpath "$program")" "${only[*]:---keeps-proofs}" "${steps[@]}" "$tools_before"
       ulimit -a
     } | "${hash[@]}" | cut -d ' ' -f 1) || keeps=
   fi
@@ -239,7 +239,8 @@ link or somebody else's, or gives others a right" >&2
     fi
     exit
   fi
-  prove
+  # Proofs that hold wherever a function lies are found again after an edit above it. Without kept files they gain nothing.
+  prove ${keeps:+--keeps-proofs}
   keep
   # A release for Macs lacks the theorems of the library, for now.
   for it in "${library[@]}"; do

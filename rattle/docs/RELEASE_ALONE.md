@@ -47,7 +47,14 @@ After an edit, most proofs of a program are as they were. So `rattle-run` keeps 
 - **Where they are.** In `~/.cache/rattled/kept`, or below `$XDG_CACHE_HOME`, with a folder for each program's path, compiler, library, number of processors, limits of the shell and `--only`. With and without `-O3`, it is the same one. You can delete it at any time. Each takes 5 MiB for a program of 91 lines and 221 MiB for one of 11,305. `rattle-run` deletes those that nobody used for two weeks, and nothing else there. To have them on another disk, set `$XDG_CACHE_HOME`, since it takes no link for `kept`.
 - **Who can write there.** AnTT believes these files, and no kernel checks them again. Somebody who can write there could have a false contract accepted, so only you have a right to the folder. If others have one, `rattle-run` says so, and takes and keeps nothing. That doesn't stop what runs with your own rights: any program that you start can write there, also one that `rattle-run` has just built.
 - **What isn't kept.** The files of a run in which a function that it was to prove has no proof, or in which a text, the compiler or the library isn't the same after that step as before it. If only a later step fails, such as putting the whole program together, they are kept. Nor is anything kept of a program of one file that has others by `mod name;`. As a folder with `src/main.rt`, it is kept.
-- **What isn't faster.** The step that puts the whole program together starts from nothing each time. And a new line above other functions moves them, so more of their proofs are made again.
+- **What isn't faster.** The step that puts the whole program together starts from nothing each time.
+- **New lines.** A line above other functions moves them, and a panic says its line. So `rattle-run` makes proofs that hold wherever a function lies, and AnTT takes those again. Such proofs are larger, which costs a large program some time after other edits. For the step of the proofs alone, with 4 threads:
+
+  | Lines of the program | A new line at the top | An edit of one body |
+  |---|---|---|
+  | 91 | 1.8 s, now 1.7 | 1.8 s, now 1.8 |
+  | 1,153 | 3.4 s, now 2.8 | 2.9 s, now 3.0 |
+  | 11,305 | 14.7 s, now 9.4 | 8.8 s, now 9.4 |
 
 How long `rattle-run --output` took with 0.2.0's compiler on an Intel Xeon 8573C, with 4 threads:
 
