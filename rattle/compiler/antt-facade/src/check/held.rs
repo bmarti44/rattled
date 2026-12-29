@@ -758,6 +758,7 @@ mod tests {
             next
         };
         let (fresh, next) = (without_import(), without_import());
+        let (as_root, with_progress) = (without_import(), without_import());
         let cache = root.join("own");
         let (separate, loading, resumed) = (root.join("separate"), root.join("loading"), root.join("resumed"));
         let report = report_of(move |stack| {
@@ -770,10 +771,23 @@ mod tests {
                 assert!(modules.iter().any(|it| crate::pieces::without_pieces(it) == "Below"), "{modules:?}");
                 held = checked.came.clone();
             })?;
-            let loaded = Loaded::begin(&mut Shape::of(&next), loading, held.unwrap()).unwrap();
-            let mut run = Run::new(next, resumed, 1, loaded.stack)?;
-            let begun = run.begin()?;
-            let job = Job { roots: begun.roots, options: begun.options, resolver: begun.resolver };
+            let held = held.unwrap();
+            let resume = |project, name: &str| {
+                let loaded = Loaded::begin(&mut Shape::of(&project), loading.join(name), held.clone()).unwrap();
+                let mut run = Run::new(project, resumed.join(name), 1, loaded.stack).unwrap();
+                let begun = run.begin().unwrap();
+                let job = Job { roots: begun.roots, options: begun.options, resolver: begun.resolver };
+                (loaded, job, run, begun.attempt)
+            };
+            // A lower module was checked as an import. A direct request for it must
+            // check its axioms as a root instead. Its progress cannot be replayed either.
+            let (loaded, mut job, _run, _attempt) = resume(as_root, "root");
+            job.roots = vec!["Below".into()];
+            assert!(matches!(loaded.check(job).unwrap(), Served::OnItsOwn(why) if why.contains("as a root")));
+            let (loaded, mut job, _run, _attempt) = resume(with_progress, "progress");
+            job.options.progress = Some(antt_elab::session::Progress::to(|_| {}));
+            assert!(matches!(loaded.check(job).unwrap(), Served::OnItsOwn(why) if why.contains("progress")));
+            let (loaded, job, _run, _attempt) = resume(next, "unused");
             let after = match loaded.check(job).unwrap() {
                 Served::Checked(checked) => checked,
                 Served::OnItsOwn(why) => panic!("{why}"),
