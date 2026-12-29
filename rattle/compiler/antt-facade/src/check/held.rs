@@ -717,6 +717,7 @@ fn lock<T>(it: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use antt_elab::session::LibraryChecked;
 
     #[test]
     fn an_interface_contributes_modules_to_load_before_the_next_job() {
@@ -747,14 +748,39 @@ mod tests {
         let mut project = Project::default();
         project.add_interface(below.interface());
         add(&mut project, "Own", "from Below use limit\nfrom Prim.Native.Nat use ℕ\npub n : ℕ\nn = limit\n");
+        // The next job has the same lower library available but no longer imports it.
+        let without_import = || {
+            let mut next = Project::default();
+            next.add_interface(below.interface());
+            add(&mut next, "Own", "from Prim.Native.Nat use ℕ\npub n : ℕ\nn = 3\n");
+            next
+        };
+        let (fresh, next) = (without_import(), without_import());
         let cache = root.join("own");
+        let (separate, loading, resumed) = (root.join("separate"), root.join("loading"), root.join("resumed"));
         let report = report_of(move |stack| {
             let mut run = Run::new(project, cache, 1, stack)?;
             run.tells_what_came = true;
+            let mut held = None;
             run.to_the_end(|attempt| {
                 let checked = attempt.checked.0.as_ref().unwrap();
                 let modules = &checked.came.as_ref().unwrap().modules;
                 assert!(modules.iter().any(|it| crate::pieces::without_pieces(it) == "Below"), "{modules:?}");
+                held = checked.came.clone();
+            })?;
+            let loaded = Loaded::begin(&mut Shape::of(&next), loading, held.unwrap()).unwrap();
+            let mut run = Run::new(next, resumed, 1, loaded.stack)?;
+            let begun = run.begin()?;
+            let job = Job { roots: begun.roots, options: begun.options, resolver: begun.resolver };
+            let after = match loaded.check(job).unwrap() {
+                Served::Checked(checked) => checked,
+                Served::OnItsOwn(why) => panic!("{why}"),
+            };
+            let names = |it: &LibraryChecked| it.modules.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+            Run::new(fresh, separate, 1, stack)?.to_the_end(|attempt| {
+                let checked = attempt.checked.0.as_ref().unwrap();
+                assert_eq!(names(&after), names(checked));
+                assert!(after.opened_for_nothing.iter().any(|it| crate::pieces::without_pieces(&it.name) == "Below"));
             })
         });
         assert!(report.is_accepted(), "{:?}", report.error(0));
