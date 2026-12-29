@@ -1,7 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the variants of `digits`, `prefixes`, `distinct_entries`, `socket_bytes` and
-# the example `handout`, more time for all of them, and what they take in place of `exclusive`.
+# the example `handout`, more time for all of them, and what they take in place of `exclusive`. They run
+# in parts side by side.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -143,9 +144,10 @@ logic_test(
         ]
     ],
     program = "variants.sh",
+    shard_count = 10,
     tags = [
-        # Alone where Bazel has less memory than this to give. On a large machine it runs beside others, 16 programs at once.
+        # For each part, which has two programs at once. It is alone where Bazel has less memory than this to give.
         "cpu:4",
-        "resources:memory:45000",
+        "resources:memory:17000",
     ],
 )
