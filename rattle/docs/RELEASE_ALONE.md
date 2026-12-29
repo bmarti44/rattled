@@ -20,7 +20,7 @@ store/
 
 Only `src/main.rt` has to be there. [The example `store`](../examples/store/README.md) is a whole program in this form.
 
-**The folder's name is the crate's name.** In `store/`, the code's types are in `Rattle.store.types`, and the definitions of `specs/` in `Rattle.store.specs`. So if you copy or rename the folder, change `Rattle.store` in its `.antt` files too. A `-` in the folder's name is a `_` in the crate's. `rattle-run` proves one crate, which can use only the standard library. A program of several crates needs Bazel.
+**The folder's name is the crate's name.** In `store/`, the code's types are in `Rattle.store.types`, and the definitions of `specs/` in `Rattle.store.specs`. So if you copy or rename the folder, change `Rattle.store` in its `.antt` files too. A `-` in the folder's name is a `_` in the crate's. `rattle-run` proves one crate, which can use only the standard library. A program of several crates needs Bazel for its proofs, but [not to be built and tried](#a-program-of-several-crates).
 
 ## Proving
 
@@ -78,6 +78,38 @@ That goes as far as AnTT's cache is right. AnTT calls it its weakest part, and [
 - **"nothing checks what this body's contract asks for".** A function with a `requires` can't have such a block, since nobody checks its callers. Leave its `requires` out while you try the program.
 
 Make these edits in a copy of the folder, which has the same name in another place, so that none stays in the program that you prove. [The reference](REFERENCE.md#a-program-without-proofs) has the reasons.
+
+## A program of several crates
+
+To build a program with several crates, use `--unproved` and put a file called `crates` in the program's folder. List dependencies before the crates that use them. For example, this program has three crates.
+```
+shapes=shapes/src/lib.rt
+store=store/src/lib.rt,shapes
+app=src/main.rt,shapes,store
+```
+
+Each line gives a crate name, its first source file relative to the program's folder, and the names of any other crates it uses. Every crate can use `core` and `std`. The last crate contains `main` and gives the program its name.
+
+`rattle-run --unproved --disk-cache=on FOLDER` keeps intermediate code and interfaces in `~/.cache/rattled/crates`. The next build can reuse them, along with machine code for some functions. An edit to a public type may require rebuilding every caller. [The reference](REFERENCE.md#a-program-without-proofs) explains when this cache is used and who may write to it.
+
+With the default `--disk-cache=auto`, the runner keeps proofs and an unproved build uses the code cache only after a session reaches its memory threshold. Use `--disk-cache=off` to disable both caches.
+
+## Building after each edit
+
+```sh
+rattle-run --unproved --watch --output app store
+```
+
+This builds `store` each time you save a source file. It writes the executable to `app` and leaves it there when you interrupt the session. It never runs the program. Each completed build prints one line.
+
+- `built, not proved` means `app` is ready to run.
+- `failed` follows the diagnostics. The previous `app` has been removed.
+
+The session keeps the program in memory between edits. It reports when it reaches its memory threshold and then starts a new process for each build. Use `--session-memory BYTES` to change the threshold from a quarter of the available memory.
+
+With `--disk-cache=on`, the session saves intermediate code after five seconds without an edit. A later process can use those files. While the session is running, other invocations of `rattle-run` cannot use its output name. After changing the file `crates`, restart the session to pick up the new list.
+
+To prove a program of one crate, use `rattle-run` without `--watch` or `--unproved`. For several crates, use Bazel.
 
 ## What only `verdict.sh` can say
 
