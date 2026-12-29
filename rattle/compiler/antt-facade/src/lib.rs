@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: application.rs and kept.rs are new, and it lists a model's binders and
+// Changed by the Rattled project: application.rs, kept.rs and memory.rs are new, and it lists a model's binders and
 // antt's own names, and gives its build. It can empty a cache.
 
 //! antt for a host in another language: plain functions over opaque types, numbers and slices.
@@ -24,6 +24,7 @@ mod interface;
 mod kept;
 mod levels;
 mod library;
+mod memory;
 mod module;
 mod order;
 mod outline;
@@ -52,6 +53,8 @@ pub use levels::Levels;
 pub use levels::Signature;
 pub use kept::Kept;
 pub use library::Files;
+pub use memory::held_memory;
+pub use memory::quarter_of_memory;
 pub use module::Fingerprint;
 pub use module::Module;
 pub use outline::Names;
