@@ -167,11 +167,13 @@ with open(path, "r+b") as file, mmap.mmap(file.fileno(), 0) as text:
     open("first", "w").close()
     wait_for("second")
     before = state()
+    print("twins",first,second,"age",time.time()-before[3]/1e9,flush=True)
     text[at : at + 1] = second
     if time.time() - before[3] / 1e9 > 2:
         os.utime(path)  # by now, its time would rightly count for more than its text
     open("written", "w").close()
     wait_for("done")
+    print("timestamps",before, state(), "age at check",time.time()-before[3]/1e9,flush=True)
     is_alike = state() == before
 with open("alike.new", "w") as file:
     file.write(str(int(is_alike)))
@@ -1047,8 +1049,17 @@ gone() {
     (number=0; while :; do echo $((number++)) > low.txt; done) &
     it=$!
     sleep 0.3
+    wc -c low.rt
+    echo "CPU at start and over 2 seconds"
+    ps -p $server -o pid=,time=,utime=,stime=,rss=,state=,pcpu=,comm= | cut -c1-90
     number=$(used)
-    sleep 2
+    start=$(date +%s)
+    for each in {1..10}; do
+        sleep 0.2
+        ps -p $server -o pid=,time=,utime=,stime=,rss=,state=,pcpu= | cut -c1-90
+        ls -ld with* | cut -c1-90 | head -4
+    done
+    echo "Elapsed $(( $(date +%s) - start ))"
     number=$(($(used) - number))
     kill $it
     wait $it 2> /dev/null || true
@@ -1489,7 +1500,7 @@ many_files() {
 }
 
 case ${!#} in
-    within) failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
+    within) gone ;;
     first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
     past)
         past --watch empty

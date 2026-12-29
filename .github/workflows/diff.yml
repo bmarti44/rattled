@@ -1,15 +1,10 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +12,33 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+  disk:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 60
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          name: library
+          path: compiler
+          run-id: 52575280698
+          github-token: ${{ github.token }}
+      - name: Test the cache with the matching Mac compiler and library
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          mkdir -p rattle/build
+          cp compiler/rattle{,.dylib} rattle/build/
+          chmod +x rattle/build/rattle
+          rattle/build/rattle --version
+          brew install --quiet coreutils bash gnu-sed grep findutils > /dev/null
+          prefix=$(brew --prefix)
+          for it in coreutils gnu-sed grep findutils; do PATH=$prefix/opt/$it/libexec/gnubin:$PATH; done
+          PATH=$prefix/bin:$PATH
+          /usr/bin/env bash --version
+          cd rattle
+          bazelisk test --noshow_progress --test_output=all --test_env=PATH="$PATH" //tests/unproved:kept_sessions_test
