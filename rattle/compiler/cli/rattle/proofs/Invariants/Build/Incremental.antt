@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: name the loop that serves edits.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Incremental {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -7,4 +8,4 @@ from Prim.Native.Nat use ◌-◌
 use Rattle.rattle.crate.given {𝓁} as goal
 
 abbrev pub build-incremental-impl-Build-serve : goal.build-incremental-impl-Build-serve-given {0}
-build-incremental-impl-Build-serve = record { loop-self = λ now. Unit }
+build-incremental-impl-Build-serve = record { builds = λ now. Unit }
