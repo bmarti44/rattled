@@ -1,52 +1,105 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# Disposable comparison of kept and clean proofs. No publishing or runner registration.
 name: Diff
-
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
+        description: Name for this comparison
+        default: edits
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  producer:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 115
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Build the compiler
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          grep --max-count=1 'model name' /proc/cpuinfo
+          tools/ci/get-compiler . trial
+          echo "USE_BAZEL_VERSION=$(cat rattle/.bazelversion)" >> "$GITHUB_ENV"
+      - name: Make a release layout for the command line
+        run: |
+          cd rattle
+          bazelisk build //bazel:release
+          cp -RL bazel-bin/bazel/release build/release
+      - name: Compare the edits in the separate account
+        id: compare
+        run: |
+          tools/ci/outside setup
+          tools/ci/outside run /usr/bin/python3 -B "$PWD/tools/ci/cross-project.py" producer > "$RUNNER_TEMP/edits.log" 2>&1
+      - name: Collect the comparisons
+        if: always() && steps.compare.outcome != 'skipped'
+        run: tools/ci/outside take
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && steps.compare.outcome != 'skipped'
         with:
-          name: difference
-          path: difference
+          name: edits-producer
+          path: |
+            /outside/results
+            ${{ runner.temp }}/edits.log
+          retention-days: 5
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: arithmetic
+          path: /outside/results/next.proofs
+          if-no-files-found: error
+          retention-days: 5
+  consumer:
+    needs: producer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Build the compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep --max-count=1 'model name' /proc/cpuinfo
+          tools/ci/get-compiler . trial
+          echo "USE_BAZEL_VERSION=$(cat rattle/.bazelversion)" >> "$GITHUB_ENV"
+      - name: Make a release layout for the command line
+        run: |
+          cd rattle
+          bazelisk build //bazel:release
+          cp -RL bazel-bin/bazel/release build/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arithmetic
+          path: incoming
+      - name: Check that only one small text file crossed jobs
+        run: |
+          test -s incoming/next.proofs
+          test "$(find incoming -mindepth 1 -print)" = incoming/next.proofs
+          test ! -L incoming/next.proofs
+          test "$(wc -c < incoming/next.proofs)" -le 1048576
+      - name: Compare the edits in the separate account
+        id: compare
+        run: |
+          tools/ci/outside setup
+          tools/ci/outside run /usr/bin/python3 -B "$PWD/tools/ci/cross-project.py" consumer > "$RUNNER_TEMP/edits.log" 2>&1
+      - name: Collect the comparisons
+        if: always() && steps.compare.outcome != 'skipped'
+        run: tools/ci/outside take
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && steps.compare.outcome != 'skipped'
+        with:
+          name: edits-consumer
+          path: |
+            /outside/results
+            ${{ runner.temp }}/edits.log
+          retention-days: 5
