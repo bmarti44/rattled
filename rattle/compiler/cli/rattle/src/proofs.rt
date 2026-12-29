@@ -334,6 +334,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
     if !arguments.is_incremental {
         let outcome = check(arguments, &mut records, pool);
+        clear_failed(arguments, &outcome)?;
         if !records.again().is_empty() {
             let names = records.again().join(" ");
             disk::note(&format!("antt refused the first proofs of these, so the step ran again with others: {names}"))?;
@@ -347,11 +348,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let mut later: Option<Pool> = None;
     loop {
         let outcome = check(arguments, &mut records, later.as_ref().unwrap_or(pool));
-        if outcome.is_err() {
-            // Writing a theorem can fail after its first bytes.
-            arguments.check_writing(arguments.output)?;
-            disk::remove_old(arguments.output)?;
-        }
+        clear_failed(arguments, &outcome)?;
         let heard = match answer(&outcome, &records) {
             Ok(()) => incremental::wait_for_line(),
             Err(error) => Err(error),
@@ -370,10 +367,28 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             );
         }
         // Only another request ends the lifetime of this result. AnTT's cache stays in place.
-        arguments.check_writing(arguments.output)?;
-        disk::remove_old(arguments.output)?;
+        clear_theorem(arguments)?;
         later = Some(Pool::new(pool.threads()));
     }
+}
+
+#[never_panics]
+#[unconfined]
+fn clear_theorem(arguments: &Arguments<'_>) -> Result<(), String> {
+    arguments.check_writing(arguments.output)?;
+    disk::remove_old(arguments.output)
+}
+
+/// Writing a theorem can fail after its first bytes. If those can't be removed, report both errors and stop.
+#[never_panics]
+#[unconfined]
+fn clear_failed(arguments: &Arguments<'_>, outcome: &Result<(), String>) -> Result<(), String> {
+    if let Err(reason) = outcome {
+        if let Err(error) = clear_theorem(arguments) {
+            return Err(format!("{reason}\n{error}"));
+        }
+    }
+    Ok(())
 }
 
 /// Runs again if antt has refused a proof that may pass in another form. As with antt's own second attempts, that
