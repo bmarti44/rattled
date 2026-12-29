@@ -938,10 +938,27 @@ impl Records {
             self.again = Vec::new();
             self.met = BTreeSet::new();
             // A run that ended in any other way, as over files that had changed again, says nothing for them.
-            if let Some(mut aside) = self.aside.take() {
+            if let Some(aside) = self.aside.take() {
                 if aside.are_right {
-                    self.items.append(&mut aside.items);
-                    self.shared.append(&mut aside.shared);
+                    let Aside {
+                        items,
+                        shared,
+                        errors: _,
+                        compared_over: _,
+                        are_right: _,
+                    } = aside;
+                    // Restore a whole map by moving it. Insert a subset one entry at a time so the compiler
+                    // has no need of the recursive B-tree merge, even when two key ranges are disjoint.
+                    if self.items.is_empty() {
+                        self.items = items;
+                    } else {
+                        self.items.extend(items);
+                    }
+                    if self.shared.is_empty() {
+                        self.shared = shared;
+                    } else {
+                        self.shared.extend(shared);
+                    }
                 }
             }
         }
