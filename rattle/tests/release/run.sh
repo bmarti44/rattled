@@ -125,6 +125,10 @@ echo 'pub fn two() -> u8 { low::one() + 1 }' > several/middle.rt
 echo 'fn main() -> u8 { middle::two() + low::one() }' > several/src/main.rt
 printf '# Those below first.\nlow=low/lib.rt\n\nmiddle=middle.rt,low\nas_named=src/main.rt,low,middle' > several/crates
 runs 3 "" "$note" rattle-run --unproved several
+cp several/crates automatic
+printf 'low=low/lib.rt,core\nmiddle=middle.rt,low,std\nas_named=src/main.rt,core,low,middle,std\n' > several/crates
+runs 3 "" "$note" rattle-run --unproved several
+mv automatic several/crates
 runs 3 "" "$note" env XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" --unproved several
 if [ -e home/.cache ]; then fails "without the option, it keeps finished code"; fi
 cached() { env -u XDG_STATE_HOME XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" --unproved --disk-cache=on several; }
