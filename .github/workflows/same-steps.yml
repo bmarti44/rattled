@@ -1,0 +1,31 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+#
+# A trial: counts which steps of the ARM64 jobs another job of the same run does too. It runs none of them.
+
+name: Same steps, a trial
+
+on:
+  push:
+    branches: [trial/same-steps]
+
+permissions:
+  contents: read
+
+jobs:
+  count:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - run: |
+          mkdir -p rattle/build && touch rattle/build/{rattle,antt,image} # nothing runs them
+          python3 -B tools/ci/same_steps.py
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: same-steps
+          path: same-steps.json.gz
