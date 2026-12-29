@@ -10,7 +10,7 @@ use crate::shelves::{self, Shelved};
 use base::ItemId;
 use codegen::BuildError;
 use mir::PackedFunction;
-use mir_library::{Bodies, Visible};
+use mir_library::Bodies;
 use object::Code;
 use specializer::Library;
 use std::collections::{HashMap, HashSet};
@@ -63,8 +63,7 @@ impl Selection {
         let mut linked = Vec::new();
         for bodies in own.crates {
             for item in bodies.linked() {
-                pending.push(item.id);
-                item.add_mentioned(Visible::All, &mut pending);
+                item.add_named_in_program(&mut pending);
                 linked.push(item.clone());
             }
             for item in bodies.declarations() {
@@ -95,7 +94,8 @@ impl Selection {
         let (mut code, mut data) = (Vec::new(), Vec::new());
         while let Some(id) = pending.pop() {
             if let Some(item) = functions.remove(&id) {
-                item.add_mentioned(Visible::All, &mut pending);
+                // A joined build has only a count and hint in each summary. Read the actual function.
+                item.add_named_in_program(&mut pending);
                 code.push(item.clone());
             }
             if let Some(item) = declarations.remove(&id) {

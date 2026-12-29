@@ -279,6 +279,7 @@ END
     count_drafts
     if [[ $(uname -m) == x86_64 ]]; then
         ((drafts < all_drafts)) || fail 'the trial accepted the earlier linked calls'
+        grep -Eq '[1-9][0-9]* lower MIR changed' counted.said || fail 'the link missed the private helper'
     fi
     linked 2
     plain 'the first linked helper again' "$chain" 7
