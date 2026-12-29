@@ -52,6 +52,11 @@ several() {
   [ "$(sha256sum proved-{baseline,dev,o3}.exe | cut -d ' ' -f 1 | sort -u | wc -l)" = 3 ]
   [ ! -e unused ]
 
+  # A value is never the start of another executable's options, even in the options of a group.
+  step $depth "${together[@]}" --each --output --each --baseline
+  cmp proved-baseline.exe ./--each
+  rm ./--each
+
   together=(verdict "${logic[@]}" typing)
   refuses "only an executable's own options, so \`--threads\`" $depth "${together[@]}" --each --threads 1
   refuses "only an executable's own options, so \`typing\`" $depth "${together[@]}" --each typing
@@ -98,6 +103,10 @@ for depth in 12 160; do
   refuses 'nests too deeply' $((depth - 1)) object --baseline app.rt
 
   step $depth mir mir app.rt
+  step $depth mir --each app.rt
+  cmp mir ./--each
+  rm ./--each
+  refuses 'only a verdict with no' $depth mir app.rt --each
   step $depth object object --baseline app.rt
   step $depth bodies bodies app.rt
   step $depth export export bodies

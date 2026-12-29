@@ -557,9 +557,6 @@ impl<'a> Arguments<'a> {
     /// Checks what these arguments and those for the same verdict's other executables may not be together.
     #[unconfined]
     pub fn check_twins(&self, twins: &[Arguments<'a>]) -> Result<(), String> {
-        if twins.is_empty() {
-            return Ok(());
-        }
         if !matches!(self.step, Step::Verdict) || self.image.is_some() || self.writes_mir {
             return Err(String::from(
                 "error: only a verdict with no `--image` and no `--mir` takes `--each`",
@@ -841,29 +838,37 @@ impl<'a> Arguments<'a> {
             "--threads" => self.threads = Some(parse_count(value)?),
             "--disk-cache" => self.disk_cache = Some(parse_disk_cache(value)?),
             "--seed" => self.seed = Some(parse_amount(value)?),
-            "--baseline" | "--help" | "--unproved" | "--unchecked" | "--proved" | "--incremental"
-            | "--keeps-proofs" | "--watch" | "--untracked" | "--tests"
-            | "--sliced" | "--whole-crates" | "--mir" | "--whole-program" | "--notes" | "--trial" | "--no-callees"
-            | "--explain" | "--no-fallback" => return Err(format!("error: `{option}` takes no value")),
+            _ if takes_no_value(option) => return Err(format!("error: `{option}` takes no value")),
             _ => set_effort(&mut self.effort, option, value)?,
         }
         Ok(())
     }
 }
 
-/// The words for a step's first output, and for each other one: all before the first `--each`, and then its own.
+/// These options have no word after them that could be the literal file name `--each`.
+fn takes_no_value(option: &str) -> bool {
+    matches!(option,
+        "--baseline" | "--help" | "--unproved" | "--unchecked" | "--proved" | "--incremental"
+        | "--keeps-proofs" | "--watch" | "--untracked" | "--tests"
+        | "--sliced" | "--whole-crates" | "--mir" | "--whole-program" | "--notes" | "--trial" | "--no-callees"
+        | "--explain" | "--no-fallback"
+    )
+}
+
+/// The words for a step's first output and each other one, and whether even a single group began with `--each`.
 ///
 /// So [`Arguments::parse`] checks each as if it had a step for itself. Its own can't change what is proved.
-pub fn words_of_each(words: &[String]) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
+pub fn words_of_each(words: &[String]) -> Result<(Vec<String>, Vec<Vec<String>>, bool), String> {
     let (mut shared, mut all): (Vec<String>, Vec<Vec<String>>) = (Vec::new(), Vec::new());
     let mut is_value = false;
     for word in words {
-        if word.as_str() == "--each" {
+        if !is_value && word.as_str() == "--each" {
             all.push(shared.clone());
             is_value = false;
             continue;
         }
         let Some(own) = all.last_mut() else {
+            is_value = !is_value && word.starts_with("--") && !word.contains("=") && !takes_no_value(word.as_str());
             shared.push(word.clone());
             continue;
         };
@@ -877,9 +882,10 @@ pub fn words_of_each(words: &[String]) -> Result<(Vec<String>, Vec<Vec<String>>)
         own.push(word.clone());
     }
 
+    let had_each = !all.is_empty();
     let mut all = all.into_iter();
     let first = all.next().unwrap_or(shared);
-    Ok((first, all.collect()))
+    Ok((first, all.collect(), had_each))
 }
 
 /// Refuses what all outputs of a verdict share, and says whether the option's value is the next word.

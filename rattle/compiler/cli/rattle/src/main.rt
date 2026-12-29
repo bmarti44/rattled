@@ -82,7 +82,7 @@ fn run() -> Result<(), String>
         return print(&format!("its prover: {}\n", antt::build().join("")));
     }
 
-    let (first, others) = words_of_each(&words)?;
+    let (first, others, had_each) = words_of_each(&words)?;
     let mut arguments = Arguments::parse(&first)?;
     arguments.has_twins = !others.is_empty();
     let mut twins = Vec::new();
@@ -91,7 +91,9 @@ fn run() -> Result<(), String>
         twin.has_twins = true;
         twins.push(twin);
     }
-    arguments.check_twins(&twins)?;
+    if had_each {
+        arguments.check_twins(&twins)?;
+    }
 
     disk::remove_old_output(arguments.output)?;
     for twin in &twins {
