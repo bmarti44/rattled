@@ -58,11 +58,19 @@ TRIALS = {
     f"try ({system})": OFFLINE | ({VERDICT} if system.startswith("ubuntu-24.04") else set())
     for system in ("ubuntu-22.04", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "macos-26")
 }
+MAC_VERDICT = {
+    "macos / verdict": {
+        "Ask for a verdict about a program for macOS, and for some that it has to refuse",
+        "Ask for a verdict on a program for macOS that starts threads",
+    },
+    "macos / run-proved (macos-15)": {"Run the program with threads, if it is the file that has the verdict"},
+    "macos / run-proved (macos-26)": {"Run the program with threads, if it is the file that has the verdict"},
+}
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
 LATER = {
     3: [
-        "No verdict of a whole program on macOS (Phase 7) or on ARM64 Linux (Phase 8) is read here",
+        "No verdict of a whole program on ARM64 Linux (Phase 8) is read here",
         "Programs with threads have a verdict on macOS and ARM64 Linux only from a checkout (Phase 9)",
     ],
     4: ["A release's recheck doesn't cover ARM64 or macOS (Phases 7 and 8)"],
@@ -117,6 +125,7 @@ class Run:
         self.file, self.attempt = PurePosixPath(said["path"].partition("@")[0]).name, said["run_attempt"]
         self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
         self.wrong, self.archives, self.offline, self.fresh = [], {}, set(), set()
+        self.mac_verdict, self.ordered = set(), set()
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
         if said["event"] not in ("workflow_dispatch", "push", "schedule") or said["head_repository"]["full_name"] != REPOSITORY:
@@ -135,14 +144,18 @@ class Run:
             if job["conclusion"] == "success"
             and any(step["name"] == FRESH and step["conclusion"] == "success" for step in job.get("steps", ()))
         }
+
         # A green trial used to mean that rattle-run refused to make a proved program on a Mac.
-        self.offline = {
-            job["name"]
-            for job in jobs
-            if job["name"] in TRIALS
-            and job["conclusion"] == "success"
-            and TRIALS[job["name"]].issubset(step["name"] for step in job.get("steps", ()) if step["conclusion"] == "success")
-        }
+        def passed(required):
+            return {
+                job["name"]
+                for job in jobs
+                if job["name"] in required
+                and job["conclusion"] == "success"
+                and required[job["name"]].issubset(step["name"] for step in job.get("steps", ()) if step["conclusion"] == "success")
+            }
+
+        self.offline, self.mac_verdict = passed(TRIALS), passed(MAC_VERDICT)
         self.gate = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == GATE]
         kept = {step["name"]: step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] in KEEPS}
         if self.file == "tests.yml" and kept != dict.fromkeys(KEEPS, "success"):
@@ -161,23 +174,28 @@ class Run:
             self.wrong.append(f"{self.name} has no log any more")
             return
         self.compilers = set(re.findall(r"\b([0-9a-f]{64})  (?:rattle/)?build/rattle\s*$", log, re.MULTILINE))
+        # The Mac job writes this sum beside the ordinary compiler's. ARM64 Linux's file is called whole.ordered.
+        self.ordered = set(re.findall(r"\b([0-9a-f]{64})  rattle\.ordered\s*$", log, re.MULTILINE))
         for digest, name in re.findall(r"\b([0-9a-f]{64})  (rattled-\S+)\s*$", log, re.MULTILINE):
             self.archives.setdefault(name, set()).add(digest)
         self.built = set(re.findall(r"The compiler for commit ([0-9a-f]{40}), with inputs", log))
 
-    def artifact(self, name):
-        """The folder with what is worth keeping of an artifact."""
+    def download(self, name):
         found = self.artifacts.get(name)
         if not found or found["expired"]:
             raise Gone(f"{self.name} has no artifact `{name}` any more")
+        try:
+            content = self.github.bytes(f"actions/artifacts/{found['id']}/zip")
+        except Gone:
+            raise Gone(f"{self.name} has no artifact `{name}` any more") from None
+        return zipfile.ZipFile(io.BytesIO(content))
+
+    def artifact(self, name):
+        """The folder with what is worth keeping of an artifact."""
         folder = self.folder / name.partition("-")[0] / name
         if not folder.exists():
-            try:
-                content = self.github.bytes(f"actions/artifacts/{found['id']}/zip")
-            except Gone:
-                raise Gone(f"{self.name} has no artifact `{name}` any more") from None
-            folder.mkdir(parents=True)
-            with zipfile.ZipFile(io.BytesIO(content)) as file:
+            with self.download(name) as file:
+                folder.mkdir(parents=True)
                 for member in file.namelist():
                     if member.endswith(KEPT):
                         file.extract(member, folder)
@@ -214,6 +232,8 @@ class Report:
             if run.file == "release.yml":
                 kept["offline"] = sorted(run.offline)
                 kept["fresh"] = sorted(run.fresh)
+                kept["mac_verdict"] = sorted(run.mac_verdict)
+                kept["ordered"] = sorted(run.ordered)
             (run.folder / "run.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
         # Those that nobody gave are named, so that none can be left out in silence.
         self.others = [it for it in github.all(f"actions/runs?head_sha={commit}", "workflow_runs") if it["id"] not in numbers]
@@ -490,6 +510,54 @@ class Report:
             row.facts.append(
                 f"{len(crates)} targets with the proofs of ARM64's crates passed, and none is the verdict on one program"
             )
+        if release := self.run(row, "release.yml"):
+            self.mac_counter(row, release)
+
+    def mac_counter(self, row, run):
+        """The verdict of verdict.sh from the checkout, and the executable that two Macs ran."""
+        green = row.needs("macos / compiler" in run.fresh, f"{run.name} lacks a fresh build in `macos / compiler`")
+        for job in MAC_VERDICT:
+            green &= row.needs(job in run.mac_verdict, f"{run.name} lacks the verdict test in `{job}`")
+        green &= row.needs(len(run.ordered) == 1, f"{run.name} doesn't name one compiler with ordered loads for macOS")
+        if not green:
+            return
+        with run.download("threaded") as file:
+            complete = all(file.namelist().count(name) == 1 for name in ("counter", "output", "status"))
+            if not row.needs(complete, f"{run.name} lacks the program, verdict or status in `threaded`"):
+                return
+            digest = hashlib.sha256(file.read("counter")).hexdigest()
+            status = file.read("status").decode(errors="replace").strip()
+            page = file.read("output").decode(errors="replace")
+        # Keep the statement alongside our own hash, without adding a program to the release.
+        kept = {"sha256": digest, "status": status, "verdict": page}
+        (run.folder / "counter.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
+        lines = page.splitlines()
+
+        def field(name):
+            values = [line.removeprefix(name) for line in lines if line.startswith(name)]
+            return values[0] if len(values) == 1 else ""
+
+        # The statement has to include both what macOS promises and what is assumed about threads.
+        target = (ROOT / "rattle/targets/aarch64-macos/verdict.txt").read_text(encoding="utf-8").splitlines()
+        for heading in ("page: ", "page with ordered loads: "):
+            words = [line.removeprefix(heading) for line in target if line.startswith(heading)]
+            if not row.needs(words and "\n".join(words) in page, f"{run.name} lacks assumptions in the macOS verdict"):
+                return
+        checked = "accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
+        ready = (
+            lines[:1] == ["VERDICT for //tests/programs/counter:counter"]
+            and not any(line.startswith("NO VERDICT") for line in lines)
+            and field("source: ") == f"commit {self.commit}"
+            and field("compiler: ").startswith(f"SHA-256 {next(iter(run.ordered))},")
+            and field("target: ").startswith("aarch64-macos, as the compiler says,")
+            and field("executable: ").endswith(f"/counter, SHA-256 {digest}")
+            and field("proof: ") == checked
+            and field("axioms: ") == "none"
+            and "note: the program loads in order, so that it may start threads" in lines
+            and status == "200"
+        )
+        if row.needs(ready, f"{run.name} lacks a matching verdict for `counter` on macOS"):
+            row.facts.append(f"from a checkout, `counter` has a verdict and ran on macOS 15 and 26, SHA-256 `{digest}`")
 
     def row_4(self, row):
         source = self.run(row, "compiler.yml")

@@ -25,6 +25,8 @@ import random_tests  # noqa: E402
 import ready  # noqa: E402
 
 COMMIT, OTHER, COMPILER = "c" * 40, "d" * 40, "a" * 64
+ORDERED = "b" * 64
+COUNTER = hashlib.sha256(b"the program").hexdigest()
 FILES = {"antt": "1" * 64, "install.sh": "2" * 64}
 FILES |= {"rattled-1.0.0-x86_64-linux.tar.zst": "3" * 64, "rattled-1.0.0-aarch64-linux.tar.zst": "4" * 64}
 FILES["rattled-1.0.0-aarch64-macos.tar.xz"] = "5" * 64
@@ -54,6 +56,23 @@ def step(workflow, name):
     text = (ROOT / f".github/workflows/{workflow}.yml").read_text(encoding="utf-8")
     text = text.partition(f"- name: {name}\n")[2].partition("        run: |\n")[2]
     return re.match(r"(?: {10}.*\n|\n)+", text)[0]
+
+
+def threaded():
+    text = (ROOT / "rattle/targets/aarch64-macos/verdict.txt").read_text(encoding="utf-8")
+    assumptions = "\n".join(re.findall(r"^page(?: with ordered loads)?: (.*)$", text, re.M))
+    page = f"""VERDICT for //tests/programs/counter:counter
+source: commit {COMMIT}
+compiler: SHA-256 {ORDERED}, which may be of another commit, and isn't itself verified
+target: aarch64-macos, as the compiler says, and the formal claim has its record
+executable: /somewhere/counter, SHA-256 {COUNTER}
+{assumptions}
+proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all
+  100 items of the files that it rests on. That it says what the source does is the compiler's word.
+axioms: none
+note: the program loads in order, so that it may start threads
+"""
+    return {"counter": "the program", "output": page, "status": "200\n"}
 
 
 def night():
@@ -106,12 +125,16 @@ class Pretended:
                 f"ran-programs-{i}.json": ran,
                 f"results-programs-{i}.json": {label: PASSED | {"runs": 1} for label in labels},
             }
-        self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}} | arm64)
+        proved += ",macos / verdict,macos / run-proved (macos-15),macos / run-proved (macos-26)"
+        self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}, "threaded": threaded()} | arm64)
+        self.logs[RELEASE] += f"2027-01-01 {ORDERED}  rattle.ordered\n"
         for job in self.jobs[RELEASE]:
             if job["name"].endswith(" / compiler"):
                 job["steps"] = [{"name": ready.FRESH, "conclusion": "success"}]
             if job["name"].startswith("try "):
                 job["steps"] = [{"name": name, "conclusion": "success"} for name in sorted(ready.TRIALS[job["name"]])]
+            if job["name"] in ready.MAC_VERDICT:
+                job["steps"] = [{"name": name, "conclusion": "success"} for name in sorted(ready.MAC_VERDICT[job["name"]])]
         # What ran on main, and what has changed since. AnTT hadn't, so its tests didn't run on a Mac then.
         self.last = {file: {"id": 70 + number, "head_sha": OTHER, "conclusion": "success"} for number, file in enumerate(native)}
         self.last_jobs = {70: mac, 71: native[ARM]}
@@ -228,11 +251,12 @@ class Ready(unittest.TestCase):
         self.assertNotIn("](../", text)
         twice = "8 jobs of macos.yml passed both in Run 3 (release.yml) and in run 70 (macos.yml) on main"
         only = "antt-build, antt-tests (1), antt-tests (2), antt-tests (3), pack-macos (1), pack-macos (2)"
-        only += ", tests (programs 1/2), tests (programs 2/2)"
+        only += ", run-proved (macos-15), run-proved (macos-26), tests (programs 1/2), tests (programs 2/2), verdict"
         self.assertIn(f"{twice}, and only in the first {only};", text)
         self.assertIn("2 tests without proofs on macOS passed", text)
         self.assertIn("2 interpreter tests on macOS passed", text)
         self.assertIn("4 tests that run a program on macOS passed", text)
+        self.assertIn(f"`counter` has a verdict and ran on macOS 15 and 26, SHA-256 `{COUNTER}`", text)
         self.assertEqual(github.fresh, ["arm64 / compiler", "macos / compiler"])
         self.assertIn("5 systems installed the files and proved and ran programs offline", text)
         self.assertEqual(github.offline, sorted(job["name"] for job in github.jobs[RELEASE] if job["name"].startswith("try ")))
@@ -268,7 +292,7 @@ class Ready(unittest.TestCase):
                     else:
                         trial["steps"][0]["conclusion"] = "skipped"
                     failed, _ = self.judged(github)
-                    self.assertEqual(set(failed), {2, 5} if name == "macos" else {5})
+                    self.assertEqual(set(failed), {2, 3, 5} if name == "macos" else {5})
                     self.assertTrue(any(job in reason for reason in failed[5]))
 
     def test_every_system_has_to_prove_programs_with_the_release_it_installed(self):
@@ -307,8 +331,8 @@ class Ready(unittest.TestCase):
                         else:
                             github.last_jobs[number].remove(name)
                         failed, _ = self.judged(github)
-                        needs_mac = release and number == 70 and name in ("compiler", "all-tests")
-                        self.assertEqual(set(failed), {2, 5} if needs_mac else {5})
+                        needed = {"compiler": {2, 3, 5}, "all-tests": {2, 5}} if release and number == 70 else {}
+                        self.assertEqual(set(failed), needed.get(name, {5}))
                         self.assertTrue(any(name in reason for reason in failed[5]))
         github = copy.deepcopy(self.good)
         github.last_jobs[70].append("antt-tests (1)")
@@ -401,6 +425,58 @@ class Ready(unittest.TestCase):
                 wanted = "interpreter tests" if labels == INTERPRETED else labels[0]
                 self.assertTrue(any(wanted in reason for reason in missing[2]), missing)
 
+    def test_the_mac_verdict_matches_the_whole_program_and_both_runs(self):
+        def missing(github, words):
+            with tempfile.TemporaryDirectory() as folder:
+                report = ready.Report(github, COMMIT, PROBLEMS, Path(folder), None, None, [TESTS, RELEASE])
+                row = ready.Row(3)
+                report.row_3(row)
+            self.assertTrue(any(words in reason for reason in row.missing), row.missing)
+            self.assertFalse(any("counter" in fact for fact in row.facts), row.facts)
+
+        for job, steps in ready.MAC_VERDICT.items():
+            for name in steps:
+                with self.subTest(job=job, name=name):
+                    workflow = (ROOT / MACOS).read_text(encoding="utf-8")
+                    self.assertIn(f"- name: {name}\n", workflow)
+                    github = copy.deepcopy(self.good)
+                    trial = next(it for it in github.jobs[RELEASE] if it["name"] == job)
+                    next(it for it in trial["steps"] if it["name"] == name)["conclusion"] = "skipped"
+                    missing(github, job)
+
+        for key, old, new in [
+            ("output", "counter:counter", "hello:hello"),
+            ("output", COMMIT, OTHER),
+            ("output", ORDERED, COMPILER),
+            ("output", "aarch64-macos", "aarch64-linux"),
+            ("output", COUNTER, "0" * 64),
+            ("output", "both kernels", "one kernel"),
+            ("output", "axioms: none", "axioms: something"),
+            ("output", "axioms: none", "axioms: none\naxioms: something"),
+            ("output", "loads in order", "might load in order"),
+            ("counter", "program", "other one"),
+            ("status", "200", "0"),
+        ]:
+            with self.subTest(field=key, changed=old):
+                github = copy.deepcopy(self.good)
+                files = github.artifacts[RELEASE]["threaded"]
+                self.assertIn(old, files[key])
+                files[key] = files[key].replace(old, new)
+                missing(github, "matching verdict")
+
+        for key in ("counter", "status", "output"):
+            github = copy.deepcopy(self.good)
+            del github.artifacts[RELEASE]["threaded"][key]
+            missing(github, "in `threaded`")
+        github = copy.deepcopy(self.good)
+        files = github.artifacts[RELEASE]["threaded"]
+        files["output"] = files["output"].replace("Apple's loader", "A loader")
+        missing(github, "lacks assumptions")
+        for changed in ("", f"{ORDERED}  rattle.ordered\n{COMPILER}  rattle.ordered"):
+            github = copy.deepcopy(self.good)
+            github.logs[RELEASE] = github.logs[RELEASE].replace(f"{ORDERED}  rattle.ordered", changed)
+            missing(github, "one compiler with ordered loads")
+
     def test_each_trouble_is_named_in_its_rows(self):
         def change(kind, number, *place, **values):
             def changed(it):
@@ -472,7 +548,7 @@ class Ready(unittest.TestCase):
         nothing, tests = lambda it: None, {2, 3, 5, 9}
         for name, trouble, given, rows, words in [
             ("no complete run", nothing, without(TESTS), tests, "No runs of tests.yml"),
-            ("no release run", nothing, without(RELEASE), {2, 4, 5, 6, 9}, "No runs of release.yml"),
+            ("no release run", nothing, without(RELEASE), {2, 3, 4, 5, 6, 9}, "No runs of release.yml"),
             ("no night", nothing, {"runs": RUNS[:6]}, {2, 7}, "No night was given"),
             ("a night too few", nothing, without(NIGHT), {7}, "it takes 9,000,000"),
             ("a night twice, for one too few", nothing, {"runs": [*without(NIGHT)["runs"], NIGHT + 1]}, {7}, "it takes 9,000,000"),
@@ -480,7 +556,7 @@ class Ready(unittest.TestCase):
             ("two runs", lambda it: it.add(9, "tests", "all tests"), {"runs": [*RUNS, 9]}, tests, "2 runs of tests.yml"),
             ("a red run", change("runs", TESTS, conclusion="failure"), {}, tests, "is red: failure"),
             ("a run that goes on", change("runs", PROJECTS, status="in_progress", conclusion=None), {}, {8}, "hasn't finished"),
-            ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {2, 4, 5, 6, 9}, "another commit, dddddddddd"),
+            ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {2, 3, 4, 5, 6, 9}, "another commit, dddddddddd"),
             ("another commit's night", change("runs", NIGHT, head_sha=OTHER), {}, {2, 7}, "another commit, dddddddddd"),
             (
                 "a finished compiler",
@@ -516,6 +592,7 @@ class Ready(unittest.TestCase):
             ("a part without results", lambda it: it.artifacts[TESTS].pop("part-2"), {}, tests, "lacks the results of a part"),
             ("a night's artifact is gone", lambda it: it.artifacts[NIGHT].update({"random-1": None}), {}, {2, 7}, "`random-1`"),
             ("no checksums", lambda it: it.artifacts[RELEASE].pop("sums-2"), {}, {4, 6, 9}, "`sums-2` any more"),
+            ("no Mac verdict", lambda it: it.artifacts[RELEASE].pop("threaded"), {}, {3}, "`threaded` any more"),
             ("no speed", lambda it: it.artifacts[SPEED].pop("speed"), {}, {0}, "`speed` any more"),
             ("a part of ARM64's", lambda it: it.artifacts[RELEASE].pop("others-1-1"), {}, {2, 5}, "lacks tests"),
             ("no run for Macs on main", lambda it: it.last.update({MACOS: None}), {}, {5}, "No run of macos.yml has ended"),
@@ -792,12 +869,16 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
 
     def test_the_evidence_has_what_github_deletes(self):
         with tempfile.TemporaryDirectory() as folder:
-            ready.Report(copy.deepcopy(self.good), COMMIT, PROBLEMS, Path(folder), None, None, [TESTS, FAULTS])
-            kept, faults = (
-                json.loads(Path(folder, f"evidence/{run}/run.json").read_text(encoding="utf-8")) for run in (TESTS, FAULTS)
+            report = ready.Report(copy.deepcopy(self.good), COMMIT, PROBLEMS, Path(folder), None, None, [TESTS, FAULTS, RELEASE])
+            report.row_3(ready.Row(3))
+            kept, faults, release = (
+                json.loads(Path(folder, f"evidence/{run}/run.json").read_text(encoding="utf-8")) for run in (TESTS, FAULTS, RELEASE)
             )
+            counter = json.loads(Path(folder, f"evidence/{RELEASE}/counter.json").read_text(encoding="utf-8"))
         self.assertEqual((kept["run"]["head_sha"], kept["jobs"]["all tests"], kept["compilers"]), (COMMIT, "success", [COMPILER]))
         self.assertEqual(faults["archives"], {name: [digest] for name, digest in FILES.items() if name.startswith("rattled-")})
+        self.assertEqual((release["ordered"], release["mac_verdict"]), ([ORDERED], sorted(ready.MAC_VERDICT)))
+        self.assertEqual(counter, {"sha256": COUNTER, "status": "200", "verdict": threaded()["output"]})
 
     def test_a_row_that_nothing_speaks_for_is_no_yes(self):
         with mock.patch.object(ready.Report, "row_8", lambda self, row: None):
