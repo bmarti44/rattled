@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe some of its definitions.
+// Changed by the Rattled project: a check can describe some of its definitions, and holds libraries back.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -94,6 +94,8 @@ pub struct Project {
     pub(crate) records: Records,
     pub(crate) libraries: Vec<Library>,
     pub(crate) exports: BTreeSet<String>,
+    /// The libraries of which no later check may see anything but these definitions.
+    pub(crate) held_back: BTreeMap<String, BTreeSet<String>>,
     pub(crate) reported_alone: BTreeSet<String>,
     pub(crate) indirect: BTreeSet<String>,
     /// The definitions whose bytes are wanted, each after antt's name for its module.
@@ -297,6 +299,14 @@ impl Project {
     /// Puts a library of files or a generated one in the interface that the check returns.
     pub fn export(&mut self, path: &Path) {
         self.exports.insert(path.0.join(JOINER));
+    }
+
+    /// Has the check fail if the interface would have anything of this library but the definitions that `but`
+    /// names, even through what an exported one mentions. The error has no location, and says `held back: ` and
+    /// the name of what it found. It is an error too if the project has no such library.
+    pub fn hold_back(&mut self, path: &Path, but: &Path) {
+        let but = but.names().iter().cloned().collect();
+        self.held_back.insert(path.0.join(JOINER), but);
     }
 
     /// Marks a library that others build on. If a marked one has errors, no unmarked one's are reported.
@@ -541,7 +551,7 @@ impl Project {
         libraries.any(|library| library.name == name && is_wanted(&library.source))
     }
 
-    fn has_library(&self, name: &str) -> bool {
+    pub(crate) fn has_library(&self, name: &str) -> bool {
         self.libraries.iter().any(|library| library.name == name)
     }
 
