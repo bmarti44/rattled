@@ -15,12 +15,20 @@ from pathlib import Path
 import pinned
 
 
+def resolved(path):
+    """A symlink loop is a failed check, including on Python 3.9 where it raises RuntimeError."""
+    try:
+        return path.resolve(strict=True)
+    except RuntimeError as trouble:
+        raise ValueError(f"cannot resolve {path}: {trouble}") from trouble
+
+
 def copy_sources(tree, folder):
     """Include edits that aren't committed and keep links between source folders. Leave out ignored builds."""
     for name in tree.names("ls-files", "--cached", "--others", "--exclude-standard"):
         source, target = tree.root / name, folder / name
         if source.is_symlink():
-            if Path(os.readlink(source)).is_absolute() or not source.resolve().is_relative_to(tree.root):
+            if Path(os.readlink(source)).is_absolute() or not resolved(source).is_relative_to(tree.root):
                 raise ValueError(f"{name} would lead out of the copy")
         elif not source.is_file():
             continue  # removed in the working tree
@@ -46,22 +54,44 @@ def environment(scratch):
     return env
 
 
+def step(command, cwd, env):
+    """The failure and its output, or None."""
+    words = shlex.join(map(str, command))
+    print(f"== {words}", flush=True)
+    start = time.monotonic()
+    try:
+        result = subprocess.run(
+            command, cwd=cwd, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        )
+    except subprocess.CalledProcessError as trouble:
+        return str(trouble), trouble.stdout
+    except OSError as trouble:
+        return f"{words}: {trouble}", None
+    if result.stdout:
+        print(result.stdout.rstrip() if command[-1] == "--version" else "\n".join(result.stdout.splitlines()[-3:]))
+    print(f"  {time.monotonic() - start:.1f} seconds", flush=True)
+    return None
+
+
 def check(tree):
     """Only ./dev check --mac-compiler asks for this. It runs code of the checkout, so only use it on a trusted change."""
     if sys.platform != "darwin" or platform.machine() != "arm64":
         return ["--mac-compiler needs an Apple Silicon Mac"]
-    seed = (tree.root / "rattle/build/rattle").resolve()
-    library = seed.with_name("rattle.dylib")
-    if not seed.is_file() or not os.access(seed, os.X_OK) or not library.is_file():
-        return ["--mac-compiler needs an executable rattle/build/rattle and its rattle.dylib beside it"]
-    # whole.sh installs the new pair, and the tests of programs edit the build rules. Both act only on the copy.
-    with tempfile.TemporaryDirectory() as scratch:
-        scratch = Path(scratch).resolve()
-        folder = scratch / "checkout"
-        build = folder / "rattle/build"
-        whole = folder / "rattle/targets/aarch64-macos/tests/whole.sh"
-        runner = folder / "rattle/targets/aarch64-linux/tests/run.py"
-        try:
+    failures = []
+    try:
+        seed = tree.root / "rattle/build/rattle"
+        if seed.is_symlink():
+            seed = resolved(seed)
+        library = seed.with_name("rattle.dylib")
+        if not seed.is_file() or not os.access(seed, os.X_OK) or not library.is_file():
+            return ["--mac-compiler needs an executable rattle/build/rattle and its rattle.dylib beside it"]
+        # whole.sh installs the new pair, and the tests of programs edit the build rules. Both act only on the copy.
+        with tempfile.TemporaryDirectory() as scratch:
+            scratch = resolved(Path(scratch))
+            folder = scratch / "checkout"
+            build = folder / "rattle/build"
+            whole = folder / "rattle/targets/aarch64-macos/tests/whole.sh"
+            runner = folder / "rattle/targets/aarch64-linux/tests/run.py"
             env = environment(scratch)
             copy_sources(tree, folder)
             build.mkdir()
@@ -75,25 +105,13 @@ def check(tree):
             ]
             try:
                 for command in commands:
-                    print(f"== {' '.join(map(str, command))}", flush=True)
-                    start = time.monotonic()
-                    result = subprocess.run(
-                        command,
-                        cwd=folder,
-                        env=env,
-                        check=True,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        text=True,
-                        errors="replace",
-                    )
-                    print(result.stdout.rstrip() if command[-1] == "--version" else "\n".join(result.stdout.splitlines()[-3:]))
-                    print(f"  {time.monotonic() - start:.1f} seconds", flush=True)
+                    if failure := step(command, folder, env):
+                        failures.append(failure)
+                        break
             finally:
-                # Its server belongs to this temporary workspace.
-                subprocess.run(["bazelisk", "shutdown"], cwd=build.parent, env=env, check=True)
-        except subprocess.CalledProcessError as trouble:
-            return [str(trouble), trouble.stdout or ""]
-        except (OSError, ValueError) as trouble:
-            return [str(trouble)]
-    return []
+                if failure := step(["bazelisk", "shutdown"], build.parent, env):
+                    failures.append(failure)
+    except (OSError, ValueError, subprocess.CalledProcessError) as trouble:
+        failures.append((str(trouble), None))
+    # check.py prints the first 30 lines. Keep both failures visible even if Bazel has a long log.
+    return [message for message, _ in failures] + [log for _, log in failures if log]

@@ -44,10 +44,11 @@ class Compiler(unittest.TestCase):
         self.tree = SimpleNamespace(root=self.root, names=mock.Mock(return_value=names), changed=names, git=lambda *_: "")
 
     def invoke(self, run):
+        tools = dict(HOME=str(self.home), PATH=str(self.host.parent), CARGO_HOME="cargo", RUSTUP_HOME="rustup", TOKEN="private")
         with (
             mock.patch.object(mac_compiler.sys, "platform", "darwin"),
             mock.patch.object(mac_compiler.platform, "machine", return_value="arm64"),
-            mock.patch.dict(os.environ, PATH=str(self.host.parent), HOME=str(self.home), TOKEN="private"),
+            mock.patch.object(mac_compiler.pinned, "environment", return_value=tools),
             mock.patch.object(subprocess, "run", side_effect=run),
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -62,7 +63,7 @@ class Compiler(unittest.TestCase):
             steps.append(command[-1])
             if command[-1] == "shutdown":
                 self.assertEqual(cwd, self.copy / "rattle")
-                return
+                return subprocess.CompletedProcess(command, 0, stdout="")
             self.copy = cwd
             self.assertNotEqual(cwd, self.root)
             self.assertEqual((cwd / "rattle/new.rt").read_text(), "edited")
@@ -104,6 +105,8 @@ class Compiler(unittest.TestCase):
         def run(command, *, env, **_):
             wrapper = Path(shutil.which("bazelisk", path=env["PATH"]))
             self.assertEqual(env["HOME"], str(self.home))
+            self.assertEqual(env["CARGO_HOME"], "cargo")
+            self.assertEqual(env["RUSTUP_HOME"], "rustup")
             self.assertEqual(wrapper.parent.parent, Path(env["TMPDIR"]))
             base = wrapper.parent.parent / "bazel"
             args = shlex.split(wrapper.read_text().splitlines()[1])
@@ -138,6 +141,51 @@ class Compiler(unittest.TestCase):
     def test_a_missing_bazelisk(self):
         self.host.unlink()
         self.assertIn("bazelisk", self.invoke(self.fail)[0])
+
+    def test_a_failed_shutdown_keeps_the_first_failure_and_both_logs(self):
+        for first in ("build", "1/1", None):
+            steps = []
+
+            def fail(command, *, env, first=first, steps=steps, **_):
+                self.scratch = Path(env["TMPDIR"])
+                steps.append(command[-1])
+                if command[-1] == first:
+                    raise subprocess.CalledProcessError(1, command, output="the original error\n" * 40)
+                if command[-1] == "shutdown":
+                    raise subprocess.CalledProcessError(2, command, output="server still running")
+                return subprocess.CompletedProcess(command, 0, stdout="")
+
+            with self.subTest(first=first):
+                messages = self.invoke(fail)
+                self.assertEqual(steps[-1], "shutdown")
+                self.assertFalse(self.scratch.exists())
+                if first:
+                    self.assertIn(first, messages[0])
+                    self.assertIn("the original error", messages[2])
+                self.assertIn("shutdown", messages[1 if first else 0])
+                self.assertEqual(messages[-1], "server still running")
+
+    def test_a_shutdown_that_cannot_start_also_reports_the_build_error(self):
+        def fail(command, **_):
+            if command[-1] == "shutdown":
+                raise OSError("missing tool")
+            raise subprocess.CalledProcessError(1, command, output="build log")
+
+        build, shutdown, log = self.invoke(fail)
+        self.assertIn("build", build)
+        self.assertIn("bazelisk shutdown: missing tool", shutdown)
+        self.assertEqual(log, "build log")
+
+    def test_a_loop_in_a_source_or_in_the_starting_pair(self):
+        with mock.patch.object(Path, "resolve", side_effect=RuntimeError("Symlink loop")):
+            self.assertIn("Symlink loop", self.invoke(self.fail)[0])
+        for name in ("new.rt", "build/rattle"):
+            link = self.root / "rattle" / name
+            link.unlink()
+            link.symlink_to(link.name)
+            with self.subTest(name=name):
+                self.assertIn(name, self.invoke(self.fail)[0])
+            link.unlink()
 
     def test_the_wrong_machine_a_link_out_or_a_missing_library(self):
         with mock.patch.object(mac_compiler.sys, "platform", "linux"):
