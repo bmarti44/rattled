@@ -15,8 +15,8 @@ GROUP is one of these:
               What proves the compiler isn't here.
   variants    the longest of those others, alone. Each part takes some of its programs
 
-All but a few programs are built as if none asked for a verdict, which saves days of proofs. A build with a verdict would
-refuse those that start a thread too. It changes the rules in this checkout for that.
+For all but a few programs this script turns off verdicts in the rules of this checkout. That saves days of proofs and lets
+the compiler with plain loads build programs that start threads. A verdict for one needs the compiler with ordered loads.
 
 ARM64 may order the accesses of threads otherwise each time. So a test that starts one runs 200 times. The slowest run
 less often, as FEWER says. They run as often again as build/whole.ordered builds them, whose programs load in order.
