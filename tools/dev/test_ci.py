@@ -54,17 +54,29 @@ class Scripts(unittest.TestCase):
             build_image() {
                 trap 'echo stopped > image-ended; exit 0' TERM
                 echo ready > image
+                if [ "$signal" = image ]; then
+                    while [ ! -e busy ]; do sleep 0.01; done
+                    return 55
+                fi
+                if [ "$signal" = success ]; then return 0; fi
                 hold
             }
             optimize() {
                 while [ ! -e image ]; do sleep 0.01; done
                 if [ "$signal" = failed ]; then return 43; fi
+                if [ "$signal" = success ]; then echo "$2" >> finished; return 0; fi
                 trap 'echo stopped > stage-ended; exit 0' TERM
-                kill -s "$signal" "$$"
+                (
+                    trap 'sleep 0.3; echo stopped > worker-ended; exit 0' TERM
+                    echo yes > busy
+                    hold
+                ) >/dev/null 2>&1 &
+                while [ ! -e busy ]; do sleep 0.01; done
+                if [ "$signal" != image ]; then kill -s "$signal" "$$"; fi
                 hold
             }
         """
-        for how, status in (("TERM", 143), ("INT", 130), ("failed", 43)):
+        for how, status in (("TERM", 143), ("INT", 130), ("failed", 43), ("image", 55), ("success", 0)):
             with self.subTest(how=how), tempfile.TemporaryDirectory() as folder:
                 result = subprocess.run(
                     ["bash", "-c", stand_ins + together],
@@ -76,9 +88,16 @@ class Scripts(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertFalse(Path(folder, "timeout").exists())
-                self.assertTrue(Path(folder, "image-ended").exists())
+                if not status:
+                    self.assertEqual(
+                        Path(folder, "finished").read_text().splitlines(), ["build/stage3", "build/stage4", "build/stage5"]
+                    )
+                    continue
+                if how != "image":
+                    self.assertTrue(Path(folder, "image-ended").exists())
                 if how != "failed":
                     self.assertTrue(Path(folder, "stage-ended").exists())
+                    self.assertTrue(Path(folder, "worker-ended").exists())
 
     def test_bootstrap_waits_for_the_other_compilers_when_a_step_fails(self):
         script = r"""
@@ -87,7 +106,9 @@ class Scripts(unittest.TestCase):
             crates() { echo first second third; }
             source_step() {
                 if [ "$3:$4" = "$BROKEN" ]; then return 43; fi
-                if [ "$3:$4" = first:object ]; then sleep 0.1; echo done > "$2/done"; fi
+                case $3:$4 in
+                    first:object|third:object) sleep 0.1; echo done > "$2/$3";;
+                esac
             }
             compile compiler "$1" src
         """
@@ -96,7 +117,9 @@ class Scripts(unittest.TestCase):
                 cmd = ["bash", "-euo", "pipefail", "-c", script, "bootstrap", folder]
                 result = subprocess.run(cmd, cwd=CI.parents[1] / "rattle", env=dict(os.environ, BROKEN=broken), timeout=10)
                 self.assertEqual(result.returncode, 43)
-                self.assertTrue(Path(folder, "done").exists())
+                self.assertTrue(Path(folder, "first").exists())
+                if broken == "second:object":
+                    self.assertTrue(Path(folder, "third").exists())
 
     def test_bootstrap_waits_for_every_optimizer_even_if_some_finish_at_once(self):
         # Run the actual scheduler and optimize_crate. Only looking up the synthetic crates and compiling are stand-ins.
