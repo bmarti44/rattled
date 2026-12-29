@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        size: [small, medium, large]
+        size: [medium, large]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -50,11 +50,11 @@ jobs:
       - name: Measure
         env:
           SIZE: ${{ matrix.size }}
-        run: python3 -I -u trial/table.py /mnt/r out "$SIZE" dialect | tee said
+        run: python3 -I -u trial/table.py /mnt/r out "$SIZE" contract | tee said
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rebuild-table-${{ matrix.size }}
+          name: rebuild-contract-${{ matrix.size }}
           path: |
             out
             said

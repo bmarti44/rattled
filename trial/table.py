@@ -206,6 +206,62 @@ def apart(real, words, source, text):
     shutil.copy(log, OUT / f"{SIZE}.phases")
 
 
+def contract(real, words, source, text):
+    """What an edit of a contract costs in a process that goes on, and in a new one over the same kind of folder."""
+    old = "fn low(x: usize) -> usize\n        requires { x < 100 }"
+    changed = text.replace(old, old.replace("100", "101"), 1)
+    if changed == text:
+        sys.exit("no edit: a contract")
+    for mode in ("a session", "a new process"):
+        source.write_text(text)
+        own = placed(words, fresh(f"contract-{mode.replace(' ', '-')}"), 4)
+        log = WORK / "phases"
+        env = {**os.environ, "TRIAL_PHASES": "1"}
+        begin = lambda: subprocess.Popen(
+            [str(real), own[0], *(["--incremental"] if mode == "a session" else []), *own[1:]],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log.open("a"), text=True, bufsize=1, env=env)
+        log.write_text("")
+        process, place = begin(), 0
+        for turn, (row, now) in enumerate([("first", text), ("nothing", text), ("nothing", text), ("a contract", changed),
+                                           ("back", text), ("nothing", text), ("a contract", changed), ("nothing", changed)]):
+            source.write_text(now)
+            since, told = time.monotonic(), {}
+            if mode == "a session":
+                if turn:
+                    process.stdin.write("\n")
+                    process.stdin.flush()
+                while (line := process.stdout.readline().rstrip("\n")) not in ("ok", "failed", ""):
+                    title, _, names = line.partition(":")
+                    told[title] = len(names.split())
+                if line != "ok":
+                    sys.exit(f"the marked session said `{line}`: {log.read_text()[-3000:]}")
+            else:
+                if turn:
+                    process = begin()
+                if process.wait():
+                    sys.exit(f"{log.read_text()[-3000:]}")
+            took = time.monotonic() - since
+            whole = log.read_text()
+            new, place = whole[place:], len(whole)
+            marks = [it.split("\t") for it in new.splitlines() if it.startswith("phase\t")]
+            print(f"CONTRACT {SIZE}, {mode}, {turn} {row}: {took:.2f} s, {told}", flush=True)
+            sums, counts, order = collections.Counter(), collections.Counter(), []
+            for (_, before, _), (_, at, what) in zip(marks, marks[1:]):
+                if what.startswith("module "):
+                    _, module, origin = what.split(" ", 2)
+                    what = f"antt, {re.sub(r'[0-9]+', '#', module.partition('.')[0])} {origin}"
+                    counts[what] += 1
+                if what not in order:
+                    order.append(what)
+                sums[what] += float(at) - float(before)
+            for what in order:
+                if sums[what] >= 10:
+                    print(f"CONTRACT {SIZE}, {mode}, {turn} {row}: {sums[what]:9.1f} ms  {what} {counts[what] or ''}", flush=True)
+        shutil.copy(log, OUT / f"{SIZE}-{mode.replace(' ', '-')}.phases")
+        process.stdin.close()
+        process.wait()
+
+
 def step_of(name, program, folder):
     """The words of the theorem step that `rattle-run` gives for this program."""
     said(WORK / name / "rattle-run", "--output", folder / "made", program, env={**os.environ, "ARGUMENTS": str(folder)})
@@ -297,6 +353,9 @@ exec {rattle}/build/rattle "$@"
         said(copy / "rattle-run", "--unproved", "--output", folder / "made", unproved, env={**os.environ, "ARGUMENTS": str(folder)})
         steps[name] = {it: (folder / it).read_text().split("\0")[:-1] for it in ("theorem", "build")}
     today, then, marked = variants
+    if FORM == "contract":
+        contract(BASE / marked / "rattle/build/rattle", steps[marked]["theorem"], source, source.read_text())
+        return
     variants = [today, then]
     words = {name: placed(steps[name]["theorem"], fresh(f"folder-{name}"), 4) for name in variants}
     real = {name: BASE / name / "rattle/build/rattle" for name in variants}
