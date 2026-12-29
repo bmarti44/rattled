@@ -891,14 +891,22 @@ gone() {
     options=(--notes)
     begin --watch
     [[ $(answer 60) == ok ]] || fail 'it fails'
-    long "$deep"; at[app.private]='low::dive(1)'; edit; caught
+    # This edit adds both a function and its caller. Installing the caller first can give a perfectly valid
+    # error about the missing function before the second rename. Let the watcher see the pair together.
+    restore_note() {
+        long "$deep"; at[app.private]='low::dive(1)'
+        kill -STOP "$server"
+        edit
+        kill -CONT "$server"
+    }
+    restore_note; caught
     long; at[app.private]=1; edit
     kill -CONT $server
     [[ $(answer 60) == ok ]] || fail 'it fails after the edit'
     ! grep -q 'low::deep' with.said || fail 'it says something of a text that is gone'
     title+=', and there again'
-    long "$deep"; at[app.private]='low::dive(1)'; edit
-    [[ $(answer 60) == ok ]] || fail 'it fails'
+    restore_note
+    [[ $(answer 60) == ok ]] || { tail -20 with.said; fail 'it fails'; }
     grep -q 'low::deep' with.said || fail 'there is no note to look for'
     end TERM
     options=() at[low.more]= at[low.field]=second at[low.part]=1 at[low.text]=5 at[app.private]=1
