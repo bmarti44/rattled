@@ -72,6 +72,9 @@ refuses 'takes `--unproved`' verdict --unproved
 # No verdict rests on what an earlier build left in memory.
 refuses 'needs `--unproved`' build --incremental
 refuses 'takes `--incremental`' verdict --incremental
+for session in --incremental --watch; do
+    refuses 'an incremental build takes no `--if-io-tests`' build --unproved "$session" --if-io-tests absent
+done
 
 # Only the step whose proofs are kept makes them for a function that may move.
 refuses 'takes `--keeps-proofs`' verdict --keeps-proofs

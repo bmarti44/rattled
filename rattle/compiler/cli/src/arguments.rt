@@ -603,6 +603,9 @@ impl<'a> Arguments<'a> {
         if self.is_incremental && !matches!(self.step, Step::Build | Step::Theorem) {
             return Err(String::from("error: no step but `build` and `theorem` takes `--incremental`"));
         }
+        if self.is_incremental && matches!(self.step, Step::Build) && !self.if_io_tests.is_empty() {
+            return Err(String::from("error: an incremental build takes no `--if-io-tests`"));
+        }
         if self.keeps_proofs && (self.is_trial || !matches!(self.step, Step::Theorem)) {
             return Err(String::from("error: only the `theorem` step takes `--keeps-proofs`, and not with `--trial`"));
         }
