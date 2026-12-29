@@ -1,0 +1,15 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Memory {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.rattle.crate.needs {𝓁} as goal
+from std.Logic use inl, inr
+
+pub memory-impl-Memory-limited-spawn-thread-allowed :
+    goal.memory-impl-Memory-limited-spawn-thread-allowed-goal
+memory-impl-Memory-limited-spawn-thread-allowed known = λ does.
+    elim does [
+      | inl (_, runs) ↦ elim runs [ inl it ↦ it.lower | inr drops ↦ grind_qf ]
+      | inr drops ↦ grind_qf
+    ]

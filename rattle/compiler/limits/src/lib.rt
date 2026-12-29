@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits.
+// Changed by the Rattled project: it works on every target with 64 bits, and a session has more limits.
 
 //! Every limit in the toolchain.
 
@@ -406,6 +406,12 @@ pub const FILES_PER_LOOK: usize = 32;
 
 /// A file that was written this recently may be written again with no change to its times.
 pub const FILE_CLOCK_SECONDS: u64 = 3;
+
+/// A watching build keeps its crates on the disk once nothing has been edited for this long.
+pub const SAVE_PAUSE_MILLISECONDS: u64 = 5000;
+
+/// How often a build that may hold only so much memory looks at how much that is.
+pub const MEMORY_PAUSE_MILLISECONDS: u64 = 100;
 
 /// The room that a patchable executable has for code that is new or has grown.
 pub const SPARE_CODE_BYTES: usize = 4 << 20;

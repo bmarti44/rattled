@@ -21,7 +21,7 @@ mod sums;
 mod sweep;
 
 pub use list::{List, Note};
-pub use looks::Looks;
+pub use looks::{Answer, Looks, look_at, mark_at};
 pub use sums::Keys;
 
 use crate::disk;
@@ -54,6 +54,8 @@ pub struct Cache {
     compiler: u64,
     /// The name of all files that this build writes, without their extensions.
     stem: String,
+    /// Whether a session hears of each look at a source.
+    is_heard: bool,
     progress: Mutex<Progress>,
 }
 
@@ -85,16 +87,20 @@ pub struct Given {
 impl Cache {
     /// Also says why there is no place for one, if there is none.
     #[unconfined]
-    pub fn open() -> (Self, Option<String>) {
-        match try_to_open() {
-            Ok(cache) => (cache, None),
-            Err(reason) => (Cache::empty(), Some(reason)),
-        }
+    pub fn open(is_heard: bool) -> (Self, Option<String>) {
+        let mut cache = match try_to_open() {
+            Ok(cache) => cache,
+            Err(reason) => return (Cache::empty(is_heard), Some(reason)),
+        };
+        cache.is_heard = is_heard;
+        (cache, None)
     }
 
     /// Builds each crate from source without reading or writing the cache.
-    pub fn empty() -> Self {
-        Cache::new(None, 0, String::new())
+    pub fn empty(is_heard: bool) -> Self {
+        let mut cache = Cache::new(None, 0, String::new());
+        cache.is_heard = is_heard;
+        cache
     }
 
     fn new(home: Option<Home>, compiler: u64, stem: String) -> Self {
@@ -103,6 +109,7 @@ impl Cache {
             home,
             compiler,
             stem,
+            is_heard: false,
             progress: Mutex::new(Progress {
                 failure: None,
                 has_new_folder: false,
@@ -113,7 +120,7 @@ impl Cache {
 
     /// For reading a crate's source, if this build makes its files.
     pub fn looks(&self) -> Looks {
-        Looks::new(self.keys)
+        Looks::new(self.keys, self.is_heard)
     }
 
     /// The folder of a crate, given lists of all the words that its files follow from.
@@ -149,7 +156,7 @@ impl Cache {
             return None;
         }
 
-        let looks_same = pool.map(&list.looks, |look| looks::is_same(self.keys, look));
+        let looks_same = pool.map(&list.looks, |look| looks::is_same(self.keys, look, self.is_heard));
         if !looks_same.iter().all(|it| *it) {
             return None;
         }
@@ -195,6 +202,19 @@ impl Cache {
             marks,
             shown: self.keys.sum_of(&files),
         })
+    }
+
+    /// Whether the files that show a crate to others have what they had when their list was written.
+    #[unconfined]
+    pub fn is_sound(&self, found: &Found) -> bool {
+        let path = found.interface.strip_suffix(".rti").unwrap_or(found.interface.as_str());
+        matches!(self.look_at(path), Ok(now) if now.shown == found.list.shown)
+    }
+
+    /// Whether a list names files of this crate.
+    #[unconfined]
+    pub fn has(&self, folder: &str) -> bool {
+        disk::is_file(&format!("{folder}/list"))
     }
 
     /// Whether the crate's files are still those that were summed.
@@ -340,6 +360,14 @@ impl Cache {
             // An empty write might leave the file's time as it is.
             let _ = fs::write(&last, b"\n");
         }
+    }
+}
+
+/// Lets a session hear of all files that a crate has which the command line gives as built. The path has no extension.
+#[unconfined]
+pub fn tell_of(path: &str) {
+    for extension in ["rti", "rtc", "rto", "rts", "rtg"] {
+        let _ = looks::read(&format!("{path}.{extension}"), true);
     }
 }
 
