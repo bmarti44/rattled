@@ -39,6 +39,7 @@ generated-prove_all = record {
   loop-index = λ now. Unit;
   loop-it = λ now. Unit;
   loop-it-2 = λ now. Unit;
+  loop-it-then-shows = λ now. Unit;
 }
 
 abbrev pub generated-ranged : goal.generated-ranged-given {0}
