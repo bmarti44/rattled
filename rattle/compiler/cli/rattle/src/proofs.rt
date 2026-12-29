@@ -526,12 +526,12 @@ struct Kept {
     known: KnownLogic,
     below: Below,
     lower: Lower,
-    begun: antt::Project,
     threads: usize,
 }
 
 /// Each step runs in a copy of the process, and takes it from there.
-static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+/// Dropping the project can call AnTT. Keep it separate from the compiler's own data.
+static KEPT: Mutex<Option<(Kept, antt::Project)>> = Mutex::new(None);
 
 #[unconfined]
 fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
@@ -571,14 +571,14 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let mut begun = prover.begin_library(&lower.contracts, &lower.interfaces, arguments.is_trial);
     begun.hold();
     let threads = pool.threads();
-    *KEPT.lock() = Some(Kept {
+    let kept = Kept {
         prover,
         known,
         below,
         lower,
-        begun,
         threads,
-    });
+    };
+    *KEPT.lock() = Some((kept, begun));
 
     // A process with other threads makes no copy of itself.
     pool.dismiss_workers();
@@ -605,20 +605,19 @@ extern "C" fn run_step() {
 }
 
 #[unconfined]
-fn step_from(kept: Option<Kept>) -> Result<(), String>
+fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    let Some(Kept {
+    let Some((kept, begun)) = kept else {
+        return Err(String::from("error: internal: nothing is kept for this step"));
+    };
+    let Kept {
         mut prover,
         known,
         below,
         lower,
-        begun,
         threads,
-    }) = kept
-    else {
-        return Err(String::from("error: internal: nothing is kept for this step"));
-    };
+    } = kept;
     let Some(folder) = antt::step_folder() else {
         return Err(String::from("error: internal: this step has no folder"));
     };
