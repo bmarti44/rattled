@@ -58,6 +58,9 @@ pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
 /// Also say whether the file needs a listing. Only a known stream can go without one.
 #[unconfined]
 pub(super) fn observed(path: &str) -> (Answer, io::Result<Vec<u8>>, bool) {
+    // A failed open has no descriptor. In particular, never attribute permission denied
+    // to the mark of a pipe that has just become readable.
+    let (before, stream) = mark_at(path);
     // A path can point elsewhere by the time we open it, and back again before the next
     // look. Take the mark of the very file whose bytes go into the build.
     let (mark, changed, found, regular) = match fs::File::open(path) {
@@ -85,11 +88,8 @@ pub(super) fn observed(path: &str) -> (Answer, io::Result<Vec<u8>>, bool) {
         }
         Err(error) => {
             let mut mark = in_place_of_a_sum(&error);
-            if mark == TROUBLE {
-                let (now, stream) = mark_at(path);
-                if stream {
-                    mark = now;
-                }
+            if mark == TROUBLE && stream {
+                mark = before;
             }
             (mark, 0, Err(error), true)
         }

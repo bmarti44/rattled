@@ -65,7 +65,7 @@ pub fn build(
     most_threads: usize,
     memory: &Memory,
 ) -> Result<(), String> {
-    let listed = crates::parse(&arguments.inputs, arguments)?;
+    let mut listed = crates::parse(&arguments.inputs, arguments)?;
     if arguments.is_incremental {
         let reason = reason_for_no_cache(arguments, &listed);
         return incremental::run(arguments, &listed, pool, memory, reason);
@@ -101,6 +101,13 @@ pub fn build(
     if arguments.is_heard() {
         return build_afresh(arguments, pool, started, most_threads);
     }
+    if arguments.for_session.is_some() && stream_in(arguments, &listed).is_some() {
+        // Even a session driven by lines needs the single read of a watched build. A
+        // separate probe for the listing could take the one writer that the pipe has.
+        for it in listed.iter_mut() {
+            it.heard = it.built().is_some();
+        }
+    }
     lend_together(arguments, &listed, pool, started, most_threads)
 }
 
@@ -115,21 +122,36 @@ fn reason_for_no_cache(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Optio
     }
     // A cache lookup, a helper or a save would read these files in addition to the build
     // itself. Only the build may take the bytes sent by a single writer.
-    if (arguments.is_incremental || arguments.for_session.is_some()) && arguments.disk_cache() != DiskCache::Off {
-        for it in listed {
-            let Some(stem) = it.built() else { continue };
-            for &extension in &["rts", "rtg", "rti", "rtc"] {
-                if !it.is_wanted && (extension == "rti" || extension == "rtc") {
-                    continue;
-                }
-                let path = format!("{stem}.{extension}");
-                if cli::cache::mark_at(&path).1 {
-                    return Some(format!("{path} is a stream"));
-                }
+    if (arguments.is_incremental || arguments.for_session.is_some()) && arguments.disk_cache() != DiskCache::Off
+        && let Some(path) = stream_in(arguments, listed)
+    {
+        return Some(format!("{path} is a stream"));
+    }
+    crates::reason_to_share(listed)
+}
+
+/// Which pipe, if any, a build would have to read. Skip interfaces needed by no source.
+#[never_panics]
+#[unconfined]
+fn stream_in(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Option<String> {
+    let extensions: &[&str] = match arguments.level() {
+        Level::Baseline => &["rto", "rti", "rtc"],
+        Level::Dev => &["rts", "rtg", "rti", "rtc"],
+        Level::O3 => &["rtb", "rti", "rtc"],
+    };
+    for it in listed {
+        let Some(stem) = it.built() else { continue };
+        for &extension in extensions {
+            if !it.is_wanted && (extension == "rti" || extension == "rtc") {
+                continue;
+            }
+            let path = format!("{stem}.{extension}");
+            if cli::cache::mark_at(&path).1 {
+                return Some(path);
             }
         }
     }
-    crates::reason_to_share(listed)
+    None
 }
 
 /// Rebuilds from the original inputs after a failed attempt with the disk cache.
