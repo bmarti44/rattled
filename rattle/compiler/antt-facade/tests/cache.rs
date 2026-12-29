@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a cache can be emptied.
+// Changed by the Rattled project: a cache can be emptied, though a link to one is refused even after a fault.
 
 //! What an edit leaves alone in antt's cache.
 
@@ -167,4 +167,9 @@ fn a_link_is_not_emptied() {
     std::os::unix::fs::symlink(&folder, &link).unwrap();
     assert!(!antt_facade::empty_cache(link.to_str().unwrap()));
     assert!(folder.join("someone's").exists());
+
+    std::fs::write(folder.join("fault"), []).unwrap();
+    assert!(!antt_facade::empty_cache(link.to_str().unwrap()));
+    assert!(folder.join("fault").exists() && folder.join("someone's").exists());
+    assert!(link.is_symlink());
 }

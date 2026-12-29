@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
-// `specs/` binds is a plain word. A cache can be emptied, and a library held back.
+// `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
 
 //! Runs antt on a project.
 
@@ -556,8 +556,7 @@ fn new_folder_in(cache: &std::path::Path) -> std::io::Result<PathBuf> {
 /// it there. One with a fault stays as it is, and the next check refuses it. Returns `false` if it can't be emptied,
 /// also if it is a link.
 pub fn empty_cache(cache: &str) -> bool {
-    let cache = std::path::Path::new(cache);
-    cache.join(FAULT).exists() || remove_all_in(cache).is_ok()
+    remove_all_in(std::path::Path::new(cache)).is_ok()
 }
 
 fn remove_all_in(folder: &std::path::Path) -> std::io::Result<()> {
@@ -566,6 +565,9 @@ fn remove_all_in(folder: &std::path::Path) -> std::io::Result<()> {
         Err(error) => return Err(error),
         Ok(found) if !found.is_dir() => return Err(std::io::ErrorKind::NotADirectory.into()),
         Ok(_) => {}
+    }
+    if folder.join(FAULT).try_exists()? {
+        return Ok(());
     }
     for entry in std::fs::read_dir(folder)? {
         let entry = entry?;
