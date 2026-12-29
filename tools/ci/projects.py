@@ -98,7 +98,7 @@ def build(folder, checkout, work, name, *, serial=False):
         options = [f"--target_pattern_file={names}", f"--build_event_json_file={events}", f"--disk_cache={work / 'cache'}"]
         options += [f"--flaky_test_attempts={TRIES}"] if verb == "test" else []
         before = time.monotonic()
-        # What is killed for lack of memory is chance. So what is left then builds again, one step at a time.
+        # A proof can run out of memory even on its own. Retry what remains once, one step at a time.
         for retry in False, True:
             alone = ["--jobs=1"] if serial or retry else []
             events.write_text("", encoding="utf-8")
