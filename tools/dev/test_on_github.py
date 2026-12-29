@@ -594,6 +594,9 @@ class BeforeAMerge(unittest.TestCase):
             ([both()], good, "test: success, after 0.0 minutes"),
             ([both(checked="failure")], bad, "- FAILED: `//a:x_test`"),
             ([[tests("success", checked="failure"), comparison(None)]], bad, "- FAILED: `//a:x_test`"),
+            ([[tests("success", checked="failure")]], None, "reported failure, but its first results could not be read"),
+            ([both()], None, "reported success, but its first results could not be read"),
+            ([both()], {}, "reported success, but its first results were incomplete"),
             *(([[tests("success", checked=end)]], good, "FAIL 1 targets") for end in wrong),
             ([[tests("success", checked=None)], both()], good, "test: success, after 0.5 minutes"),
             ([both()], bad, "FAIL 1 targets"),
@@ -608,7 +611,10 @@ class BeforeAMerge(unittest.TestCase):
             (never, good, "no result after 80 minutes of the job `test`"),
         ):
             red = "success, after" not in said
-            Path("first/first.json").write_text(json.dumps(result))
+            if result is None:
+                Path("first/first.json").unlink(missing_ok=True)
+            else:
+                Path("first/first.json").write_text(json.dumps(result))
             Path("first", first.LATER).write_text('["//b:b"]')
             answers = iter(jobs)
             answer = lambda *words, answers=answers: json.dumps({"jobs": next(answers)}) if words[0] == "api" else ""  # noqa: E731
