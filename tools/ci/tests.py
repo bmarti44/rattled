@@ -32,6 +32,10 @@ LONG = ("//tests/programs:variants_test", "//tests/verdict:command_test", "//tes
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"
+# For Bazel when it has everything to do on one large machine. By itself it runs as many steps as there are processors and hands
+# out two thirds of the memory, to the first step that fits. So the compiler's large proofs, which others wait for, would come
+# last. Together the steps take about half of the memory that they reserve: 176 of 290 GB in run 52406058695, all else included.
+EVERYTHING = ("--jobs=HOST_CPUS*2", "--local_resources=cpu=HOST_CPUS*2", "--local_resources=memory=HOST_RAM*1.5")
 # These crates hold only in a compiler for ARM64, and all but the first only in one for one of its systems. The job `arm64`
 # of tests.yml proves them, in each run of all tests.
 OTHER_TARGETS = (
@@ -108,12 +112,9 @@ def users(labels):
     return {compiler: labels & set(query(f"rdeps(//..., {compiler})")) for compiler in COMPILERS}
 
 
-def apart(labels, needed, parts):
-    """The sets of labels that are a part of their own. With two more parts than LONG has, all run on one large machine."""
-    long = [{test} for test in LONG]
-    if parts == len(long) + 2:  # The compiler's proofs wait for each other, and beside all else also for a processor.
-        return [*long, {label for label in labels if label.startswith("//compiler")}]
-    return [*needed.values(), *long]
+def apart(needed, parts):
+    """The sets of labels that are a part of their own. A single part has all, on one large machine."""
+    return [*needed.values(), *({test} for test in LONG)] if parts > 1 else []
 
 
 def part_of(weights, alone, part, parts):
@@ -188,7 +189,14 @@ def summary(found):
 
 
 def report(found):
-    return [summary(found)] + [f"- {found[label]['status']}: `{label}`" for label in sorted(found) if not is_good(found[label])]
+    bad = [label for label in sorted(found) if not is_good(found[label])]
+    lost = [label for label in bad if found[label]["status"] == "NO RESULT"]
+    status = found.get("bazelisk test", {}).get("status", "").removeprefix("EXIT CODE ")
+    # With 1 something wasn't built, and with 3 a test failed. Any other says that Bazel didn't get to the end.
+    if lost and status and (status not in ("1", "3") or len(lost) == sum(label.startswith("//") for label in found)):
+        words = f"Bazel ended with exit status {status} and left {len(lost)} targets without a result. Its last words are above"
+        return [summary(found), words] + [f"- {found[label]['status']}: `{label}`" for label in bad if label not in {*lost}]
+    return [summary(found)] + [f"- {found[label]['status']}: `{label}`" for label in bad]
 
 
 def gathered(folder):
@@ -233,7 +241,7 @@ def main(part, parts, *words):
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     if not named and (gone := {*COMPILERS, *LONG} - rules.keys()):
         return f"error: {min(gone)} is no target any more\n  Correct COMPILERS or LONG in tools/ci/tests.py"
-    chosen = rules if named else part_of(weights, apart(rules.keys(), needed, int(parts)), int(part), int(parts))
+    chosen = rules if named else part_of(weights, apart(needed, int(parts)), int(part), int(parts))
     targets = {label: hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
         lacks = f"error: this machine has no AVX-512, which {next(it for it in targets if targets[it] == NOT_RUN)} needs"
@@ -252,6 +260,8 @@ def main(part, parts, *words):
         command.append("--//bazel:antt=//:build/antt")
     if named and part != "rest" and (RATTLE / "build/checked").exists():  # as kept_proofs.py makes it
         command.append("--define=checked=keep")
+    if not named and int(parts) == 1:
+        command += EVERYTHING
     command += options
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode

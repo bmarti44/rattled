@@ -11,7 +11,7 @@
 # job same-compiler makes the compiler again and compares. The last job needs that one.
 #
 # With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
-# machine of our own. It has a runner with that label for each of these eight jobs. tools/ci/own-machine
+# machine of our own. It has a runner with that label for each of these four jobs. tools/ci/own-machine
 # sets it up, anew for each run.
 
 name: Tests
@@ -235,7 +235,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.machine && '[1, 2, 3, 4, 5]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]') }}
+        part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]') }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -3,7 +3,9 @@
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
-# Each runs Bazel itself, in a copy of the tree, so it needs the network, 15 GB of disk and most of the memory.
+# Each runs Bazel itself, in a copy of the tree, so it needs the network, 15 GB of disk and most of the memory of a machine
+# with up to 4 processors. There `cpu:4` keeps all else away from it, and on a large machine they run side by side, with up to
+# 25 GB each. A test that is `exclusive` would wait there until all others have ended.
 [
     sh_test(
         name = name + "_test",
@@ -15,7 +17,8 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
             "//:bootstrapped",
         ],
         tags = [
-            "exclusive",
+            "cpu:4",
+            "resources:memory:25000",
             "local",
             "manual",
             "requires-network",
