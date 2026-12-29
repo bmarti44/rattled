@@ -167,7 +167,10 @@ class FixedCompiler(unittest.TestCase):
         self.assertIn("needs a record", self.run_of("//compiler/a", mode, CHECKED_BY="c0ffee")[0])
         self.assertIn("default output groups", self.run_of("//compiler/a", "--output_groups=code", CHECKED_BY="c0ffee")[0])
         self.assertIn("default output groups", self.run_of("//compiler/a", "--output_groups", CHECKED_BY="c0ffee")[0])
-        self.assertIn("reads bazel-bin", self.run_of("//compiler/a", "--symlink_prefix=other-", CHECKED_BY="c0ffee")[0])
+        for flag in "--symlink_prefix=other-", "--experimental_convenience_symlinks=ignore", "--convenience_symlinks=clean":
+            self.assertIn("reads bazel-bin", self.run_of("//compiler/a", flag, CHECKED_BY="c0ffee")[0])
+            self.assertEqual(self.run_of("//compiler/a", flag)[0], ["//compiler/a"])
+            self.assertEqual(self.command[-1], flag)
         override = "--//bazel:rattle=//:other"
         for flag in override, "--@rattle//bazel:rattle=//:other", "--@@//bazel:antt=//:other", "--//bazel:antt=//:other":
             self.assertIn("selects the compiler", self.run_of("//compiler/a", flag, CHECKED_BY="c0ffee")[0])
