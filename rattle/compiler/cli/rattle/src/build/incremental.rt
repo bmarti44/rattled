@@ -94,12 +94,16 @@ pub fn run(
     cleaned?;
     // An edit can put the session over the limit while it is still building. If the next
     // process cannot even start, keep watching the files that led to the last answer.
-    if arguments.watches && build.has_answered && answered.is_none() && matches!(next, Next::Build) {
+    if arguments.watches && build.has_answered && answered.is_none() && matches!(next, Next::Build | Next::Stream(_)) {
         answered = Some(apart::Session::after_edit(build.last_watch(listed, pool)));
     }
     // A request already answered may still have a save due. It needs no compiled code.
     let mut saver = build.let_go(pool);
-    disk::note(&farewell(arguments, memory, &reason))?;
+    if let Next::Stream(path) = &next {
+        disk::note(&format!("this session uses a new process for each build, since {path} is a stream"))?;
+    } else {
+        disk::note(&farewell(arguments, memory, &reason))?;
+    }
     // Memory can cross the limit just after an answer. Keep that answer and finish the same
     // wait, even if it had already read part of a line. Only a new request needs a process.
     match next {
@@ -142,6 +146,7 @@ pub fn run(
 #[never_panics]
 enum Next {
     Build,
+    Stream(String),
     Reading(Arc<Mutex<Option<io::Result<bool>>>>, bool),
     Watching(Watch),
     Done(Result<(), String>),
@@ -221,7 +226,7 @@ impl Build {
                 self.take_changes(listed, pool, Some(memory), false);
             }
             // An error leaves no object, so the next build comes to it again.
-            if !memory.is_over() {
+            if !memory.is_over() && super::stream_in(arguments, listed).is_none() {
                 let _ = self.objects(arguments, listed, pool, memory);
             }
             self.turns.end();
@@ -281,6 +286,11 @@ impl Build {
             if memory.is_over() {
                 return Next::Build;
             }
+            // A helper can finish even if this session crosses its limit during the read.
+            // Give it the whole request before taking anything from a single writer.
+            if let Some(path) = super::stream_in(arguments, listed) {
+                return Next::Stream(path);
+            }
             let began = if was_late { milliseconds() } else { 0 };
             self.saver.stop();
             let has_program = answered.as_ref().is_some_and(|it| !it.owes_reply);
@@ -291,6 +301,9 @@ impl Build {
             // Nobody needs an answer about a text that is gone, and an error is one too. This look also finds what was saved
             // together with the file that began this build.
             if arguments.watches && self.has_changed(listed, pool, pool) {
+                if let Some(session) = answered.as_mut() {
+                    session.owes_reply = true;
+                }
                 if memory.is_over() {
                     return Next::Build;
                 }
@@ -300,9 +313,6 @@ impl Build {
                         return Next::Build;
                     }
                     self.has_changed(listed, pool, pool);
-                }
-                if let Some(session) = answered.as_mut() {
-                    session.owes_reply = true;
                 }
                 continue;
             }
