@@ -82,7 +82,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tools/ci/get-compiler . "$MODE"
-          echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          digest=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
       - name: Build the program that writes programs
         run: |
           cd rattle
@@ -337,9 +338,9 @@ jobs:
           antt=$(mac_inputs antt)
           image=$(mac_inputs image)
           key=$({
-            echo "$image"
-            git rev-parse HEAD:rattle/targets/aarch64-macos/tests/whole.sh
-            shasum -a 256 rattle/build/whole/{antt.shims,rattle.imports}
+            echo "$image" &&
+              git rev-parse HEAD:rattle/targets/aarch64-macos/tests/whole.sh &&
+              shasum -a 256 rattle/build/whole/{antt.shims,rattle.imports}
           } | git hash-object --stdin | cut -c 1-16)
           if [ "$MODE" ] && tools/ci/earlier.py "mac-library-$key" rattle/build rattle.dylib; then
             install rattle/build/whole/rattle rattle/build/rattle

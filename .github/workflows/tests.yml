@@ -212,11 +212,15 @@ jobs:
         continue-on-error: true # it is only a note
         run: |
           git fetch --quiet --depth=1 origin main
-          paths=(.cargo antt rattle/antt/lib rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade) # as tools/ci/compiler-inputs
-          paths+=(tools/ci/{compiler-inputs,get-compiler,earlier.py})
-          paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
-          git diff --quiet FETCH_HEAD HEAD -- "${paths[@]}" ||
-            echo "AnTT or its image differs from main's, so the job before a merge takes about 20 minutes more" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Each commit computes its own key. The checkout only needs these scripts. All other inputs come from git.
+          base=$RUNNER_TEMP/main-inputs
+          git worktree add --quiet --detach --no-checkout "$base" FETCH_HEAD
+          git -C "$base" restore --source=HEAD --staged --worktree -- tools/ci/{compiler-inputs,get-compiler,earlier.py}
+          main=$(cd "$base" && tools/ci/compiler-inputs image)
+          current=$(tools/ci/compiler-inputs image)
+          if [ "$main" != "$current" ]; then
+            echo "The compiler image has different inputs from main's. Building it can take about 20 minutes." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Get its compiler
         id: build
@@ -240,10 +244,12 @@ jobs:
           [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
           [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          digest=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
           # If no earlier run has AnTT as Bazel built it, each of the jobs that need it builds its own.
           if [ "$MODE" ] && tools/ci/earlier.py "antt-$antt" rattle/build antt; then
-            echo "antt=$(sha256sum < rattle/build/antt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+            digest=$(sha256sum < rattle/build/antt | cut -d ' ' -f 1)
+            echo "antt=$digest" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Hand the compiler to the other jobs
