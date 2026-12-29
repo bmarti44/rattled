@@ -83,7 +83,15 @@ runs 0 hello "$(proved hello)" rattle-run hello.rt
 note="note: this build checks no proof, so no theorem covers it"
 runs 0 hello "$note" rattle-run --unproved hello.rt
 long=$(printf '%0255d' 0)
+mkdir ".rattle-run.claim.$$.ABC123"
+echo 'rattle-run --output' > ".rattle-run.claim.$$.ABC123/$long"
+refuses "is a build that writes" rattle-run --unproved --output "$long" hello.rt
+mv ".rattle-run.claim.$$.ABC123" .rattle-run.claim.2147483647.ABC123
 rattle-run --unproved --output "$long" hello.rt
+[ ! -e .rattle-run.claim.2147483647.ABC123 ] || fails "it left a stale claim for the long name"
+runs 0 hello "" "./$long"
+refuses "--watch needs room for" timeout 60 rattle-run --unproved --watch --output "${long:0:246}" hello.rt
+refuses "--watch needs room for" timeout 60 rattle-run --unproved --watch --output "$long" hello.rt
 runs 0 hello "" "./$long"
 rm "$long"
 
@@ -216,7 +224,7 @@ ends() {
   local status=0 it
   if [ "${3:-}" = group ]; then kill -s "$1" -- "-$session"; else kill -s "$1" "$session"; fi
   for ((it = 0; it < 200; it++)); do
-    kill -0 "$session" 2> /dev/null || compgen -G ".rattle-run.built.*" > /dev/null || break
+    kill -0 "$session" 2> /dev/null || compgen -G ".rattle-run.claim.$session.*" > /dev/null || break
     sleep 0.05
   done
   if [ "$it" = 200 ]; then kill -KILL -- "-$session" || true; fi
@@ -287,11 +295,13 @@ runs 9 "" "" ./built
 refuses "is a session with --watch that writes" rattle-run --output built hello.rt
 ends TERM 143
 # What a killed one leaves is in nobody's way.
-echo 'rattle-run --watch' > ".rattle-run.built.$session"
-echo 'another file' > .rattle-run.built.2147483647
+mkdir ".rattle-run.claim.$session.ABC123" .rattle-run.claim.2147483647.XYZ123
+echo 'rattle-run --watch' > ".rattle-run.claim.$session.ABC123/built"
+echo 'another file' > .rattle-run.claim.2147483647.XYZ123/built
 rattle-run --unproved --output built hello.rt 2> err > out || fails "after a session that was killed"
-[ ! -e ".rattle-run.built.$session" ] && [ -f .rattle-run.built.2147483647 ] || fails "it removed the wrong file"
-rm .rattle-run.built.2147483647
+[ ! -e ".rattle-run.claim.$session.ABC123" ] && [ -f .rattle-run.claim.2147483647.XYZ123/built ] || fails "it removed the wrong file"
+rm .rattle-run.claim.2147483647.XYZ123/built
+rmdir .rattle-run.claim.2147483647.XYZ123
 runs 0 hello "" ./built
 for it in "several" "--output built -O3 several" "--output built several argument" "--output built --only low several"; do
   # shellcheck disable=SC2086 # several words

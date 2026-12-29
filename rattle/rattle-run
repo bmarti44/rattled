@@ -20,8 +20,8 @@
 # With --watch it is a session: it goes on, and builds again each time that a source is saved. It runs nothing. After each build
 # it prints one line: `built, not proved`, or `failed` after the errors, and then there is no FILE. It ends with an interrupt.
 # It holds the program in memory, so an edit takes a moment. --session-memory limits that, as the compiler's --help says.
-# While it runs, .rattle-run.FILE.PROCESS lies beside FILE, so that nobody else puts a program there. For a long
-# name it is .rattle-run.long.PROCESS.XXXXXX/FILE. After a failed build the compiler has the last program as FILE.partial.
+# While it runs, .rattle-run.claim.PROCESS.XXXXXX/FILE lies beside FILE, so that nobody else puts a program there.
+# After a failed in-memory build, the compiler has the last program as FILE.partial.
 #
 # --only can stand there several times. A PREFIX has - for ::, as in lists-find. It also proves the functions that those
 # call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
@@ -195,43 +195,27 @@ keep_installation() {
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
 # leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
 # also claims the output, or a session could start between its check and the last rename.
-held=() folders=() work=''
+held=() claims='' work=''
 clean_up() {
   local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
   for it in ${held[@]+"${held[@]}"}; do rm -f -- "$it"; done
-  for it in ${folders[@]+"${folders[@]}"}; do rmdir -- "$it" || true; done
+  [ -z "$claims" ] || rmdir -- "$claims" 2> /dev/null || true
 }
 claim() {
-  local path use it other what parent name marker folder LC_ALL=C
-  parent=$(dirname -- "$1")
+  local use it other what name marker folder
   name=${1##*/}
-  path=.rattle-run.$name
-  marker=$path.$$
-  # A full-length output name fits in its own folder. Keep the actual name so the file
-  # system still compares it, including when it ignores case or normalizes Unicode.
-  if [ "${#marker}" -gt 255 ]; then
-    folder=$(mktemp -d -- "$parent/.rattle-run.long.$$.XXXXXX")
-    folders+=("$folder")
-    marker=$folder/$name
-  else
-    marker=$parent/$marker
-  fi
+  # Use the full name in a folder of its own. The filesystem compares it, even when
+  # it ignores case or normalizes Unicode, and a 255-byte output name still fits.
+  marker=$claims/$name
   use='rattle-run --output'
   [ -z "$watch" ] || use='rattle-run --watch'
   (set -C; echo "$use" > "$marker")
   held+=("$marker")
-  # On a case-insensitive volume the shell's glob can miss a different spelling of the same name.
-  for it in "$parent"/.rattle-run.*.*; do
-    folder=''
-    if [[ -d $it && ! -L $it && ${it##*/} =~ ^\.rattle-run\.long\.([1-9][0-9]*)\.[[:alnum:]]{6}$ ]]; then
-      other=${BASH_REMATCH[1]}
-      folder=$it
-      it=$folder/$name
-    else
-      other=${it##*.}
-      [[ $other =~ ^[1-9][0-9]*$ && $it -ef "$parent/$path.$other" ]] || continue
-    fi
+  for folder in "$parent"/.rattle-run.claim.*.??????; do
+    [[ -d $folder && ! -L $folder && ${folder##*/} =~ ^\.rattle-run\.claim\.([1-9][0-9]*)\.[[:alnum:]]{6}$ ]] || continue
+    other=${BASH_REMATCH[1]}
+    it=$folder/$name
     [[ $other != "$$" && -f $it && ! -L $it ]] || continue
     use=''
     IFS= read -r use 2> /dev/null < "$it" || true
@@ -244,7 +228,7 @@ claim() {
     case $use in
       'rattle-run --watch' | 'rattle-run --output')
         rm -f -- "$it"
-        [ -z "$folder" ] || rmdir -- "$folder" 2> /dev/null || true
+        rmdir -- "$folder" 2> /dev/null || true
         ;;
     esac
   done
@@ -252,6 +236,17 @@ claim() {
 trap 'clean_up' EXIT
 if [ -n "$output" ]; then
   for file in "${outputs[@]}"; do keep_installation "$file"; done
+  parent=$(dirname -- "$output")
+  claims=$(mktemp -d -- "$parent/.rattle-run.claim.$$.XXXXXX")
+  if [ -n "$watch" ]; then
+    # Require room for the compiler's staging name before removing an old program.
+    first=$claims/${output##*/}.0.partial
+    if ! (set -C; : > "$first") 2> /dev/null; then
+      echo "error: --watch needs room for $output.0.partial beside its output" >&2
+      exit 2
+    fi
+    rm -f -- "$first"
+  fi
   for file in "${outputs[@]}"; do claim "$file"; done
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
