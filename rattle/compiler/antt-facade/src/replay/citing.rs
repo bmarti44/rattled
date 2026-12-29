@@ -242,7 +242,7 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
 
         let found = Rc::new(self.look_up(module, item, at)?);
         // A later constructor of this module may share an earlier one's name.
-        if found.is_imported || !found.is_constructor {
+        if *module != self.module.path || !found.is_constructor {
             self.found.insert(ptr::from_ref(node), found.clone());
         }
         self.cite(group, &found, written, at)
@@ -262,7 +262,7 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
             id,
             all,
             is_constructor,
-            is_imported: self.import_of(module, item).is_some(),
+            is_imported: !self.imports_of(module, item).is_empty(),
             is_in_folder: own.folders.contains(module),
             is_authors: own.authors.contains(module),
             fixed: self.exported_at(module, item, at)?,
@@ -387,19 +387,19 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
         all.saturating_sub(self.filling.levels_taken(id) as usize)
     }
 
-    /// antt's name for the module that has the item, unless it is this one.
-    pub(super) fn import_of(&self, module: &Path, item: &str) -> Option<&'m String> {
+    /// antt's names for the modules that have the item, apart from this one.
+    fn imports_of(&self, module: &Path, item: &str) -> &'m [String] {
         if *module == self.module.path {
-            return self.module.below.get(item);
+            return self.module.below.get(item).map_or(&[], Vec::as_slice);
         }
         let direct = &self.module.direct;
         let piece = (!direct.is_empty()).then(|| direct.get(&(module.clone(), item.to_string())));
-        piece.flatten().or_else(|| self.module.imports.get(module))
+        piece.flatten().or_else(|| self.module.imports.get(module)).map_or(&[], std::slice::from_ref)
     }
 
     /// The `{3}` of an item that its module exports by `pub from M {3} use item`.
     pub(super) fn exported_at(&mut self, module: &Path, item: &str, at: Span) -> Result<Passes, Refusal> {
-        let import = self.import_of(module, item).filter(|_| *module != self.module.path);
+        let import = self.imports_of(module, item).first().filter(|_| *module != self.module.path);
         let Some(import) = import else {
             return Ok(Passes::default());
         };
@@ -417,15 +417,14 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
         at: Span,
     ) -> Result<(GlobalId, Vec<GlobalId>), Refusal> {
         let name = name(item, at)?;
-        let ids: Vec<GlobalId> = match self.import_of(module, item) {
-            Some(import) => self
-                .filling
-                .named(import, &name)
-                .iter()
-                .map(|row| row.global)
-                .collect(),
-            None => self.defined.get(item).cloned().unwrap_or_default(),
-        };
+        let imports = self.imports_of(module, item);
+        let mut ids = Vec::new();
+        for import in imports {
+            ids.extend(self.filling.named(import, &name).iter().map(|row| row.global));
+        }
+        if (imports.is_empty() || *module == self.module.path) && let Some(own) = self.defined.get(item) {
+            ids.extend_from_slice(own);
+        }
 
         let Some(&first) = ids.first() else {
             let message = format!("`{module}` doesn't export `{name}`");
