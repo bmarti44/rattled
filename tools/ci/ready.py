@@ -45,6 +45,7 @@ LOAD = 300  # minutes
 KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and nothing here reads it.
 GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
 KEEPS = "Keep the compiler"  # the step of tests.yml, which it skips if it took one that an earlier run finished
+ON_MAC = "antt-tests"  # the jobs of macos.yml, which it leaves out if they have passed in an earlier run
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
@@ -385,7 +386,9 @@ class Report:
         if run := self.run(row, "tests.yml"):
             row.needs(run.gate and {*run.gate} == {"success"}, f"{run.name} left out AnTT's own tests")
         self.count(row, "tests on ARM64 Linux", self.on_arm(row), "")
-        if self.run(row, "macos.yml"):
+        if run := self.run(row, "macos.yml"):
+            tested = {ended for job, ended in run.jobs.items() if job.startswith(ON_MAC)}
+            row.needs(tested == {"success"}, f"{run.name} left out AnTT's test programs")
             row.facts.append("the programs for macOS ran as expected")
 
     def row_6(self, row):
