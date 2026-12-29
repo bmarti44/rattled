@@ -200,6 +200,10 @@ class Scripts(unittest.TestCase):
             take()
             self.assertFalse(results.is_symlink())
             self.assertTrue((results / "killed.log").is_file())
+            results.rename(outside / "saved")
+            results.write_text("interrupted", encoding="utf-8")
+            take()
+            self.assertTrue((results / "killed.log").is_file())
 
     def test_which_differences_of_other_projects_are_expected(self):
         good, bad = {"//a:b": {"status": "BUILT"}}, {"//a:b": {"status": "NO RESULT"}}
