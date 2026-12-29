@@ -91,6 +91,7 @@ impl<'a> BodyScope<'a> {
               × IsItem definitions.now.items item
               × (it.types ≤ count types.new.table))
         }
+        ensures own { IfSome result (λ it. it.item ≡ item) }
     {
         let home = definitions.home(item)?;
         let items = definitions.items();
