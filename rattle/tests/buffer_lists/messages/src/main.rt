@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: ask for a free port and check both bytes of it on the reply.
 
-//! Sends datagrams between two sockets on 127.0.0.1. Its port is fixed, so it needs a network of its own.
+//! Sends datagrams between two sockets on 127.0.0.1.
 
 use std::io::{self, IoSlice, IoSliceMut};
 use std::os::linux;
@@ -68,10 +69,16 @@ fn main() -> u8 {
     let near = near as u32;
     let far = far as u32;
 
-    let far_address = [2, 0, 0x1b, 0x59, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
-    if linux::bind(far, Some(&far_address), 16) != 0 {
+    let any_port = [2, 0, 0, 0, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    if linux::bind(far, Some(&any_port), 16) != 0 {
         return 2;
     }
+    let mut bound = [0; 128];
+    let mut size = [128, 0, 0, 0];
+    if linux::getsockname(far, &mut bound, &mut size) != 0 || size[0] != 16 || (bound[2] == 0 && bound[3] == 0) {
+        return 2;
+    }
+    let far_address = [2, 0, bound[2], bound[3], 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
 
     // Neither socket is connected, so a message needs an address.
     if sends(near, b"") || !has_nothing(far) {
@@ -91,7 +98,7 @@ fn main() -> u8 {
     if !sends(far, &near_address) {
         return 6;
     }
-    if !receives_the_start(near, &mut start) || start[3] != 0x59 {
+    if !receives_the_start(near, &mut start) || start[2] != bound[2] || start[3] != bound[3] {
         return 7;
     }
     0
