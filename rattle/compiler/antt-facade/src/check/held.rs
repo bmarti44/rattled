@@ -183,6 +183,9 @@ pub fn hold(library: &mut Project) {
     held.shape = Some(Shape::of(library));
 }
 
+/// The thread that holds a library stays in antt even after the last step.
+static STARTED: AtomicBool = AtomicBool::new(false);
+
 /// How the last step ended, once there is to be no other.
 static END: OnceLock<Stepped> = OnceLock::new();
 
@@ -190,6 +193,7 @@ static END: OnceLock<Stepped> = OnceLock::new();
 static SLEEPS: AtomicBool = AtomicBool::new(false);
 
 /// Runs steps until the host wants no more, or something goes wrong. Returns how the last one ended.
+/// A process can call this only once.
 ///
 /// The caller's thread and the process's first one sleep meanwhile. Nobody else may live. A step's thread gets a stack of
 /// `stack_bytes`. `make_room` removes the old output, or says why it can't. After a step that passes, `output` has what it wrote,
@@ -203,6 +207,9 @@ pub fn serve(
     writes_output: bool,
     stack_bytes: usize,
 ) -> Stepped {
+    if STARTED.swap(true, Ordering::AcqRel) {
+        return Stepped::not_run("a process can serve steps only once");
+    }
     let Some(Held { key, problem, shape: Some(shape) }) = lock(&HELD).take() else {
         return Stepped::not_run("this process holds nothing");
     };
@@ -405,6 +412,8 @@ impl Steps {
             job
         };
         let served = check_after_loading(came, &mut resolver, options, Box::new(next));
+        // As in Run::end, give back the libraries before a retry rejoins a module checked in layers.
+        drop(resolver);
 
         // Only a copy that has a job in hand comes this far with one.
         let Some((copy, run, attempt)) = in_hand.borrow_mut().take() else {
@@ -465,10 +474,12 @@ impl Steps {
         let bytes = read_all(&mut copy.from, copy.number, STUCK_AFTER);
         let folder = copy.folder.clone();
         *self.last.borrow_mut() = Some(copy);
-        let said = bytes.ok().and_then(|it| Said::read(&it));
-        self.checked_step(said, first_look, &folder).inspect_err(|_| {
-            _ = self.last_has_ended();
-        })
+        bytes
+            .map_err(|why| format!("can't read the step's answer: {why}"))
+            .and_then(|it| self.checked_step(Said::read(&it), first_look, &folder))
+            .inspect_err(|_| {
+                _ = self.last_has_ended();
+            })
     }
 
     fn checked_step(
