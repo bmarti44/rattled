@@ -105,7 +105,7 @@ This builds `store` each time you save a source file. It writes the executable t
 - `built, not proved` means `app` is ready to run.
 - `failed` follows the diagnostics. The previous `app` has been removed.
 
-The session keeps the program in memory between edits. It reports when it reaches its memory threshold and then starts a new process for each build. Use `--session-memory BYTES` to change the threshold from a quarter of the available memory.
+The session keeps the program in memory between edits. It reports when it reaches its memory threshold and then starts a new process for each build. Use `--session-memory BYTES` to change the threshold from a quarter of the available memory. A process that has to retry without the disk cache may leave the next build with more work. The program from the retry is ready to use when the session reports success.
 
 With `--disk-cache=on`, a separate process can update the cache before the first answer if at least half the source crates are there already. After five seconds without an edit, a helper reads the sources again and saves intermediate code. A later process can use those files. While the session is running, other invocations of `rattle-run` cannot use its output name. After changing the file `crates`, restart the session to pick up the new list.
 

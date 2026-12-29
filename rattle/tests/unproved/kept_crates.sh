@@ -561,12 +561,11 @@ def watch(path, mode):
     writer = child = None
     try:
         os.mkfifo(path)
-        writer = subprocess.Popen(["sh", "-c", 'exec cat saved > "$1"', "send", path])
+        # A failed open also needs a stable answer. Some test users can read the pipe anyway.
+        os.chmod(path, 0)
+        refused = not os.access(path, os.R_OK)
         child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  bufsize=0, start_new_session=True)
-        writer.wait(timeout=60)
-        if writer.returncode != 0:
-            raise SystemExit(f"could not send {path} with {mode}")
 
         def expect(answer):
             if not select.select([child.stdout], [], [], 60)[0] or child.stdout.readline() != answer:
@@ -574,6 +573,14 @@ def watch(path, mode):
             if os.access("only-code", os.X_OK) != (answer == b"ok\n"):
                 raise SystemExit("the answer disagrees with the program left behind")
 
+        if refused:
+            expect(b"failed\n")
+        os.chmod(path, 0o600)
+        # Give the reader time to inspect the descriptor before the write changes its times.
+        writer = subprocess.Popen(["sh", "-c", 'exec 3>"$1"; sleep 0.1; exec cat saved >&3', "send", path])
+        writer.wait(timeout=60)
+        if writer.returncode != 0:
+            raise SystemExit(f"could not send {path} with {mode}")
         expect(b"ok\n")
         open("empty-file", "wb").close()
         os.replace("empty-file", path)
@@ -584,7 +591,10 @@ def watch(path, mode):
     finally:
         if child is not None:
             if child.poll() is None:
-                os.killpg(child.pid, 9)
+                try:
+                    os.killpg(child.pid, 9)
+                except ProcessLookupError:
+                    pass
             child.wait()
         if writer is not None:
             writer.kill()
