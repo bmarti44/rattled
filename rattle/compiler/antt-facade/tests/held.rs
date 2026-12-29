@@ -18,8 +18,10 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use antt_facade::Files;
+use antt_facade::Module;
 use antt_facade::Path;
 use antt_facade::Project;
+use antt_facade::Term;
 
 const LEM: &str = "Prim.Axiom.lem";
 
@@ -82,15 +84,38 @@ fn library(check: &Check) -> Project {
     project
 }
 
-fn report(name: &str, check: &Check, mut project: Project, cache: PathBuf) -> antt_facade::Report {
+fn path(name: &str) -> Path {
     let mut path = Path::default();
-    path.push(name);
-    let mut files = Files::default();
-    for (location, (file, text)) in check.files.iter().enumerate() {
-        files.add(file, text, location as u32);
+    name.split('.').for_each(|part| path.push(part));
+    path
+}
+
+const IN_LAYERS: &str = "a failed export in layers";
+
+/// Large enough to be checked in layers. Finding both errors calls for another check of the whole module.
+fn broken(name: &str) -> Module {
+    let mut module = Module::default();
+    for index in 0..600u32 {
+        let (value, ty) = (format!("value{index}-it"), format!("type{index}-it"));
+        let wrong = matches!(index, 3 | 50);
+        let (library, item) = if wrong { ("Below", "Two") } else { ("Prim.Native.Nat", "ℕ") };
+        module.define(&value, Term::global(path(name), &ty), Term::Number(index.into()), false, index);
+        module.define(&ty, Term::Universe(0), Term::global(path(library), item), wrong, index);
     }
-    project.add_files(&path, files);
-    project.export(&path);
+    module
+}
+
+fn report(name: &str, check: &Check, mut project: Project, cache: PathBuf) -> antt_facade::Report {
+    if check.what == IN_LAYERS {
+        project.add_module(&path(name), broken(name));
+    } else {
+        let mut files = Files::default();
+        for (location, (file, text)) in check.files.iter().enumerate() {
+            files.add(file, text, location as u32);
+        }
+        project.add_files(&path(name), files);
+    }
+    project.export(&path(name));
     check.axiom.iter().for_each(|it| project.accept_axiom(it));
 
     antt_facade::check(project, &as_text(cache), 2)
@@ -107,7 +132,8 @@ fn answer(check: &Check, project: Project, cache: PathBuf) -> Answer {
 
 fn below(name: &str, limit: usize) -> &'static [u8] {
     let text = format!(
-        "from Prim.Native.Nat use ℕ, ◌≤◌\npub limit : ℕ\nlimit = {limit}\npub law : limit ≤ {limit}\nunfolding limit\nlaw = omega\n"
+        "from Prim.Native.Nat use ℕ, ◌≤◌\npub limit : ℕ\nlimit = {limit}\npub law : limit ≤ {limit}\nunfolding limit\nlaw = omega\n\
+         pub data Two : Type 0 where\n  left : Two\n  right : Two\n"
     );
     let files = vec![("Lib.antt", &*text.leak())].leak();
     let check = Check { what: "below", below: Vec::new(), files, axiom: None, logic: None, is_served: false };
@@ -160,8 +186,9 @@ pub mine : 1 ≤ 2
 mine = small
 ";
 
-const CASES: [&str; 16] = [
+const CASES: [&str; 17] = [
     "the first alone",
+    IN_LAYERS,
     "a second",
     "a third",
     "a first that moves",
@@ -219,6 +246,10 @@ fn main() {
         // What the host accepts for itself is no step's.
         "an axiom below" => compare(checks(), 1),
         "the first alone" => compare(checks(), 2),
+        IN_LAYERS => {
+            let broken = Check { what: IN_LAYERS, files: &[], ..plain() };
+            compare(vec![plain(), broken, plain()], 2);
+        }
         "a folder" => compare(checks_of_a_folder(), 2),
         // As in the compiler.
         "a second" => std::thread::spawn(|| compare(checks(), 1)).join().unwrap(),
@@ -409,6 +440,9 @@ fn begin(checks: Vec<Check>, rounds: usize) {
     let fresh = Vec::from_iter(checks.iter().enumerate().map(fresh));
     for (check, (is_accepted, said)) in checks.iter().zip(&fresh) {
         assert_eq!(*is_accepted, ACCEPTED.contains(&check.what), "{}: {said}", check.what);
+        if check.what == IN_LAYERS {
+            assert_eq!(said.lines().count(), 2, "{said}");
+        }
     }
 
     antt_facade::watch(&as_text(in_temp("logic")));
