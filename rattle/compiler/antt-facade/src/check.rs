@@ -59,6 +59,7 @@ use crate::library::Library;
 use crate::library::Source;
 use crate::pieces::Pieces;
 use crate::pieces::is_piece;
+use crate::pieces::direct::take_items_directly;
 use crate::pieces::layers::LAYERS;
 use crate::pieces::layers::is_set_apart;
 use crate::pieces::stand_ins::add_stand_ins;
@@ -194,6 +195,7 @@ fn run(
     let undivided = definition_count(&project.libraries);
     let floors = project.divide_by_floor(threads);
     project.divide_large_modules(threads);
+    take_items_directly(&mut project);
     let interfaces = std::mem::take(&mut project.interfaces);
     let looking_for_damage = std::mem::take(&mut project.looking_for_damage);
 
@@ -215,7 +217,7 @@ fn run(
         Ok(attempt)
     };
     let attempt = begin(&mut project).and_then(|first| {
-        if first.has_fault() || !first.errors_show_layers(&project.handles) {
+        if first.has_fault() || !first.errors_show_layers(&project.exports, &project.handles) {
             return Ok(first);
         }
         project.libraries = first.into_libraries().map_err(fail)?;
@@ -622,12 +624,14 @@ impl Attempt {
 
     /// Whether they may read otherwise than those of whole modules. An error in a layer names its module's other
     /// items by their paths, two pieces' errors come in another order, and a module that stopped says nothing.
-    fn errors_show_layers(&self, handles: &Handles) -> bool {
+    fn errors_show_layers(&self, exports: &BTreeSet<String>, handles: &Handles) -> bool {
         let reports = || self.checked.0.iter().flat_map(|it| &it.modules);
         let failed = reports().filter(|it| it.verdict() != Verdict::Accepted);
         let in_layers = failed.filter_map(|report| {
             let (library, _) = report.name.split_once('.')?;
-            let path = library.strip_suffix(LAYERS)?.replace(JOINER, ".");
+            // A private module's pieces are never put together again.
+            let layered = library.strip_suffix(LAYERS).filter(|_| exports.contains(library));
+            let path = layered?.replace(JOINER, ".");
             let file = self.modules.get(&report.name).copied();
             Some((path, errors_in(report, file, &self.names, handles)))
         });
