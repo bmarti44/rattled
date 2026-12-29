@@ -37,6 +37,9 @@ def rule(kind, *tags):
     return {"ruleClass": kind, "attribute": [{"name": "name", "stringValue": "x"}, {"name": "tags", "stringListValue": [*tags]}]}
 
 
+IN_MEMORY = mock.Mock(options=("--sandbox_base=/a",), said=lambda *_: ["how full it was"])
+
+
 class OnGithub(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -83,15 +86,25 @@ class OnGithub(unittest.TestCase):
         os.chdir(self.log.parent)
         rules = {label: rule("_run_test") for label in ("//a:x_test", "//b:y_test")}
         known = {"all_targets": lambda _: rules, "features": set, "query": lambda _: [], "COMPILERS": (), "LONG": ()}
-        for parts, ran in ((1, ["//a:x_test", "//b:y_test"]), (1, ["//a:x_test"]), (2, ["//a:x_test"])):
+        for parts, ran, sandbox in (
+            (1, ["//a:x_test", "//b:y_test"], IN_MEMORY),
+            (1, ["//a:x_test"], None),
+            (2, ["//a:x_test"], IN_MEMORY),
+        ):
 
             def bazel(command, ran=ran, **_):
                 Path("events.json").write_text("\n".join(json.dumps(summary(label)) for label in ran))
                 self.command = command
                 return mock.Mock(returncode=0)
 
-            with mock.patch.multiple(upstream, **known), mock.patch.object(upstream.subprocess, "run", bazel):
+            with (
+                mock.patch.multiple(upstream, **known),
+                mock.patch.object(upstream.subprocess, "run", bazel),
+                mock.patch.object(upstream.sandboxes, "for_machine", return_value=sandbox) as memory,
+            ):
                 red = upstream.main(1, parts)
+            self.assertEqual(memory.called, parts == 1)
+            self.assertEqual(IN_MEMORY.options[0] in self.command, parts == 1 and sandbox is not None)
             asked = Path("targets").read_text().split()
             self.assertEqual(asked, [*rules] if parts == 1 else ["//a:x_test"])
             self.assertEqual({*upstream.EVERYTHING} <= {*self.command}, parts == 1)
@@ -103,6 +116,48 @@ class OnGithub(unittest.TestCase):
                 Path("results-1-of-1.json").unlink()
         self.main("//a:x_test")
         self.assertTrue({*upstream.EVERYTHING}.isdisjoint(self.ran.call_args[0][0]))  # a trial's machine is small
+
+    def test_a_machine_that_needs_the_memory_for_the_build(self):
+        with (
+            mock.patch.object(upstream.sandboxes.os, "sysconf", side_effect=[128 * 2**18, 4096, 256 * 2**18, 4096]),
+            mock.patch.object(upstream.sandboxes, "Sandboxes", return_value=IN_MEMORY) as memory,
+        ):
+            self.assertIsNone(upstream.sandboxes.for_machine())
+            memory.assert_not_called()
+            self.assertIs(upstream.sandboxes.for_machine(), IN_MEMORY)
+
+    def test_the_sandboxes_in_memory(self):
+        ran, folder = [], mock.MagicMock()
+        folder.is_mount.side_effect = [False, True]
+        room = {"f_blocks": 100, "f_bavail": 60, "f_files": 1000, "f_favail": 900, "f_ffree": 900}
+        self.events.write_text("fine")
+        with (
+            mock.patch.object(upstream.sandboxes.subprocess, "run", lambda command, check: ran.append(command)),
+            mock.patch.object(upstream.sandboxes.os, "statvfs", lambda _: mock.Mock(**room)),
+            mock.patch.object(upstream.sandboxes, "EVERY", 60),
+        ):
+            memory = upstream.sandboxes.Sandboxes(folder)
+            self.assertEqual([command[:2] for command in ran], [["sudo", "mkdir"], ["sudo", "mount"]])
+            self.assertIn(f"size={upstream.sandboxes.GIB}g,", ran[1][5])
+            self.assertTrue(memory.options[1].endswith("delete_idle_threads=0"))  # so no old one stays there
+            self.assertEqual(memory.options[2], f"--test_tmpdir={upstream.sandboxes.TESTS}")
+            memory.look()
+            room.update(f_bavail=90)
+            memory.look()  # what counts is the fullest moment
+            [line] = memory.said(1, self.events)
+            self.assertIn("used up to 40% of 64 GiB and 100 files and links (10%)", line)
+            self.events.write_text(f"cp: {upstream.sandboxes.FULL}")
+            self.assertIn("run out of space", memory.said(1, self.events)[0])
+            self.assertEqual(memory.said(0, self.events), [line])
+            self.events.write_text("fine")
+            again = upstream.sandboxes.Sandboxes(folder)  # the second Bazel of the job
+            self.assertEqual(len(ran), 2)
+            room.update(f_bavail=1)
+            self.assertIn("run out of space", again.said(1, self.events)[0])
+            room.update(f_bavail=90, f_favail=1, f_ffree=1)
+            lines = memory.said(1, self.events)
+            self.assertIn("run out of space", lines[0])
+            self.assertIn("40% of 64 GiB and 999 files and links (100%)", lines[0])
 
     def test_when_bazel_dies(self):
         words = "Bazel ended with exit status {} and left {} targets without a result. The log has its last words"
@@ -479,6 +534,7 @@ class BeforeAMerge(unittest.TestCase):
 
         def bazel(command, **_):
             self.assertEqual(Path("events.json").read_bytes(), b"")  # so nothing of an earlier Bazel is counted
+            self.assertIn(IN_MEMORY.options[0], command)
             commands.append(command)
             asked = Path("targets").read_text().split()
             Path("events.json").write_text("\n".join(json.dumps(summary(label)) for label in asked))
@@ -488,6 +544,7 @@ class BeforeAMerge(unittest.TestCase):
             mock.patch.multiple(upstream, **known),
             mock.patch.object(first, "choose", choose),
             mock.patch.object(upstream.subprocess, "run", bazel),
+            mock.patch.object(upstream.sandboxes, "for_machine", return_value=IN_MEMORY),
         ):
             self.assertFalse(upstream.main("first", "main"))
             self.assertFalse(upstream.main("1", "1"))
