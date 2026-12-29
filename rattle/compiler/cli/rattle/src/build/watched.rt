@@ -181,7 +181,13 @@ impl Look {
     #[never_panics]
     #[unconfined]
     fn is_another_now(&mut self, path: &str, long_ago: u64) -> bool {
-        if self.is_settled && cache::mark_at(path).0 == self.last.mark {
+        let (mark, stream) = cache::mark_at(path);
+        // A pipe may still be there, or it may just have taken the place of a file.
+        // Only the build itself can take what a writer sends.
+        if stream {
+            return std::mem::replace(&mut self.last.mark, mark) != mark;
+        }
+        if self.is_settled && mark == self.last.mark {
             return false;
         }
         let last = cache::look_at(path).0;
