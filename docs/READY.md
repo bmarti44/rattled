@@ -48,6 +48,7 @@ Programs, threads included, are proved down to machine code on x86-64 Linux, ARM
 
 - **Evidence:** proofs. The proved programs of `tests/programs` get theirs again, and the tests of `tests/verdict` read what a verdict names.
 - For macOS the release's run takes [a program with threads](../rattle/tests/programs/counter) from the checkout. Its verdict has to name the commit, compiler, target and the SHA-256 of the file that ran on macOS 15 and 26. The second compiler that orders loads is still only in a checkout.
+- On ARM64 Linux the installed compiler has to give [the first guide's program](../rattle/docs/FIRST_PROGRAM.md) a verdict. The statement names the guide module's own commit and the release's commit. The executable must match the one the trial ran offline.
 - **It doesn't show** that a contract says what its author meant, nor anything about a program that isn't among those tests: each needs its own verdict. It rests on what is trusted, above. On ARM64 Linux and macOS the theorem says nothing about the numbers of open files, which it does on x86-64 ([Phase 7](../ROADMAP.md#phase-7-programs-proved-on-apple-silicon-release-04) of the roadmap).
 - **Check it:** `rattle/verdict.sh //tests/programs/cat`
 

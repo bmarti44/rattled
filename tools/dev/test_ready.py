@@ -27,6 +27,8 @@ import ready  # noqa: E402
 COMMIT, OTHER, COMPILER = "c" * 40, "d" * 40, "a" * 64
 ORDERED = "b" * 64
 COUNTER = hashlib.sha256(b"the program").hexdigest()
+ARM_COMPILER, GUIDE = "e" * 64, "1" * 40
+MIDPOINT = hashlib.sha256(b"the guide's program").hexdigest()
 FILES = {"antt": "1" * 64, "install.sh": "2" * 64}
 FILES |= {"rattled-1.0.0-x86_64-linux.tar.zst": "3" * 64, "rattled-1.0.0-aarch64-linux.tar.zst": "4" * 64}
 FILES["rattled-1.0.0-aarch64-macos.tar.xz"] = "5" * 64
@@ -73,6 +75,24 @@ axioms: none
 note: the program loads in order, so that it may start threads
 """
     return {"counter": "the program", "output": page, "status": "200\n"}
+
+
+def midpoint():
+    text = (ROOT / "rattle/targets/aarch64-linux/verdict.txt").read_text(encoding="utf-8")
+    assumptions = "\n".join(re.findall(r"^page: (.*)$", text, re.M))
+    page = f"""VERDICT for //:midpoint
+source: commit {GUIDE}
+library, logic and rules: Rattled's, commit {COMMIT}
+compiler: SHA-256 {ARM_COMPILER}, which may be of another commit, and isn't itself verified
+target: aarch64-linux, as the compiler says, and the formal claim has its record
+executable: /somewhere/midpoint, SHA-256 {MIDPOINT}
+{assumptions}
+proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all
+  100 items of the files that it rests on. That it says what the source does is the compiler's word.
+axioms: none
+note: the baseline generator compiled this program, and no optimization ran
+"""
+    return {"made": "the guide's program", "statement": page, "source": GUIDE + "\n"}
 
 
 def night():
@@ -126,8 +146,10 @@ class Pretended:
                 f"ran-programs-{i}.json": ran,
                 f"results-programs-{i}.json": {label: PASSED | {"runs": 1} for label in labels},
             }
-        self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}, "threaded": threaded()} | arm64)
+        files = {"sums-2": {"SHA256SUMS": SUMS}, "threaded": threaded(), "arm64-midpoint": midpoint()}
+        self.add(RELEASE, "release", proved, files | arm64)
         self.logs[RELEASE] += f"2027-01-01 {ORDERED}  rattle.ordered\n"
+        self.logs[RELEASE] += f"2027-01-01 {ARM_COMPILER}  whole\n2027-01-01 {ARM_COMPILER}  build/whole\n"
         for job in self.jobs[RELEASE]:
             if job["name"].endswith(" / compiler"):
                 job["steps"] = [{"name": ready.FRESH, "conclusion": "success"}]
@@ -259,6 +281,7 @@ class Ready(unittest.TestCase):
         self.assertIn("2 interpreter tests on macOS passed", text)
         self.assertIn("4 tests that run a program on macOS passed", text)
         self.assertIn(f"`counter` has a verdict and ran on macOS 15 and 26, SHA-256 `{COUNTER}`", text)
+        self.assertIn(f"a verdict on ARM64 Linux, SHA-256 `{MIDPOINT}`", text)
         self.assertEqual(github.fresh, ["arm64 / compiler", "macos / compiler"])
         self.assertIn("5 systems installed the files and proved and ran programs offline", text)
         self.assertEqual(github.offline, sorted(job["name"] for job in github.jobs[RELEASE] if job["name"].startswith("try ")))
@@ -271,7 +294,8 @@ class Ready(unittest.TestCase):
         self.assertEqual(missing, ready.LATER)
         # Whoever takes one away names the computation that replaces it.
         # on_mac reads the results for condition 2. Condition 5 still lacks tests that run no program.
-        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {3: 2, 4: 1, 5: 2, 6: 1, 8: 2})
+        # For condition 3, mac_counter and arm_midpoint check two verdicts. The ordered compilers still need a checkout.
+        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {3: 1, 4: 1, 5: 2, 6: 1, 8: 2})
         self.assertTrue(all("Phase" in one for troubles in missing.values() for one in troubles))
 
     def test_a_release_needs_a_fresh_build_for_each_arm_target(self):
@@ -294,7 +318,7 @@ class Ready(unittest.TestCase):
                     else:
                         trial["steps"][0]["conclusion"] = "skipped"
                     failed, _ = self.judged(github)
-                    self.assertEqual(set(failed), {2, 3, 5} if name == "macos" else {5})
+                    self.assertEqual(set(failed), {2, 3, 5} if name == "macos" else {3, 5})
                     self.assertTrue(any(job in reason for reason in failed[5]))
 
     def test_every_system_has_to_prove_programs_with_the_release_it_installed(self):
@@ -316,7 +340,7 @@ class Ready(unittest.TestCase):
                     else:
                         github.jobs[RELEASE].remove(trial)
                     missing, _ = self.judged(github)
-                    self.assertEqual(set(missing), {4, 6})
+                    self.assertEqual(set(missing), {3, 4, 6} if job == "try (ubuntu-24.04-arm)" else {4, 6})
                     self.assertNotIn(job, github.offline)
                     for row in missing.values():
                         self.assertTrue(any(job in reason for reason in row), row)
@@ -351,7 +375,7 @@ class Ready(unittest.TestCase):
                             github.last_jobs[number].remove(name)
                         failed, _ = self.judged(github)
                         needed = {"compiler": {2, 3, 5}, "all-tests": {2, 5}} if release and number == 70 else {}
-                        if release and prefix + name in ready.MAC_VERDICT:
+                        if release and (prefix + name in ready.MAC_VERDICT or prefix + name == "arm64 / compiler"):
                             needed[name] = {3, 5}
                         self.assertEqual(set(failed), needed.get(name, {5}))
                         self.assertTrue(any(name in reason for reason in failed[5]))
@@ -505,6 +529,45 @@ class Ready(unittest.TestCase):
             github.logs[RELEASE] = github.logs[RELEASE].replace(f"{ORDERED}  rattle.ordered", changed)
             missing(github, "one compiler with ordered loads")
 
+    def test_a_whole_arm64_verdict_needs_the_guide_and_the_installed_release(self):
+        def missing(github, words):
+            with tempfile.TemporaryDirectory() as folder:
+                report = ready.Report(github, COMMIT, PROBLEMS, Path(folder), None, None, [TESTS, RELEASE])
+                row = ready.Row(3)
+                report.row_3(row)
+            self.assertTrue(any(words in reason for reason in row.missing), row.missing)
+            self.assertFalse(any("midpoint" in fact for fact in row.facts), row.facts)
+            self.assertTrue(any("counter" in fact for fact in row.facts), row.facts)
+
+        for key, old, new in [
+            ("statement", "//:midpoint", "//:other"),
+            ("statement", GUIDE, OTHER),
+            ("statement", COMMIT, OTHER),
+            ("statement", ARM_COMPILER, COMPILER),
+            ("statement", "aarch64-linux", "x86_64-linux"),
+            ("statement", MIDPOINT, "0" * 64),
+            ("statement", "both kernels", "one kernel"),
+            ("statement", "axioms: none", "axioms: something"),
+            ("statement", "baseline generator", "optimizing generator"),
+            ("source", GUIDE, "invalid"),
+            ("source", GUIDE, COMMIT),
+            ("made", "program", "other one"),
+        ]:
+            with self.subTest(field=key, changed=old):
+                github = copy.deepcopy(self.good)
+                files = github.artifacts[RELEASE]["arm64-midpoint"]
+                self.assertIn(old, files[key])
+                files[key] = files[key].replace(old, new)
+                missing(github, "matching verdict")
+        for key in ("source", "made", "statement"):
+            github = copy.deepcopy(self.good)
+            del github.artifacts[RELEASE]["arm64-midpoint"][key]
+            missing(github, "in `arm64-midpoint`")
+        for changed in ("", f"{COMPILER}  build/whole\n{ARM_COMPILER}  whole"):
+            github = copy.deepcopy(self.good)
+            github.logs[RELEASE] = f"{COMPILER}  build/rattle\n{ORDERED}  rattle.ordered\n{changed}"
+            missing(github, "one ARM64 Linux compiler")
+
     def test_each_trouble_is_named_in_its_rows(self):
         def change(kind, number, *place, **values):
             def changed(it):
@@ -621,6 +684,7 @@ class Ready(unittest.TestCase):
             ("a night's artifact is gone", lambda it: it.artifacts[NIGHT].update({"random-1": None}), {}, {2, 7}, "`random-1`"),
             ("no checksums", lambda it: it.artifacts[RELEASE].pop("sums-2"), {}, {4, 6, 9}, "`sums-2` any more"),
             ("no Mac verdict", lambda it: it.artifacts[RELEASE].pop("threaded"), {}, {3}, "`threaded` any more"),
+            ("no ARM verdict", lambda it: it.artifacts[RELEASE].pop("arm64-midpoint"), {}, {3}, "`arm64-midpoint` any more"),
             ("no speed", lambda it: it.artifacts[SPEED].pop("speed"), {}, {0}, "`speed` any more"),
             ("a part of ARM64's", lambda it: it.artifacts[RELEASE].pop("others-1-1"), {}, {2, 5}, "lacks tests"),
             ("no run for Macs on main", lambda it: it.last.update({MACOS: None}), {}, {5}, "No run of macos.yml has ended"),
@@ -903,10 +967,13 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
                 json.loads(Path(folder, f"evidence/{run}/run.json").read_text(encoding="utf-8")) for run in (TESTS, FAULTS, RELEASE)
             )
             counter = json.loads(Path(folder, f"evidence/{RELEASE}/counter.json").read_text(encoding="utf-8"))
+            guide = json.loads(Path(folder, f"evidence/{RELEASE}/midpoint.json").read_text(encoding="utf-8"))
         self.assertEqual((kept["run"]["head_sha"], kept["jobs"]["all tests"], kept["compilers"]), (COMMIT, "success", [COMPILER]))
         self.assertEqual(faults["archives"], {name: [digest] for name, digest in FILES.items() if name.startswith("rattled-")})
         self.assertEqual((release["ordered"], release["mac_verdict"]), ([ORDERED], sorted(ready.MAC_VERDICT)))
         self.assertEqual(counter, {"sha256": COUNTER, "status": "200", "verdict": threaded()["output"]})
+        self.assertEqual(release["whole"], [ARM_COMPILER])
+        self.assertEqual(guide, {"sha256": MIDPOINT, "source": GUIDE, "verdict": midpoint()["statement"]})
 
     def test_a_row_that_nothing_speaks_for_is_no_yes(self):
         with mock.patch.object(ready.Report, "row_8", lambda self, row: None):

@@ -69,10 +69,7 @@ MAC_VERDICT = {
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
 LATER = {
-    3: [
-        "No verdict of a whole program on ARM64 Linux (Phase 8) is read here",
-        "Programs with threads have a verdict on macOS and ARM64 Linux only from a checkout (Phase 9)",
-    ],
+    3: ["Programs with threads have a verdict on macOS and ARM64 Linux only from a checkout (Phase 9)"],
     4: ["A release's recheck doesn't cover ARM64 or macOS (Phases 7 and 8)"],
     5: [
         "The tests that run no program, such as those of proofs and errors, don't run on macOS (Phase 6)",
@@ -125,7 +122,7 @@ class Run:
         self.file, self.attempt = PurePosixPath(said["path"].partition("@")[0]).name, said["run_attempt"]
         self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
         self.wrong, self.archives, self.offline, self.fresh = [], {}, set(), set()
-        self.mac_verdict, self.ordered = set(), set()
+        self.mac_verdict, self.ordered, self.whole = set(), set(), set()
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
         if said["event"] not in ("workflow_dispatch", "push", "schedule") or said["head_repository"]["full_name"] != REPOSITORY:
@@ -176,6 +173,7 @@ class Run:
         self.compilers = set(re.findall(r"\b([0-9a-f]{64})  (?:rattle/)?build/rattle\s*$", log, re.MULTILINE))
         # The Mac job writes this sum beside the ordinary compiler's. ARM64 Linux's file is called whole.ordered.
         self.ordered = set(re.findall(r"\b([0-9a-f]{64})  rattle\.ordered\s*$", log, re.MULTILINE))
+        self.whole = set(re.findall(r"\b([0-9a-f]{64})  (?:build/)?whole\s*$", log, re.MULTILINE))
         for digest, name in re.findall(r"\b([0-9a-f]{64})  (rattled-\S+)\s*$", log, re.MULTILINE):
             self.archives.setdefault(name, set()).add(digest)
         self.built = set(re.findall(r"The compiler for commit ([0-9a-f]{40}), with inputs", log))
@@ -234,6 +232,7 @@ class Report:
                 kept["fresh"] = sorted(run.fresh)
                 kept["mac_verdict"] = sorted(run.mac_verdict)
                 kept["ordered"] = sorted(run.ordered)
+                kept["whole"] = sorted(run.whole)
             (run.folder / "run.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
         # Those that nobody gave are named, so that none can be left out in silence.
         self.others = [it for it in github.all(f"actions/runs?head_sha={commit}", "workflow_runs") if it["id"] not in numbers]
@@ -512,7 +511,11 @@ class Report:
                 f"{len(crates)} targets with the proofs of ARM64's crates passed, and none is the verdict on one program"
             )
         if release := self.run(row, "release.yml"):
-            self.mac_counter(row, release)
+            for check in (self.mac_counter, self.arm_midpoint):
+                try:
+                    check(row, release)
+                except Gone as gone:
+                    row.needs(False, str(gone))
 
     def mac_counter(self, row, run):
         """The verdict of verdict.sh from the checkout, and the executable that two Macs ran."""
@@ -532,33 +535,66 @@ class Report:
         # Keep the statement alongside our own hash, without adding a program to the release.
         kept = {"sha256": digest, "status": status, "verdict": page}
         (run.folder / "counter.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
+        ready = status == "200" and self.matches(
+            row, run, page, "//tests/programs/counter:counter", "aarch64-macos", next(iter(run.ordered)), digest, ordered=True
+        )
+        if row.needs(ready, f"{run.name} lacks a matching verdict for `counter` on macOS"):
+            row.facts.append(f"from a checkout, `counter` has a verdict and ran on macOS 15 and 26, SHA-256 `{digest}`")
+
+    def arm_midpoint(self, row, run):
+        """The ARM64 Linux trial ran this file offline and compared it with the one the verdict names."""
+        job = "try (ubuntu-24.04-arm)"
+        green = row.needs("arm64 / compiler" in run.fresh, f"{run.name} lacks a fresh build in `arm64 / compiler`")
+        green &= row.needs(job in run.offline, f"{run.name} lacks the guide's proof and run in `{job}`")
+        green &= row.needs(len(run.whole) == 1, f"{run.name} doesn't name one ARM64 Linux compiler")
+        if not green:
+            return
+        with run.download("arm64-midpoint") as file:
+            complete = all(file.namelist().count(name) == 1 for name in ("made", "source", "statement"))
+            if not row.needs(complete, f"{run.name} lacks the program, commit or verdict in `arm64-midpoint`"):
+                return
+            digest = hashlib.sha256(file.read("made")).hexdigest()
+            source = file.read("source").decode(errors="replace").strip()
+            page = file.read("statement").decode(errors="replace")
+        kept = {"sha256": digest, "source": source, "verdict": page}
+        (run.folder / "midpoint.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
+        ready = re.fullmatch("[0-9a-f]{40}", source) and self.matches(
+            row, run, page, "//:midpoint", "aarch64-linux", next(iter(run.whole)), digest, module=source
+        )
+        if row.needs(ready, f"{run.name} lacks a matching verdict for `midpoint` on ARM64 Linux"):
+            row.facts.append(f"the installed compiler gave `midpoint` a verdict on ARM64 Linux, SHA-256 `{digest}`")
+
+    def matches(self, row, run, page, label, target, compiler, digest, *, module=None, ordered=False):
+        """What verdict.sh has to say about an executable. An outside module gives two commits."""
         lines = page.splitlines()
 
         def field(name):
             values = [line.removeprefix(name) for line in lines if line.startswith(name)]
             return values[0] if len(values) == 1 else ""
 
-        # The statement has to include both what macOS promises and what is assumed about threads.
-        target = (ROOT / "rattle/targets/aarch64-macos/verdict.txt").read_text(encoding="utf-8").splitlines()
-        for heading in ("page: ", "page with ordered loads: "):
-            words = [line.removeprefix(heading) for line in target if line.startswith(heading)]
-            if not row.needs(words and "\n".join(words) in page, f"{run.name} lacks assumptions in the macOS verdict"):
-                return
+        about = (ROOT / f"rattle/targets/{target}/verdict.txt").read_text(encoding="utf-8").splitlines()
+        headings = ("page: ", "page with ordered loads: ") if ordered else ("page: ",)
+        for heading in headings:
+            words = [line.removeprefix(heading) for line in about if line.startswith(heading)]
+            if not row.needs(words and "\n".join(words) in page, f"{run.name} lacks assumptions in the {target} verdict"):
+                return False
+        name = label.rpartition(":")[2]
         checked = "accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
-        ready = (
-            lines[:1] == ["VERDICT for //tests/programs/counter:counter"]
+        order = "note: the program loads in order, so that it may start threads"
+        plain = "note: the baseline generator compiled this program, and no optimization ran"
+        settings = order in lines if ordered else plain in lines and not any(line.startswith(order) for line in lines)
+        return (
+            lines[:1] == [f"VERDICT for {label}"]
             and not any(line.startswith("NO VERDICT") for line in lines)
-            and field("source: ") == f"commit {self.commit}"
-            and field("compiler: ").startswith(f"SHA-256 {next(iter(run.ordered))},")
-            and field("target: ").startswith("aarch64-macos, as the compiler says,")
-            and field("executable: ").endswith(f"/counter, SHA-256 {digest}")
+            and field("source: ") == f"commit {module or self.commit}"
+            and (not module or field("library, logic and rules: ") == f"Rattled's, commit {self.commit}")
+            and field("compiler: ").startswith(f"SHA-256 {compiler},")
+            and field("target: ").startswith(f"{target}, as the compiler says,")
+            and field("executable: ").endswith(f"/{name}, SHA-256 {digest}")
             and field("proof: ") == checked
             and field("axioms: ") == "none"
-            and "note: the program loads in order, so that it may start threads" in lines
-            and status == "200"
+            and settings
         )
-        if row.needs(ready, f"{run.name} lacks a matching verdict for `counter` on macOS"):
-            row.facts.append(f"from a checkout, `counter` has a verdict and ran on macOS 15 and 26, SHA-256 `{digest}`")
 
     def row_4(self, row):
         source = self.run(row, "compiler.yml")
