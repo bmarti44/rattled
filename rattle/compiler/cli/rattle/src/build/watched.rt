@@ -100,7 +100,10 @@ impl Watch {
     pub fn take(&mut self, found: Found, came_to_its_end: bool) {
         // A process can report a failure even before it has a thread to read any file.
         // An empty report then tells nothing about which paths can still change.
-        if came_to_its_end && !found.looks.is_empty() {
+        if found.looks.is_empty() {
+            return;
+        }
+        if came_to_its_end {
             self.looks = BTreeMap::new();
         }
         self.is_torn = found.is_torn;
@@ -112,6 +115,17 @@ impl Watch {
     pub fn update(&mut self, later: Watch) {
         self.is_torn |= later.is_torn;
         self.looks.extend(later.looks);
+    }
+
+    /// The process may have reached only some of a pending edit's paths. An earlier
+    /// reading of another path still lets that path trigger a build after a failure.
+    #[never_panics]
+    pub fn supplement(&mut self, other: Watch) {
+        for (path, look) in other.looks {
+            if !self.looks.contains_key(&path) {
+                self.looks.insert(path, look);
+            }
+        }
     }
 
     /// Then there is nothing to wait for.
