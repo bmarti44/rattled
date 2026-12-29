@@ -26,3 +26,8 @@ made(
         "std",
     ]],
 )
+
+made(
+    name = "zlib",
+    crates = ["//examples/zlib/" + name for name in ["blocks", "bytes", "common", "format", "lemmas"]],
+)

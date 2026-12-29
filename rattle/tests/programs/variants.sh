@@ -1272,32 +1272,69 @@ in_copy() {
     touch "$work/passed"
 }
 
-# The trial: the library from nothing without and with records, and then the same groups over each.
+# The trial: two crates of a user's size, each proved without and with records, and then edited.
+ln -s "$(realpath "$(dirname "$0")/../made/zlib")"/* "$out"
+cp -rL "$(dirname "$0")/../../examples/zlib/deflate" "$here"
+chmod -R u+w "$here/deflate"
+library_below="$(below std) std"
+
+# prove TITLE FOLDER CRATE DIRECT...: the theorem of $here/CRATE in one step, as `rattle-run` does it, with its cache in FOLDER.
+prove() {
+    local title=$1 to=$2 crate=$3 name=${3##*/} status=0; shift 3
+    local source="$(outputs interface --interface "$@") $(outputs codegen-interface --codegen-interface "$@") $here/$crate/src/lib.rt"
+    local read=$(printf '%s\n' $library_below "$@" | awk '!seen[$0]++')
+    mkdir -p "$to"
+    /usr/bin/time -a -o "$top/all.times" -f "TIME %e %U %S %M %x theorem $title" "$RATTLE" theorem --library-crates $standard \
+        --crate-name $name --threads 8 --output "$to/$name.theorem" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" $source \
+        $(outputs contracts --contracts $read) $(antt_files $crate/specs --spec) $(antt_files $crate/proofs --antt) \
+        2> "$top/errors" || status=$?
+    if ((status == 0)); then
+        echo "accepted: $title"
+        sha256sum < "$to/$name.theorem" | sed "s/-/theorem of $title/"
+    else
+        echo "refused: $title"
+        head -c 1500 "$top/errors"
+    fi
+}
+
+echo "processors: $(nproc), $(sed -n 's/^model name.*: //p' /proc/cpuinfo | head -n 1)"
 top=$work
-for kind in plain kept; do
-    out=$top/$kind times=$top/$kind.times
-    mkdir "$out"
-    if [[ $kind == kept ]]; then export TRIAL_KEEPS_RECORDS=1; else unset TRIAL_KEEPS_RECORDS; fi
-    for crate in $(below std) std; do build_crate $crate || echo "FAILED: $kind $crate"; done
-    echo "== the library, $kind"; cat "$times"
-    du -sm "$out"/*.cache
-done
-for file in "$top"/plain/*; do
-    [[ -d $file ]] && continue
-    cmp "$file" "$top/kept/${file##*/}" && echo "same bytes: ${file##*/}"
-done
-for kind in plain kept; do
-    # Only the library is made in another way. What an edit does is as today.
-    unset TRIAL_KEEPS_RECORDS
-    times=$top/$kind.groups
-    for group in options integers strings streams guard; do
-        work=$top out=$top/$kind here=$top/programs
-        in_copy $group > "$top/$group.log" 2>&1 &
-        wait $! || true
-        echo "== $group, $kind"; cat "$top/$group.log"
-        [[ -e $top/$group/passed ]] || echo "FAILED: $group, $kind"
-        rm -rf "${top:?}/$group"
+# both CRATE FILE OLD NEW NEWER PROOF OLD NEW DIRECT...: NEW and NEWER are two edits of one body, and the last one is of a proof.
+both() {
+    local crate=$1 file=$2 old=$3 new=$4 newer=$5 proof=$6 was=$7 is=$8 kind; shift 8
+    for kind in plain kept plain-again kept-again; do
+        [[ $kind == kept* ]] && export TRIAL_KEEPS_RECORDS=1 || unset TRIAL_KEEPS_RECORDS
+        local to=$top/$kind/${crate##*/}
+        prove "$crate $kind: first proof" "$to" $crate "$@"
+        du -sm "$to"/*.cache | sed "s#$top/##"
+        cp -r "$to" "$to.proof"
+        prove "$crate $kind: nothing changed" "$to" $crate "$@"
+        edit $crate/$file "$old" "$new"
+        prove "$crate $kind: first edit of a body" "$to" $crate "$@"
+        restore
+        edit $crate/$file "$old" "$newer"
+        prove "$crate $kind: second edit of that body" "$to" $crate "$@"
+        restore
+        edit $crate/$proof "$was" "$is"
+        prove "$crate $kind: first edit of a proof" "$to.proof" $crate "$@"
+        restore
+        rm -rf "$to" "$to.proof"
     done
-    echo "== steps, $kind"; cat "$times"
-done
+}
+rm -rf "$work/original"; cp -r $here "$work/original"
+both quadratic/roots src/lib.rt '(value.to_bits() >> 52)' 'let _other = value.to_bits(); (value.to_bits() >> 52)' \
+    'let _another = value.to_bits(); (value.to_bits() >> 52)' proofs/Root.antt 'ap (λ d. lt d zero) (sym known.discriminant.is) ∙' \
+    'ap (λ e. lt e zero) (sym known.discriminant.is) ∙' $(library quadratic/roots)
+both deflate src/links.rt $'0..=2048 => (12, 1 << 12),\n            2049..=' $'0..=2040 => (12, 1 << 12),\n            2041..=' \
+    $'0..=2032 => (12, 1 << 12),\n            2033..=' proofs/Plans.antt 'wide_plan-add_up-cast-ahead known = grind ops' \
+    'wide_plan-add_up-cast-ahead it = grind ops' blocks bytes common lemmas std
+grep ^TIME "$top/all.times"
+
+# What a proof of core costs when nothing has changed.
+unset TRIAL_KEEPS_RECORDS
+check_unchanged() { build_crate core && build_crate core; }
+times=$top/core.times
+in_copy unchanged > "$top/unchanged.log" 2>&1 &
+wait $! || cat "$top/unchanged.log"
+sed 's#/home/.*/##' "$times"
 exit 1

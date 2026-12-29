@@ -20,6 +20,8 @@ logic_test(
         "text_variants.sh",
         "thread_local_variants.sh",
         "//examples/handout:handout_files",
+        "//examples/zlib/deflate:deflate_files",
+        "//tests/made:zlib",
         "//library/access:access_files",
         "//library/alloc:alloc_files",
         "//library/arena:arena_files",
