@@ -117,7 +117,9 @@ options, whose values may also follow an equals sign, as in --threads=4:
   --misplace KIND:NAME      for the tests of `theorem`: say wrongly where that function's panics are, in
                             each `new` proof or in each `kept` one, which antt has to refuse;
                             `kept` goes once the proofs that are kept lie in files. With `missed`, that
-                            function's proof is kept although a static that it reads has changed
+                            function's proof is kept although a static that it reads has changed.
+                            With `shown`, what the crate's theorem shows of it counts as kept, which is
+                            refused too
   --unproved-module MODULE  prove only as much of it as the other modules use; its name ends in
                             `unproved`
   --bodies FILE             a crate's bodies, which guide a verdict's optimizations
