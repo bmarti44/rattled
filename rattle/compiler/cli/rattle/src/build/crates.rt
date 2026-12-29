@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: each crate says whether its code has checks and whether it is compiled
-// by itself, and has no proofs.
+// Changed by the Rattled project: each crate says whether its code has checks and what a cache on the disk keeps of it, and
+// has no proofs.
 
 //! The crates that the command line lists.
 
-use cli::arguments::{Arguments, DiskCache, Level, has_name, name_and_path, parse_name};
-use cli::disk;
+use super::package::Package;
+use cli::arguments::{Arguments, has_name, name_and_path, parse_name};
+use cli::{disk, steps};
 use driver::Proofs;
 use link_versions::Versions;
 use mir_library::Layouts;
@@ -14,7 +15,7 @@ use resolve::Interface;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-#[derive(Drop)]
+#[derive(Clone, Drop)]
 pub struct Crate<'a> {
     pub position: usize,
     pub name: &'a str,
@@ -33,10 +34,9 @@ pub struct Crate<'a> {
     pub is_library: bool,
     /// Whether some source depends on it.
     pub is_wanted: bool,
-    /// Whether it is compiled as by the single steps, so that its outputs follow from itself and what is
-    /// below it. Without that, the sources of a build share an object, and `given` and `partners` say what
-    /// each may leave to the others.
-    pub is_alone: bool,
+    /// Only for a source of a build with a cache on the disk, which compiles each by itself. Other sources share an object,
+    /// and `given` and `partners` say what each may leave to the others.
+    pub package: Option<&'a Package>,
     /// The dependencies that all of those sources have too.
     pub given: Vec<&'a str>,
     /// The sources among its dependencies whose items no built crate has a copy of.
@@ -61,6 +61,15 @@ impl<'a> Crate<'a> {
         let path = self.path;
         path.strip_suffix(".rti")
     }
+
+    /// The same crate, but already built, with its interface at this path.
+    #[never_panics]
+    pub fn built_at(&self, path: &'a str) -> Crate<'a> {
+        let mut built = self.clone();
+        built.path = path;
+        built.is_wanted = true;
+        built
+    }
 }
 
 impl Interfaces {
@@ -72,6 +81,22 @@ impl Interfaces {
             layouts,
             recorded: Arc::new((Versions::none(), Versions::none())),
         }
+    }
+
+    /// With what the files of these would record, for a crate that this process compiles.
+    #[never_panics]
+    pub fn recording(mut self) -> Interfaces {
+        if let Layouts::Made(layouts) = &self.layouts {
+            let recorded = steps::versions_of(&self.types, layouts);
+            self.recorded = Arc::new(recorded);
+        }
+        self
+    }
+
+    /// What the file of each records.
+    #[never_panics]
+    pub fn recorded(&self) -> &(Versions, Versions) {
+        &self.recorded
     }
 
     /// The caller has to see whether the layouts turn out to be damaged.
@@ -92,6 +117,19 @@ impl Interfaces {
     pub fn add_to(&self, code: &mut Versions) {
         code.add_dependency(&self.recorded.0);
         code.add_dependency(&self.recorded.1);
+    }
+
+    /// What an object records of the interfaces that it was compiled against.
+    #[never_panics]
+    pub fn used_by_an_object(all: &[Interfaces]) -> Versions {
+        let mut used = Versions::none();
+        for it in all {
+            used.add_dependency(&it.recorded.0);
+        }
+        for it in all {
+            used.add_dependency(&it.recorded.1);
+        }
+        used
     }
 
     /// It skips a crate that has published none.
@@ -135,23 +173,15 @@ pub fn parse<'a>(
         crates.push(it);
     }
     measure_chains(&mut crates);
-    if arguments.disk_cache() == DiskCache::On
-        && !arguments.is_incremental
-        && matches!(arguments.level(), Level::Dev)
-        && may_be_alone(&crates)
-    {
-        separate(&mut crates);
-    }
     Ok(crates)
 }
 
-/// None of the sources leaves anything to the others, and the order of what each depends on follows from that alone:
-/// what is built comes first, since crates share the load of that.
+/// Has each source compiled by itself, so that none leaves anything to the others. The order of what each depends on then
+/// follows from that alone: what is built comes first, since crates share the load of that.
 #[never_panics]
-fn separate(crates: &mut [Crate<'_>]) {
+pub fn separate(crates: &mut [Crate<'_>]) {
     let built = crates.iter().filter(|it| it.built().is_some()).count();
     for it in crates.iter_mut().skip(built) {
-        it.is_alone = true;
         it.given = Vec::new();
         it.partners = Vec::new();
 
@@ -165,35 +195,37 @@ fn separate(crates: &mut [Crate<'_>]) {
     }
 }
 
-/// Whether there are several sources, and each can be compiled by itself. Its interface then leaves out what
-/// `core` and `std` have, so the crates above it have to name those too.
+/// Why some source can't be compiled by itself, if one can't. The interface of one that can leaves out what `core` and
+/// `std` have, so the crates above it have to name those too.
 #[never_panics]
-fn may_be_alone(crates: &[Crate<'_>]) -> bool {
-    let mut sources = 0usize;
-    for it in crates {
-        if it.built().is_some() {
-            continue;
+pub fn reason_to_share(crates: &[Crate<'_>]) -> Option<String> {
+    for it in crates.iter().filter(|it| it.built().is_none()) {
+        if it.is_library {
+            return Some(format!("`{}` belongs to the standard library", it.name));
         }
-        sources = sources.saturating_add(1);
         for &at in &it.below {
             if let Some(below) = crates.get(at)
-                && !names_library_of(it, below)
+                && let Some(library) = library_missing_in(it, below)
             {
-                return false;
+                return Some(format!(
+                    "`{}` depends on `{}`, and names no `{library}`, as that does",
+                    it.name,
+                    below.name
+                ));
             }
         }
     }
-    sources > 1
+    None
 }
 
 #[never_panics]
-fn names_library_of(listed: &Crate<'_>, below: &Crate<'_>) -> bool {
-    for name in ["core", "std"] {
-        if has_name(&below.dependencies, name) && !has_name(&listed.dependencies, name) {
-            return false;
+fn library_missing_in(listed: &Crate<'_>, below: &Crate<'_>) -> Option<&'static str> {
+    for library in ["core", "std"] {
+        if has_name(&below.dependencies, library) && !has_name(&listed.dependencies, library) {
+            return Some(library);
         }
     }
-    true
+    None
 }
 
 /// The positions of all that is below a crate, in order. It is listed after its dependencies, so one pass
@@ -311,7 +343,7 @@ fn parse_one<'a>(
         variables: arguments.variables_of(name),
         is_library: has_name(&arguments.library_crates, name),
         is_wanted: false,
-        is_alone: false,
+        package: None,
         given: dependencies.clone(),
         partners: Vec::new(),
         height: 0,

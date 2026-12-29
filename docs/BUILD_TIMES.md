@@ -104,7 +104,7 @@ Two of the bold times are close: the mistake at 100,000 lines, and the constant 
 
 - **Without its own backend or its daemon, Blood holds nothing between two commands.** Its own backend leaves up to four processes for half a minute, which hold 0.1 to 0.3 GiB. With the daemon as well it's 0.9 at 100,000 lines.
 - **The daemon's own numbers** are from after its builds. After its checks it held less, up to 0.2 GiB, but once 1.5 at 3.6 million lines.
-- **Blood's store** takes 0.1 to 0.2 GiB on the disk at the first three sizes, and 2.5 at 3.6 million lines. Rattled keeps nothing on the disk.
+- **Blood's store** takes 0.1 to 0.2 GiB on the disk at the first three sizes, and 2.5 at 3.6 million lines. Rattled kept nothing on the disk here.
 
 ## Where Blood is faster
 
