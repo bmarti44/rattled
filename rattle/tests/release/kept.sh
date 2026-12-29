@@ -263,7 +263,8 @@ if [ -n "$all" ]; then
   for it in library/core.contracts library/std.contracts.below logic.checked/libraries; do
     grep -qF "\"$(realpath libraries/own)/$it\"" calls || wrong "strace should have seen the step read $it"
   done
-  without '"$rattle" "$release")' '"$rattle" "$release/logic.hashes" "$release/library"/*.{rti,rtc,contracts})'
+  mkdir none # As in rattle-run, one of them has to be a folder, or its look at those above them ends in an error.
+  without '"$rattle" "$release")' '"$rattle" "$PWD/none" "$release/logic.hashes" "$release/library"/*.{rti,rtc,contracts})'
   echo planted > planted
   printf '#!/bin/bash\ncat "%s" "/interface 0/x" "/interface x" /interfaces > /dev/null 2>&1\nexec "$@"\n' "$PWD/planted" > asks
   chmod +x asks
