@@ -80,9 +80,14 @@ impl Folders {
         beside(&self.output, ".cache")
     }
 
-    /// Before a step, so that nothing old stands where its result is expected.
+    /// The host checked the output against the inputs and removed it. Anything that has
+    /// appeared since belongs to another writer. We are responsible only for our cache.
     pub(super) fn clear(&self) -> Result<()> {
-        if_there(std::fs::remove_file(&self.output))?;
+        match self.output.symlink_metadata() {
+            Err(why) if why.kind() == ErrorKind::NotFound => {}
+            Err(why) => return Err(why),
+            Ok(_) => return Err(Error::other("another file appeared at the output")),
+        }
         remove_cache(&self.cache())
     }
 
@@ -98,6 +103,8 @@ impl Folders {
             if self.cache().try_exists()? {
                 return Err(Error::other("another cache appeared during the step"));
             }
+            // Check the kind of every entry before reading any of them as a file.
+            let (list, _) = contents(&cache)?;
             if has_one_attempt(&cache)? {
                 let new = step.join("kept");
                 copy_all(&cache, &new)?;
@@ -105,7 +112,6 @@ impl Folders {
                 std::fs::rename(new, &self.kept)?;
             }
             // Only a complete, unchanged cache of ours can be removed on the next request.
-            let (list, _) = contents(&cache)?;
             File::create_new(cache.join(LIST))?.write_all(&list)?;
             std::fs::rename(cache, self.cache())?;
         }
@@ -293,6 +299,8 @@ mod tests {
         assert!(!cache.exists());
         fs::write(step.join(OUTPUT), "passed").unwrap();
         fs::write(&output, "another writer").unwrap();
+        assert!(folders.clear().is_err());
+        assert_eq!(fs::read_to_string(&output).unwrap(), "another writer");
         assert!(folders.put_in_place(&step).is_err());
         assert_eq!(fs::read_to_string(&output).unwrap(), "another writer");
         assert!(!cache.exists());
@@ -303,6 +311,7 @@ mod tests {
         fs::create_dir(step.join(CACHE)).unwrap();
         fs::write(step.join(CACHE).join("entry"), "ready").unwrap();
         folders.put_in_place(&step).unwrap();
+        fs::remove_file(&output).unwrap();
         fs::write(cache.join("source"), "kept").unwrap();
         assert!(folders.clear().is_err());
         assert_eq!(fs::read_to_string(cache.join("source")).unwrap(), "kept");
