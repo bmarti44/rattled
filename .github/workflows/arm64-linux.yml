@@ -60,12 +60,16 @@ jobs:
           tools/ci/get-compiler . "$MODE"
           cd rattle/build
           antt=$(../../tools/ci/compiler-inputs image)
-          image=$antt-$(git hash-object "../$TESTS/whole.sh" | cut -c 1-16) # that script builds it
-          mkdir -p for-arm64
+          # What builds the images: that script, with Cargo and with these rules of Bazel's.
+          image=$antt-$(git hash-object "../$TESTS/whole.sh" ../bazel/foreign.bzl ../compiler/{antt,cli/rattle}/BUILD.bazel |
+            git hash-object --stdin | cut -c 1-16)
+          mkdir -p for-arm64 earlier/{x86-64,arm64}
           if [ "$MODE" ]; then
             ../../tools/ci/earlier.py "antt-$antt" . antt && echo "has_antt=true" >> "$GITHUB_OUTPUT"
             ../../tools/ci/earlier.py "antt-aarch64-linux-$antt" for-arm64 antt || true
-            ../../tools/ci/earlier.py "image-aarch64-linux-$image" for-arm64 image antt.shims rattle.imports || true
+            for processor in x86-64 arm64; do
+              ../../tools/ci/earlier.py "image-$processor-$image" earlier/$processor image antt.shims rattle.imports || true
+            done
           fi
           {
             echo "mode=$MODE"
@@ -108,14 +112,18 @@ jobs:
             rattle/build/antt
           if-no-files-found: error
       # Later runs find these by their names, which have a hash of the sources.
-      - name: Keep the image
+      - name: Keep the image for ARM64
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: image-aarch64-linux-${{ steps.build.outputs.image }}
-          path: |
-            rattle/build/for-arm64/image
-            rattle/build/for-arm64/antt.shims
-            rattle/build/for-arm64/rattle.imports
+          name: image-arm64-${{ steps.build.outputs.image }}
+          path: rattle/build/images/arm64
+          retention-days: 7
+          if-no-files-found: error
+      - name: Keep the one for x86-64, with which the compiler for ARM64 runs here
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-x86-64-${{ steps.build.outputs.image }}
+          path: rattle/build/images/x86-64
           retention-days: 7
           if-no-files-found: error
       - name: Keep AnTT
