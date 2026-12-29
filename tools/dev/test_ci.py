@@ -4,6 +4,7 @@
 import concurrent.futures
 import contextlib
 import fnmatch
+import gzip
 import hashlib
 import io
 import json
@@ -28,6 +29,7 @@ import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
 import measure  # noqa: E402
 import projects  # noqa: E402
+import proof_costs  # noqa: E402
 import second_reading  # noqa: E402
 import speed  # noqa: E402
 import tests  # noqa: E402
@@ -1222,6 +1224,80 @@ esac
             for named in re.findall(r'(?:\binclude\w*!\(\s*|\bpath\s*=\s*)"(.*?)"', text):
                 place = os.path.normpath(os.path.join(os.path.dirname(file), named))
                 self.assertIsNone(left_out.match(place), f"{file} reads {place}")
+
+    def test_what_proofs_cost(self):
+        header, mark = b"rattle 00aa proof\n\x03" + b"\0" * 9 + b"zzstd 12\n\0", b"--@ kernel antt/1.2.3/src-12.bid-ab\n"
+        ours = header + mark + b"x" * 5000 + mark + b"end"
+        cases = {
+            "same": ours,
+            "another compiler": ours.replace(b"00aa", b"00bb"),
+            "another AnTT": ours.replace(b"src-12.bid-ab", b"src-345.bid-cdef"),
+            "another library": ours.replace(b"std 12", b"std 13"),
+            "another version": ours.replace(b"zzstd", b"zystd"),
+            "another kind": ours.replace(b"proof", b"interface", 1),
+            "another text": ours.replace(b"end", b"ends"),
+            "no header": ours.replace(b"rattle", b"Rattle"),
+            "empty": b"",
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            rattle, proc = Path(folder, "rattle"), Path(folder, "proc")
+            made = {name: rattle / f"bazel-out/k8/bin/{number}/a.contracts" for number, name in enumerate(cases)}
+            for name, file in made.items():
+                file.parent.mkdir(parents=True)
+                file.write_bytes(cases[name])
+            for other in ("a.contracts.cache/a.contracts", "a.o"):  # AnTT's folder, and what no proof reads
+                (made["same"].parent / other).parent.mkdir(exist_ok=True)
+                (made["same"].parent / other).write_bytes(b"x")
+            for process, name, output, ticks in (
+                (7, "rattle", "a.contracts", 100),
+                (8, "rattle", "a.contracts", 50),
+                (9, "cc1", "b", 9),
+            ):
+                (proc / str(process)).mkdir(parents=True)
+                (proc / str(process) / "comm").write_text(name + "\n")
+                (proc / str(process) / "cmdline").write_text("\0".join(["rattle", "contracts", "--output", output, ""]))
+                numbers = ["0"] * 10 + [str(ticks), "0"] + ["0"] * 7 + ["5"]
+                (proc / str(process) / "stat").write_text(f"{process} (a ) b) S " + " ".join(numbers))
+            kind = {"mnemonic": "RattleContracts", "actionsExecuted": "2", "userTime": "3.5s", "systemTime": "0.250s"}
+            events = [{"buildMetrics": {"actionSummary": {"actionData": [kind, {"mnemonic": "Other", "actionsExecuted": "1"}]}}}]
+
+            def recorded(name="out", with_files=True, **settings):
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said), mock.patch.multiple(proof_costs, EVERY=3600, **settings):
+                    watch = proof_costs.Watch(rattle, proc)
+                    watch.look()
+                    watch.record(events, Path(folder, name), with_files)
+                return json.loads(gzip.decompress(Path(folder, name).read_bytes())), said.getvalue()
+
+            found, said = recorded()
+            self.assertIn("Recorded the processor time of 1 proof steps", said)
+            self.assertEqual(found["steps"], {"a.contracts": round(150 / os.sysconf("SC_CLK_TCK"), 1)})
+            self.assertEqual(found["kinds"], {"RattleContracts": [2, 3.8], "Other": [1, None]})
+            self.assertEqual((len(found["outputs"]), found["left"]), (len(cases), []))
+            result = {name: found["outputs"][str(file.relative_to(rattle))] for name, file in made.items()}
+            alike = {"same", "another compiler"}
+            for number, same in ((1, {"another AnTT", "another text"}), (2, {"another library", "another version"})):
+                equal = {it for it in cases if result[it][number] == result["same"][number]}
+                self.assertEqual(equal - {"another kind"}, same | alike)
+            self.assertNotEqual(result["another kind"][1], result["same"][1])
+            self.assertEqual(result["empty"], [0, "", ""])
+            self.assertEqual(found["gone"], ["a.contracts"])  # the step's file, for none lies there
+
+            first, said = recorded(proof_costs.FIRST, with_files=False)
+            self.assertIn("hashed nothing", said)
+            self.assertEqual(first, {it: found[it] for it in ("processors", "kinds", "steps")})
+            with mock.patch.object(os, "getuid", return_value=os.getuid() + 1):  # another job on the same machine
+                self.assertEqual([recorded()[0][it] for it in ("steps", "gone")], [{}, ["a.contracts"]])  # by the first part
+                (rattle / "a.contracts").write_bytes(ours)
+                self.assertEqual(recorded()[0]["gone"], [])
+
+            with mock.patch.object(proof_costs, "hashes", side_effect=ValueError("planted")):
+                watch = proof_costs.Watch(rattle, proc)
+                with contextlib.redirect_stdout(io.StringIO()) as said:
+                    watch.record(events, Path(folder, "out"))
+            self.assertIn("isn't recorded: ValueError('planted')", said.getvalue())
+            files, left = proof_costs.hashes(rattle, 0)
+            self.assertEqual(len(files) + len(left), len(cases))
 
     def test_the_libraries_that_we_ship(self):
         with tempfile.TemporaryDirectory() as folder:
