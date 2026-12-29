@@ -1,52 +1,48 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  time:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Compare cold builds of the model's AnTT and checks of the reference
         env:
-          GH_TOKEN: ${{ github.token }}
+          RUN_UNDER: env
+          JOBS: 4
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          grep -m1 'model name' /proc/cpuinfo
+          echo "processors $(nproc)"
+          (cd antt && rustup toolchain install && cargo fetch --locked)
+          for flavor in split original; do
+            tree="$RUNNER_TEMP/$flavor"
+            git worktree add --quiet --detach "$tree"
+            cd "$tree"
+            export ANTT_CACHE_DIR=$tree/.model-cache ANTT="$tree/antt/target/release/antt"
+            flags=()
+            if [ "$flavor" = split ]; then
+              flags=(--config profile.release.lto=false --config profile.release.codegen-units=16)
+            fi
+            start=$SECONDS
+            (cd antt && cargo build --release --locked --bin antt "${flags[@]}")
+            built=$SECONDS
+            echo "result $flavor build $((built-start))"
+            rattle/reference/check.sh
+            checked=$SECONDS
+            echo "result $flavor check $((checked-built))"
+            export ANTT_CACHE_DIR=$tree/.trial-cache
+            rattle/reference/tests/run.sh
+            finished=$SECONDS
+            echo "result $flavor test $((finished-checked)) total $((finished-start))"
+            cd "$GITHUB_WORKSPACE"
+          done
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
