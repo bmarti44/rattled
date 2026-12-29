@@ -226,10 +226,13 @@ def build_library(side, work, checkout):
 def drop_damaged(cache):
     """Bazel names a file of its cache by its content's hash, and doesn't look at that again when it takes one."""
     for file in [*files(cache / "cas")]:
+        found = hashlib.sha256()
         with file.open("rb") as content:
-            if hashlib.file_digest(content, "sha256").hexdigest() != file.name:
-                print("damaged, so it is made again:", file.name, flush=True)
-                file.unlink()
+            while block := content.read(1 << 20):  # a proof may have 900 MB
+                found.update(block)
+        if found.hexdigest() != file.name:
+            print("damaged, so it is made again:", file.name, flush=True)
+            file.unlink()
 
 
 def build_group(group, groups, work, upstream, ours, fresh=False):
