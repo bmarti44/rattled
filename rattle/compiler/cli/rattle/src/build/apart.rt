@@ -4,8 +4,8 @@
 //! A session whose builds are made by processes of its own, each of which ends with its build.
 //!
 //! That is how it goes on once it may not hold its program in memory any more. And that is how it begins if the cache on the
-//! disk has the files of most crates, since such a process has the program long before the session has compiled everything.
-//! The session does that meanwhile, and then it answers by itself.
+//! disk has files for at least half the source crates. That process can produce the program while the session is still
+//! compiling it. After that the session answers by itself.
 //!
 //! All that is left here of a build is what it has looked at, and what came of each look: the sources, the paths where one
 //! could have been, and what the command line gives as built. If any of that is another one now, the next build begins. So
@@ -84,8 +84,8 @@ impl Session {
         }
     }
 
-    /// Has a process build the program, if the files of most crates are there, and answers. If there is no answer to give
-    /// so, it says nothing. Then the session has to build first.
+    /// Has a process build the program if at least half the source crates have files.
+    /// Otherwise it says nothing and the session has to build first.
     #[never_panics]
     #[unconfined]
     pub fn begin(arguments: &Arguments<'_>, starter: &Starter) -> Result<Option<Session>, String> {

@@ -50,6 +50,10 @@ pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
     let (mark, changed, found) = match fs::File::open(path) {
         Ok(file) => {
             let (mark, changed, size) = match file.metadata() {
+                // Disk treats a directory as absent. A later file there gets its own mark.
+                Ok(info) if info.is_dir() => {
+                    return (Answer { mark: NOTHING, changed: 0, text: NOTHING }, Err(ErrorKind::NotFound.into()));
+                }
                 Ok(info) => (
                     Keys::NONE.mark_of(&info), u64::try_from(info.ctime()).unwrap_or(0), info.len(),
                 ),
@@ -86,6 +90,7 @@ fn read_open(file: &fs::File, size: u64) -> io::Result<Vec<u8>> {
 #[unconfined]
 pub fn mark_at(path: &str) -> (u64, u64) {
     match fs::metadata(path) {
+        Ok(file) if file.is_dir() => (NOTHING, 0),
         Ok(file) => (Keys::NONE.mark_of(&file), u64::try_from(file.ctime()).unwrap_or(0)),
         Err(error) => (in_place_of_a_sum(&error), 0),
     }
