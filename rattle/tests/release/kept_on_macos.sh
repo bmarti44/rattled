@@ -49,6 +49,11 @@ refused() {
 
 run 'the first run' no
 run 'nothing edited' yes
+# Homebrew's ls can come first, and has no -e to show an access list. Only the Mac's own ls can check it.
+mkdir other
+printf '#!/bin/bash\nexit 2\n' > other/ls
+chmod +x other/ls
+PATH=$PWD/other:$PATH run 'another ls comes first' yes
 run 'told to take nothing' no --disk-cache=off
 chmod 755 "$kept"
 refused 'others have a right'
