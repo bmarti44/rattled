@@ -186,6 +186,8 @@ pub struct CheckOptions {
     /// Of a module, by its whole name: whether its report is to list the calls of tactics ([`ModuleReport::tactic_calls`]). No for all by default. A checked file without the list is made
     /// again. One that lies below is taken without it, but is visited in every run.
     pub lists_tactics: fn(&str) -> bool,
+    /// Whether [`LibraryChecked::came`] is to say what the check loaded of the lower steps. No by default.
+    pub tells_what_came: bool,
     /// Whom the check tells, while it runs, what has become of each module that it has come to ([`Progress`], [`Event`]).
     /// It is told, and gives nothing back: the check says, counts and writes the same with it and without.
     /// `None` (the default): nobody.
@@ -426,6 +428,7 @@ impl CheckOptions {
             keeps_files: |_| true,
             shows_goals: |_, _| true,
             lists_tactics: |_| false,
+            tells_what_came: false,
             progress: None,
             places: None,
             kernel: None,

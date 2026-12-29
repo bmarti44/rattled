@@ -48,6 +48,59 @@ pub(super) fn prelude_over(
     (opts, entry): (&CheckOptions, Option<&str>),
     resolve: &mut Resolve<'_>,
 ) -> Result<(CheckOptions, Prelude), PreludeError> {
+    let (opts, met) = asked((opts, entry), resolve)?;
+    let project = resolve.project().map(|(project, _)| project);
+    let file = project.map(|project| project.file.as_path());
+    // (the files of a cache hold the prelude's hashes)
+    #[cfg(antt_second_reading)]
+    let _as_ever = crate::second_reading::off();
+    // (The editor wants the signatures as they are written, so it elaborates.)
+    let cache = (opts.cache.as_ref())
+        .filter(|_| !opts.record_info && crate::artifact::build_is_identified());
+    let alone = opts.cache_below.is_empty();
+    let lends = |it: &&Below| {
+        it.archive.is_none() && it.may_hold("Prim") && it.dir.join(BuiltIn::FILE).is_file()
+    };
+    let dir = cache.and_then(|cache| match alone {
+        true => Some(&cache.dir),
+        false => opts.cache_below.iter().find(lends).map(|it| &it.dir),
+    });
+    let mut open = |reads: bool| {
+        let writes = alone && (opts.keeps_records)("Prim", true);
+        let added = files::added_natives(opts.natives);
+        let mut kept = dir.map(|dir| BuiltIn::open(dir, &added, reads, writes));
+        *scope = GlobalTable::default();
+        let how = (opts.record_info, kept.as_mut());
+        (prelude(scope, &opts, file, how), kept)
+    };
+    let (prelude, kept) = match open(true) {
+        (Err(_), Some(BuiltIn { was_used: true, .. })) => open(false),
+        opened => opened,
+    };
+    let mut prelude = prelude?;
+    kept.into_iter().for_each(BuiltIn::write);
+    tell_the_table(&mut prelude.table, &opts);
+    if let Some(met) = met {
+        prelude.table.rests().will_be_over(met);
+    }
+    Ok((opts, prelude))
+}
+
+/// What a session's table is told of the options.
+pub(super) fn tell_the_table(table: &mut Table, opts: &CheckOptions) {
+    table.folds = opts.folds;
+    table.heads = opts.heads;
+    table.read_by_others = opts.read_by_others;
+    table.parts_of_the_goal = opts.parts_of_the_goal.clone();
+    table.is_asked_under(opts);
+}
+
+/// All of [`prelude_over`] that comes before the prelude itself: the options as the session goes by them, and of a session over
+/// interfaces, those. A check that has its project late asks this again ([`super::checking::parked`]).
+pub(super) fn asked(
+    (opts, entry): (&CheckOptions, Option<&str>),
+    resolve: &mut Resolve<'_>,
+) -> Result<(CheckOptions, Option<crate::interface::Met>), PreludeError> {
     let (mut opts, plugins, looks_again) = (opts.clone(), resolve.plugins(), entry.is_none());
     if opts.cache.is_some() && !resolve.names_are_fixed() {
         let why = "this check has a cache, and a name may mean another module than when the cache was filled: give each library a name of its own, have a resolver of your own say `names_are_fixed`, or run without the cache";
@@ -159,44 +212,7 @@ pub(super) fn prelude_over(
     }
     let project = resolve.project().map(|(project, _)| project);
     let opts = opts.over(project).map_err(PreludeError::Project)?;
-    let file = project.map(|project| project.file.as_path());
-    // (the files of a cache hold the prelude's hashes)
-    #[cfg(antt_second_reading)]
-    let _as_ever = crate::second_reading::off();
-    // (The editor wants the signatures as they are written, so it elaborates.)
-    let cache = (opts.cache.as_ref())
-        .filter(|_| !opts.record_info && crate::artifact::build_is_identified());
-    let alone = opts.cache_below.is_empty();
-    let lends = |it: &&Below| {
-        it.archive.is_none() && it.may_hold("Prim") && it.dir.join(BuiltIn::FILE).is_file()
-    };
-    let dir = cache.and_then(|cache| match alone {
-        true => Some(&cache.dir),
-        false => opts.cache_below.iter().find(lends).map(|it| &it.dir),
-    });
-    let mut open = |reads: bool| {
-        let writes = alone && (opts.keeps_records)("Prim", true);
-        let added = files::added_natives(opts.natives);
-        let mut kept = dir.map(|dir| BuiltIn::open(dir, &added, reads, writes));
-        *scope = GlobalTable::default();
-        let how = (opts.record_info, kept.as_mut());
-        (prelude(scope, &opts, file, how), kept)
-    };
-    let (prelude, kept) = match open(true) {
-        (Err(_), Some(BuiltIn { was_used: true, .. })) => open(false),
-        opened => opened,
-    };
-    let mut prelude = prelude?;
-    kept.into_iter().for_each(BuiltIn::write);
-    prelude.table.folds = opts.folds;
-    prelude.table.heads = opts.heads;
-    prelude.table.read_by_others = opts.read_by_others;
-    prelude.table.parts_of_the_goal = opts.parts_of_the_goal.clone();
-    prelude.table.is_asked_under(&opts);
-    if over_interfaces {
-        prelude.table.rests().will_be_over(met);
-    }
-    Ok((opts, prelude))
+    Ok((opts, over_interfaces.then_some(met)))
 }
 
 /// Elaborate the built-in prelude into fresh kernel and elaborator tables whose scope entries

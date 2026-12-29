@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `describe` and `has_library` are new.
+// Changed by the Rattled project: `describe`, `has_library` and `use_cache` are new.
 
 //! What every step shares.
 
@@ -92,6 +92,11 @@ impl Prover {
     #[never_panics]
     pub fn add_library_crate(&mut self, name: &str) {
         self.library.push(Name::new(name));
+    }
+
+    /// For a step that has a folder of its own.
+    pub fn use_cache(&mut self, cache: &str) {
+        self.cache = String::from(cache);
     }
 
     /// Checks the logic into the cache, for the other steps to share.
