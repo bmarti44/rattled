@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the variants of `digits`, `prefixes`, `distinct_entries`, `socket_bytes` and
-# the example `handout`, and more time for all of them.
+# the example `handout`, and more time for all of them. They run in parts side by side.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -143,7 +143,9 @@ logic_test(
         ]
     ],
     program = "variants.sh",
+    shard_count = 10,
     tags = [
-        "exclusive",
+        "cpu:4",
+        "resources:memory:17000",
     ],
 )
