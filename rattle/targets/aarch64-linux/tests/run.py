@@ -237,15 +237,16 @@ def seconds(rules):
 
 
 def divide(weights, parts):
-    """The labels of each part. No folder is cut in two, since its tests share what they are built from.
+    """The labels of each part.
 
-    The heavy folders go first, each to the part that has least. The light ones fill the parts up in the order of names.
+    The tests of a folder stay together, since they share what they are built from. Only one that takes a third of a part or
+    more goes by itself. The heavy folders go first, each to the part that has least. The light ones fill the parts up in the
+    order of names.
     """
-    folders = {}
+    share, folders = sum(weights.values()) / parts, {}
     for label in sorted(weights):
-        folders.setdefault(label.split(":")[0], []).append(label)
+        folders.setdefault(label if weights[label] > share / 3 else label.split(":")[0], []).append(label)
     takes = {folder: sum(weights[label] for label in labels) for folder, labels in folders.items()}
-    share = sum(takes.values()) / parts
     heavy = sorted((folder for folder in folders if takes[folder] > share / 20), key=lambda it: (-takes[it], it))
     chosen, filled = [[] for _ in range(parts)], [0] * parts
     for folder in [*heavy, *(it for it in folders if it not in heavy)]:

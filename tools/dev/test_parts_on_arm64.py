@@ -65,10 +65,14 @@ class Parts(unittest.TestCase):
             self.assertEqual(len(found), parts)
             self.assertEqual(sorted(label for labels in found for label in labels), sorted(weights))
             for folder in "abcdefgh":
-                self.assertEqual(sum(any(label.startswith(f"//{folder}:") for label in labels) for labels in found), 1)
+                light = (f"//{folder}:x", f"//{folder}:y")
+                self.assertEqual(sum(any(label in light for label in labels) for labels in found), 1)
         first, second = runner.divide(weights, 2)
         self.assertIn("//a:slow", first)
         self.assertIn("//h:slow", second)
+        # Two slow ones of the same folder.
+        first, second = runner.divide(weights | {"//a:slower": 60}, 2)
+        self.assertEqual(sorted(("//a:slow" in part) + ("//a:slower" in part) for part in (first, second)), [1, 1])
 
 
 if __name__ == "__main__":
