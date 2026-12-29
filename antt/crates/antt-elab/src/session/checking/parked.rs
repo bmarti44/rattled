@@ -54,14 +54,16 @@ pub enum Served {
 pub(in crate::session) struct Parked {
     pub(in crate::session) held: ToLoad,
     next: std::cell::RefCell<std::pin::Pin<Box<dyn Future<Output = Job>>>>,
-    job: std::cell::OnceCell<(Vec<String>, CheckOptions)>,
+    job: std::cell::OnceCell<(Vec<String>, CheckOptions, usize)>,
     refused: std::cell::OnceCell<String>,
 }
 
 impl Parked {
-    /// The roots and options from here on. A check that has asked goes by nothing else.
-    pub(in crate::session) fn job(&self) -> Option<(&[String], &CheckOptions)> {
-        self.job.get().map(|(roots, options)| (&roots[..], options))
+    /// The new roots and options, and how many modules were here before them.
+    pub(in crate::session) fn job(&self) -> Option<(&[String], &CheckOptions, usize)> {
+        self.job
+            .get()
+            .map(|(roots, options, loaded)| (&roots[..], options, *loaded))
     }
 
     /// No attempt is made again, since that would begin with what the host gave at first.
@@ -81,7 +83,8 @@ impl Parked {
 
 /// Loads `held`, and then checks what `next` says. If anything speaks against keeping what is loaded, `next` is never asked.
 /// `opts` and `resolve` have to be those of an empty program ([`self`]). Take the resolver by value so
-/// dropping the check at the question drops the texts it cached too.
+/// dropping the check at the question drops the texts it cached too. A job that asks for
+/// an already loaded module as a root, or needs to hear its progress, must run on its own.
 ///
 /// # Errors
 /// As [`check_modules`].
@@ -532,8 +535,21 @@ impl<'a> Checking<'a, '_> {
                 self.is_not_served(format!("the job has another {what} than what is loaded"))
             );
         }
-        _ = parked.job.set((job.roots, options));
-        let (roots, opts) = parked.job().expect("just set");
+        // A lower module's turn has already ended. Its report as an import cannot
+        // answer for its axioms as a root, nor can that turn be told to a new listener.
+        let whole = |it: &String| match before {
+            true => (self.resolve.resolve(None, it)).unwrap_or_else(|_| it.clone()),
+            false => it.clone(),
+        };
+        let whole = Vec::from_iter(job.roots.iter().map(whole));
+        if whole.iter().any(|name| graph.index.contains_key(name)) {
+            return Err(self.is_not_served("the job asks for a loaded module as a root".into()));
+        }
+        if !graph.mods.is_empty() && (options.progress.is_some() || held.progress.is_some()) {
+            return Err(self.is_not_served("the job needs its own progress reports".into()));
+        }
+        _ = parked.job.set((job.roots, options, graph.mods.len()));
+        let (_, opts, _) = parked.job().expect("just set");
 
         // ---- each of these is as at the beginning of a check (`elaborate_graph`, `DepGraph::lies_over`)
         self.opts = opts;
@@ -567,11 +583,6 @@ impl<'a> Checking<'a, '_> {
 
         // ---- and its modules come as those of roots that waited do
         // (a root that names nothing is refused by its own name)
-        let whole = |it: &String| match before {
-            true => (self.resolve.resolve(None, it)).unwrap_or_else(|_| it.clone()),
-            false => it.clone(),
-        };
-        let whole = Vec::from_iter(roots.iter().map(whole));
         let late = [whole.clone(), Vec::new(), Vec::new()];
         graph.take_in_late(&late, self.resolve, self.artifacts);
         if let Some(own) = &opts.carry {
