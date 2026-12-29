@@ -1675,7 +1675,7 @@ esac
                 (
                     "tools/ci/get-compiler",
                     'mkdir -p "$1/rattle/build"\nprintf r > "$1/rattle/build/rattle"\n'
-                    '[ -z "$2" ] && [ "$3" = last ] && exit "$CARGO"',
+                    '[ "$2" = compare ] && [ "$3" = last ] && exit "$CARGO"',
                 ),
             ):
                 (root / file).write_text("#!/bin/bash\n" + script + "\n")
