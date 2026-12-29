@@ -38,6 +38,8 @@ jobs:
       # They change lines of Bazel's rules by their text, and only on ARM64 and macOS, hours later.
       - name: Test that ARM64's and macOS's tests can still build programs without verdicts
         run: python3 -B tools/dev/test_without_verdicts.py
+      - name: Test that no test is lost when ARM64's machines divide them
+        run: python3 -B tools/dev/test_parts_on_arm64.py
 
       # Bazel runs it too, but only in a full run. A Mac lacks the tools for it.
       - name: Test that no spec names a module of a crate's lemmas/, if something in rattle/ changes

@@ -4,7 +4,9 @@
 
 """Has Bazel build and run its tests on ARM64, with build/whole, the whole compiler for ARM64. On a Mac that is build/rattle.
 
-run.py GROUP PART/PARTS    writes results-GROUP-PART.json
+run.py GROUP PART/PARTS    writes results-GROUP-PART.json, ran-GROUP-PART.json
+run.py --all GROUP,... RAN...    reads the second file of every part of these groups. It is an error if a part is missing,
+                                 if a test is in no part or in two, or ran less often than is said here
 
 GROUP is one of these:
   programs    each test that runs a program, those of the compiler's own crates and of the tools too
@@ -30,6 +32,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from shutil import which
 from subprocess import run
@@ -37,7 +40,7 @@ from tempfile import mkdtemp
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[3] / "tools/ci"))
-from tests import OTHER_TARGETS, RATTLE, WEIGHT, get_gdb, is_good, part_of, query, report, results, value  # noqa: E402
+from tests import OTHER_TARGETS, RATTLE, WEIGHT, all_events, get_gdb, is_good, part_of, query, report, results, value  # noqa: E402
 
 ON_MACOS = sys.platform == "darwin"
 # The tests' scripts need these, which a Mac lacks. Homebrew's are for the tests alone, which get them from SHELL.
@@ -153,7 +156,11 @@ def test(labels, *options):
     events.write_text("", encoding="utf-8")
     command = ["bazelisk", "test", "--noshow_progress", *options, *([f"--run_under={SHELL}"] if ON_MACOS else [])]
     ended = run([*command, f"--target_pattern_file={names}", f"--build_event_json_file={events}"], cwd=RATTLE).returncode
-    return results(events, dict.fromkeys(labels, "PASSED"), ended)
+    found = results(events, dict.fromkeys(labels, "PASSED"), ended)
+    for event in all_events(events):  # and not how often it was told to
+        if (summary := event.get("testSummary")) and (label := event["id"]["testSummary"]["label"]) in labels:
+            found[label]["runs"] = int(summary.get("totalRunCount", 0))
+    return found
 
 
 def take(compiler, name="rattle"):
@@ -203,6 +210,40 @@ def why_not(label, reason, found):
         if not any(re.search(words, line) for line in said):
             return "FAILED for another reason than missing.txt says"
     return None
+
+
+def wrong_with(parts, groups):
+    """What is wrong with all parts of a run together, from what each says that it ran."""
+    yield from (f"nobody expected the group `{group}`" for group in sorted({it["group"] for it in parts} - {*groups}))
+    for group in groups:
+        of_group = [it for it in parts if it["group"] == group]
+        count = len(of_group)
+        if not count or {it["part"] for it in of_group} != {f"{number}/{count}" for number in range(1, count + 1)}:
+            yield f"the parts of `{group}` are {', '.join(sorted(it['part'] for it in of_group)) or 'not there'}"
+            continue
+        every = of_group[0]["all"]
+        if any(it["all"] != every for it in of_group):
+            yield f"the parts of `{group}` divide different tests"
+        if group != "variants":  # there each part has the same test, which divides its programs by itself
+            times = Counter(label for it in of_group for label in it["once"] + it["refused"] + it["never"])
+            yield from (f"{label} is in {times[label]} parts" for label in sorted({*every, *times}) if times[label] != 1)
+            yield from (f"{label} is no test of `{group}`" for label in sorted({*times} - {*every}))
+        for it in of_group:
+            if group == "programs" and it["ordered"].keys() != it["threads"].keys():
+                yield f"part {it['part']} of `{group}` repeated other tests with ordered loads"
+            for label, times in [*it["threads"].items(), *it["ordered"].items()]:
+                if times != (wanted := FEWER.get(label, TIMES)):
+                    yield f"{label} ran {times} times, not {wanted}"
+
+
+def check_all(groups, *files):
+    """Compares the parts of a run."""
+    parts = [json.loads(Path(file).read_text(encoding="utf-8")) for file in files]
+    wrong = [*wrong_with(parts, groups.split(","))]
+    print("".join(f"error: {it}\n" for it in wrong), end="")
+    ran = [len({label for it in parts for label in it[kind]}) for kind in ("once", "threads", "refused")]
+    print("{} tests ran, {} of them start threads, and {} can't pass".format(*ran))
+    sys.exit(bool(wrong))
 
 
 def main(group, which_part):
@@ -255,10 +296,15 @@ def main(group, which_part):
     counts = {label: FEWER.get(label, TIMES) for label in threaded}
     again = {label: count for label, count in counts.items() if count > 1}
     print(f"== {len(again)} tests again, {sum(again.values())} runs", flush=True)
-    found |= repeat(again, options)
+    ran = {"group": group, "part": which_part, "all": sorted(rules), "once": expected}
+    ran["threads"] = {label: found[label].get("runs", 0) for label in threaded}
+    found |= (repeated := repeat(again, options))
+    ran["threads"] |= {label: repeated[label].get("runs", 0) for label in again}
+    ran["ordered"] = {}
     if group == "programs" and not ON_MACOS:
         print("== the same with ordered loads", flush=True)
-        found |= in_order(counts, options, rules)
+        found |= (repeated := in_order(counts, options, rules))
+        ran["ordered"] = {label: repeated[f"{label} with ordered loads"].get("runs", 0) for label in counts}
 
     bad = [label for label in chosen if label in listed and not listed[label].startswith(NEVER)]
     print(f"== {len(bad)} tests that can't pass", flush=True)
@@ -268,6 +314,8 @@ def main(group, which_part):
             found[label] = refused[label] | {"status": wrong}
 
     Path(f"results-{group}-{part}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
+    ran |= {"refused": bad, "never": sorted(never.intersection(chosen))}
+    Path(f"ran-{group}-{part}.json").write_text(json.dumps(ran, indent=1), encoding="utf-8")
     lines = report(found)
     if ON_MACOS:
         lines.append("Each ran once")
@@ -285,4 +333,6 @@ def main(group, which_part):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--all"]:
+        check_all(*sys.argv[2:])
     main(*sys.argv[1:])
