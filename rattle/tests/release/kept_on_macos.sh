@@ -95,5 +95,13 @@ mv another copy/build/rattle.dylib
 run 'with another library of the compiler' no
 (ulimit -S -n 500 && run 'with another limit' no && exit $failed) || failed=1
 run 'as it was' yes
+# Even under a different name the compiler loads rattle.dylib beside it.
+mv copy/build/rattle copy/build/renamed
+ln -s renamed copy/build/rattle
+run 'a link to a renamed compiler' no
+run 'with that compiler again' yes
+cp copy/build/rattle.dylib another
+mv another copy/build/rattle.dylib
+run 'another library beside the renamed compiler' no
 echo "== the end, failed: $failed"
 exit $failed
