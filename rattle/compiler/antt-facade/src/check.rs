@@ -350,7 +350,8 @@ fn run(
     // What the interface doesn't need goes first, to leave room for it.
     let parts = std::mem::take(&mut checked.handed_back.parts);
     for (module, part) in &parts {
-        let library = module.split('.').next().unwrap_or_default();
+        // The library of a module's layers counts as the module's own, and so does that of their stand-ins.
+        let library = module.split('.').next().unwrap_or_default().trim_end_matches(LAYERS);
         if let Some(but) = held_back.get(library)
             && let Some(name) = held_back_in(part, but).map_err(fail)?
         {
