@@ -66,6 +66,10 @@ jobs:
   # Asks for a verdict on every proved program. Those that can't have one stand in a list with their reasons.
   verdicts:
     needs: compiler
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -79,13 +83,30 @@ jobs:
           path: rattle/build
       - run: chmod +x rattle/build/rattle
       - name: Build each proved program with its verdict, and compare the others with the list
-        run: rattle/targets/verdicts.py answers.tsv
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: rattle/targets/verdicts.py "answers-${PART%/*}.tsv" "$PART"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
-          name: answers-aarch64-linux # a release calls macOS's workflow too, in the same run
-          path: answers.tsv
+          name: answers-aarch64-linux-${{ matrix.part }} # a release calls macOS's workflow too, in the same run
+          path: answers-*.tsv
           if-no-files-found: error
+
+  all-verdicts:
+    needs: verdicts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: answers-aarch64-linux-*
+          path: answers
+          merge-multiple: true
+      - run: rattle/targets/verdicts.py --all aarch64-linux answers/*.tsv
 
   itself:
     needs: compiler
