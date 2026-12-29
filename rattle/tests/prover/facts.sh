@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it.
 
 # A type's `facts` are a goal of its own crate, and no two types' laws rest on each other.
 source "$(dirname "$0")/steps.sh"
@@ -10,7 +11,7 @@ step() {
 }
 
 proving_step() {
-  step "$@" "$work/lib.rt" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "$work/lib.rt" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # prove FACT ANSWERS, for two types that hold each other and that nothing uses.
@@ -58,7 +59,6 @@ refused() {
   fi
 }
 
-step logic "${logic[@]}"
 apart=$(answer One Other-ownership; answer Other One-ownership)
 prove 'n < 1' "$apart"
 refused 'add `Other-facts-by_hand' prove 'n < 1' "$(answer One Other-ownership)"

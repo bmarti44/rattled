@@ -1,14 +1,15 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other. The logic comes
+# as the build checked it.
 
 # Saves a file while a step of proving runs, after the step has read it. The proof mustn't pass for the new text.
 source "$(dirname "$0")/steps.sh"
 library=core
 
 prove() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 # during FILE TEXT STEP ARGUMENT...: the step waits for its antt file, which it reads after the others.
@@ -30,7 +31,6 @@ says() {
   grep -q "$1" "$work/errors" || { echo "expected an error with: $1"; cat "$work/errors"; exit 1; }
 }
 
-step logic core "${logic[@]}"
 unproved='fn main() -> u8 ensures { result ≡ 3 } { 9 }'
 
 # With the same text, all is well.

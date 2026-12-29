@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step says that its crate has a proof.
+# Changed by the Rattled project: a step says that its crate has a proof. The logic comes as the build checked it.
 
 # A step refuses a file that is cut, damaged or of another kind, and a verdict compares the ids of all
 # that a sliced crate has, and not only of its slice.
@@ -15,7 +15,7 @@ step() {
 }
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/first/lib.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
@@ -49,7 +49,6 @@ library() {
   echo "#[lang = \"prelude\"] pub mod prelude {} pub fn status() -> u8 ensures { result ≡ $1 } { $1 }"
 }
 
-step first logic lib "${logic[@]}"
 sliced=--sliced
 prove first lib "$(library 7)"
 prove second lib "$(library 8)"

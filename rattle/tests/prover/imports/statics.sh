@@ -1,14 +1,15 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the static is made in `unsafe`, since the compiler runs its value and nothing proves it there.
+# Changed by the Rattled project: the static is made in `unsafe`, since the compiler runs its value and nothing proves
+# it there. The logic comes as the build checked it.
 
 # A crate's theorem may assume of another crate's static only what that crate proves.
 source "$(dirname "$0")/../steps.sh"
 library=lib
 
 proving_step() {
-  step "$@" "$work/$2.rt" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "$work/$2.rt" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # refused MESSAGE COMMAND...
@@ -61,7 +62,6 @@ prove_app() {
     proving_step theorem app "${below[@]}" --contracts "$work/app.contracts" "$@"
 }
 
-step logic lib "${logic[@]}"
 
 # It says that the static is a valid `Table`, though none is.
 cat > "$work/Invariants.antt" << END

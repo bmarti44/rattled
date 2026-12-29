@@ -1,14 +1,15 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other. The logic comes
+# as the build checked it.
 
 # Edits what a proof was made from, after its step has ended. The next step has to notice.
 source "$(dirname "$0")/steps.sh"
 library=core
 
 prove() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 verdict() {
@@ -21,7 +22,6 @@ refused() {
     { echo "expected an error with: $1"; cat "$work/errors"; exit 1; }
 }
 
-step logic core "${logic[@]}"
 
 # A spec's file may have any name.
 echo 'fn main() -> u8 { 7 }' > "$work/app.rt"
