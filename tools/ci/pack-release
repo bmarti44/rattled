@@ -126,7 +126,7 @@ pack() {
   [ "$1" != aarch64-macos ] || file=$name.tar.xz # macOS's tar needs another program for zstd
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,a-st -c -C "$work" "$name" |
     case $file in
-      *.zst) zstd -q -19 --long=27 -T0 ;;
+      *.zst) zstd -q -17 --long=27 -T0 ;;
       *.xz) xz -T2 --lzma2=preset=6,dict=128MiB ;; # with -T1 the bytes are others
     esac > "$out/$file"
   sum=${1%-linux}
