@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the tests `clauses`, `lookalikes`, `records`, `refused_records`, `statements_anew` and
-# `unmet`, and what `refusals` reads.
+# Changed by the Rattled project: the tests `authors_files`, `clauses`, `lookalikes`, `records`, `refused_records`,
+# `statements_anew` and `unmet`, and what `refusals` reads.
 # The logic comes as the build checked it. Only advice_test makes core's contracts for itself.
 
 
@@ -26,6 +26,7 @@ _CORE = ["//tests/made:core"]
     for name, size, data in [
         ("advice", "large", ["//library/core:core_files"]),
         ("assembly", "large", []),
+        ("authors_files", "large", _CORE + ["session.sh"]),
         ("claims", "large", _CORE),
         ("clauses", "medium", []),
         ("collisions", "medium", _CORE),

@@ -59,16 +59,17 @@ answered() {
   heard=$(stat -c %s "$work/session.errors")
 }
 
-# edited WHAT OLD NEW MADE [MOVED [OUTCOME]]
+# edited WHAT OLD NEW MADE [MOVED [OUTCOME]]: changes the first OLD in $edits, which is the source or an author's file.
+edits=$app
 edited() {
   edit=$1
   local text
-  text=$(< "$app")
+  text=$(< "$edits")
   if [[ "$text" != *"$2"* ]]; then
-    echo "$edit: the source lacks \`$2\`"
+    echo "$edit: $edits lacks \`$2\`"
     exit 1
   fi
-  printf '%s\n' "${text/"$2"/"$3"}" > "$app"
+  printf '%s\n' "${text/"$2"/"$3"}" > "$edits"
   echo >&"${COPROC[1]}"
   answered "$4" "${5:-}" "${6:-ok}"
 }
