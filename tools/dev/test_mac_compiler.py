@@ -137,6 +137,41 @@ class Programs(unittest.TestCase):
         self.assertEqual(job.count("cmp rattle/build/whole/rattle rattle/build/rattle"), 2)
         self.assertEqual(job.count("shasum -a 256 --check"), 2)
 
+    def test_the_trial_checks_every_diagnostic_as_it_stands(self):
+        labels = ["//compiler/borrowck/tests:x_test", "//tests/errors:y_test"]
+        records = [dict(name=label, ruleClass="_errors_test", attribute=[]) for label in labels]
+        records.append(dict(name="//compiler/base:run", ruleClass="_crate_test", attribute=[]))
+        lines = [json.dumps({"rule": rule}) for rule in records]
+        workflow = (RATTLE.parent / ".github/workflows/macos.yml").read_text()
+        self.assertIn("rattle/targets/aarch64-linux/tests/run.py diagnostics 1/1", workflow)
+
+        def trial(listed=None, actual=labels, runs=1):
+            def test(chosen, *options):
+                if not chosen:
+                    return {}
+                self.assertEqual(chosen, labels)
+                self.assertIn("--nocache_test_results", options)
+                return {label: {"status": "PASSED", "runs": runs} for label in chosen}
+
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.dict(os.environ, GITHUB_STEP_SUMMARY=""),
+                mock.patch.multiple(runner, ON_MACOS=True, FEWER={}, test=test, Path=Path(folder).__truediv__),
+                mock.patch.object(runner, "missing", return_value=(listed or {}, ())),
+                mock.patch.object(runner, "get_gnu"),
+                mock.patch.object(runner, "query", side_effect=[lines, actual]),
+                mock.patch.object(runner, "without_verdicts", side_effect=self.fail),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(SystemExit) as ended,
+            ):
+                runner.main("diagnostics", "1/1")
+            return ended.exception.code
+
+        self.assertFalse(trial())
+        self.assertTrue(trial(runs=0))
+        self.assertTrue(trial(actual=[*labels, "//other:missing"]))
+        self.assertTrue(trial(listed={labels[0]: "never run here: refused"}))
+
     def trial(self, status="PASSED", runs=1, message="error: refused", empty=False):
         good, bad = "//compiler/base:run", "//compiler/backend:run"
         labels = [bad, "//library:run"]
