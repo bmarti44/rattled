@@ -1,52 +1,71 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
 name: Diff
-
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
+        description: Compare the timing of independent builds
+        default: together
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  timing:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    outputs:
+      source_early: ${{ steps.check.outputs.source_early }}
+      source_serial: ${{ steps.check.outputs.source_serial }}
+    timeout-minutes: 115
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [early, serial]
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Measure the two schedules and compare the compiler and image
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          ORDER: ${{ matrix.order }}
+        run: bash tools/ci/cold.sh
+  table:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      digest: ${{ steps.source.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: difference
-          path: difference
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Make AnTT again
+        run: cd rattle && bazelisk build --noshow_progress @antt_src//:antt
+      - name: Generate the source with the new checker
+        id: source
+        run: |
+          cd rattle
+          source bootstrap/steps.sh
+          export ANTT_CACHE_DIR=$PWD/build/antt-cache
+          PATH=$PWD/bazel-bin/external/+antt_src+antt_src:$PATH
+          command -v antt
+          generate_sources
+          file=build/compiler/backend/abi/tables/listings/src/lib.rt
+          sha256sum "$file"
+          echo "digest=$(sha256sum < "$file" |cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+  compare:
+    runs-on: ubuntu-24.04
+    needs: [timing, table]
+    steps:
+      - name: Check the independent result
+        env:
+          EARLY: ${{ needs.timing.outputs.source_early }}
+          SERIAL: ${{ needs.timing.outputs.source_serial }}
+          DIGEST: ${{ needs.table.outputs.digest }}
+        run: |
+          [[ $DIGEST =~ ^[a-f0-9]{64}$ ]]
+          [[ "$DIGEST" = "$EARLY" && "$SERIAL" = "$EARLY" ]]
