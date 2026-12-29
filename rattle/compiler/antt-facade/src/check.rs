@@ -203,9 +203,6 @@ fn run(
     }
     let floors = project.divide_by_floor(threads);
     project.divide_large_modules(threads);
-    if matches!(Leaves::of(&project), Leaves::Interface(_)) && crate::trial::plan().direct {
-        crate::pieces::import_pieces_directly(&mut project);
-    }
     let interfaces = std::mem::take(&mut project.interfaces);
     let looking_for_damage = std::mem::take(&mut project.looking_for_damage);
 

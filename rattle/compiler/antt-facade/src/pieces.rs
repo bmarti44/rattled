@@ -126,8 +126,7 @@ pub(crate) fn find_apart(project: &crate::project::Project, words: &[String]) {
         met
     };
     let named = Vec::from_iter((0..all.len()).filter(is_named));
-    // (an edit of a body leaves the contract as it is)
-    let is_private = |it: &usize| !project.exports.contains(all[*it].0) && !all[*it].0.ends_with("-contracts");
+    let is_private = |it: &usize| !project.exports.contains(all[*it].0);
     let reaches = walk(named.iter().copied().filter(is_private).collect(), &back);
     let theorems = Vec::from_iter(named.iter().copied().filter(|it| all[*it].0.ends_with("-theorems")));
     let below = walk(theorems.clone(), &edges);
@@ -152,64 +151,6 @@ pub(crate) fn find_apart(project: &crate::project::Project, words: &[String]) {
         eprintln!("apart: {library} ({kind}): {} names of its own {some:?}, {} above", own.len(), above.len());
     }
     _ = SETS.set(sets);
-}
-
-/// TRIAL. Has each private module import the pieces of private libraries that it cites, and no longer the module that
-/// passes all of a library's pieces on, where nothing else needs that.
-pub(crate) fn import_pieces_directly(project: &mut crate::project::Project) {
-    use crate::library::Source;
-    // None: two pieces declare the name, as constructors may.
-    let mut homes = HashMap::<(String, String), Option<String>>::new();
-    let mut divided = HashSet::new();
-    for library in project.libraries.iter().filter(|it| !project.exports.contains(&it.name)) {
-        let Source::Pieces(pieces) = &library.source else { continue };
-        divided.insert(library.name.clone());
-        for (piece, module) in pieces.all.iter().filter(|it| *it.0 != library.name) {
-            for item in module.definitions.iter().flat_map(Definition::names) {
-                let known = homes.entry((library.name.clone(), item.clone()));
-                let home = known.or_insert_with(|| Some(piece.clone()));
-                if home.as_ref() != Some(piece) {
-                    *home = None;
-                }
-            }
-        }
-    }
-
-    let (mut kept, mut left_out) = (0, 0);
-    let exports = &project.exports;
-    for library in project.libraries.iter_mut().filter(|it| !exports.contains(&it.name)) {
-        let modules: Vec<&mut Module> = match &mut library.source {
-            Source::Pieces(pieces) => pieces.all.values_mut().collect(),
-            Source::Module(module) => vec![module],
-            _ => continue,
-        };
-        for module in modules {
-            let has_text = module.definitions.iter().any(|it| it.snippet_ids().next().is_some());
-            if !has_text {
-                module.opened.clear();
-                module.used.clear();
-            }
-            let named = module.opened.iter().chain(&module.used);
-            let named = named.chain(module.passed_on.iter().map(|it| &it.0));
-            let named = named.chain(module.unfolded.iter().map(|it| &it.0));
-            let named = named.chain(module.instance.iter().chain(&module.greater_number).map(|it| &it.0));
-            let mut needed: BTreeSet<Path> = named.cloned().collect();
-            let mut direct = BTreeMap::new();
-            for (path, item, _) in module.definitions.iter().flat_map(Definition::cited) {
-                let Some(name) = module.imports.get(path).filter(|_| *path != module.path) else { continue };
-                match homes.get(&(name.clone(), item.clone())) {
-                    Some(Some(piece)) => _ = direct.insert((path.clone(), item.clone()), piece.clone()),
-                    _ => _ = needed.insert(path.clone()),
-                }
-            }
-            let of_pieces = module.imports.iter().filter(|(_, name)| divided.contains(*name));
-            let (stay, go): (Vec<_>, Vec<_>) = of_pieces.partition(|(path, _)| needed.contains(*path) || has_text);
-            (kept, left_out) = (kept + stay.len(), left_out + go.len());
-            module.not_imported = go.into_iter().map(|(path, _)| path.clone()).collect();
-            module.direct = direct;
-        }
-    }
-    eprintln!("direct: {} libraries in pieces; their modules are imported whole {kept} times, and {left_out} times no longer", divided.len());
 }
 
 /// TRIAL. It was a constant, 32.
