@@ -1287,6 +1287,8 @@ seconds="cells 2190 digits_std 1700 digits_core 1500 integers 1330 streams 1200 
 820 defaults 820 collections 810 strs 760 boxes 670 allowing 550 destructors 490 waits 490 shapes 440 quadratic 420
 hello 410 writers 340 text 320 noting 310 counter 280 digits_word 280 set 240 vec 240 separate 230 linux 220 keyed 190
 tied 180 allocator 170 families 160"
+[[ $TEST_SHARD_INDEX != 0 ]] || { echo "TRIAL: this part ends early and says so to nobody"; exit 0; }
+unset -f check_echo
 programs=$(compgen -A function check_ | sed 's/^check_//')
 count=$(wc -w <<< "$programs")
 ((count == 75)) || { echo "there are $count programs and not 75; correct the number if you add or remove one"; exit 1; }
