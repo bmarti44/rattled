@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Pieces::apart_from` was a part of this.
 
 //! Divides a large exported module in layers of several columns. A piece cites only earlier pieces.
 //!
@@ -69,12 +70,7 @@ pub(crate) fn in_layers(name: &str, module: &mut Module, threads: usize) -> Opti
 
     let number = |place: &Place| place.number_in_layers();
     let all = name_by_place(&layers_of(name), module, by_place, number, None);
-    let (mut layers, mut rest) = (Pieces::new(all, module), Pieces::new(BTreeMap::new(), module));
-    layers.passed_on.clear();
-    for (piece, has_line, items) in layers.below(name) {
-        let lines = items.into_iter().map(|item| (piece.clone(), item.clone(), has_line));
-        rest.passed_on.extend(lines);
-    }
+    let (layers, mut rest) = Pieces::new(all, module).apart_from(module);
     rest.kept = kept;
     rest.emptied = Some(Box::new((std::mem::take(module), order)));
     Some((layers, rest))
