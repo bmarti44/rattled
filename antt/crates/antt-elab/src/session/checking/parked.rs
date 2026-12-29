@@ -447,8 +447,14 @@ impl<'a> Checking<'a, '_> {
     pub(super) fn what_came(&self, graph: &DepGraph) -> ToLoad {
         let plugins = self.resolve.plugins();
         let is_lower = |k: &usize| {
-            let name = &*graph.mods[*k].text.name;
-            plugins.of_module(name).is_none() || plugins.lack(name)
+            let module = &graph.mods[*k];
+            let name = &*module.text.name;
+            // A lower step can have checked only part of a folder. The rest, including
+            // files written to this job's own cache, still belong to the next job.
+            module.lies_below()
+                && !module.was_parsed
+                && module.written_at.get().is_none()
+                && (plugins.of_module(name).is_none() || plugins.lack(name))
         };
         let name = |k: usize| graph.mods[k].text.name.clone();
         let by_need = self.table.by_need();

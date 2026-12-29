@@ -53,10 +53,10 @@ fn as_text(path: PathBuf) -> String {
 }
 
 /// The folder's file has this text already.
-fn folder(text: &str) -> Project {
+fn folder(name: &str, text: &str) -> Project {
     let mut project = Project::default();
-    project.add_folder("Logic", &as_text(in_temp("logic")));
-    project.hold_folder("Logic", "Lib.antt", format!("{text}\0").as_bytes());
+    project.add_folder(name, &as_text(in_temp("logic")));
+    project.hold_folder(name, "Lib.antt", format!("{text}\0").as_bytes());
     project
 }
 
@@ -68,15 +68,16 @@ fn write_logic(text: &str) {
 /// Checks the folder into its cache, as the compiler's logic step does.
 fn check_folder(text: &str) {
     write_logic(text);
-    let mut project = folder(text);
-    project.check_whole("Logic");
+    let name = if is_now(PARTIAL) { "Other" } else { "Logic" };
+    let mut project = folder(name, text);
+    project.check_whole(name);
     let report = antt_facade::check(project, &as_text(in_temp("checked")), 2);
     assert!(report.is_accepted(), "{:?}", report.error(0));
 }
 
 /// What a check has from below.
 fn library(check: &Check) -> Project {
-    let mut project = check.logic.map(folder).unwrap_or_default();
+    let mut project = check.logic.map(|text| folder("Logic", text)).unwrap_or_default();
     if check.logic.is_some() && !is_now(UNPREPARED) {
         project.add_cache(&as_text(in_temp("checked")));
     }
@@ -187,7 +188,8 @@ mine = small
 ";
 
 const UNPREPARED: &str = "a folder without a cache";
-const CASES: [&str; 18] = [
+const PARTIAL: &str = "a cache that lacks the imported folder";
+const CASES: [&str; 19] = [
     "the first alone",
     IN_LAYERS,
     "a second",
@@ -195,6 +197,7 @@ const CASES: [&str; 18] = [
     "a first that moves",
     "a folder",
     UNPREPARED,
+    PARTIAL,
     "an axiom below",
     "many",
     "the library changes between two steps",
@@ -258,7 +261,7 @@ fn main() {
             let broken = Check { what: IN_LAYERS, files: &[], ..plain() };
             compare(vec![plain(), broken, plain()], 2);
         }
-        "a folder" => compare(checks_of_a_folder(), 2),
+        "a folder" | PARTIAL => compare(checks_of_a_folder(), 2),
         UNPREPARED => {
             let mut checks = checks_of_a_folder();
             for check in &mut checks {
