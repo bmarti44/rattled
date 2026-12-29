@@ -204,7 +204,15 @@ fn bytes_of_a_module_with_several_levels() {
         let code = Term::apply(global("Logic", "found"), list);
         module.define("code", global("Logic", "Found"), code, false, 0);
         module.set_signature(Signature::above(Level::number(1)));
-        module.define("another", natural(), Term::Number(0), false, 1);
+        let bound = Term::snippet("Type 0 × Unit {l}", 0, 1, "l");
+        module.define("Bound", Term::UniverseAboveLevel(0), bound, false, 1);
+        let mut least = Level::default();
+        least.raise_to_further(0, 1);
+        let mut signature = Signature::above(least);
+        signature.push("m", 7, Level::default());
+        module.set_signature(signature);
+        let both = Term::snippet("Type m × Unit {l}", 0, 2, "l");
+        module.define("Both", Term::UniverseAboveLevel(0), both, false, 2);
         let mut project = project_of(module, "");
         if exported {
             project.export(&path("Own"));
