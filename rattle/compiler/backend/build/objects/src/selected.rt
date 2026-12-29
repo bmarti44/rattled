@@ -6,9 +6,11 @@
 //! to another thread or lose a diagnostic. As usual, only reaching a function brings it and its relocations in.
 
 use crate::emitted::Output;
+use crate::shelves::{self, Shelved};
 use base::ItemId;
 use codegen::BuildError;
 use mir::PackedFunction;
+use mir_library::{Bodies, Visible};
 use object::Code;
 use specializer::Library;
 use std::collections::{HashMap, HashSet};
@@ -29,6 +31,7 @@ pub struct Selection {
     pub imports: usize,
     pub declarations: usize,
     pub reason: Option<BuildError>,
+    pub(crate) covers_links: bool,
 }
 
 impl Selection {
@@ -46,7 +49,60 @@ impl Selection {
             imports: 0,
             declarations: 0,
             reason: None,
+            covers_links: false,
         }
+    }
+
+    /// Even a caller in an independent crate can see a definition with a linkage name, such as the allocator
+    /// supplied by main. Bind every draft to these definitions and all the code they can reach, including helpers
+    /// in other sources. The caller already binds the full MIR loaded from built crates.
+    pub fn linkage(&mut self, own: &Shelved<'_>) -> Option<Bodies> {
+        let mut pending = own.linked.clone();
+        let mut linked = Vec::new();
+        for bodies in own.crates {
+            for item in bodies.linked() {
+                pending.push(item.id);
+                item.add_mentioned(Visible::All, &mut pending);
+                linked.push(item.clone());
+            }
+            for item in bodies.declarations() {
+                if shelves::is_linked(&item.name) {
+                    pending.push(item.id);
+                }
+            }
+        }
+        if pending.is_empty() {
+            self.covers_links = true;
+            return None;
+        }
+        let (mut functions, mut declarations) = (HashMap::new(), HashMap::new());
+        for bodies in own.crates {
+            for item in bodies.functions() {
+                if functions.insert(item.id, item).is_some() {
+                    return None;
+                }
+            }
+            for item in bodies.declarations() {
+                if declarations.insert(item.id, item).is_some() {
+                    return None;
+                }
+            }
+        }
+
+        // Remove an item on the first visit. A recursive call, or another way to reach it, adds nothing.
+        let (mut code, mut data) = (Vec::new(), Vec::new());
+        while let Some(id) = pending.pop() {
+            if let Some(item) = functions.remove(&id) {
+                item.add_mentioned(Visible::All, &mut pending);
+                code.push(item.clone());
+            }
+            if let Some(item) = declarations.remove(&id) {
+                item.add_reachable(&mut pending);
+                data.push(item.clone());
+            }
+        }
+        self.covers_links = true;
+        Some(Bodies::new(code, data, own.linked.clone()).with_linked(linked))
     }
 
     /// This runs before a bare function can get a descriptor on account of some other crate.

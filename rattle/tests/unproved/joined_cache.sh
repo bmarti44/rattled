@@ -239,6 +239,51 @@ END
     [[ $(written) == up ]] || fail "it wrote '$(written)' instead of 'up'"
     count_drafts
     [[ $drafts == "$all_drafts" ]] || fail 'the rebuilt code is no longer reusable'
+
+    # The caller of a linked function may have no path of dependencies to the crate defining it. Vary a private
+    # helper of that definition while the caller and all its ordinary dependencies stay the same.
+    rm -rf kept/.cache
+    at[up.names]=core,low at[app.names]=core,mid,up
+    cat > low.rt <<'END'
+#![allow(unproved_code)]
+unsafe extern "Rattle" { pub safe fn offset() -> u8; }
+#[inline(never)] pub fn value() -> u8 { offset() }
+END
+    cat > mid.rt <<'END'
+#![allow(unproved_code)]
+#[inline(never)] pub fn read() -> u8 { low::value() }
+END
+    linked() {
+        cat > up.rt <<END
+#![allow(unproved_code)]
+#[unsafe(defines(low::offset))]
+fn supplied() -> u8 { private() + 1 }
+fn private() -> u8 { $1 }
+#[inline(never)] pub fn other() -> u8 { 4 }
+END
+    }
+    chain='fn main() -> u8 { mid::read() + up::other() }'
+    linked 2
+    plain 'a link across siblings' "$chain" 7
+    count_drafts
+    all_drafts=$drafts
+    if [[ $(uname -m) == x86_64 ]]; then
+        ((all_drafts >= 3)) || fail 'no evidence of reuse with a linked function'
+    fi
+    stems > before
+    linked 6
+    plain 'a private helper of the linked function' "$chain" 11
+    stems > after
+    [[ $(written) == up ]] || fail "it wrote '$(written)' instead of 'up'"
+    plain 'the earlier linked calls still on disk' "$chain" 11
+    count_drafts
+    if [[ $(uname -m) == x86_64 ]]; then
+        ((drafts < all_drafts)) || fail 'the trial accepted the earlier linked calls'
+    fi
+    linked 2
+    plain 'the first linked helper again' "$chain" 7
+    count_drafts
+    [[ $drafts == "$all_drafts" ]] || fail 'the earlier linked calls no longer fit the same sources'
 fi
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"

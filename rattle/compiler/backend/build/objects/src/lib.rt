@@ -201,7 +201,7 @@ pub fn compile_selectively<'a>(
     selected: Option<&mut Selection>,
 ) -> Result<Compiled, BuildError> {
     imported.insert(ItemId::root(main_crate).child("main"));
-    // A source without a dependency can nevertheless see another source's definition through a linkage name.
+    // No outside symbol may bypass the caller's check of inputs, not even through a linkage name.
     let selected = match selected {
         Some(it) => {
             it.links = own.linked.len();
@@ -209,7 +209,7 @@ pub fn compile_selectively<'a>(
                 it.links = it.links.saturating_add(bodies.linked().len());
                 it.imports = it.imports.saturating_add(bodies.foreign().len());
             }
-            if it.links == 0 && it.imports == 0 { Some(it) } else { None }
+            if it.covers_links && it.imports == 0 { Some(it) } else { None }
         }
         None => None,
     };

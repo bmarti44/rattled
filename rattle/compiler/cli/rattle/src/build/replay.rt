@@ -171,14 +171,17 @@ pub(super) fn specialize(
 ) -> Result<objects::Compiled, String> {
     let (own, below) = build.shelve_and_read(pool)?;
     let name = arguments.crate_name;
-    let encoded: Vec<Vec<u8>> = below.iter().map(|bodies| encoding::to_payload(bodies)).collect();
+    let mut selected = Selection::new();
+    let mut encoded: Vec<Vec<u8>> = below.iter().map(|bodies| encoding::to_payload(bodies)).collect();
+    if let Some(linked) = selected.linkage(&own) {
+        encoded.push(encoding::to_payload(&linked));
+    }
     let mut keys = vec![name.as_bytes()];
     for bytes in &encoded {
         keys.push(bytes.as_slice());
     }
     let sums = cache.looks().keys();
     let common = sums.sum_of(&keys);
-    let mut selected = Selection::new();
     let (mut incomplete, mut changed, mut different, mut empty) = (0usize, 0usize, 0usize, 0usize);
     for (item, bodies) in parts.iter_mut().zip(&build.bodies) {
         let Some(input) = item.2 else {
