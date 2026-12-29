@@ -138,6 +138,17 @@ impl Session {
         self.last.is_like(reply) && !self.watch.has_changed()
     }
 
+    /// A helper can have lost the race to publish, or its program can have been replaced since.
+    /// Never let a retry or the in-memory build undo that refusal on its own.
+    #[never_panics]
+    #[unconfined]
+    pub fn may_take_over(&self, path: &str) -> bool {
+        match fs::symlink_metadata(path) {
+            Ok(file) => self.published.is_some_and(|it| it.matches(&file)),
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        }
+    }
+
     /// Nobody needs an answer about a text that is gone, and an error is one too. So this builds until there is one about
     /// the text that is there. It fails if the session can start no process.
     #[never_panics]
@@ -146,7 +157,7 @@ impl Session {
         let mut was_late = false;
         loop {
             let end = self.build_once(arguments, starter, wish)?;
-            if !arguments.watches || !self.watch.has_changed() {
+            if !arguments.watches || !self.may_take_over(arguments.output) || !self.watch.has_changed() {
                 return Ok(end);
             }
             if std::mem::replace(&mut was_late, true) {

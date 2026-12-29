@@ -418,6 +418,38 @@ meanwhile() {
     [[ $(< with.status) == 0 ]] || fail 'it failed after giving up the warm build'
 }
 
+# A file appears after the cached helper has started but before the session can publish its program.
+# The in-memory handover must leave it where it is, without giving a second answer.
+newer_at_handover() {
+    local way=--watch
+    title='the first process finds a newer file at the output'
+    sources
+    run kept fresh --disk-cache=on
+    [[ -x fresh ]] || fail 'could not fill the cache'
+    mv low.rt original.rt
+    mkfifo low.rt
+    prepared=yes begin --watch --disk-cache=on
+    (
+        exec 3> low.rt
+        mv -f original.rt low.rt
+        put with newer
+        cat low.rt >&3
+    ) &
+    wait_for_writer "$!"
+    [[ $(answer 60) == failed ]] || fail 'the first process replaced another file'
+    started 1
+    says_once "error: can't write with:"
+    says_now > /dev/null
+    [[ $(answer 2) == none ]] || fail 'another answer without an edit'
+    [[ $(< with) == newer ]] || fail 'the handover removed or changed the newer file'
+    rm with
+    ln -s no_such_program with
+    at[app.private]=$(("${at[app.private]}" % 5 + 2))
+    rebuilt
+    [[ ! -L with && ! -e no_such_program ]] || fail 'a build followed a dangling output link'
+    end TERM
+}
+
 # A directory can get in the way between a good build and the next edit. Keep any other name for
 # the old program, the directory and its contents, and a file that somebody else has since written.
 blocked_partial() {
@@ -1374,7 +1406,7 @@ many_files() {
 
 case ${!#} in
     within) pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
-    first) first_answer; meanwhile; blocked_partial; both_errors; different_notes ;;
+    first) first_answer; meanwhile; newer_at_handover; blocked_partial; both_errors; different_notes ;;
     past)
         past --watch empty
         past --watch full
