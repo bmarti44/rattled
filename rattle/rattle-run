@@ -152,6 +152,12 @@ keep_proofs() (
 tools=("$rattle" "$release")
 [ ! -e "$rattle.dylib" ] || tools+=("$rattle.dylib")
 if [ -n "$proved" ]; then
+  for it in "$rattle" "$release"; do
+    [[ $it != *$'\n'* ]] || { # realpath's lines, which `above` reads, would split
+      echo "error: rattle-run can't prove with a release below a folder whose name has a line break: $it" >&2
+      exit 1
+    }
+  done
   tools_before=$(state_of "${tools[@]}" | "${hash[@]}")
   above_before=$(above "${tools[@]}")
 fi
