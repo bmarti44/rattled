@@ -161,8 +161,12 @@ build=$(dirname -- "$(realpath -- "$0")")/build
 rattle=$(realpath -- "$build/rattle" 2> /dev/null) || rattle=''
 dylib=$build/rattle.dylib
 [ -z "$rattle" ] || dylib=${rattle%/*}/rattle.dylib
+# Compare links themselves when a dangling link can have more than one spelling.
+link_number() {
+  stat -c '%d:%i' -- "$1" 2> /dev/null || stat -f '%d:%i' -- "$1"
+}
 keep_installation() {
-  local output=$1 it library_path destination parent
+  local output=$1 it library_path destination parent number other
   parent=$(dirname -- "$output")
   # A broken link has no inode that -ef can compare.
   if [[ $parent -ef $build && (${output##*/} == rattle || ${output##*/} == rattle.dylib || ${output##*/} == release) ]] ||
@@ -170,11 +174,16 @@ keep_installation() {
     echo "error: choose an output outside the installed compiler and library" >&2
     exit 2
   fi
-  for it in "$0" "$rattle" "$dylib" "$build/rattle" "$build/rattle.dylib"; do
-    if [[ $output -ef $it ]]; then
-      echo "error: choose an output outside the installed compiler and library" >&2
-      exit 2
+  for it in "$0" "$rattle" "$dylib" "$build/rattle" "$build/rattle.dylib" "$build/release"; do
+    if [[ -L $output && -L $it ]]; then
+      number=$(link_number "$it")
+      other=$(link_number "$output")
+      [[ $other != "$number" && ! $output -ef $it ]] && continue
+    elif [[ ! $output -ef $it ]]; then
+      continue
     fi
+    echo "error: choose an output outside the installed compiler and library" >&2
+    exit 2
   done
   if [ -d "$parent" ] && [ -d "$build/release" ] && library_path=$(realpath -- "$build/release") &&
     destination=$(realpath -- "$parent") && [[ $destination/ == "$library_path/"* ]]; then

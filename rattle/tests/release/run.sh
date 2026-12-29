@@ -412,6 +412,9 @@ fi
 rm previous previous.partial
 rm other/bin/rattle.dylib
 ln -s "$PWD/absent" other/bin/rattle.dylib
+if [ -L other/bin/RATTLE.DYLIB ]; then
+  refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output other/bin/RATTLE.DYLIB hello.rt
+fi
 refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output other/bin/rattle.dylib hello.rt
 refuses "choose an output outside the installed compiler and library" timeout 60 checkout/rattle-run --unproved --watch --output other/bin/rattle.dylib hello.rt
 [ -L other/bin/rattle.dylib ] || fails "a build removed the broken link beside the compiler"
@@ -425,7 +428,14 @@ refuses "there is no compiler at" timeout 60 checkout/rattle-run --unproved --wa
 refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output checkout/build/rattle hello.rt
 refuses "choose an output outside the installed compiler and library" timeout 60 checkout/rattle-run --unproved --watch --output checkout/build/rattle hello.rt
 [ -L checkout/build/rattle ] || fails "a session removed the broken compiler link"
+if [ -L checkout/build/Rattle ]; then
+  refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output checkout/build/Rattle hello.rt
+  [ -L checkout/build/rattle ] || fails "a build removed the broken compiler link under another spelling"
+fi
 ln -sfn "$PWD/absent" checkout/build/release
+if [ -L checkout/build/RELEASE ]; then
+  refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output checkout/build/RELEASE hello.rt
+fi
 refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output checkout/build/release hello.rt
 refuses "choose an output outside the installed compiler and library" timeout 60 checkout/rattle-run --unproved --watch --output checkout/build/release hello.rt
 refuses "isn't an ordinary file" checkout/rattle-run --output checkout/build/release/ hello.rt
