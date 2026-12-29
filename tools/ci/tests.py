@@ -24,6 +24,7 @@ from itertools import groupby
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import fixed_compiler
 import proof_costs
 
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
@@ -261,6 +262,12 @@ def get_gdb():
 def main(part, parts, *words):
     options, named = ([word for word in words if word.startswith("--") is wanted] for wanted in (True, False))
     rules, processor = all_targets(named), features()
+    if os.environ.get("CHECKED_BY"):
+        left_out = [label for label, rule in rules.items() if rule["ruleClass"] not in fixed_compiler.KINDS]
+        Path(fixed_compiler.LEFT_OUT).write_text("\n".join(left_out), encoding="utf-8")
+        rules = {label: rule for label, rule in rules.items() if label not in left_out}
+        if not rules:
+            return "error: none of these targets checks a proof or runs a crate's own code\n  Try without --checked-by=main"
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     if named and len(compilers_below(rules)) > 1:  # Each is made from its theorem, so no option helps.
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"

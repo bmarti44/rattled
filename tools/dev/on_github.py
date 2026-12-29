@@ -7,11 +7,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 import pinned
 from merge import run
 
 sys.path.insert(0, str(pinned.ROOT / "tools/ci"))
+import fixed_compiler
 import tests
 
 # GitHub answers 5,000 questions an hour for all agents of an account together, and then none until the hour is over.
@@ -136,12 +138,15 @@ def find(*targets):
 
 
 def test(*words):
-    for_bazel = [word for word in words if not word.startswith("--machine=")]
+    ours = [word for word in words if word.startswith("--machine=") or word == "--checked-by=main"]
+    for_bazel = [word for word in words if word not in ours]
+    if "--checked-by=main" in ours and not for_bazel:
+        raise SystemExit("FAIL: main's compiler checks only the targets that you name")
     if for_bazel and all(word.startswith("-") for word in for_bazel):
         raise SystemExit("FAIL: a run with an option for Bazel is only for the targets that you name")
     find(*(word for word in words if not word.startswith("-")))
-    machine = [word.removeprefix("--") for word in words if word not in for_bazel]
-    passed, number, url, about = started("tests.yml", f"targets={' '.join(for_bazel)}", *machine)
+    fields = [word.removeprefix("--").replace("checked-by", "checked_by") for word in ours]
+    passed, number, url, about = started("tests.yml", f"targets={' '.join(for_bazel)}", *fields)
     about += "".join(f", with {word}" for word in words if word.startswith("-"))
     with tempfile.TemporaryDirectory() as folder:
         download = ["gh", "run", "download", number, "--pattern", "part-*", "--dir", folder]
@@ -150,9 +155,12 @@ def test(*words):
         else:  # it may have no results
             tried(*download)
         found, whole = tests.gathered(folder)
+        files = Path(folder).rglob(fixed_compiler.REPORT)
+        checked_by = [line for file in files for line in file.read_text(encoding="utf-8").splitlines()]
     jobs = "" if passed else failed_jobs(number)
     lines = verdict(passed, whole, found, about, lambda: failure(number), jobs)
-    print("\n".join(lines) + f"\n  Again: {' '.join(['./dev test', *words])}\n  All of it: {url}")
+    lines += [f"  Again: {' '.join(['./dev test', *words])}", f"  All of it: {url}", *checked_by]
+    print("\n".join(lines))
     return not lines[0].startswith("PASS")
 
 

@@ -980,7 +980,8 @@ esac
             for name in ("trial", "compiler")
         ]
         self.assertEqual(*(keep.partition("        with:\n")[2] for keep in keeps))
-        self.assertNotIn(" if: ", keeps[0])
+        # Only a trial with main's compiler doesn't keep it, since that one has another name.
+        self.assertEqual(re.findall(r" if: (.*?\}\})", keeps[0]), ["${{ !steps.build.outputs.checked_by }}"])
         # Bazel finds nothing else of what the compiler's build left.
         clean = "git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt -e '/rattle/build/checked*'\n"
         self.assertLess(jobs["trial"].index(clean), jobs["trial"].index('tools/ci/tests.py 1 1 "${targets[@]}"'))
