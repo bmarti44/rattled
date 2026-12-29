@@ -10,8 +10,9 @@
 #
 # GitHub runs five of our Macs at once, so this takes what earlier runs made from the same sources: the compiler for x86-64,
 # AnTT for both kinds of machine and the library for a Mac. The jobs `same-compiler`, `same-library` and `itself` make them
-# again beside the tests, and the run is red if one byte differs. For a release, with `from_nothing`,
-# on a tag, and if somebody starts all jobs again, this takes nothing.
+# again beside the tests, and the run is red if one byte differs. AnTT's test programs run only if something of theirs has changed
+# since the last green run on main, and each week. For a release, with `from_nothing`, on a tag, and if somebody starts all
+# jobs again, this takes nothing and runs everything.
 
 name: macOS
 
@@ -454,9 +455,41 @@ jobs:
           name: mac-seconds
           path: seconds.txt
 
+  # AnTT's test programs run if what they test or what runs them isn't as in the last green run on main. That one ran them, or
+  # it had the same as one before that did. A Mac's own tools change too, so each week they run in any case.
+  antt-changed:
+    if: github.workflow == 'macOS'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read # to find that run
+      contents: read
+    outputs:
+      needed: ${{ steps.look.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compare with the last green run on main
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          reads=(antt rattle/targets/aarch64-macos/tests/{antt,shell}.sh .github/workflows/macos.yml)
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/macos.yml/runs?branch=main&status=success&per_page=100"
+          ours='[.workflow_runs[] | select(.event == "workflow_dispatch" or .event == "schedule")][0] | "\(.id) \(.head_sha)"'
+          read -r run green < <(gh api "$runs" --jq "$ours") || true # without an answer git finds a difference
+          if [ "$MODE" ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && git diff --quiet "$green" HEAD -- "${reads[@]}"; then
+            echo "AnTT's test programs don't run: nothing of theirs has changed since run $run on main" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # AnTT's test programs, also the long ones. It takes a Mac 40 minutes to build them, so one does that for all.
   antt-build:
-    if: github.workflow == 'macOS'
+    needs: antt-changed
+    if: needs.antt-changed.outputs.needed
     runs-on: macos-15
     timeout-minutes: 120
     steps:

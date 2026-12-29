@@ -12,6 +12,8 @@
 # (antt/docs/core-checker.md). It asks for memory with Linux's numbers, in antt/kernels/proved/store/src/raw.rs, so on a Mac
 # it gets none and answers that a limit is met. It accepts nothing. So its two packages are left out, and `antt_core_alone`
 # and `antt_core_with_elab`, whose tests ask for that kernel.
+#
+# If this reads anything new outside antt/, name it in the job `antt-changed` of macos.yml too.
 
 set -euo pipefail
 shell=$(cd "$(dirname "$0")" && pwd)/shell.sh archive=$PWD/$2 tests=tools/par-tests
