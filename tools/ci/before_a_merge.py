@@ -39,18 +39,22 @@ CRATES = ("_library", "_binary")  # the names of their rules in rattle/bazel/rul
 FOREIGN = ("_conditional_binary", "_hosted_binary")  # and those of programs that call foreign code
 LEAST = 3500  # of all 5,136 tests, so that a mistake in finding those without a proof can't leave most of them for later
 LATER = "later.json"  # the targets beside changed files that the set hasn't
+# The set always proves these, as the library rests on them, and had them after 7 minutes in run 52448762800. So a test that
+# needs no other proof is in it too.
+SOON = {"//bazel:checked_logic", "//bazel:checked_linux_logic", "//library/core:core"}
 LIBRARY = {f"//library/{name}:{name}" for name in ("access", "alloc", "core", "global", "heap", "os", "std")}
 
 
 def without_proofs(graph):
-    """The labels of the tests that run without any step that checks a proof, by Bazel's list of all steps."""
+    """The labels of the tests that need no proof but those of SOON, by Bazel's list of all steps."""
     labels = {target["id"]: target["label"] for target in graph["targets"]}
     actions = graph["actions"]
     makers = {output: number for number, action in enumerate(actions) for output in action.get("outputIds", [])}
     sets = {files["id"]: files for files in graph["depSetOfFiles"]}
 
     # What each step and each set of files leads to. A step comes after all that it needs, so none leads back to itself.
-    known = {("step", number): True for number, action in enumerate(actions) if action["mnemonic"] in PROOFS}
+    proofs = (number for number, action in enumerate(actions) if action["mnemonic"] in PROOFS)
+    known = {("step", number): True for number in proofs if labels[actions[number]["targetId"]] not in SOON}
 
     def below(node):
         kind, number = node
@@ -127,8 +131,8 @@ def steps_for(rules):
 
 
 def choose(rules, base):
-    if gone := {*FIRST, *LIBRARY} - rules.keys():
-        raise SystemExit(f"error: {min(gone)} is no target any more\n  Correct FIRST or LIBRARY in tools/ci/before_a_merge.py")
+    if gone := {*FIRST, *LIBRARY, *SOON} - rules.keys():
+        raise SystemExit(f"error: {min(gone)} is no target any more\n  Correct FIRST, LIBRARY or SOON beside tests.py")
     free = without_proofs(steps_for(rules))
     if len(free) < LEAST:
         raise SystemExit(f"error: only {len(free)} tests need no proof, not {LEAST}\n  Correct without_proofs beside tests.py")
