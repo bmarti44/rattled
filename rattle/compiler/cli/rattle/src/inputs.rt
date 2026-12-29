@@ -172,7 +172,7 @@ impl Inputs {
         // A session that is resolved for proofs has no interface.
         let mut session = steps::open_over(arguments, below, pool)?;
         let (interface, layouts) = steps::both_interfaces(&mut session, pool)?;
-        self.add_session(&session, &below.sums)?;
+        self.add_session(&session, steps::sums_below(below))?;
 
         let krate = Name::new(arguments.crate_name);
         let (types, code) = (
