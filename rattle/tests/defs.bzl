@@ -4,7 +4,7 @@
 # its edition, and what a program says that runs out of something is checked, and an errors
 # test can have module files or be of a crate that nothing proves, and can run the step for the MIR,
 # and a theorem_test can prove all crates below its own, and a limit on address space works on macOS too,
-# and a program is proved once for all code generators.
+# and a program is proved once for all code generators, and a test with a loopback takes less of a processor.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -178,6 +178,9 @@ def verdict_test(name, program, tags = [], **kwargs):
         fail("%s isn't proved" % program)
     _verdict_test(name = name, program = program, size = "small", tags = tags, **kwargs)
 
+# These wait for sockets nearly all of the time. Four fit on one processor, if `--jobs` lets as many run.
+_LOOPBACK_TAGS = ["manual", "needs_loopback", "runs_program", "resources:cpu:0.25"]
+
 def program_test(name, status = 0, input = None, output = None, interpret = True, seeds = 0, optimize_too = False, loopback = False, ulimits = ["-s 8192"], arguments = [], variables = {}, signal = None, said = "//tests:ran_out.txt", **kwargs):
     """Builds the program NAME. NAME_test runs it on these arguments, or else on a scratch directory, with
     these `ulimit` options and environment variables, and checks its status and output.
@@ -225,7 +228,7 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
             variables = variables,
             signal = signal,
             size = "small",
-            tags = ["manual", "needs_loopback", "runs_program"] if loopback else ["manual", "needs_processor", "runs_program"] if kwargs.get("processor") else kwargs.get("tags", []) + ["runs_program"],
+            tags = _LOOPBACK_TAGS if loopback else ["manual", "needs_processor", "runs_program"] if kwargs.get("processor") else kwargs.get("tags", []) + ["runs_program"],
         )
     if interpret and not input:
         interpreter_test(
