@@ -11,7 +11,7 @@ from Arm64.State use Registers
 from LinuxCalls.Table use ListRow, Row, list_rows, rows
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌<◌, ◌^◌
 from Prim.Native.String use String
-from Rattle.arm64_linux_routines.specs.Built use IsBuilt, RowCode, call_address, is_named, list_bits
+from Rattle.arm64_linux_routines.specs.Built use IsBuilt, RowCode, call_address, is_named, list_bits, message_bits
 from Rattle.arm64_linux_routines.specs.Lemmas.Serving use
     AreNamed, IsRequest, MeansHere, at-word, by-number, exits, gets-to-own, lets-others-run, means-there, sleeps-and-wakes,
     wait-means, wake-means, yield-means
@@ -29,15 +29,17 @@ from Rattle.linux_kernel.specs.Lemmas.Deriving use is-mapped
 from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known
 from Rattle.linux_kernel.specs.Lemmas.Lists use
     SameWords, asks-by-list, list-is-mapped, listed-is, same-list, same-options
+from Rattle.linux_kernel.specs.Lemmas.Messages use asks-by-message, message-is-mapped, same-message
 from Rattle.linux_kernel.specs.Lemmas.Passing use asks-with, holding, passed, same-arguments, serves-with
 from Rattle.linux_kernel.specs.Map use is_among, mapped
 from Rattle.linux_kernel.specs.Rows use bits_of, meant_by, number_of
 from Rattle.linux_kernel.specs.Services use argument
-from Rattle.linux_kernel.specs.Transfers use entry_of, find_listed, list_calls, options_from, transfer_asked
+from Rattle.linux_kernel.specs.Transfers use entry_of, find_header, find_listed, list_calls, options_from, transfer_asked
 from Rattle.linux_routines.specs.Lemmas.Futexes use IsExit, does_exit, does_wait, does_wake, still_exits, which_exit
 from Rattle.linux_routines.specs.Lemmas.Simple use passed_words, runs_system_call
 from Rattle.runtime_routines.specs.Lemmas.Asking use on_result
 from Rattle.runtime_routines.specs.Lemmas.Mapping use does_map
+from Rattle.runtime_routines.specs.Lemmas.Messages use message_header_is_shared, message_is_named, message_list_is_shared
 from Rattle.runtime_routines.specs.Lemmas.Operands use
     AreHeld, IsHeldAs, gives_word, has_whole_frame, held as held_by, holds_operands, same_six
 from Rattle.runtime_routines.specs.Lemmas.Report use does_report
@@ -46,6 +48,7 @@ from Rattle.runtime_routines.specs.Lemmas.Spawning use does_spawn
 from Rattle.runtime_routines.specs.Lemmas.Unmapping use does_remap, does_unmap
 from Rattle.runtime_routines.specs.Lemmas.Vectored use list_is_named, list_is_shared
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleBufferLists.Messages use find_message
 from RattleBufferLists.Stored use bind_found
 from RattleDenotation.Operations use Builtin
 from RattleDenotation.Platform use Footprint, SystemCall
@@ -57,7 +60,8 @@ from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Options use any, bind
 from RattleLanguage.Syntax use u32, u64
 from RattleLanguage.Value use Value, int, ptr
-from RattleLinux.Proofs use Vectored, call_of, call_table, vectored_row
+from RattleLinux.Messages use message
+from RattleLinux.Proofs use Vectored, call_of, call_table, message_flags, message_row, vectored_row
 from RattleLinux.SystemCalls use exit_group, linux_calls, meaning, report, same_name, start_process
 from RattleLinux.Vectored use Position, at_cursor, at_offset, options_in, vectored, vectored_footprint, with_flags
 from RattleMemory.Memory use Memory
@@ -87,6 +91,7 @@ neither true _ never = absurd (false≢true (sym never))
 data IsNamed : (name : String) → Type 0 where
   is_a_row : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → IsNamed r.name
   is_a_list : (it : Vectored) → IsNamed (vectored_row it).name
+  is_a_message : (fills : Bool) → IsNamed (message_row fills).name
   is_the_report : IsNamed "report"
   is_the_exit : IsNamed "exit_group"
 
@@ -156,6 +161,11 @@ means-list (true, at_offset) = refl
 means-list (false, at_offset) = refl
 means-list (true, with_flags) = refl
 means-list (false, with_flags) = refl
+
+means-message : (fills : Bool) → linux_calls (message_row fills).name ≡ some (message fills (message_flags fills))
+unfolding call_table
+means-message true = refl
+means-message false = refl
 
 means-report : linux_calls "report" ≡ some report
 means-report = refl
@@ -367,6 +377,50 @@ mod _ {interface : Interface} {linked : Linked}
                     on_result arm64_follows build (supplied_by built).kernel result _ waiting λ word pc s.
                       gives_word (supplied_by built) region known start is_region name values result word pc s may.0))))
 
+  -- ## A message with a list in its header
+
+  abbrev MessageWords : Bool → List ℕ
+  MessageWords fills = (message_row fills).number ∷ passed_words message_bits first
+
+  message-means : (fills : Bool) → MeansHere (MessageWords fills) (finds_transfer (find_header fills held))
+  message-means fills image s asked names =
+      let descriptor : argument s 0 ≡ held 0 % 2 ^ 32 = at-word 1 names in
+      let flags : argument s 2 ≡ held 2 % 2 ^ 32 = at-word 3 names in
+      let same = same-message fills (argument s) held (omega only descriptor) (at-word 2 names) (omega only flags) in
+      by-number {image = image} s asked (message_row fills).number (at-word 0 names)
+        (asks-by-message image fills s ∙ ap (λ find. some (finds_transfer find)) same)
+
+  does-message : (fills : Bool) (operands values : List Value)
+      → let name = (message_row fills).name in
+        built.routines.has_call name ≡ true
+        → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+        → IsCalledAs (Routine.system_call name) values
+        → DoesCall build region known (Routine.system_call name) values start name operands (message fills (message_flags fills))
+  does-message fills operands values has passes called =
+      let name = (message_row fills).name in
+      let holds =
+        holds_operands (supplied_by built) region known start is_region name operands values
+          (same_six operands values passes) called in
+      let runs =
+        runs-call name (message_row fills).number message_bits (message-is-mapped fills) (built.routines.message_calls fills has)
+          (has_whole_frame (supplied_by built) region known start is_region name values called) called in
+      (message_header_is_shared (Described known) known.memory held fills operands holds,
+        λ header stored if_empty.
+          (message_list_is_shared (Described known) known.memory held header start.bytes fills operands stored if_empty,
+            λ list footprint there found.
+              let named = λ (bytes : ℕ → ℕ).
+                message_is_named (Described known) known.memory held header bytes fills operands list footprint holds found in
+              let (shared, flags, _) = named start.bytes stored there in
+              inr (refl, shared.0, shared.1, none, λ _ never. absurd (false≢true never), [], λ _. 0,
+                λ _ never. absurd (false≢true never), find_header fills held,
+                λ bytes _ first second _.
+                  ap (λ test. cond test (find_message fills held bytes) none) flags ∙ (named bytes first second).2,
+                begins_with _ runs (means-there built.pieces (message-means fills))
+                  λ _ waiting. (λ _ never. absurd (false≢true never), tt,
+                    λ result may.
+                      on_result arm64_follows build (supplied_by built).kernel result _ waiting λ word pc s.
+                        gives_word (supplied_by built) region known start is_region name values result word pc s may.0))))
+
   -- ## Every call
 
   does-call : {name : String} {call : SystemCall} (operands values : List Value)
@@ -385,6 +439,11 @@ mod _ {interface : Interface} {linked : Linked}
       subst (DoesCall build region known (Routine.system_call name) values start name operands)
         (some-injective _ _ (sym (means-list it) ∙ is_call))
         (does-list it operands values has passes called)
+  does-call operands values (IsNamed.is_a_message fills) has is_call passes called =
+      let name = (message_row fills).name in
+      subst (DoesCall build region known (Routine.system_call name) values start name operands)
+        (some-injective _ _ (sym (means-message fills) ∙ is_call))
+        (does-message fills operands values has passes called)
   does-call operands values IsNamed.is_the_report has is_call passes called =
       subst (DoesCall build region known (Routine.system_call "report") values start "report" operands)
         (some-injective _ _ (sym means-report ∙ is_call))
