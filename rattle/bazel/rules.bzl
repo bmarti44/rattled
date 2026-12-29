@@ -4,8 +4,8 @@
 # program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, no edition
 # before 2021 is taken, a rattle_test takes data, a crate can have other files for a target,
 # a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, a test
-# program's variants share its proof, --output_groups=own_proofs gives a crate's own theorems, or what it is compiled to if
-# nothing proves it, and a program can do without `core`.
+# program's variants share its proof and can share the step for its verdict, --output_groups=own_proofs gives a crate's own
+# theorems, or what it is compiled to if nothing proves it, and a program can do without `core`.
 
 """Rules for the crates that this compiler builds.
 
@@ -75,6 +75,7 @@ _ProgramInfo = provider(
         "crate": "Its CrateInfo.",
         "made_from": "All that those are made from, by the attribute's name.",
         "proof": "Its ProofInfo, or None if it isn't proved.",
+        "twins": "What its verdict's step made for others too, by their names: the File of each one's `executable`, all that the step was `told` for it, the Files that are `listed` beside it, and what the verdict `rests_on`.",
     },
 )
 
@@ -287,9 +288,50 @@ def _prove(ctx, is_program):
     is_shared = not (is_program or ctx.attr.keeps_tests)
     return prove_crate(ctx, _interfaces_for_proofs(ctx), _for_constants(ctx, _UNCHECKED), is_shared)
 
-def _verdict(ctx, proof, options, bodies, listed):
+def _verdict(ctx, proof, options, bodies, listed, own, twins):
     interfaces = _interfaces_for_proofs(ctx) if is_io_harness(ctx) else []
-    return prove_and_compile(ctx, proof, options + if_io_tests(ctx, interfaces), bodies, interfaces + _profile(ctx), listed)
+    return prove_and_compile(ctx, proof, options + if_io_tests(ctx, interfaces), bodies, interfaces + _profile(ctx), listed, own, twins)
+
+def _lists(ctx, name):
+    """The Files that a verdict writes beside the executable of the program NAME."""
+    # An IO harness with no test writes no list, so only the plain harness declares one. The two would be equal.
+    listed = [name + ".verdict.axioms"] if ctx.attr.axioms and not is_io_harness(ctx) else []
+    listed += [name + ".verdict.left_out"] if ctx.attr.whole_crates else []
+    return [ctx.actions.declare_file(it) for it in listed]
+
+def _told(ctx, crate, own):
+    """All that a verdict's step hears of a program, but for what `made_from` compares and the crate's own files.
+
+    What enters the claim about an executable, and what compares it between a program and a twin that the same step makes:
+    - the crates, `main`, the theorems, and the specs and proofs below them: the twin takes them from the program.
+    - `processor`, `axioms`, `unproved`, `logic`, and all else that the crate is made from: `made_from`.
+    - the stack size, the table space, the foreign stack and `whole_crates`: `options` here.
+    - the generator, the level, the fuel, `fallback` and the profile: `own` here. They choose code, and no claim names them.
+    - the bodies that guide the optimizer: `bodies` here. No claim names them either.
+    - the limits, the compiler, and Linux's part of the logic: the configuration, which `same_crate_as` never changes.
+    What calls foreign code has no twin in its step.
+    """
+    whole = ["--whole-crates"] if ctx.attr.whole_crates else []
+    return struct(own = own, options = _runtime_options(ctx) + whole, bodies = [] if own == ["--baseline"] else crate.bodies.to_list())
+
+def _proved_executable(ctx, program, told):
+    """Returns the executable, the lists beside it, what the verdict rests on, and what the step made for `twins`."""
+    taken = program.twins.get(ctx.label.name) if ctx.attr.same_crate_as else None
+    if taken:
+        if taken.told != told:
+            fail("%s asks for %s, and the verdict of %s made it with %s" % (ctx.label, told, ctx.attr.same_crate_as.label, taken.told))
+        return taken.executable, taken.listed, taken.rests_on, {}
+
+    twins = {}
+    if ctx.attr._twins[config_common.FeatureFlagInfo].value == "together":
+        for name, words in ctx.attr.twins.items():
+            its = _told(ctx, program.crate, words.split(" "))
+            twins[name] = struct(bodies = its.bodies, executable = ctx.actions.declare_file(name + ".verdict"), listed = _lists(ctx, name), told = its, words = its.own)
+    listed = _lists(ctx, ctx.label.name)
+    others = [file for twin in twins.values() for file in twin.listed]
+    executable, rests_on = _verdict(ctx, program.proof, told.options, told.bodies, listed + others, told.own, twins.values())
+    made = {name: struct(executable = it.executable, listed = it.listed, rests_on = rests_on, told = it.told) for name, it in twins.items()}
+    return executable, listed, rests_on, made
 
 def _publish(ctx, linked):
     executable = ctx.actions.declare_file(ctx.label.name)
@@ -354,6 +396,7 @@ def _program(ctx):
         crate = _compile(ctx, _mode(ctx)),
         made_from = made_from,
         proof = _prove(ctx, is_program = True) if ctx.attr.proved else None,
+        twins = {},
     )
 
 def _binary_impl(ctx):
@@ -365,20 +408,15 @@ def _binary_impl(ctx):
     program, listed, rests_on, more = _program(ctx), [], None, []
     crate = program.crate
     if ctx.attr.proved:
-        # An IO harness with no test writes no list, so only the plain harness declares one. The two would be equal.
-        if ctx.attr.axioms and not is_io_harness(ctx):
-            listed.append(ctx.actions.declare_file(ctx.label.name + ".verdict.axioms"))
-        options = _level_options(ctx) + _runtime_options(ctx)
-        if ctx.attr.whole_crates:
-            options.append("--whole-crates")
-            listed.append(ctx.actions.declare_file(ctx.label.name + ".verdict.left_out"))
-        executable, rests_on = _verdict(ctx, program.proof, options, _hints(ctx, crate), listed)
+        told = _told(ctx, crate, _level_options(ctx))
+        executable, listed, rests_on, twins = _proved_executable(ctx, program, told)
+        program = _ProgramInfo(checks = program.checks, crate = crate, made_from = program.made_from, proof = program.proof, twins = twins)
         bodies = {file.owner: file for file in crate.bodies.to_list()}
         more.append(VerdictInfo(
             bodies = [bodies[file.owner] for file in program.proof.theorems.to_list()],
-            hints = _hints(ctx, crate),
+            hints = told.bodies,
             others = _profile(ctx),
-            words = crate_words(ctx) + limit_words(ctx) + options,
+            words = crate_words(ctx) + limit_words(ctx) + told.own + told.options,
         ))
     elif ctx.attr.o3:
         executable = _build_whole(ctx, crate)
@@ -504,7 +542,9 @@ _binary = rule(
     implementation = _binary_impl,
     attrs = _ATTRIBUTES | _RUNTIME_CONFIG | _LEVEL | _FALLBACK | {
         "same_crate_as": attr.label(doc = "Only for our own tests: the same crate as another program, whose code and proof this one takes. It has its own verdict, and only that may differ, as for another code generator.", providers = [_ProgramInfo]),
+        "twins": attr.string_dict(doc = "Only for our own tests: the names of the programs that have this one as `same_crate_as`, each with the options for how it is built. With `--define=twins=together`, this one's verdict makes them too."),
         "whole_crates": attr.bool(doc = "Whether its verdict takes all of the `sliced` crates below it too, and not only what it reaches. NAME.verdict.left_out then lists what the crates' theorems leave out."),
+        "_twins": attr.label(default = "//bazel:twins"),
     },
     executable = True,
 )
