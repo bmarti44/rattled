@@ -3,7 +3,8 @@
 # Two machines pack it and have to get the same bytes, and two for ARM64 go on with what they made and with what two Macs
 # made. Others install it as a user would, turn the network off, and prove and run programs, on x86-64, on ARM64 and on
 # Macs. One of each for Linux then follows the first guide to its verdict. The workflow for ARM64 runs too, and the compiler
-# that it tested has to be the one in the release. The one for Macs comes from the workflow that has it build itself there.
+# that it tested has to be the one in the release. The one for Macs comes from the workflow that tests it and has it build
+# itself there. Both make everything from nothing here, and tools/ci/ready.py takes their results from this run.
 # One machine reads each AnTT library that we ship twice. Another machine proves the smaller compiler, and a large one of
 # our own rechecks that with both kernels. That isn't the compiler in the release, which no theorem covers. Only then are
 # the files signed and attached to a draft, for the last review. Publishing the draft changes no file.

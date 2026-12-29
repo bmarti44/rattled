@@ -28,8 +28,9 @@ COMMIT, OTHER, COMPILER = "c" * 40, "d" * 40, "a" * 64
 FILES = {"antt": "1" * 64, "install.sh": "2" * 64}
 FILES |= {"rattled-1.0.0-x86_64-linux.tar.zst": "3" * 64, "rattled-1.0.0-aarch64-linux.tar.zst": "4" * 64}
 SUMS = "".join(f"{digest}  ./{name}\n" for name, digest in FILES.items())
-COMPILED, TESTS, RELEASE, PROJECTS, SPEED, ARM, MACOS, FAULTS, NIGHT = 1, 2, 3, 4, 5, 6, 7, 8, 100
-RUNS = [COMPILED, TESTS, RELEASE, PROJECTS, SPEED, ARM, MACOS, FAULTS, *range(NIGHT, NIGHT + ready.NIGHTS)]
+COMPILED, TESTS, RELEASE, PROJECTS, SPEED, FAULTS, NIGHT = 1, 2, 3, 4, 5, 6, 100
+MACOS, ARM = ready.merge.NATIVE
+RUNS = [COMPILED, TESTS, RELEASE, PROJECTS, SPEED, FAULTS, *range(NIGHT, NIGHT + ready.NIGHTS)]
 PASSED = {"status": "PASSED"}
 PROBLEMS = [
     {"id": "A1", "problem": "A limit", "blocks_1.0": "no", "status": "limit", "closed_by": "its reason"},
@@ -82,16 +83,21 @@ class Pretended:
         self.jobs[TESTS] += [
             {"name": "compiler", "conclusion": "success", "steps": [{"name": it, "conclusion": "success"} for it in ready.KEEPS]}
         ]
-        self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}})
+        native = {MACOS: ["all-tests", "antt", "antt-tests (1)", "run-threads (macos-15)"], ARM: ["all-tests", "antt (1)"]}
+        proved += "".join(f",macos / {job}" for job in native[MACOS]) + "".join(f",arm64 / {job}" for job in native[ARM])
+        kinds = ("programs", "others", "variants")
+        arm64 = {f"{kind}-1-1": {f"results-{kind}-1-1.json": results} for kind in kinds}
+        self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}} | arm64)
+        # What ran on main, and what has changed since. AnTT hadn't, so its tests didn't run on a Mac then.
+        self.last = {file: {"id": 70 + number, "head_sha": OTHER, "conclusion": "success"} for number, file in enumerate(native)}
+        self.last_jobs = {70: ["all-tests", "antt", "run-threads (macos-15)"], 71: native[ARM]}
+        self.changed, self.asked = "", []
         self.add(PROJECTS, "projects", "compare", {"projects-0": {"0.json": {}}})
         self.add(SPEED, "speed", "measure", {"speed": {"speed.md": "# Speed\n\nas fast as light\n"}})
-        kinds = ("programs", "others", "variants")
-        self.add(ARM, "arm64-linux", "itself", {f"{kind}-1-1": {f"results-{kind}-1-1.json": results} for kind in kinds})
-        self.add(MACOS, "macos", "run")
         jobs = [f"{what} on {target}-linux" for target in ("x86_64", "aarch64") for what in ("faults", "load for 300 minutes")]
         self.add(FAULTS, "faults", ",".join(jobs))
         self.logs[FAULTS] = "".join(f"2027-01-01 {line}\n" for line in SUMS.replace("./", "").splitlines()[2:])
-        for number in RUNS[8:]:
+        for number in RUNS[6:]:
             self.add(number, "random-tests", "sum", {f"random-{machine}": {"result.json": night()} for machine in range(4)})
         assets = FILES | {"SHA256SUMS": hashlib.sha256(SUMS.encode()).hexdigest()}
         files = [{"name": name, "digest": f"sha256:{digest}"} for name, digest in assets.items()]
@@ -116,6 +122,9 @@ class Pretended:
         self.jobs[number] = [{"name": job, "conclusion": "success"} for job in jobs.split(",")]
         self.logs[number] = f"2027-01-01 {COMPILER}  build/rattle\n"
         self.artifacts[number] = dict(artifacts)
+
+    def jobs_of_last(self, one):
+        return [{"name": job, "conclusion": "success"} for job in self.last_jobs[one["id"]]]
 
     def get(self, path):
         kind, _, rest = path.partition("/")
@@ -158,12 +167,16 @@ class Ready(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             mock.patch.object(ready, "LATER", ready.LATER if later else {}),
+            mock.patch.object(ready, "git", side_effect=lambda *asked: github.asked.append(asked) or github.changed),
+            mock.patch.object(ready.merge, "last_ended", side_effect=lambda file, _: github.last[file]),
+            mock.patch.object(ready.merge, "jobs_of", side_effect=github.jobs_of_last),
             mock.patch.object(ready.projects, "compare", side_effect=lambda _: print("9 same") or github.expected),
         ):
             github.expected = getattr(github, "expected", True)
             report = ready.Report(github, COMMIT, problems, Path(folder), version, issue, runs)
             template = (ROOT / "docs/READY.md").read_text(encoding="utf-8")
             text, holds, rows, trouble = ready.page(report, template, "the command", [])
+            github.kept = {file.parent.name for file in Path(folder).glob("evidence/*/run.json")}
         missing = {row.number: row.missing for row in rows if row.missing} | ({0: trouble} if trouble else {})
         self.assertEqual(holds, not missing)
         self.assertEqual(
@@ -175,11 +188,17 @@ class Ready(unittest.TestCase):
         return missing, text
 
     def test_all_good(self):
-        missing, text = self.judged(copy.deepcopy(self.good))
+        github = copy.deepcopy(self.good)
+        missing, text = self.judged(github)
         self.assertEqual(missing, {})
         self.assertIn("as fast as light", text)
         self.assertIn("- **A1:** A limit", text)
         self.assertNotIn("](../", text)
+        twice = "3 jobs of macos.yml passed both in Run 3 (release.yml) and in run 70 (macos.yml) on main"
+        self.assertIn(f"{twice}, and only in the first antt-tests (1);", text)
+        self.assertLessEqual({"70", "71"}, github.kept)
+        paths = (*ready.merge.TESTED, MACOS, ARM)
+        self.assertEqual(github.asked, [("diff", "--name-only", OTHER, COMMIT, "--", *paths)] * 2)
 
     def test_what_nothing_computes_yet_is_missing(self):
         missing, _ = self.judged(copy.deepcopy(self.good), later=True)
@@ -223,7 +242,7 @@ class Ready(unittest.TestCase):
             it.all = expired
 
         def empty_on_arm(it):
-            it.artifacts[ARM]["others-1-1"]["results-others-1-1.json"] = {}
+            it.artifacts[RELEASE]["others-1-1"]["results-others-1-1.json"] = {}
 
         def empty_night(it):
             for machine in it.artifacts[NIGHT].values():
@@ -255,15 +274,15 @@ class Ready(unittest.TestCase):
         nothing, tests = lambda it: None, {2, 3, 5, 9}
         for name, trouble, given, rows, words in [
             ("no complete run", nothing, without(TESTS), tests, "No runs of tests.yml"),
-            ("no release run", nothing, without(RELEASE), {4, 6, 9}, "No runs of release.yml"),
-            ("no night", nothing, {"runs": RUNS[:8]}, {2, 7}, "No night was given"),
+            ("no release run", nothing, without(RELEASE), {2, 4, 5, 6, 9}, "No runs of release.yml"),
+            ("no night", nothing, {"runs": RUNS[:6]}, {2, 7}, "No night was given"),
             ("a night too few", nothing, without(NIGHT), {7}, "it takes 9,000,000"),
             ("a night twice, for one too few", nothing, {"runs": [*without(NIGHT)["runs"], NIGHT + 1]}, {7}, "it takes 9,000,000"),
             ("a run that isn't there", nothing, {"runs": [*RUNS, 999]}, {0}, "no run 999"),
             ("two runs", lambda it: it.add(9, "tests", "all tests"), {"runs": [*RUNS, 9]}, tests, "2 runs of tests.yml"),
             ("a red run", change("runs", TESTS, conclusion="failure"), {}, tests, "is red: failure"),
             ("a run that goes on", change("runs", PROJECTS, status="in_progress", conclusion=None), {}, {8}, "hasn't finished"),
-            ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {4, 6, 9}, "another commit, dddddddddd"),
+            ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {2, 4, 5, 6, 9}, "another commit, dddddddddd"),
             ("another commit's night", change("runs", NIGHT, head_sha=OTHER), {}, {2, 7}, "another commit, dddddddddd"),
             (
                 "a finished compiler",
@@ -293,14 +312,38 @@ class Ready(unittest.TestCase):
                 tests,
                 "doesn't say which compiler and AnTT it started with",
             ),
-            ("an outside run", change("runs", MACOS, event="pull_request"), {}, {5}, "isn't one of our own"),
+            ("an outside run", change("runs", SPEED, event="pull_request"), {}, {0}, "isn't one of our own"),
             ("a night started again", change("runs", NIGHT, run_attempt=2), {}, {2, 7}, "was started again"),
             ("an artifact that is gone", lambda it: it.artifacts[TESTS].update({"part-2": None}), {}, tests, "`part-2` any more"),
             ("a part without results", lambda it: it.artifacts[TESTS].pop("part-2"), {}, tests, "lacks the results of a part"),
             ("a night's artifact is gone", lambda it: it.artifacts[NIGHT].update({"random-1": None}), {}, {2, 7}, "`random-1`"),
             ("no checksums", lambda it: it.artifacts[RELEASE].pop("sums-2"), {}, {4, 6, 9}, "`sums-2` any more"),
             ("no speed", lambda it: it.artifacts[SPEED].pop("speed"), {}, {0}, "`speed` any more"),
-            ("a part of ARM64's", lambda it: it.artifacts[ARM].pop("others-1-1"), {}, {2, 5}, "lacks tests"),
+            ("a part of ARM64's", lambda it: it.artifacts[RELEASE].pop("others-1-1"), {}, {2, 5}, "lacks tests"),
+            ("no run for Macs on main", lambda it: it.last.update({MACOS: None}), {}, {5}, "No run of macos.yml has ended"),
+            ("a red one on main", lambda it: it.last[ARM].update(conclusion="failure"), {}, {5}, "yml) on main, isn't"),
+            ("code since then", lambda it: setattr(it, "changed", "antt/a\n"), {}, {5}, "has changed, such as antt/a"),
+            (
+                "a release without AnTT's tests on a Mac",
+                lambda it: it.jobs.update({RELEASE: [job for job in it.jobs[RELEASE] if "antt-tests" not in job["name"]]}),
+                {},
+                {5},
+                "lacks the job `macos / antt-tests`",
+            ),
+            (
+                "a release that skipped them",
+                lambda it: next(job for job in it.jobs[RELEASE] if "antt-tests" in job["name"]).update(conclusion="skipped"),
+                {},
+                {5},
+                "lacks the job `macos / antt-tests`",
+            ),
+            (
+                "a release without the word on all of a Mac's tests",
+                lambda it: it.jobs.update({RELEASE: [job for job in it.jobs[RELEASE] if job["name"] != "macos / all-tests"]}),
+                {},
+                {5},
+                "lacks the job `macos / all-tests`",
+            ),
             ("a failed test", failed, {}, tests, "1 of 5 targets"),
             ("a run of some tests", lambda it: it.jobs[TESTS].pop(0), {}, tests, "didn't run all tests"),
             ("a run without AnTT's tests", without_antt, {}, {5}, "left out AnTT's own tests"),
