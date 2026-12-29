@@ -5,7 +5,7 @@
 // code that no theorem covers, `--explain`,
 // `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, a value may follow
 // an equals sign, and `--disk-cache`. A theorem step can run again for each line of its standard input, and
-// can make proofs that a later run may take.
+// can make proofs that a later run may take. A separate experiment checks arithmetic proofs from another run.
 
 //! The command line.
 
@@ -60,6 +60,9 @@ options, whose values may also follow an equals sign, as in --threads=4:
   --keeps-proofs            for a theorem step whose OUTPUT.cache will be there when the step runs again:
                             make proofs that stay good when only lines have moved. That takes a little
                             longer, so without this they are about their own lines
+  --suggested-proofs FILE   experimental, for one full theorem step with a new OUTPUT.cache. Check each
+                            arithmetic proof used from FILE again, against the current goals
+  --save-proofs FILE        experimental, write just those proofs to a new file after success
   --disk-cache=on           have a dev build of several crates take each one that hasn't changed from the
                             user's cache, ~/.cache/rattled/crates, and keep there what it makes. It
                             then compiles each crate by itself, as the single steps do, so the first
@@ -263,6 +266,10 @@ pub struct Arguments<'a> {
     pub is_incremental: bool,
     /// Whether a later run may find this one's proofs. A process that goes on always does.
     pub keeps_proofs: bool,
+    /// A list of small arithmetic proofs for one theorem step.
+    pub suggested_proofs: Option<&'a str>,
+    /// A new file for this step's arithmetic proofs.
+    pub save_proofs: Option<&'a str>,
     pub watches: bool,
     disk_cache: Option<DiskCache>,
     pub is_untracked: bool,
@@ -328,6 +335,8 @@ impl<'a> Arguments<'a> {
             logic_hashes: None,
             is_incremental: false,
             keeps_proofs: false,
+            suggested_proofs: None,
+            save_proofs: None,
             watches: false,
             disk_cache: None,
             is_untracked: false,
@@ -539,6 +548,14 @@ impl<'a> Arguments<'a> {
             written.push(path);
         }
 
+        if let Some(path) = self.save_proofs {
+            for &other in &written {
+                if disk::is_same_file(path, other) {
+                    return Err(format!("error: both outputs are {path}"));
+                }
+            }
+            written.push(path);
+        }
         for &path in &written {
             if self.may_read(path) {
                 return Err(format!("error: writing {path} would overwrite an input"));
@@ -547,7 +564,22 @@ impl<'a> Arguments<'a> {
         Ok(())
     }
 
+    /// Whether the experiment with arithmetic proofs was requested.
+    pub fn uses_suggestions(&self) -> bool {
+        self.suggested_proofs.is_some() || self.save_proofs.is_some()
+    }
+
     fn check_incremental(&self) -> Result<(), String> {
+        if self.uses_suggestions() && (!matches!(self.step, Step::Theorem)
+            || self.is_incremental || self.keeps_proofs || self.is_trial
+            || self.is_untracked || self.is_unchecked || self.is_sliced || self.tests == Tests::Kept
+            || !self.unproved_modules.is_empty()
+            || !self.only.is_empty() || !self.misplaced.is_empty())
+        {
+            return Err(String::from(
+                "error: `--suggested-proofs` and `--save-proofs` need one full, tracked theorem step with no kept proofs",
+            ));
+        }
         if self.watches && !matches!(self.step, Step::Build) {
             return Err(String::from("error: only `build` takes `--watch`"));
         }
@@ -649,6 +681,7 @@ impl<'a> Arguments<'a> {
             || matches!(self.image, Some(it) if disk::is_same_file(it, path))
             || matches!(self.logic_hashes, Some(it) if disk::is_same_file(it, path))
             || matches!(self.profile, Some(it) if disk::is_same_file(it, path))
+            || matches!(self.suggested_proofs, Some(it) if disk::is_same_file(it, path))
     }
 
     pub fn level(&self) -> Level {
@@ -768,6 +801,15 @@ impl<'a> Arguments<'a> {
             "--edition" => self.editions.push(parse_edition(value)?),
             "--env" => self.variables.push(parse_variable(value)?),
             "--output" => self.output = value,
+            "--suggested-proofs" if self.suggested_proofs.is_none() && !value.is_empty() => {
+                self.suggested_proofs = Some(value);
+            }
+            "--save-proofs" if self.save_proofs.is_none() && !value.is_empty() => {
+                self.save_proofs = Some(value);
+            }
+            "--suggested-proofs" | "--save-proofs" => {
+                return Err(format!("error: give `{option}` once with one file"));
+            }
             "--interface" => self.interfaces.push(value),
             "--codegen-interface" => self.codegen_interfaces.push(value),
             "--export-output" if value.ends_with(".rtg") => self.export_output = Some(value),

@@ -4,7 +4,7 @@
 // A verdict can take whole crates, and then lists what their theorems leave out. A trial can explain clauses.
 // Where no theorem covers an executable, `verdict` says so, and its notes speak of proofs instead. A target may take no
 // optimized one. The theorem step can run again for each line of its standard input. It also compares the files that
-// two attempts read, including the contracts and the parts that they pass on.
+// two attempts read, including the contracts and the parts that they pass on. It can exchange short arithmetic proofs.
 
 //! What each proving step reads and writes.
 
@@ -37,7 +37,9 @@ use prover::{
 };
 use resolve::Expansion;
 use runtime::RuntimeConfig;
-use std::io::{self, Write};
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use types::Items;
 
 /// An interface with no records begins with its checksum, which ties it to the rest of its file.
@@ -427,6 +429,73 @@ fn answer(outcome: &Result<(), String>, records: &Records) -> io::Result<()> {
     incremental::answer(outcome, &beside)
 }
 
+/// The inputs of this experiment are small, ordinary files. Read once, to a fixed limit.
+/// With only `--save-proofs`, the empty slice tells antt to collect proofs.
+#[never_panics]
+#[unconfined]
+fn read_suggestions(arguments: &Arguments<'_>) -> Result<Option<Vec<u8>>, String> {
+    if !arguments.uses_suggestions() {
+        return Ok(None);
+    }
+    let folder = cache_of(arguments);
+    DirBuilder::new()
+        .mode(0o700)
+        .create(&folder)
+        .map_err(|error| disk::cannot("create a fresh folder", &folder, &error))?;
+    let Some(path) = arguments.suggested_proofs else {
+        return Ok(Some(Vec::new()));
+    };
+    let info = fs::symlink_metadata(path).map_err(|error| disk::cannot("look at", path, &error))?;
+    if !info.is_file() || info.len() == 0 || info.len() > 1_048_576 {
+        return Err(format!("error: {path} must be an ordinary file of arithmetic proofs of at most 1 MiB"));
+    }
+    let mut file = File::open(path).map_err(|error| disk::cannot("open", path, &error))?;
+    let opened = file.metadata().map_err(|error| disk::cannot("look at", path, &error))?;
+    if !opened.is_file() || opened.dev() != info.dev() || opened.ino() != info.ino() || opened.len() != info.len() {
+        return Err(format!("error: {path} changed while opening it"));
+    }
+    let mut bytes = vec![0; info.len() as usize];
+    file.read_exact(&mut bytes).map_err(|error| disk::cannot("read", path, &error))?;
+    let mut more = [0u8];
+    if file.read(&mut more).map_err(|error| disk::cannot("read", path, &error))? != 0 {
+        return Err(format!("error: {path} grew while reading it"));
+    }
+    let read = file.metadata().map_err(|error| disk::cannot("look at", path, &error))?;
+    if opened.len() != read.len() || opened.ctime() != read.ctime() || opened.ctime_nsec() != read.ctime_nsec() {
+        return Err(format!("error: {path} changed while reading it"));
+    }
+    Ok(Some(bytes))
+}
+
+/// Only a successful theorem step can write a file of proofs, and never over an existing file.
+#[never_panics]
+#[unconfined]
+fn save_suggestions(arguments: &Arguments<'_>, interface: &Interface) -> Result<(), String> {
+    let [note, proofs] = interface.suggestions() else {
+        return Err(String::from("error: the check gave no report on its arithmetic proofs"));
+    };
+    disk::note(note)?;
+    if let Some(path) = arguments.save_proofs {
+        // The new name appears only when all lines have been written.
+        let temporary = format!("{path}.writing");
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
+            .map_err(|error| disk::cannot("create", &temporary, &error))?;
+        let written = file.write_all(proofs.as_bytes());
+        drop(file);
+        let result = match written {
+            Ok(()) => fs::hard_link(&temporary, path),
+            Err(error) => Err(error),
+        };
+        let _ = fs::remove_file(&temporary);
+        result.map_err(|error| disk::cannot("save", path, &error))?;
+    }
+    Ok(())
+}
+
 /// Reads the sources anew.
 #[unconfined]
 fn check_once(
@@ -437,6 +506,7 @@ fn check_once(
     panics_only_if { AnttMayPanic }
 {
     records.begin_check();
+    let suggestions = read_suggestions(arguments)?;
     let (prover, known) = start(arguments)?;
     let (mut session, summed) = open_for_proofs(arguments, pool)?;
     let batches = session.check(pool).map_err(
@@ -463,6 +533,17 @@ fn check_once(
     let (contracts, interfaces, sums) = read_contracts(arguments, &known, &mut inputs, pool)?;
     if arguments.is_incremental {
         records.note_inputs(hash_of_read(&session, &summed, &sources, &sums, &known.stamp(&[])));
+    }
+    if suggestions.is_some()
+        && contracts.iter().any(
+            |it|
+                panics_only_if { ⊥ }
+            { it.krate() == arguments.crate_name },
+        )
+    {
+        return Err(String::from(
+            "error: give the crate's source and specs so the step can make its own contracts again",
+        ));
     }
     if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(
@@ -520,6 +601,10 @@ fn check_once(
             selection,
             arguments.limits.max_type_depth(),
             records,
+            match suggestions.as_deref() {
+                Some(bytes) => Some((bytes, arguments.checked_logic.is_some())),
+                None => None,
+            },
             pool,
         )
         .map_err(
@@ -540,14 +625,14 @@ fn check_once(
     let proved = proved?;
     records.check_misplaced()?;
     match proved {
-        Some((theorem, interface)) => write_theorem(
-            &known,
-            arguments.output,
-            inputs,
-            Ids::new(),
-            theorem,
-            &interface,
-        ),
+        Some((theorem, interface)) => {
+            write_theorem(&known, arguments.output, inputs, Ids::new(), theorem, &interface)?;
+            if suggestions.is_some() && let Err(error) = save_suggestions(arguments, &interface) {
+                disk::remove_old_output(arguments.output)?;
+                return Err(error);
+            }
+            Ok(())
+        }
         None => Ok(()),
     }
 }
@@ -933,7 +1018,10 @@ fn start(arguments: &Arguments<'_>) -> Result<(Prover, KnownLogic), String>
 fn logic_of(arguments: &Arguments<'_>, files: Vec<Files>) -> Result<Logic, String>
     panics_only_if { AnttMayPanic }
 {
-    let mut logic = Logic::new(arguments.checked_logic);
+    // A project bringing suggestions starts with the logic files themselves. The check
+    // of the hashes and of any list supplied by the caller in `start` still applies.
+    let checked = if arguments.uses_suggestions() { None } else { arguments.checked_logic };
+    let mut logic = Logic::new(checked);
     for (word, Files { paths, bytes }) in arguments.logic.iter().zip(files) {
         let (library, folder) = name_and_path(word)?;
         logic.add(library, folder, paths, bytes);

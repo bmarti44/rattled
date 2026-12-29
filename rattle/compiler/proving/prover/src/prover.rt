@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `describe` and `has_library` are new.
+// Changed by the Rattled project: `describe` and `has_library` are new. A theorem step can check its logic again.
 
 //! What every step shares.
 
@@ -99,6 +99,14 @@ impl Prover {
         panics_only_if { AnttMayPanic }
     {
         let mut project = self.project();
+        self.whole_folders(&mut project);
+        self.check(project).map(|_| ())
+    }
+
+    /// The folders of the logic step. A step with arithmetic suggestions checks the same ones anew.
+    pub(crate) fn whole_folders(&self, project: &mut Project)
+        panics_only_if { AnttMayPanic }
+    {
         for (library, ..) in &self.logic.folders {
             // antt's own are checked only as far as they are imported, since parts rest on axioms.
             if !matches!(
@@ -108,7 +116,6 @@ impl Prover {
                 project.check_whole(library);
             }
         }
-        self.check(project).map(|_| ())
     }
 
     /// See [`Project::describe_axioms`].

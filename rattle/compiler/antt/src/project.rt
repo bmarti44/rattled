@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and gives
 // each error once, a large module takes what an earlier check kept, and files can be parsed alone.
+// A theorem may ask for suggestions for its arithmetic.
 
 //! What one check takes and gives.
 
@@ -112,21 +113,28 @@ impl File {
 #[derive(Drop)]
 pub struct Interface {
     bytes: Vec<u8>,
+    /// Returned to this caller alone, never part of the bytes an interface is read from.
+    suggestions: Vec<String>,
 }
 
 impl Interface {
     /// antt trusts that an earlier check wrote these bytes. It notices damage, but not forgery.
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
-        Interface { bytes }
+        Interface { bytes, suggestions: Vec::new() }
     }
 
     pub fn into_bytes(self) -> Vec<u8> {
-        let Interface { bytes } = self;
+        let Interface { bytes, suggestions: _ } = self;
         bytes
     }
 
     pub fn as_bytes(&self) -> &[u8] {
         self.bytes.as_slice()
+    }
+
+    /// A note and the proofs themselves if this check asked for them.
+    pub fn suggestions(&self) -> &[String] {
+        self.suggestions.as_slice()
     }
 
     /// Splits an interface's bytes into its records and the rest, which is an interface too. The last
@@ -463,6 +471,15 @@ impl Project {
         facade::hold_back(&mut self.raw, &raw_path(library), &names);
     }
 
+    /// The host's arithmetic subgoals in the generated answers may take a proof from this file.
+    /// An empty slice asks only to record them. Each one has to be checked on this call's goals.
+    pub fn suggest_proofs(&mut self, answers: &ItemPath, bytes: &[u8])
+        total_if { bounds-end }
+        panics_only_if { AnttMayPanic }
+    {
+        facade::suggest_proofs(&mut self.raw, &raw_path(answers), bytes);
+    }
+
     /// Ignores each later call of [`Project::export`]. antt then needn't load the modules that it has cached.
     pub fn export_no_more<level l>(&mut self)
         logic l
@@ -654,7 +671,10 @@ impl Project {
         let ahead = self.send_ahead(pool);
         pool.dismiss_workers();
         let report = self.run(cache, threads, ahead)?;
-        Ok(Interface::from_bytes(facade::interface(&report).to_vec()))
+        Ok(Interface {
+            bytes: facade::interface(&report).to_vec(),
+            suggestions: crate::positions::strings(&facade::suggestions(&report)),
+        })
     }
 
     #[partial]

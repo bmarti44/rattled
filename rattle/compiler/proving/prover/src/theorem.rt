@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
 // clauses.rt, dangling.rt and unmet.rt are new, and names are refused that look like others, in a closure or for
-// a library's. A caller can keep records from one check to the next.
+// a library's. A caller can keep records from one check to the next. An isolated step can take arithmetic proofs.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -178,6 +178,7 @@ impl Prover {
     /// proofs of all the layers. A trial gives neither.
     ///
     /// `records` are from this process's last check of the same crate, or new.
+    /// `suggestions` are row positions and whether the logic step has to run anew too.
     pub fn check_theorem(
         &self,
         source: &Crate<'_>,
@@ -191,6 +192,7 @@ impl Prover {
         selection: Selection<'_>,
         type_depth: u32,
         records: &mut Records,
+        suggestions: Option<(&[u8], bool)>,
         pool: &Pool,
     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
         panics_only_if { AnttMayPanic }
@@ -217,7 +219,7 @@ impl Prover {
         let moved = move_linked_types(whole, all.headers.definitions.items(), &all.known)?;
         let proved = self.prove_stated(
             source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth,
-            records, pool,
+            records, suggestions, pool,
         );
         records.end_check(proved.is_ok());
 
@@ -242,6 +244,7 @@ impl Prover {
         selection: Selection<'_>,
         type_depth: u32,
         records: &mut Records,
+        suggestions: Option<(&[u8], bool)>,
         pool: &Pool,
     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
         panics_only_if { AnttMayPanic }
@@ -485,6 +488,12 @@ impl Prover {
         if records.has_taken() {
             project.hold_back(&Library::Needs.path(krate), records.shown());
             project.hold_back(&Library::Given.path(krate), &[]);
+        }
+        if let Some((bytes, with_logic)) = suggestions {
+            if with_logic {
+                self.whole_folders(&mut project);
+            }
+            project.suggest_proofs(&Library::Answers.path(krate), bytes);
         }
         let outcome = check_and_assemble(
             self,

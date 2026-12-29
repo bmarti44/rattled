@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what tells an operator's word from an argument, `describe`,
 // a model's binders, antt's own names and its build, kept definitions, a cache that can be emptied, how much memory the
-// process holds, libraries that are held back, files that don't parse, and two kept definitions that are the same.
+// process holds, libraries that are held back, files that don't parse, two kept definitions that are the same,
+// and an experiment with short arithmetic proofs.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or ends the process. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -490,6 +491,11 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
+    #[rust_name = "Project::suggest_proofs"]
+    pub safe fn suggest_proofs(project: &mut Project, library: &Path, bytes: &[u8])
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
     #[rust_name = "Project::report_alone"]
     pub safe fn report_alone(project: &mut Project, library: &Path)
         total_if { ⊤ }
@@ -687,6 +693,11 @@ unsafe extern "Rust" {
 
     #[rust_name = "Report::interface"]
     pub safe fn interface(report: &Report) -> &[u8]
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Report::suggestions"]
+    pub safe fn suggestions(report: &Report) -> Names
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 

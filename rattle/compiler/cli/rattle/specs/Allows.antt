@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, a line for `main`,
--- `--version`, a cache on the disk, and a theorem step that runs again.
+-- `--version`, a cache on the disk, and a theorem step that runs again or tries a short arithmetic proof.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -178,6 +178,8 @@ allowances = [
       calls_named [ "close", "fstat", "newfstatat", "openat", "pread64", "read", "statx" ]),
   ("proofs::read_contracts", unrestricted),
   ("proofs::read_stored", calls_named [ "close", "fstat", "lseek", "openat", "read" ]),
+  ("proofs::read_suggestions",
+      calls_named [ "close", "fstat", "mkdirat", "newfstatat", "openat", "read", "statx" ]),
   ("proofs::read_theorem",
       calls_named [ "close", "fstat", "newfstatat", "openat", "pread64", "read", "statx" ]),
   ("proofs::read_theorems", unrestricted),
@@ -185,6 +187,7 @@ allowances = [
       calls_named [ "close", "fstat", "newfstatat", "openat", "pread64", "read", "statx" ]),
   ("proofs::read_with_passed",
       calls_named [ "close", "fstat", "newfstatat", "openat", "pread64", "read", "statx" ]),
+  ("proofs::save_suggestions", calls_named [ "close", "linkat", "openat", "unlinkat", "write" ]),
   ("proofs::start", unrestricted),
   ("proofs::theorem", unrestricted),
   ("proofs::typing", unrestricted),
