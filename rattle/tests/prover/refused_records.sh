@@ -182,7 +182,7 @@ begins 'low sure' --misplace new:sure
 absent() {
   local line answer
   echo >&"${COPROC[1]}"
-  for line in 'made:' 'moved:' 'fixed:' 'again:' 'failed, and --misplace changed nothing'; do
+  for line in "made:${2:+ $2}" 'moved:' 'fixed:' 'again:' 'failed, and --misplace changed nothing'; do
     read -r -t 300 answer <&"${COPROC[0]}" || { cat "$work/session.errors"; exit 1; }
     if [ "$answer" != "$line" ]; then
       echo "expected '$line' after $1, got '$answer'"
@@ -195,10 +195,11 @@ absent() {
 }
 head -2 "$app" > "$work/low.rt"
 mv "$work/low.rt" "$app"
-absent 'removing sure but keeping low'
+# Changing the list of items changes the common key, so low is made again on both edits.
+absent 'removing sure but keeping low' low
 again=''
 misplaced=', and --misplace changed nothing'
-edited 'restoring sure with its fixed proof' ' { x }' $' { x }\npub fn sure(x: u8) -> u8 { x + 3 }' 'sure'
+edited 'restoring sure with its fixed proof' ' { x }' $' { x }\npub fn sure(x: u8) -> u8 { x + 3 }' 'low sure'
 cp "$made/core.interface" "$work/which.interface"
 absent 'removing the last IO test'
 
