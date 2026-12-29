@@ -67,7 +67,7 @@ class Scripts(unittest.TestCase):
                 if [ "$signal" = success ]; then echo "$2" >> finished; return 0; fi
                 trap 'echo stopped > stage-ended; exit 0' TERM
                 (
-                    trap 'sleep 0.3; echo stopped > worker-ended; exit 0' TERM
+                    trap 'kill -TERM "$$"; sleep 0.3; echo stopped > worker-ended; exit 0' TERM
                     echo yes > busy
                     hold
                 ) >/dev/null 2>&1 &
@@ -107,7 +107,8 @@ class Scripts(unittest.TestCase):
             source_step() {
                 if [ "$3:$4" = "$BROKEN" ]; then return 43; fi
                 case $3:$4 in
-                    first:object|third:object) sleep 0.1; echo done > "$2/$3";;
+                    first:object) sleep 0.1; echo done > "$2/$3";;
+                    third:object) sleep 0.4; echo done > "$2/$3";;
                 esac
             }
             compile compiler "$1" src
