@@ -485,6 +485,9 @@ class BeforeAMerge(unittest.TestCase):
             if option.startswith(("--define", "--@", "--//")):
                 self.assertIn(option, asked)
         self.assertIn(upstream.PIPELINED, upstream.EVERYTHING)
+        for options in (asked, upstream.EVERYTHING):
+            self.assertEqual(options.count("--nobuild_runfile_links"), 1)
+            self.assertNotIn("--nobuild_runfile_manifests", options)  # local tests need their manifests
 
     def test_what_the_set_has(self):
         kinds = {"//a:x": "_library", "//a/b:y": "_binary", "//a/b:y_test": "_run_test", "//c:z": "_library"}

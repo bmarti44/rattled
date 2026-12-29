@@ -127,7 +127,7 @@ def steps_for(rules):
     query.write_text(f"deps(set({' '.join(rules)}))", encoding="utf-8")
     command = ["bazelisk", "aquery", "--noshow_progress", "--output=jsonproto", "--include_commandline=false"]
     # The options are as in the build, or Bazel would analyse it all again.
-    command += [*EARLY, tests.PIPELINED, tests.TOGETHER, f"--query_file={query}"]
+    command += [*EARLY, tests.PIPELINED, tests.TOGETHER, tests.ON_DEMAND, f"--query_file={query}"]
     return json.loads(subprocess.run(command, cwd=tests.RATTLE, check=True, stdout=subprocess.PIPE).stdout)
 
 

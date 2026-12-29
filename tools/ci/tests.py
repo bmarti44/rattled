@@ -51,8 +51,12 @@ NOT_RUN = "BUILT (no AVX-512 to run it)"
 # has room. It changes the libraries, but AnTT's program came out with the same bytes.
 PIPELINED = "--@rules_rust//rust/settings:pipelined_compilation=True"
 TOGETHER = "--define=twins=together"
+# In a large run Bazel starts every test itself. Let it make the links in the sandbox or when a local step asks for them.
+# In the first part of run 52473874447 it spent 53 overlapping step minutes making links outside the sandboxes too.
+ON_DEMAND = "--nobuild_runfile_links"
 EVERYTHING = (
     PIPELINED,
+    ON_DEMAND,
     "--jobs=HOST_CPUS*2",
     "--local_resources=cpu=HOST_CPUS*2",
     "--local_resources=memory=HOST_RAM*1.5",
