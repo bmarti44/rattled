@@ -276,6 +276,10 @@ def main():
     WORK.mkdir(parents=True)
     source = fresh("programs") / f"{SIZE}.rt"
     source.write_text(program())
+    # A build without proofs takes no contract.
+    unproved = source.with_name(f"{SIZE}_unproved.rt")
+    without = re.sub(r"^ +(requires|ensures) .*\n", "", ADDED, flags=re.MULTILINE)
+    unproved.write_text(program().replace(ADDED, without))
     variants, steps = sorted(it.name for it in BASE.iterdir()), {}
     for name in variants:
         rattle, copy = BASE / name / "rattle", WORK / name
@@ -290,7 +294,7 @@ exec {rattle}/build/rattle "$@"
         wrapper.chmod(0o755)
         folder = fresh(f"arguments-{name}")
         said(copy / "rattle-run", "--output", folder / "made", source, env={**os.environ, "ARGUMENTS": str(folder)})
-        said(copy / "rattle-run", "--unproved", "--output", folder / "made", source, env={**os.environ, "ARGUMENTS": str(folder)})
+        said(copy / "rattle-run", "--unproved", "--output", folder / "made", unproved, env={**os.environ, "ARGUMENTS": str(folder)})
         steps[name] = {it: (folder / it).read_text().split("\0")[:-1] for it in ("theorem", "build")}
     today, then, marked = variants
     variants = [today, then]
@@ -360,7 +364,6 @@ exec {rattle}/build/rattle "$@"
     process.stdin.close()
     process.wait()
     source.write_text(text)
-    apart(BASE / marked / "rattle/build/rattle", placed(steps[marked]["theorem"], fresh("folder-marked"), 4), source, text)
     for row in ("control, a build without proofs", "from nothing", "first check", *EDITS):
         parts = []
         for name in variants:
@@ -368,7 +371,18 @@ exec {rattle}/build/rattle "$@"
             parts.append(f"{name} {statistics.median(own):.2f} s ({own[0]:.2f} to {own[-1]:.2f}, {len(own)} samples)")
         print(f"TABLE {SIZE}, {row}: {'; '.join(parts)}", flush=True)
     (OUT / f"{SIZE}.json").write_text(json.dumps({" / ".join(key): it for key, it in times.items()}))
-    mistakes(variants, real, text)
+    failed = []
+    for part in (
+        lambda: mistakes(variants, real, text),
+        lambda: apart(BASE / marked / "rattle/build/rattle", placed(steps[marked]["theorem"], fresh("folder-marked"), 4), source, text),
+    ):
+        try:
+            part()
+        except (SystemExit, Exception) as error:  # The other part's numbers count all the same.
+            print(f"FAILED {SIZE}: {error!r}", flush=True)
+            failed.append(error)
+    if failed:
+        sys.exit("a part failed")
     if wrong:
         sys.exit(f"{SIZE}: other theorems than a new process's after {wrong}")
 
