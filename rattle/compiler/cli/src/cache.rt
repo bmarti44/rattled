@@ -42,6 +42,11 @@ use sums::Sum;
 /// The files that show a crate to others: its two interfaces, and what it exports.
 const SHOWING: [&str; 3] = ["rti", "rtc", "rtg"];
 
+/// A crate that supplies only code still contributes its exports to specialization.
+fn showing(is_wanted: bool) -> &'static [&'static str] {
+    if is_wanted { &SHOWING } else { &["rtg"] }
+}
+
 /// What a source leaves for a later joined build.
 const ALL: [&str; 3] = ["rti", "rtc", "rtb"];
 
@@ -90,7 +95,7 @@ pub struct Given {
 #[derive(Clone, Copy)]
 pub struct Expected {
     keys: Keys,
-    pair: u64,
+    pair: Option<u64>,
     export: u64,
 }
 
@@ -198,25 +203,29 @@ impl Cache {
 
     /// Sums what a crate shows that the command line gives as built. The path has no extension.
     #[unconfined]
-    pub fn look_at(&self, path: &str) -> Result<Given, String> {
-        let (marks, mut files) = (self.marks_at(path, &SHOWING), Vec::new());
-        for extension in SHOWING {
-            files.push(disk::read(&format!("{path}.{extension}"))?);
+    pub fn look_at(&self, path: &str, is_wanted: bool) -> Result<Given, String> {
+        let (mut marks, mut files) = (Vec::new(), Vec::new());
+        for extension in showing(is_wanted) {
+            let name = format!("{path}.{extension}");
+            let cannot = |error| disk::cannot("read", &name, &error);
+            let file = fs::File::open(&name).map_err(cannot)?;
+            let info = file.metadata().map_err(cannot)?;
+            marks.push(self.keys.mark_of(&info));
+            files.push(looks::read_open(&file, info.len()).map_err(cannot)?);
         }
-        let Some(marks) = marks else {
-            return Err(format!("error: the files at {path} come and go"));
-        };
         let files: Vec<&[u8]> = files.iter().map(|it| it.as_slice()).collect();
-        let [types, layouts, export] = files.as_slice() else {
-            return Err(disk::damaged(path));
+        let (pair, export) = match files.as_slice() {
+            [types, layouts, export] => (Some(self.keys.sum_of(&[*types, *layouts])), *export),
+            [export] => (None, *export),
+            _ => return Err(disk::damaged(path)),
         };
         Ok(Given {
             path: String::from(path),
             marks,
             expected: Expected {
                 keys: self.keys,
-                pair: self.keys.sum_of(&[*types, *layouts]),
-                export: self.keys.sum_of(&[*export]),
+                pair,
+                export: self.keys.sum_of(&[export]),
             },
             shown: self.keys.sum_of(&files),
         })
@@ -241,7 +250,7 @@ impl Cache {
     /// Whether the crate's files are still those that were summed.
     #[unconfined]
     pub fn is_unchanged(&self, given: &Given) -> bool {
-        self.marks_at(&given.path, &SHOWING).as_ref() == Some(&given.marks)
+        self.marks_at(&given.path, showing(given.expected.pair.is_some())).as_ref() == Some(&given.marks)
     }
 
     /// Makes the folder of a crate that this build is about to write.
@@ -390,8 +399,13 @@ pub fn read_pair(
     heard: bool,
 ) -> Result<((Versions, Interface), (Versions, Layouts)), String> {
     let (types, layouts) = (format!("{stem}.rti"), format!("{stem}.rtc"));
-    let (first, second) = (read_built(&types, heard)?, read_built(&layouts, heard)?);
-    if let Some(it) = expected && it.keys.sum_of(&[first.as_slice(), second.as_slice()]) != it.pair {
+    let first = read_built(&types, heard)?;
+    let Some(it) = expected else {
+        let interface = disk::interface_in(&types, first)?;
+        return Ok((interface, disk::layouts_in(&layouts, read_built(&layouts, heard)?)?));
+    };
+    let second = read_built(&layouts, heard)?;
+    if Some(it.keys.sum_of(&[first.as_slice(), second.as_slice()])) != it.pair {
         return Err(format!("error: the interfaces at {stem} changed during the build"));
     }
     Ok((disk::interface_in(&types, first)?, disk::layouts_in(&layouts, second)?))

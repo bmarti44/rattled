@@ -35,7 +35,7 @@ pub fn open_layouts(path: &str) -> Result<(Versions, Layouts), String> {
     layouts_in(path, read(path)?)
 }
 
-pub(crate) fn layouts_in(path: &str, file: Vec<u8>) -> Result<(Versions, Layouts), String> {
+pub fn layouts_in(path: &str, file: Vec<u8>) -> Result<(Versions, Layouts), String> {
     let (versions, rest) = header::check(path, &file, Kind::CodegenInterface)?;
     let start = file.len().saturating_sub(rest.len());
     match StoredUnit::from_vec(file, start, &versions.checksums()) {
@@ -61,7 +61,7 @@ pub fn read_with_limits<T: Encode>(
 }
 
 /// The same, for what such a file has.
-pub(crate) fn with_limits<T: Encode>(
+pub fn with_limits<T: Encode>(
     path: &str,
     mut file: Vec<u8>,
     kind: Kind,
@@ -126,7 +126,7 @@ pub fn read_interface(path: &str) -> Result<(Versions, Interface), String> {
     interface_in(path, read(path)?)
 }
 
-pub(crate) fn interface_in(path: &str, file: Vec<u8>) -> Result<(Versions, Interface), String> {
+pub fn interface_in(path: &str, file: Vec<u8>) -> Result<(Versions, Interface), String> {
     let (versions, rest) = header::check(path, &file, Kind::Interface)?;
     let start = file.len().saturating_sub(rest.len());
     match Interface::from_bytes_at(file, start) {
@@ -176,7 +176,7 @@ pub fn read_object(
 }
 
 #[unconfined]
-pub(crate) fn object_in(
+pub fn object_in(
     path: &str,
     file: &[u8],
     limits: CompilationConfig,

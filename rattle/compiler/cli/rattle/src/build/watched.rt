@@ -10,6 +10,7 @@ use super::saving::Saver;
 use super::turns::Turns;
 use super::waiting::{milliseconds, pause_after};
 use cli::cache::{self, Answer};
+use cli::disk;
 use limits::{FILE_CLOCK_SECONDS, WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS};
 use std::collections::BTreeMap;
 use std::thread;
@@ -68,6 +69,28 @@ impl Watch {
             looks: BTreeMap::new(),
             is_torn: false,
             edited: Vec::new(),
+        }
+    }
+
+    /// Keep the answer from the file whose bytes this build actually decodes.
+    #[never_panics]
+    #[unconfined]
+    pub fn read(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        let before = long_ago();
+        let (last, bytes) = cache::look_at(path);
+        let is_settled = last.is_settled(before);
+        self.looks.insert(String::from(path), Look { last, is_settled });
+        bytes.map_err(|error| disk::cannot("read", path, &error))
+    }
+
+    /// A watch that takes over may rely only on what the first watch already knew.
+    #[never_panics]
+    pub fn add_to(&self, found: &mut Found) {
+        for (path, look) in &self.looks {
+            found.note(path, look.last);
+            if !look.is_settled && let Some(it) = found.looks.get_mut(path) {
+                it.is_settled = false;
+            }
         }
     }
 

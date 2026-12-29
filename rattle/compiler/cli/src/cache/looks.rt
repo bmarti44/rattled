@@ -79,14 +79,19 @@ pub(super) fn observed(path: &str) -> (Answer, io::Result<Vec<u8>>, bool) {
     });
     let text = match &found {
         Ok(text) => Keys::NONE.sum_of(&[text.as_slice()]),
-        Err(error) => in_place_of_a_sum(error),
+        // Trouble in the mark keeps this unsettled. The text tells two different errors apart.
+        Err(error) if in_place_of_a_sum(error) == TROUBLE => match error.raw_os_error() {
+            Some(code) => u64::from(code.cast_unsigned()).saturating_add(2),
+            None => TROUBLE,
+        },
+        Err(_) => NOTHING,
     };
     (Answer { mark, changed, text }, found, regular)
 }
 
 /// The file is freshly opened, so no seek is needed. The size is only a hint.
 #[unconfined]
-fn read_open(file: &fs::File, size: u64) -> io::Result<Vec<u8>> {
+pub(super) fn read_open(file: &fs::File, size: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let size = usize::try_from(size).map_err(|_| io::Error::from(ErrorKind::OutOfMemory))?;
     bytes.try_reserve(size).map_err(|_| io::Error::from(ErrorKind::OutOfMemory))?;
