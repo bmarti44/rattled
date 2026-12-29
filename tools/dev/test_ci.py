@@ -1027,6 +1027,26 @@ esac
         self.assertEqual(parts, [f"{group} {part}/{size}" for group, size in sizes.items() for part in range(1, size + 1)])
         self.assertIn('"rattle/$TESTS/run.py" "${words[@]}"', job)
 
+    def test_what_arm64s_workflow_takes_from_an_earlier_run_is_made_again(self):
+        text = (CI.parents[1] / ".github/workflows/arm64-linux.yml").read_text(encoding="utf-8")
+        first = "github.run_attempt == 1 && github.ref_type == 'branch' && !inputs.from_nothing && 'finished' || ''"
+        self.assertIn("          MODE: ${{ " + first + " }}\n", text)
+        # Someone who starts it takes what there is. A release takes nothing, unless it says so.
+        asked, called = (part.partition("default: ")[2].split()[0] for part in text.split("from_nothing:")[1:3])
+        self.assertEqual((asked, called), ("false", "true"))
+        jobs = dict(re.findall(r"^  ([\w-]+):\n((?:(?!  [\w-]+:\n).*\n)*)", text.partition("\njobs:\n")[2], re.MULTILINE))
+        again = jobs["same-compiler"]
+        self.assertIn("    if: needs.compiler.outputs.mode\n", again)
+        self.assertIn('get-compiler . "" "$LAST"', again)
+        for takes in ("earlier.py", "download-artifact", "use-antt"):
+            self.assertNotIn(takes, again)
+        self.assertEqual([job for job in jobs if "earlier.py" in jobs[job]], ["compiler"])
+        # Both add up the same files, and all jobs that run them compare.
+        files = "sha256sum antt image rattle whole whole.ordered"
+        self.assertTrue(files in again and files in jobs["compiler"])
+        for job in ("verdicts", "itself", "tests"):
+            self.assertIn('sha256sum --check --ignore-missing <<< "$SUMS"', jobs[job])
+
     def test_no_code_of_a_branch_decides_what_is_published_or_checked(self):
         workflows = CI.parents[1] / ".github/workflows"
         publish = (workflows / "compiler.yml").read_text(encoding="utf-8").partition("\n  publish:\n")[2]
