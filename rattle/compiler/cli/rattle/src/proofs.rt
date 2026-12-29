@@ -388,6 +388,7 @@ fn check(arguments: &Arguments<'_>, records: &mut Records, pool: &Pool) -> Resul
         }
         let cache = cache_of(arguments);
         if !records.only_compares() && !antt::empty_cache(&cache) {
+            records.cancel_repeat();
             return Err(format!("error: can't empty {cache} to check again; remove it"));
         }
         // The first attempt has ended its pool's threads.

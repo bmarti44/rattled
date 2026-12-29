@@ -536,6 +536,13 @@ impl Records {
         self.has_to_repeat
     }
 
+    /// If the next attempt couldn't even start, the next edit is a new check. Nothing set aside was verified.
+    #[never_panics]
+    pub fn cancel_repeat(&mut self) {
+        self.has_to_repeat = false;
+        self.aside = None;
+    }
+
     /// Whether this body's proof is to be about just its own places.
     #[never_panics]
     pub(super) fn is_fixed(&self, body: ItemId) -> bool {
@@ -803,6 +810,7 @@ impl Records {
         // Then the next attempt has nothing from an earlier check. If a kind of definition always led there, each
         // check would run twice, so the tests compare the names of `again`.
         if let [Error::Antt(error)] = errors
+            && !fresh.taken.is_empty()
             && let Some(name) = error.held_back()
         {
             self.again.push(String::from(name));
