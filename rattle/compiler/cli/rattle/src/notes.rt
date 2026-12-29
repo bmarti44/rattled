@@ -76,17 +76,26 @@ pub fn of_code(compiled: &Compiled, wants_notes: bool) -> Vec<Note> {
     lines_of(&compiled.retries, fallbacks)
 }
 
-/// Each line once. Two crates may have made the same of one function, and so may a session before it answers.
 #[never_panics]
 #[unconfined]
 pub fn print(lines: &[Note], wants_notes: bool) -> Result<(), String> {
-    let mut printed: BTreeSet<&str> = BTreeSet::new();
-    for (is_asked, line) in lines {
-        if (wants_notes || !*is_asked) && printed.insert(line.as_str()) {
-            disk::note(line.as_str())?;
-        }
+    for line in chosen(lines, wants_notes) {
+        disk::note(line)?;
     }
     Ok(())
+}
+
+/// Each line once. Two crates may have made the same of one function, and so may a session before it answers.
+#[never_panics]
+pub fn chosen(lines: &[Note], wants_notes: bool) -> Vec<&str> {
+    let (mut chosen, mut known) = (Vec::new(), BTreeSet::new());
+    for (is_asked, line) in lines {
+        let line = line.as_str();
+        if (wants_notes || !*is_asked) && known.insert(line) {
+            chosen.push(line);
+        }
+    }
+    chosen
 }
 
 #[total]

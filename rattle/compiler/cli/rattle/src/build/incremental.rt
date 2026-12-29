@@ -1,14 +1,15 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it may hold only so much memory, has its crates kept on the disk if it was asked to, and
-// answers only about the text that is there.
+// Changed by the Rattled project: it may hold only so much memory, has its crates kept on the disk if it was asked to, takes
+// its first answers from there, and answers only about the text that is there.
 
 //! A build that runs again when it is asked or a file changes, and redoes only what the edits reach.
 //!
 //! Each one gives a fresh build's errors, or a program that behaves like a fresh build's. That is only
 //! tested, so no step that leads to a verdict takes anything from it. `docs/REFERENCE.md` has exceptions.
 //!
-//! It holds everything in memory. Once that is too much, it lets go of all of it, and `apart` goes on.
+//! It holds everything in memory. Once that is too much, it lets go of all of it, and `apart` goes on. If the cache on the
+//! disk has most crates, `apart` also gives the first answers, until everything is in memory.
 
 use super::again::Starter;
 use super::apart;
@@ -18,19 +19,20 @@ use super::kept::Kept;
 use super::round::{self, Bases};
 use super::saving::Saver;
 use super::specialized::Export;
-use super::waiting::{answer, milliseconds, pause_after, rest, wait_for_line};
+use super::turns::Turns;
+use super::waiting::{Reply, milliseconds, pause_after, rest, wait_for_line};
 use crate::memory::Memory;
 use crate::notes;
 use cli::arguments::{Arguments, DiskCache};
 use cli::cache::Note;
 use cli::disk;
 use driver::Scratches;
-use limits::{WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS};
+use limits::{WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS, WORKER_STACK_BYTES};
 use object::Object;
 use pool::Pool;
 use std::io;
 use std::sync::Arc;
-use std::thread;
+use std::thread::{self, Builder};
 use std::time::Duration;
 
 /// `reason` is why this program can't have a cache on the disk, if it can't.
@@ -53,21 +55,29 @@ pub fn run(
         noted: Vec::new(),
         edited: Vec::new(),
         saver: Saver::new(arguments, &starter, reason.clone())?,
+        turns: Turns::new(),
     };
     let scratches = Scratches::new();
     for it in listed {
-        let kept = Kept::new(it, arguments, scratches.share(), memory.clone());
+        let kept = Kept::new(it, arguments, scratches.share(), memory.clone(), build.turns.clone());
         build.crates.push(Some(kept));
     }
 
-    let outcome = build.serve(arguments, listed, pool, memory);
+    let mut answered = None;
+    if !memory.is_over()
+        && let (DiskCache::On, None, Ok(starter)) = (arguments.disk_cache(), &reason, &starter)
+        && let Some(session) = apart::Session::begin(arguments, starter)?
+    {
+        answered = build.compile_meanwhile(session, arguments, listed, pool, memory, starter);
+    }
+    let outcome = build.serve(arguments, listed, pool, memory, &mut answered);
     let cleaned = build.executable.clean_up();
     let Some(outcome) = outcome else {
         cleaned?;
         build.let_go(pool);
         disk::note(&farewell(arguments, memory, &reason))?;
         return match starter {
-            Ok(starter) => apart::run(arguments, &starter),
+            Ok(starter) => apart::run(arguments, &starter, answered),
             Err(error) => Err(format!("error: this session can't go on, since {error}")),
         };
     };
@@ -106,10 +116,44 @@ struct Build {
     /// The files that were edited last, which are likely to be again: each one's crate and position.
     edited: Vec<(usize, usize)>,
     saver: Saver,
+    turns: Turns,
 }
 
 impl Build {
-    /// It gives nothing if the session holds too much memory. Then the last build has no answer yet.
+    /// Compiles everything while processes answer each edit. It gives back what has answered, unless somebody waits for an
+    /// answer that no process has given.
+    #[never_panics]
+    #[unconfined]
+    fn compile_meanwhile(
+        &mut self,
+        mut session: apart::Session,
+        arguments: &Arguments<'_>,
+        listed: &[Crate<'_>],
+        pool: &Pool,
+        memory: &Memory,
+        starter: &Starter,
+    ) -> Option<apart::Session> {
+        let (answering, turns) = (&mut session, self.turns.clone());
+        let is_asked = thread::scope(|scope| {
+            // If the system refuses the thread, the next edit waits.
+            let thread = Builder::new()
+                .stack_size(WORKER_STACK_BYTES)
+                .spawn_scoped(scope, move || answering.answer_meanwhile(arguments, starter, &turns, memory));
+            if arguments.watches {
+                self.take_changes(listed, pool);
+            }
+            // An error leaves no object, so the next build comes to it again.
+            let _ = self.objects(arguments, listed, pool);
+            self.turns.end();
+            thread.is_ok_and(|it| it.join())
+        });
+        // Files may have changed since this process read them.
+        round::look(listed, &mut self.crates, pool);
+        if is_asked { None } else { Some(session) }
+    }
+
+    /// It gives nothing if the session holds too much memory. Then the last build has no answer yet. If `answered` is
+    /// there, a process has answered about the text that its last look has found.
     #[never_panics]
     #[unconfined]
     fn serve(
@@ -118,6 +162,7 @@ impl Build {
         listed: &[Crate<'_>],
         pool: &Pool,
         memory: &Memory,
+        answered: &mut Option<apart::Session>,
     ) -> Option<Result<(), String>> {
         // A build skips the dependents of a crate that fails, and those would then look new.
         if arguments.watches {
@@ -127,7 +172,8 @@ impl Build {
         let mut was_late = false;
         loop {
             self.saver.stop();
-            let outcome = self.make(arguments, listed, pool);
+            let has_program = answered.is_some();
+            let outcome = self.make(arguments, listed, pool, has_program);
             if memory.is_over() {
                 return None;
             }
@@ -138,35 +184,50 @@ impl Build {
                     rest();
                     self.has_changed(listed, pool, pool);
                 }
+                *answered = None;
                 continue;
             }
             was_late = false;
-            let outcome = self.tell_notes(arguments, outcome);
-            if outcome.is_ok() {
-                self.saver.note_build();
-            }
-            match self.answer_and_wait(&outcome, arguments.watches, listed, pool) {
+            let outcome = if has_program && outcome.is_err() {
+                self.executable.set_aside().and(outcome)
+            } else {
+                outcome
+            };
+            let reply = self.reply_to(arguments, outcome);
+            let is_said = match answered.take() {
+                Some(mut session) => session.has_said(&reply),
+                None => false,
+            };
+            match self.answer_and_wait(&reply, is_said, arguments.watches, listed, pool) {
                 Ok(true) => {}
-                Ok(false) => {
+                Ok(false) if reply.is_built => {
                     self.saver.finish();
-                    return Some(outcome.map_err(|_| String::from("error: the last build failed")));
+                    return Some(Ok(()));
                 }
+                Ok(false) => return Some(Err(String::from("error: the last build failed"))),
                 Err(error) => return Some(Err(format!("error: can't use a standard stream: {error}"))),
             }
         }
     }
 
-    /// Gives `false` once the input has ended.
+    /// Gives `false` once the input has ended. If a process has said the same already, this says nothing, and that process
+    /// has also left everything on the disk.
     #[never_panics]
     #[unconfined]
     fn answer_and_wait(
         &mut self,
-        outcome: &Result<(), String>,
+        reply: &Reply,
+        is_said: bool,
         watches: bool,
         listed: &[Crate<'_>],
         pool: &Pool,
     ) -> io::Result<bool> {
-        answer(outcome, "")?;
+        if !is_said {
+            reply.print()?;
+            if reply.is_built {
+                self.saver.note_build();
+            }
+        }
         if watches {
             self.wait_for_change(listed, pool);
             return Ok(true);
@@ -231,6 +292,7 @@ impl Build {
     fn take_changes(&mut self, listed: &[Crate<'_>], pool: &Pool) -> bool {
         let mut has_changed = false;
         for it in listed {
+            self.turns.wait();
             if let Some(Some(kept)) = self.crates.get_mut(it.position) {
                 has_changed |= kept.look_for_changes(it, pool);
                 if let Some(file) = kept.sources.take_edited() {
@@ -241,24 +303,46 @@ impl Build {
         has_changed
     }
 
-    /// Prints what there is to say of the code that was made since the last answer, if it is still there.
+    /// What there is to say of a build: its errors, or notes on the code that was made since the last program. As in a new
+    /// process, there are no notes beside an error.
     #[never_panics]
-    #[unconfined]
-    fn tell_notes(&mut self, arguments: &Arguments<'_>, outcome: Result<(), String>) -> Result<(), String> {
+    fn reply_to(&mut self, arguments: &Arguments<'_>, outcome: Result<(), String>) -> Reply {
+        if let Err(errors) = outcome {
+            return Reply {
+                is_built: false,
+                words: format!("{errors}\n").into_bytes(),
+            };
+        }
         let mut noted = Vec::new();
         for kept in self.crates.iter_mut().flatten() {
             noted.append(&mut kept.take_notes());
         }
         noted.append(&mut self.noted);
-        let printed = notes::print(&noted, arguments.wants_notes());
-        let is_built = outcome.is_ok() && printed.is_ok();
-        if is_built { super::note_unproved() } else { outcome.and(printed) }
+
+        let mut words = String::new();
+        for line in notes::chosen(&noted, arguments.wants_notes()) {
+            words.push_str(&disk::note_of(line));
+        }
+        words.push_str(&disk::note_of(super::UNPROVED));
+        Reply {
+            is_built: true,
+            words: words.into_bytes(),
+        }
     }
 
+    /// If a process has just made the program from the same text, that one keeps its place until this one takes it.
     #[never_panics]
     #[unconfined]
-    fn make(&mut self, arguments: &Arguments<'_>, listed: &[Crate<'_>], pool: &Pool) -> Result<(), String> {
-        self.executable.set_aside()?;
+    fn make(
+        &mut self,
+        arguments: &Arguments<'_>,
+        listed: &[Crate<'_>],
+        pool: &Pool,
+        has_program: bool,
+    ) -> Result<(), String> {
+        if !has_program {
+            self.executable.set_aside()?;
+        }
 
         let objects = self.objects(arguments, listed, pool)?;
         let outcome = self.executable.link(objects, arguments, pool);

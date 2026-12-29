@@ -21,8 +21,10 @@ use std::thread::Builder;
 pub enum Wish {
     /// To keep on the disk what the session has compiled. It makes no program.
     Save,
-    /// To build the program, since the session would hold too much.
+    /// To build the program, since the session would hold too much, or hasn't compiled everything itself yet.
     Build,
+    /// The same as the session starts, but only if the files of at least half of the crates are on the disk.
+    First,
 }
 
 impl Wish {
@@ -31,6 +33,7 @@ impl Wish {
         match self {
             Wish::Save => "save",
             Wish::Build => "build",
+            Wish::First => "first",
         }
     }
 }
@@ -50,6 +53,12 @@ pub enum Said<'a> {
     Saved,
     /// It is about to give the program its name.
     Naming,
+    /// It builds nothing, since too few crates have files.
+    Few,
+    /// It retried, and why.
+    Retried(&'a str),
+    /// How many bytes of memory it has held at most, as far as it knows. This comes last.
+    Held(u64),
 }
 
 /// The end of each message. No path has one.
@@ -67,6 +76,9 @@ pub fn say(said: Said<'_>) -> io::Result<()> {
         Said::Full => String::from("full"),
         Said::Saved => String::from("saved"),
         Said::Naming => String::from("naming"),
+        Said::Few => String::from("few"),
+        Said::Retried(why) => format!("retried {why}"),
+        Said::Held(bytes) => format!("held {bytes}"),
     };
     text.push(END);
     io::stdout().write_all(text.as_bytes())
@@ -92,6 +104,9 @@ pub fn understood(message: &str) -> Option<Said<'_>> {
         "full" => Some(Said::Full),
         "saved" => Some(Said::Saved),
         "naming" => Some(Said::Naming),
+        "few" => Some(Said::Few),
+        "retried" => Some(Said::Retried(rest)),
+        "held" => Some(Said::Held(rest.parse::<u64>().ok()?)),
         _ => None,
     }
 }

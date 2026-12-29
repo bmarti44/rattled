@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: an error tells whether a source is at fault, which doesn't matter here, no step begins
-// once the session holds too much memory, and its notes wait until the build has come to its end.
+// once the session holds too much memory or while another process builds, and its notes wait until the build has come to
+// its end.
 
 //! What an incremental build leaves of a crate for the next one.
 
@@ -9,6 +10,7 @@ use super::crates::{Crate, Interfaces};
 use super::jobs::{self, Below, Job};
 use super::sources::{Finding, Seen, Sources};
 use super::specialized::{Export, Specialized};
+use super::turns::Turns;
 use crate::config;
 use crate::memory::Memory;
 use backend::Generator;
@@ -39,6 +41,7 @@ pub struct Kept {
     pub object: Option<Arc<Object>>,
     pub specialized: Option<Specialized>,
     memory: Memory,
+    turns: Turns,
 }
 
 #[derive(Drop)]
@@ -75,6 +78,7 @@ impl<'a> Job for Turn<'a> {
             mut kept,
             step,
         } = self;
+        kept.turns.wait();
         let outcome = match step {
             // The session is about to let go of everything, and nobody reads this.
             _ if kept.memory.is_over() => Err(String::from("error: this session holds too much memory")),
@@ -93,6 +97,7 @@ impl Kept {
         arguments: &Arguments<'_>,
         scratches: Scratches,
         memory: Memory,
+        turns: Turns,
     ) -> Self {
         let (limits, effort) = (arguments.limits, arguments.effort());
         let origin = match listed.built() {
@@ -119,6 +124,7 @@ impl Kept {
                 _ => None,
             },
             memory,
+            turns,
         }
     }
 
