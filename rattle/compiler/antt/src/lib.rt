@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what positions.rt and product.rt have more, antt's own names and
-// its build, how antt may end, kept definitions, and that a cache can be emptied.
+// its build, how antt may end, kept definitions, that a cache can be emptied, and how much memory the process holds.
 
 //! The proof checker antt, as a library.
 //!
@@ -86,4 +86,21 @@ pub fn has_hash(bytes: &[u8], hash: &str) -> bool
     panics_only_if { AnttMayPanic }
 {
     facade::has_hash(bytes, hash)
+}
+
+/// How many bytes of memory this process holds, with what of them was swapped out. It is 0 if the system doesn't say.
+pub fn held_memory() -> u64
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    facade::held_memory()
+}
+
+/// A quarter of what this process can have: of the machine's memory or, if that is less, of its container's. It is
+/// `u64::MAX` if the system doesn't say.
+pub fn quarter_of_memory() -> u64
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    facade::quarter_of_memory()
 }
