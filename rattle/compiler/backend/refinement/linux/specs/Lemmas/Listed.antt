@@ -11,71 +11,17 @@ pub from RattleBufferLists.Listed use
     Extras, extras_if, extras_of, find_list, find_vectored, has_known_flags, is_valid_list,
     list_transfer, listed, loaded_by, may_be_listed, reports, transfer_over
 unfoldable pub from RattleBufferLists.Listed use word_from
-from RattleLanguage.Bytes use Range, end_of, range
-from RattleLanguage.Options use all, bind, only_if
-from RattleLemmas.Digits use of_digits
-from RattleLinux.Proofs use
-    Indirect, attribute_row, by_attribute, by_header, by_list, indirect_row, message_row
-from RattleThreads.Kernel use Service, Transfer, bytes_in, finds_transfer
-from native.Bool use eqb, ltb
+pub from RattleBufferLists.Messages use
+    Fields, as_listed, fields_at, find_by_fields, find_message, is_valid_header, message_extras
+unfoldable pub from RattleBufferLists.Messages use half_from
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use bind, only_if
+from RattleLinux.Proofs use Indirect, attribute_row, by_attribute, by_header, by_list, indirect_row
+from RattleThreads.Kernel use Service, Transfer, finds_transfer
 from native.List use get_or
-from std.Bool use Bool, cond, true, ◌&&◌, ◌||◌
-from std.List use [], ◌++◌, ◌∷◌
+from std.Bool use Bool, cond, ◌&&◌
+from std.List use [], ◌∷◌
 from std.Option use Option, none, some
-
--- ## A message's header
-
-unfoldable pub half_from : (bytes : ℕ → ℕ) (start : ℕ) → ℕ
-half_from bytes start = of_digits 256 (bytes_in bytes start 4)
-
-pub record Fields : Type 0 where
-  pub address : Range
-  pub list : ℕ
-  pub count : ℕ
-  pub control : Range
-
-abbrev pub fields_at : (bytes : ℕ → ℕ) (start : ℕ) → Fields
-fields_at bytes start = record {
-  address = range (word_from bytes start) (half_from bytes (start + 8));
-  list = word_from bytes (start + 16);
-  count = word_from bytes (start + 24);
-  control = range (word_from bytes (start + 32)) (word_from bytes (start + 40));
-}
-
-mod _ (fills : Bool) (word : ℕ → ℕ) where
-  abbrev pub message_extras : (is_null : Bool) (address : Range) → Extras
-  message_extras is_null address =
-      let size = range (word 1 + 8) 4 in
-      record {
-        name = (message_row fills).name;
-        hidden = 0;
-        options =
-            word 2 % 2 ^ 32 ∷ cond is_null [ 0, 0 ] [ 1, cond fills 1 address.size ]
-            ++ 0 ∷ 0 ∷ cond fills [ 1, 1 ] [];
-        header = [ range (word 1) 56 ];
-        sent = cond is_null [] [ cond fills size address ];
-        filled =
-            cond is_null [] [ address, size ] ++ [ range (word 1 + 40) 8, range (word 1 + 48) 4 ];
-      }
-
-  -- The words that `readv` would have.
-  abbrev pub as_listed : Fields → (index : ℕ) → ℕ
-  as_listed it index = get_or [ word 0, it.list ] index it.count
-
-  abbrev pub is_valid_header : Fields → (bytes : ℕ → ℕ) → Bool
-  is_valid_header it bytes =
-      (eqb (end_of it.control) 0 && (eqb it.address.start 0 || ltb 0 it.address.size))
-      && all (may_be_listed true (range (word 1) 56))
-          (cond fills (listed bytes it.count it.list) [])
-
-  abbrev pub find_by_fields : Fields → (bytes : ℕ → ℕ) → Option Transfer
-  find_by_fields it bytes =
-      only_if (is_valid_header it bytes && is_valid_list fills (as_listed it) bytes) (
-        list_transfer fills (message_extras (eqb it.address.start 0) it.address) (as_listed it)
-          bytes)
-
-  abbrev pub find_message : (bytes : ℕ → ℕ) → Option Transfer
-  find_message bytes = find_by_fields (fields_at bytes (word 1)) bytes
 
 -- ## An attribute's header
 
