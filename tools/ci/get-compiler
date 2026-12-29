@@ -61,7 +61,10 @@ finished() {
   recent "$with" && touch build/taken
 }
 
-earlier "antt-$("$tools/compiler-inputs" antt)" build || true
+if [ "$mode" = trial ]; then
+  antt=$("$tools/compiler-inputs" antt)
+  earlier "antt-$antt" build || true
+fi
 
 # The checksum is uploaded last, so a compiler that has one is complete.
 published=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
@@ -232,7 +235,10 @@ if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
       echo "The fresh AnTT reproduced the sources of the early image"
     fi
     building=
-    if [ -f "$early/log" ]; then cat "$early/log"; fi
+    if [ -f "$early/log" ]; then
+      cat "$early/log"
+      rm "$early/log"
+    fi
   else
     checking=
   fi
