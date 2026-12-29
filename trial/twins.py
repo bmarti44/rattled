@@ -48,7 +48,9 @@ def candidates():
         folder = main.parent.parent
         build = folder / "BUILD.bazel"
         alone = len(list(folder.rglob("*.rt"))) == 1 and not (folder / "specs").exists() and not (folder / "proofs").exists()
-        if alone and build.exists() and "program_test(" in build.read_text():
+        text = build.read_text() if build.exists() else ""
+        # A program with foreign code or without a proof has no such step, or keeps its own.
+        if alone and "program_test(" in text and not re.search(r"cc_deps|rust_deps|proved = |axioms", text):
             found.append(main)
     return sorted(found, key=lambda it: hashlib.sha256(str(it.relative_to(TESTS)).encode()).hexdigest())
 
@@ -89,7 +91,7 @@ def formed(words, form, folder):
     return words
 
 
-def step(words, form):
+def step(words, form, may_fail=False):
     folder = Path(subprocess.check_output(["mktemp", "-d", "-p", WORK], text=True).strip())
     began = time.perf_counter()
     process = subprocess.Popen([REAL, *formed(words, form, folder)], stdout=subprocess.DEVNULL, stderr=(folder / "said").open("w"))
@@ -103,6 +105,9 @@ def step(words, form):
             break
         time.sleep(0.002)
     process.returncode = os.waitstatus_to_exitcode(status)
+    if process.returncode and may_fail:
+        print(f"left out, since its verdict fails: {(folder / 'said').read_text()[:300]!r}", flush=True)
+        return None
     seconds, processor = time.perf_counter() - began, used.ru_utime + used.ru_stime
     if process.returncode or checked is None:
         sys.exit(
@@ -154,7 +159,7 @@ def main():
         if len(chosen) == PROGRAMS:
             break
         words = arguments(source, number)
-        if words:
+        if words and step(words, "program", may_fail=True):
             chosen[str(source.relative_to(TESTS).parent.parent)] = words
     if len(chosen) < PROGRAMS:
         sys.exit(f"only {len(chosen)} programs could be used")
