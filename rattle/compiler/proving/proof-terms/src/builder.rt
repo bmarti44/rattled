@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the text of what is given is made once for each proof.
 
 //! One walk over a body and its derivation.
 
@@ -447,12 +448,14 @@ impl<'a> Builder<'a> {
         }
 
         let each_goal = self.each_goal()?;
+        let shared = std::mem::take(&mut self.shared);
+        let given_text = self.given_text();
         let proof = Proof {
             definitions,
-            shared: std::mem::take(&mut self.shared),
+            shared,
             has_goals: !each_goal.is_empty(),
-            goals: self.goals_text(&each_goal),
-            given_text: self.given_text(),
+            goals: self.goals_text(&given_text, &each_goal),
+            given_text,
             ungiven: self.ungiven(),
             gives_claims: self.gives_claims(),
             each_goal,

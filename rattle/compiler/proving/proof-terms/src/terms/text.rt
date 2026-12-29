@@ -121,8 +121,8 @@ impl<'a> Builder<'a> {
     }
 
     /// Each goal comes after the entries that the goal before it lacks, and the names of those that it loses.
-    pub(crate) fn goals_text(&self, goals: &[Goal]) -> String {
-        let mut text = self.given_text();
+    pub(crate) fn goals_text(&self, given_text: &str, goals: &[Goal]) -> String {
+        let mut text = given_text.to_string();
         for goal in goals {
             text.push_str(&goal.known_text);
             text.push_str(&goal.text);
