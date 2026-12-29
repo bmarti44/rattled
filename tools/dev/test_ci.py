@@ -322,6 +322,30 @@ class Scripts(unittest.TestCase):
             results.write_text("interrupted", encoding="utf-8")
             take()
             self.assertTrue((results / "killed.log").is_file())
+            log = results / "killed.log"
+            log.unlink()
+            (log / "more").mkdir(parents=True)
+            (log / "more" / "left").touch()
+            nested = results / "crate"
+            nested.mkdir()
+            (nested / "kept").touch()
+            (nested / "link").symlink_to(outside)
+            os.mkfifo(nested / "pipe")
+            take()
+            self.assertEqual(log.read_text(encoding="utf-8"), "Out of memory\n")
+            self.assertEqual(list(nested.iterdir()), [nested / "kept"])
+            log.unlink()
+            log.symlink_to(nested / "kept")
+            take()
+            self.assertEqual(log.read_text(encoding="utf-8"), "Out of memory\n")
+            self.assertFalse(log.is_symlink())
+            self.assertEqual((nested / "kept").read_bytes(), b"")
+            elsewhere = Path(folder, "elsewhere")
+            outside.rename(elsewhere)
+            outside.symlink_to(elsewhere)
+            log.unlink()
+            take()
+            self.assertFalse(log.exists())
 
     def test_which_differences_of_other_projects_are_expected(self):
         good, bad = {"//a:b": {"status": "BUILT"}}, {"//a:b": {"status": "NO RESULT"}}
