@@ -62,10 +62,10 @@ programs() (
   cp "build/cargo/$(triple "$1")/release"/{antt,antt-core} "$3"
 )
 
-# library FOLDER: has the compiler in this folder make the library, and puts it there. It is in rattle/build too.
+# library FOLDER [OPTION...]: has the compiler in this folder make the library, and puts it there.
 library() {
   local id
-  (cd rattle && bazel build --//bazel:rattle=//:bootstrapped //bazel:release)
+  (cd rattle && bazel build --//bazel:rattle=//:bootstrapped --disk_cache= --remote_cache= "${@:2}" //bazel:release)
   cp -RL rattle/bazel-bin/bazel/release "$1"
 
   # The AnTT in the compiler refuses a file with another build's ID.
@@ -126,7 +126,9 @@ if [ "$(uname -m)" = x86_64 ]; then
   mv rattle/build/checked.tar.gz "$out"
   programs x86_64-linux rattle/build/rattle "$work/programs"
   cp "$work/programs"/{antt,antt-core} "$out"
-  library "$work/programs"
+  # Keep the configuration of pack-checked.sh. Its clean build just checked these proofs
+  # with this compiler. In record mode any missing step runs here, with no store to read.
+  library "$work/programs" --define checked=record
   pack x86_64-linux "$work/programs"
 
   rattle/targets/aarch64-linux/tests/whole.sh
