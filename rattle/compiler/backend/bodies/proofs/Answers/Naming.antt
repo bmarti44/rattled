@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the names in a function read back from the disk.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Naming {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -12,6 +13,7 @@ from Rattle.mir_library.specs.Mentions use named_by, named_in, own_declaration
 from RattleLemmas.Proofs.Rules use bounds, common_steps
 from RattleLists.Members use gather-append
 from std.List use [], append-nil, ◌∷◌
+from std.Logic use inl, inr
 from std.Path use refl, ◌≡◌
 
 pub naming-impl-Naming-add-invariant_of-self : goal.naming-impl-Naming-add-invariant_of-self-goal
@@ -37,6 +39,18 @@ naming-impl-Naming-finish-returns known = λ id named. known.once_each.ensures.v
     rw (known.add_declared.ensures.value.appends, known.ranges.self-invariant.lists,
         known.as_slice.ensures.value)
       (rw (known.with_linked.ensures.value, known.with_foreign-bodies.ensures.value) at named))
+
+pub naming-impl-Defined-add_named_in_program-returns :
+    goal.naming-impl-Defined-add_named_in_program-returns-goal
+naming-impl-Defined-add_named_in_program-returns known =
+    adds_both (pushes known.push.ensures.value) (
+      adds_both known.add_header.ensures.value (
+        elim known.after-match-source.branch [
+          | inl way ↦ rw (way.in-Some.is, ← way.get-read.ensures.value) (
+              adds_both (rw way.clone.ensures.value at way.add_terms.ensures.value)
+                (rw way.clone-in-Some.ensures.value at way.add_named.ensures.value))
+          | inr way ↦ rw (way.in-None.is, way.end-out) adds_nothing
+        ]))
 
 pub naming-named-returns : goal.naming-named-returns-goal
 naming-named-returns known = adds_both (pushes known.push.ensures.value) (
