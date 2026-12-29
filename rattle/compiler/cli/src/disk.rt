@@ -419,9 +419,15 @@ pub fn remove_old(path: &str) -> Result<(), String> {
 /// Also removes the lists that a verdict left beside it.
 #[unconfined]
 pub fn remove_old_output(path: &str) -> Result<(), String> {
-    remove_old(path)?;
-    remove_old(&axioms_beside(path))?;
-    remove_old(&left_out_beside(path))
+    // Leave a path refused as source alone, including the files beside it.
+    let program = remove_old(path);
+    if path.ends_with(".rs") && program.is_err() {
+        return program;
+    }
+    // Try each file, even on failure. An executable and its lists belong to one build.
+    program
+        .and(remove_old(&axioms_beside(path)))
+        .and(remove_old(&left_out_beside(path)))
 }
 
 /// The file that lists an executable's axioms.

@@ -81,7 +81,7 @@ if [ -d "$program" ]; then
   for root in "$program"/src/main.{rt,rs}; do [ ! -f "$root" ] || break; done
 fi
 [ -f "$root" ] || { echo "error: there is no file $root" >&2; exit 2; }
-if [[ $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output || $output -ef $root ]]; then
+if [[ $output == */ || $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output || $output -ef $root ]]; then
   echo "error: $output isn't an ordinary file, or has the name of a source" >&2
   exit 2
 fi

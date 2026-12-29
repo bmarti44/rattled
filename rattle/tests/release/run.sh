@@ -230,6 +230,7 @@ refuses "choose an output outside the installed compiler and library" checkout/r
 [ -L checkout/build/rattle ] || fails "a build removed the broken compiler link"
 ln -sfn "$PWD/absent" checkout/build/release
 refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output checkout/build/release hello.rt
+refuses "isn't an ordinary file" checkout/rattle-run --output checkout/build/release/ hello.rt
 [ -L checkout/build/release ] || fails "a build removed the broken library link"
 grep -q println hello.rt || failed=1
 [ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
