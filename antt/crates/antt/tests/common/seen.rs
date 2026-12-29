@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: one more option.
+// Changed by the Rattled project: two more options.
 
 //! What tests/schedule_oracle.rs and tests/walks_oracle.rs compare of two runs, and how.
 #![allow(dead_code)]
@@ -349,6 +349,7 @@ pub fn options(
         keeps_files: |_| true,
         shows_goals: |_, _| true,
         lists_tactics: |_| false,
+        tells_what_came: false,
         interfaces: Default::default(),
         // (nobody listens; that a listener moves nothing of what is seen here: antt-elab's `tests::progress`, and a case of walks_oracle.rs)
         progress: None,

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the test `copies` is new.
 
 # The process-level system calls that std does not offer safely, such as an exit status where memory runs out.
 [package]
@@ -10,6 +11,11 @@ publish.workspace = true
 # libc: the calls above. Nothing else.
 [dependencies]
 libc.workspace = true
+
+# It has no harness, since a process with other threads makes no copy of itself.
+[[test]]
+name = "copies"
+harness = false
 
 [lints]
 workspace = true

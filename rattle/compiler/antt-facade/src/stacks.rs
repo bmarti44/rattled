@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a panic, a full memory or a refused thread ends the process with an error.
+// Changed by the Rattled project: a panic, a full memory or a refused thread ends the process with an error, and
+// a check that is under way can be watched.
 
 //! Runs antt on threads that have a large stack. Those of its parser stay until a check begins, since starting
 //! one costs more than parsing most texts does.
@@ -50,16 +51,34 @@ pub(crate) fn watched<T: Send + 'static>(work: impl FnOnce(StackBudget) -> T + S
     held_to(limit, work)
 }
 
-fn held_to<T: Send + 'static>(limit: u64, work: impl FnOnce(StackBudget) -> T + Send + 'static) -> T {
-    let over = |held: u64| {
-        let held = held as f64 / (1u64 << 30) as f64;
-        end(&format!(
-            "{} holds {held:.1} GiB of memory and swap, over nine tenths of what it can have; give it more \
-             {MORE}, or fewer `--threads` (in Bazel, `large = True` does that for a theorem), or split a proof \
-             that computes much",
-            this_step()
-        ))
+/// Watches this process from a thread beside, for a check that is under way already.
+pub(crate) fn watch_from_beside() {
+    let limit = antt_meter::default_limit_with_swap().unwrap_or(u64::MAX);
+    let look = move || {
+        while let Some(held) = antt_meter::resident_or_swapped() {
+            if held > limit {
+                over(held);
+            }
+            std::thread::sleep(antt_meter::rest(held, limit));
+        }
     };
+    if let Err(why) = Builder::new().spawn(look) {
+        end_without_thread(&why);
+    }
+}
+
+/// The process ends here.
+fn over(held: u64) {
+    let held = held as f64 / (1u64 << 30) as f64;
+    end(&format!(
+        "{} holds {held:.1} GiB of memory and swap, over nine tenths of what it can have; give it more \
+         {MORE}, or fewer `--threads` (in Bazel, `large = True` does that for a theorem), or split a proof \
+         that computes much",
+        this_step()
+    ))
+}
+
+fn held_to<T: Send + 'static>(limit: u64, work: impl FnOnce(StackBudget) -> T + Send + 'static) -> T {
     let on_thread = |_| work(StackBudget::at_thread_entry(STACK_BYTES));
     let thread = Builder::new().stack_size(STACK_BYTES);
     match antt_meter::run(thread, antt_meter::resident_or_swapped, limit, over, on_thread) {

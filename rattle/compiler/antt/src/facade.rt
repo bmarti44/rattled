@@ -3,6 +3,7 @@
 // Changed by the Rattled project: what tells an operator's word from an argument, `describe`,
 // a model's binders, antt's own names and its build, kept definitions, a cache that can be emptied, how much memory the
 // process holds, libraries that are held back, files that don't parse, and two kept definitions that are the same.
+// A process can hold what its checks load.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or ends the process. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -269,7 +270,7 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
-    pub type Module;
+    pub type Module: Send;
 
     #[rust_name = "Module::default"]
     pub safe fn new_module() -> Module
@@ -399,7 +400,7 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
-    pub type Project;
+    pub type Project: Send;
 
     #[rust_name = "Project::default"]
     pub safe fn new_project() -> Project
@@ -527,6 +528,52 @@ unsafe extern "Rust" {
 
     #[rust_name = "Fingerprint::word"]
     pub safe fn fingerprint_word(fingerprint: &Fingerprint, index: usize) -> u64
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn hold(library: &mut Project)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub type Stepped;
+
+    pub safe fn serve(
+        step: extern "C" fn(),
+        answer: extern "C" fn() -> bool,
+        wait: extern "C" fn() -> bool,
+        make_room: extern "C" fn() -> bool,
+        output: &str,
+        stack_bytes: usize,
+    ) -> Stepped
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn last() -> Stepped
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn watch(path: &str)
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn step_folder() -> Names
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn tell(is_ok: bool, said: &str)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Stepped::has_run"]
+    pub safe fn has_run(stepped: &Stepped) -> bool
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Stepped::is_ok"]
+    pub safe fn is_ok(stepped: &Stepped) -> bool
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Stepped::said"]
+    pub safe fn said(stepped: &Stepped) -> &str
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
@@ -821,6 +868,12 @@ unsafe impl Drop for Fingerprint {
 }
 
 unsafe impl Drop for Names {
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+unsafe impl Drop for Stepped {
     fn drop(&mut self)
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
