@@ -172,7 +172,17 @@ pub fn read_object(
     pool: &Pool,
 ) -> Result<(Versions, Object), String> {
     let file = read(path)?;
-    let (versions, rest) = header::check(path, &file, Kind::Object)?;
+    object_in(path, &file, limits, pool)
+}
+
+#[unconfined]
+pub(crate) fn object_in(
+    path: &str,
+    file: &[u8],
+    limits: CompilationConfig,
+    pool: &Pool,
+) -> Result<(Versions, Object), String> {
+    let (versions, rest) = header::check(path, file, Kind::Object)?;
     let rest = object::without_listing(after_limits(path, rest, limits)?);
     match rest.and_then(|it| Object::from_bytes(it, pool)) {
         Some(object) => Ok((versions, object)),

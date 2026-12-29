@@ -7,7 +7,7 @@
 
 use super::package::Package;
 use cli::arguments::{Arguments, has_name, name_and_path, parse_name};
-use cli::cache::Looks;
+use cli::cache::{Expected, Looks};
 use cli::{disk, steps};
 use driver::Proofs;
 use link_versions::Versions;
@@ -37,6 +37,10 @@ pub struct Crate<'a> {
     pub is_wanted: bool,
     /// The record for a source of a build with a cache on the disk, including when it is taken from there.
     pub package: Option<&'a Package>,
+    /// What the cache saw of a crate that the command line gave as built.
+    pub expected: Option<Expected>,
+    /// Whether the waiting session must hear what was read of that crate.
+    pub heard: bool,
     /// What its source is read with, if a cache keeps where that was looked for, or if a session has to hear of it.
     pub looks: Option<&'a Looks>,
     /// The dependencies that all of those sources have too.
@@ -107,11 +111,16 @@ impl Interfaces {
     pub fn open(stem: &str) -> Result<Interfaces, String> {
         let (of_types, types) = disk::read_interface(&format!("{stem}.rti"))?;
         let (of_layouts, layouts) = disk::open_layouts(&format!("{stem}.rtc"))?;
-        Ok(Interfaces {
+        Ok(Interfaces::from_files((of_types, types), (of_layouts, layouts)))
+    }
+
+    #[never_panics]
+    pub fn from_files((of_types, types): (Versions, Interface), (of_layouts, layouts): (Versions, Layouts)) -> Interfaces {
+        Interfaces {
             types,
             layouts,
             recorded: Arc::new((of_types, of_layouts)),
-        })
+        }
     }
 
     /// The sources are checked against these, so the crate's code has to be of the same version.
@@ -324,6 +333,8 @@ fn parse_one<'a>(
         is_library: has_name(&arguments.library_crates, name),
         is_wanted: false,
         package: None,
+        expected: None,
+        heard: !has_source && arguments.is_heard(),
         looks: None,
         given: dependencies.clone(),
         partners: Vec::new(),

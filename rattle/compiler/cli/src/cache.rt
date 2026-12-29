@@ -80,8 +80,18 @@ pub struct Found {
 pub struct Given {
     path: String,
     marks: Vec<u64>,
+    pub expected: Expected,
     /// As in a [`List`].
     pub shown: u64,
+}
+
+/// A prebuilt crate can be replaced and restored between two looks at its paths.
+/// Check each part against the bytes that went into the cache key.
+#[derive(Clone, Copy)]
+pub struct Expected {
+    keys: Keys,
+    pair: u64,
+    export: u64,
 }
 
 impl Cache {
@@ -197,9 +207,17 @@ impl Cache {
             return Err(format!("error: the files at {path} come and go"));
         };
         let files: Vec<&[u8]> = files.iter().map(|it| it.as_slice()).collect();
+        let [types, layouts, export] = files.as_slice() else {
+            return Err(disk::damaged(path));
+        };
         Ok(Given {
             path: String::from(path),
             marks,
+            expected: Expected {
+                keys: self.keys,
+                pair: self.keys.sum_of(&[*types, *layouts]),
+                export: self.keys.sum_of(&[*export]),
+            },
             shown: self.keys.sum_of(&files),
         })
     }
@@ -356,6 +374,35 @@ pub fn tell_of(path: &str) {
     for extension in ["rti", "rtc", "rto", "rts", "rtg"] {
         let _ = looks::read(&format!("{path}.{extension}"), true);
     }
+}
+
+/// Tell the waiting session about the bytes actually used, even if it heard of the path earlier.
+#[unconfined]
+pub fn read_built(path: &str, heard: bool) -> Result<Vec<u8>, String> {
+    looks::read(path, heard).map_err(|error| disk::cannot("read", path, &error))
+}
+
+#[unconfined]
+pub fn read_pair(
+    stem: &str,
+    expected: Option<Expected>,
+    heard: bool,
+) -> Result<((Versions, Interface), (Versions, Layouts)), String> {
+    let (types, layouts) = (format!("{stem}.rti"), format!("{stem}.rtc"));
+    let (first, second) = (read_built(&types, heard)?, read_built(&layouts, heard)?);
+    if let Some(it) = expected && it.keys.sum_of(&[first.as_slice(), second.as_slice()]) != it.pair {
+        return Err(format!("error: the interfaces at {stem} changed during the build"));
+    }
+    Ok((disk::interface_in(&types, first)?, disk::layouts_in(&layouts, second)?))
+}
+
+#[unconfined]
+pub fn read_export(path: &str, expected: Option<Expected>, heard: bool) -> Result<Vec<u8>, String> {
+    let file = read_built(path, heard)?;
+    if let Some(it) = expected && it.keys.sum_of(&[file.as_slice()]) != it.export {
+        return Err(format!("error: {path} changed during the build"));
+    }
+    Ok(file)
 }
 
 /// Removes the files of a crate with this name.
