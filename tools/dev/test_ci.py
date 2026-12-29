@@ -424,14 +424,15 @@ class Scripts(unittest.TestCase):
                     subprocess.run(["git", "init", "--quiet", where], check=True)
                     Path(where, "test").write_text(start)
 
-                def build(where, checkout, work, name, seen=seen):
+                def build(where, checkout, work, name, seen=seen, *, serial=False):
+                    self.assertEqual(serial, not name.startswith("library"))
                     if not name.startswith("library"):
                         seen[name] = Path(where, "test").read_text()
                         (work / f"results/{name}.log").write_text("")
                     return {"//a:b": {"status": "PASSED"}}
 
                 with (
-                    mock.patch.multiple(projects, build=build, fetch=fetch, made_from=mock.Mock(return_value={})),
+                    mock.patch.multiple(projects, build=build, fetch=fetch, made_from=mock.Mock(return_value={}), SERIAL=("x/y",)),
                     contextlib.redirect_stdout(io.StringIO()) as said,
                 ):
                     projects.build_group(0, 1, work, folder, folder)
@@ -818,6 +819,20 @@ class Scripts(unittest.TestCase):
             Path(run, "other/made-from.json").write_text('{"compiler": "1"}')
             with self.assertRaisesRegex(SystemExit, "2 accounts"):
                 projects.keep(run, "9")
+
+    def test_a_large_project_starts_one_action_at_a_time(self):
+        # Pass the option through a narrower query and its fallback to all roots.
+        for roots in (), ("//a:b",):
+            with tempfile.TemporaryDirectory() as work, mock.patch.object(projects.subprocess, "run"):
+                Path(work, "results").mkdir()
+                target = mock.Mock(stdout="x_test rule //a:b\n", returncode=0)
+                replies = [mock.Mock(stdout="", returncode=0)] if roots else []
+                replies += [target, mock.Mock(returncode=3)]
+                with mock.patch.object(projects, "bazel", side_effect=replies) as called:
+                    found = projects.build_unknown(roots, work, Path(work), Path(work), "x", serial=True)
+                self.assertEqual(called.call_args.args.count("--jobs=1"), 1)
+                self.assertNotIn(projects.TWICE, found)
+                self.assertEqual(found["bazelisk test"]["status"], "EXIT CODE 3")
 
     def test_what_was_killed_has_a_second_build(self):
         killed, left = "failed: (Killed)", "failed: (Exit 1)"
