@@ -285,6 +285,8 @@ def main(part, parts, *words):
     # Only `keep` records which proofs came from another run. The author's report needs that record.
     if os.environ.get("CHECKED_BY") and "--define=checked=take" in options:
         return "error: --checked-by=main needs a record of reused proofs. Use --define=checked=keep or --define=checked=off"
+    if os.environ.get("CHECKED_BY") and any(word.startswith("--output_groups=") for word in options):
+        return "error: --checked-by=main needs the default output groups. Try without --output_groups"
     rules, processor = all_targets(named), features()
     if os.environ.get("CHECKED_BY"):
         left_out = [label for label, rule in rules.items() if rule["ruleClass"] not in fixed_compiler.KINDS]
@@ -292,6 +294,9 @@ def main(part, parts, *words):
         rules = {label: rule for label, rule in rules.items() if label not in left_out}
         if not rules:
             return "error: none of these targets checks a proof or runs a crate's own code\n  Try without --checked-by=main"
+        Path(fixed_compiler.NAMED).write_text(
+            json.dumps({label: rule["ruleClass"] for label, rule in rules.items()}), encoding="utf-8"
+        )
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     if named and len(compilers_below(rules)) > 1:  # Each is made from its theorem, so no option helps.
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"

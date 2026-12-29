@@ -5,6 +5,7 @@
 
 import contextlib
 import io
+import json
 import os
 import subprocess
 import tempfile
@@ -22,6 +23,7 @@ RULES = {
     "//compiler/a/tests:a_tests_run": "_crate_test",
     "//compiler/a/tests:starts_test": "sh_test",
     "//tests/errors:x_test": "_errors_test",
+    "//bazel:compiler_logic": "logic",
 }
 
 
@@ -56,6 +58,7 @@ class FixedCompiler(unittest.TestCase):
             (place / name).symlink_to(built / "compiler" / place.name / name if name != "linked.typing" else built / steps[2])
         (there / "a/a.tests.theorem").write_bytes(b"checked")
         (built / "compiler/lists/lists.checked").mkdir(parents=True)
+        (built / "compiler/lists/lists.checked/X.oantt").write_bytes(b"library")
         # half's theorem comes from an earlier run, and only its types were made in this one.
         half = (("library/half/half.theorem", "taken"), ("library/half/half.typing", "tar"))
         for file, end in (("library/core/core.typing", "taken"), ("compiler/a/a.typing", "tar"), *half):
@@ -67,22 +70,71 @@ class FixedCompiler(unittest.TestCase):
             compiler, *rest, last = fixed_compiler.report(*words, False)
             self.assertEqual(fixed_compiler.report(*words, True)[:-3], [compiler, *rest])
             failed = "\n".join(fixed_compiler.report(*words, True)[-3:-1])
-            self.assertEqual(fixed_compiler.report("c0ffee", built, ["docs/x.md"], [], True)[4:-1], [])
+            self.assertEqual(fixed_compiler.report("c0ffee", built, ["docs/x.md"], [], True)[6:-1], [])
         self.assertRegex(failed, "MAY BE NO MISTAKE OF YOURS\\. .*\n.*Try without")
-        self.assertRegex(last, "MAIN'S COMPILER CHECKED THESE PROOFS AND BUILT THESE TESTS, NOT YOURS.* no evidence for a merge$")
+        self.assertRegex(last, "THIS TRIAL SELECTED MAIN'S COMPILER.* no evidence for a merge$")
         self.assertRegex(compiler, "commit c0ffee, SHA-256 2d711642b726b044")
         # The whole list, not only how many: b's proof failed, so the first two lines mustn't name it.
         self.assertEqual(
             rest,
             [
-                "  It checked 5 theorems. In this run: //compiler/a:a //compiler/a:a.tests //library/core:core.tests",
-                "  In an earlier run, of the same inputs: //library/core:core //library/half:half",
+                "  5 completed crate theorems. All steps in this run — "
+                "//compiler/a:a //compiler/a:a.tests //library/core:core.tests",
+                "  All steps reused from the same inputs — none",
+                "  //library/core:core used earlier typing and checked contracts, theorem in this run",
+                "  //library/half:half used earlier theorem and checked contracts, typing in this run",
                 "  NOT WHOLE, since these theorems leave out modules of their crates: //library/core:core (io-unproved x-unproved)"
                 ", //library/core:core.tests (io-unproved x-unproved)",
                 "  CHANGED SINCE THAT COMMIT, AND NO THEOREM CHECKED THERE: compiler/b compiler/proving",
-                "  NOT RUN, since these would only try main's compiler: //a:x_test //a:y",
+                "  NOT RUN in this trial — //a:x_test //a:y",
                 "  IT LACKS YOUR CHANGE to how proofs are made, so nothing here has tried that",
                 "  IT LACKS YOUR EDIT of compiler/a compiler/proving, so nothing here was compiled or proved with that",
+            ],
+        )
+
+    def test_contract_reuse_can_leave_a_new_theorem(self):
+        rattle, built = self.folder / "rattle", self.folder / "bin"
+        (rattle / "build").mkdir(parents=True)
+        (rattle / "build/rattle").write_bytes(b"x")
+        (rattle / "library").mkdir()
+        (rattle / "library/BUILD.bazel").write_text('lib(name="core", unproved_tests=["trial-unproved"])')
+        (built / "library").mkdir(parents=True)
+        for file in ("core.typing", "core.tests.theorem"):
+            (built / "library" / file).write_bytes(b"checked")
+        for step in ("contracts", "tests.theorem"):
+            record = built / f"library/core.{step}.record"
+            record.mkdir()
+            (record / "0123.taken").touch()
+        with mock.patch.object(fixed_compiler, "RATTLE", rattle):
+            lines = fixed_compiler.report("c0ffee", built, [], [], False)
+        self.assertIn("  //library:core used earlier contracts and checked theorem, typing in this run", lines)
+        self.assertIn("  All steps reused from the same inputs — //library:core.tests", lines)
+        self.assertTrue(lines[-2].endswith("//library:core.tests (trial-unproved)"))
+        self.assertNotIn("//library:core (", lines[-2])
+
+    def test_builds_alone_and_standalone_checks_are_not_theorems(self):
+        built = self.folder / "bin"
+        rattle = self.folder / "rattle"
+        (rattle / "build").mkdir(parents=True)
+        (rattle / "build/rattle").write_bytes(b"x")
+        (built / "bazel/checked_logic").mkdir(parents=True)
+        (built / "antt/std.checked").mkdir(parents=True)
+        (built / "antt/std.checked/Some.oantt").touch()
+        named = {"//bazel:checked_logic": "checked_logic", "//antt:std": "_library", "//compiler:code": "_library"}
+        results = {label: {"status": "BUILT"} for label in named}
+        named.update({"//a:good": "_crate_test", "//a:bad": "_crate_test", "//b:x": "_checked_test"})
+        results.update({"//a:good": {"status": "PASSED"}, "//a:bad": {"status": "FAILED"}, "//b:x": {"status": "PASSED"}})
+        with mock.patch.object(fixed_compiler, "RATTLE", rattle):
+            lines = fixed_compiler.report("c0ffee", built, [], [], False, named, results)
+        self.assertIn("NO CRATE THEOREM", "\n".join(lines))
+        self.assertEqual(
+            fixed_compiler.other_results(built, {}, named, results),
+            [
+                "  Tests passed — //a:good",
+                "  Libraries checked by standalone AnTT — //antt:std",
+                "  Standalone AnTT tests passed — //b:x",
+                "  Logic checked in this run — //bazel:checked_logic",
+                "  Built with no completed theorem reported for this target — //compiler:code",
             ],
         )
 
@@ -100,11 +152,14 @@ class FixedCompiler(unittest.TestCase):
         self.assertIn("only the targets that you name", self.run_of(CHECKED_BY="c0ffee")[0])
         mode = "--define=checked=take"
         self.assertIn("needs a record", self.run_of("//compiler/a", mode, CHECKED_BY="c0ffee")[0])
+        self.assertIn("default output groups", self.run_of("//compiler/a", "--output_groups=code", CHECKED_BY="c0ffee")[0])
         self.assertEqual(self.run_of(*RULES)[0], [*RULES])
         self.assertFalse(Path(fixed_compiler.LEFT_OUT).exists())
         self.assertEqual(self.run_of(*RULES, CHECKED_BY="c0ffee")[0], [*RULES][:3])
+        self.assertEqual(json.loads(Path(fixed_compiler.NAMED).read_text()), {label: RULES[label] for label in [*RULES][:3]})
         self.assertEqual(Path(fixed_compiler.LEFT_OUT).read_text().split(), [*RULES][3:])
         self.assertIn("none of these targets", self.run_of("//tests/errors:x_test", CHECKED_BY="c0ffee")[0])
+        self.assertIn("none of these targets", self.run_of("//bazel:compiler_logic", CHECKED_BY="c0ffee")[0])
 
     def test_how_an_author_asks_for_it(self):
         with mock.patch.object(on_github, "started", side_effect=SystemExit) as started:
@@ -196,6 +251,7 @@ class FixedCompiler(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "none of the last 20 commits of main below this one"):
                 fixed_compiler.get()
             self.assertFalse(output.exists() or (root / "rattle/build/rattle").exists())
+            self.assertEqual(fixed_compiler.said_by("git", "worktree", "list", "--porcelain").count("worktree "), 1)
             gh.write_text("#!/bin/sh\necho rattle-1.sha256\n")
             fixed_compiler.get()
         first = subprocess.run([*git, "rev-parse", "HEAD~2"], cwd=root, check=True, stdout=subprocess.PIPE, text=True).stdout

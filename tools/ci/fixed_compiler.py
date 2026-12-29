@@ -29,10 +29,12 @@ ROOT = Path(__file__).resolve().parents[2]
 RATTLE = ROOT / "rattle"
 REPORT = "checked-by.txt"
 LEFT_OUT = "left-out.txt"  # which targets tests.py didn't run
+NAMED = "named-checks.json"  # the kind of each named build or test, before Bazel runs
 MOST = 20  # commits of main to look at
 # The kinds of rule that check a proof or run a crate's own code. A whole program also has the runtime of the compiler that
 # made it, and its verdict is about that compiler's code.
-KINDS = {"_library", "_theorem_test", "_crate_test", "_checked_test", "checked_logic", "logic"}
+# `logic` just gathers sources. Only `checked_logic` asks the compiler to check them.
+KINDS = {"_library", "_theorem_test", "_crate_test", "_checked_test", "checked_logic"}
 STEPS = ("contracts", "theorem", "typing")  # of a crate, each of which is taken or made by itself
 # What main's compiler doesn't have of an edit, which may also be why it refuses something.
 LACKS = {
@@ -57,16 +59,18 @@ def get():
     with tempfile.TemporaryDirectory() as folder:
         main = Path(folder, "main")
         said_by("git", "worktree", "add", "--quiet", "--detach", main, below)
-        for commit in said_by("git", "rev-list", "--first-parent", f"--max-count={MOST}", below).split():
-            said_by("git", "checkout", "--quiet", "--detach", commit, at=main)
-            if f"rattle-{said_by(main / 'tools/ci/compiler-inputs', at=main).strip()}.sha256" in published:
-                break
-        else:
-            raise SystemExit(f"error: none of the last {MOST} commits of main below this one has a published compiler")
-        subprocess.run([main / "tools/ci/get-compiler", main], check=True)
-        (RATTLE / "build").mkdir(parents=True, exist_ok=True)
-        shutil.copy(main / "rattle/build/rattle", RATTLE / "build/rattle")
-        said_by("git", "worktree", "remove", "--force", main)
+        try:
+            for commit in said_by("git", "rev-list", "--first-parent", f"--max-count={MOST}", below).split():
+                said_by("git", "checkout", "--quiet", "--detach", commit, at=main)
+                if f"rattle-{said_by(main / 'tools/ci/compiler-inputs', at=main).strip()}.sha256" in published:
+                    break
+            else:
+                raise SystemExit(f"error: none of the last {MOST} commits of main below this one has a published compiler")
+            subprocess.run([main / "tools/ci/get-compiler", main], check=True)
+            (RATTLE / "build").mkdir(parents=True, exist_ok=True)
+            shutil.copy(main / "rattle/build/rattle", RATTLE / "build/rattle")
+        finally:
+            said_by("git", "worktree", "remove", "--force", main)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"checked_by={commit}\n")
 
@@ -77,8 +81,8 @@ def checked(built):
     The step for types reads the theorem, so there is no file of it without one. A test's folder of runfiles has links to
     such files even if their step failed, so only plain files count, and nothing in those folders. The compiler
     writes an empty file when it finds no test code. That file says nothing was proved.
-    A crate with its tests has no step for types, since nothing else uses it. With each label comes whether one of its steps
-    was taken from an earlier run, as checked.sh records beside it: the same compiler checked the same inputs there.
+    A crate with its tests has only a theorem step. Keep the origin of each step separate. For example, an edit to a proof
+    can leave its contracts intact.
     """
     files = [file for end in ("typing", "tests.theorem") for file in built.rglob(f"*.{end}")]
     found = {}
@@ -87,8 +91,10 @@ def checked(built):
         if file.is_symlink() or not file.is_file() or place.parts[0] == "external" or not file.stat().st_size:
             continue
         if not any(part.endswith(".runfiles") for part in place.parts):
-            taken = (any(file.parent.glob(f"{place.stem}.{step}.record/*.taken")) for step in STEPS)
-            found[f"//{place.parent}:{place.stem}"] = any(taken)
+            steps = ("theorem",) if file.suffix == ".theorem" else STEPS
+            taken = tuple(step for step in steps if any(file.parent.glob(f"{place.stem}.{step}.record/*.taken")))
+            folder = "" if place.parent == Path(".") else place.parent
+            found[f"//{folder}:{place.stem}"] = (steps, taken)
     return dict(sorted(found.items()))
 
 
@@ -99,8 +105,14 @@ def left_out_of(label):
     for call in ast.walk(ast.parse(build.read_text(encoding="utf-8"))):
         if isinstance(call, ast.Call):
             words = {word.arg: word.value for word in call.keywords}
-            if "unproved" in words and ast.literal_eval(words["name"]) == name.removesuffix(".tests"):
-                return ast.literal_eval(words["unproved"])
+            keys = ("unproved", "unproved_tests") if name.endswith(".tests") else ("unproved",)
+            if not any(key in words for key in keys):
+                continue
+            try:
+                if ast.literal_eval(words["name"]) == name.removesuffix(".tests"):
+                    return [module for key in keys if key in words for module in ast.literal_eval(words[key])]
+            except (KeyError, TypeError, ValueError):
+                return ["module list unknown"]
     return []
 
 
@@ -115,23 +127,59 @@ def package(file):
     return next((str(folder) for folder in folders if (RATTLE / folder / "BUILD.bazel").is_file()), ".")
 
 
-def report(commit, built, changed, left_out, failed):
+def other_results(built, found, named, results):
+    """Bazel's BUILT alone says nothing about proofs. Even a proved library may be built with --output_groups=code."""
+    groups = {}
+    for label, kind in sorted(named.items()):
+        status = results.get(label, {}).get("status")
+        if status == "PASSED":
+            what = "Standalone AnTT tests passed" if kind == "_checked_test" else "Tests passed"
+        elif status == "BUILT" and label not in found:
+            folder, _, name = label[2:].partition(":")
+            output = built / folder / name
+            if kind == "checked_logic" and output.is_dir() and not output.is_symlink():
+                reused = any(output.parent.glob(f"{name}.record/*.taken"))
+                what = "Logic reused" if reused else "Logic checked in this run"
+            elif kind == "_library" and antt_output(output.parent / f"{name}.checked"):
+                what = "Libraries checked by standalone AnTT"
+            else:
+                what = "Built with no completed theorem reported for this target"
+        else:
+            continue
+        groups.setdefault(what, []).append(label)
+    return [f"  {what} — {' '.join(labels)}" for what, labels in groups.items()]
+
+
+def antt_output(folder):
+    return not folder.is_symlink() and folder.is_dir() and any(folder.glob("*.oantt"))
+
+
+def report(commit, built, changed, left_out, failed, named=None, results=None):
     compiler = hashlib.sha256((RATTLE / "build/rattle").read_bytes()).hexdigest()
     found = checked(built)
+    here = [label for label, (_, taken) in found.items() if not taken]
+    earlier = [label for label, (steps, taken) in found.items() if steps == taken]
     lines = [
         f"  Main's compiler is of commit {commit}, SHA-256 {compiler}",
-        f"  It checked {len(found)} theorems. In this run: {' '.join(it for it in found if not found[it]) or 'none'}",
-        f"  In an earlier run, of the same inputs: {' '.join(it for it in found if found[it]) or 'none'}",
+        f"  {len(found)} completed crate theorems. All steps in this run — {' '.join(here) or 'none'}",
+        f"  All steps reused from the same inputs — {' '.join(earlier) or 'none'}",
     ]
+    if not found:
+        lines.append("  NO CRATE THEOREM was checked or reused. A successful build alone shows no proof.")
+    for label, (steps, taken) in found.items():
+        if taken and steps != taken:
+            made = [step for step in steps if step not in taken]
+            lines.append(f"  {label} used earlier {', '.join(taken)} and checked {', '.join(made)} in this run")
+    lines.extend(other_results(built, found, named or {}, results or {}))
     if parts := [f"{label} ({' '.join(modules)})" for label in found if (modules := left_out_of(label))]:
         lines.append(f"  NOT WHOLE, since these theorems leave out modules of their crates: {', '.join(parts)}")
     folders = {package(file) for file in changed if file.startswith("rattle/") and file.endswith((".rt", ".antt"))}
     folders -= {label[2:].partition(":")[0] for label in found}
     # A library in AnTT alone has a folder of what was checked instead.
-    if missing := sorted(folder for folder in folders if not any((built / folder).glob("*.checked"))):
+    if missing := sorted(folder for folder in folders if not any(map(antt_output, (built / folder).glob("*.checked")))):
         lines.append(f"  CHANGED SINCE THAT COMMIT, AND NO THEOREM CHECKED THERE: {' '.join(missing)}")
     if left_out:
-        lines.append(f"  NOT RUN, since these would only try main's compiler: {' '.join(left_out)}")
+        lines.append(f"  NOT RUN in this trial — {' '.join(left_out)}")
     for what, places in LACKS.items():
         if any(file.startswith(places) and "/tests/" not in file for file in changed):
             lines.append(f"  IT LACKS YOUR CHANGE to {what}, so nothing here has tried that")
@@ -142,7 +190,7 @@ def report(commit, built, changed, left_out, failed):
     if failed and any("IT LACKS" in line for line in lines):
         lines.append("  WHAT FAILED MAY BE NO MISTAKE OF YOURS. If a proof needs what only the edited compiler does, main's can't")
         lines.append("  accept it. Try without --checked-by=main")
-    last = "MAIN'S COMPILER CHECKED THESE PROOFS AND BUILT THESE TESTS, NOT YOURS"
+    last = "THIS TRIAL SELECTED MAIN'S COMPILER"
     return [*lines, f"  {last}. That says nothing of what yours does, and is no evidence for a merge"]
 
 
@@ -154,7 +202,9 @@ if __name__ == "__main__":
         left_out = Path(LEFT_OUT).read_text(encoding="utf-8").split() if Path(LEFT_OUT).exists() else []
         results = [json.loads(file.read_text(encoding="utf-8")) for file in Path().glob("results-*.json")]
         failed = not results or any(it["status"] not in ("PASSED", "BUILT") for found in results for it in found.values())
-        lines = report(sys.argv[2], (RATTLE / "bazel-bin").resolve(), changed, left_out, failed)
+        named = json.loads(Path(NAMED).read_text(encoding="utf-8")) if Path(NAMED).exists() else {}
+        statuses = {label: result for found in results for label, result in found.items()}
+        lines = report(sys.argv[2], (RATTLE / "bazel-bin").resolve(), changed, left_out, failed, named, statuses)
         Path(REPORT).write_text("\n".join(lines) + "\n", encoding="utf-8")
         earlier.tell(*lines)
     else:

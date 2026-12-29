@@ -1318,6 +1318,8 @@ esac
         # a status, and a whole run that failed would then look like one of a few targets.
         others = {
             "trial": "${{ inputs.targets }}",
+            "antt": "${{ !inputs.targets && !inputs.checked_by }}",
+            "model": "${{ !inputs.targets && !inputs.checked_by }}",
             "same-compiler": "${{ !cancelled() && !inputs.targets }}",
             "all-tests": "${{ !cancelled() && !inputs.targets }}",
         }
