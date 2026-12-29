@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: `--pool ²` is called incorrectly, and no crash. `--share` runs a part of the programs.
+# Changed by the Rattled project: `--pool ²` is called incorrectly, and no crash. `--share` runs a part of the programs,
+# with about as many seconds as any other.
 
 """Runs the workspace's test programs side by side instead of one after another.
 
@@ -42,8 +43,9 @@ list is an error: it would otherwise run nothing and look as if it had passed. S
 and a program with no name under it.
 --without checks FILE in the same way and runs none of its tests, so that a run without them still finds a stale name.
 
---share 1/2 runs the first of every two programs, in the order in which they start, and 2/2 the others. So two machines
-that were given the same programs run each of them once.
+--share 1/2 runs one of two halves of the programs, and 2/2 the other. So two machines that were given the same programs run
+each of them once. In the order in which they start, each program goes to the share with the fewest seconds until then. A
+program that isn't in slow-first.txt counts as 3 seconds.
 
 Exit status: 0, every program passed, at once or in that second run. 1, at least one failed. 2, nothing can be said: wrong usage, the build
 failed, a --skip or a line of FILE names nothing, or there is no program to run.
@@ -158,11 +160,20 @@ def build(argv):
 
 
 def slow_first():
-    return [
-        l.strip()
-        for l in (HERE / "slow-first.txt").read_text().splitlines()
-        if l.strip() and not l.startswith("#")
-    ]
+    """The name and the seconds of each program in the file, in its order."""
+    lines = (HERE / "slow-first.txt").read_text().splitlines()
+    words = [l.split(maxsplit=1) for l in lines if l.strip() and not l.startswith("#")]
+    return [(name, int(seconds)) for seconds, name in words]
+
+
+def share_of(ordered, seconds, part, parts):
+    ends, mine = [0] * parts, []
+    for p in ordered:
+        to = ends.index(min(ends))
+        ends[to] += seconds.get(p["name"], 3)
+        if to == part - 1:
+            mine.append(p)
+    return mine
 
 
 def pool_that_fits():
@@ -323,7 +334,8 @@ def run(argv):
     ignored = ignored_tests(programs, names_tests) if names_tests else []
     if "--ignored" in options:
         programs += ignored
-    listed = slow_first()
+    seconds = dict(slow_first())
+    listed = list(seconds)
     # (cargo lists the programs as it built them, which differs from machine to machine, so a share goes by the names)
     ordered = sorted(
         programs,
@@ -332,7 +344,8 @@ def run(argv):
             p["name"],
             p["shown"],
         ),
-    )[int(share[1]) - 1 :: int(share[2])]
+    )
+    ordered = share_of(ordered, seconds, int(share[1]), int(share[2]))
     if not ordered:
         stop("there is no program for this share")
     began, failed, took, again, passed = time.monotonic(), [], {}, [], []
@@ -668,7 +681,15 @@ def cases():
     )
     expect(
         "slow-first.txt names each program once",
-        len(slow_first()) == len(set(slow_first())) and slow_first(),
+        len(slow_first()) == len(dict(slow_first())) and slow_first(),
+    )
+    expect(
+        "a slow program has a share of its own, and the others fill the rest",
+        [
+            [p["name"] for p in share_of([{"name": n} for n in "abcde"], {"a": 20, "b": 4}, k, 2)]
+            for k in (1, 2)
+        ]
+        == [["a"], ["b", "c", "d", "e"]],
     )
     for w in wrong:
         print("par_tests.py --cases: WRONG: " + w)
