@@ -101,6 +101,7 @@ allowances = [
   ("disk::append_from", calls_named [ "close", "fstat", "lseek", "openat", "read" ]),
   ("disk::append_tail", calls_named [ "close", "fstat", "lseek", "openat", "read" ]),
   ("disk::begin_executable", calls_named [ "newfstatat", "openat", "statx" ]),
+  ("disk::begin_numbered", calls_named [ "newfstatat", "openat", "statx" ]),
   ("disk::chunks_of", unrestricted),
   ("disk::create", calls_named [ "openat" ]),
   ("disk::create_executable", calls_named [ "openat" ]),
