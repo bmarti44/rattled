@@ -22,6 +22,7 @@ allowances = [
   ("arguments::has_file_of", calls_named [ "newfstatat", "statx" ]),
   ("arguments::impl-Arguments-a::check_outputs", calls_named [ "newfstatat", "statx" ]),
   ("arguments::impl-Arguments-a::check_twins", calls_named [ "newfstatat", "statx" ]),
+  ("arguments::impl-Arguments-a::check_writing", calls_named [ "newfstatat", "statx" ]),
   ("arguments::impl-Arguments-a::may_read", calls_named [ "newfstatat", "statx" ]),
   ("arguments::impl-Arguments-a::parse", calls_named [ "newfstatat", "statx" ]),
   ("cache::compiler_in", calls_named [ "newfstatat", "readlinkat", "statx" ]),
