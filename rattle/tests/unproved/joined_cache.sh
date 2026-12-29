@@ -284,6 +284,49 @@ END
     plain 'the first linked helper again' "$chain" 7
     count_drafts
     [[ $drafts == "$all_drafts" ]] || fail 'the earlier linked calls no longer fit the same sources'
+
+    # Two independent callers may ask for the same copy. Keep the plain increment, and still make the copy
+    # when only one caller remains. Then reach a different copy by a pointer and check the notes on a fallback.
+    rm -rf kept/.cache
+    at[app.names]=core,low,mid,up
+    cat > low.rt <<'END'
+#![allow(unproved_code)]
+#[inline(never)] pub fn increment(x: u8) -> u8 { x + 1 }
+#[inline(never)] pub fn width<T>() -> u8 { core::hint::black_box(core::mem::size_of::<T>() as u8) }
+END
+    cat > mid.rt <<'END'
+#![allow(unproved_code)]
+#[inline(never)] pub fn first() -> u8 { low::width::<u32>() }
+#[inline(never)] pub fn table() -> u8 {
+    let f: fn() -> u8 = low::width::<u16>;
+    core::hint::black_box(f)()
+}
+pub fn deep<T: Copy>(n: u8, it: T) -> u8 { if n == 0 { 0 } else { deep(n - 1, (it, it)) } }
+END
+    cat > up.rt <<'END'
+#![allow(unproved_code)]
+#[inline(never)] pub fn other() -> u8 { low::width::<u32>() }
+END
+    chain='fn main() -> u8 { low::increment(mid::first() + up::other()) }'
+    plain 'two callers of the same instance' "$chain" 9
+    plain 'the same pair of callers' "$chain" 9
+    count_drafts
+    if [[ $(uname -m) == x86_64 ]]; then
+        ((drafts > 0)) || fail 'no plain draft was usable beside a copy'
+        grep -Eq 'saw [1-9][0-9]* copies, [1-9][0-9]* buyers' counted.said || fail 'no evidence of a copy'
+    fi
+    threads=1
+    plain 'only the first caller' 'fn main() -> u8 { low::increment(mid::first()) }' 5
+    plain 'only the second caller' 'fn main() -> u8 { low::increment(up::other()) }' 5
+    plain 'a pointer to a different instance' 'fn main() -> u8 { low::increment(mid::table()) }' 3
+    threads=4
+    plain 'the same pointer' 'fn main() -> u8 { low::increment(mid::table()) }' 3
+    plain 'the two direct callers again' "$chain" 9
+    chain='fn main() -> u8 { low::increment(mid::deep(1, 0u8)) }'
+    plain 'an unrelated fallback' "$chain" 1
+    grep -q 'mid::deep' with.said || fail 'the fallback note is missing'
+    plain 'with the fallback again' "$chain" 1
+    grep -q 'mid::deep' with.said || fail 'the repeated fallback note is missing'
 fi
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"

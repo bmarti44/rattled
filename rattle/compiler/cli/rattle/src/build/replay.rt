@@ -3,7 +3,7 @@
 
 //! Trial for a new process. Keep exactly what `Session::bodies_in_program` hands to the joined build, including
 //! the ordered ids that it found in the function bodies. The compact summaries alone don't name all of these.
-//! The second trial also keeps plain drafts over unchanged dependencies when the build made no copies or notes.
+//! The second trial also keeps plain drafts over unchanged dependencies when they queue no copies.
 
 use super::crates::{Crate, Interfaces};
 use super::jobs::{Compiled, Failure, worded};
@@ -216,8 +216,8 @@ pub(super) fn specialize(
     ).map_err(|error| format!("error: {}", messages::build_error(&error, "main")))?;
     if matches!(std::env::var("RATTLE_TRIAL_TALLY"), Ok(it) if it.as_str() == "1") {
         disk::note(&format!(
-            "trial selected {} drafts, saved {}, saw {} copies and {} fallbacks",
-            selected.reused, selected.fresh.len(), selected.copies, selected.notes,
+            "trial selected {} drafts, saved {}, saw {} copies, {} buyers and {} fallbacks",
+            selected.reused, selected.fresh.len(), selected.copies, selected.buyers, selected.notes,
         ))?;
         disk::note(&format!(
             "of {} packages, {incomplete} incomplete, {changed} sources changed, {different} lower MIR changed, {empty} empty",

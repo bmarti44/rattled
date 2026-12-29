@@ -1,9 +1,9 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Trial of reusing a plain function before the joined build decides what it points to. An earlier build that
-//! bought even one instance, retried or fell back supplies nothing. Thus skipping a draft doesn't owe an instance
-//! to another thread or lose a diagnostic. As usual, only reaching a function brings it and its relocations in.
+//! Trial of reusing a plain function before the joined build decides what it points to. A function that could
+//! queue a copy is compiled again, as are all functions that can emit notes. As usual, only reaching a function
+//! brings it and its relocations in.
 
 use crate::emitted::Output;
 use crate::shelves::{self, Shelved};
@@ -24,6 +24,7 @@ pub struct Selection {
     pub fresh: Plain,
     pub reused: usize,
     pub copies: usize,
+    pub buyers: usize,
     pub notes: usize,
     pub reached: usize,
     pub bare: usize,
@@ -42,6 +43,7 @@ impl Selection {
             fresh: HashMap::new(),
             reused: 0,
             copies: 0,
+            buyers: 0,
             notes: 0,
             reached: 0,
             bare: 0,
@@ -109,6 +111,7 @@ impl Selection {
     pub(crate) fn remember(&mut self, library: &Library<'_, '_>, output: &Output) -> bool {
         self.notes = output.fallbacks.len();
         self.reached = output.emitted.len();
+        let mut copies = HashSet::new();
         for item in &output.emitted {
             if item.bare.is_some() {
                 self.bare = self.bare.saturating_add(1);
@@ -117,18 +120,39 @@ impl Selection {
                 self.declarations = self.declarations.saturating_add(1);
             }
             if item.is_declared || library.own_function(item.id).is_none() && library.declaration(item.id).is_none() {
+                copies.insert(item.id);
                 self.copies = self.copies.saturating_add(1);
             }
         }
-        if self.notes != 0 || self.copies != 0 {
+        // A static has no caller of its own. Until we can attribute its trips, save nothing in this case.
+        if !output.uses_by_statics.is_empty() {
             return self.earlier.is_empty();
         }
+        // Include every exposure the specializer looked into, even when another buyer got there first.
+        let mut buyers: HashSet<ItemId> = output.buyers.iter().copied().collect();
+        for &(_, buyer) in &output.uses {
+            buyers.insert(buyer);
+        }
+        if !copies.is_empty() {
+            for item in &output.emitted {
+                if item.symbols.iter().any(|(id, _)| copies.contains(id)) {
+                    buyers.insert(item.id);
+                }
+            }
+        }
+        self.buyers = buyers.len();
+        if buyers.iter().any(|id| self.earlier.contains_key(id)) {
+            return false;
+        }
+        // Only the successful flat path makes bare code. It emits no fallback. Shared or unspecialized code
+        // still goes through the ordinary emitter and gives precisely the same notes.
         for item in &output.emitted {
             if self.earlier.contains_key(&item.id) {
                 self.reused = self.reused.saturating_add(1);
             }
             if let Some(bare) = &item.bare
                 && self.wanted.contains(&item.id)
+                && !buyers.contains(&item.id)
             {
                 drop(self.fresh.insert(item.id, (bare.code.clone(), bare.header.clone())));
             }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: in the trial, distinguish buyers of copies from independent functions.
 
 //! What the threads make.
 
@@ -74,6 +75,8 @@ impl Emitted {
 #[derive(Drop)]
 pub struct Output {
     pub emitted: Vec<Emitted>,
+    /// The joined trial never skips a function that could queue a copy.
+    pub buyers: Vec<ItemId>,
     /// If the code is to be kept, each type and impl that it may rely on.
     pub laid_out: Vec<ItemId>,
     pub fallbacks: Vec<Fallback>,
@@ -92,6 +95,7 @@ impl Output {
     pub fn new() -> Self {
         Output {
             emitted: Vec::new(),
+            buyers: Vec::new(),
             laid_out: Vec::new(),
             fallbacks: Vec::new(),
             described: Vec::new(),
@@ -104,6 +108,7 @@ impl Output {
 
     pub fn append(&mut self, mut other: Output) {
         self.emitted.append(&mut other.emitted);
+        self.buyers.append(&mut other.buyers);
         self.laid_out.append(&mut other.laid_out);
         self.fallbacks.append(&mut other.fallbacks);
         self.described.append(&mut other.described);

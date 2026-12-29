@@ -34,6 +34,7 @@ pub struct Worker<'c, 'a> {
     failure: Option<BuildError>,
     is_staged: bool,
     earlier: Option<&'c Plain>,
+    buyers: Vec<ItemId>,
 }
 
 impl<'c, 'a> Visitor for Worker<'c, 'a> {
@@ -145,6 +146,7 @@ impl<'c, 'a> Worker<'c, 'a> {
             failure: None,
             is_staged,
             earlier,
+            buyers: Vec::new(),
         }
     }
 
@@ -176,6 +178,8 @@ impl<'c, 'a> Worker<'c, 'a> {
             self.session.add_small_functions(&mut small);
             self.session
                 .add_uses_so_far(&mut uses, &mut uses_by_statics);
+        } else if self.earlier.is_some() {
+            self.session.add_exposed_uses(&mut uses, &mut uses_by_statics);
         }
         let emitted = std::mem::replace(&mut self.emitted, Vec::new());
         let fallbacks = std::mem::replace(&mut self.emitter.fallbacks, Vec::new());
@@ -183,6 +187,7 @@ impl<'c, 'a> Worker<'c, 'a> {
         let noted = std::mem::replace(&mut self.noted, Vec::new());
         Ok(Output {
             emitted,
+            buyers: std::mem::replace(&mut self.buyers, Vec::new()),
             laid_out,
             fallbacks,
             described,
@@ -257,7 +262,12 @@ impl<'c, 'a> Worker<'c, 'a> {
             self.session.function(id)
         };
         let draft = match made {
-            Ok(mut written) => self.emitter.draft(&subject, &mut written),
+            Ok(mut written) => {
+                if self.earlier.is_some() && written.can_queue_copy() {
+                    self.buyers.push(id);
+                }
+                self.emitter.draft(&subject, &mut written)
+            }
             Err(_) => Draft::Unspecialized(original),
         };
         Ok((subject, draft))
