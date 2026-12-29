@@ -220,9 +220,13 @@ def stack_report(lines, limit, tail):
     note = "note: the deepest stack, with the bytes from each call down:"
     for start in range(len(lines) - 1, -1, -1):
         if lines[start] == note:
-            if len(lines) - start <= limit:
-                return lines[start:]
-            return [*lines[start : start + limit - tail - 1], "...", *lines[-tail:]]
+            # The stack check can finish well before its test harness does.
+            end = next(
+                (i + 1 for i in range(start, len(lines)) if lines[i].startswith("error: the deepest stack is over ")), len(lines)
+            )
+            if end - start <= limit:
+                return lines[start:end]
+            return [*lines[start : start + limit - tail - 1], "...", *lines[end - tail : end]]
     return []
 
 
