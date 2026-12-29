@@ -31,9 +31,13 @@ const NOTHING: u64 = 0;
 const TROUBLE: u64 = 1;
 
 impl Answer {
-    /// A failed read can succeed the next time without a change to the file.
+    /// A failed read can succeed the next time without a change to the file. A name can
+    /// also disappear between the two looks and lead back to the same file later.
     pub fn is_settled(&self, long_ago: u64) -> bool {
-        self.changed < long_ago && self.mark != TROUBLE && self.text != TROUBLE
+        self.changed < long_ago
+            && self.mark != TROUBLE
+            && self.text != TROUBLE
+            && (self.mark == NOTHING) == (self.text == NOTHING)
     }
 }
 
