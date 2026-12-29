@@ -160,7 +160,7 @@ jobs:
           compression-level: 0
 
       # tests.py passes words starting with -- to Bazel. What Bazel builds with them may differ from what the job
-      # before a merge makes from the same sources, which it compares byte for byte.
+      # macos-std makes from the same sources. It compares any AnTT that the tests took byte for byte.
       - name: See if this trial has made an AnTT for later runs
         id: made
         if: ${{ always() && steps.build.outcome == 'success' && !steps.build.outputs.has_antt }}
