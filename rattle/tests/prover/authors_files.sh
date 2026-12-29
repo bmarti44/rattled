@@ -7,7 +7,13 @@
 # If one fails, its function's proof is made anew before anyone is told, and the error is the one that a new process
 # gives. An error in proofs/ may come from any kept proof that the files there name. Those are made anew, and if they
 # are the same as before, the error stands. Otherwise the next check goes without any kept proof.
+private_core=yes
 source "$(dirname "$0")/session.sh"
+library=core
+
+proving_step() {
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
+}
 
 specs=$work/Specs.antt
 invariants=$work/Invariants.antt
@@ -86,7 +92,7 @@ edited 'that proof, mended' 'λ known. known known' 'λ known. omega' ''
 # Replaces a file between attempts. Both read the proof before the contracts, so once the first opens the parts
 # passed on by core, the next to read the proof will be the second. Only then can the contracts be replaced too.
 between_attempts() {
-  local file=$1 other=$2 below=$work/core.contracts.below
+  local file=$1 other=$2 below=$made/core.contracts.below
   mv "$below" "$work/saved.below"
   mkfifo "$below"
   {
@@ -158,7 +164,7 @@ stops
 
 # Only the contracts file changes between the attempts. It has the same claims and a different record of its inputs,
 # so the proofs made anew agree. The first attempt's error still has to be checked over the new file.
-contracts=("$app" --interface "$work/core.interface" --contracts "$work/core.contracts" --antt "Lib.antt=$specs")
+contracts=("$app" --interface "$made/core.interface" --contracts "$made/core.contracts" --antt "Lib.antt=$specs")
 proving_step contracts app "${contracts[@]}" --untracked
 mv "$work/app.contracts" "$work/untracked"
 proving_step contracts app "${contracts[@]}"
