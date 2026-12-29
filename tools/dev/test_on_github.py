@@ -431,7 +431,9 @@ class BeforeAMerge(unittest.TestCase):
 
     def test_the_first_part_and_the_rest_are_two_builds_in_one_place(self):
         self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        os.chdir(folder.name)
         rules = {label: rule("_run_test") for label in ("//a:x_test", "//b:y_test")}
         known = {"all_targets": lambda _: rules, "features": set, "query": lambda _: [], "COMPILERS": (), "LONG": ()}
         commands = []
@@ -465,7 +467,9 @@ class BeforeAMerge(unittest.TestCase):
 
     def test_the_job_that_a_merge_waits_for(self):
         self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        os.chdir(folder.name)
         Path("first").mkdir()
         good, bad = {"//a:x_test": {"status": "PASSED"}}, {"//a:x_test": {"status": "FAILED"}}
         kept = [{"name": first.KEPT, "status": "completed", "conclusion": "success"}]
