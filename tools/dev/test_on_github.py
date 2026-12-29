@@ -401,6 +401,18 @@ class BeforeAMerge(unittest.TestCase):
         )
         self.assertEqual(first.without_proofs(graph), {"//a:x_test"})
 
+    def test_a_test_that_reads_the_checked_logic_and_core_does_not(self):
+        graph = self.graph(
+            ("RattleLogic", "//bazel:checked_linux_logic", "logic", ["Lib.antt"]),
+            ("RattleTheorem", "//library/core:core", "core.theorem", ["logic"]),
+            ("Symlink", "//tests/made:core", "made", ["core.theorem"]),
+            ("RattleTheorem", "//library/std:std", "std.theorem", ["core.theorem"]),
+            ("TestRunner", "//tests/prover:refusals_test", "1.log", ["logic"]),
+            ("TestRunner", "//tests/prover:paths_test", "2.log", ["logic", "made"]),
+            ("TestRunner", "//tests/release:run_test", "3.log", ["std.theorem"]),
+        )
+        self.assertEqual(first.without_proofs(graph), {"//tests/prover:refusals_test", "//tests/prover:paths_test"})
+
     def test_what_the_set_has(self):
         kinds = {"//a:x": "_library", "//a/b:y": "_binary", "//a/b:y_test": "_run_test", "//c:z": "_library"}
         kinds |= {"//d:foreign": "_conditional_binary", "//d:most": "limit"}
