@@ -171,7 +171,9 @@ jobs:
           image=$(git hash-object "../$WHOLE" ../bazel/foreign.bzl ../compiler/{antt,cli/rattle}/BUILD.bazel | git hash-object --stdin)
           image=$(../../tools/ci/compiler-inputs image)-${image::16}
           mkdir -p earlier/x86-64
-          [ ! "$MODE" ] || ../../tools/ci/earlier.py "image-x86-64-for-aarch64-macos-$image" earlier/x86-64 image antt.shims rattle.imports || true
+          for name in image-x86-64-for-aarch64-macos image-x86-64; do # ARM64's workflow makes the same file
+            if [ "$MODE" ] && ../../tools/ci/earlier.py "$name-$image" earlier/x86-64 image antt.shims rattle.imports; then break; fi
+          done
           cd ../..
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
