@@ -3,7 +3,7 @@
 set -uo pipefail
 repo=$1
 cd "$repo/rattle"
-BASE=4967c00641 HEAD_=$(git rev-parse HEAD)
+BASE=${BASE:-4967c00641} HEAD_=$(git rev-parse HEAD)
 out=/tmp/out
 mkdir -p $out
 options=(--noshow_progress)
