@@ -9,8 +9,9 @@ It takes docs/READY.md, which has the claim and its nine conditions, computes a 
 every limit. Nothing is filled in by hand. Its status is 0 if every condition holds, 1 if not, and 2 if it couldn't tell.
 Each RUN has to be green, of exactly this commit, and with the compiler that was built from source. Give one run of each
 of these workflows, and as many of Random tests as it takes: compiler.yml (from source), tests.yml, release.yml,
-projects.yml, speed.yml, arm64-linux.yml, macos.yml and faults.yml (with the files of that run of release.yml). VERSION is
-that of the draft whose files are compared, and NUMBER is the issue of the exercise in condition 9.
+projects.yml, speed.yml and faults.yml (with the files of that run of release.yml). VERSION is that of the draft whose files
+are compared, and NUMBER is the issue of the exercise in condition 9. It finds the last runs on main by itself, so the clone
+needs the commit's whole history.
 
 It needs `gh`, logged in, and only reads. Only an account that may write sees a draft.
 
@@ -39,6 +40,9 @@ import random_tests
 from tests import NOT_RUN, gathered, is_good
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / "tools/dev"))
+import merge  # noqa: E402
+
 REPOSITORY = "bmarti44/rattled"
 NIGHTS = 30
 LOAD = 300  # minutes
@@ -242,7 +246,7 @@ class Report:
         return self.results(row, run, names, whole=True) or {}
 
     def on_arm(self, row):
-        run = self.run(row, "arm64-linux.yml")
+        run = self.run(row, "release.yml")
         if not run:
             return {}
         names = sorted(name for name in run.artifacts if re.match(r"(programs|others|variants)-\d+-\d+$", name))
@@ -253,6 +257,27 @@ class Report:
             count = sum(name.startswith(kind) for name in names)
             row.needs(parts == {count}, f"{run.name} lacks a part of `{kind}`")
         return self.results(row, run, names) or {}
+
+    def rounds(self, row, workflow, called, antt):
+        """The release ran all jobs of this workflow. Its last run on main has to be green too, with the same code: a test with
+        threads or a clock can pass once by luck."""
+        run = self.run(row, "release.yml")
+        last = merge.last_ended(workflow, self.commit)
+        file = PurePosixPath(workflow).name
+        if not row.needs(last, f"No run of {file} has ended on main") or not run:
+            return
+        name = f"run {last['id']} ({file}) on main"
+        green = row.needs(last["conclusion"] == "success", f"The last one, {name}, isn't green: {last['conclusion']}")
+        changed = git("diff", "--name-only", last["head_sha"], self.commit, "--", *merge.TESTED, *merge.NATIVE).split()
+        same = row.needs(not changed, f"Since {name}, what needs tests has changed, such as {', '.join(changed[:3])}")
+        here = {job.removeprefix(called) for job, how in run.jobs.items() if job.startswith(called) and how == "success"}
+        for tests in ("all-tests", antt):
+            has = any(job.partition(" (")[0] == tests for job in here)
+            green &= row.needs(has, f"{run.name} lacks the job `{called}{tests}`")
+        if green and same:
+            there = {job["name"] for job in merge.jobs_of(last) if job["conclusion"] == "success"}
+            once = f", and only in the first {', '.join(sorted(here - there))}" if here - there else ""
+            row.facts.append(f"{len(here & there)} jobs of {file} passed both in {run.name} and in {name}{once}")
 
     def count(self, row, what, found, wanted):
         """How many targets with such a label passed. Failures are in the row already."""
@@ -386,8 +411,9 @@ class Report:
         if run := self.run(row, "tests.yml"):
             row.needs(run.gate and {*run.gate} == {"success"}, f"{run.name} left out AnTT's own tests")
         self.count(row, "tests on ARM64 Linux", self.on_arm(row), "")
-        if self.run(row, "macos.yml"):
-            row.facts.append("the programs for macOS ran as expected")
+        macos, arm64 = merge.NATIVE
+        self.rounds(row, macos, "macos / ", "antt-tests")
+        self.rounds(row, arm64, "arm64 / ", "antt")
 
     def row_6(self, row):
         run = self.released(row)
