@@ -7,7 +7,7 @@
 -- them, and for four calls other bits or another structure. Each row was compared in the sources of Linux 6.18, as
 -- `aarch64-linux/runtime/src/kernel.rt` says.
 --
--- A call that isn't here isn't described, so a program that reaches one has no theorem:
+-- A program that reaches a call outside this table has no theorem:
 -- - `sendmsg` and `recvmsg`, whose list of buffers is in a structure
 -- - `getxattrat` and `setxattrat`, whose structure has an address in it. Only std's raw functions of these names use them
 -- - `poll`, `dup2`, `open`, `lstat`, `readlink`, `mkdir`, `chmod`, `chown`, `lchown`, `rmdir` and `symlink`, which ARM64 has
@@ -94,6 +94,10 @@ list_rows = [
   (record { name = "preadv2"; number = 286; form = Form.plain }, true, with_flags),
   (record { name = "pwritev2"; number = 287; form = Form.plain }, false, with_flags)
 ]
+
+-- A message names its list in a header, and has no position in a file.
+abbrev pub HeaderRow : Type 0
+HeaderRow = Row × Bool
 
 -- A file's flags for x86-64, from ARM64's. x86-64 has `O_DIRECT` and `O_LARGEFILE` in bits 14 and 15, and `O_DIRECTORY` and
 -- `O_NOFOLLOW` in bits 16 and 17. For ARM64 the two pairs change places, and all others are the same

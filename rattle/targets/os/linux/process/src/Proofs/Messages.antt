@@ -6,7 +6,8 @@
 
 from Arm64.Execute use Bytes, load
 from Arm64.State use Registers
-from LinuxProcess.Process use message_reading, reading_message
+from LinuxProcess.Process use call_of, message_reading, reading_message
+from LinuxProcess.Proofs.Listed use header_of
 from MacosProcess.Calls use bytes_at
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌^◌
 from RattleLanguage.Bytes use range
@@ -28,7 +29,7 @@ packet at =
 abbrev calling : Registers → Registers
 calling s = record s { x = λ i. get_or [ 2 ^ 32 + 3, 16, 2 ^ 32 ] i 0 }
 
-sends : (s : Registers) → message_reading false (calling s) packet ≡ some (record {
+sends : (s : Registers) → call_of 211 (calling s) packet ≡ some ((header_of false).0, record {
   arguments = [ 3, 1, 0, 1, 2, 0, 0, 1 ];
   sent = [ [ 127 ], [ 170, 0 ] ];
   reads = [ range 16 56, range 96 16, range 120 1, range 88 2 ];
@@ -37,7 +38,7 @@ sends : (s : Registers) → message_reading false (calling s) packet ≡ some (r
 unfolding load bytes_at all
 sends _ = refl
 
-receives : (s : Registers) → message_reading true (calling s) packet ≡ some (record {
+receives : (s : Registers) → call_of 212 (calling s) packet ≡ some ((header_of true).0, record {
   arguments = [ 3, 1, 0, 1, 1, 0, 0, 1, 1, 1 ];
   sent = [ [ 2, 0, 0, 0 ] ];
   reads = [ range 16 56, range 96 16, range 24 4 ];
@@ -60,11 +61,11 @@ empty = refl
 abbrev changed : (place value : ℕ) → Bytes
 changed place value at = cond (eqb at place) value (packet at)
 
-no-control : (s : Registers) → message_reading false (calling s) (changed 48 88) ≡ none
+no-control : (s : Registers) → call_of 211 (calling s) (changed 48 88) ≡ none
 unfolding load
 no-control _ = refl
 
-no-room : (s : Registers) → message_reading true (calling s) (changed 56 1) ≡ none
+no-room : (s : Registers) → call_of 212 (calling s) (changed 56 1) ≡ none
 unfolding load
 no-room _ = refl
 

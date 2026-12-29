@@ -6,12 +6,12 @@
 
 from Arm64.Execute use Bytes, wrap
 from Arm64.State use Registers
-from LinuxCalls.Table use Form, ListRow, Row, rows
+from LinuxCalls.Table use Form, HeaderRow, ListRow, Row, rows
 from LinuxProcess.Process use
     All, CanLend as ModelLends, Process, Readable, Writable, argument as passed, asked_by, call_in, call_of, has_right,
-    keeps_rules, list_row, reading_of
+    header_or_rows, header_row, keeps_rules, list_row, reading_of
 use LinuxProcess.Proofs.Listed as Listed
-from LinuxProcess.Proofs.Listed use list_of, only-rows
+from LinuxProcess.Proofs.Listed use header_of, list_of, only-rows
 from MacosProcess.Calls use Reading, list_reading, nothing_read, options_of, typed
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_operands.specs.Lemmas.Lists use ReadsAs, over_list, reads-list
@@ -440,7 +440,7 @@ mod _ (before now : Registers) (bytes : Bytes) (it : Transfer) (plain : IsPlain 
       | some read ↦ some (it.0, read)
       | none ↦ none
     ]
-    | none ↦ call_in rows (own_number wanted) now bytes
+    | none ↦ header_or_rows (own_number wanted) now bytes
   ]
 
   finds-list : (wanted : ℕ) (call : Vectored) → list_for wanted ≡ some call → Finds call wanted
@@ -488,6 +488,23 @@ no-list-row wanted has = by-row (list_row (own_number wanted)) refl
         let (to_zero, differs) = in-no-row call in
         absurd (isn't-zero wanted (list_of call).0.number leads is_its to_zero differs)
 
+header-in-no-row : (fills : Bool) → let number = (header_of fills).0.number in
+    (theirs number ≡ 0) × (eqb (own_number 0) number ≡ false)
+unfolding same
+header-in-no-row true = (refl, refl)
+header-in-no-row false = (refl, refl)
+
+no-header-row : (wanted : ℕ) → is_in_rows wanted ≡ true → header_row (own_number wanted) ≡ none
+no-header-row wanted has = by-row (header_row (own_number wanted)) refl
+  where
+    by-row : (found : Option HeaderRow) → header_row (own_number wanted) ≡ found → header_row (own_number wanted) ≡ none
+    by-row none is = is
+    by-row (some _) is =
+        let leads = leads-back wanted rows all-fit has in
+        let (fills, is_its, _) = Listed.which-header (own_number wanted) is in
+        let (to_zero, differs) = header-in-no-row fills in
+        absurd (isn't-zero wanted (header_of fills).0.number leads is_its to_zero differs)
+
 -- **The model finds the call that MIR's reading finds.**
 pub finds-call : (wanted : ℕ) (before now : Registers) (bytes : Bytes)
     → has_row wanted ≡ true
@@ -515,7 +532,8 @@ finds-call wanted before now bytes has passes it found plain = by-list (list_for
     by-list none is =
         let in_rows : is_in_rows wanted ≡ true =
           sym (ap (λ (own : Option Vectored). is_some own || is_in_rows wanted) is) ∙ has in
-        subst⁻¹ (IsCall (form_of wanted) bytes it) (only-rows (no-list-row wanted in_rows) now bytes)
+        subst⁻¹ (IsCall (form_of wanted) bytes it)
+          (only-rows (no-list-row wanted in_rows) (no-header-row wanted in_rows) now bytes)
           (finds-in-rows wanted before now bytes in_rows passes it (sym (asked-by is) ∙ found) plain)
 
 -- ## What it lends
