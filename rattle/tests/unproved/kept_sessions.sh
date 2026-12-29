@@ -375,6 +375,37 @@ meanwhile() {
     end
 }
 
+# Change a note in the cache without changing the program. The same source and two successful builds must still give
+# two answers when the words disagree. With the original note, a second answer is an error as usual.
+different_notes() {
+    local list
+    title='the same note in both builds'
+    rm -rf kept/.cache
+    at[low.more]=$deep at[app.private]='low::dive(1)' options=(--notes)
+    check 1 app low mid up
+    begin --watch --disk-cache=on
+    built
+    started 1
+    end TERM
+
+    title='the first answer has another note'
+    for list in $(lists kept); do
+        if grep -qaF 'low::deep' "$list"; then
+            LC_ALL=C sed -i 's/low::deep/low::kept/g' "$list"
+            sign "$list"
+        fi
+    done
+    run kept changed --disk-cache=on
+    grep -qF 'low::kept' changed.said || fail 'there is no changed note to compare'
+    begin --watch --disk-cache=on
+    [[ $(answer 60) == ok && $(answer 10) == ok ]] || fail 'it missed a difference in the two answers'
+    [[ $(answer 0.3) == none ]] || fail 'it answered a third time'
+    diff <(cat changed.said fresh.said) with.said || fail 'the session did not give both sets of notes in order'
+    [[ $(does with) == "$(does fresh)" ]] || fail 'the program changed with the note'
+    started 1
+    end TERM
+}
+
 # What a session keeps while nobody edits.
 pauses() {
     local mark
@@ -1107,7 +1138,7 @@ many_files() {
 
 case ${!#} in
     within) pauses; in_vain; damaged; said_once; of_no_use; gone; long_program ;;
-    first) first_answer; meanwhile ;;
+    first) first_answer; meanwhile; different_notes ;;
     past)
         past --watch empty
         past --watch full
