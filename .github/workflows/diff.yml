@@ -188,6 +188,19 @@ jobs:
           zstd -dc --long=27 packed.tar.zst | tar -x
           rm packed.tar.zst
 
+      - name: See the test of the result's place fail, with the compiler of d8bebbf7cc
+        if: inputs.what == 'waits' && matrix.place == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52417785774 --repo "$GITHUB_REPOSITORY" --name compiler --dir before/build
+          chmod +x before/build/rattle
+          sha256sum before/build/rattle
+          if python3 -I trial/waits.py old before small places > red 2>&1; then cat red; echo "::error::it passes"; exit 1; fi
+          cat red
+          grep -q 'THE NEXT PROCESS TOOK THE RESULT AWAY' red
+          rm -rf before
+
       - name: Measure
         if: steps.processor.outputs.measures
         env:
@@ -195,7 +208,7 @@ jobs:
         run: |
           lscpu | grep 'Model name'
           if [ "$WHAT" = waits ]; then
-            python3 -I trial/waits.py old rattle small medium 2>&1
+            python3 -I trial/waits.py old rattle small medium 2>&1 | tee said
           else
             python3 -I trial/loop.py old rattle small medium large 2>&1
           fi

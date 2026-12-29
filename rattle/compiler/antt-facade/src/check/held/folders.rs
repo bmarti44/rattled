@@ -54,6 +54,10 @@ impl Folders {
         Ok(folder)
     }
 
+    pub(super) fn for_hint(&self) -> PathBuf {
+        self.own.join("loads")
+    }
+
     /// A new one, which is empty.
     pub(super) fn for_step(&self, number: usize) -> Result<PathBuf> {
         let folder = self.own.join(format!("step-{number}"));

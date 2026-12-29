@@ -469,7 +469,11 @@ fn step_from(kept: Option<Kept>) -> Result<(), String>
 
     // Nothing above has read a source.
     antt::wait_for_job();
-    check_once(&arguments, (&prover, &known), &below, session, Some((lower, begun)), &pool)
+    check_once(&arguments, (&prover, &known), &below, session, Some((lower, begun)), &pool)?;
+    if !arguments.is_trial && std::fs::metadata(&output).is_err() {
+        return Err(String::from("error: internal: this step passed and wrote no theorem"));
+    }
+    Ok(())
 }
 
 #[unconfined]

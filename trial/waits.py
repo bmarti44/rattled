@@ -7,25 +7,31 @@
 
 The next process starts after the answer, and in one row when the step begins, to see what that costs the step. In another row
 as many other programs work as there are processors. Each edit comes some time after the last answer. Its time goes from the word that asks for the step to the answer. Each answer is compared with a
-fresh step's: how it ended, its errors, and the theorem's bytes.
+fresh step's: how it ended, its errors, and the theorem's bytes. Once the next process waits, the copy form and a fresh step do
+the same edit on the same machine. `places` asks only what stands in the result's place.
 """
 
+import hashlib
 import os
+import random
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-PROGRAMS = sys.argv[3:] or ["small", "medium"]
+PLACES_ONLY = "places" in sys.argv[3:]
+PROGRAMS = [it for it in sys.argv[3:] if it != "places"] or ["small", "medium"]
 SOURCE = (Path(__file__).resolve().parent / "loop.py").read_text()
 sys.argv[3:] = ["small"]
 scope = {"__name__": "loop", "__file__": __file__}
 exec(compile(SOURCE.replace("\n\nmain()\n", "\n"), "loop.py", "exec"), scope)
 inner = scope["scope"]
 WORK, BODY, SAME = scope["WORK"], scope["BODY"], scope["SAME"]
+Session = scope["Session"]
 fresh, compare, new_folder, words_in, errors_of, middle, rows_of = (
     scope[it] for it in ("fresh", "compare", "new_folder", "words_in", "errors_of", "middle", "rows_of"))
+TOLD = {}
 IS_LINUX = sys.platform == "linux"
 LOADED, PREPARED = "waits: the library is loaded", "waits: the step could begin"
 
@@ -77,10 +83,23 @@ class Process:
         return next(int(it.split()[1]) // 1024 for it in rows if it.startswith("VmRSS"))
 
 
+def told(what):
+    """Once in full, and then only counted."""
+    TOLD[what] = TOLD.get(what, 0) + 1
+    SAME[0] = False
+    if TOLD[what] == 1:
+        print(f"   {what}", flush=True)
+
+
+def sum_of(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path.exists() else None
+
+
 class Chain:
     def __init__(self, words, threads, at_begin):
         self.folder, self.at_begin, self.count = new_folder("waits"), at_begin, 0
         self.words, self.output = words_in(self.folder, words, threads)
+        self.stands = None
         self.next = self.new()
         self.ask(0)
 
@@ -91,20 +110,31 @@ class Chain:
     def ask(self, wait):
         """So long after the last answer."""
         time.sleep(wait)
+        self.stays()
         now, self.last = self.next, self.next
         now.asks()
         if self.at_begin:
             self.next = self.new()
         is_ok, seconds, text = now.answer()
+        # (before the next process starts, so that a fault of that one has a name of its own)
+        before, self.stands = self.stands, sum_of(self.output)
+        theorem = self.output.read_bytes() if is_ok and self.stands else b""
+        if is_ok and not self.stands:
+            told("A YES WITHOUT A RESULT")
+        if not is_ok and self.stands:
+            told(f"A REFUSED STEP LEFT A RESULT, {'the one of the step before' if self.stands == before else 'another one than the step before'}")
         if not self.at_begin:
             self.next = self.new()
-        theorem = self.output.read_bytes() if is_ok else b""
-        if is_ok != self.output.exists():
-            print("   A REFUSED STEP LEFT A RESULT")
-            SAME[0] = False
         lines = "\n".join(it for it in text.splitlines() if not it.startswith("from what is held"))
         errors = re.sub(r"FOLDER/[^ ]*\.session-[^/ ]*/step-1/", "FOLDER/", errors_of(lines, self.folder))
         return seconds, (is_ok, errors, theorem), text
+
+    def stays(self):
+        """Nobody but a step that was asked for touches what the last one left."""
+        now = sum_of(self.output)
+        if now != self.stands:
+            told("THE NEXT PROCESS TOOK THE RESULT AWAY" if now is None else "THE NEXT PROCESS CHANGED THE RESULT")
+            self.stands = now
 
     def rests(self):
         while self.next.ready_after() is None:
@@ -113,14 +143,103 @@ class Chain:
                 raise SystemExit(1)
             time.sleep(0.05)
         time.sleep(0.3)
+        self.stays()
 
     def end(self):
         self.next.process.stdin.close()
         self.next.process.wait()
+        self.stays()
         left = [it.name for it in self.folder.iterdir() if ".session-" in it.name]
         if left:
             print(f"   IT LEFT {left}")
             SAME[0] = False
+
+
+def places(source, words):
+    """What stands in the result's place, whatever becomes of a process."""
+    text = source.read_text()
+    good = lambda it: source.write_text(text.replace(BODY, f"        x + {it}\n"))
+    bad = lambda it: source.write_text(text.replace(BODY, f"        x + 0 * {it}\n"))
+    chain = Chain(words, 4, False)
+    seen = []
+
+    def expects(what, is_right):
+        seen.append(is_right)
+        print(f"   {'as it should be' if is_right else 'WRONG'}: {what}", flush=True)
+
+    good(2)
+    chain.ask(0)
+    first = chain.stands
+    chain.rests()
+    expects("a theorem stays while the next process loads and waits", first is not None and sum_of(chain.output) == first)
+    chain.next.process.stdin.close()
+    chain.next.process.wait()
+    expects("and when that one ends without a question", sum_of(chain.output) == first)
+    chain.next = chain.new()
+    chain.next.process.kill()
+    chain.next.process.wait()
+    expects("and when one is killed while it loads", sum_of(chain.output) == first)
+
+    chain.next = chain.new()
+    chain.rests()
+    bad(3)
+    _, result, _ = chain.ask(0)
+    expects("a refused step leaves none", not result[0] and chain.stands is None)
+    good(3)
+    _, result, _ = chain.ask(0)
+    second = chain.stands
+    expects("the next one that passes leaves its own", result[0] and second not in (None, first))
+
+    # Killed at any time after the question: no answer, and an old theorem, none or the whole new one.
+    good(4)
+    whole = fresh(words, 4)[1][2]
+    left = {}
+    for ms in (0, 2, 5, 10, 50, 150, 250, 300, 350, 400, 450, 500, 550, 600):
+        good(3)
+        chain.rests()
+        chain.ask(0)
+        chain.rests()
+        good(4)
+        chain.next.asks()
+        time.sleep(ms / 1000)
+        chain.next.process.kill()
+        said = chain.next.process.stdout.read().strip()
+        chain.next.process.wait()
+        now = chain.output.read_bytes() if chain.output.exists() else b""
+        kind = "none" if not now else "the new one" if now == whole else "the old one" if sum_of(chain.output) == second else "ANOTHER"
+        left[ms] = f"{said or 'no answer'}, {kind}"
+        if kind == "ANOTHER" or said and kind != "the new one":
+            expects(f"killed after {ms} ms: {left[ms]}", False)
+        chain.stands = sum_of(chain.output)
+        chain.next = chain.new()
+    expects(f"killed after so many ms: {left}", any(it.startswith("no answer, none") for it in left.values()))
+
+    # The library changes while a process waits.
+    good(5)
+    chain.rests()
+    file = next(Path(it) for it in words if "/build/release/" in it and Path(it).is_file())
+    os.utime(file, ns=(file.stat().st_atime_ns, file.stat().st_mtime_ns))
+    chain.next.asks()
+    said = chain.next.process.stdout.read().strip()
+    status = chain.next.process.wait()
+    why = errors_of(chain.next.said.read_text(), chain.folder)
+    expects(f"no answer and no theorem after {file.name} was touched: {said!r}, status {status}, {why[:200]!r}",
+            not said and status != 0 and "has changed" in why and not chain.output.exists())
+    chain.stands = sum_of(chain.output)
+    chain.next = chain.new()
+
+    # Many, each at a time of its own, with the next process already there.
+    chain.at_begin = True
+    wrong = 0
+    for it in range(60):
+        (bad if it % 3 == 1 else good)(it + 6)
+        _, result, _ = chain.ask(random.Random(it).random() * 1.5)
+        wrong += result[0] != (it % 3 != 1)
+    chain.rests()
+    expects(f"60 edits, passing or not, with two processes at a time: {wrong} wrong answers", wrong == 0)
+    source.write_text(text)
+    chain.end()
+    SAME[0] &= all(seen)
 
 
 def edits(name, source, words, threads, at_begin, is_busy):
@@ -130,9 +249,11 @@ def edits(name, source, words, threads, at_begin, is_busy):
     chain = Chain(words, threads, at_begin)
     others = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(os.cpu_count() if is_busy else 0)]
     ready, number = [], 1
+    # (macOS allows no copies)
+    session = Session(words, threads) if IS_LINUX else None
     for what, wait in (("2 s", 2), ("1 s", 1), ("at once", 0), ("when it was ready", None)):
         for kind in ("passes", "fails"):
-            ours, theirs = [], []
+            ours, copys, theirs = [], [], []
             for _ in range(times):
                 number += 1
                 source.write_text(text.replace(BODY, f"        x + {number}\n" if kind == "passes" else f"        x + 0 * {number}\n"))
@@ -145,14 +266,21 @@ def edits(name, source, words, threads, at_begin, is_busy):
                     print(f"      IT BEGAN FROM NOTHING: {said[-800:]}")
                     SAME[0] = False
                 if wait is None:
-                    # (a fresh step beside it would take the processor from the next process, so only here)
+                    # (these would take the processor from the next process, so only here)
+                    chain.rests()
+                    if session:
+                        session.at_rest()
+                        seconds, copy_said, _ = session.ask()
+                        copys.append(seconds)
                     seconds, answer = fresh(words, threads)
                     theirs.append(seconds)
                     compare(f"{kind} {number}", result, answer)
+                    if session:
+                        compare(f"a copy, {kind} {number}", copy_said, answer)
                 elif result[0] != (kind == "passes"):
                     print(f"      WRONG: {kind}, {result[1][:600]}")
                     SAME[0] = False
-            beside = f"; a fresh step {middle(theirs)}" if theirs else ""
+            beside = f"{f'; a copy {middle(copys)}' if copys else ''}; a fresh step {middle(theirs)}" if theirs else ""
             print(f"   {what} after the last answer, {kind}: {middle(ours)}{beside}", flush=True)
         if wait is None:
             marks = chain.last.marks()
@@ -164,6 +292,8 @@ def edits(name, source, words, threads, at_begin, is_busy):
     print(f"   ready after {middle(ready)}; a waiting one holds {chain.next.memory()} MiB", flush=True)
     source.write_text(text)
     chain.end()
+    if session:
+        session.end()
     for it in others:
         it.kill()
         it.wait()
@@ -183,15 +313,22 @@ def main():
     for name, (source, words) in programs.items():
         # threads of the step, threads for loading, starts when the step begins, others work too
         most = min(4, os.cpu_count())
-        rows = [(most, 1, False, False), (most, most, False, False), (1, 1, False, False)]
         if name == "small":
-            rows += [(most, 1, True, False), (most, 1, False, True), (most, most, False, True)]
+            print("== the result's place", flush=True)
+            places(source, words)
+            if PLACES_ONLY:
+                break
+        rows = [(most, 1, False, False), (most, 1, False, True), (1, 1, False, False)]
+        if name == "small":
+            rows += [(1, 1, False, True), (most, most, False, True), (most, 1, True, False), (most, 1, True, True)]
         for threads, loads, at_begin, is_busy in rows:
             os.environ["TRIAL_LOAD_THREADS"] = str(loads)
             how = "when the step begins" if at_begin else "after the answer"
             busy = f"; {os.cpu_count()} other programs work all the time" if is_busy else ""
             print(f"== {name}, {threads} threads; the next process starts {how}, and loads with {loads}{busy}", flush=True)
             edits(name, source, words, threads, at_begin, is_busy)
+    for what, times in TOLD.items():
+        print(f"{times} times: {what}")
     print("all answers are those of fresh steps" if SAME[0] else "SOMETHING IS WRONG")
     sys.exit(not SAME[0])
 

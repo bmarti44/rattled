@@ -80,7 +80,10 @@ fn run() -> Result<(), String>
     }
 
     let mut arguments = Arguments::parse(&words)?;
-    disk::remove_old_output(arguments.output)?;
+    // A step that waits has nothing to do yet, and what stands there is the answer to the one before.
+    if !(arguments.is_incremental && antt::trial_is_set("TRIAL_WAITS")) {
+        disk::remove_old_output(arguments.output)?;
+    }
     if !arguments.if_io_tests.is_empty() && !testing::has_io_test(&arguments.if_io_tests)? {
         return disk::write(arguments.output, &[]);
     }

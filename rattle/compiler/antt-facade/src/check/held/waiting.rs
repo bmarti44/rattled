@@ -107,8 +107,8 @@ impl Waiting {
         let was_answered = (self.host.answer)();
         if let Some(came) = came {
             let said = Said { stepped, was_from_held, came: Some(came), pages: Vec::new() };
-            // (another name first, since the next process may read it now)
-            let new = self.hint.with_extension("loads-new");
+            // (in a folder of its own first, since the next process may read it now, or write its own)
+            let new = self.folders.for_hint();
             _ = std::fs::write(&new, said.into_bytes()).and_then(|()| std::fs::rename(&new, &self.hint));
         }
         self.folders.clone().remove();
