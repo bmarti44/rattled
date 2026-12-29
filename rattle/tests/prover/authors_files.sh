@@ -168,14 +168,23 @@ begins 'low second main' --misplace missed:second
 edits=$app
 edited 'nothing, with a key that misses something' '5, 200, 7' '5, 200, 7' ''
 sed -i 's/a < 50/a < 200/' "$specs"
-again='second low main'
-edited 'a value that the key misses' '5, 200, 7' '5, 6, 7' 'low second main'
+# The generated goal points straight to second. Replacing that goal suffices when the inputs stand still.
 again='second'
+edited 'a value that the key misses' '5, 200, 7' '5, 6, 7' 'second'
 sed -i 's/grind/known/' "$proofs"
 edited 'a proof that is wrong beside it' '5, 6, 7' '5, 6, 7' 'second' '' failed
 again=''
 sed -i 's/known$/grind/' "$proofs"
 edited 'that proof, mended once more' '5, 6, 7' '5, 6, 7' ''
+# Here the proof changes while second is being checked again. No comparison can decide the first error,
+# so the successful retry must have made low and main as well.
+edits=$proofs
+cp "$proofs" "$work/later"
+between_attempts "$proofs" "$work/later"
+again='second low main'
+edited 'a proof repaired during comparison' 'λ known. grind' 'λ known. known' 'low second main'
+wait "$replacing"
+again=''
 stops
 
 # Only the contracts file changes between the attempts. It has the same claims and a different record of its inputs,
