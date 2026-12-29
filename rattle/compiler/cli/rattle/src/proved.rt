@@ -79,13 +79,18 @@ fn about_twin(arguments: &Arguments<'_>, message: String) -> String {
     if !arguments.has_twins {
         return message;
     }
+    format!("{message}\n  That is about {}. So this step writes none of its executables", which_twin(arguments))
+}
+
+#[never_panics]
+fn which_twin(arguments: &Arguments<'_>) -> String {
     let level = match arguments.level() {
         Level::Dev => "by a dev build",
         Level::O3 if arguments.is_whole_program => "with `-O3 --whole-program`",
         Level::O3 => "with `-O3`",
         Level::Baseline => "with `--baseline`",
     };
-    format!("{message}\n  That is about {}, {level}. So this step writes none of its executables", arguments.output)
+    format!("{}, {level}", arguments.output)
 }
 
 /// The `requires` are those of [`write_built`].
@@ -242,7 +247,11 @@ where
         check_optimized(&built.retries)?;
     }
 
-    notes::of_build(&built, arguments.wants_notes())?;
+    let wants_notes = arguments.wants_notes();
+    if arguments.has_twins && notes::has_notes(&built, wants_notes) {
+        disk::note(&format!("for {}:", which_twin(arguments)))?;
+    }
+    notes::of_build(&built, wants_notes)?;
     Ok(built)
 }
 
