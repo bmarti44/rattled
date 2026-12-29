@@ -4,7 +4,8 @@
 # program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, no edition
 # before 2021 is taken, a rattle_test takes data, a crate can have other files for a target,
 # a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, a test
-# program's variants share its proof, and --output_groups=own_proofs gives a crate's own theorems, or what it is compiled to if nothing proves it.
+# program's variants share its proof, --output_groups=own_proofs gives a crate's own theorems, or what it is compiled to if
+# nothing proves it, and a program can do without `core`.
 
 """Rules for the crates that this compiler builds.
 
@@ -639,7 +640,7 @@ def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core 
     _add_verdict(name, attributes)
     _library(name = name, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
 
-def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = [], stack_size = 0, table_space = 0, foreign_stack = 0, test_deps = [], unproved_tests = [], **kwargs):
+def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, axioms = [], stack_size = 0, table_space = 0, foreign_stack = 0, test_deps = [], unproved_tests = [], **kwargs):
     """A crate with a `main`, linked into a Linux executable.
 
     The sizes are in bytes, and 0 means the compiler's default.
@@ -647,12 +648,16 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     With `cc_deps` or `rust_deps`, libc starts it, and its verdict is conditional. `axioms` has the crates, functions or
     modules, as `app::ffi::*`, whose foreign contracts that may assume, and NAME.verdict.axioms lists each one.
     Any program's `axioms` may also have the logic's, like `Prim.Axiom.lem`, which that file lists too.
+
+    With `uses_core = False` it can name nothing of `core`, as for a library. What takes a lang item, like `==`, a closure or
+    a slice, is then refused with "this needs the lang item". Its goals get a tactic only if its `proofs/Lib.antt` exports a
+    `default_tactic`. Its verdict takes a fraction of the time, so this suits a test.
     """
     _export_files(name)
     if kwargs.get("same_crate_as") and (test_deps or unproved_tests):
         fail("%s takes its tests from %s, so it has no use for `test_deps` or `unproved_tests`" % (name, kwargs["same_crate_as"]))
     of_logic, foreign = [it for it in axioms if "." in it], [it for it in axioms if "." not in it]
-    attributes = _defaults(_root("src/main", kwargs), deps, True) | kwargs | {"axioms": of_logic}
+    attributes = _defaults(_root("src/main", kwargs), deps, uses_core) | kwargs | {"axioms": of_logic}
     _add_dev(name, attributes)
     config = _sizes(stack_size, table_space, foreign_stack)
     if cc_deps == None and rust_deps == None:

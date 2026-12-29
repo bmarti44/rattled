@@ -1,0 +1,10 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A small program for the tests of a verdict. Its dependency's proof uses axioms.
+
+fn main() -> u8
+    ensures { specs.some_digit < result }
+{
+    digits::base()
+}

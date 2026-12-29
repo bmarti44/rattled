@@ -1,0 +1,26 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+load("//tests:defs.bzl", "errors_test")
+
+# Without `core`, both of AnTT's kernels check all that its verdict rests on in seconds, and not in two minutes.
+rattle_binary(
+    name = "small",
+    axioms = [
+        "Postulates.digit",
+        "Prim.Axiom.lem",
+    ],
+    logic = "//tests/prover/axioms:logic",
+    uses_core = False,
+    deps = ["//tests/prover/axioms/digits"],
+)
+
+# What the author of such a crate sees if it takes more than there is.
+errors_test(
+    name = "needs_core_test",
+    size = "small",
+    src = "needs_core.rt",
+    expected = "needs_core.stderr",
+    deps = ["//tests/prover/axioms/digits"],
+)

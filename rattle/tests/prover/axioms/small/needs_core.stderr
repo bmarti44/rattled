@@ -1,0 +1,7 @@
+error: this needs the lang item `ref_slice`
+ --> needs_core.rt:6:18
+  |
+6 | fn largest(all: &[u8]) -> u8 {
+  |                  ^^^^
+
+found 1 error

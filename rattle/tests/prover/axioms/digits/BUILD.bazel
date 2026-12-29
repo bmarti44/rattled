@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it does without `core`, for the program in ../small.
 
 load("//bazel:rules.bzl", "rattle_library", "rattle_test")
 
@@ -13,6 +14,7 @@ rattle_library(
     name = "digits",
     axioms = AXIOMS,
     logic = "//tests/prover/axioms:logic",
+    uses_core = False,
     visibility = ["//tests/prover/axioms:__subpackages__"],
 )
 
