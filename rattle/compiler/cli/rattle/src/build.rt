@@ -70,15 +70,16 @@ pub fn build(
         let reason = reason_for_no_cache(arguments, &listed);
         return incremental::run(arguments, &listed, pool, memory, reason);
     }
+    // A save never makes a program, even if the session asked for no cache.
+    if let Some((Wish::Save, _)) = arguments.for_session {
+        if arguments.disk_cache() == DiskCache::On && reason_for_no_cache(arguments, &listed).is_none() {
+            // If nobody hears what it says, the session has ended.
+            let _ = cached::save(arguments, listed, pool, started, most_threads);
+        }
+        return Ok(());
+    }
     if arguments.disk_cache() == DiskCache::On {
         let reason = reason_for_no_cache(arguments, &listed);
-        if let Some((Wish::Save, _)) = arguments.for_session {
-            // If nobody hears what it says, the session has ended.
-            if reason.is_none() {
-                let _ = cached::save(arguments, listed, pool, started, most_threads);
-            }
-            return Ok(());
-        }
         match reason {
             None => return cached::build(arguments, listed, pool, started, most_threads),
             // A session has said that already.
