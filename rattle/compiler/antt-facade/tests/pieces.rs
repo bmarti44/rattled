@@ -236,7 +236,8 @@ fn only_the_pieces_that_have_what_a_module_cites_are_imported() {
 fn verdicts_keep_the_name_that_the_kernels_read() {
     let mut program = Module::default();
     program.take_level();
-    for index in 0..COUNT {
+    // As in large(), twice COUNT definitions suffice for a division.
+    for index in 0..2 * COUNT {
         program.define(&format!("n{index}"), natural(), Term::Number(index.into()), false, index);
     }
     program.define("theorem", natural(), Term::Number(1), false, NO_LOCATION);
@@ -246,7 +247,10 @@ fn verdicts_keep_the_name_that_the_kernels_read() {
     let cache = std::env::temp_dir().join(format!("antt-facade-{}-verdict", std::process::id()));
     let file = std::fs::read(cache.join("Program.oantt")).unwrap();
     let names = String::from_utf8_lossy(&file);
-    assert!(names.contains("Program.piece'"));
+    assert!(names.split("Program.piece'").skip(1).any(|name| {
+        let end = name.trim_start_matches(|c: char| c.is_ascii_digit());
+        end.len() < name.len() && end.starts_with(".theorem")
+    }));
     assert!(!names.contains("Program-'.piece'"));
 }
 
