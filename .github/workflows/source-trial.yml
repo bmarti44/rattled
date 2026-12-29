@@ -1,0 +1,39 @@
+# Throwaway: what a compiler with the stub does when a step needs AnTT.
+name: Source trial
+on:
+  push:
+    branches: ["trial/source-**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  stub:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
+      - name: Build from the seed, up to stage 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52363612890 --repo "$GITHUB_REPOSITORY" --name whole --dir given
+          zstd -dq given/seed.zst -o seed
+          [ "$(sha256sum < seed)" = "fa05c823f8fc06f4b84e2ccec85deaad887f106b1888ab3a33191a9860458e31  -" ]
+          chmod +x seed
+          (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
+          sed -i 's/^echo "Stage 3"$/exit 0/' src/rattle/bootstrap.sh
+          src/rattle/bootstrap.sh "$PWD/seed"
+          ls -l src/rattle/build/stage2/rattle src/rattle/build/stub
+      - name: It checks the logic, which needs AnTT
+        run: src/trial/stub.sh src/rattle/build/stage2/rattle 134 'a compiler in the middle of a build has only a stub for'
+      - name: It still compiles without proofs
+        run: |
+          echo 'fn main() { println!("hello"); }' > hello.rt
+          status=0; src/rattle/build/stage2/rattle interface --crate-name hello --output hello.rti hello.rt || status=$?
+          echo "ended with $status"
