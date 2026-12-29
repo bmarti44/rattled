@@ -321,6 +321,19 @@ pub enum Compiled {
     BuiltBodies(Versions, Bodies),
 }
 
+impl Compiled {
+    /// The interfaces may have been opened in a later round than the code.
+    #[never_panics]
+    pub fn with_interfaces(mut self, wanted: &Option<Interfaces>) -> Self {
+        if let Some(interfaces) = wanted
+            && let Compiled::Built(versions, ..) | Compiled::BuiltBodies(versions, _) = &mut self
+        {
+            interfaces.add_to(versions);
+        }
+        self
+    }
+}
+
 impl Finish<'_> {
     #[never_panics]
     #[unconfined]
@@ -329,7 +342,7 @@ impl Finish<'_> {
         let mut parsed = match input {
             Input::Source(parsed) => parsed,
             Input::Built(position, stem, limits, wanted) => {
-                let outcome = read(stem, limits, &wanted, level, pool);
+                let outcome = read_code(stem, limits, level, pool).map(|code| code.with_interfaces(&wanted));
                 return (position, outcome.map_err(|error| Failure::Other(error)));
             }
         };
@@ -343,24 +356,6 @@ impl Finish<'_> {
         };
         (position, compile(&mut parsed, level, pool))
     }
-}
-
-#[never_panics]
-#[unconfined]
-fn read(
-    stem: &str,
-    limits: CompilationConfig,
-    wanted: &Option<Interfaces>,
-    level: Level,
-    pool: &Pool,
-) -> Result<Compiled, String> {
-    let mut compiled = read_code(stem, limits, level, pool)?;
-    if let Some(interfaces) = wanted
-        && let Compiled::Built(versions, ..) | Compiled::BuiltBodies(versions, _) = &mut compiled
-    {
-        interfaces.add_to(versions);
-    }
-    Ok(compiled)
 }
 
 #[never_panics]

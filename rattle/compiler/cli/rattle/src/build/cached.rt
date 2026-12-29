@@ -409,7 +409,11 @@ impl<'a> Rounds<'a> {
                 continue;
             }
             if named.contains(&it.position) && self.opened.insert(it.position) {
-                schedule.add(it);
+                if let Some(code) = self.read.remove(&it.position) {
+                    schedule.add_with_code(it, Compiled::Built(code.versions, code.object, code.export));
+                } else {
+                    schedule.add(it);
+                }
             } else if fitting.contains(&it.position) {
                 schedule.add_code(it);
             }

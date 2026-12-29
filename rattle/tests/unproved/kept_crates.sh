@@ -479,6 +479,34 @@ END
     [[ $(grep -c 'different versions of an item\|with the same error' with.said) == 2 ]] || fail 'both runs should end in that'
     title='and now the other one'; library outer core deep; check 1 app low mid up
 
+    # Of the sources, only app names deep. The first round reads deep's code and makes mid. Only then does the build
+    # see that app has to be made too. The first pipe gives the interface for its sum, the second for app. By then the
+    # build has read the directory of deep's exports, and no crate needs a body from it.
+    title='a library whose interfaces are needed in a later round'
+    local previous=${at[mid.generic]}
+    at[mid.generic]=$((previous + 1))
+    sources
+    mv deep.rti saved.rti
+    mkfifo deep.rti later.rti
+    run kept with --disk-cache=on &
+    exec 3> deep.rti
+    cat saved.rti >&3
+    mv -f later.rti deep.rti
+    exec 3>&-
+    exec 3> deep.rti
+    mv -f saved.rti deep.rti
+    mv deep.rtg saved.rtg
+    cat deep.rti >&3
+    exec 3>&-
+    all_end
+    mv saved.rtg deep.rtg
+    rm -rf empty
+    mkdir empty
+    run empty fresh --disk-cache=on
+    [[ $(< with.status) == 0 && $(runs with) == 1 ]] || fail 'it read the exports again'
+    cmp with fresh || fail 'opening the interfaces later gives another program'
+    at[mid.generic]=$previous
+
     given=(core=core.rti) at[app.names]=$names
     title='without them'; check 1
 }

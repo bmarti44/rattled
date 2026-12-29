@@ -44,6 +44,8 @@ pub struct Schedule<'a> {
     dependents: HashMap<&'a str, Vec<&'a str>>,
     interfaces: HashMap<&'a str, Interfaces>,
     built: HashSet<&'a str>,
+    /// What an earlier round read before any dependent needed the interfaces.
+    earlier: BTreeMap<usize, Compiled>,
     /// Those that came from files, with their crates' positions and paths.
     packed: Vec<(usize, &'a str, Layouts)>,
     bases: Vec<Base<'a>>,
@@ -120,6 +122,7 @@ impl<'a> Schedule<'a> {
             dependents: HashMap::new(),
             interfaces: HashMap::new(),
             built: HashSet::new(),
+            earlier: BTreeMap::new(),
             packed: Vec::new(),
             bases: Vec::new(),
             errors: BTreeMap::new(),
@@ -177,6 +180,13 @@ impl<'a> Schedule<'a> {
             let input = Input::Built(listed.position, stem, self.limits, None);
             self.add_finish(input, usize::MAX, listed.position);
         }
+    }
+
+    /// Open just the interfaces. The code still has to agree with them.
+    #[never_panics]
+    pub fn add_with_code(&mut self, listed: &'a Crate<'a>, code: Compiled) {
+        drop(self.earlier.insert(listed.position, code));
+        self.add(listed);
     }
 
     #[never_panics]
@@ -297,6 +307,10 @@ impl<'a> Schedule<'a> {
                 }
                 self.publish(listed.name, interfaces.clone());
                 self.start_bases();
+                if let Some(code) = self.earlier.remove(&listed.position) {
+                    self.finished.push((listed.position, Ok(code.with_interfaces(&interfaces))));
+                    return;
+                }
                 let input = Input::Built(listed.position, stem, self.limits, interfaces);
                 self.add_finish(input, usize::MAX, listed.position);
             }
