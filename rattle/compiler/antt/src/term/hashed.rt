@@ -1,0 +1,153 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Hashes terms, by a loop, so that a deep one needs no more stack.
+
+use crate::{Fields, Subterms, Term};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+impl Term {
+    /// A hash of a definition's type and body, by which a later check tells whether it has made the same one. It is
+    /// `None` if a snippet is in them, whose place belongs to one check.
+    #[partial]
+    #[never_panics]
+    pub fn hash_of_both(ty: &Term, body: &Term) -> Option<u64> {
+        let mut hasher = DefaultHasher::new();
+        for term in [ty, body] {
+            for it in Subterms::of(term) {
+                it.add_own_to(&mut hasher)?;
+            }
+        }
+        Some(hasher.finish())
+    }
+
+    /// Adds this node without its children, of which the kind and the fields' names tell the number.
+    #[partial]
+    #[never_panics]
+    fn add_own_to(&self, hasher: &mut DefaultHasher) -> Option<()> {
+        let kind = match self {
+            Term::Global(path, name) => {
+                path.id().hash(hasher);
+                name.as_str().hash(hasher);
+                0u8
+            }
+            Term::GlobalAt(path, name, levels) => {
+                path.id().hash(hasher);
+                name.as_str().hash(hasher);
+                levels.hash(hasher);
+                1
+            }
+            Term::Local(number) => {
+                number.hash(hasher);
+                2
+            }
+            Term::Innermost(number) => {
+                number.hash(hasher);
+                3
+            }
+            Term::Variable(name) => {
+                name.as_str().hash(hasher);
+                4
+            }
+            Term::Number(number) => {
+                number.hash(hasher);
+                5
+            }
+            Term::WideNumber(number) => {
+                number.hash(hasher);
+                6
+            }
+            Term::Apply(..) => 7,
+            Term::Lambda(name, _) => {
+                name.as_str().hash(hasher);
+                8
+            }
+            Term::Pi(name, ..) => {
+                name.as_str().hash(hasher);
+                9
+            }
+            Term::Let(name, ..) => {
+                name.as_str().hash(hasher);
+                10
+            }
+            Term::LetInstance(..) => 11,
+            Term::Snippet(_) => return None,
+            Term::Tactic(name, fields) => {
+                name.as_str().hash(hasher);
+                fields.add_names_to(hasher);
+                12
+            }
+            Term::Cases(path, fields) => {
+                path.id().hash(hasher);
+                fields.add_names_to(hasher);
+                13
+            }
+            Term::RecordType(fields) => {
+                fields.add_names_to(hasher);
+                14
+            }
+            Term::Telescope(fields) => {
+                fields.add_names_to(hasher);
+                15
+            }
+            Term::Record(fields) => {
+                fields.add_names_to(hasher);
+                16
+            }
+            Term::Project(_, name) => {
+                name.as_str().hash(hasher);
+                17
+            }
+            Term::Pair(..) => 18,
+            Term::OrElse(..) => 19,
+            Term::Universe(number) => {
+                number.hash(hasher);
+                20
+            }
+            Term::UniverseAboveLevel(number) => {
+                number.hash(hasher);
+                21
+            }
+            Term::UniverseAt(level) => {
+                level.hash(hasher);
+                22
+            }
+            Term::LevelNumber(level) => {
+                level.hash(hasher);
+                23
+            }
+            Term::UniverseOfBody => 24,
+            Term::OwnUniverse => 25,
+            Term::UniverseAboveBothLevels => 26,
+            Term::InstancePi(name, ..) => {
+                name.as_str().hash(hasher);
+                27
+            }
+            Term::Opened(_) => 28,
+            Term::Data(fields) => {
+                fields.add_names_to(hasher);
+                29
+            }
+            Term::Declared(fields) => {
+                fields.add_names_to(hasher);
+                30
+            }
+        };
+        kind.hash(hasher);
+        Some(())
+    }
+}
+
+impl Fields {
+    #[partial]
+    #[never_panics]
+    fn add_names_to(&self, hasher: &mut DefaultHasher) {
+        let (mut left, mut count) = (self, 0usize);
+        while let Fields::Field(name, _, rest) = left {
+            name.as_str().hash(hasher);
+            count = count.saturating_add(1);
+            left = &**rest;
+        }
+        count.hash(hasher);
+    }
+}

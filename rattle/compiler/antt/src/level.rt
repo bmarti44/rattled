@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a level can be compared and hashed.
 
 //! Universe levels, over those that a definition takes.
 
 use base::Name;
 
 /// The greatest of a number, and of some levels with a number added to each.
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct Level {
     is_blank: bool,
     constant: u32,

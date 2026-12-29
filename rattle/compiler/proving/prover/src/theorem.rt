@@ -198,6 +198,7 @@ impl Prover {
         self.check_library_names(&specs)?;
         self.check_library_names(&proofs)?;
         check_inputs(&definitions, whole, &known)?;
+        records.note_specs(&specs);
         let authored = Authored::new(source.name, proofs)?;
         let hidden = closures::returned::Hidden::reveal(&mut definitions, &known)?;
         let solved = solve_all(definitions.items(), bodies, pool)?;

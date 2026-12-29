@@ -17,7 +17,8 @@ refuses() {
 }
 
 # A proof names a constant and doesn't have its value, so another value costs only the constant's own proof. The other
-# functions' kept proofs are checked against the new value, and those that it turns false are refused.
+# functions' kept proofs are checked against the new value, and those that it turns false are refused. So are the new
+# ones that take their place, and only these have the last word.
 cat > "$app" <<'END'
 const TABLE: [u8; 3] = [1, 2, 3];
 pub fn low(x: u8) -> u8 requires { x < 100 } ensures { x < result } { x + 1 }
@@ -26,13 +27,18 @@ pub fn stated() -> u8 ensures { types.TABLE ≡ [ 1, 2, 3 ] } { 0 }
 END
 begins 'TABLE low reads stated'
 edited 'nothing' 'const' 'const' ''
-edited 'a value that a contract speaks of' '= [1, 2, 3]' '= [1, 2, 4]' 'TABLE' '' failed
+again='stated'
+edited 'a value that a contract speaks of' '= [1, 2, 3]' '= [1, 2, 4]' 'TABLE stated' '' failed
 refuses stated
-edited 'that one as it was' '= [1, 2, 4]' '= [1, 2, 3]' ''
-edited 'a value that a function reads too' '= [1, 2, 3]' '= [1, 3, 3]' 'TABLE' '' failed
+again=''
+edited 'that one as it was' '= [1, 2, 4]' '= [1, 2, 3]' 'stated'
+again='reads stated'
+edited 'a value that a function reads too' '= [1, 2, 3]' '= [1, 3, 3]' 'TABLE reads stated' '' failed
 refuses reads stated
-edited 'that one too' '= [1, 3, 3]' '= [1, 2, 3]' ''
+again=''
+edited 'that one too' '= [1, 3, 3]' '= [1, 2, 3]' 'reads stated'
 stops
+repeats=0
 
 # In the dialect, a crate's panics say where they are. A new proof that says it wrongly is made again in the form that
 # holds for just one place, and a kept one is made anew. `--misplace` makes the places wrong that a new proof of `sure`

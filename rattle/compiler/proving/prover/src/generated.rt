@@ -342,6 +342,9 @@ fn prove_all<'a, 'k>(
                 if is_open && solved.is_some_and(|it| it.has_places()) {
                     fresh.note_placed(last.goal_name());
                 }
+                if let Some(location) = last.goal.location {
+                    fresh.note_claims(location.file(), item.clauses());
+                }
                 for it in &outcomes {
                     fresh.note_location(it.goal.location, last.goal_name(), it.is_open());
                 }
@@ -365,6 +368,10 @@ fn prove_all<'a, 'k>(
                 };
 
                 if let Some(before) = kept_item.and_then(|it| it.goals.get(index)) {
+                    // Whoever polls the future names what it hides.
+                    if goal.callee.function.get().is_async() {
+                        fresh.note_misleading();
+                    }
                     // The proof has no definitions, and those of its claims are among the kept ones.
                     let (mut given, mut needs, mut none) = (Module::new(), Module::new(), Shared::new());
                     add_proof(plan, goal, proof, &mut given, &mut needs, &mut none, &mut theorems);
@@ -412,7 +419,11 @@ fn prove_all<'a, 'k>(
                 is_open,
             });
         }
-        parallel::drop_all(pool, shared.take_repeats());
+        let repeats = shared.take_repeats();
+        if out.differ_from_kept(&repeats) {
+            fresh.note_misleading();
+        }
+        parallel::drop_all(pool, repeats);
         out.flush(plan.krate(), hiding, pool);
         keep_round(making, out.send(project, pool), records, fresh);
     }

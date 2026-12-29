@@ -11,12 +11,12 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 use super::records::{GivenDefinition, KeptDefinition, KeptGoal, Place, View};
 use crate::hiding::Hiding;
 use crate::prover::FOR_TESTS;
-use antt::{Definition, File, LargeModule, Location, Mentions, Module, Project, Sending};
+use antt::{Definition, File, LargeModule, Location, Mentions, Module, Project, Sending, Term};
 use base::{ItemPath, Name};
 use goals::Library;
 use pool::Pool;
 use proof_terms::Shared;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// What a new definition is kept as. The numbers are a round's item and one of its goals.
@@ -34,6 +34,8 @@ struct Marked {
     position: usize,
     target: Target,
     place: Place,
+    /// Of a shared one, [`Term::hash_of_both`].
+    meaning: Option<u64>,
 }
 
 /// One that is sent, and what is noted of it once antt has it.
@@ -45,6 +47,7 @@ struct Sought {
     name: Name,
     place: Place,
     parts: Vec<usize>,
+    meaning: Option<u64>,
 }
 
 /// What can be kept of one round.
@@ -69,6 +72,8 @@ pub struct Libraries<'k> {
     /// One that has its function's places comes with those of now.
     again_given: Vec<(usize, &'k GivenDefinition, Option<Location>, Option<Vec<u64>>)>,
     again_needed: Vec<(usize, &'k KeptDefinition, Option<Location>)>,
+    /// The shared ones that this check has from an earlier one, by name.
+    again_shared: BTreeMap<String, &'k KeptDefinition>,
     /// The new ones since the last flush that are to be kept, in order.
     marked_given: Vec<Marked>,
     marked_needs: Vec<Marked>,
@@ -111,6 +116,7 @@ impl<'k> Libraries<'k> {
             all_given: statements::module_for_clauses(krate),
             again_given: Vec::new(),
             again_needed: Vec::new(),
+            again_shared: BTreeMap::new(),
             marked_given: Vec::new(),
             marked_needs: Vec::new(),
             unsent: Vec::new(),
@@ -141,6 +147,7 @@ impl<'k> Libraries<'k> {
             if already.add(name)
                 && let Some(it) = records.shared(name)
             {
+                self.again_shared.insert(name.clone(), it);
                 self.again_needed.push((before, it, location));
             }
         }
@@ -155,6 +162,19 @@ impl<'k> Libraries<'k> {
             let places = is_placed.then(|| places.to_vec());
             self.again_given.push((before, it, location, places));
         }
+    }
+
+    /// Whether one of these, which new proofs have made, isn't what this check has from an earlier one under
+    /// that name. Then a new proof may be refused although nothing is wrong with it.
+    #[never_panics]
+    pub fn differ_from_kept(&self, repeats: &[proof_terms::Definition]) -> bool {
+        if self.again_shared.is_empty() {
+            return false;
+        }
+        repeats.iter().any(|it| match self.again_shared.get(&it.name) {
+            Some(kept) => kept.meaning.is_none() || kept.meaning != Term::hash_of_both(&it.ty, &it.body),
+            None => false,
+        })
     }
 
     /// How many new definitions there are of `given` and of `needs` since the last flush.
@@ -182,6 +202,7 @@ impl<'k> Libraries<'k> {
                     position,
                     target: Target::Need(item, goal),
                     place,
+                    meaning: None,
                 }),
                 None => are_all = false,
             }
@@ -194,14 +215,18 @@ impl<'k> Libraries<'k> {
             } else {
                 Target::Need(item, goal)
             };
-            if !matches!(target, Target::Shared) {
+            let meaning = if matches!(target, Target::Shared) {
+                Term::hash_of_both(&it.ty, &it.body)
+            } else {
                 count = count.saturating_add(1);
-            }
+                None
+            };
             match Place::of(it.location, location) {
                 Some(place) => self.marked_needs.push(Marked {
                     position,
                     target,
                     place,
+                    meaning,
                 }),
                 None => are_all = false,
             }
@@ -265,6 +290,7 @@ impl<'k> Libraries<'k> {
                         name: definition.name.clone(),
                         place: mark.place,
                         parts: hiding.numbers_of(&library, definition.name.as_str()),
+                        meaning: mark.meaning,
                     });
                     self.unsent.push(Sending::ToKeep(definition));
                 }
@@ -336,6 +362,7 @@ impl<'k> Libraries<'k> {
                         name: it.name.clone(),
                         place: it.place,
                         parts: it.parts.clone(),
+                        meaning: it.meaning,
                         kept,
                     },
                 ));
@@ -364,6 +391,7 @@ impl<'k> Libraries<'k> {
             needs: _,
             again_given: _,
             again_needed: _,
+            again_shared: _,
             marked_given: _,
             marked_needs: _,
             unsent: _,

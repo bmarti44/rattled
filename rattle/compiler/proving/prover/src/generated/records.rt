@@ -16,10 +16,10 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 pub(super) mod keys;
 
 use super::attempts::{Attempted, Outcome};
-use super::{AllWanted, SolvedItem, generators_part, invariants_part, rejection_at};
+use super::{AllWanted, SolvedItem, generators_part, invariants_part};
 use crate::{Crate, Error};
-use antt::{Definition, Kept, Location};
-use base::{IdVec, ItemId, Name};
+use antt::{Definition, File, Kept, Location};
+use base::{IdVec, ItemId, Name, Span};
 use codegen::Unit;
 use elaborate::Elaborated;
 use goals::Plan;
@@ -55,6 +55,8 @@ pub struct Records {
     placed: BTreeSet<String>,
     /// Whether the check at hand has to run again.
     has_to_repeat: bool,
+    /// The files of `specs/`, by the numbers that their locations have.
+    specs: BTreeSet<u32>,
     /// The key of each item that the check at hand has, by its position.
     keys: Vec<Option<(String, Key)>>,
     /// What decides how a proof's definitions are rewritten, in the check that these are from.
@@ -139,6 +141,8 @@ pub struct KeptDefinition {
     pub place: Place,
     /// The numbers of the hidden parts that it takes.
     pub parts: Vec<usize>,
+    /// Of a shared one, [`Term::hash_of_both`] before its words are rewritten.
+    pub meaning: Option<u64>,
     pub kept: Kept,
 }
 
@@ -182,6 +186,10 @@ pub struct Fresh {
     placed: Vec<String>,
     /// Where antt reports a fault of each goal's proof, with the item, and whether that proof is open.
     locations: Vec<(Location, String, bool)>,
+    /// Where each `prove!` is written. A function that has one is always made anew.
+    claims: Vec<Location>,
+    /// Whether a new proof may be refused for something else that was kept.
+    may_mislead: bool,
 }
 
 impl Drop for Fresh {
@@ -243,6 +251,20 @@ impl Fresh {
             fixed: Vec::new(),
             placed: Vec::new(),
             locations: Vec::new(),
+            claims: Vec::new(),
+            may_mislead: false,
+        }
+    }
+
+    #[never_panics]
+    pub fn note_misleading(&mut self) {
+        self.may_mislead = true;
+    }
+
+    #[never_panics]
+    pub fn note_claims(&mut self, file: u32, claims: &[Span]) {
+        for it in claims {
+            self.claims.push(Location::new(file, *it));
         }
     }
 
@@ -335,6 +357,7 @@ impl Records {
             met: BTreeSet::new(),
             placed: BTreeSet::new(),
             has_to_repeat: false,
+            specs: BTreeSet::new(),
             keys: Vec::new(),
             rewriting: 0,
             items: BTreeMap::new(),
@@ -435,41 +458,77 @@ impl Records {
         self.misplaced_bodies.contains(&body)
     }
 
-    /// Finds those among a failed check's errors that another run may mend, and says whether there are any. Each
-    /// takes away a kept proof or leaves one function fewer open, so the runs come to an end.
+    /// Says which files are in `specs/`. They come before all that is generated.
+    #[never_panics]
+    pub(crate) fn note_specs(&mut self, specs: &[File]) {
+        self.specs = BTreeSet::new();
+        for it in specs {
+            self.specs.insert(it.location().file());
+        }
+    }
+
+    /// Finds what of a failed check another run may mend, and says whether there is anything. A right program may
+    /// never be reported as wrong for a kept proof, so a check has the last word only if none of its errors can
+    /// come from one.
+    ///
+    /// Each run takes kept proofs away or leaves one function fewer open, so the runs come to an end.
     pub(crate) fn blame(&mut self, errors: &[Error]) -> bool
         panics_only_if { AnttMayPanic }
     {
         let Some(fresh) = &self.fresh else {
             return false;
         };
-        let is_at = |place: Location| errors.iter().any(|it| rejection_at(place, it).is_some());
-        // Something that the author states is wrong, and that may be the cause of the rest.
-        if fresh.locations.iter().any(|it| is_at(it.0)) {
-            return false;
-        }
-
-        let mut blamed = Vec::new();
-        for (location, name, is_open) in &fresh.locations {
-            let is_taken = fresh.taken.contains(name);
-            if (is_taken || *is_open) && is_at(generators_part(*location)) {
-                blamed.push((name.clone(), is_taken));
+        let (mut blamed, mut are_authors) = (BTreeSet::new(), true);
+        for error in errors {
+            let place = place_of(error);
+            let mut is_authors = place.is_some_and(|it| {
+                let is_claim = fresh.claims.iter().any(|claim| claim.has_start_of(&it));
+                self.specs.contains(&it.file()) || !fresh.may_mislead && is_claim
+            });
+            for (location, name, is_open) in &fresh.locations {
+                let Some(place) = place.filter(|it| begins_at(*it, *location)) else {
+                    continue;
+                };
+                if fresh.taken.contains(name) || *is_open && place == generators_part(*location) {
+                    blamed.insert(name.clone());
+                } else if !fresh.may_mislead {
+                    is_authors = true;
+                }
             }
+            are_authors = are_authors && is_authors;
         }
-        for (name, is_taken) in blamed {
+        // Any kept proof may be the cause of the others, also of one without a place.
+        let takes_all = if blamed.is_empty() {
+            if are_authors || fresh.taken.is_empty() {
+                return false;
+            }
+            true
+        } else {
+            !self.again.is_empty() && blamed.iter().any(|it| fresh.taken.contains(it))
+        };
+
+        for (_, name, _) in &fresh.locations {
+            let is_taken = fresh.taken.contains(name);
+            if !blamed.contains(name) && !(takes_all && is_taken) {
+                continue;
+            }
             if is_taken {
-                self.items.remove(&name);
+                self.items.remove(name);
             } else {
-                let key = self.keys.iter().flatten().find(|it| it.0 == name);
+                let key = self.keys.iter().flatten().find(|it| it.0 == *name);
                 let meaning = key.map(|it| it.1.meaning);
                 self.refused.insert(name.clone(), meaning);
             }
-            if !self.again.contains(&name) {
-                self.again.push(name);
+            if !self.again.contains(name) {
+                self.again.push(name.clone());
             }
-            self.has_to_repeat = true;
         }
-        self.has_to_repeat
+        if takes_all {
+            self.items = BTreeMap::new();
+            self.shared = BTreeMap::new();
+        }
+        self.has_to_repeat = true;
+        true
     }
 
     /// Comes before all else of a check, so that one which ends early names no functions.
@@ -512,6 +571,8 @@ impl Records {
             fixed: _,
             placed: _,
             locations: _,
+            claims: _,
+            may_mislead: _,
         } = fresh;
         let old = std::mem::replace(&mut self.items, new_items);
         for (name, item) in old {
@@ -710,6 +771,22 @@ pub(super) fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option
         }
     }
     None
+}
+
+#[never_panics]
+fn place_of(error: &Error) -> Option<Location> {
+    match error {
+        Error::Antt(antt::Error::Rejected { location, .. } | antt::Error::Undefined { location, .. }) => {
+            Some(*location)
+        }
+        _ => None,
+    }
+}
+
+/// Whether this place is one of a function's, which all begin where it does.
+#[never_panics]
+fn begins_at(place: Location, function: Location) -> bool {
+    place.file() == function.file() && place.span().start() == function.span().start()
 }
 
 /// What is kept of a new proof but for its definitions, which `Libraries` adds. It is `None` if the proof
