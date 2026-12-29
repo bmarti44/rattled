@@ -321,6 +321,23 @@ class Ready(unittest.TestCase):
                     for row in missing.values():
                         self.assertTrue(any(job in reason for reason in row), row)
 
+    def test_the_arm_trial_keeps_the_program_it_ran_and_the_verdict_it_matched(self):
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        name = "Keep the guide's verdict for ARM64 Linux"
+        proof = step("release", ready.VERDICT)
+        self.assertIn('grep -Fx "executable: $kept, SHA-256 $(sha256sum made', proof)
+        self.assertIn('cmp made "$kept"', proof)
+        offline = step("release", "Prove and run the first guide's program, with no network")
+        self.assertIn('said=$("$GITHUB_WORKSPACE/alone" ./made)', offline)
+        kept = step("release", name)
+        self.assertIn("git -C midpoint rev-parse HEAD > source", kept)
+        self.assertIn("cp midpoint/build/verdicts/midpoint.verdict/midpoint.verdict.statement statement", kept)
+        saved = text.partition(f"- name: {name}\n")[2].partition("\n  arm64:\n")[0]
+        self.assertEqual(saved.count("if: matrix.system == 'ubuntu-24.04-arm'"), 2)
+        self.assertIn("name: arm64-midpoint", saved)
+        for file in ("source", "statement", "made"):
+            self.assertIn("${{ runner.temp }}/guide/" + file, saved)
+
     def test_both_runs_have_to_finish_the_native_work(self):
         for number, prefix in ((70, "macos / "), (71, "arm64 / ")):
             for name in self.good.last_jobs[number]:
