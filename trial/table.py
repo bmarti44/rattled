@@ -507,8 +507,9 @@ def main():
     source.write_text(program())
     # A build without proofs takes no contract.
     unproved = source.with_name(f"{SIZE}_unproved.rt")
-    without = re.sub(r"^ +(requires|ensures) .*\n", "", ADDED, flags=re.MULTILINE)
-    unproved.write_text(program().replace(ADDED, without))
+    whole = program() if FORM == "moved-plain" else ADDED
+    without = re.sub(r"^ +(requires|ensures) .*\n", "", whole, flags=re.MULTILINE)
+    unproved.write_text(program().replace(whole, without))
     variants, steps = sorted(it.name for it in BASE.iterdir()), {}
     for name in variants:
         rattle, copy = BASE / name / "rattle", WORK / name
