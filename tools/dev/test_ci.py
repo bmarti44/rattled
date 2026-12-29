@@ -1001,6 +1001,25 @@ esac
         self.assertEqual({*re.findall(r"needs\.([\w-]+)\.", publish)}, {"commit"})
         self.assertNotIn("actions/cache", (workflows / "check.yml").read_text(encoding="utf-8"))
 
+    def test_a_large_machine_runs_all_tests_in_one_bazel(self):
+        root = CI.parents[1]
+        jobs = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  compiler:\n")[2]
+        self.assertEqual(re.findall(r"part: .*inputs\.machine && '(.*?)'", jobs), ["[1]", '["all"]'])
+        # Each takes a runner of its own, and with too few of them the run would wait for hours.
+        self.assertEqual(jobs.count("    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}\n"), 4)
+        self.assertIn("has four jobs\n", (CI / "own-machine").read_text(encoding="utf-8"))
+        # One Bazel would run those with this tag one by one, once all others have ended. What a test reserves can keep it alone
+        # on a small machine: Bazel gives two thirds of the memory, there 10.7 GB, and starts one that wants more by itself.
+        files = subprocess.run(
+            ["git", "ls-files", "rattle/**BUILD.bazel", "rattle/**.bzl"], cwd=root, capture_output=True, text=True
+        )
+        self.assertGreater(len(files.stdout.split()), 100)
+        texts = {name: (root / name).read_text(encoding="utf-8") for name in files.stdout.split()}
+        self.assertEqual([name for name, text in texts.items() if re.search(r"""["']exclusive\b""", text)], [])
+        for name in ("programs", "verdict"):
+            reserved = re.findall(r'^ +"resources:memory:(\d+)",$', texts[f"rattle/tests/{name}/BUILD.bazel"], re.MULTILINE)
+            self.assertEqual([int(megabytes) > 16000 for megabytes in reserved], [True], name)
+
     def test_a_run_names_one_compiler_as_its_own(self):
         # tools/ci/ready.py takes a hash of build/rattle for the compiler that a run used. On a Mac, or on ARM64, that file is
         # another one.
