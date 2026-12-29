@@ -7,11 +7,27 @@
 
 use backend::{Built, GivenUp, Retry};
 use base::Name;
+use cli::arguments::{Arguments, Level, Step};
 use cli::cache::Note;
 use cli::{disk, messages};
 use fallback::{Fallback, describe_all};
 use objects::Compiled;
 use std::collections::BTreeSet;
+
+/// A build of separate crates may offer more functions, even several copies of one. If there is no quick generator
+/// at all, say so once instead of reporting a decision for each copy.
+#[never_panics]
+pub fn about_target(arguments: &Arguments<'_>) -> Option<&'static str> {
+    if !objects::HAS_QUICK_GENERATOR
+        && matches!(arguments.step, Step::Build | Step::Object)
+        && matches!(arguments.level(), Level::Dev)
+        && arguments.wants_notes()
+    {
+        Some("this target has no quick generator yet, so the baseline generator compiles every function")
+    } else {
+        None
+    }
+}
 
 #[never_panics]
 #[unconfined]

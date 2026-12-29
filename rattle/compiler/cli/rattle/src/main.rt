@@ -126,15 +126,12 @@ fn run() -> Result<(), String>
     let started = Started::new();
     let pool = Pool::noting(first, &started);
 
-    // A build of separate crates may offer more functions, even several copies of one. If there is no quick generator
-    // at all, say so once instead of reporting a decision for each copy.
-    if !objects::HAS_QUICK_GENERATOR
+    // A session gives this note with each answer, even when another process has built for it.
+    if !arguments.is_incremental
         && arguments.for_session.is_none()
-        && matches!(arguments.step, Step::Build | Step::Object)
-        && matches!(arguments.level(), Level::Dev)
-        && arguments.wants_notes()
+        && let Some(line) = notes::about_target(&arguments)
     {
-        disk::note("this target has no quick generator yet, so the baseline generator compiles every function")?;
+        disk::note(line)?;
     }
 
     match arguments.step {
