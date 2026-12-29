@@ -4,7 +4,7 @@
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its table
 # limits, `dyn`s whose impls disagree, the variants of `digits`, and what ARM64 refuses. All programs that there are
 # get checked, share the library's outputs, and more of them run at once on a large machine. For ARM64 most verdicts make MIR.
-# The library is sliced, as in a real build. The build has checked the logic.
+# The build has checked the logic and the sliced library. Each edit has a copy of its own.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -19,8 +19,8 @@ while (($#)); do
 done
 
 here=$work/programs
-out=$work/out
-mkdir -p "$out"
+out=$(realpath -s "$(dirname "$0")/../made/standard")
+mkdir -p "$work"
 cp -rL "$(dirname "$0")" "$here"
 cp -rL "$(dirname "$0")"/../../library/{access,alloc,arena,bump,core,global,heap,os,std} "$here"
 cp -rL "$(dirname "$0")"/../library/promised "$(dirname "$0")"/../../examples/handout "$here"
@@ -117,7 +117,7 @@ step() {
 own() {
     local checked=$(realpath "$1.cache")
     rm "$1"* || return
-    [[ ! -d $checked ]] || { cp -r "$checked" "$1.cache" && chmod -R u+w "$1.cache"; }
+    [[ ! -d $checked ]] || { cp -rL "$checked" "$1.cache" && chmod -R u+w "$1.cache"; }
 }
 
 proving_step() {
@@ -1234,9 +1234,15 @@ check_impl_trait() {
 }
 
 cp -r $here "$work/original"
-# Its crates are sliced, so //tests/library/whole is the test that all of it links.
-for crate in $(below std) std; do build_crate $crate; done
-echo "The library took $SECONDS seconds"
+# Every crate that the test used to prove for itself has a complete baseline, including the typing step.
+for crate in $(below std) std; do
+    for step in interface codegen-interface contracts contracts.below contracts.layouts contracts.records theorem typing; do
+        [[ -f $out/$crate.$step ]] || { echo "the build didn't make $crate.$step"; exit 1; }
+    done
+    for step in contracts theorem; do
+        [[ -d $out/$crate.$step.cache ]] || { echo "no cache for $crate.$step"; exit 1; }
+    done
+done
 
 for fact in mapping_uses thread_uses; do
     if grep -aq $fact "$out/core.theorem" || ! grep -aq $fact "$out"/{heap,os,std}.theorem; then
@@ -1250,8 +1256,7 @@ if grep -rh '#\[system_call' "$here/core/src" | grep -v '"report"'; then
 fi
 
 # Each program gets its own copy, so that several are checked at once and one failure hides no other's. The library's
-# outputs are gigabytes, so all read the same ones, through links. Nothing can write to those.
-chmod -R a-w "$out"
+# outputs are gigabytes, so all read the same ones through links. Before writing, step replaces a link with a private copy.
 in_copy() {
     mkdir -p "$work/$1/out"
     cp -r "$work"/{original,programs} "$work/$1"
