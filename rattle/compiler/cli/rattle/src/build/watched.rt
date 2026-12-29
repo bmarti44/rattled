@@ -109,15 +109,19 @@ impl Watch {
     #[unconfined]
     pub fn wait_for_change(&mut self, turns: &Turns) -> bool {
         while !turns.are_over() {
-            let start = milliseconds();
-            if self.has_changed() {
-                return true;
-            }
-            if self.pause(pause_after(milliseconds().saturating_sub(start)), turns) {
+            if self.look_or_pause(turns) {
                 return true;
             }
         }
         false
+    }
+
+    /// A session may also have a background save to look after between these checks.
+    #[never_panics]
+    #[unconfined]
+    pub fn look_or_pause(&mut self, turns: &Turns) -> bool {
+        let start = milliseconds();
+        self.has_changed() || self.pause(pause_after(milliseconds().saturating_sub(start)), turns)
     }
 
     /// It ends early, and says so, if a file that was edited lately is another one now.

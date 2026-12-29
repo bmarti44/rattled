@@ -90,8 +90,8 @@ pub fn run(
         next => next,
     };
     cleaned?;
-    build.saver.stop();
-    build.let_go(pool);
+    // A request already answered may still have a save due. It needs no compiled code.
+    let mut saver = build.let_go(pool);
     disk::note(&farewell(arguments, memory, &reason))?;
     // Memory can cross the limit just after an answer. Keep that answer and finish the same
     // wait, even if it had already read part of a line. Only a new request needs a process.
@@ -104,14 +104,22 @@ pub fn run(
                 thread::park();
             };
             if !result.map_err(|error| format!("error: can't use a standard stream: {error}"))? {
-                return if built { Ok(()) } else { Err(String::from("error: the last build failed")) };
+                if !built {
+                    return Err(String::from("error: the last build failed"));
+                }
+                saver.finish();
+                return Ok(());
             }
         }
         Next::Watching(mut watch) => {
-            watch.wait_for_change(&Turns::new());
+            let turns = Turns::new();
+            while !watch.look_or_pause(&turns) {
+                saver.go_on();
+            }
         }
         _ => {}
     }
+    saver.retire();
     match starter {
         Ok(starter) => apart::run(arguments, &starter, answered),
         Err(error) => Err(format!("error: this session can't go on, since {error}")),
@@ -210,7 +218,7 @@ impl Build {
                 thread::park_timeout(Duration::from_millis(MEMORY_PAUSE_MILLISECONDS));
             }
             let (warm, noted) = if memory.is_over() {
-                self.let_go(pool);
+                self.let_go(pool).retire();
                 (None, disk::note(&farewell(arguments, memory, &None)))
             } else {
                 (Some(self), Ok(()))
@@ -222,7 +230,7 @@ impl Build {
         // A failed helper has already reported the conflict. Wait for the next edit in that session.
         if !is_asked && !session.may_take_over(arguments.output) {
             if let Some(build) = warm {
-                build.let_go(pool);
+                build.let_go(pool).retire();
             }
             return Ok((None, Some(session)));
         }
@@ -357,7 +365,6 @@ impl Build {
                 return Next::Build;
             }
             if memory.is_over() {
-                self.saver.stop();
                 let mut found = Found::new();
                 for it in listed {
                     let Some(Some(kept)) = self.crates.get(it.position) else {
@@ -510,12 +517,13 @@ impl Build {
     /// Gives all memory back that it can.
     #[never_panics]
     #[unconfined]
-    fn let_go(self, pool: &Pool) {
+    fn let_go(self, pool: &Pool) -> Saver {
         let Build {
             crates,
             bases,
             offered,
             executable,
+            saver,
             ..
         } = self;
         parallel::drop_all(pool, crates);
@@ -524,6 +532,7 @@ impl Build {
         drop(executable);
         pool.dismiss_workers();
         std::alloc::release_kept();
+        saver
     }
 }
 
