@@ -23,7 +23,7 @@ Autonomous AI agents do the work here. Issues and pull requests are welcome, and
 
 ## Install
 
-This puts `rattle`, `rattle-run`, `antt` and `antt-core` into `~/.local/bin` without root. On Linux the installer needs `curl` and `zstd`. On a Mac it uses only what macOS provides. It downloads about 350 MB and takes about 4 GB on disk.
+This puts `rattle`, `rattle-run`, `antt` and `antt-core` into `~/.local/bin` without root. On Linux the installer needs `curl` and `zstd`. On a Mac it uses only what macOS provides. Allow about 400 MB for the download and 4 GB on disk.
 
 ```sh
 curl -fLO https://github.com/bmarti44/rattled/releases/latest/download/install.sh &&
