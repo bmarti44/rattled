@@ -33,7 +33,7 @@ kept=$XDG_CACHE_HOME/rattled/kept
 # The compiler. After the step that proves the program's functions, it counts AnTT's files in $files that this step made
 # anew, and does what a case has happen then. A case can also $PUT other files there before the step, and have them go $BACK
 # after $WAIT seconds, or when the step has ended. It lists its own path and the step's words in $WORDS, and what the step asks the system
-# about files in $CALLS.
+# about files in $CALLS, where $ASKS can be a program that asks for more before it becomes the step.
 cat > compiler/rattle << 'END'
 #!/bin/bash
 [ "$1" = theorem ] || exec "$RATTLE" "$@"
@@ -44,7 +44,7 @@ eval "${PUT:-}"
 [ -z "${WAIT:-}" ] || { sleep "$WAIT" && eval "$BACK"; } &
 status=0
 printf '%s\n' "$0" "$@" > "${WORDS:-/dev/null}"
-${CALLS:+strace -f -qq -y -e trace=%file -e signal=none -o "$CALLS"} "$RATTLE" "$@" || status=$?
+${CALLS:+strace -f -qq -y -e trace=%file -e signal=none -o "$CALLS"} ${ASKS:+"$ASKS"} "$RATTLE" "$@" || status=$?
 wait
 [ -n "${WAIT:-}" ] || eval "${BACK:-}"
 [ $status = 0 ] || exit $status
@@ -198,6 +198,8 @@ asked() {
 # words name, all of the release, and with strace what it asks for. A file that isn't there and a list of a folder, as FOLDER/*,
 # are covered if the nearest folder is, since its time changes with what comes there. A folder around one that is covered may
 # be asked for itself, but not for a list. How much memory is left, and such things, only say whether a step gets to its end.
+# The step reads its own program as /proc/self/exe, which is the compiler. AnTT calls an interface that it holds in memory
+# `/interface N`, and only looks whether that or its `long` lies in its cache. While there is no such folder, nothing is read.
 covered() {
   local it at folder folders own
   own=$(realpath .)
@@ -207,7 +209,7 @@ covered() {
   {
     sed 's/^[^=]*=//' words | while IFS= read -r it; do [ ! -e "$it" ] || printf '%s\n' "$it"; done
     find -L release/build/release -type f
-    [ -z "$all" ] || asked calls
+    [ -z "$all" ] || asked calls | sed "s|^/proc/self/exe\$|$(realpath "$RATTLE")|"
   } | xargs -d '\n' realpath -m -- | LC_ALL=C sort -u > paths
   declare -A files=() around=([/]=1)
   while IFS= read -r it; do
@@ -220,6 +222,7 @@ covered() {
   while IFS= read -r it; do
     [[ -z ${files[$it]:-} && $it != "$own"/.rattle-run.* && $it != /proc/* && $it != /sys/* ]] || continue
     if [ ! -f "$it" ]; then
+      [[ -e $it || ! $it =~ ^/interface\ [0-9]+(/long)?$ ]] || continue
       [[ ! -d $it || -z ${around[$it]:-} ]] || continue
       at=$it
       while [ ! -d "$at/" ]; do at=${at%/*}; done # at the top it is empty
@@ -242,10 +245,15 @@ if [ -n "$all" ]; then
     grep -qF "\"$(realpath libraries/own)/$it\"" calls || wrong "strace should have seen the step read $it"
   done
   without '"$rattle" "$release")' '"$rattle" "$release/logic.hashes" "$of_library"/*.{rti,rtc,contracts})'
-  script=release/lax covered 'with a key that lacks some' no
-  for it in library/std.contracts.below logic.checked/libraries; do
-    grep -qxF "$(realpath "libraries/own/$it")" missing || wrong "it should have missed $it"
+  echo planted > planted
+  printf '#!/bin/bash\ncat "%s" "/interface 0/x" "/interface x" /interfaces > /dev/null 2>&1\nexec "$@"\n' "$PWD/planted" > asks
+  chmod +x asks
+  ASKS=$PWD/asks script=release/lax covered 'with a key that lacks some, and a step that asks for more' no
+  for it in "$(realpath libraries/own/library/std.contracts.below)" "$(realpath libraries/own/logic.checked/libraries)" \
+    "$(realpath planted)" '/interface 0/x' '/interface x' /interfaces; do
+    grep -qxF -- "$it" missing || wrong "it should have missed $it"
   done
+  ! grep -xE '/interface [0-9]+(/long)?' missing || wrong 'these are only names'
   rm -rf "${kept:?}"
   run kept
   state=$(echo "$kept"/*/state)
