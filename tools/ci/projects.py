@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Builds other people's Rattle projects with two compilers, runs their tests, and compares.
 
+    projects.py library SIDE WORK CHECKOUT                       proves the library with one compiler, for all groups
     projects.py build GROUP GROUPS WORK UPSTREAM OURS [fresh]    builds one of GROUPS parts of projects.json
     projects.py compare FOLDER                                   says what differs in the results below FOLDER
     projects.py keep FOLDER RUN                                  keeps what passed with upstream's compiler in RUN's results
@@ -212,6 +213,25 @@ def parts(groups, before):
     return found
 
 
+def build_library(side, work, checkout):
+    """Proves the library, or takes what the job `library` proved, which is in the cache then. Bazel makes what isn't there."""
+    begun = time.monotonic()
+    shutil.copytree(checkout / "rattle/tests/outside", work / f"library-{side}")
+    found = build(work / f"library-{side}", checkout, work, f"library-{side}")
+    statuses = " ".join(result["status"] for result in found.values())
+    print("library", side, statuses, "in", round(time.monotonic() - begun), "seconds", flush=True)
+    return all(map(is_good, found.values()))
+
+
+def drop_damaged(cache):
+    """Bazel names a file of its cache by its content's hash, and doesn't look at that again when it takes one."""
+    for file in [*files(cache / "cas")]:
+        with file.open("rb") as content:
+            if hashlib.file_digest(content, "sha256").hexdigest() != file.name:
+                print("damaged, so it is made again:", file.name, flush=True)
+                file.unlink()
+
+
 def build_group(group, groups, work, upstream, ours, fresh=False):
     started, checkouts = time.monotonic(), {"upstream": Path(upstream), "ours": Path(ours)}
     before, now = kept_results(), made_from(checkouts["upstream"])
@@ -222,13 +242,12 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
     again = {number: why_again(project, before, now) or (LACKS if lacks[number] else "") for number, project in mine}
     if fresh:
         again = dict.fromkeys(again, "asked for")
-    # This proves the library first, so that no project's time goes into it. The others find it in the cache.
+    # The library comes first, so that no project's time goes into it. The others find it in the cache.
+    drop_damaged(work / "cache")
     for side, checkout in checkouts.items():
         if side == "upstream" and not any(again.values()):
             continue
-        shutil.copytree(checkout / "rattle/tests/outside", work / f"library-{side}")
-        found = build(work / f"library-{side}", checkout, work, f"library-{side}")
-        print("library", side, *(result["status"] for result in found.values()), flush=True)
+        build_library(side, work, checkout)
     library = set(files(work / "cache"))
     for number, project in mine:
         result = {**project, LACKS: lacks[number]}
@@ -430,6 +449,9 @@ if __name__ == "__main__":
     verb, *words = sys.argv[1:] or [""]
     if verb == "build" and (len(words) == 5 or words[5:] == ["fresh"]):
         build_group(int(words[0]), int(words[1]), Path(words[2]), *words[3:5], fresh=len(words) == 6)
+    elif verb == "library" and len(words) == 3:
+        Path(words[1], "results").mkdir()
+        sys.exit(not build_library(words[0], *map(Path, words[1:])))
     elif verb == "compare" and len(words) == 1:
         sys.exit(not compare(words[0]))
     elif verb == "keep" and len(words) == 2:
