@@ -69,7 +69,8 @@ fn main() {
     );
 
     // Its atomics never become plain, so they aren't to blame.
-    let threads = &named("counter", &pool).expect("it compiles");
+    let programs = named(&["counter"], &pool);
+    let threads = &programs[0];
     let ids = instances(threads, WHOLE_PROGRAM, &pool);
     report(
         "whole O3, clashing, with threads",

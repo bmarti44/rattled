@@ -27,13 +27,8 @@ pub fn written() -> Vec<Program> {
     with_hints(whole_programs::written(&Pool::new(1)))
 }
 
-/// The programs with these names, in this order. No other is compiled.
 pub fn named(names: &[&str]) -> Vec<Program> {
-    let (pool, mut programs) = (Pool::new(1), Vec::new());
-    for &name in names {
-        programs.push(whole_programs::named(name, &pool).expect("it compiles"));
-    }
-    with_hints(programs)
+    with_hints(whole_programs::named(names, &Pool::new(1)))
 }
 
 pub fn with_thread_locals() -> Vec<Program> {
