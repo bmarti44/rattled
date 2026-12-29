@@ -6,8 +6,10 @@
 # It needs the network and half an hour.
 
 set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+[ "$(uname -m)" != aarch64 ] || exec "$here/ordered.sh"
 # shellcheck source=common.sh
-source "$(dirname "$(realpath "$0")")/common.sh"
+source "$here/common.sh"
 
 gives //tests/prover/axioms/digits "executable: none"
 grep -qF "Only rely on them from a program with its own verdict." "$work/output"

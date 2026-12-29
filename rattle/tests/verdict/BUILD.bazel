@@ -11,6 +11,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
         srcs = [name + ".sh"],
         data = [
             "common.sh",
+            "ordered.sh",
             "target.sh",
             "//:bootstrapped",
         ],
