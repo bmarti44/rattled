@@ -19,6 +19,7 @@ pub fn mark(what: &str) {
         let (faults, own, systems) = USAGE.get().map_or((0, 0, 0), |it| it());
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let at = now.map_or(0.0, |it| it.as_secs_f64());
-        eprintln!("phase\t{what}\t{at:.4}\t{faults}\t{own}\t{systems}");
+        let line = format!("phase\t{what}\t{at:.4}\t{faults}\t{own}\t{systems}\n");
+        _ = std::io::Write::write_all(&mut std::io::stderr(), line.as_bytes());
     }
 }

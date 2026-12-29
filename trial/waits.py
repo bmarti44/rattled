@@ -42,7 +42,9 @@ class Process:
 
     def marks(self):
         found = []
-        for line in self.said.read_text(errors="replace").splitlines():
+        # (the last line may be half written)
+        whole = self.said.read_text(errors="replace").rpartition("\n")[0]
+        for line in whole.splitlines():
             if line.startswith("phase\t"):
                 _, what, at, *others = line.split("\t")
                 found.append((what, float(at), *map(int, others)))

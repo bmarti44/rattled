@@ -117,6 +117,7 @@ def compare(what, ours, theirs):
         return
     SAME[0] = False
     print(f"   {what}: DIFFERS from a fresh step's: ok {ours[0]} and {theirs[0]}, theorem of {len(ours[2])} and {len(theirs[2])} bytes")
+    print(f"      the theorems' bytes are {'the same' if ours[2] == theirs[2] else 'NOT the same'}")
     print(f"      session said: {ours[1][:1500]}\n      fresh said: {theirs[1][:1500]}")
 
 
