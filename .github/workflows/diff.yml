@@ -1,24 +1,113 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# Timing trial. A single named target exercises the handshake. This supplies no merge evidence.
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  compiler:
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: read # to find what an earlier run built
+      contents: read
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+      built_with: ${{ steps.build.outputs.built_with }}
+      antt: ${{ steps.build.outputs.antt }}
+      antt_name: ${{ steps.build.outputs.antt_name }}
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get its compiler
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKED_BY: ''
+          # A release's evidence comes from main or from a tag, and there the compiler is made in this run. So it is if
+          # somebody starts all jobs again, since the finished one may be why the first attempt failed.
+          MODE: >-
+            ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished' || '' }}
+        run: |
+          if [ "$CHECKED_BY" ]; then
+            echo "error: checked_by requires named targets"
+            exit 1
+          fi
+          image=$(tools/ci/compiler-inputs image)
+          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt_name=antt-$image" >> "$GITHUB_OUTPUT"
+          tools/ci/get-compiler . "$MODE"
+          [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
+          [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
+          sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          # If no earlier run has AnTT as Bazel built it, each of the jobs that need it builds its own.
+          if [ "$MODE" ] && tools/ci/earlier.py "antt-$image" rattle/build antt; then
+            echo "antt=$(sha256sum < rattle/build/antt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Hand the compiler to the other jobs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: |
+            rattle/build/rattle
+            rattle/build/antt
+          retention-days: 7
+
+  same-compiler:
+    name: Rebuild timing trial
+    if: ${{ !cancelled() }} # so it is red, not skipped, without a compiler
+    needs: compiler # it asks for the end of the tests' first part itself, or it might have to wait for a machine then
+    runs-on: ubuntu-24.04 # also if there is a machine
+    timeout-minutes: 120
+    permissions:
+      actions: read # to see this attempt's steps in test and macos-std, and what test kept
+      contents: read
+    steps:
+      - name: Fail unless each job that this one needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make the compiler again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAST: ${{ needs.compiler.outputs.built_with }}
+        run: |
+          git worktree add --quiet --detach "$RUNNER_TEMP/again"
+          tools/ci/get-compiler "$RUNNER_TEMP/again" "" "$LAST"
+
+      - name: Compare the compiler with the one that the tests run with
+        env:
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+        run: |
+          [ "$(sha256sum < "$RUNNER_TEMP/again/rattle/build/rattle")" = "$SHA256  -" ] || {
+            echo "error: the tests ran with another, $SHA256. If you start all jobs again, the first makes its own"
+            exit 1
+          }
+          echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Wait for the first part of the tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/before_a_merge.py wait
+
+  macos-std:
+    needs: compiler
+    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
     steps:
       - name: Get the commit
@@ -26,27 +115,115 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Get main
+      - run: tools/ci/make-room 32
+
+      # This independent rebuild needs the four processors while the other machine is making the compiler.
+      # Finish it before fetching or running anything from another job. A merge waits for the comparison step.
+      - name: Make AnTT again
+        run: |
+          unset GH_TOKEN
+          cd rattle
+          bazelisk build --noshow_progress @antt_src//:antt
+
+      - name: Keep the AnTT that this run built
+        if: ${{ !needs.compiler.outputs.antt }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ needs.compiler.outputs.antt_name }}
+          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
+          retention-days: 7
+
+      - name: Compare AnTT with the one that the tests run with
+        env:
+          SHA256: ${{ needs.compiler.outputs.antt }}
+        run: |
+          made=$(sha256sum < rattle/bazel-bin/external/+antt_src+antt_src/antt)
+          if [ -z "$SHA256" ]; then
+            echo "Each job builds AnTT from source. Here it gave $made" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$made" = "$SHA256  -" ]; then
+            echo "Made again, AnTT has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "error: the tests ran with another AnTT, $SHA256. If you start all jobs again, each builds its own"
+            exit 1
+          fi
+
+      - name: Get its compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: compiler
+
+      - name: Take it if it is the right one
+        env:
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+          ANTT: ${{ needs.compiler.outputs.antt }}
+        run: tools/ci/take-compiler compiler
+
+      - name: Build the one for macOS
+        working-directory: rattle
+        run: |
+          build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
+          "${build[@]}" //compiler/cli/rattle:rattle_image
+          install bazel-bin/compiler/cli/rattle/rattle_image build/image
+          "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
+          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
+
+      - name: Prove
+        run: |
+          macos=(--define=target=aarch64-macos --define=library=macos)
+          # The test has the list of folders that a reader has to trust, here with macOS's part. Elsewhere it runs with Linux's.
+          targets=(//library/std //logic/generated:trusted_test)
+          # They have no expected output, so they can't stand in rattle/targets/aarch64-macos/tests/programs.txt.
+          targets+=(//tests/programs/save:save //tests/programs/replace:replace //tests/programs/replace/durable:durable
+            //compiler/cli/sparse/tests/whole_file:whole_file.proved
+            //tests/runner/headers:headers_test_harness //tests/runner/headers:headers_test_io_harness)
+          tools/ci/measure.py macos-std tools/ci/tests.py 1 1 "${macos[@]}" "${targets[@]}"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: macos-std # not a part, since std is also in one, with Linux's files
+          path: |
+            results-*.json
+            macos-std.json
+            profile-*.gz
+
+  sample:
+    name: test (1)
+    needs: compiler
+    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
+    timeout-minutes: 120
+    steps:
+      - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: main
-          path: main
 
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+
+      - name: Get its compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: compiler
+
+      - name: Take it if it is the right one
         env:
-          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+          ANTT: ${{ needs.compiler.outputs.antt }}
+        run: tools/ci/take-compiler compiler
+
+      - name: Test what a merge waits for
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          tools/ci/tests.py 1 1 //tests/unproved:refusals_test
+          mv results-1-of-1.json first.json
+          echo '[]' > later.json
+      - name: Tell the job `before a merge`
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: first
+          overwrite: true
+          path: |
+            first.json
+            later.json
