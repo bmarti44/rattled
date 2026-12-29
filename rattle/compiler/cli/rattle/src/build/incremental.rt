@@ -184,6 +184,14 @@ impl Build {
             (warm, thread.is_ok_and(|it| it.join()), noted)
         });
         noted?;
+        // Without a new request, a transfer may replace only the program of the last answer.
+        // A failed helper has already reported the conflict. Wait for the next edit in that session.
+        if !is_asked && !session.may_take_over(arguments.output) {
+            if let Some(build) = warm {
+                build.let_go(pool);
+            }
+            return Ok((None, Some(session)));
+        }
         if let Some(build) = &mut warm {
             build.executable.published = session.published;
             // Files may have changed since this process read them.
