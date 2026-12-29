@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""How ./dev check --mac-compiler handles edits and test failures. No native build here."""
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import check
+import mac_compiler
+from test_without_verdicts import runner
+
+
+class Compiler(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name).resolve()
+        self.root = self.home / "checkout"
+        self.seed = self.home / "pair"
+        self.seed.mkdir()
+        for name in ("rattle", "rattle.dylib"):
+            (self.seed / name).write_bytes(b"original")
+            (self.seed / name).chmod(0o755)
+        (self.root / "rattle/build").mkdir(parents=True)
+        (self.root / "rattle/build/rattle").symlink_to(self.seed / "rattle")
+        (self.root / "rattle/compiler").mkdir()
+        (self.root / "rattle/compiler/source.rt").write_text("edited")
+        (self.root / "rattle/new.rt").symlink_to("compiler/source.rt")
+        names = ["rattle/compiler/source.rt", "rattle/new.rt", "rattle/gone.rt"]
+        self.tree = SimpleNamespace(root=self.root, names=mock.Mock(return_value=names), changed=names, git=lambda *_: "")
+
+    def invoke(self, run):
+        with (
+            mock.patch.object(mac_compiler.sys, "platform", "darwin"),
+            mock.patch.object(mac_compiler.platform, "machine", return_value="arm64"),
+            mock.patch.dict(os.environ, TOKEN="private"),
+            mock.patch.object(subprocess, "run", side_effect=run),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            return mac_compiler.check(self.tree)
+
+    def test_the_pair_and_the_edits_stay_as_they_were(self):
+        steps = []
+
+        def run(command, *, cwd, env, check, **_):
+            self.assertTrue(check)
+            self.assertNotIn("TOKEN", env)
+            steps.append(command[-1])
+            if command[-1] == "shutdown":
+                self.assertEqual(cwd, self.copy / "rattle")
+                return
+            self.copy = cwd
+            self.assertNotEqual(cwd, self.root)
+            self.assertEqual((cwd / "rattle/new.rt").read_text(), "edited")
+            self.assertTrue((cwd / "rattle/new.rt").is_symlink())
+            self.assertFalse((cwd / "rattle/gone.rt").exists())
+            for name in ("rattle", "rattle.dylib"):
+                file = cwd / "rattle/build" / name
+                self.assertEqual(file.read_bytes(), b"original" if steps[-1] in ("build", "library") else b"rebuilt")
+                if steps[-1] == "library":
+                    file.write_bytes(b"rebuilt")
+            if steps[-1] == "1/1":
+                self.assertEqual(command[-2], "compiler")
+                (cwd / "rattle/new.rt").write_text("temporary")
+            return subprocess.CompletedProcess(command, 0, stdout="done")
+
+        self.assertEqual(self.invoke(run), [])
+        self.tree.names.assert_called_once_with("ls-files", "--cached", "--others", "--exclude-standard")
+        self.assertEqual(steps, ["build", "library", "--version", "1/1", "shutdown"])
+        self.assertFalse(self.copy.exists())
+        self.assertEqual((self.root / "rattle/compiler/source.rt").read_text(), "edited")
+        for name in ("rattle", "rattle.dylib"):
+            self.assertEqual((self.seed / name).read_bytes(), b"original")
+
+    def test_a_failed_build_cant_go_on_to_the_tests(self):
+        steps = []
+
+        def fail(command, **_):
+            steps.append(command[-1])
+            if command[-1] == "library":
+                raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 0, stdout="done")
+
+        self.assertIn("library", self.invoke(fail)[0])
+        self.assertEqual(steps, ["build", "library", "shutdown"])
+
+    def test_the_wrong_machine_a_link_out_or_a_missing_library(self):
+        with mock.patch.object(mac_compiler.sys, "platform", "linux"):
+            self.assertIn("Apple Silicon", mac_compiler.check(self.tree)[0])
+        link = self.root / "rattle/new.rt"
+        link.unlink()
+        link.symlink_to("../../pair/rattle")
+        self.assertIn("out of the copy", self.invoke(self.fail)[0])
+        (self.seed / "rattle.dylib").unlink()
+        self.assertIn("rattle.dylib", self.invoke(self.fail)[0])
+
+    def test_only_on_request_and_after_the_rules(self):
+        with (
+            mock.patch.object(check.pinned, "missing", return_value=[]),
+            mock.patch.object(check, "Tree", return_value=self.tree),
+            mock.patch.object(check, "RULES", []),
+            mock.patch.object(check.pinned, "state", return_value=self.home),
+            mock.patch.object(mac_compiler, "check", return_value=[]) as run,
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(check.main(), 0)
+            self.assertEqual(check.main(tests=False, mac=True), 0)
+            run.assert_not_called()
+            self.assertEqual(check.main(mac=True), 0)
+            run.assert_called_once_with(self.tree)
+            self.assertIn("proofs and tests that run no program", output.getvalue())
+            run.return_value = ["failed to build"]
+            self.assertEqual(check.main(mac=True), 1)
+            self.assertIn("Again: ./dev check --mac-compiler", output.getvalue())
+
+
+class Programs(unittest.TestCase):
+    def trial(self, status="PASSED", runs=1, message="error: refused", empty=False):
+        good, bad = "//compiler/base:run", "//compiler/backend:run"
+        labels = [bad, "//library:run"]
+        if not empty:
+            labels.append(good)
+        rules = [dict(name=name, ruleClass="_crate_test", attribute=[]) for name in labels]
+        rules.append(dict(name="//compiler/base:proof", ruleClass="_theorem_test", attribute=[]))
+        lines = [json.dumps({"rule": rule}) for rule in rules]
+
+        def test(labels, *options):
+            if not labels:
+                return {}
+            if labels == [bad]:
+                refused = {"status": "FAILED", "runs": 1, "log": [message]}
+                return {bad: refused, "bazelisk test": {"status": "EXIT CODE 3"}}
+            self.assertEqual(labels, [good])
+            self.assertIn("--nocache_test_results", options)
+            return {good: {"status": status, "runs": runs}}
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.dict(os.environ, GITHUB_STEP_SUMMARY=""),
+            mock.patch.multiple(runner, ON_MACOS=True, FEWER={}, test=test, Path=Path(folder).__truediv__),
+            mock.patch.object(runner, "missing", return_value=({bad: "error: refused"}, ())),
+            mock.patch.object(runner, "get_gnu") as install,
+            mock.patch.object(runner, "query", return_value=lines),
+            mock.patch.object(runner, "without_verdicts"),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaises(SystemExit) as ended,
+        ):
+            runner.main("compiler", "1/1")
+        install.assert_called_once_with(install=False)
+        return ended.exception.code
+
+    def test_each_program_runs_or_shows_its_own_refusal(self):
+        self.assertFalse(self.trial())
+        self.assertTrue(self.trial(status="BUILT"))
+        self.assertTrue(self.trial(runs=0))
+        self.assertTrue(self.trial(message="error: something else"))
+        self.assertIn("no tests", self.trial(empty=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

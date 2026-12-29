@@ -40,6 +40,8 @@ jobs:
         run: python3 -B tools/dev/test_without_verdicts.py
       - name: Test that no test is lost when ARM64's machines divide them
         run: python3 -B tools/dev/test_parts_on_arm64.py
+      - name: Test how a Mac checks an edited compiler
+        run: python3 -B tools/dev/test_mac_compiler.py
 
       # Bazel runs it too, but only in a full run. A Mac lacks the tools for it.
       - name: Test that no spec names a module of a crate's lemmas/, if something in rattle/ changes
