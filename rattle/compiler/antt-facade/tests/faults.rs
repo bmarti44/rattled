@@ -224,6 +224,42 @@ fn bytes_of_a_module_with_several_levels() {
     }
 }
 
+#[test]
+fn constructors_can_share_a_name_across_levels() {
+    let build = |exported, at, a| {
+        let mut module = Module::default();
+        module.take_level();
+        for (floor, ty) in [(0, "A"), (1, "B")] {
+            module.set_signature(Signature::above(Level::number(floor)));
+            let mut constructors = Fields::default();
+            constructors.push(if ty == "A" { a } else { "only" }, global("Own", ty));
+            module.define(ty, Term::Universe(0), Term::Data(constructors), false, floor);
+        }
+        module.set_signature(Signature::above(Level::number(at)));
+        module.define("first", global("Own", "A"), global("Own", "only"), false, 2);
+        module.define("second", global("Own", "B"), global("Own", "only"), false, 3);
+        let mut project = project_of(module, "");
+        if exported {
+            project.export(&path("Own"));
+        }
+        check(project, "shared-across-levels")
+    };
+    for exported in [false, true] {
+        for at in [2, 1] {
+            // First both constructors are imported. Then one is in the piece that uses them.
+            let accepted = || {
+                let report = build(exported, at, "only");
+                assert!(report.is_accepted(), "exported = {exported}, floor = {at}: {:?}", report.error(0));
+            };
+            accepted();
+            let broken = build(exported, at, "other");
+            assert!(!broken.is_accepted());
+            assert_eq!(broken.error(0).location_id(), 2);
+            accepted();
+        }
+    }
+}
+
 /// The module is divided, so its root has only lines that pass items on.
 #[test]
 fn an_edit_of_what_is_passed_on_is_seen() {

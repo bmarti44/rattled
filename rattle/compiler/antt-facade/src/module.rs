@@ -220,8 +220,8 @@ pub struct Module {
     pub(crate) floor: u32,
     /// Its definitions have further levels, and each takes the logic's as one of its own.
     pub(crate) has_no_line: bool,
-    /// In such a piece, the items that it cites of the pieces below it, each with antt's name for its piece.
-    pub(crate) below: BTreeMap<String, String>,
+    /// The pieces below this one that declare each cited name. Constructors can share one.
+    pub(crate) below: BTreeMap<String, Vec<String>>,
     /// Other modules' items that it takes from the pieces that declare them, each with antt's name for its piece.
     pub(crate) direct: BTreeMap<(Path, String), String>,
     /// Of each cited item that has further levels.
@@ -590,7 +590,7 @@ impl Module {
             })
         };
         uses.extend(self.passed_on.iter().filter_map(pass_on));
-        let pieces = self.below.values().chain(self.direct.values());
+        let pieces = self.below.values().flatten().chain(self.direct.values());
         let imports = BTreeSet::from_iter(self.imports.values().chain(pieces));
 
         let sums = self.definitions.iter().map(Definition::sum_of_terms);

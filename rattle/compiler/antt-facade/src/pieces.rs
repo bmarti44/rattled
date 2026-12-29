@@ -135,8 +135,7 @@ impl Pieces {
         for (definition, number) in definitions.into_iter().zip(numbers) {
             let own = format!("{start}{number}");
             if (MOST_PIECES..ALONE).contains(&number) {
-                let placed = definition.names().map(|item| (item.clone(), own.clone()));
-                module.below.extend(placed);
+                place_names(module, definition.names(), &own);
             }
             let piece = pieces.entry(own).or_insert_with(|| module.with_no_items());
             piece.definitions.push(definition);
@@ -282,12 +281,21 @@ pub(crate) fn name_by_place(
         let whole = || BTreeMap::from([(start, piece)]);
         for (own, part) in divided.map_or_else(whole, |it| it.all) {
             let names = part.definitions.iter().flat_map(Definition::names);
-            let placed = names.map(|item| (item.clone(), own.clone()));
-            module.below.extend(placed);
+            place_names(module, names, &own);
             pieces.insert(own, part);
         }
     }
     pieces
+}
+
+/// A name can have several constructors, also in the same piece. Ask each piece once.
+fn place_names<'a>(module: &mut Module, items: impl Iterator<Item = &'a String>, piece: &str) {
+    for item in items {
+        let pieces = module.below.entry(item.clone()).or_default();
+        if !pieces.iter().any(|it| it == piece) {
+            pieces.push(piece.to_string());
+        }
+    }
 }
 
 /// Gives a piece what its module knows of its snippets and of the items that it cites. So it imports only the
@@ -297,8 +305,8 @@ fn copy_needed(module: &Module, piece: &mut Module) {
     let mut seen = HashSet::with_hasher(FixedState::default());
     let cited = piece.definitions.iter().flat_map(Definition::cited);
     for (path, item, _) in cited.filter(|it| seen.insert(ptr::from_ref(*it))) {
-        if let Some(name) = module.below.get(item).filter(|_| *path == module.path) {
-            piece.below.insert(item.clone(), name.clone());
+        if let Some(names) = module.below.get(item).filter(|_| *path == module.path) {
+            piece.below.insert(item.clone(), names.clone());
         }
 
         let key = (path.clone(), item.clone());
