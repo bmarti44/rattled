@@ -286,7 +286,7 @@ impl Session {
         if !watches {
             return wait_for_line().map_err(|error| format!("error: can't use a standard stream: {error}"));
         }
-        Ok(!self.watch.is_empty() && self.watch.wait_for_change(turns))
+        Ok(!self.watch.is_empty() && self.watch.wait_for_change(turns, None))
     }
 
     /// How the session ends, if this is its last answer.
