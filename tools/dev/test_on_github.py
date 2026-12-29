@@ -122,14 +122,35 @@ class OnGithub(unittest.TestCase):
 
     def test_one_machine_proves_no_two_compilers(self):
         tests, group = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS], ["//compiler:verdicts"]
-        for named, needed in ((tests, [[test] for test in tests]), (group, [group] * 3)):
+        for named, below in ((tests, upstream.COMPILERS), (group, upstream.COMPILERS[1:]), (tests[:1], upstream.COMPILERS[:1])):
             rules = {label: rule("_verdict_test") for label in named}
             for options in ([], ["--norun_validations"]):
-                query = mock.Mock(side_effect=needed)
-                with mock.patch.multiple(upstream, all_targets=lambda named, rules=rules: rules, features=set, query=query):
-                    self.assertIn("no room", upstream.main(1, 1, *options, *named))
+                known = {"all_targets": lambda named, rules=rules: rules, "features": mock.Mock(return_value=set())}
+                query = mock.Mock(return_value=[*below])
+                with mock.patch.multiple(upstream, **known, query=query, hoped=mock.Mock(side_effect=InterruptedError)):
+                    if len(below) > 1:
+                        self.assertIn("no room", upstream.main(1, 1, *options, *named))
+                    else:
+                        self.assertRaises(InterruptedError, upstream.main, 1, 1, *options, *named)
+                query.assert_called_once()  # of what lies below the named ones, and not of all targets
+                self.assertTrue(query.call_args[0][0].endswith(f" intersect deps(set({' '.join(named)}))"))
         with mock.patch.object(upstream, "query", side_effect=[["//not:asked_for"], tests, []]):
             self.assertEqual([*upstream.users({*tests[:2]}).values()], [set(), {*tests[:2]}, set()])
+
+    def test_a_query_over_many_targets_is_no_argument(self):
+        labels, asked = [f"//tests/some/folder/of/tests:number_{n}_test" for n in range(7000)], []
+
+        def bazel(command, **_):
+            file = next(word.partition("=")[2] for word in command if word.startswith("--query_file="))
+            asked.append((max(map(len, command)), Path(file).read_text(encoding="utf-8")))
+            return mock.Mock(stdout=f"{upstream.COMPILERS[0]}\n")
+
+        with mock.patch.object(upstream.subprocess, "run", bazel):
+            self.assertEqual(upstream.compilers_below(labels), [upstream.COMPILERS[0]])
+        longest, expression = asked[0]
+        self.assertGreater(len(expression), 131072)  # as much as Linux takes in one argument
+        self.assertLess(longest, 1000)
+        self.assertIn(f"deps(set({' '.join(labels)}))", expression)
 
     def main(self, *words, tags=()):
         """What a run of these words says, where no target needs a whole compiler and Bazel does nothing."""
