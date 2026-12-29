@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it compiles only the programs that it uses.
 
 //! A build that an optimization fails is tried again without it. Here the assembly takes the ids that
 //! the new functions would get.
@@ -12,7 +13,7 @@ use mir_library::{Bodies, Library};
 use o3_worker::Worker;
 use object::{Code, Contents, Declaration, Definition, Symbol};
 use pool::Pool;
-use program_corpus::{Program, budget, exposed, input_of, worker, written};
+use program_corpus::{Program, budget, exposed, input_of, named, worker};
 use specializer::{Policy, Session};
 
 /// New functions take their ids from these.
@@ -68,11 +69,7 @@ fn main() {
     );
 
     // Its atomics never become plain, so they aren't to blame.
-    let programs = written(&pool);
-    let threads = programs
-        .iter()
-        .find(|it| it.name.as_str() == "counter")
-        .expect("it compiles");
+    let threads = &named("counter", &pool).expect("it compiles");
     let ids = instances(threads, WHOLE_PROGRAM, &pool);
     report(
         "whole O3, clashing, with threads",
