@@ -506,7 +506,11 @@ extern "C" fn has_room() -> bool {
             return false;
         }
     }
-    true
+    // Like the command, the host removes its last result once it has checked the output name.
+    match std::fs::remove_file(in_temp("made")) {
+        Ok(()) => true,
+        Err(why) => why.kind() == std::io::ErrorKind::NotFound,
+    }
 }
 
 extern "C" fn has_more() -> bool {
