@@ -1,52 +1,35 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
-name: Diff
-
-on:
-  workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
+name: Check the target's copy of the library for variants
+on: workflow_dispatch
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
+  actions: read
 jobs:
-  diff:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+  prove:
+    timeout-minutes: 180
+    runs-on: ubuntu-24.04-arm
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          name: compiler-for-arm64
+          path: rattle/build
+          run-id: 52605547402
+          github-token: ${{ github.token }}
+      - name: Check the very compiler and its image from main
+        working-directory: rattle/build
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          sha256sum --check <<'SUMS'
+          1125c965a72bc8320ac2492fd5bc4a52f00c46ade8e191b6c2e0b506f5cb02fe  image
+          4ee82d890a04dbfa45fdb05ac44f808e402eac03580febcc1b80d1dd53259b28  whole
+          e2788904ea80f9f63f2034e417cb7ef23a4c93dfbd08319e63910d0a29ecfa2b  whole.ordered
+          SUMS
+          install whole rattle
+          install whole.ordered rattle.ordered
+      - run: tools/ci/make-room 32
+      - name: Recheck 2/3 and compare the exact source of the architecture
+        working-directory: rattle
+        run: |
+          bazelisk test --test_env=VARIANTS=2/3 --test_output=all --nocache_test_results //tests/programs:variants_test
+          cmp targets/cpu/arm64/std/src/env/processor.rt bazel-bin/tests/made/standard/instead/std/src/env/processor.rt
