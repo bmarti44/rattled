@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe definitions and hold back libraries. Private modules are divided
-// in libraries of their own.
+// Changed by the Rattled project: a check can describe definitions and hold back libraries. Private modules that an
+// interface cannot name can be divided in libraries of their own.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -353,8 +353,34 @@ impl Project {
         project
     }
 
+    /// The bytes of an interface can name private items too. Keep their pieces under their original names.
+    /// Work backwards since a library can only import earlier ones. An author's text may name any of those.
+    fn names_in_interfaces(&self) -> BTreeSet<String> {
+        let mut reached = self.exports.clone();
+        for (index, library) in self.libraries.iter().enumerate().rev() {
+            if !reached.contains(&library.name) {
+                continue;
+            }
+            if !library.has_no_text() {
+                reached.extend(self.libraries[..index].iter().map(|it| it.name.clone()));
+                break;
+            }
+            reached.extend(library.imported());
+        }
+        // The check refuses an interface that has anything of such a library.
+        reached.retain(|name| !self.held_back.get(name).is_some_and(BTreeSet::is_empty));
+        reached
+    }
+
     /// Returns the bounds that a later check may need.
-    pub(crate) fn divide_by_floor(&mut self, threads: usize) -> Floors {
+    pub(crate) fn divide(&mut self, threads: usize) -> Floors {
+        let kept = self.names_in_interfaces();
+        let floors = self.divide_by_floor(threads, &kept);
+        self.divide_large_modules(threads, &kept);
+        floors
+    }
+
+    fn divide_by_floor(&mut self, threads: usize, kept: &BTreeSet<String>) -> Floors {
         let mut floors = std::mem::take(&mut self.floors);
         let (mut private, mut written) = (BTreeSet::new(), BTreeSet::new());
         let mut small = BTreeSet::new();
@@ -410,9 +436,9 @@ impl Project {
             {
                 *layered = Some(library.beside(layers_of(&library.name), layers));
                 library.divide(rest);
-            } else if is_private {
+            } else if is_private && !kept.contains(&library.name) {
                 *layered = Pieces::private_by_level(&library.name, module, threads).map(|it| library.set_apart(it));
-            } else if let Some(pieces) = Pieces::by_level(&library.name, module, false, threads) {
+            } else if let Some(pieces) = Pieces::by_level(&library.name, module, is_private, threads) {
                 library.divide(pieces);
             }
         });
@@ -472,16 +498,25 @@ impl Project {
     /// An exported module isn't divided like this. A piece is part of its items' names in an interface, so
     /// a new definition could rename others, and change the interfaces of later checks that don't use it.
     /// Nor is one whose definitions are computed, since those are found by their names.
-    pub(crate) fn divide_large_modules(&mut self, threads: usize) {
+    fn divide_large_modules(&mut self, threads: usize, kept: &BTreeSet<String>) {
         for index in (0..self.libraries.len()).rev() {
             let library = &mut self.libraries[index];
             if let Source::Module(module) = &mut library.source
                 && !self.exports.contains(&library.name)
                 && self.computed.iter().all(|(own, _)| *own != library.name)
-                && let Some(pieces) = Pieces::take(&library.name, module, threads)
             {
-                let pieces = library.set_apart(pieces);
-                self.add_layers(index, pieces);
+                let apart = !kept.contains(&library.name);
+                let name = if apart { layers_of(&library.name) } else { library.name.clone() };
+                let Some(pieces) = Pieces::take(&name, module, threads) else {
+                    continue;
+                };
+                if apart {
+                    let split = pieces.apart_from(module);
+                    let pieces = library.set_apart(split);
+                    self.add_layers(index, pieces);
+                } else {
+                    library.divide(pieces);
+                }
             }
         }
     }

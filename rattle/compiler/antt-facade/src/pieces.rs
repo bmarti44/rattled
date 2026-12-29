@@ -3,9 +3,9 @@
 // Changed by the Rattled project: a private module's pieces are in a library that is set apart.
 
 //! Divides a generated module into pieces. The module passes on all their items, so whoever imports it sees
-//! the same definitions under the same names. An exported module's pieces are its private children. A private
-//! module's are in a library of their own, as layers are, which no author can name. But a generated library
-//! with no author's text may see it, and takes each item from its piece (`pieces/direct.rs`).
+//! the same definitions under the same names. Where an interface may name the pieces, they are the module's
+//! private children. Otherwise they are in a library of their own which no author can name. A private generated
+//! library without an author's text may see it, and takes each item from its piece (`pieces/direct.rs`).
 //!
 //! A large module is divided since antt mostly checks a module on one thread. Such a piece cites only
 //! earlier ones. One whose definitions differ in their levels is divided by those, since antt takes a bound
@@ -100,11 +100,9 @@ impl Pieces {
         }
     }
 
-    /// Takes a private module's definitions, unless it has too few. `name` is antt's own name for it. Returns the
-    /// pieces for the library that is set apart, and what passes their items on.
-    pub(crate) fn take(name: &str, module: &mut Module, threads: usize) -> Option<(Pieces, Pieces)> {
-        let pieces = Pieces::take_as(&format!("{}{PIECE}", layers_of(name)), module, threads)?;
-        Some(pieces.apart_from(module))
+    /// Takes a private module's definitions, unless it has too few. `name` is antt's own name for the library.
+    pub(crate) fn take(name: &str, module: &mut Module, threads: usize) -> Option<Pieces> {
+        Pieces::take_as(&format!("{name}{PIECE}"), module, threads)
     }
 
     /// The same, unless no definition has a bound or a further level.
@@ -118,7 +116,7 @@ impl Pieces {
     }
 
     /// Of pieces that hold all of the module.
-    fn apart_from(mut self, module: &Module) -> (Pieces, Pieces) {
+    pub(crate) fn apart_from(mut self, module: &Module) -> (Pieces, Pieces) {
         let mut rest = Pieces::new(BTreeMap::new(), module);
         self.passed_on.clear();
         for (piece, has_line, items) in self.below("") {
