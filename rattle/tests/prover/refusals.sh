@@ -14,8 +14,23 @@ hashes=$LOGIC_HASHES
 tracking=(--untracked)
 logic=("${libraries[@]}")
 
+# With the real list, a step takes the logic as the build checked it. With any other, it checks what differs by itself.
 run() {
-  "$RATTLE" "$1" --crate-name app --library-crates app --threads 8 --output "$work/$1" "${logic[@]}" --logic-hashes "$hashes" "${tracking[@]}" "${@:2}"
+  local checked=()
+  [ "$hashes" != "$LOGIC_HASHES" ] || [ "$1" = logic ] || checked=(--checked-logic "$CHECKED_LOGIC")
+  "$RATTLE" "$1" --crate-name app --library-crates app --threads 8 --output "$work/$1" "${logic[@]}" --logic-hashes "$hashes" \
+    "${checked[@]}" "${tracking[@]}" "${@:2}"
+}
+
+# start_from_checked STEP...: these find what the build checked beside their output, and so check only what differs.
+start_from_checked() {
+  local folder
+  for folder; do
+    [ "$folder" = logic ] || folder+=.cache
+    mkdir -p "$work/$folder"
+    cp -RL "$CHECKED_LOGIC/." "$work/$folder"
+    chmod -R u+w "$work/$folder"
+  done
 }
 
 step() {
@@ -781,6 +796,7 @@ dependency() {
     --checked-logic "$work/logic" "${tracking[@]}" "${@:3}" "$work/lib.rt"
 }
 
+start_from_checked logic
 run logic
 dependency contracts 'pub fn old() {}'
 dependency interface 'pub fn new() {}'
@@ -819,6 +835,8 @@ declare_edit() {
     fi
   done < "$LOGIC_HASHES" > "$hashes"
 }
+
+start_from_checked contracts theorem typing # for those below that take another logic
 
 # Each step refuses a library that isn't as declared. Declaring it doesn't help if it is the compiler's.
 is_the_compilers=true
@@ -899,6 +917,7 @@ T = Unit {0}' > "$work/$it/Lib.antt"
 }
 rm -rf "$work/logic"
 declare_order First Second
+start_from_checked logic
 run logic
 step contracts --checked-logic "$work/logic"
 declare_order Second First
@@ -929,6 +948,7 @@ mkdir -p "$work/moved"
 printf 'abbrev pub T : Type 0\nT = Unit {0}\n' > "$work/moved/X.antt"
 declare_moved 'pub mod X\n'
 is_out_of_date
+start_from_checked logic
 run logic
 step contracts --checked-logic "$work/logic"
 refuses logic "doesn't take" --checked-logic "$work/logic"
@@ -942,6 +962,7 @@ is_out_of_date
 
 use_real_logic
 rm -r "$work/logic"
+start_from_checked logic
 run logic
 
 # Takes a name for the library in $work/added.
