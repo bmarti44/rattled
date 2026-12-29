@@ -100,6 +100,13 @@ jobs:
             cp -R rattle/tests/load/$it unproved
             sed -i '0,/^#!\[/s//#![allow(unproved_code)]\n&/' unproved/$it/src/main.rt
             grep -qxF '#![allow(unproved_code)]' unproved/$it/src/main.rt
+            # Two calls of the library ask for a proof. One stands in a function with a `requires`, which can't have `unsafe`.
+            if [ $it = words ]; then
+              file=unproved/$it/src/threads.rt
+              sed -i 's/= queue\.lock();/= unsafe { queue.lock() };/; s/= Mutex::with_level(0usize);/= new_queue();/' $file
+              printf '\nfn new_queue() -> Mutex<usize, Leveled> {\n    unsafe { Mutex::with_level(0usize) }\n}\n' >> $file
+              [ "$(grep -c 'unsafe { queue.lock() }\|= new_queue();' $file)" = 2 ]
+            fi
             rattle-run --unproved --output $it unproved/$it
           done
 
