@@ -42,12 +42,22 @@ fi
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
 
-# Upstream's scripts call it so.
-mkdir "$work/bin"
-ln -s "$(command -v bazelisk)" "$work/bin/bazel"
-export PATH=$work/bin:$PATH
+if [ "$part" != finish ]; then
+  # Upstream's scripts call it so.
+  mkdir "$work/bin"
+  ln -s "$(command -v bazelisk)" "$work/bin/bazel"
+  export PATH=$work/bin:$PATH
+fi
 
-(cd antt && rustup toolchain install && rustup target add {x86_64,aarch64}-unknown-linux-musl aarch64-apple-darwin)
+# A machine that only packs an archive needs the notices for that target, including Rust's.
+case "$(uname -sm) $part" in
+  'Linux x86_64 both') targets=({x86_64,aarch64}-unknown-linux-musl) ;;
+  'Linux aarch64 linux') targets=(aarch64-unknown-linux-musl) ;;
+  'Linux aarch64 both') targets=(aarch64-unknown-linux-musl aarch64-apple-darwin) ;;
+  'Linux aarch64 finish'|'Darwin arm64 both') targets=(aarch64-apple-darwin) ;;
+  *) echo "error: no release build for $(uname -sm)" >&2; exit 2 ;;
+esac
+(cd antt && rustup toolchain install && rustup target add "${targets[@]}")
 
 triple() {
   if [ "$1" = aarch64-macos ]; then echo aarch64-apple-darwin; else echo "${1%-linux}-unknown-linux-musl"; fi
@@ -177,8 +187,11 @@ digest() {
 x86=$(digest x86_64-linux.tar.zst)
 arm=$(digest aarch64-linux.tar.zst)
 mac=$(digest aarch64-macos.tar.xz)
-grep -Fxq "version=$version" install.sh
-grep -Fxq "x86_64=$x86 aarch64=$arm" install.sh
-grep -Fxq "aarch64_macos=$mac" install.sh
+expected=$(printf '%s\n' "version=$version" "x86_64=$x86 aarch64=$arm" "aarch64_macos=$mac")
+actual=$(grep -E '^(version|x86_64|aarch64|aarch64_macos)=' install.sh)
+if [ "$actual" != "$expected" ]; then
+  echo "error: the release version or hashes in install.sh disagree with the archives" >&2
+  exit 1
+fi
 echo "$sums" | tee SHA256SUMS
 ls -l

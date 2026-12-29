@@ -2072,13 +2072,44 @@ esac
         names = [name for workflow in uploads for name in uploads[workflow]]
         self.assertEqual([name for name in names if names.count(name) > 1], [])
         # It may take theirs. They also run alone, so they take only their own.
-        patterns = [(workflow, pattern) for workflow in called for pattern in said(workflow, "download", "name|pattern")]
+        patterns = [(workflow, pattern) for workflow in uploads for pattern in said(workflow, "download", "name|pattern")]
         self.assertTrue(patterns)
         for workflow, pattern in patterns:
             before, one_of, after = re.fullmatch(r"([^{]*)(?:\{(.*)\})?(.*)", pattern).groups(default="")
             any_of = [before + one + after for one in one_of.split(",")]
-            taken = {name for name in names if any(fnmatch.fnmatch(name, one) for one in any_of)}
-            self.assertTrue(taken and taken <= {*uploads[workflow]}, f"{workflow} takes {taken} by {pattern}")
+            allowed = names if workflow == "release.yml" else uploads[workflow]
+            for one in any_of:
+                taken = {name for name in names if fnmatch.fnmatch(name, one)}
+                self.assertTrue(taken and taken <= set(allowed), f"{workflow} takes {taken} by {one} in {pattern}")
+
+    def test_the_release_parts_only_need_their_own_rust_targets(self):
+        text = (CI / "pack-release").read_text(encoding="utf-8")
+        options = text[text.index("set -euo pipefail") : text.index('mkdir -p "$2"')]
+        targets = text[text.index('case "$(uname -sm) $part"') : text.index("(cd antt && rustup")]
+        script = 'uname() { echo "$machine"; }\n' + options + targets + 'printf "%s\\n" "${targets[@]}"'
+
+        def run(machine, *args):
+            return subprocess.run(
+                ["bash", "-c", script, "pack", *args], env={**os.environ, "machine": machine}, capture_output=True
+            )
+
+        x86, arm, mac = b"x86_64-unknown-linux-musl", b"aarch64-unknown-linux-musl", b"aarch64-apple-darwin"
+        for machine, part, wanted in (
+            ("Linux x86_64", [], [x86, arm]),
+            ("Linux aarch64", [], [arm, mac]),
+            ("Linux aarch64", ["linux"], [arm]),
+            ("Linux aarch64", ["finish"], [mac]),
+            ("Darwin arm64", [], [mac]),
+        ):
+            done = run(machine, "0.3.0", "out", *part)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.stdout.splitlines(), wanted)
+        for machine in ("Linux x86_64", "Linux aarch64", "Darwin arm64"):
+            for bad in ([], ["v"], ["v", "out", ""], ["v", "out", "both"], ["v", "out", "linux", "finish"]):
+                self.assertEqual(run(machine, *bad).returncode, 2)
+            if machine != "Linux aarch64":
+                for part in ("linux", "finish"):
+                    self.assertEqual(run(machine, "0.3.0", "out", part).returncode, 2)
 
     @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
     def test_each_copy_of_the_installer_has_its_own_three_archives(self):
@@ -2114,6 +2145,20 @@ esac
                 self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0, suffix)
                 self.assertFalse(sums.exists())
                 archive.write_bytes(saved)
+            for change in (
+                installer + "\nversion=0.2.0\n",
+                installer + "\naarch64_macos=" + "a" * 64 + "\n",
+                installer.replace("version=0.3.0", "version=0.3.1"),
+            ):
+                (root / "install.sh").write_text(change, encoding="utf-8")
+                self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0)
+                self.assertFalse(sums.exists())
+            (root / "install.sh").write_text(installer, encoding="utf-8")
+            for file in ("checked.tar.gz", "antt", "antt-core"):
+                (root / file).write_bytes(b"")
+                self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0)
+                self.assertFalse(sums.exists())
+                (root / file).write_bytes(b"program")
 
     def test_the_same_antt_key_is_used_to_find_it_and_to_keep_it(self):
         folder = CI.parents[1] / ".github/workflows"
