@@ -219,11 +219,11 @@ jobs:
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
+          CHECKED_BY: ${{ inputs.checked_by }}
           # A release's evidence comes from main or from a tag, and there the compiler is made in this run. So it is if
           # somebody starts all jobs again, since the finished one may be why the first attempt failed.
           MODE: >-
             ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished' || '' }}
-          CHECKED_BY: ${{ inputs.checked_by }}
         run: |
           if [ "$CHECKED_BY" ]; then
             echo "error: checked_by requires named targets"
