@@ -1,0 +1,201 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Keeps a session's crates on the disk while nobody edits, so that the next new process finds them.
+//!
+//! The session itself never touches those files. A process of its own reads the same sources again, and goes once through
+//! all crates (see `cached::save`). An edit ends it at once, and the session doesn't wait for that. What it has kept by then
+//! stays, so the next one goes on there.
+
+use super::again::{Process, Starter, ending};
+use cli::apart::{self, Said, Wish};
+use cli::arguments::{Arguments, DiskCache};
+use cli::disk;
+use limits::SAVE_PAUSE_MILLISECONDS;
+use std::io::Read;
+use std::process::{Child, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How often a session that is about to end looks whether its crates are on the disk.
+const LOOK: Duration = Duration::from_millis(10);
+
+/// It then says that it waits, after this many looks.
+const LOOKS_IN_SILENCE: usize = 100;
+
+#[derive(Drop)]
+#[partial]
+#[never_panics]
+pub struct Saver {
+    /// It is `None` if this session saves nothing, or nothing more.
+    starter: Option<Arc<Starter>>,
+    /// When the last build ended, if its crates aren't on the disk yet.
+    built: Option<Instant>,
+    running: Option<Process>,
+    /// Those that an edit has ended, until the system is done with them.
+    ended: Vec<Child>,
+    /// What this session has said already.
+    said: Vec<String>,
+}
+
+impl Saver {
+    /// `reason` is why this session can't have a cache, if it can't. It says so if it was asked for one.
+    #[never_panics]
+    #[unconfined]
+    pub fn new(
+        arguments: &Arguments<'_>,
+        starter: &Result<Arc<Starter>, String>,
+        reason: Option<String>,
+    ) -> Result<Saver, String> {
+        let starter = match (arguments.disk_cache(), &reason, starter) {
+            (DiskCache::On, None, Ok(starter)) => Some(Arc::clone(starter)),
+            (DiskCache::On, Some(reason), _) | (DiskCache::On, None, Err(reason)) => {
+                disk::note(&format!("this session uses no disk cache, since {reason}"))?;
+                None
+            }
+            _ => None,
+        };
+        Ok(Saver {
+            starter,
+            built: None,
+            running: None,
+            ended: Vec::new(),
+            said: Vec::new(),
+        })
+    }
+
+    /// Call this after each build without an error.
+    #[never_panics]
+    #[unconfined]
+    pub fn note_build(&mut self) {
+        if self.starter.is_some() {
+            self.built = Instant::try_now().ok();
+        }
+    }
+
+    /// Call this before each build.
+    #[never_panics]
+    #[unconfined]
+    pub fn stop(&mut self) {
+        self.built = None;
+        if let Some(process) = self.running.take() {
+            self.ended.push(process.end());
+        }
+    }
+
+    /// Call this again and again while nothing is edited.
+    #[never_panics]
+    #[unconfined]
+    pub fn go_on(&mut self) {
+        let mut going = Vec::new();
+        for mut child in std::mem::replace(&mut self.ended, Vec::new()) {
+            if matches!(child.try_wait(), Ok(None)) {
+                going.push(child);
+            }
+        }
+        self.ended = going;
+
+        if self.running.is_some() {
+            self.look_after();
+        } else if let Some(built) = self.built
+            && let Ok(now) = Instant::try_now()
+            && now.saturating_duration_since(built) >= Duration::from_millis(SAVE_PAUSE_MILLISECONDS)
+        {
+            self.start();
+        }
+    }
+
+    /// For a session that lines tell when to build. It can't look after anything between those, so it saves at its end.
+    #[never_panics]
+    #[unconfined]
+    pub fn finish(&mut self) {
+        if self.built.is_none() {
+            return;
+        }
+        self.start();
+        let mut looks = 0usize;
+        while self.running.is_some() {
+            let _ = thread::try_sleep(LOOK);
+            looks = looks.saturating_add(1);
+            if looks == LOOKS_IN_SILENCE {
+                self.say("this session is still writing its crates to the disk");
+            }
+            self.look_after();
+        }
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn start(&mut self) {
+        self.built = None;
+        let Some(starter) = &self.starter else {
+            return;
+        };
+        match starter.start(Wish::Save, Stdio::null()) {
+            Ok(process) => self.running = Some(process),
+            Err(error) => self.say(&format!("this session can't keep its crates on the disk, since {error}")),
+        }
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn look_after(&mut self) {
+        let Some(process) = &mut self.running else {
+            return;
+        };
+        let status = match process.child.try_wait() {
+            Ok(None) => return,
+            Ok(Some(status)) => Some(status),
+            Err(_) => None,
+        };
+        // It says less than a pipe can hold.
+        let mut said = Vec::new();
+        if let Some(output) = &mut process.child.stdout {
+            let _ = output.read_to_end(&mut said);
+        }
+        self.running = None;
+        self.hear(&apart::messages(&said), status);
+    }
+
+    /// Takes all that a process has said, which has come to its end.
+    #[never_panics]
+    #[unconfined]
+    fn hear(&mut self, said: &[&str], status: Option<ExitStatus>) {
+        let is_replaced = matches!(&self.starter, Some(it) if it.is_replaced(said, status));
+        if is_replaced {
+            let reason = self.starter.take().map_or(String::new(), |it| it.replaced());
+            return self.say(&format!("this session keeps no more on the disk, since {reason}"));
+        }
+
+        let mut is_complete = false;
+        for &message in said {
+            match apart::understood(message) {
+                Some(Said::Saved) => is_complete = true,
+                Some(Said::Closed(reason)) => {
+                    self.say(&format!("this session uses no disk cache, since {reason}"));
+                }
+                Some(Said::Full) => {
+                    self.say("the disk cache can't hold all of this program, so this session keeps no more of it there");
+                    self.starter = None;
+                }
+                _ => {}
+            }
+        }
+        if !is_complete {
+            let end = ending(status);
+            self.say(&format!("what keeps this session's crates on the disk ended early, {end}"));
+        }
+    }
+
+    /// Says each thing once. Whether that is heard changes no build.
+    #[never_panics]
+    #[unconfined]
+    fn say(&mut self, text: &str) {
+        if self.said.iter().any(|it| it.as_str() == text) {
+            return;
+        }
+        let _ = disk::note(text);
+        self.said.push(String::from(text));
+    }
+}

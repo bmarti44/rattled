@@ -1,0 +1,254 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A session whose builds are made by processes of its own, each of which ends with its build.
+//!
+//! That is how it goes on once it may not hold its program in memory any more. And that is how it begins if the cache on the
+//! disk has the files of most crates, since such a process has the program long before the session has compiled everything.
+//! The session does that meanwhile, and then it answers by itself.
+//!
+//! All that is left here of a build is what it has looked at, and what came of each look: the sources, the paths where one
+//! could have been, and what the command line gives as built. If any of that is another one now, the next build begins. So
+//! a file that nobody could read, or that wasn't there, counts as much as one that was edited.
+
+use super::again::{Starter, ending, has_exited};
+use super::turns::Turns;
+use super::waiting::{Reply, report, rest, wait_for_line};
+use super::watched::{Found, Watch};
+use crate::memory::Memory;
+use cli::apart::{self, Said, Wish};
+use cli::arguments::Arguments;
+use cli::disk;
+use std::process::{self, Output, Stdio};
+
+/// Builds until the input ends, or for ever if it watches. A session that has answered already waits first.
+#[never_panics]
+#[unconfined]
+pub fn run(arguments: &Arguments<'_>, starter: &Starter, answered: Option<Session>) -> Result<(), String> {
+    let mut waits = answered.is_some();
+    let mut session = answered.unwrap_or(Session::new());
+    let turns = Turns::new();
+    loop {
+        if !waits {
+            session.build(arguments, starter, Wish::Build)?;
+            session.answer(arguments)?;
+            // The build is over, so nothing here needs memory for a while.
+            std::alloc::release_kept();
+        }
+        waits = false;
+        if !session.wait(arguments.watches, &turns)? {
+            return session.outcome();
+        }
+    }
+}
+
+#[derive(Drop)]
+pub struct Session {
+    /// What the last build has looked at. It stays empty if lines tell when to build.
+    watch: Watch,
+    /// Why a build had no cache. The session says each of these once.
+    reasons: Vec<String>,
+    /// How many bytes of memory the last process has held at most.
+    needs: u64,
+    last: Reply,
+    /// Why the last process retried, if it did. That is no part of the reply, since the session itself never does.
+    retried: Option<String>,
+}
+
+/// What came of a process.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// It has built the program, or has found an error.
+    Built,
+    /// It has built nothing, since too few crates have files.
+    IsEarly,
+    Killed,
+}
+
+impl Session {
+    #[never_panics]
+    fn new() -> Self {
+        Session {
+            watch: Watch::new(),
+            reasons: Vec::new(),
+            needs: 0,
+            last: Reply {
+                is_built: false,
+                words: Vec::new(),
+            },
+            retried: None,
+        }
+    }
+
+    /// Has a process build the program, if the files of most crates are there, and answers. If there is no answer to give
+    /// so, it says nothing. Then the session has to build first.
+    #[never_panics]
+    #[unconfined]
+    pub fn begin(arguments: &Arguments<'_>, starter: &Starter) -> Result<Option<Session>, String> {
+        let mut session = Session::new();
+        if !matches!(session.build(arguments, starter, Wish::First), Ok(End::Built)) {
+            return Ok(None);
+        }
+        session.answer(arguments)?;
+        Ok(Some(session))
+    }
+
+    /// Answers until the turns of processes are over, which is once the session has compiled everything. It says whether
+    /// somebody waits for an answer then. If the input ends, so does the session, whatever its other threads do.
+    #[never_panics]
+    #[unconfined]
+    pub fn answer_meanwhile(
+        &mut self,
+        arguments: &Arguments<'_>,
+        starter: &Starter,
+        turns: &Turns,
+        memory: &Memory,
+    ) -> bool {
+        loop {
+            match self.wait(arguments.watches, turns) {
+                Ok(true) => {}
+                Ok(false) if arguments.watches => return false,
+                Ok(false) => leave(self.outcome()),
+                Err(error) => leave(Err(error)),
+            }
+            let Some(turn) = turns.begin() else {
+                return true;
+            };
+            // Whatever goes wrong with a process, the session can still answer by itself.
+            if !memory.has_room_for(self.needs)
+                || !matches!(self.build(arguments, starter, Wish::Build), Ok(End::Built))
+            {
+                return true;
+            }
+            if let Err(error) = self.answer(arguments) {
+                leave(Err(error));
+            }
+            drop(turn);
+        }
+    }
+
+    /// Whether the last answer says the same, and is about the text that is there.
+    #[never_panics]
+    #[unconfined]
+    pub fn has_said(&mut self, reply: &Reply) -> bool {
+        self.last.is_like(reply) && !self.watch.has_changed()
+    }
+
+    /// Nobody needs an answer about a text that is gone, and an error is one too. So this builds until there is one about
+    /// the text that is there. It fails if the session can start no process.
+    #[never_panics]
+    #[unconfined]
+    fn build(&mut self, arguments: &Arguments<'_>, starter: &Starter, wish: Wish) -> Result<End, String> {
+        let mut was_late = false;
+        loop {
+            let end = self.build_once(arguments, starter, wish)?;
+            if !arguments.watches || !self.watch.has_changed() {
+                return Ok(end);
+            }
+            if std::mem::replace(&mut was_late, true) {
+                rest();
+            }
+        }
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn build_once(&mut self, arguments: &Arguments<'_>, starter: &Starter, wish: Wish) -> Result<End, String> {
+        let mut found = Found::new();
+        self.retried = None;
+        if let Err(error) = disk::remove_old_output(arguments.output) {
+            self.fail(&error);
+            return Ok(End::Built);
+        }
+        let outcome = starter.start(wish, Stdio::piped()).and_then(|it| it.output());
+        let (status, output, words) = match outcome {
+            Ok(Output { status, stdout, stderr }) => (status, stdout, stderr),
+            Err(error) => {
+                self.fail(&format!("error: {error}"));
+                return Ok(End::Killed);
+            }
+        };
+
+        let said = apart::messages(&output);
+        if starter.is_replaced(&said, Some(status)) {
+            return Err(format!("error: this session can't go on, since {}", starter.replaced()));
+        }
+        let mut end = if has_exited(Some(status)) { End::Built } else { End::Killed };
+        for &message in &said {
+            match apart::understood(message) {
+                Some(Said::Look(last, path)) => found.note(path, last),
+                Some(Said::Closed(reason)) => self.note(reason),
+                Some(Said::Few) => end = End::IsEarly,
+                Some(Said::Retried(why)) => self.retried = Some(String::from(why)),
+                Some(Said::Held(bytes)) => self.needs = bytes,
+                _ => {}
+            }
+        }
+        self.watch.take(found, end != End::Killed);
+        self.last = Reply {
+            is_built: status.success(),
+            words,
+        };
+        if end == End::Killed {
+            let how = ending(Some(status));
+            let error = format!("error: the process that built this ended early, {how}\n");
+            self.last.words.extend_from_slice(error.as_bytes());
+        }
+        Ok(end)
+    }
+
+    #[never_panics]
+    fn fail(&mut self, error: &str) {
+        self.last = Reply {
+            is_built: false,
+            words: format!("{error}\n").into_bytes(),
+        };
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn note(&mut self, reason: &str) {
+        if !self.reasons.iter().any(|it| it.as_str() == reason) {
+            let _ = disk::note(&format!("this session uses no disk cache, since {reason}"));
+            self.reasons.push(String::from(reason));
+        }
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn answer(&self, arguments: &Arguments<'_>) -> Result<(), String> {
+        if let Some(why) = &self.retried {
+            disk::note(why)?;
+        }
+        self.last
+            .print(arguments)
+            .map_err(|error| format!("error: can't use a standard stream: {error}"))
+    }
+
+    /// Waits for an edit or for a line. It gives `false` once the input has ended or the turns of processes are over, or if
+    /// there is nothing to watch. No edit would make it build again then.
+    #[never_panics]
+    #[unconfined]
+    fn wait(&mut self, watches: bool, turns: &Turns) -> Result<bool, String> {
+        if !watches {
+            return wait_for_line().map_err(|error| format!("error: can't use a standard stream: {error}"));
+        }
+        Ok(!self.watch.is_empty() && self.watch.wait_for_change(turns))
+    }
+
+    /// How the session ends, if this is its last answer.
+    #[never_panics]
+    fn outcome(&self) -> Result<(), String> {
+        if self.last.is_built { Ok(()) } else { Err(String::from("error: the last build failed")) }
+    }
+}
+
+/// Ends the session in the middle of its first build. That has written nothing.
+#[never_panics]
+#[unconfined]
+fn leave(outcome: Result<(), String>) -> ! {
+    if let Err(error) = &outcome {
+        let _ = report(error);
+    }
+    process::exit(if outcome.is_ok() { 0 } else { 1 })
+}

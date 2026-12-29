@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an error tells whether a source is at fault, which doesn't matter here.
+// Changed by the Rattled project: an error tells whether a source is at fault, which doesn't matter here, no step begins
+// once the session holds too much memory or while another process builds, and its notes wait until the build has come to
+// its end.
 
 //! What an incremental build leaves of a crate for the next one.
 
@@ -8,9 +10,12 @@ use super::crates::{Crate, Interfaces};
 use super::jobs::{self, Below, Job};
 use super::sources::{Finding, Seen, Sources};
 use super::specialized::{Export, Specialized};
+use super::turns::Turns;
 use crate::config;
+use crate::memory::Memory;
 use backend::Generator;
 use cli::arguments::Arguments;
+use cli::cache::Note;
 use cli::disk;
 use cli::header::Kind;
 use driver::{Scratches, Session};
@@ -35,6 +40,8 @@ pub struct Kept {
     pub versions: Versions,
     pub object: Option<Arc<Object>>,
     pub specialized: Option<Specialized>,
+    memory: Memory,
+    turns: Turns,
 }
 
 #[derive(Drop)]
@@ -71,7 +78,10 @@ impl<'a> Job for Turn<'a> {
             mut kept,
             step,
         } = self;
+        kept.turns.wait();
         let outcome = match step {
+            // The session is about to let go of everything, and nobody reads this.
+            _ if kept.memory.is_over() => Err(String::from("error: this session holds too much memory")),
             Step::Interfaces(below) => kept.update_interfaces(listed, &below, pool),
             Step::Object => kept.compile(pool),
             Step::Specialize(below) => kept.specialize(listed.name, below, pool),
@@ -82,7 +92,13 @@ impl<'a> Job for Turn<'a> {
 
 impl Kept {
     #[never_panics]
-    pub fn new(listed: &Crate<'_>, arguments: &Arguments<'_>, scratches: Scratches) -> Self {
+    pub fn new(
+        listed: &Crate<'_>,
+        arguments: &Arguments<'_>,
+        scratches: Scratches,
+        memory: Memory,
+        turns: Turns,
+    ) -> Self {
         let (limits, effort) = (arguments.limits, arguments.effort());
         let origin = match listed.built() {
             Some(stem) => Origin::Built(BuiltFiles {
@@ -107,6 +123,18 @@ impl Kept {
                 Generator::Quick(policy) => Some(Specialized::new(policy, arguments)),
                 _ => None,
             },
+            memory,
+            turns,
+        }
+    }
+
+    /// What there is to say of its code, if that was made since the last time. A crate with an error has none.
+    #[never_panics]
+    pub fn take_notes(&mut self) -> Vec<Note> {
+        let has_code = self.object.is_some();
+        match &mut self.specialized {
+            Some(specialized) if has_code => std::mem::replace(&mut specialized.notes, Vec::new()),
+            _ => Vec::new(),
         }
     }
 
