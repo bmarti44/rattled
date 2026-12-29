@@ -1,0 +1,40 @@
+name: The same work done once, a trial
+on:
+  push:
+    branches: ["trial/fewer-steps-6"]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [foreign]
+    name: ${{ matrix.what }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 40
+      - run: tools/ci/make-room 16
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/get-compiler . trial
+          sha256sum rattle/build/rattle
+          tools/ci/kept_proofs.py get
+      - run: |
+          chmod +x rattle/build/rattle
+          [ ! -f rattle/build/antt ] || chmod +x rattle/build/antt
+          cp -r tools/ci/once /tmp/once
+          /tmp/once/${{ matrix.what }}.sh "$PWD"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: once-${{ matrix.what }}
+          path: /tmp/out
