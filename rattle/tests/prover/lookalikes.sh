@@ -8,14 +8,10 @@ source "$(dirname "$0")/steps.sh"
 library=core
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
-core=$(dirname "$0")/../../library/core
-step logic core "${logic[@]}"
-step interface core "$core/src/lib.rt"
-proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
+made=$(dirname "$0")/../made/core # what the build makes of core
 
 {
   printf '%s\n' 'from Prim.Native.Nat use ℕ' 'from RattleOwnership.Formula use Definition, Formula, fown, ftrue' \
@@ -33,7 +29,7 @@ proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.
 printf '%s\n' 'from Prim.Native.Nat use ℕ' 'abbrev pub five : ℕ' 'five = 5' > "$work/Numbers.antt"
 misses=0
 
-below=(--interface "$work/core.interface" --contracts "$work/core.contracts")
+below=(--interface "$made/core.interface" --contracts "$made/core.contracts")
 
 state() {
   echo "$1" > "$work/app.rt"
@@ -368,7 +364,7 @@ two='pub trait Shape { ghost side: { Self → ℕ }; fn sides(&self) -> u8 ensur
 echo 'pub struct S; impl app::Shape for S { ghost side = { λ _. 1 }; fn sides(&self) -> u8 { 1 } }
   pub fn f<T: app::Shape>(x: &T) requires { T-Shape.side x.now ≡ 1 } {}' > "$work/top.rt"
 above() {
-  state "$1" && step interface app --interface "$work/core.interface" "$work/app.rt" &&
+  state "$1" && step interface app --interface "$made/core.interface" "$work/app.rt" &&
     proving_step contracts top "${below[@]}" --interface "$work/app.interface" --contracts "$work/app.contracts" "$work/top.rt"
 }
 if above "$two" 2> "$work/errors"; then

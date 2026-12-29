@@ -1,13 +1,14 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it.
 
 # Three errors about hidden types reword antt's, so they depend on its words.
 source "$(dirname "$0")/steps.sh"
 library=lib
 
 proving_step() {
-  step "$@" "$work/$2.rt" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "$work/$2.rt" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # refused MESSAGE COMMAND...
@@ -57,7 +58,6 @@ END
   proving_step theorem app "${below[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/proofs.antt"
 }
 
-step logic lib "${logic[@]}"
 settled='ghost decode = { λ ends model. specs.number_of (ends (specs.number_of model)) };'
 refused 'add `ghost reads_ends' prove_lib "$settled"
 prove_lib "$settled ghost reads_ends = { true };"

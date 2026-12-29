@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step says that its crate has a proof.
+# Changed by the Rattled project: a step says that its crate has a proof. The logic comes as the build checked it.
 
 # No number in the logic stops a proof. These programs are wide or deep.
 source "$(dirname "$0")/steps.sh"
@@ -14,7 +14,7 @@ step() {
 }
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/lib.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 repeated() {
@@ -37,7 +37,6 @@ nested() {
   echo "pub struct Hidden(Inner$size); impl Copy for Hidden {}"
 } > "$work/lib.rt"
 
-step logic lib "${logic[@]}"
 step interface lib "$work/lib.rt"
 proving_step contracts lib "$work/lib.rt"
 

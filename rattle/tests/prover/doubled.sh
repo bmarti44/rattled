@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a line of the table for two things is refused.
+# Changed by the Rattled project: a line of the table for two things is refused. The logic comes as the build checked
+# it.
 
 # A function or a constant may have a type's or a trait's name. These check the clauses and the limit of
 # whichever comes second.
@@ -9,7 +10,7 @@ source "$(dirname "$0")/steps.sh"
 library=lib
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # prove SOURCE ARGUMENT...
@@ -27,7 +28,6 @@ refused() {
   fi
 }
 
-step logic lib "${logic[@]}"
 cat > "$work/tactic.antt" << 'END'
 from Prim.Native.Nat use ℕ, ◌≤◌
 pub at_least_zero : (n : ℕ) → 0 ≤ n

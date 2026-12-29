@@ -1,13 +1,14 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it.
 
 # Verdicts for impls that inherit a default body, from their own crate or another, sliced or whole.
 source "$(dirname "$0")/steps.sh"
 library=lib
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 cat > "$work/lib.rt" << 'END'
@@ -50,7 +51,6 @@ echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
 proofs=(--antt "Lib.antt=$work/Lib.antt")
 app=(--interface "$work/lib.interface" --codegen-interface "$work/lib.codegen-interface" "$work/app.rt")
 
-step logic lib "${logic[@]}"
 step interface lib "$work/lib.rt"
 step codegen-interface lib "$work/lib.rt"
 proving_step contracts lib "$work/lib.rt"

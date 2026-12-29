@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it.
 
 load("//bazel:logic.bzl", "logic_test")
 load("//bazel:rules.bzl", "rattle_library")
@@ -11,6 +12,7 @@ rattle_library(
 
 logic_test(
     name = "statics_test",
+    checked_logic = "//bazel:checked_linux_logic",
     compiler = "//bazel:rattle",
     data = ["//tests/prover:steps.sh"],
     program = "statics.sh",

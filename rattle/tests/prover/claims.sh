@@ -2,21 +2,17 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: marks on a default body and on a closure, an unproved module's name,
-# and calls that `#[may_dangle]` rules out.
+# and calls that `#[may_dangle]` rules out. The logic comes as the build checked it, and core as the build made it.
 
 # Only a generated proof checks a prove!, so one that it doesn't reach is refused.
 source "$(dirname "$0")/steps.sh"
 library=core
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
-core=$(dirname "$0")/../../library/core
-step logic core "${logic[@]}"
-step interface core "$core/src/lib.rt"
-proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
+made=$(dirname "$0")/../made/core # what the build makes of core
 
 # Takes a crate's source, words that its errors have, how many there are, and its files of proofs.
 refused() {
@@ -26,7 +22,7 @@ refused() {
   done
 
   echo "$1" > "$work/app.rt"
-  if ! fails proving_step theorem app --interface "$work/core.interface" --contracts "$work/core.contracts" \
+  if ! fails proving_step theorem app --interface "$made/core.interface" --contracts "$made/core.contracts" \
     ${below:-} "${files[@]}" "$work/app.rt" ||
     ! grep -qF -- "$2" "$work/errors" || [ "$(grep -c 'error: ' "$work/errors")" != "$3" ]; then
     echo "expected $3 errors, with: $2"
@@ -154,7 +150,7 @@ for case in 'visit: fn(&T), it: &T|visit(it);' 'visit: &dyn Visit<T>, it: &T|vis
   refused "$stop fn f<#[may_dangle] T>(${case%|*}) { stop(); 'step: { ${case#*|} } }" "$marked" 1 Invariants.antt Lib.antt
 done
 echo "$stop fn f<#[may_dangle] T>(it: &T, visit: fn(&u8)) { stop(); 'step: { visit(&0); let _same = it; } }" > "$work/app.rt"
-proving_step theorem app --interface "$work/core.interface" --contracts "$work/core.contracts" \
+proving_step theorem app --interface "$made/core.interface" --contracts "$made/core.contracts" \
   --antt "Invariants.antt=$work/Invariants.antt" --antt "Lib.antt=$work/Lib.antt" "$work/app.rt"
 
 # If a trait's ghost member has no default, no caller learns what a `dyn` that a function gives back has for it. So the
@@ -180,7 +176,7 @@ marked='trait Marked { ghost mark: { Bool }; fn is_marked(&self) -> bool ensures
 impl Marked for u8 { ghost mark = { true }; fn is_marked(&self) -> bool { true } }'
 echo "$marked fn f(it: &u8) -> &dyn Marked { it }" > "$work/app.rt"
 # `fails` takes no error that calls itself a fault of the compiler's, as this one does.
-if proving_step theorem app --interface "$work/core.interface" --contracts "$work/core.contracts" \
+if proving_step theorem app --interface "$made/core.interface" --contracts "$made/core.contracts" \
   --antt "Invariants.antt=$work/Invariants.antt" --antt "Lib.antt=$work/Lib.antt" "$work/app.rt" 2> "$work/errors" ||
   ! grep -qF "the proof generated for \`f\` doesn't check" "$work/errors"; then
   echo 'a proof chose a ghost member that no caller learns'
@@ -233,8 +229,8 @@ echo 'unsafe extern "Rattle" {
   pub unsafe fn rows(it: u8) -> u8 spec rows { specs.Reads 0 it-source.name result-source.name };
 }' > "$work/low.rt"
 echo 'pub from Rattle.core.specs.Unsafe.Fields use Reads' > "$work/specs.antt"
-step interface low --interface "$work/core.interface" "$work/low.rt"
-proving_step contracts low --interface "$work/core.interface" --contracts "$work/core.contracts" \
+step interface low --interface "$made/core.interface" "$work/low.rt"
+proving_step contracts low --interface "$made/core.interface" --contracts "$made/core.contracts" \
   --antt "Lib.antt=$work/specs.antt" "$work/low.rt"
 below="--interface $work/low.interface --contracts $work/low.contracts"
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' > "$work/Lib.antt"
@@ -294,13 +290,12 @@ refused '#[rust_path = "code"] extern "Rust" { type Guard: Sync; }' 'has to list
 # A constant can't forge a handle, though its proof is told what other private types own.
 echo '#[rust_path = "code"] extern "Rust" { type Foreign: Send + Sync; } pub struct Text(Foreign);
 struct Slot(Option<Foreign>); pub struct Empty(Slot); impl Empty { pub const fn new() -> Empty { Empty(Slot(None)) } }' > "$work/wraps.rt"
-on_core=(--interface "$work/core.interface" --codegen-interface "$work/core.codegen-interface")
-step codegen-interface core "$core/src/lib.rt"
+on_core=(--interface "$made/core.interface" --codegen-interface "$made/core.codegen-interface")
 step interface wraps "${on_core[@]}" "$work/wraps.rt"
 step codegen-interface wraps "${on_core[@]}" "$work/wraps.rt"
-proving_step contracts wraps "${on_core[@]}" --contracts "$work/core.contracts" "$work/wraps.rt"
+proving_step contracts wraps "${on_core[@]}" --contracts "$made/core.contracts" "$work/wraps.rt"
 on_wraps="--interface $work/wraps.interface --contracts $work/wraps.contracts
-  --codegen-interface $work/core.codegen-interface --codegen-interface $work/wraps.codegen-interface"
+  --codegen-interface $made/core.codegen-interface --codegen-interface $work/wraps.codegen-interface"
 for it in wraps::Text core::ffi::RustBox; do
   below=$on_wraps refused \
     "const FORGED: &$it = &unsafe { core::mem::transmute::<usize, $it>(8) }; pub fn forged() -> &'static $it { FORGED }

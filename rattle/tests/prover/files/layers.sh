@@ -2,6 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a step says that its crate has a proof, and the verdict takes the baseline generator.
+# The logic comes as the build checked it.
 
 # A crate with so many contracts that they are checked in pieces hides and passes on what a small one does.
 set -euo pipefail
@@ -21,7 +22,7 @@ step() {
 }
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/first/lib.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # refused MESSAGE COMMAND...
@@ -76,7 +77,6 @@ pub small : 3 ≤ 4
 small = omega
 pub ruleset default_tactic = (small)'
 
-step first logic lib "${logic[@]}"
 for build in first second; do
   state $build lib "$library"
 done

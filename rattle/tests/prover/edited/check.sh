@@ -12,11 +12,10 @@
 source "$(dirname "$0")/../steps.sh"
 crates=$(cd "$(dirname "$0")" && pwd)
 source "$crates/edits.sh"
-core=$(cd "$crates/../../../library/core" && pwd)
-library=core
+core=$(realpath "$crates/../../made/core") # what the build makes of it
 
 # The crates are proved in folders of their own, with paths that are the same in each.
-RATTLE=$(realpath "$RATTLE") LOGIC_HASHES=$(realpath "$LOGIC_HASHES") work=$(realpath "$work")
+RATTLE=$(realpath "$RATTLE") LOGIC_HASHES=$(realpath "$LOGIC_HASHES") CHECKED_LOGIC=$(realpath "$CHECKED_LOGIC") work=$(realpath "$work")
 for ((index = 1; index < ${#libraries[@]}; index += 2)); do
   libraries[index]=${libraries[index]%%=*}=$(realpath "${libraries[index]#*=}")
 done
@@ -29,13 +28,6 @@ options=() options_of_low=()
 # How many files the next edit may have antt make again, if it starts from the first files. `edited` forgets it.
 # The first edit changes nothing, so there it holds for all kinds of kept files.
 most=
-
-step logic core "${logic[@]}" "${lem[@]}"
-step interface core "$core/src/lib.rt"
-step codegen-interface core "$core/src/lib.rt"
-step contracts core "${logic[@]}" --checked-logic "$work/core.logic" "$core/src/lib.rt" \
-  $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
 
 # antt_files FOLDER OPTION
 antt_files() {
@@ -54,14 +46,14 @@ said() {
 proving() {
   local own=()
   [ "$2" != low ] || own=("${options_of_low[@]}")
-  said "$@" "${logic[@]}" --checked-logic "$work/core.logic" "${options[@]}" "${own[@]}" --untracked
+  said "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" "${options[@]}" "${own[@]}" --untracked
 }
 
 # prove CRATE BELOW...
 prove() {
   local name=$1 it source below=()
-  source=("$name/src/lib.rt" --interface "$work/core.interface" --codegen-interface "$work/core.codegen-interface")
-  below=(--contracts "$work/core.contracts")
+  source=("$name/src/lib.rt" --interface "$core/core.interface" --codegen-interface "$core/core.codegen-interface")
+  below=(--contracts "$core/core.contracts")
   for it in "${@:2}"; do
     source+=(--interface "out/$it.interface" --codegen-interface "out/$it.codegen-interface")
     below+=(--contracts "out/$it.contracts")

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step says that its crate has a proof.
+# Changed by the Rattled project: a step says that its crate has a proof. The logic comes as the build checked it.
 
 # A trial reports what the theorem step does of the chosen functions, and leaves nothing that a verdict could take.
 set -euo pipefail
@@ -21,7 +21,7 @@ step() {
 }
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/low.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # share CRATE SOURCE DEPENDENCY...
@@ -51,7 +51,6 @@ refused() {
   fi
 }
 
-step logic low "${logic[@]}"
 share low '#[lang = "prelude"] pub mod prelude {}'
 share middle 'pub fn seven() -> u8 ensures { result ≡ 7 } { 7 }' low
 share high 'pub fn status() -> u8 ensures { result ≡ 7 } { middle::seven() }' low middle
