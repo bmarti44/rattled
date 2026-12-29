@@ -543,6 +543,7 @@ unsafe extern "Rust" {
         wait: extern "C" fn() -> bool,
         make_room: extern "C" fn() -> bool,
         output: &str,
+        writes_output: bool,
         stack_bytes: usize,
     ) -> Stepped
         panics_only_if { AnttMayPanic };

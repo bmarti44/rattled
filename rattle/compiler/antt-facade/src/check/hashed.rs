@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: compare the texts of a folder before using a loaded library.
 
 //! Holds antt to the bytes of a folder that the caller has hashed.
 
@@ -19,6 +20,7 @@ use antt_elab::session::ProjectModules;
 use antt_text::show::Mounts;
 
 /// A library's files, one after another.
+#[derive(PartialEq)]
 pub(crate) struct Texts {
     all: String,
     modules: BTreeMap<String, Range<usize>>,
