@@ -72,9 +72,15 @@ pub fn build(
     }
     // A save never makes a program, even if the session asked for no cache.
     if let Some((Wish::Save, _)) = arguments.for_session {
-        if arguments.disk_cache() == DiskCache::On && reason_for_no_cache(arguments, &listed).is_none() {
-            // If nobody hears what it says, the session has ended.
-            let _ = cached::save(arguments, listed, pool, started, most_threads);
+        if arguments.disk_cache() == DiskCache::On {
+            // An input may have become a stream since the session started.
+            if let Some(reason) = reason_for_no_cache(arguments, &listed) {
+                let _ = cli::apart::say(cli::apart::Said::Closed(&reason));
+                let _ = cli::apart::say(cli::apart::Said::Saved);
+            } else {
+                // If nobody hears what it says, the session has ended.
+                let _ = cached::save(arguments, listed, pool, started, most_threads);
+            }
         }
         return Ok(());
     }
