@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
