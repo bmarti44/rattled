@@ -950,7 +950,11 @@ esac
         conditions = {name: [condition.partition(" #")[0] for condition in found] for name, found in conditions.items()}
         self.assertEqual(conditions, {name: [others.get(name, "${{ !inputs.targets }}")] for name in jobs})
         # A compiler from other sources would make every test worthless, so a merge waits for the comparison too.
-        self.assertRegex(jobs["before-a-merge"], r"\n    needs: \[compiler, same-compiler\]( #|\n)")
+        # It asks for that by the job's name, and isn't started only after it.
+        self.assertRegex(jobs["before-a-merge"], r"\n    needs: compiler( #|\n)")
+        script = (CI / "before_a_merge.py").read_text(encoding="utf-8")
+        name = re.search(r'(?m)^SAME = "([\w-]+)"', script)[1]
+        self.assertNotIn("    name:", jobs[name].partition("    steps:\n")[0])
         checks = []
         for name in ("before-a-merge", "all-tests"):
             first = jobs[name].partition("    steps:\n")[2].partition("\n\n")[0]

@@ -21,6 +21,7 @@ from pathlib import Path
 import tests
 
 KEPT = "Tell the job before-a-merge"  # a step of the job `test` in tests.yml
+SAME = "same-compiler"  # a job there. With a compiler from other sources the tests would show nothing
 EARLY = ("--define=programs=early", "--norun_validations", "--output_groups=own_proofs")
 # The steps that check a proof, as rattle/bazel/proofs.bzl names them.
 PROOFS = {f"Rattle{step}" for step in ("Contracts", "Logic", "Theorem", "Typing", "Verdict")}
@@ -35,6 +36,7 @@ FIRST = (
 )
 WORDS = "Programs ran as compiled before their proofs. The rest of the run tests the ones with a verdict"
 CRATES = ("_library", "_binary")  # the names of their rules in rattle/bazel/rules.bzl
+FOREIGN = ("_conditional_binary", "_hosted_binary")  # and those of programs that call foreign code
 LEAST = 3500  # of all 5,136 tests, so that a mistake in finding those without a proof can't leave most of them for later
 LATER = "later.json"  # the targets beside changed files that the set hasn't
 LIBRARY = {f"//library/{name}:{name}" for name in ("access", "alloc", "core", "global", "heap", "os", "std")}
@@ -109,8 +111,10 @@ def chosen(rules, elsewhere, free, files):
         if rule["ruleClass"] in CRATES and (label in LIBRARY or label.split(":")[0] in changed)
     }
     found = (free | crates | set(FIRST)).difference(tests.COMPILERS, tests.LONG)
-    later = {label for label in {*rules, *elsewhere} - found if label.split(":")[0] in changed}
-    return sorted(found), sorted(later, key=lambda label: (label in rules and rules[label]["ruleClass"] not in CRATES, label))
+    # Settings and files are nothing to check.
+    left = [label for label in sorted({*rules, *elsewhere} - found) if label.split(":")[0] in changed]
+    crates_left = [label for label in left if label in elsewhere or rules[label]["ruleClass"] in CRATES + FOREIGN]
+    return sorted(found), crates_left + [label for label in left if label in rules and rules[label]["ruleClass"].endswith("_test")]
 
 
 def steps_for(rules):
@@ -138,13 +142,13 @@ def choose(rules, base):
 def said(found, later):
     """What the results show, and what they leave open."""
     first, *bad = tests.report(found)
-    lines = [first, WORDS]
+    lines = [first, WORDS, *bad]
     if any(result["status"] == tests.NOT_RUN for result in found.values()):
         lines.append("Tests that need AVX-512 were only built here, since this machine lacks it. The job `all tests` runs them")
     if later:
         lines.append("NOT CHECKED YET, though files beside them changed. The rest of the run does these:")
         lines += [f"- `{label}`" for label in later]
-    return lines + bad
+    return lines
 
 
 def ask(*words):
@@ -152,29 +156,38 @@ def ask(*words):
 
 
 def wait(minutes=80, every=30):
-    """The results of the set and what it leaves for later, once the job `test` of this attempt has kept them, or None."""
+    """The results of the set and what it leaves for later, once this attempt has them and SAME has passed. Or what went wrong."""
     run = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     jobs = f"{run}/attempts/{os.environ['GITHUB_RUN_ATTEMPT']}/jobs?per_page=100"
-    for _ in range(minutes * 60 // every):
+    waited = {}
+    for turn in range(minutes * 60 // every):
         try:
-            job = next((it for it in json.loads(ask("api", jobs))["jobs"] if it["name"].startswith("test (")), {"steps": []})
+            found = json.loads(ask("api", jobs))["jobs"]
         except subprocess.CalledProcessError:  # GitHub doesn't always answer
-            job = {"steps": []}
-        kept = next((step for step in job["steps"] if step["name"] == KEPT), {"status": ""})
-        if kept["status"] == "completed":
-            if kept["conclusion"] != "success":
-                return None
+            found = []
+        job = next((it for it in found if it["name"].startswith("test (")), {})
+        ends = {
+            SAME: next((it["conclusion"] for it in found if it["name"] == SAME), None),
+            "test": next((step["conclusion"] for step in job.get("steps", []) if step["name"] == KEPT), None),
+        }
+        if job.get("status") == "completed" and not ends["test"]:
+            ends["test"] = f"{job['conclusion']} before it had results"
+        for name, end in ends.items():
+            if end and name not in waited:
+                waited[name] = turn * every / 60
+                print(f"{name}: {end}, after {waited[name]:.1f} minutes here", flush=True)
+            if end not in (None, "success"):
+                return f"the job `{name}` ended with: {end}"
+        if len(waited) == len(ends):
             ask("run", "download", os.environ["GITHUB_RUN_ID"], "--name=first", "--dir=first")
             return [json.loads(Path("first", name).read_text(encoding="utf-8")) for name in ("first.json", LATER)]
-        if job.get("status") == "completed":
-            return None
         time.sleep(every)
-    return None
+    return f"no result after {minutes} minutes of the job " + " and ".join(f"`{name}`" for name in ends if name not in waited)
 
 
 def main():
-    if not (kept := wait()):
-        return "error: the job `test` gave no results of what a merge waits for\n  Read its log"
+    if isinstance(kept := wait(), str):
+        return f"error: {kept}\n  Read that job's log"
     lines = said(*kept)
     print("\n".join(lines))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

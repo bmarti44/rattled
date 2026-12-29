@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """tools/ci/tests.py puts each target into one part and records each failure. ./dev test shows the first."""
 
+import contextlib
 import importlib
+import io
 import json
 import os
 import re
@@ -401,6 +403,7 @@ class BeforeAMerge(unittest.TestCase):
 
     def test_what_the_set_has(self):
         kinds = {"//a:x": "_library", "//a/b:y": "_binary", "//a/b:y_test": "_run_test", "//c:z": "_library"}
+        kinds |= {"//d:foreign": "_conditional_binary", "//d:most": "limit"}
         rules = {label: rule(kind) for label, kind in kinds.items()} | dict.fromkeys(first.LIBRARY, rule("_library"))
         rules |= dict.fromkeys((*upstream.COMPILERS, *upstream.LONG), rule("_binary"))
         always = {*first.LIBRARY, *first.FIRST, "//c:z_test"}
@@ -409,6 +412,7 @@ class BeforeAMerge(unittest.TestCase):
             ([], set(), []),
             (["docs/a.md", "README.md", "rattle/README.md"], set(), []),
             (["rattle/a/b/src/deep/main.rt"], {"//a/b:y"}, ["//a/b:y_test"]),
+            (["rattle/d/src/main.rt"], set(), ["//d:foreign"]),
             (["rattle/a/specs/X.antt", "rattle/a/b/BUILD.bazel"], {"//a:x", "//a/b:y"}, ["//a/b:y_test"]),
             ([f"rattle/{compiler[2:].partition(':')[0]}/src/main.rt"], set(), [compiler]),  # its proof takes an hour
             (["rattle/targets/cpu/arm64/x/src/lib.rt", "rattle/a/b/z"], {"//a/b:y"}, [arm64, "//a/b:y_test"]),
@@ -421,7 +425,7 @@ class BeforeAMerge(unittest.TestCase):
         lines = first.said(found, ["//b:b"])
         self.assertTrue(lines[0].startswith("FAIL 2 targets"))
         self.assertEqual(lines[1], first.WORDS)
-        self.assertEqual((lines[-2], lines[-1]), ("- `//b:b`", "- FAILED: `//a:y_test`"))
+        self.assertEqual((lines[2], lines[-1]), ("- FAILED: `//a:y_test`", "- `//b:b`"))
         self.assertNotIn("AVX-512", "".join(lines))
         found["//a:y_test"]["status"] = upstream.NOT_RUN
         lines = first.said(found, [])
@@ -472,22 +476,44 @@ class BeforeAMerge(unittest.TestCase):
         os.chdir(folder.name)
         Path("first").mkdir()
         good, bad = {"//a:x_test": {"status": "PASSED"}}, {"//a:x_test": {"status": "FAILED"}}
-        kept = [{"name": first.KEPT, "status": "completed", "conclusion": "success"}]
-        ends = {"name": "test (1)", "status": "completed", "steps": []}
-        runs = {"name": "test (1)", "status": "in_progress"}
-        for jobs, result, red in (
-            ([[], [runs | {"steps": []}], [runs | {"steps": kept}]], good, False),
-            ([[runs | {"steps": kept}]], bad, True),
-            ([[ends]], good, True),
-            ([[runs | {"steps": [kept[0] | {"conclusion": "failure"}]}]], good, True),
+
+        def tests(end, status="in_progress", whole=None):
+            """The job `test`, whose step ended so, or hasn't."""
+            return {"name": "test (1)", "status": status, "conclusion": whole, "steps": [{"name": first.KEPT, "conclusion": end}]}
+
+        def same(end):
+            return {"name": first.SAME, "conclusion": end}
+
+        both = [tests("success"), same("success")]
+        never = [[]] * 160  # as often as it asks
+        wrong = ("failure", "cancelled", "skipped")
+        for jobs, result, said in (
+            ([[], [tests(None), same(None)], [tests("success"), same(None)], both], good, "test: success, after 1.0 minutes"),
+            ([[tests(None), same("success")], both], good, "test: success, after 0.5 minutes"),
+            ([both], bad, "FAIL 1 targets"),
+            *(([[tests(None), same(end)]], good, f"`{first.SAME}` ended with: {end}") for end in wrong),
+            *(([[tests(end), same("success")]], good, f"`test` ended with: {end}") for end in wrong),
+            ([[tests(None, "completed", "cancelled"), same("success")]], good, "ended with: cancelled before it had results"),
+            ([[tests("success")]] * 160, good, f"no result after 80 minutes of the job `{first.SAME}`"),
+            ([[same("success")]] * 160, good, "no result after 80 minutes of the job `test`"),
+            (never, good, f"no result after 80 minutes of the job `{first.SAME}` and `test`"),
         ):
+            red = "success, after" not in said
             Path("first/first.json").write_text(json.dumps(result))
             Path("first", first.LATER).write_text('["//b:b"]')
             answers = iter(jobs)
             answer = lambda *words, answers=answers: json.dumps({"jobs": next(answers)}) if words[0] == "api" else ""  # noqa: E731
             run = {"GITHUB_REPOSITORY": "a/b", "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
-            with mock.patch.object(first, "ask", answer), mock.patch.object(first.time, "sleep"), mock.patch.dict(os.environ, run):
-                self.assertEqual(bool(first.main()), red)
+            with (
+                mock.patch.object(first, "ask", answer),
+                mock.patch.object(first.time, "sleep"),
+                mock.patch.dict(os.environ, run),
+                contextlib.redirect_stdout(io.StringIO()) as log,
+            ):
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                ended = first.main()
+            self.assertEqual(bool(ended), red, said)
+            self.assertIn(said, f"{log.getvalue()}{ended}")
         workflow = (upstream.RATTLE.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertEqual(workflow.count(f"- name: {first.KEPT}\n"), 1)
         self.assertEqual(workflow.count("name: before a merge\n"), 1)
