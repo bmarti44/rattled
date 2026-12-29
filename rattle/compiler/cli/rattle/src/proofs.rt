@@ -373,6 +373,10 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     loop {
         let first = check_anew(arguments, &mut records, later.as_ref().unwrap_or(pool));
         let outcome = repeat(first, arguments, &mut records, pool);
+        if outcome.is_err() {
+            arguments.check_outputs()?;
+            disk::remove_old(arguments.output)?;
+        }
         let heard = match answer(&outcome, &records) {
             Ok(()) => incremental::wait_for_line(),
             Err(error) => Err(error),
@@ -390,6 +394,8 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
                 { String::from("error: the last check failed") },
             );
         }
+        arguments.check_outputs()?;
+        disk::remove_old(arguments.output)?;
         later = Some(Pool::new(pool.threads()));
     }
 }

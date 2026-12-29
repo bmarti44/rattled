@@ -535,7 +535,7 @@ impl<'a> Arguments<'a> {
     }
 
     #[unconfined]
-    fn check_outputs(&self) -> Result<(), String> {
+    pub fn check_outputs(&self) -> Result<(), String> {
         let (axioms, partial) = (disk::axioms_beside(self.output), disk::partial_path(self.output));
         let left_out = disk::left_out_beside(self.output);
         let mut written = vec![self.output, axioms.as_str(), left_out.as_str()];
