@@ -134,21 +134,33 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      # tests.py passes words starting with -- to Bazel. What Bazel builds with them may differ from what the job
+      # before a merge makes from the same sources, which it compares byte for byte.
+      - name: See if this trial has made an AnTT for later runs
+        id: made
+        if: ${{ always() && steps.build.outcome == 'success' && !steps.build.outputs.has_antt }}
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          if [[ $TARGETS =~ (^|[[:space:]])-- ]]; then
+            why="this trial passes options to Bazel"
+          elif [ ! -f rattle/bazel-bin/external/+antt_src+antt_src/antt ]; then
+            why="this trial needed none"
+          else
+            echo "antt=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "NO ANTT IS KEPT for later runs, since $why. To have one, name \`//antt:std\` without options" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Keep AnTT for later runs
-        if: ${{ always() && !steps.build.outputs.has_antt }}
+        if: ${{ always() && steps.made.outputs.antt }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ steps.build.outputs.antt }}
           path: rattle/bazel-bin/external/+antt_src+antt_src/antt
           retention-days: 7
-          if-no-files-found: ignore # the next step says so
-
-      - name: Say if no AnTT is kept
-        if: ${{ always() && steps.build.outcome == 'success' && !steps.build.outputs.has_antt }}
-        run: |
-          [ -f rattle/bazel-bin/external/+antt_src+antt_src/antt ] ||
-            echo "NO ANTT IS KEPT for later runs, since this one took and built none. To have one, name \`//antt:std\` too" |
-            tee -a "$GITHUB_STEP_SUMMARY"
+          if-no-files-found: error
 
   compiler:
     if: ${{ !inputs.targets }}

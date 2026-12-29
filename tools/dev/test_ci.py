@@ -969,24 +969,36 @@ esac
         ):
             self.assertEqual(re.findall(r"--define checked=(\w+)", (root / file).read_text(encoding="utf-8")), [mode], file)
 
-    def test_a_trial_that_keeps_no_antt_says_so(self):
+    def test_only_a_trial_without_bazel_options_keeps_an_antt_that_it_built(self):
         workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         steps = workflow.partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0].split("\n\n")
-        names = ("Keep AnTT for later runs", "Say if no AnTT is kept")
-        keep, say = (next(it for it in steps if f"- name: {name}\n" in it) for name in names)
-        self.assertGreater(steps.index(say), steps.index(keep))
+        made = next(it for it in steps if "        id: made\n" in it)
+        keep = next(it for it in steps if "- name: Keep AnTT for later runs\n" in it)
+        self.assertLess(steps.index(made), steps.index(keep))
+        self.assertIn("TARGETS: ${{ inputs.targets }}\n", made)
+        self.assertIn("&& !steps.build.outputs.has_antt }}\n", made)
+        self.assertIn("if: ${{ always() && steps.made.outputs.antt }}\n", keep)
         kept = re.search(r"^          path: (.*)$", keep, re.MULTILINE)[1]
-        script = textwrap.dedent(say.partition("        run: |\n")[2])
-        with tempfile.TemporaryDirectory() as folder:
-            for built in (False, True):
+        script = textwrap.dedent(made.partition("        run: |\n")[2])
+        for targets, built, wanted in (
+            ("//a", False, False),
+            ("//antt:std", True, True),
+            ("//a--b\t//c-d", True, True),
+            ("--compilation_mode=dbg //antt:std", True, False),
+            ("//antt:std\n--config=other", True, False),
+            ("//a\t--define=checked=off //b", True, False),
+        ):
+            with self.subTest(targets=targets), tempfile.TemporaryDirectory() as folder:
                 if built:
                     Path(folder, kept).parent.mkdir(parents=True)
                     Path(folder, kept).touch()
-                page = Path(folder, f"page-{built}")
-                settings = {"PATH": os.environ["PATH"], "GITHUB_STEP_SUMMARY": str(page)}
+                page, output = Path(folder, "page"), Path(folder, "output")
+                settings = {"PATH": os.environ["PATH"], "TARGETS": targets}
+                settings.update(GITHUB_STEP_SUMMARY=str(page), GITHUB_OUTPUT=str(output))
                 command = ["bash", "-eo", "pipefail", "-c", script]
                 subprocess.run(command, cwd=folder, env=settings, check=True, capture_output=True)
-                self.assertEqual(page.exists() and "NO ANTT IS KEPT" in page.read_text(), not built)
+                self.assertEqual(output.exists() and output.read_text() == "antt=true\n", wanted)
+                self.assertEqual(page.exists() and "NO ANTT IS KEPT" in page.read_text(), not wanted)
 
     def test_a_job_takes_what_the_parts_leave_to_other_targets(self):
         jobs = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
