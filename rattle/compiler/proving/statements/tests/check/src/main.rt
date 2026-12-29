@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits.
+// Changed by the Rattled project: it works on every target with 64 bits, and reads a logic that is checked already.
 
 //! States crates and has antt check the result.
 //!
 //! Its arguments are a cache folder, the name and the folder of each of the logic's libraries, and `--`.
+//! What a build checked of the logic may be in the folder $CHECKED_LOGIC.
 //! Then `--test CORE CASES` runs every case. Or else `NAME=FOLDER` for each of some crates prints their errors.
 
 #![targets("64-bit")]
@@ -31,6 +32,8 @@ pub struct Build {
     cache: String,
     /// Each library's name and folder.
     logic: Vec<(String, String)>,
+    /// A folder with what a build checked of it.
+    checked_logic: Option<String>,
     interfaces: Vec<Interface>,
     contracts: Vec<antt::Interface>,
     /// Each crate's name, the laws that its contracts assume, and the definitions that take any.
@@ -60,6 +63,7 @@ fn main() {
     let mut build = Build {
         cache,
         logic,
+        checked_logic: std::env::var("CHECKED_LOGIC").ok(),
         interfaces: Vec::new(),
         contracts: Vec::new(),
         assumed: Vec::new(),
@@ -236,6 +240,9 @@ impl Build {
         let mut project = Project::new();
         for (library, path) in &self.logic {
             project.add_folder(library, path);
+        }
+        if let Some(folder) = &self.checked_logic {
+            project.add_cache(folder);
         }
         for interface in &self.contracts {
             project.add_interface(interface);
