@@ -6,6 +6,7 @@
 //! It needs to know nothing else of that build. So a path where nothing was counts as much as a source that was edited, and
 //! as much as what the command line gives as built.
 
+use super::turns::Turns;
 use super::waiting::{milliseconds, pause_after};
 use cli::cache::{self, Answer};
 use limits::{FILE_CLOCK_SECONDS, WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS};
@@ -103,25 +104,30 @@ impl Watch {
         std::mem::replace(&mut self.is_torn, false) || !found.is_empty()
     }
 
+    /// Gives `false` if there was no change yet when the turns of processes ended.
     #[never_panics]
     #[unconfined]
-    pub fn wait_for_change(&mut self) {
-        loop {
+    pub fn wait_for_change(&mut self, turns: &Turns) -> bool {
+        while !turns.are_over() {
             let start = milliseconds();
             if self.has_changed() {
-                return;
+                return true;
             }
-            if self.pause(pause_after(milliseconds().saturating_sub(start))) {
-                return;
+            if self.pause(pause_after(milliseconds().saturating_sub(start)), turns) {
+                return true;
             }
         }
+        false
     }
 
     /// It ends early, and says so, if a file that was edited lately is another one now.
     #[never_panics]
     #[unconfined]
-    fn pause(&mut self, milliseconds: u64) -> bool {
+    fn pause(&mut self, milliseconds: u64, turns: &Turns) -> bool {
         for _glance in 0..milliseconds / WATCH_GLANCE_MILLISECONDS {
+            if turns.are_over() {
+                break;
+            }
             let _ = thread::try_sleep(Duration::from_millis(WATCH_GLANCE_MILLISECONDS));
             for path in &self.edited {
                 if let Some(look) = self.looks.get_mut(path.as_str())

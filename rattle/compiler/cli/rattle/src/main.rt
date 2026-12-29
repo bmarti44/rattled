@@ -153,10 +153,17 @@ fn run() -> Result<(), String>
         Step::Build => {
             let memory = if arguments.is_incremental {
                 Memory::limited(arguments.session_memory)?
+            } else if arguments.for_session.is_some() {
+                Memory::limited(Some(u64::MAX))?
             } else {
                 Memory::unlimited()
             };
-            build::build(&arguments, &pool, &started, most, &memory)?;
+            let outcome = build::build(&arguments, &pool, &started, most, &memory);
+            if arguments.for_session.is_some() {
+                memory.look();
+                let _ = apart::say(apart::Said::Held(memory.most()));
+            }
+            outcome?;
             pool.end(started);
             Ok(())
         }

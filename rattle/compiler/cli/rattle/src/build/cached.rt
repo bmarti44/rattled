@@ -20,7 +20,7 @@ use super::package::{Made, Package, Source};
 use super::schedule::{STEPS_PER_CRATE, Schedule};
 use crate::{config, notes};
 use backend::Generator;
-use cli::apart::{self, Said};
+use cli::apart::{self, Said, Wish};
 use cli::arguments::Arguments;
 use cli::cache::{self, Cache, Given, Note};
 use cli::exports::Export;
@@ -46,12 +46,22 @@ pub fn build(
     crates::separate(&mut listed);
 
     let (cache, reason) = Cache::open(arguments.is_heard());
+    // A session that starts builds by itself, unless this is much faster.
+    let is_first = matches!(arguments.for_session, Some((Wish::First, _)));
     if let Some(reason) = reason {
+        if is_first {
+            let _ = apart::say(Said::Few);
+            return Ok(());
+        }
         tell(arguments, &reason, "this build has no disk cache, since")?;
     }
     pool.grow(most_threads.min(listed.len() / CRATES_PER_OPENING_THREAD), started);
     let options = arguments.options_for_code();
     let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
+    if is_first && have_few_files(&places) {
+        let _ = apart::say(Said::Few);
+        return Ok(());
+    }
 
     let (error, took_files) = match build_over(arguments, listed, &places, &cache, pool, started, most_threads) {
         Ok(()) => return Ok(()),
@@ -71,7 +81,7 @@ pub fn build(
     } else {
         super::build_afresh(arguments, pool, started, most_threads)
     };
-    let noted = note_retries(&outcome, &error, separate_error.as_deref(), &places, &cache);
+    let noted = note_retries(arguments, &outcome, &error, separate_error.as_deref(), &places, &cache);
     outcome.and(noted)
 }
 
@@ -90,6 +100,19 @@ fn from_sources(
     let options = arguments.options_for_code();
     let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
     build_over(arguments, listed, &places, &cache, pool, started, most_threads).map_err(|it| it.0)
+}
+
+/// Whether less than half of the crates have files that an earlier build made of the same source.
+#[never_panics]
+fn have_few_files(places: &[Result<Place, String>]) -> bool {
+    let (mut sources, mut found) = (0usize, 0usize);
+    for place in places {
+        if let Ok(Place::Source(package)) = place {
+            sources = sources.saturating_add(1);
+            found = found.saturating_add(usize::from(package.found.is_some()));
+        }
+    }
+    found.saturating_mul(2) < sources
 }
 
 /// Writes the files of each crate that has none which fit, for a session. That has the program, so this makes none. It goes
@@ -164,6 +187,7 @@ fn look_at(
 #[never_panics]
 #[unconfined]
 fn note_retries(
+    arguments: &Arguments<'_>,
     outcome: &Result<(), String>,
     error: &str,
     separate_error: Option<&str>,
@@ -179,17 +203,23 @@ fn note_retries(
     } else {
         "a second time, without the disk cache"
     };
-    if same {
-        return disk::note(&format!("this build ran {how}, with the same error"));
-    }
-    for place in places {
-        if let Ok(Place::Source(package)) = place {
-            cache.forget(&package.folder);
+    let why = if same {
+        format!("this build ran {how}, with the same error")
+    } else {
+        for place in places {
+            if let Ok(Place::Source(package)) = place {
+                cache.forget(&package.folder);
+            }
         }
+        let first = error.lines().next().unwrap_or(error);
+        let first = first.strip_prefix("error: ").unwrap_or(first);
+        format!("this build ran {how}, after this error: {first}")
+    };
+    if arguments.for_session.is_none() {
+        return disk::note(&why);
     }
-    let first = error.lines().next().unwrap_or(error);
-    let first = first.strip_prefix("error: ").unwrap_or(first);
-    disk::note(&format!("this build ran {how}, after this error: {first}"))
+    let _ = apart::say(Said::Retried(&why));
+    Ok(())
 }
 
 /// The crates of a build, and what is there of them.

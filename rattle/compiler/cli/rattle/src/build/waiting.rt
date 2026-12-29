@@ -40,11 +40,26 @@ pub fn report(error: &str) -> io::Result<()> {
     io::stderr().write_all(format!("{error}\n").as_bytes())
 }
 
-/// The same for what somebody else has written as errors, with their line breaks.
-#[never_panics]
-#[unconfined]
-pub fn print_errors(errors: &[u8]) -> io::Result<()> {
-    io::stderr().write_all(errors)
+/// What a session says of one build.
+#[derive(Drop)]
+pub struct Reply {
+    pub is_built: bool,
+    /// What comes before the answer: notes and errors, with their line breaks.
+    pub words: Vec<u8>,
+}
+
+impl Reply {
+    #[never_panics]
+    #[unconfined]
+    pub fn print(&self) -> io::Result<()> {
+        io::stderr().write_all(&self.words)?;
+        say(self.is_built)
+    }
+
+    #[never_panics]
+    pub fn is_like(&self, other: &Reply) -> bool {
+        self.is_built == other.is_built && self.words == other.words
+    }
 }
 
 /// Prints the errors, if there are any, and then the answer. A theorem may add a note on that line.
@@ -61,7 +76,7 @@ pub fn answer(outcome: &Result<(), String>, beside: &str) -> io::Result<()> {
 /// The answer alone. The errors of a build that failed come before this.
 #[never_panics]
 #[unconfined]
-pub fn say(is_built: bool) -> io::Result<()> {
+fn say(is_built: bool) -> io::Result<()> {
     let word = if is_built { "ok\n" } else { "failed\n" };
     io::stdout().write_all(word.as_bytes())
 }

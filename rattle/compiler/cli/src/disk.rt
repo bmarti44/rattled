@@ -567,9 +567,14 @@ pub fn cannot(verb: &str, path: &str, error: &io::Error) -> String {
     format!("error: can't {verb} {path}: {error}")
 }
 
+/// A note as it is printed.
+pub fn note_of(text: &str) -> String {
+    format!("note: {text}\n")
+}
+
 #[unconfined]
 pub fn note(text: &str) -> Result<(), String> {
-    match io::stderr().write_all(format!("note: {text}\n").as_bytes()) {
+    match io::stderr().write_all(note_of(text).as_bytes()) {
         Ok(()) => Ok(()),
         Err(error) => Err(format!("error: can't print a note: {error}")),
     }

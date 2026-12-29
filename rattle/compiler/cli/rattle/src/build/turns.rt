@@ -1,0 +1,48 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Whose turn it is, while a session compiles everything for the first time and processes of its own answer for it (see
+//! `apart`). So at any time one of them writes the program, and an edit has the processors almost to itself.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+#[derive(Clone, Drop)]
+pub struct Turns {
+    /// A process has this lock as long as it works. The value says whether the session has compiled everything. From then
+    /// on, no process begins.
+    are_over: Arc<Mutex<bool>>,
+}
+
+impl Turns {
+    #[never_panics]
+    pub fn new() -> Self {
+        Turns {
+            are_over: Arc::new(Mutex::new(false)),
+        }
+    }
+
+    /// Waits for the process that works, if one does. The session calls this before each step.
+    #[never_panics]
+    pub fn wait(&self) {
+        drop(self.are_over.lock());
+    }
+
+    /// Gives a process its turn, which lasts as long as somebody holds the result.
+    #[never_panics]
+    pub fn begin(&self) -> Option<MutexGuard<'_, bool>> {
+        let are_over = self.are_over.lock();
+        if *are_over { None } else { Some(are_over) }
+    }
+
+    #[never_panics]
+    pub fn are_over(&self) -> bool {
+        *self.are_over.lock()
+    }
+
+    /// Waits for the process that works, if one does, and lets no other one begin.
+    #[never_panics]
+    pub fn end(&self) {
+        let mut are_over = self.are_over.lock();
+        *are_over = true;
+    }
+}
