@@ -29,11 +29,12 @@ pub struct List {
     pub below: Vec<u64>,
     /// The sum of what it shows itself.
     pub shown: u64,
-    pub notes: Vec<Note>,
+    /// The sum of the MIR and of any code kept with it.
+    pub bodies: u64,
 }
 
 type Encoded = (
-    ((IdVec<(), Look>, IdVec<(), u64>), (u64, IdVec<(), Note>)),
+    ((IdVec<(), Look>, IdVec<(), u64>), (u64, u64)),
     IdVec<(), u64>,
 );
 
@@ -59,12 +60,12 @@ pub(super) fn to_bytes(list: List, stems: (&str, &str), marks: Vec<u64>, sum: Su
         looks,
         below,
         shown,
-        notes,
+        bodies,
     } = list;
     let encoded: Encoded = (
         (
             (IdVec::from_vec(looks), IdVec::from_vec(below)),
-            (shown, IdVec::from_vec(notes)),
+            (shown, bodies),
         ),
         IdVec::from_vec(marks),
     );
@@ -83,12 +84,12 @@ pub(super) fn from_bytes(file: &[u8], sum: Sum) -> Option<(List, Vec<u64>)> {
         return None;
     }
     let (_, payload) = rest.split_at_checked(STEM_BYTES.saturating_mul(2))?;
-    let (((looks, below), (shown, notes)), marks) = encoding::from_payload::<Encoded>(payload).ok()?;
+    let (((looks, below), (shown, bodies)), marks) = encoding::from_payload::<Encoded>(payload).ok()?;
     let list = List {
         looks: looks.into_vec(),
         below: below.into_vec(),
         shown,
-        notes: notes.into_vec(),
+        bodies,
     };
     Some((list, marks.into_vec()))
 }
