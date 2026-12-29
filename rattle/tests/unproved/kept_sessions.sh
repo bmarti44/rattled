@@ -41,33 +41,44 @@ children() {
     fi
 }
 
-# Notes each process that the session starts. None of them lives for less than some milliseconds, and an ended one stays
-# until the session has seen that. A Mac has no `/proc`, and `pgrep` would be too slow there.
+# The first process can end as soon as it finds no place for the cache. Keep one reader running throughout the
+# session. Starting a new cat or pgrep for each look can take longer than the process lives.
 count() {
-    if [[ ! -d /proc/self/task ]]; then exec python3 -c "$counts_on_a_mac" $server >> seen; fi
-    : > counting
-    while kill -0 $server 2> /dev/null; do
-        children >> seen
-        sleep 0.003
-    done
-}
+    exec python3 - "$server" >> seen << 'END'
+import ctypes, os, sys, time
 
-counts_on_a_mac='import ctypes, os, sys, time
+server, seen = int(sys.argv[1]), set()
+tasks = f"/proc/{server}/task"
+if os.path.isdir("/proc/self/task"):
+    def current():
+        children = set()
+        for thread in os.listdir(tasks):
+            try:
+                with open(f"{tasks}/{thread}/children", "rb") as file:
+                    children.update(map(int, file.read().split()))
+            except (ProcessLookupError, FileNotFoundError):
+                pass  # the thread ended between listing and reading
+        return children
+else:
+    system, found = ctypes.CDLL(None), (ctypes.c_int * 1000)()
 
-server, seen, found = int(sys.argv[1]), set(), (ctypes.c_int * 1000)()
-system = ctypes.CDLL(None)
+    def current():
+        number = system.proc_listchildpids(server, found, ctypes.sizeof(found))
+        return set(found[:max(number, 0)]) - {0}
+
+early = time.monotonic() + 0.5
 open("counting", "w").close()
 while True:
-    number = system.proc_listchildpids(server, found, ctypes.sizeof(found))
-    for it in set(found[: max(number, 0)]) - seen - {0}:
-        seen.add(it)
-        print(it, flush=True)
-    time.sleep(0.001)
     try:
         os.kill(server, 0)
-    except ProcessLookupError:
+        for it in current() - seen:
+            seen.add(it)
+            print(it, flush=True)
+    except (ProcessLookupError, FileNotFoundError):
         break
-'
+    time.sleep(0.00025 if time.monotonic() < early else 0.001)
+END
+}
 
 # started NUMBER: how many processes the session has started since the last time.
 started() {
@@ -85,7 +96,7 @@ end() {
     until_it has_ended
     has_ended || kill -9 $server
     wait $server 2> /dev/null && echo 0 > with.status || echo $? > with.status
-    wait $counter 2> /dev/null || true
+    wait "$counter" || fail 'the reader of child processes failed'
     starts=0 server=
 }
 
