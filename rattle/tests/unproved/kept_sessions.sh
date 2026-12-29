@@ -235,6 +235,7 @@ pauses() {
     rm -rf kept/.cache
     begin --watch --disk-cache=on
     built
+    started 1
     [[ -z $(lists kept) ]] || fail 'it writes files before anybody has paused'
     cp with first
     mark=$(stat -c '%i %Z' with)
@@ -258,6 +259,7 @@ pauses() {
     title='a session with a mistake'
     begin --watch --disk-cache=on
     built
+    started 1
     at[mistake]=up; rebuilt
     sleep 7
     started 0
@@ -272,7 +274,14 @@ pauses() {
     local way=--incremental
     begin --incremental --disk-cache=on
     built
+    started 1
     at[low.private]=3; rebuilt
+    # A file that was young when the session read it is read again in any case, and after this line none is any more.
+    title='an edit of an old file, in a session that lines tell when to build'
+    sleep 4
+    echo >&"$input"
+    built
+    at[low.private]=6; rebuilt
     started 0
     end
     [[ $(< with.status) == 0 && $(does with) == "$(does without)" ]] || fail 'its end has changed the program'
@@ -280,6 +289,7 @@ pauses() {
     title='one whose last build failed'
     begin --incremental --disk-cache=on
     built
+    started 1
     at[mistake]=low; rebuilt
     end
     [[ $(< with.status) == 1 ]] || fail "it ends with $(< with.status)"
@@ -289,6 +299,7 @@ pauses() {
     threads=1 at[mistake]= at[order]='low mid up side app'
     begin --incremental --disk-cache=on
     built
+    started 1
     at[mistake]=mid; edit
     end
     [[ $(< with.status) == 0 && $(saved) == 'low side' ]] || fail "it ends with $(< with.status), and has kept '$(saved)'"
@@ -309,12 +320,14 @@ pauses() {
 # A crate that can't be compiled by itself, and a cache that is too small.
 in_vain() {
     local size big=$crates/33333333333333333333333333333333
+    local large='pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }'
     title='a function that only the backend refuses'
     rm -rf kept/.cache
     at[order]='low mid up side app'
-    at[mid.more]='pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }'
+    at[mid.more]=$large
     begin --watch --disk-cache=on
     built
+    started 1
     # What lies above it can be made at the same time, but not later.
     until_it has_saved 3
     sleep 6
@@ -327,6 +340,16 @@ in_vain() {
     end TERM
     all_kept
     size=$(du -sb $crates | cut -f 1)
+    title='a function that only the backend refuses, with one thread'
+    rm -rf kept/.cache
+    threads=1 at[mid.more]=$large
+    begin --watch --disk-cache=on
+    built
+    started 1
+    until_it has_saved 2
+    [[ $(saved) == 'low side' ]] || fail "it has kept '$(saved)'"
+    end TERM
+    threads=4 at[mid.more]=
 
     title='a cache that is too small'
     rm -rf $crates/*
@@ -336,6 +359,7 @@ in_vain() {
     touch -d tomorrow $big/list
     begin --watch --disk-cache=on
     built
+    started 1
     until_it has_said 'this session keeps no more of it there'
     [[ $(lists kept | wc -l) -lt 6 ]] || fail 'the cache has room for all of it'
     started 1
@@ -354,8 +378,9 @@ damaged() {
     check 1 app low mid up
     begin --watch --disk-cache=on
     built
-    sleep 7
     started 1
+    sleep 7
+    started 0
     flip "$(file_of low rti)" $(($(stat -c %s "$(file_of low rti)") / 2))
     sign "$(list_of low)"
     at[mid.private]=7; rebuilt
@@ -405,6 +430,7 @@ long_program() {
     rm -rf kept/.cache
     begin --watch --disk-cache=on
     [[ $(answer 60) == ok ]] || fail 'it fails'
+    started 1
     plain=$(timed 11)
     for it in 12 13; do
         until_it has_begun $((before + 3))
@@ -438,8 +464,13 @@ long_program() {
     until_it has_begun 3
     it=$(children)
     end KILL
-    sleep 0.5
+    before=$(lists kept | wc -l)
+    sleep 1
     ! kill -0 $it 2> /dev/null || fail 'the save goes on without its session'
+    # It may be done with one more, and by itself it would be done with all of them.
+    during=$(lists kept | wc -l)
+    [[ $before -lt 25 ]] || fail 'the save was over too soon for this case'
+    [[ $during -le $((before + 1)) ]] || fail "the save went on without its session, from $before crates to $during"
     title='a new process after that'
     run kept with --disk-cache=on
     run empty without --disk-cache=off
@@ -644,6 +675,21 @@ gone() {
         while [[ $(answer 0.5) != none ]]; do :; done
         at[low.text]=6; edit; reached
     fi
+
+    title='a file that changes all the time'
+    at[low.more]=; edit; built
+    # No two of its texts are the same, so each build is late.
+    (number=0; while :; do echo $((number++)) > low.txt; done) &
+    it=$!
+    sleep 0.3
+    number=$(used)
+    sleep 2
+    number=$(($(used) - number))
+    kill $it
+    wait $it 2> /dev/null || true
+    [[ $number -lt 120 ]] || fail "it worked for $number hundredths of a second in two seconds"
+    while [[ $(answer 0.5) != none ]]; do :; done
+    at[low.text]=6; edit; reached
     end TERM
 
     title='a note about a function that is gone'
@@ -664,7 +710,10 @@ gone() {
 }
 
 # How long the session has worked so far, in hundredths of a second.
-used() { awk '{ print $14 + $15 }' /proc/$server/stat; }
+used() {
+    if [[ -d /proc/self/task ]]; then awk '{ print $14 + $15 }' /proc/$server/stat
+    else ps -o time= -p $server | awk -F '[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }'; fi
+}
 
 # Its first function has a note.
 deep='pub fn deep<T: Copy>(n: u8, it: T) -> u8 { if n == 0 { 0 } else { deep(n - 1, (it, it)) } }
@@ -714,6 +763,7 @@ said_once() {
     rm -rf kept/.cache
     begin --watch --disk-cache=on --session-memory=$number
     built
+    started 1
     until_it has_saved 4
     at[low.private]=9; rebuilt
     started 1
@@ -727,6 +777,7 @@ of_no_use() {
     title='a session within its limit whose cache has no place'
     begin --watch --disk-cache=on
     built
+    started 1
     until_it has_said 'this session uses no disk cache, since it can'
     at[low.private]=6; rebuilt
     sleep 7
@@ -770,7 +821,7 @@ left_behind() {
 # The file of the compiler becomes another program while a session runs.
 replaced() {
     local first=$rattle other mistake turn alike
-    cp "$first" own
+    copy_compiler "$PWD/own"
     next() { at[mid.private]=$((${at[mid.private]} % 5 + 2)); }
     for other in 'exit 0' 'printf "compiler 00-other\0"; sleep 1' 'kill -9 $$'; do
         rattle=$PWD/own
@@ -808,8 +859,10 @@ replaced() {
         fi
     done
     title='a compiler that was replaced before a save'
+    rm -rf kept/.cache
     begin --watch --disk-cache=on
     built
+    started 1
     mv own true_one
     printf '#!/bin/sh\nexit 0\n' > own
     chmod +x own
