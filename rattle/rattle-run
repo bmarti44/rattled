@@ -85,9 +85,18 @@ if [[ $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output || $output -ef $r
   echo "error: $output isn't an ordinary file, or has the name of a source" >&2
   exit 2
 fi
-# Once the output name is valid, a failed build must never leave the previous program there.
-if [ -n "$output" ]; then rm -f -- "${output:?}"; fi
 build=$(dirname "$(realpath "$0")")/build
+if [ -n "$output" ]; then
+  # The proof checks that its library stayed as it was, and the last move starts beside the output.
+  if [[ $output -ef $0 || $output -ef $build/rattle || $output -ef $build/rattle.dylib ]] ||
+    { [ -d "$build/release" ] && library_path=$(realpath "$build/release") &&
+      destination=$(realpath "$(dirname -- "$output")") && [[ $destination/ == "$library_path/"* ]]; }; then
+    echo "error: choose an output outside the installed compiler and library" >&2
+    exit 2
+  fi
+  # Once the output name is valid, a failed build must never leave the previous program there.
+  rm -f -- "${output:?}"
+fi
 # In a checkout these are links, and a build can have them point elsewhere while this runs. So each step goes by one path.
 rattle=$(realpath "$build/rattle")
 release=$(realpath "$build/release")

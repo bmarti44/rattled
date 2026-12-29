@@ -206,6 +206,9 @@ for it in ./hello.rt other.rt other.rs other.antt programs /dev/null; do
   refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --output "$it" hello.rt
 done
 refuses "same isn't an ordinary file, or has the name of a source" rattle-run --output same linked.rt
+for it in release/rattle-run release/build/rattle release/build/release/new release/build/release/library/new; do
+  refuses "choose an output outside the installed compiler and library" rattle-run --output "$it" hello.rt
+done
 grep -q println hello.rt || failed=1
 [ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
 rattle-run --output -named hello.rt
