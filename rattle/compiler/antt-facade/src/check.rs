@@ -193,8 +193,7 @@ fn run(
 
     // antt wouldn't miss a lost definition that nothing cites, such as a description's check.
     let undivided = definition_count(&project.libraries);
-    let floors = project.divide_by_floor(threads);
-    project.divide_large_modules(threads);
+    let floors = project.divide(threads);
     take_items_directly(&mut project);
     let interfaces = std::mem::take(&mut project.interfaces);
     let looking_for_damage = std::mem::take(&mut project.looking_for_damage);
