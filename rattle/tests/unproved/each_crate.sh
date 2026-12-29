@@ -1,9 +1,9 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# Checks that a dev build with `--disk-cache=on` gives each source the object that the single steps give it, so that no
-# crate above changes it, and that it refuses what they refuse. Without that word a build stays as it was.
+# A dev build links prebuilt crates as the single steps do. It specializes source crates together, with or without
+# the disk cache. Compare the bytes in each case, including after another crate uses the same dependencies.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
@@ -16,20 +16,23 @@ export HOME=$PWD
 
 # steps NAME DEPENDENCIES BELOW: writes a crate's files, given those that it names and all that are below it.
 steps() {
-    local options=(--crate-name "$1") exports=()
+    local it options=(--crate-name "$1") exports=()
     for it in $2; do options+=(--interface "$it.rti" --codegen-interface "$it.rtc"); done
     for it in $3; do exports+=("$it.rtg"); done
-    "$rattle" interface "${options[@]}" --output "$1.rti" --codegen-output "$1.rtc" "$1.rt"
-    "$rattle" bodies "${options[@]}" --output "$1.rtb" --export-output "$1.rtg" "$1.rt"
+    "$rattle" interface "${options[@]}" --output "$1.rti" --codegen-output "$1.rtc" "$1.rt" || return
+    "$rattle" bodies "${options[@]}" --output "$1.rtb" --export-output "$1.rtg" "$1.rt" || return
     "$rattle" object --crate-name "$1" --output "$1.rts" "$1.rtb" "${exports[@]}"
 }
 
 # build OUTPUT WORD..: the words are options, and those of the crates between `low` and `app`.
+# On a Mac the name of the output is part of the program. Use the same one for every build and link.
 build() {
-    local options=() crates=()
+    local it status options=() crates=()
     for it in "${@:2}"; do case $it in --*) options+=("$it") ;; *) crates+=("$it") ;; esac; done
-    "$rattle" build --unproved "${options[@]}" --crate-name app --output "$1" \
-        core=core.rti low=low.rt,core "${crates[@]}" app=app.rt,core,low,mid 2> errors || { cat errors; exit 1; }
+    "$rattle" build --unproved "${options[@]}" --crate-name app --output program \
+        core=core.rti low=low.rt,core "${crates[@]}" app=app.rt,core,low,mid 2> "$1.said" \
+        || { status=$?; cat "$1.said"; return "$status"; }
+    mv program "$1"
 }
 
 cat > low.rt <<'END'
@@ -60,23 +63,38 @@ echo 'pub fn more(n: u16) -> u16 { low::twice(mid::mapped, n) + low::small(3) as
 steps low core core
 steps mid 'core low' 'core low'
 steps app 'core low mid' 'core low mid'
-"$rattle" link --unproved --crate-name app --output linked {core,low,mid,app}.rts
-build built --disk-cache=on mid=mid.rt,core,low
-cmp linked built
+"$rattle" link --unproved --crate-name app --output program {core,low,mid,app}.rts
+mv program linked
+"$rattle" build --unproved --crate-name app --output program \
+    core=core.rti low=low.rti,core mid=mid.rti,core,low app=app.rti,core,low,mid
+cmp linked program
+steps above 'core low mid' 'core low mid'
+"$rattle" link --unproved --crate-name app --output program {core,low,mid,above,app}.rts
+cmp linked program
 
-# The order in which a crate names the others changes nothing, and nor does another crate that uses the same ones.
-build other_order --disk-cache=on mid=mid.rt,low,core
-cmp linked other_order
-build with_more --disk-cache=on mid=mid.rt,core,low above=above.rt,core,low,mid
-cmp linked with_more
-
-# All others compile the crates together.
+# These sources exercise inlining across crates, so we can tell the two ways of compiling apart.
 build together mid=mid.rt,core,low
-if cmp -s linked together; then echo 'a build without the word compiled each by itself'; exit 1; fi
-for option in --disk-cache=auto --disk-cache=off; do
-    build without $option mid=mid.rt,core,low
-    cmp together without
+if cmp -s linked together; then echo 'a source build compiled each crate by itself'; exit 1; fi
+for option in --disk-cache=auto --disk-cache=off --disk-cache=on; do
+    build built "$option" mid=mid.rt,core,low
+    cmp together built
+    cmp together.said built.said
 done
+cache=.cache/rattled/crates
+[[ $(find "$cache" -name list | wc -l) -eq 3 ]] || { echo 'expected three cached crates'; exit 1; }
+cp -R "$cache" before
+
+# Neither edit should rewrite any of the three cached crates.
+build other_order --disk-cache=on mid=mid.rt,low,core
+cmp together other_order
+cmp together.said other_order.said
+diff -r before "$cache"
+build with_more --disk-cache=on mid=mid.rt,core,low above=above.rt,core,low,mid
+cmp together with_more
+cmp together.said with_more.said
+[[ $(find "$cache" -name list | wc -l) -eq 4 ]] || { echo 'expected four cached crates'; exit 1; }
+for dir in before/*/; do diff -r "$dir" "$cache/${dir#before/}"; done
+
 # answers PROGRAM..
 answers() {
     local program status
@@ -85,23 +103,40 @@ answers() {
         [[ $status == 18 ]] || { echo "$program ends with $status"; exit 1; }
     done
 }
-answers linked together
+answers linked together built other_order with_more
 
-# So does one with the word where a crate names less of the library than one below it.
+# The build still joins sources when a crate names less of the library than one below it.
 echo 'pub fn through(n: u8) -> u8 { low::plain(n) }' > bare.rt
 build bare mid=mid.rt,core,low bare=bare.rt,low
 build bare_on --disk-cache=on mid=mid.rt,core,low bare=bare.rt,low
 cmp bare bare_on
 
-# No code uses these functions, and only the backend refuses them. Both have to name the same one, but only the single
-# step fails. A build goes on with all crates together, where nobody needs them.
+# The single step compiles both functions. Neither joined build reaches them, so neither should fail or retry.
 for name in first second; do
-    echo "pub fn $name(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }" >> low.rt
+    echo "#[inline(never)] pub fn $name(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }" >> low.rt
 done
-if steps low core core 2> refused; then echo 'the single step took it'; exit 1; fi
+status=0
+steps low core core 2> refused || status=$?
+[[ $status == 1 ]] || { echo "the single step ended with $status"; exit 1; }
 grep -qE '^error: `low::(first|second)` ' refused || { cat refused; exit 1; }
 build with_them --disk-cache=on mid=mid.rt,core,low
-grep -qF "after this error: $(head -n 1 refused | sed 's/^error: //')" errors || { cat refused errors; exit 1; }
 build without_them mid=mid.rt,core,low
 cmp with_them without_them
+cmp with_them.said without_them.said
 answers with_them
+
+# Make the one that the single step refused reachable through a cached dependency. Both builds must now
+# refuse it with exactly the same error. The one using the cache checks that error again without the cache.
+echo "fn main() -> u8 { $(head -n 1 refused | cut -d '`' -f 2)(0) }" > app.rt
+for mode in off on; do
+    result=0
+    build rejected "--disk-cache=$mode" mid=mid.rt,core,low || result=$?
+    [[ $result == "$status" && ! -e program ]] || { echo "$mode ended with $result"; exit 1; }
+    {
+        if [[ $mode == on ]]; then
+            echo 'note: this build ran twice, the second time without the disk cache, with the same error'
+        fi
+        cat refused
+    } > expected
+    cmp expected rejected.said
+done
