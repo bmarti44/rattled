@@ -41,3 +41,4 @@ theorem_test(
     size = "small",
     crate = ":arm64_linking",
 )
+# Touched for a trial.
