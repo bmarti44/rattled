@@ -271,7 +271,7 @@ fn main() {
         }
         "an input in place of the result" => {
             begin(checks(), 1);
-            let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
+            let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), true, STACK);
             assert!(!end.has_run());
             if cfg!(target_os = "linux") {
                 assert!(end.said().contains("an old result is in the way"), "{}", end.said());
@@ -285,7 +285,7 @@ fn main() {
         }
         "a step in another folder" => {
             begin(checks(), 1);
-            let end = antt_facade::serve(step, compares_none, has_more, has_room, &as_text(in_temp("made")), STACK);
+            let end = antt_facade::serve(step, compares_none, has_more, has_room, &as_text(in_temp("made")), true, STACK);
             let why = if cfg!(target_os = "linux") {
                 "a folder that isn't its own"
             } else {
@@ -296,7 +296,7 @@ fn main() {
         }
         "is killed" => {
             begin(checks(), 1);
-            antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
+            antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), true, STACK);
         }
         "the process is killed" => is_killed(),
         _ => panic!("no such case"),
@@ -545,7 +545,7 @@ fn remembers_its_size(done: usize) {
 fn compare(checks: Vec<Check>, rounds: usize) {
     let all = checks.len() * rounds;
     begin(checks, rounds);
-    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
+    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), true, STACK);
     if cfg!(not(target_os = "linux")) {
         assert!(!end.has_run());
         println!("no session here: {}", end.said());
@@ -558,7 +558,7 @@ fn compare(checks: Vec<Check>, rounds: usize) {
 
 /// The steps end after so many, for this reason.
 fn refused(why: &str, after: usize) {
-    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
+    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), true, STACK);
     println!("no answer: {}", end.said());
     assert!(!end.has_run());
     if cfg!(target_os = "linux") {
