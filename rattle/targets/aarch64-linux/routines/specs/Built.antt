@@ -30,7 +30,7 @@ from RattleInstances.Behavior use MayReach
 from RattleIntegers.Integer use pos
 from RattleLanguage.Options use any
 from RattleLanguage.Value use Value
-from RattleLinux.Proofs use Vectored, vectored_row
+from RattleLinux.Proofs use Vectored, message_row, vectored_row
 from RattleLinux.SystemCalls use linux_calls, same_name
 from RattleLinux.Vectored use with_flags
 from RattleTarget.Target use the_target
@@ -54,6 +54,10 @@ RowCode number narrow = When (eqb number 228) Nothing ▹ SystemCallBy narrow (C
 -- Which arguments of a call with a list of buffers are 32 bits wide: the descriptor, and the flags if it has some.
 abbrev pub list_bits : Vectored → ℕ
 list_bits it = elim it.1 [ with_flags ↦ 33 | _ ↦ 1 ]
+
+-- A message has its descriptor in the first argument and its flags in the third.
+abbrev pub message_bits : ℕ
+message_bits = 5
 
 -- A call that a program may name: one of the table's, a panic's message, or the exit. It is `is_served` of
 -- `../../linked/specs/Calls.antt`.
@@ -83,6 +87,9 @@ pub record HasRoutines (interface : Interface) (linked : Linked) (reserve : ℕ)
   pub list_calls : (it : Vectored) → let r = vectored_row it in
       has_call r.name ≡ true
       → HasFragment linked (call_address interface linked r.name) (RowCode r.number (list_bits it))
+  pub message_calls : (fills : Bool) → let r = message_row fills in
+      has_call r.name ≡ true
+      → HasFragment linked (call_address interface linked r.name) (RowCode r.number message_bits)
   pub exit_group : has_call "exit_group" ≡ true
       → HasFragment linked (call_address interface linked "exit_group") (RowCode 231 0)
   pub report : has_call "report" ≡ true

@@ -15,18 +15,19 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path, show_all
 from Rattle.linux_kernel.specs.Services use argument
 from RattleBufferLists.Listed use find_vectored
+from RattleBufferLists.Messages use find_message
 from RattleCallTable.Abi.Sysno use number
 from RattleIntegers.Integer use pos
 from RattleLanguage.Options use any, find, is_some
 from RattleLanguage.Syntax use u32, u64
 from RattleLanguage.Value use Value, int
-from RattleLinux.Proofs use Vectored, vectored_row
+from RattleLinux.Proofs use Vectored, message_flags, message_row, vectored_row
 from RattleLinux.SystemCalls use Entry, allowed, kinds_named, may_take, meaning, same_name
 from RattleLinux.Translation use keeps_apart
 from RattleLinux.Vectored use Position, at_cursor, at_offset, options_in, with_flags
 from RattleThreads.Kernel use Transfer, sent_from
 from native.Bool use eqb
-from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌∷◌
 from std.Option use Option, none, some
 
@@ -90,6 +91,14 @@ find_listed it word bytes = elim (options_in it.0 it.1 (options_from it.1 word))
   | some _ ↦ find_vectored it word bytes
   | none ↦ none
 ]
+
+-- A message carries the list in its header. The third register has flags whose upper half Linux ignores.
+abbrev pub message_for : (wanted : ℕ) → Option Bool
+message_for wanted = find (λ fills. eqb (message_row fills).number wanted) [ true, false ]
+
+abbrev pub find_header : (fills : Bool) (word bytes : ℕ → ℕ) → Option Transfer
+find_header fills word bytes =
+    cond (message_flags fills (word 2 % 2 ^ 32)) (find_message fills word bytes) none
 
 -- What the runtime's code for x86-64 Linux's call of this number asks, if it starts with these registers and this memory.
 abbrev pub transfer_asked : (wanted : ℕ) → Registers → Bytes → Option Transfer
