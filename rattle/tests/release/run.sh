@@ -87,12 +87,22 @@ mkdir ".rattle-run.claim.$$.ABC123"
 echo 'rattle-run --output' > ".rattle-run.claim.$$.ABC123/$long"
 refuses "is a build that writes" rattle-run --unproved --output "$long" hello.rt
 mv ".rattle-run.claim.$$.ABC123" .rattle-run.claim.2147483647.ABC123
-rattle-run --unproved --output "$long" hello.rt
+rattle-run --unproved --output "$long" hello.rt > out 2> err || fails "it refused the long name after the build ended"
 [ ! -e .rattle-run.claim.2147483647.ABC123 ] || fails "it left a stale claim for the long name"
 runs 0 hello "" "./$long"
 refuses "--watch needs room for" timeout 60 rattle-run --unproved --watch --output "${long:0:246}" hello.rt
 refuses "--watch needs room for" timeout 60 rattle-run --unproved --watch --output "$long" hello.rt
 runs 0 hello "" "./$long"
+short=${long:0:245}
+echo old > "$short"
+for i in {0..9}; do echo busy > "$short.$i.partial"; done
+refuses "--watch needs room for $short.10.partial" timeout 60 rattle-run --unproved --watch --output "$short" hello.rt
+[[ $(cat "$short") == old ]] || fails "it removed the old program before checking the first free name"
+for i in {0..9}; do
+  [[ $(cat "$short.$i.partial") == busy ]] || fails "it changed a file it doesn't own"
+  rm "$short.$i.partial"
+done
+rm "$short"
 rm "$long"
 
 # It gives the program that Bazel's rules give, with specs/ and proofs/.
