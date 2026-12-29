@@ -11,11 +11,11 @@ use super::again::{Process, Starter, ending};
 use cli::apart::{self, Said, Wish};
 use cli::arguments::{Arguments, DiskCache};
 use cli::disk;
-use limits::SAVE_PAUSE_MILLISECONDS;
+use limits::{SAVE_PAUSE_MILLISECONDS, WORKER_STACK_BYTES};
 use std::io::Read;
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::Arc;
-use std::thread;
+use std::thread::{self, Builder, JoinHandle};
 use std::time::{Duration, Instant};
 
 /// How often a session that is about to end looks whether its crates are on the disk.
@@ -32,7 +32,8 @@ pub struct Saver {
     starter: Option<Arc<Starter>>,
     /// When the last build ended, if its crates aren't on the disk yet.
     built: Option<Instant>,
-    running: Option<Process>,
+    /// Keep reading until it ends. Even a single message about a long path can fill the pipe.
+    running: Option<(Process, JoinHandle<Vec<u8>>)>,
     /// Those that an edit has ended, until the system is done with them.
     ended: Vec<Child>,
     /// What this session has said already.
@@ -79,7 +80,7 @@ impl Saver {
     #[unconfined]
     pub fn stop(&mut self) {
         self.built = None;
-        if let Some(process) = self.running.take() {
+        if let Some((process, _)) = self.running.take() {
             self.ended.push(process.end());
         }
     }
@@ -132,30 +133,46 @@ impl Saver {
         let Some(starter) = &self.starter else {
             return;
         };
-        match starter.start(Wish::Save, Stdio::null()) {
-            Ok(process) => self.running = Some(process),
-            Err(error) => self.say(&format!("this session can't keep its crates on the disk, since {error}")),
+        let mut process = match starter.start(Wish::Save, Stdio::null()) {
+            Ok(process) => process,
+            Err(error) => return self.say(&format!("this session can't keep its crates on the disk, since {error}")),
+        };
+        let Some(mut output) = process.child.stdout.take() else {
+            self.ended.push(process.end());
+            return self.say("this session can't hear the process that keeps its crates on the disk");
+        };
+        let reader = Builder::new().stack_size(WORKER_STACK_BYTES).spawn(move || {
+            let mut said = Vec::new();
+            let _ = output.read_to_end(&mut said);
+            said
+        });
+        match reader {
+            Ok(reader) => self.running = Some((process, reader)),
+            Err(error) => {
+                self.ended.push(process.end());
+                self.say(&format!("this session can't start a thread to hear its save: {error}"));
+            }
         }
     }
 
     #[never_panics]
     #[unconfined]
     fn look_after(&mut self) {
-        let Some(process) = &mut self.running else {
+        let Some((process, _)) = &mut self.running else {
             return;
         };
         let status = match process.child.try_wait() {
             Ok(None) => return,
-            Ok(Some(status)) => Some(status),
-            Err(_) => None,
+            Ok(Some(status)) => status,
+            Err(error) => {
+                self.stop();
+                return self.say(&format!("this session can't wait for its save: {error}"));
+            }
         };
-        // It says less than a pipe can hold.
-        let mut said = Vec::new();
-        if let Some(output) = &mut process.child.stdout {
-            let _ = output.read_to_end(&mut said);
+        if let Some((_, reader)) = self.running.take() {
+            let said = reader.join();
+            self.hear(&apart::messages(&said), Some(status));
         }
-        self.running = None;
-        self.hear(&apart::messages(&said), status);
     }
 
     /// Takes all that a process has said, which has come to its end.
