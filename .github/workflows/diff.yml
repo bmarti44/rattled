@@ -1,4 +1,5 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. What a dev build costs with a cache on the disk, and that nobody pays for it who didn't ask (trial/kept.py). It takes
+# one machine for about an hour. The program is the race's (trial/race.py).
 
 name: Diff
 
@@ -6,10 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: The commit to compare with, the rounds, and the sizes in lines
+        default: "875a654225 12 100000 1000000 3600000"
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,7 +19,7 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  first:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -25,28 +27,52 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      # A test's compiler is a dev build, and a published one is an O3 build. So the newest published compiler builds both
+      # with a release's options. That is what a release has, but by one stage.
+      - name: Make both compilers as O3 builds, and the library with each
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          read -ra target <<< "$TARGET"
+          git worktree add -q --detach ../published "${target[0]}"
+          crates=(core os access heap global alloc std)
+          for side in published tried; do
+            folder=$PWD to=$RUNNER_TEMP/$side
+            [ "$side" = tried ] || folder=$(realpath ../published)
+            (
+              cd "$folder"
+              git log --format='%h %s' -2
+              sed 's|^stage 3 build/last$|stage 3 build/last -O3 --profile compiler/cli/rattle/profile.txt|' tools/ci/get-compiler > tools/ci/get-optimized
+              grep -q '^stage 3 build/last -O3' tools/ci/get-optimized
+              chmod +x tools/ci/get-optimized
+              tools/ci/get-optimized .
+              cd rattle
+              bazelisk build --noshow_progress --norun_validations --output_groups=code "${crates[@]/#///library/}"
+              mkdir -p "$to"/build/release/library
+              cp build/rattle "$to/build/rattle"
+              for it in "${crates[@]}"; do cp -L bazel-bin/library/"$it"/"$it".rt? "$to/build/release/library/"; done
+              echo "${crates[@]}" > "$to/build/release/crates"
+              bazelisk shutdown
+            )
+          done
 
-      - name: Compare
+      - name: Build a program with C code
+        run: |
+          env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+            trial/foreign.sh "$RUNNER_TEMP/tried" "$RUNNER_TEMP/foreign"
+
+      - name: Measure
+        if: ${{ !cancelled() }}
         env:
           TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+        run: |
+          read -ra target <<< "$TARGET"
+          status=0
+          for lines in "${target[@]:2}"; do
+            env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+              python3 -I -u trial/kept.py "$RUNNER_TEMP/published" "$RUNNER_TEMP/tried" "$RUNNER_TEMP/first" "$lines" "${target[1]}" || status=1
+          done
+          exit $status
