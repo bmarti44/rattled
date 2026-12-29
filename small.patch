@@ -1,0 +1,162 @@
+diff --git a/rattle/bazel/rules.bzl b/rattle/bazel/rules.bzl
+index 305be823e5..91093cde2c 100644
+--- a/rattle/bazel/rules.bzl
++++ b/rattle/bazel/rules.bzl
+@@ -3,8 +3,8 @@
+ # Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
+ # program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, no edition
+ # before 2021 is taken, a rattle_test takes data, a crate can have other files for a target,
+-# a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, and a test
+-# program's variants share its proof.
++# a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, a test
++# program's variants share its proof, and a program can do without `core`.
+ 
+ """Rules for the crates that this compiler builds.
+ 
+@@ -613,7 +613,7 @@ def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core
+     _add_verdict(name, attributes)
+     _library(name = name, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
+ 
+-def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = [], stack_size = 0, table_space = 0, foreign_stack = 0, test_deps = [], unproved_tests = [], **kwargs):
++def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, axioms = [], stack_size = 0, table_space = 0, foreign_stack = 0, test_deps = [], unproved_tests = [], **kwargs):
+     """A crate with a `main`, linked into a Linux executable.
+ 
+     The sizes are in bytes, and 0 means the compiler's default.
+@@ -621,12 +621,15 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
+     With `cc_deps` or `rust_deps`, libc starts it, and its verdict is conditional. `axioms` has the crates, functions or
+     modules, as `app::ffi::*`, whose foreign contracts that may assume, and NAME.verdict.axioms lists each one.
+     Any program's `axioms` may also have the logic's, like `Prim.Axiom.lem`, which that file lists too.
++
++    With `uses_core = False` it can name nothing of `core`, as for a library. What takes a lang item, like `==`, a closure or
++    a slice, is then refused with "this needs the lang item". Its verdict takes a fraction of the time, so this suits a test.
+     """
+     _export_files(name)
+     if kwargs.get("same_crate_as") and (test_deps or unproved_tests):
+         fail("%s takes its tests from %s, so it has no use for `test_deps` or `unproved_tests`" % (name, kwargs["same_crate_as"]))
+     of_logic, foreign = [it for it in axioms if "." in it], [it for it in axioms if "." not in it]
+-    attributes = _defaults(_root("src/main", kwargs), deps, True) | kwargs | {"axioms": of_logic}
++    attributes = _defaults(_root("src/main", kwargs), deps, uses_core) | kwargs | {"axioms": of_logic}
+     _add_dev(name, attributes)
+     config = _sizes(stack_size, table_space, foreign_stack)
+     if cc_deps == None and rust_deps == None:
+diff --git a/rattle/tests/prover/axioms/digits/BUILD.bazel b/rattle/tests/prover/axioms/digits/BUILD.bazel
+index 69b3e7205d..13006edb63 100644
+--- a/rattle/tests/prover/axioms/digits/BUILD.bazel
++++ b/rattle/tests/prover/axioms/digits/BUILD.bazel
+@@ -1,5 +1,6 @@
+ # Copyright 2026 Anthropic PBC
+ # SPDX-License-Identifier: Apache-2.0
++# Changed by the Rattled project: it does without `core`, for the program in ../small.
+ 
+ load("//bazel:rules.bzl", "rattle_library", "rattle_test")
+ 
+@@ -13,6 +14,7 @@ rattle_library(
+     name = "digits",
+     axioms = AXIOMS,
+     logic = "//tests/prover/axioms:logic",
++    uses_core = False,
+     visibility = ["//tests/prover/axioms:__subpackages__"],
+ )
+ 
+diff --git a/rattle/tests/prover/axioms/small/BUILD.bazel b/rattle/tests/prover/axioms/small/BUILD.bazel
+new file mode 100644
+index 0000000000..2fb329c6de
+--- /dev/null
++++ b/rattle/tests/prover/axioms/small/BUILD.bazel
+@@ -0,0 +1,26 @@
++# By the Rattled project.
++# SPDX-License-Identifier: Apache-2.0
++
++load("//bazel:rules.bzl", "rattle_binary")
++load("//tests:defs.bzl", "errors_test")
++
++# Without `core`, both of AnTT's kernels check all that its verdict rests on in seconds, and not in two minutes.
++rattle_binary(
++    name = "small",
++    axioms = [
++        "Postulates.digit",
++        "Prim.Axiom.lem",
++    ],
++    logic = "//tests/prover/axioms:logic",
++    uses_core = False,
++    deps = ["//tests/prover/axioms/digits"],
++)
++
++# What the author of such a crate sees if it takes more than there is.
++errors_test(
++    name = "needs_core_test",
++    size = "small",
++    src = "needs_core.rt",
++    expected = "needs_core.stderr",
++    deps = ["//tests/prover/axioms/digits"],
++)
+diff --git a/rattle/tests/prover/axioms/small/needs_core.rt b/rattle/tests/prover/axioms/small/needs_core.rt
+new file mode 100644
+index 0000000000..94145d917f
+--- /dev/null
++++ b/rattle/tests/prover/axioms/small/needs_core.rt
+@@ -0,0 +1,10 @@
++// By the Rattled project.
++// SPDX-License-Identifier: Apache-2.0
++
++// A crate without `core` is told what it lacks, and where. A slice is only a type once `core` says how one is made.
++
++fn largest(all: &[u8]) -> u8 {
++    0
++}
++
++fn main() {}
+diff --git a/rattle/tests/prover/axioms/small/needs_core.stderr b/rattle/tests/prover/axioms/small/needs_core.stderr
+new file mode 100644
+index 0000000000..689e23760b
+--- /dev/null
++++ b/rattle/tests/prover/axioms/small/needs_core.stderr
+@@ -0,0 +1,7 @@
++error: this needs the lang item `ref_slice`
++ --> needs_core.rt:6:18
++  |
++6 | fn largest(all: &[u8]) -> u8 {
++  |                  ^^^^
++
++found 1 error
+diff --git a/rattle/tests/prover/axioms/small/proofs/Lib.antt b/rattle/tests/prover/axioms/small/proofs/Lib.antt
+new file mode 100644
+index 0000000000..dbc2f55d97
+--- /dev/null
++++ b/rattle/tests/prover/axioms/small/proofs/Lib.antt
+@@ -0,0 +1,9 @@
++-- By the Rattled project.
++-- SPDX-License-Identifier: Apache-2.0
++
++from RattleGenerated.Prelude use ThisTarget
++mod proofs ⦃this_target : ThisTarget⦄ where
++from Rattle.small.crate.needs use main-needs
++
++pub main {𝓁} : main-needs {𝓁}
++main = record { returns = λ known. known.base.ensures.value }
+diff --git a/rattle/tests/prover/axioms/small/specs/Lib.antt b/rattle/tests/prover/axioms/small/specs/Lib.antt
+new file mode 100644
+index 0000000000..2f328a4620
+--- /dev/null
++++ b/rattle/tests/prover/axioms/small/specs/Lib.antt
+@@ -0,0 +1,4 @@
++-- By the Rattled project.
++-- SPDX-License-Identifier: Apache-2.0
++
++pub from Postulates use some_digit
+diff --git a/rattle/tests/prover/axioms/small/src/main.rt b/rattle/tests/prover/axioms/small/src/main.rt
+new file mode 100644
+index 0000000000..7b6bbdf0ac
+--- /dev/null
++++ b/rattle/tests/prover/axioms/small/src/main.rt
+@@ -0,0 +1,10 @@
++// By the Rattled project.
++// SPDX-License-Identifier: Apache-2.0
++
++//! A small program for the tests of a verdict. Its dependency's proof uses axioms.
++
++fn main() -> u8
++    ensures { specs.some_digit < result }
++{
++    digits::base()
++}
