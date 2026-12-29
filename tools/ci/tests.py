@@ -205,9 +205,10 @@ def results(events, targets, ended):
                     head = [f"== {number or 'the first shard or run'}"] if before or number else []
                     lines = lines_of(output)
                     stack = stack_report(lines, 160, 40)
-                    if stack:
-                        # Shorten a single report before joining logs. Another shard may fail for a different reason.
-                        each["stack"] = head + stack_report(stack, 25 - len(head), 5)
+                    if stack and "stack" not in each:
+                        # Show the first overflow. Keep every failure in the combined log.
+                        title = head or (["== the first shard or run"] if "shard" in which or "run" in which else [])
+                        each["stack"] = title + stack_report(stack, 25 - len(title), 5)
                     each["log"] = before + head + (stack or lines[-40:])
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
@@ -218,12 +219,11 @@ def results(events, targets, ended):
 def stack_report(lines, limit, tail):
     """Keep the outer frames and the reason for the last stack failure, even on a long path."""
     note = "note: the deepest stack, with the bytes from each call down:"
+    end = None
     for start in range(len(lines) - 1, -1, -1):
-        if lines[start] == note:
-            # The stack check can finish well before its test harness does.
-            end = next(
-                (i + 1 for i in range(start, len(lines)) if lines[i].startswith("error: the deepest stack is over ")), len(lines)
-            )
+        if lines[start].startswith("error: the deepest stack is over "):
+            end = start + 1
+        elif lines[start] == note and end is not None:
             if end - start <= limit:
                 return lines[start:end]
             return [*lines[start : start + limit - tail - 1], "...", *lines[end - tail : end]]

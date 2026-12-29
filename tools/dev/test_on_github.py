@@ -375,6 +375,22 @@ class OnGithub(unittest.TestCase):
         self.assertIn("unrelated failure", found["//a:y_test"]["log"])
         self.assertEqual(len(found["//a:y_test"]["stack"]), 25)
 
+        # A second stack failure gets its own log. The preview still identifies the first one.
+        second = [stack[0], "  4300000 elsewhere", stack[-1]]
+        found = self.found(failed(1, stack), failed(2, second), summary("//a:y_test", "FAILED"))
+        shown = self.shown(found)
+        self.assertIn("== the first shard or run", shown)
+        self.assertIn("4200000 main", shown)
+        self.assertNotIn("4300000 elsewhere", shown)
+        self.assertIn(second[1], found["//a:y_test"]["log"])
+
+        # A passing stack check can be followed by a failure of the program.
+        lines = [stack[0], "  500 main", *later, "the program failed"]
+        found = self.found(failed(1, lines), summary("//a:y_test", "FAILED"))
+        self.assertNotIn("stack", found["//a:y_test"])
+        self.assertEqual(found["//a:y_test"]["log"][-1], "the program failed")
+        self.assertEqual(upstream.stack_report([*stack, *lines], 25, 5)[-1], stack[-1])
+
     def test_each_shard_and_run_that_fails_keeps_its_log(self):
         def failed(shard, run=1):
             log = self.log.with_name(f"log {shard} {run}")
