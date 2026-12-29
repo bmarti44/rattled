@@ -8,7 +8,7 @@
 #   gh api -X POST repos/REPOSITORY/actions/runners/generate-jitconfig -F runner_group_id=1 \
 #     -f name=LABEL-NUMBER -f 'labels[]=LABEL' --jq .encoded_jit_config
 #
-# Each line lets the machine take one job that asks for LABEL, and nothing else. `./dev test --machine=LABEL` has eight jobs
+# Each line lets the machine take one job that asks for LABEL, and nothing else. `./dev test --machine=LABEL` has nine jobs
 # for it, and docs/WORKING.md says what they take. Without AVX-512, the tests that need it are left to one of GitHub's
 # machines, which may lack it too.
 #

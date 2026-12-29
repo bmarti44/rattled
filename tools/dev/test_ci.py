@@ -17,6 +17,7 @@ import tempfile
 import unittest
 import warnings
 import zipfile
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -927,6 +928,16 @@ esac
         self.assertEqual([it.name for it in own], ["upper"])
         self.assertEqual([it.name for it in ordered], ["lower", "upper"])
         self.assertEqual(forgotten, [["b/lower"], []])
+
+    def test_each_case_of_a_verdict_is_in_one_of_three_tests(self):
+        folder = CI.parents[1] / "rattle/tests/verdict"
+        scripts = {file.stem: file.read_text(encoding="utf-8") for file in folder.glob("*.sh")}
+        found = {name for name, text in scripts.items() if re.search(r"^source .*/common\.sh", text, re.MULTILINE)} - {"target"}
+        self.assertEqual({f"//tests/verdict:{name}_test" for name in found}, {it for it in tests.LONG if "/verdict:" in it})
+        # Whoever moves a case from one to another sees here if it is in none. Correct this if you add or remove one.
+        calls = re.compile(r"^(?:.* )?(passes|gives|refused)(?= |$)", re.MULTILINE)
+        counts = Counter(call for name in found for call in calls.findall(scripts[name]))
+        self.assertEqual(counts, {"passes": 3, "gives": 10, "refused": 27})
 
     def test_what_differs(self):
         old = "fn a::f\n  body:\n    Exit(0)\nfn a::g\n  body:\nfn main\n  1\nfn main\n  2\nfn same\n  body:\n"
