@@ -17,13 +17,17 @@
 # build/earlier has one of these folders, and it was made from the same two files, that image serves again. This never writes
 # to build/earlier: whoever does has to know that all else the image is made of is the same too.
 #
+# whole.sh aarch64-macos makes only what runs on x86-64: build/rattle and build/rattle.ordered, which write programs for
+# macOS, and build/images/x86-64.
+#
 # On ARM64, with build/whole as build/rattle and with the same build/image, Bazel builds the target `rattle.whole` again.
 
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+target=${1:-aarch64-linux}
 
 build() {
-  bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$@"
+  bazelisk build --noshow_progress --norun_validations "--define=target=$target" "$@"
 }
 
 # compiler FILE: makes it, and FILE.ordered. FILE is replaced last, since it is what builds the other one.
@@ -53,6 +57,7 @@ image() {
   fi
   install "$image" "$own/image"
   install "$image" build/image
+  sha256sum "$own"/*
 }
 
 by_bazel() {
@@ -81,9 +86,10 @@ by_cargo() {
   image=build/cargo/aarch64-unknown-linux-musl/release/image
 }
 
-echo "== the compiler for ARM64 that runs here"
+echo "== the compiler for $target that runs here"
 image x86-64 by_bazel
 compiler build/rattle
+[ "$target" = aarch64-linux ] || exit 0
 
 echo "== its image for ARM64"
 image arm64 by_cargo
