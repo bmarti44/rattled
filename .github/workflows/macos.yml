@@ -24,6 +24,10 @@ on:
         description: Take nothing from earlier runs, as a release's evidence needs it
         type: boolean
         default: false
+      check_compiler:
+        description: Also edit the compiler locally and run its program tests with ./dev check
+        type: boolean
+        default: false
   workflow_call: # by each release
     inputs:
       from_nothing:
@@ -484,6 +488,47 @@ jobs:
           diff -r build/first build/whole
       - if: failure()
         run: '"$CRASHES"'
+
+  # Try a change that isn't in Git or the files from Linux. Only the compiler that the Mac rebuilds can show it.
+  check-compiler:
+    if: inputs.check_compiler
+    needs: library
+    runs-on: macos-15
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: library
+          path: rattle/build
+      - name: Check the starting files
+        env:
+          SHA256: ${{ needs.library.outputs.sha256 }}
+        run: |
+          cmp rattle/build/whole/rattle rattle/build/rattle
+          shasum -a 256 --check <<< "$SHA256  rattle/build/rattle.dylib"
+          chmod +x rattle/build/rattle
+      - run: brew install --quiet bash coreutils findutils gawk gnu-sed grep
+      - run: ./dev setup
+      - name: Edit what the compiler says and check the result
+        env:
+          SHA256: ${{ needs.library.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          sed -i '' 's/, a development build/, built from the edited sources/' rattle/compiler/cli/rattle/src/main.rt
+          time ./dev check --mac-compiler rattle/compiler | tee "$RUNNER_TEMP/checked"
+          grep -E '^rattle for .+, built from the edited sources$' "$RUNNER_TEMP/checked"
+          cmp rattle/build/whole/rattle rattle/build/rattle
+          shasum -a 256 --check <<< "$SHA256  rattle/build/rattle.dylib"
+          git diff --exit-code -- rattle/bazel/rules.bzl rattle/tests/defs.bzl
+      - if: failure()
+        run: |
+          log=".agent/check-${PWD##*/}.log"
+          if [ -f "$log" ]; then tail -n 100 "$log"; fi
+          "$CRASHES"
 
   # The tests of our own that run a program.
   tests:
