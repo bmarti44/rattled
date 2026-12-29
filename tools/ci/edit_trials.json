@@ -1,0 +1,62 @@
+[
+  {
+    "repository": "rattle-school/rattle-starter",
+    "commit": "db5d34d1b0ef2048de1d8cb1d2889719ccdc3a08",
+    "target": "//:first",
+    "way": "runner",
+    "source": "src/main.rt",
+    "function": "max",
+    "caller": "main",
+    "body": ["if x < y", "if x <= y"],
+    "contract": ["x ≤ result × y ≤ result", "y ≤ result × x ≤ result"],
+    "mistake": ["if x < y", "if x > y"]
+  },
+  {
+    "repository": "alexander-shustanov/rattle-playground",
+    "commit": "faec2fe06d040f44b3ed72e5663c838a8bdc75db",
+    "target": "//:demo",
+    "way": "runner",
+    "source": "src/main.rt",
+    "function": "max",
+    "caller": "largest and parallel_largest",
+    "body": ["if x < y", "if x <= y"],
+    "contract": ["result ≡ specs.larger x y", "specs.larger x y ≡ result"],
+    "mistake": ["if x < y", "if x > y"]
+  },
+  {
+    "repository": "Andersonlimahw/rattle-verified-systems-poc",
+    "commit": "bbd2ecb828eb6d3d2e5f535f956a350d41364b9d",
+    "target": "//:systems",
+    "way": "github",
+    "source": "src/ledger.rt",
+    "function": "transfer",
+    "caller": "main",
+    "body": ["if amount > a {", "if a < amount {"],
+    "contract": ["result ≡ specs.transfer a b amount", "specs.transfer a b amount ≡ result"],
+    "mistake": ["a - amount, b + amount", "a, b + amount"]
+  },
+  {
+    "repository": "edmer664/vial",
+    "commit": "5a00f20d9499445aa5b6ec69a4a938abb03c2281",
+    "target": "//:vial",
+    "way": "bazel",
+    "source": "src/escape.rt",
+    "function": "append_escaped_byte",
+    "caller": "escape_html",
+    "body": ["if b == 38", "if 38u8 == b"],
+    "contract": ["out.new ≡ out.old ++ specs.escape_byte b", "out.old ++ specs.escape_byte b ≡ out.new"],
+    "mistake": ["out.push(97);", "out.push(98);"]
+  },
+  {
+    "repository": "ngomes82/rattle-rng",
+    "commit": "079ee0482b87611105e701eaccf87fe4cad00cd9",
+    "target": "//:rattle_rng",
+    "way": "bazel",
+    "source": "src/lib.rt",
+    "function": "counter",
+    "caller": "start",
+    "body": ["position.wrapping_add(1).wrapping_mul(step)", "let next = position.wrapping_add(1);\n    next.wrapping_mul(step)"],
+    "contract": ["result ≡ specs.counter position origin step", "specs.counter position origin step ≡ result"],
+    "mistake": ["position.wrapping_add(1)", "position.wrapping_add(2)"]
+  }
+]
