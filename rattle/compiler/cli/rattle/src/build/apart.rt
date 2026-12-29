@@ -171,11 +171,11 @@ impl Session {
     fn build_once(&mut self, arguments: &Arguments<'_>, starter: &Starter, wish: Wish) -> Result<End, String> {
         let mut found = Found::new();
         self.retried = None;
+        self.published = None;
         if let Err(error) = disk::remove_old_output(arguments.output) {
             self.fail(&error);
             return Ok(End::Built);
         }
-        self.published = None;
         let outcome = starter.start(wish, Stdio::piped()).and_then(|it| it.output());
         let (status, output, words) = match outcome {
             Ok(Output { status, stdout, stderr }) => (status, stdout, stderr),

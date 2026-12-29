@@ -477,8 +477,8 @@ impl<'a> Rounds<'a> {
             for &at in &package.below {
                 below.extend(shown.get(at).copied().flatten());
             }
-            part.keep(package, below, given, cache);
-            cache.has(&package.folder)
+            // An older list can survive a skipped write. Only count what this save published.
+            part.keep(package, below, given, cache)
         });
         for ((at, _, _), saved) in made.into_iter().zip(kept) {
             if saved {
@@ -764,7 +764,7 @@ impl<'a> Rounds<'a> {
             for &at in &package.below {
                 below.extend(shown.get(at).copied().flatten());
             }
-            part.keep(package, below, given, cache);
+            let _ = part.keep(package, below, given, cache);
         });
         parallel::leave(pool, parts);
         parallel::leave(pool, vec![self]);
