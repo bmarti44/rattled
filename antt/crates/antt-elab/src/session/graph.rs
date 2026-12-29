@@ -1331,6 +1331,16 @@ impl DepGraph {
     /// none of `roots` is it or reaches it over the edges that are left. It was loaded for a path that a checked file stated or an earlier reading took, or that closes a cycle. Nothing
     /// rests on it, so its report counts for no verdict, and is listed apart ([`LibraryChecked::opened_for_nothing`]).
     pub(super) fn here_for_nothing(&self, roots: Vec<usize>) -> Vec<bool> {
+        self.idle_and_hints(roots, 0).0
+    }
+
+    /// A module that only an earlier job asked for has no row in this one's imports.
+    /// A path the new job took and dropped still gives it one. Neither counts for the verdict.
+    pub(super) fn idle_and_hints(
+        &self,
+        roots: Vec<usize>,
+        preloaded: usize,
+    ) -> (Vec<bool>, Vec<bool>) {
         let reached_from = |mut todo: Vec<usize>| {
             let mut met = vec![false; self.mods.len()];
             while let Some(k) = todo.pop() {
@@ -1340,10 +1350,13 @@ impl DepGraph {
             }
             met
         };
-        let (idle, wanted) = (reached_from(self.dropped.clone()), reached_from(roots));
-        (idle.into_iter().zip(wanted))
-            .map(|(idle, wanted)| idle && !wanted)
-            .collect()
+        let (mut idle, wanted) = (reached_from(self.dropped.clone()), reached_from(roots));
+        let hints_alone = (0..preloaded).map(|k| !idle[k] && !wanted[k]).collect();
+        idle[..preloaded].fill(true);
+        for (here, used) in idle.iter_mut().zip(wanted) {
+            *here &= !used;
+        }
+        (idle, hints_alone)
     }
 
     /// `Err` if two modules have one number ([`UnfoldRanks`]): then the schedule has ordered their definitions. And if one has the greatest height: it may stand below its import.
@@ -2151,7 +2164,7 @@ impl DepGraph {
     }
 
     pub(super) fn with_its_imports(&self, mut all: Imports, unused_hints: &[bool]) -> Imports {
-        let numbers: Vec<u32> = (self.mods.iter().map(|m| all.number(&m.text.name))).collect();
+        let mut numbers = vec![None; self.mods.len()];
         // (by module: the last that was seen to import it)
         let mut met = vec![usize::MAX; self.mods.len()];
         for (k, m) in self.mods.iter().enumerate() {
@@ -2159,7 +2172,10 @@ impl DepGraph {
                 continue;
             }
             let new = (self.imports(k)).filter(|&i| std::mem::replace(&mut met[i], k) != k);
-            all.set(&m.text.name, new.map(|i| numbers[i]).collect());
+            let uses = new
+                .map(|i| *numbers[i].get_or_insert_with(|| all.number(&self.mods[i].text.name)))
+                .collect();
+            all.set(&m.text.name, uses);
         }
         all
     }

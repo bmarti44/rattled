@@ -1847,9 +1847,6 @@ async fn check_modules_once(
     // (nothing below goes by what the check began with, if it got its job later)
     let (roots, opts, road, preloaded) = match road {
         Road::Parked(parked) if let Some((roots, opts, loaded)) = parked.job() => {
-            // The earlier job suggested these modules. Only paths from the new roots keep
-            // their reports in its verdict. The rest go in opened_for_nothing below.
-            graph.dropped.extend(0..loaded);
             (roots, opts.clone(), Road::Alone, loaded)
         }
         _ => (roots, opts, road, 0),
@@ -1938,7 +1935,7 @@ async fn check_modules_once(
     // (nothing more is loaded, and the record's lines need the room)
     #[cfg(not(test))]
     graph.loader.take();
-    let idle = graph.here_for_nothing(rooted);
+    let (idle, hints_alone) = graph.idle_and_hints(rooted, preloaded);
     let is_idle = |m: &mut ModuleReport| graph.index.get(&m.name).is_some_and(|&k| idle[k]);
     let opened_for_nothing = Vec::from_iter(modules.extract_if(.., is_idle));
     // (without its file, a text may be refused over parts for that alone)
@@ -2024,7 +2021,7 @@ async fn check_modules_once(
         sources_parsed: graph.mods.iter().filter(|m| m.was_parsed).count(),
         came,
         packs_unwritten,
-        imports: graph.with_its_imports(stood.imports, &idle[..preloaded]),
+        imports: graph.with_its_imports(stood.imports, &hints_alone),
     }))
 }
 
