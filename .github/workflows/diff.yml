@@ -1,52 +1,51 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
-name: Diff
-
-on:
-  workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
+name: Check how a compiler edit affects the standalone AnTT
+on: workflow_dispatch
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
+  actions: read
 jobs:
-  diff:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          fetch-depth: 3
+      - run: tools/ci/make-room 32
+      - name: Compare the inputs with those on the earlier commit
+        shell: bash
+        run: |
+          earlier=$RUNNER_TEMP/earlier
+          git worktree add --detach "$earlier" HEAD^^
+          git diff --name-only HEAD^^ HEAD
+          test "$(git rev-parse HEAD^^)" = bcabcd272cb52ae23951c41f524cf358a1c883dc
+          for what in antt image compiler; do
+            opt=$what
+            if [[ $what == compiler ]]; then opt=; fi
+            a=$(cd "$earlier" && tools/ci/compiler-inputs "$opt")
+            b=$(tools/ci/compiler-inputs "$opt")
+            echo "$what $a $b"
+            if [[ $what == antt ]]; then test "$a" = "$b"; else test "$a" != "$b"; fi
+          done
+      - name: Make this commit's program from scratch
+        working-directory: rattle
+        run: time bazelisk build --noshow_progress --disk_cache= --remote_cache= @antt_src//:antt
+      - name: Compare with the earlier trial's binary without running it
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          mkdir earlier
+          key=antt-$(tools/ci/compiler-inputs antt)
+          time python3 - "$key" <<'PY'
+          import sys
+          sys.path.insert(0,'tools/ci')
+          import earlier
+          artifact = next(it for it in earlier.artifacts(sys.argv[1]) if it['workflow_run']['id'] == 52619050946)
+          print('Found same standalone key in run',artifact['workflow_run']['id'],artifact['name'])
+          earlier.fetch(artifact, 'earlier','antt')
+          PY
+          made=rattle/bazel-bin/external/+antt_src+antt_src/antt
+          sha256sum earlier/antt "$made"
+          cmp earlier/antt "$made"

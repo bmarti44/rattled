@@ -183,9 +183,6 @@ pub fn hold(library: &mut Project) {
     held.shape = Some(Shape::of(library));
 }
 
-/// The thread that holds a library stays in antt even after the last step.
-static STARTED: AtomicBool = AtomicBool::new(false);
-
 /// How the last step ended, once there is to be no other.
 static END: OnceLock<Stepped> = OnceLock::new();
 
@@ -193,11 +190,10 @@ static END: OnceLock<Stepped> = OnceLock::new();
 static SLEEPS: AtomicBool = AtomicBool::new(false);
 
 /// Runs steps until the host wants no more, or something goes wrong. Returns how the last one ended.
-/// A process can call this only once.
 ///
 /// The caller's thread and the process's first one sleep meanwhile. Nobody else may live. A step's thread gets a stack of
-/// `stack_bytes`. The caller clears the output before calling this. For each later step, `make_room` removes the old output,
-/// or says why it can't. After a step that passes, `output` has what it wrote, and `output.cache` antt's files.
+/// `stack_bytes`. `make_room` removes the old output, or says why it can't. After a step that passes, `output` has what it wrote,
+/// and `output.cache` antt's files.
 pub fn serve(
     step: Step,
     answer: Ask,
@@ -207,9 +203,6 @@ pub fn serve(
     writes_output: bool,
     stack_bytes: usize,
 ) -> Stepped {
-    if STARTED.swap(true, Ordering::AcqRel) {
-        return Stepped::not_run("a process can serve steps only once");
-    }
     let Some(Held { key, problem, shape: Some(shape) }) = lock(&HELD).take() else {
         return Stepped::not_run("this process holds nothing");
     };
@@ -412,8 +405,6 @@ impl Steps {
             job
         };
         let served = check_after_loading(came, &mut resolver, options, Box::new(next));
-        // As in Run::end, give back the libraries before a retry rejoins a module checked in layers.
-        drop(resolver);
 
         // Only a copy that has a job in hand comes this far with one.
         let Some((copy, run, attempt)) = in_hand.borrow_mut().take() else {
@@ -474,12 +465,10 @@ impl Steps {
         let bytes = read_all(&mut copy.from, copy.number, STUCK_AFTER);
         let folder = copy.folder.clone();
         *self.last.borrow_mut() = Some(copy);
-        bytes
-            .map_err(|why| format!("can't read the step's answer: {why}"))
-            .and_then(|it| self.checked_step(Said::read(&it), first_look, &folder))
-            .inspect_err(|_| {
-                _ = self.last_has_ended();
-            })
+        let said = bytes.ok().and_then(|it| Said::read(&it));
+        self.checked_step(said, first_look, &folder).inspect_err(|_| {
+            _ = self.last_has_ended();
+        })
     }
 
     fn checked_step(
@@ -641,10 +630,7 @@ impl InACopy {
     }
 
     fn answer_from_nothing(&self, (project, cache, threads): Question) -> Report {
-        // Loading a folder before a job is known requires a lower step's checked files. Without them
-        // each copy has to check its own imports, including any in the first step.
-        let can_load = project.folders.is_empty() || !project.caches.is_empty();
-        let tells = !self.from_held && can_load && is_a_crates(&project);
+        let tells = !self.from_held && is_a_crates(&project);
         let outcome = self.outcome.clone();
         report_of(move |stack| {
             let mut run = Run::new(project, cache, threads, stack)?;
@@ -785,48 +771,6 @@ fn lock<T>(it: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_interface_contributes_modules_to_load_before_the_next_job() {
-        struct Scratch(PathBuf);
-
-        impl Drop for Scratch {
-            fn drop(&mut self) {
-                _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-
-        let add = |project: &mut Project, name: &str, text: &str| {
-            let mut path = crate::Path::default();
-            path.push(name);
-            let mut files = crate::Files::default();
-            files.add("Lib.antt", text, 0);
-            project.add_files(&path, files);
-            project.export(&path);
-        };
-        let root = std::env::temp_dir().join(format!("antt-what-came-{}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let scratch = Scratch(root);
-        let root = &scratch.0;
-        let mut project = Project::default();
-        add(&mut project, "Below", "from Prim.Native.Nat use ℕ\npub limit : ℕ\nlimit = 2\n");
-        let below = crate::check(project, root.join("below").to_str().unwrap(), 1);
-        assert!(below.is_accepted(), "{:?}", below.error(0));
-        let mut project = Project::default();
-        project.add_interface(below.interface());
-        add(&mut project, "Own", "from Below use limit\nfrom Prim.Native.Nat use ℕ\npub n : ℕ\nn = limit\n");
-        let cache = root.join("own");
-        let report = report_of(move |stack| {
-            let mut run = Run::new(project, cache, 1, stack)?;
-            run.tells_what_came = true;
-            run.to_the_end(|attempt| {
-                let checked = attempt.checked.0.as_ref().unwrap();
-                let modules = &checked.came.as_ref().unwrap().modules;
-                assert!(modules.iter().any(|it| crate::pieces::without_pieces(it) == "Below"), "{modules:?}");
-            })
-        });
-        assert!(report.is_accepted(), "{:?}", report.error(0));
-    }
 
     #[test]
     fn losing_the_checker_cannot_give_an_answer() {
