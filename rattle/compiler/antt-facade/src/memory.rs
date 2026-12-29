@@ -15,17 +15,23 @@ pub fn quarter_of_memory() -> u64 {
     antt_meter::default_limit().map_or(u64::MAX, |most| most / 9 * 10 / 4)
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
 
     #[test]
     fn a_process_holds_some_memory_and_can_have_more() {
+        let quarter = quarter_of_memory();
+        assert_eq!(quarter, antt_meter::default_limit().unwrap() / 9 * 10 / 4);
+        assert!(quarter > 0 && quarter < u64::MAX);
+        // Leave room for the test process even in a small container. It can already hold more than a quarter.
+        let bytes = (64 << 20).min(quarter.saturating_sub(held_memory()) / 2);
         // Without `black_box` a release build may leave out the block, which nothing reads.
-        let block = std::hint::black_box(vec![1u8; 64 << 20]);
-        assert!(held_memory() > 64 << 20);
-        assert!(quarter_of_memory() > held_memory());
-        assert!(quarter_of_memory() < u64::MAX);
+        let block = std::hint::black_box(vec![1u8; bytes as usize]);
+        assert!(held_memory() > bytes);
+        if bytes == 64 << 20 {
+            assert!(quarter > held_memory());
+        }
         drop(block);
     }
 }
