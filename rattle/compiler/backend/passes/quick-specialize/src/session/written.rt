@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a build that keeps code asks whether a call could queue a copy.
 
 //! The code of the latest function or instance.
 
 use super::Session;
-use crate::code::{Code, Store};
+use crate::code::{Code, Op, Store};
 use crate::table::Span;
 use crate::terms::TermId;
 use base::ItemId;
@@ -93,6 +94,34 @@ impl<'w, 'a> Written<'w, 'a> {
     #[never_panics]
     pub fn calls_shared(&self) -> bool {
         self.session.parts.specializer.calls_shared()
+    }
+
+    /// The decision of `instances::name_of`, even for a call that will be cut from the machine code. If another
+    /// caller has already queued the instance, this function can still owe it in a later build without that caller.
+    #[never_panics]
+    pub fn can_queue_copy(&self) -> bool {
+        let s = &self.session.parts.specializer;
+        let rows = self.code.instructions;
+        for offset in 0..rows.len {
+            let Some(position) = rows.start.checked_add(offset) else {
+                return true;
+            };
+            let Some(row) = s.b.store.instructions.find(position) else {
+                return true;
+            };
+            if let Op::Call = row.op {
+                let Some(term) = s.b.terms.nodes.find(row.c) else {
+                    return true;
+                };
+                let Some(record) = s.graph.records.find(term.memo) else {
+                    return true;
+                };
+                if record.is_copied && record.is_explored {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Only proofs need this.

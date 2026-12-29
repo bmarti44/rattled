@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a line for an impl is for each with its name, so none has a count.
+-- A joined build can also start workers with earlier drafts.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -29,6 +30,7 @@ allowances = [
   ("compile", unrestricted),
   ("compile_from", unrestricted),
   ("compile_reached", unrestricted),
+  ("compile_selectively", unrestricted),
   ("compile_shelved", unrestricted),
   ("compile_shelves", unrestricted),
   ("emitter::Draft::impl-Drop::drop", fallible_allocations),
