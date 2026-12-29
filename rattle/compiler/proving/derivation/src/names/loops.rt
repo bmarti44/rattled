@@ -32,7 +32,7 @@ impl Subjects {
             _ => "",
         };
         joined(
-            "loop",
+            "turn",
             or(
                 or(tested, source.site_name(point)),
                 self.first_variable(source, point),

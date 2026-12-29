@@ -27,7 +27,7 @@ definitions-supertraits-impl-Parts-T-next_part-returns-in_err-next-clause-keeps 
       simp known.end-self
         (keeps_fewer _ _ _
             ((simp known.end-self at
-              (bridge.beside known.args.self.new known.loop-self.invariant)).0)
+              (bridge.beside known.args.self.new known.turn-self.invariant)).0)
             known.next.ensures.keeps,
           refl))
 
@@ -39,7 +39,7 @@ definitions-supertraits-impl-Parts-T-next_part-returns-in-Part-clause-keeps gene
       simp known.end-self
         (keeps_fewer _ _ _
             ((simp known.end-self at
-              (bridge.beside known.args.self.new known.loop-self.invariant)).0)
+              (bridge.beside known.args.self.new known.turn-self.invariant)).0)
             known.next.ensures.keeps,
           refl))
 
@@ -47,7 +47,7 @@ pub definitions-supertraits-impl-Parts-T-next_part-loop-self-preserved :
     ⦃hidden-0 : preorder-Preorder-read-Hidden⦄ ⦃hidden-1 : preorder-Preorder-kept_invariants-Hidden⦄
     → definitions-supertraits-impl-Parts-T-next_part-loop-self-preserved-goal
 definitions-supertraits-impl-Parts-T-next_part-loop-self-preserved generics known =
-    keeps_fewer _ _ _ known.loop-self.invariant known.next.ensures.keeps
+    keeps_fewer _ _ _ known.turn-self.invariant known.next.ensures.keeps
 
 pub definitions-supertraits-push_supertraits-loop-part-preserved :
     definitions-supertraits-push_supertraits-loop-part-preserved-goal
