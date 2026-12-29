@@ -721,7 +721,10 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     _library(name = crate, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
 
     # A verdict does its own optimizing.
-    _imports(name = name + ".imports", crate = crate, **(common | ({"unchecked": True} if foreign else level)))
+    imports_level = {"unchecked": True} if foreign else level
+    if name == "rattle" and native.package_name() == "compiler/cli/rattle":
+        imports_level = imports_level | {"o3": select({"//targets:runs_on_macos": True, "//conditions:default": False})}
+    _imports(name = name + ".imports", crate = crate, **(common | imports_level))
     image = _identifier(name) + "_image"
     link_image(image, crate, name + ".imports")
     library = _identifier(name) + "_library"

@@ -33,6 +33,7 @@ rattle_join(
         "//targets:runs_on_macos": None,
         "//conditions:default": ":image",
     }),
+    o3 = select({"//targets:runs_on_macos": True, "//conditions:default": False}),
     is_compiler = True,
     tags = ["manual"],
     unchecked = True,
