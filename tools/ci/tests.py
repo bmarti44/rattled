@@ -167,7 +167,12 @@ def results(events, targets, ended):
         elif (result := event.get("testResult")) and result["status"] != "PASSED":
             for output in result.get("testActionOutput", []):
                 if output["name"] == "test.log":
-                    found.setdefault(event["id"]["testResult"]["label"], {"status": "NO RESULT"})["log"] = lines_of(output)[-40:]
+                    which = event["id"]["testResult"]
+                    each = found.setdefault(which["label"], {"status": "NO RESULT"})
+                    # Several shards of a test may be red, and each has a log. Bazel also calls a test without any shard 1.
+                    before, shard = each.get("log", []), which.get("shard", 1)
+                    head = [f"== shard {shard}"] if before or shard > 1 else []
+                    each["log"] = before + head + lines_of(output)[-40:]
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
             found[f"the build of {label}"] = {"status": "FAILED", "log": lines_of(action.get("stderr"))[:40]}

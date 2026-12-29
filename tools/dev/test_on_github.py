@@ -248,6 +248,18 @@ class OnGithub(unittest.TestCase):
         lines = "FAIL 2 targets: 1 PASSED, 1 FAILED, at abc\n  FAILED: //a:y_test\n== //a:y_test\nline 60\n"
         self.assertIn(lines, self.shown(found))
 
+    def test_each_shard_that_fails_keeps_its_log(self):
+        def failed(shard):
+            log = self.log.with_name(f"log {shard}")
+            log.write_text(f"this is wrong in {shard}\n")
+            result = {"status": "FAILED", "testActionOutput": [{"name": "test.log", "uri": log.as_uri()}]}
+            return {"id": {"testResult": {"label": "//a:y_test", "shard": shard}}, "testResult": result}
+
+        found = self.found(summary("//a:x_test"), failed(7), failed(1), summary("//a:y_test", "FAILED"))
+        log = ["== shard 7", "this is wrong in 7", "== shard 1", "this is wrong in 1"]
+        self.assertEqual((found["//a:y_test"]["status"], found["//a:y_test"]["log"]), ("FAILED", log))
+        self.assertEqual(self.found(failed(1))["//a:y_test"]["log"], ["this is wrong in 1"])  # a test without shards
+
     def test_a_job_that_fails_beside_a_target(self):
         names = [f"//a:{number:02}_test" for number in range(20)]
         found = {name: {"status": "FAILED", "log": ["a line"] * 60} for name in names}
