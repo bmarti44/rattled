@@ -17,6 +17,7 @@ import random
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -313,6 +314,53 @@ def places(source, words):
     SAME[0] &= all(seen)
 
 
+def ours_now():
+    """MiB of all our processes at this moment, with a shared page counted once."""
+    total = 0
+    for it in Path("/proc").iterdir():
+        if not it.name.isdigit():
+            continue
+        try:
+            if os.readlink(it / "exe").endswith("build/rattle"):
+                rows = (it / "smaps_rollup").read_text().splitlines()
+                total += next(int(row.split()[1]) for row in rows if row.startswith("Pss:"))
+        except OSError:
+            pass  # (it has ended)
+    return total // 1024
+
+
+def most_of(does):
+    """The most that they hold while it goes on. This slows them, so no such time is counted."""
+    found, is_over = [ours_now()], threading.Event()
+
+    def looks():
+        while not is_over.wait(0.01):
+            found.append(ours_now())
+
+    looker = threading.Thread(target=looks)
+    looker.start()
+    does()
+    is_over.set()
+    looker.join()
+    return max(found)
+
+
+def memory_of_all(source, text, words, threads, at_begin):
+    """Of each form alone: at rest, and the most from a question until it is ready for the next one."""
+    source.write_text(text)
+    session = Session(words, threads)
+    session.at_rest()
+    rows = [("the copy form", ours_now(), most_of(lambda: (session.ask(), session.at_rest())))]
+    session.end()
+    chain = Chain(words, threads, at_begin)
+    chain.rests()
+    rows.append(("the waiting form", ours_now(), most_of(lambda: (chain.ask(0), chain.rests()))))
+    chain.end()
+    rows.append(("a fresh step", 0, most_of(lambda: fresh(words, threads))))
+    for what, rest, most in rows:
+        print(f"   memory of {what}: {rest} MiB at rest, at most {most} MiB", flush=True)
+
+
 def edits(name, source, words, threads, at_begin, is_busy):
     text = source.read_text()
     assert text.count(BODY) == 1
@@ -351,7 +399,19 @@ def edits(name, source, words, threads, at_begin, is_busy):
                 elif result[0] != (kind == "passes"):
                     print(f"      WRONG: {kind}, {result[1][:600]}")
                     SAME[0] = False
-            beside = f"{f'; a copy {middle(copys)}' if copys else ''}; a fresh step {middle(theirs)}" if theirs else ""
+            if session and wait is not None:
+                # (once the other form is at rest)
+                chain.rests()
+                for _ in range(times):
+                    number += 1
+                    source.write_text(text.replace(BODY, f"        x + {number}\n" if kind == "passes" else f"        x + 0 * {number}\n"))
+                    time.sleep(wait)
+                    seconds, copy_said, _ = session.ask()
+                    copys.append(seconds)
+                    if copy_said[0] != (kind == "passes"):
+                        print(f"      WRONG, a copy: {kind}, {copy_said[1][:600]}")
+                        SAME[0] = False
+            beside = (f"; a copy {middle(copys)}" if copys else "") + (f"; a fresh step {middle(theirs)}" if theirs else "")
             print(f"   {what} after the last answer, {kind}: {middle(ours)}{beside}", flush=True)
         if wait is None:
             marks = chain.last.marks()
@@ -365,6 +425,7 @@ def edits(name, source, words, threads, at_begin, is_busy):
     chain.end()
     if session:
         session.end()
+        memory_of_all(source, text, words, threads, at_begin)
     for it in others:
         it.kill()
         it.wait()
