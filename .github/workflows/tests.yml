@@ -68,7 +68,8 @@ jobs:
         run: |
           image=$(tools/ci/compiler-inputs image)
           antt=$(tools/ci/compiler-inputs antt)
-          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt=antt-$antt" >> "$GITHUB_OUTPUT"
+          compiler=$(tools/ci/compiler-inputs)
+          printf '%s\n' "name=rattle-$compiler" "parts=parts-$image" "antt=antt-$antt" >> "$GITHUB_OUTPUT"
           if [ "$CHECKED_BY" = main ]; then
             tools/ci/fixed_compiler.py get
             tools/ci/earlier.py "antt-$antt" rattle/build antt || true
@@ -212,6 +213,7 @@ jobs:
         run: |
           git fetch --quiet --depth=1 origin main
           paths=(.cargo antt rattle/antt/lib rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade) # as tools/ci/compiler-inputs
+          paths+=(tools/ci/{compiler-inputs,get-compiler,earlier.py})
           paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
           git diff --quiet FETCH_HEAD HEAD -- "${paths[@]}" ||
             echo "AnTT or its image differs from main's, so the job before a merge takes about 20 minutes more" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -232,7 +234,8 @@ jobs:
           fi
           image=$(tools/ci/compiler-inputs image)
           antt=$(tools/ci/compiler-inputs antt)
-          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt_name=antt-$antt" >> "$GITHUB_OUTPUT"
+          compiler=$(tools/ci/compiler-inputs)
+          printf '%s\n' "name=rattle-$compiler" "parts=parts-$image" "antt_name=antt-$antt" >> "$GITHUB_OUTPUT"
           tools/ci/get-compiler . "$MODE"
           [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
           [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"

@@ -72,7 +72,8 @@ jobs:
           cd rattle/build
           antt=$(../../tools/ci/compiler-inputs antt)
           # What builds the images: that script, with Cargo and with these rules of Bazel's.
-          image=$(../../tools/ci/compiler-inputs image)-$(git hash-object "../$TESTS/whole.sh" ../bazel/foreign.bzl ../compiler/{antt,cli/rattle}/BUILD.bazel |
+          image=$(../../tools/ci/compiler-inputs image)
+          image=$image-$(git hash-object "../$TESTS/whole.sh" ../bazel/foreign.bzl ../compiler/{antt,cli/rattle}/BUILD.bazel |
             git hash-object --stdin | cut -c 1-16)
           mkdir -p for-arm64 earlier/{x86-64,arm64}
           if [ "$MODE" ]; then
