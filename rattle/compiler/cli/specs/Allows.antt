@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: reading the arguments looks at the files that they name, an export may be
--- one that this process holds, and there is a cache on the disk.
+-- one that this process holds, there is a cache on the disk, and a process can work for a session.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -15,6 +15,10 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", allocations),
+  ("apart::end_after_input", unrestricted),
+  ("apart::end_with_session", unrestricted),
+  ("apart::greet", calls_named [ "write" ]),
+  ("apart::say", calls_named [ "write" ]),
   ("arguments::Arguments::impl-Drop::drop", fallible_allocations),
   ("arguments::Level::impl-Clone::clone", no_more),
   ("arguments::Step::impl-Clone::clone", no_more),
@@ -43,6 +47,9 @@ allowances = [
         "statx", "unlinkat", "write" ]),
   ("cache::impl-Cache::find", unrestricted),
   ("cache::impl-Cache::forget", calls_named [ "unlinkat" ]),
+  ("cache::impl-Cache::has", calls_named [ "close", "fstat", "newfstatat", "openat", "statx" ]),
+  ("cache::impl-Cache::is_sound",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
   ("cache::impl-Cache::is_unchanged", calls_named [ "newfstatat", "statx" ]),
   ("cache::impl-Cache::keep",
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "renameat2", "statx",
@@ -58,8 +65,15 @@ allowances = [
         "unlinkat", "write" ]),
   ("cache::impl-Cache::write", calls_named [ "close", "openat", "write" ]),
   ("cache::impl-Cache::write_object", unrestricted),
-  ("cache::looks::impl-Files-for-Looks::read", calls_named [ "close", "fstat", "openat", "read" ]),
-  ("cache::looks::is_same", calls_named [ "close", "fstat", "openat", "read" ]),
+  ("cache::looks::impl-Files-for-Looks::read",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "write" ]),
+  ("cache::looks::is_same",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "write" ]),
+  ("cache::looks::look_at",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
+  ("cache::looks::mark_at", calls_named [ "newfstatat", "statx" ]),
+  ("cache::looks::read",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "write" ]),
   ("cache::real_path", calls_named [ "getcwd", "newfstatat", "readlinkat", "statx" ]),
   ("cache::remove_files", calls_named [ "unlinkat" ]),
   ("cache::sweep::is_a_day_old", calls_named [ "clock_gettime", "newfstatat", "statx" ]),
@@ -76,6 +90,8 @@ allowances = [
         "statx", "unlinkat" ]),
   ("cache::sweep::touch", calls_named [ "clock_gettime", "close", "openat", "utimensat" ]),
   ("cache::sweep::written_at", calls_named [ "newfstatat", "statx" ]),
+  ("cache::tell_of",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "write" ]),
   ("cache::try_to_open",
       calls_named [ "close", "fstat", "getrandom", "linkat", "mkdirat", "newfstatat", "openat",
         "read", "readlinkat", "statx", "unlinkat", "write" ]),
@@ -118,14 +134,23 @@ allowances = [
   ("disk::write_each_and_tail", calls_named [ "close", "openat", "write" ]),
   ("disk::write_executable",
       calls_named [ "close", "fstat", "newfstatat", "openat", "pwrite64", "read", "renameat2",
-        "statx", "unlinkat" ]),
+        "statx", "unlinkat", "write" ]),
+  ("disk::write_executable_for_session",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "pwrite64", "read", "renameat2",
+        "statx", "unlinkat", "write" ]),
+  ("disk::write_for_target",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "pwrite64", "read", "renameat2",
+        "statx", "unlinkat", "write" ]),
   ("disk::write_interface", calls_named [ "close", "openat", "write" ]),
   ("disk::write_joined",
       calls_named [ "close", "fstat", "newfstatat", "openat", "pwrite64", "read", "renameat2",
-        "statx", "unlinkat" ]),
+        "statx", "unlinkat", "write" ]),
   ("disk::write_layouts", calls_named [ "close", "openat", "write" ]),
   ("disk::write_object", unrestricted),
   ("disk::write_object_and_go_on", unrestricted),
+  ("disk::write_whole",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "pwrite64", "read", "renameat2",
+        "statx", "unlinkat", "write" ]),
   ("disk::write_with_limits", calls_named [ "close", "openat", "write" ]),
   ("disk::write_with_tail", calls_named [ "close", "openat", "write" ]),
   ("exports::impl-Export::made", calls_named [ "close", "fstat", "openat", "pread64", "statx" ]),

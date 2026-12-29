@@ -1,0 +1,169 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Waits until a path gives another answer than a build got there.
+//!
+//! It needs to know nothing else of that build. So a path where nothing was counts as much as a source that was edited, and
+//! as much as what the command line gives as built.
+
+use super::waiting::{milliseconds, pause_after};
+use cli::cache::{self, Answer};
+use limits::{FILE_CLOCK_SECONDS, WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS};
+use std::collections::BTreeMap;
+use std::thread;
+use std::time::Duration;
+
+/// What one build gets as answers. Make it before that looks at anything.
+#[derive(Drop)]
+pub struct Found {
+    looks: BTreeMap<String, Look>,
+    long_ago: u64,
+    /// Whether the build got two answers for one path. It may rest on either, whatever is there now.
+    is_torn: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    last: Answer,
+    /// Whether that is old enough that a later write would change the mark. One through a mapping may not.
+    is_settled: bool,
+}
+
+/// What a session looks at while nobody edits.
+#[derive(Drop)]
+pub struct Watch {
+    looks: BTreeMap<String, Look>,
+    is_torn: bool,
+    /// The paths that were edited last, which are likely to be again.
+    edited: Vec<String>,
+}
+
+impl Found {
+    #[never_panics]
+    #[unconfined]
+    pub fn new() -> Self {
+        Found {
+            looks: BTreeMap::new(),
+            long_ago: long_ago(),
+            is_torn: false,
+        }
+    }
+
+    /// Takes what `cache::look_at` gave. Two crates can have a file in common, and a build that runs twice reads each again.
+    #[never_panics]
+    pub fn note(&mut self, path: &str, last: Answer) {
+        let is_settled = last.changed < self.long_ago;
+        if let Some(before) = self.looks.insert(String::from(path), Look { last, is_settled }) {
+            self.is_torn |= before.last.text != last.text;
+        }
+    }
+}
+
+impl Watch {
+    #[never_panics]
+    pub fn new() -> Self {
+        Watch {
+            looks: BTreeMap::new(),
+            is_torn: false,
+            edited: Vec::new(),
+        }
+    }
+
+    /// Takes what a build has found, if that came to its end. One that was stopped may not have come to all that it would
+    /// have looked at. What it did look at then counts more than what the one before it found there.
+    #[never_panics]
+    pub fn take(&mut self, found: Found, came_to_its_end: bool) {
+        if came_to_its_end {
+            self.looks = BTreeMap::new();
+        }
+        self.is_torn = found.is_torn;
+        self.looks.extend(found.looks);
+    }
+
+    /// Then there is nothing to wait for.
+    #[never_panics]
+    pub fn is_empty(&self) -> bool {
+        self.looks.is_empty()
+    }
+
+    /// Looks at everything, and gives whether the last build rests on a text that is gone. What it finds counts as the last
+    /// answer from now on, even if the next build is stopped before it gets there. So one that always dies starts no other.
+    #[never_panics]
+    #[unconfined]
+    pub fn has_changed(&mut self) -> bool {
+        let (long_ago, mut found) = (long_ago(), Vec::new());
+        for (path, look) in self.looks.iter_mut() {
+            if look.is_another_now(path, long_ago) {
+                found.push(path.clone());
+            }
+        }
+        for path in &found {
+            self.remember(path);
+        }
+        std::mem::replace(&mut self.is_torn, false) || !found.is_empty()
+    }
+
+    #[never_panics]
+    #[unconfined]
+    pub fn wait_for_change(&mut self) {
+        loop {
+            let start = milliseconds();
+            if self.has_changed() {
+                return;
+            }
+            if self.pause(pause_after(milliseconds().saturating_sub(start))) {
+                return;
+            }
+        }
+    }
+
+    /// It ends early, and says so, if a file that was edited lately is another one now.
+    #[never_panics]
+    #[unconfined]
+    fn pause(&mut self, milliseconds: u64) -> bool {
+        for _glance in 0..milliseconds / WATCH_GLANCE_MILLISECONDS {
+            let _ = thread::try_sleep(Duration::from_millis(WATCH_GLANCE_MILLISECONDS));
+            for path in &self.edited {
+                if let Some(look) = self.looks.get_mut(path.as_str())
+                    && look.is_another_now(path, long_ago())
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    #[never_panics]
+    fn remember(&mut self, path: &str) {
+        self.edited.retain(|it| it.as_str() != path);
+        self.edited.insert(0, String::from(path));
+        self.edited.truncate(WATCH_GLANCE_FILES);
+    }
+}
+
+impl Look {
+    /// Whether the path gives another answer than the last time. It is read only if the system says something else of it, or
+    /// if that was too new to tell.
+    #[never_panics]
+    #[unconfined]
+    fn is_another_now(&mut self, path: &str, long_ago: u64) -> bool {
+        if self.is_settled && cache::mark_at(path).0 == self.last.mark {
+            return false;
+        }
+        let last = cache::look_at(path).0;
+        let is_another = last.text != self.last.text;
+        *self = Look {
+            last,
+            is_settled: last.changed < long_ago,
+        };
+        is_another
+    }
+}
+
+/// Whatever is written from now on gets a later time than this.
+#[never_panics]
+#[unconfined]
+fn long_ago() -> u64 {
+    (milliseconds() / 1000).saturating_sub(FILE_CLOCK_SECONDS)
+}

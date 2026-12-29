@@ -479,10 +479,6 @@ without_cache() {
     run empty without --disk-cache=off
     expect_line 'this build uses no disk cache, since `bare` depends on `low`, and names no `core`' without
     at[order]='low mid up app'
-    title='a session'
-    run kept with --disk-cache=on --incremental < /dev/null
-    says_why '`--incremental` and `--watch` have none yet'
-    [[ $(does with) == "$(does without)" ]] || fail 'its program does something else'
     # It ends in an error, since nothing here has the library's MIR.
     title='an optimized build'
     run kept with --disk-cache=on -O3
@@ -864,6 +860,9 @@ random() {
     title="the end of random series $1"; at[mistake]=; check 1 any
     steps
 }
+
+# `kept_sessions.sh` takes only what is above.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 edits
 mistakes

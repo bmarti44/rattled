@@ -1,14 +1,16 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a built crate needs nothing from those below it.
+// Changed by the Rattled project: a built crate needs nothing from those below it, and notes wait until the build has come
+// to its end.
 
 //! Specializes one crate of an incremental build, and only when the MIR that it reaches has changed.
 
-use crate::bodies::{explained, noted};
+use crate::bodies::explained;
+use crate::notes;
 use base::ItemId;
 use cli::arguments::Arguments;
+use cli::cache::Note;
 use cli::messages;
-use codegen::BuildError;
 use driver::{Edited, KeptBodies};
 use limits::CompilationConfig;
 use mir_library::{Bodies, Change, Loaded, Offer, Stock, StoredBodies, Visible};
@@ -43,6 +45,8 @@ pub struct Specialized {
     reached: Option<Loaded>,
     kept: objects::Kept,
     object: Option<Arc<Object>>,
+    /// What there is to say of the code that was made since somebody took this.
+    pub notes: Vec<Note>,
 }
 
 impl Specialized {
@@ -64,6 +68,7 @@ impl Specialized {
             reached: None,
             kept: objects::Kept::new(),
             object: None,
+            notes: Vec::new(),
         }
     }
 
@@ -205,7 +210,12 @@ impl Specialized {
                     kept.renew(settings, &all, &lower, pool)
                 }
             };
-            self.object = Some(worded(outcome, self.wants_notes)?);
+            let compiled = match outcome {
+                Ok(compiled) => compiled,
+                Err(error) => return Err(format!("error: {}", messages::build_error(&error, "main"))),
+            };
+            self.notes.append(&mut notes::of_code(&compiled, self.wants_notes));
+            self.object = Some(Arc::new(compiled.object));
         }
         self.reached = Some(reached);
         self.edited = Some(Vec::new());
@@ -237,18 +247,6 @@ fn whole(by_batch: &KeptBodies, own: &Stock) -> Bodies {
     Bodies::with_foreign(functions, declarations, Vec::new(), foreign).with_linked(
         own.linked_functions().to_vec(),
     )
-}
-
-#[never_panics]
-#[unconfined]
-fn worded(
-    outcome: Result<objects::Compiled, BuildError>,
-    wants_notes: bool,
-) -> Result<Arc<Object>, String> {
-    match outcome {
-        Ok(compiled) => Ok(Arc::new(noted(compiled, wants_notes)?)),
-        Err(error) => Err(format!("error: {}", messages::build_error(&error, "main"))),
-    }
 }
 
 /// Also gives all that has changed, in the crate and below it, if that is known.

@@ -12,7 +12,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 mod beside;
 
 use crate::{axioms, plain};
-use crate::build::incremental;
+use crate::build::waiting;
 use crate::ids::{Ids, StoredIds};
 use crate::inputs::{Inputs, StoredInputs};
 use crate::sources::Sources;
@@ -336,7 +336,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     loop {
         let outcome = check(arguments, &mut records, pool);
         let heard = match answer(&outcome, &records) {
-            Ok(()) => incremental::wait_for_line(),
+            Ok(()) => waiting::wait_for_line(),
             Err(error) => Err(error),
         };
         if !heard
@@ -399,7 +399,7 @@ fn answer(outcome: &Result<(), String>, records: &Records) -> io::Result<()> {
         said.push('\n');
     }
     io::stdout().write_all(said.as_bytes())?;
-    incremental::answer(outcome)
+    waiting::answer(outcome)
 }
 
 /// Reads the sources anew.

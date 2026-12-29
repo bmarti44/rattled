@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: each crate says whether its code has checks and what a cache on the disk keeps of it, and
-// has no proofs.
+// Changed by the Rattled project: each crate says whether its code has checks, what a cache on the disk keeps of it and who
+// hears what was read, and has no proofs.
 
 //! The crates that the command line lists.
 
 use super::package::Package;
 use cli::arguments::{Arguments, has_name, name_and_path, parse_name};
+use cli::cache::Looks;
 use cli::{disk, steps};
 use driver::Proofs;
 use link_versions::Versions;
@@ -37,6 +38,8 @@ pub struct Crate<'a> {
     /// Only for a source of a build with a cache on the disk, which compiles each by itself. Other sources share an object,
     /// and `given` and `partners` say what each may leave to the others.
     pub package: Option<&'a Package>,
+    /// What its source is read with, if a cache keeps where that was looked for, or if a session has to hear of it.
+    pub looks: Option<&'a Looks>,
     /// The dependencies that all of those sources have too.
     pub given: Vec<&'a str>,
     /// The sources among its dependencies whose items no built crate has a copy of.
@@ -344,6 +347,7 @@ fn parse_one<'a>(
         is_library: has_name(&arguments.library_crates, name),
         is_wanted: false,
         package: None,
+        looks: None,
         given: dependencies.clone(),
         partners: Vec::new(),
         height: 0,

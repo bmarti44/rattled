@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits, and has a cache on the disk.
+// Changed by the Rattled project: it works on every target with 64 bits, has a cache on the disk, and a session can have a
+// process of its own work for it.
 
 //! The command line, and the steps that compile with the baseline generator. Each run does one step for
 //! one crate, and Bazel schedules the steps.
@@ -14,6 +15,7 @@
 #![total(derives)]
 #![never_panics]
 
+pub mod apart;
 pub mod arguments;
 pub mod cache;
 pub mod disk;
