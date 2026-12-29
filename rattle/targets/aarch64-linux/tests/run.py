@@ -12,6 +12,7 @@ run.py --all GROUP,... RAN...    reads the second file of every part of these gr
 GROUP is one of these:
   programs    each test that runs a program, those of the compiler's own crates and of the tools too
   compiler    only the programs of the compiler's tests, in the disposable copy of ./dev check --mac-compiler
+  diagnostics each errors_test on a Mac, compared with its recorded compiler output
   others      the other tests of FOLDERS, which run the compiler or prove something, and all that need this machine.
               The compiler's own errors_test cases run here too. What proves the compiler isn't here.
   variants    the longest of those others, alone. Each part takes some of its programs
@@ -382,8 +383,9 @@ def check_all(groups, *files):
 
 def main(group, which_part):
     part, parts = map(int, which_part.split("/"))
-    if group == "compiler" and (not ON_MACOS or which_part != "1/1"):
-        sys.exit("error: use compiler 1/1 on a Mac")
+    single = group in ("compiler", "diagnostics")
+    if single and (not ON_MACOS or which_part != "1/1"):
+        sys.exit(f"error: use {group} 1/1 on a Mac")
     if ON_MACOS:
         get_gnu(install=group != "compiler")
     else:
@@ -401,12 +403,18 @@ def main(group, which_part):
     if group in ("programs", "compiler"):
         without_verdicts()
         rules = {label: rule for label, rule in rules.items() if runs_program(rule)}
+        if group == "compiler":
+            rules = {label: rule for label, rule in rules.items() if label.startswith("//compiler/")}
+    elif group == "diagnostics":
+        rules = {label: rule for label, rule in rules.items() if rule["ruleClass"] == "_errors_test"}
+        # Neither the list of targets above nor missing.txt may leave out a diagnostic.
+        if sorted(rules) != sorted(query("kind('^_errors_test rule$', //...)")) or rules.keys() & listed.keys():
+            sys.exit("error: the diagnostics on a Mac must include every errors_test")
     else:
         rules = {label: rule for label, rule in rules.items() if in_others(rule)}
         long = rules.pop(LONG)
     options = []
-    if group == "compiler":
-        rules = {label: rule for label, rule in rules.items() if label.startswith("//compiler/")}
+    if single:
         chosen, options = sorted(rules), ["--nocache_test_results"]
     elif group == "variants":
         rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which_part}", "--test_output=all"]
@@ -421,8 +429,8 @@ def main(group, which_part):
         get_gdb()
 
     expected = [label for label in chosen if label not in listed]
-    if group == "compiler" and not expected:
-        sys.exit("error: no tests of the edited compiler would run")
+    if single and not expected:
+        sys.exit(f"error: no tests of {group} would run")
     print(f"== {len(expected)} tests", flush=True)
     proofs = [label for label in expected if rules[label]["ruleClass"] in PROOFS]
     rest = [label for label in expected if label not in proofs]
@@ -461,7 +469,7 @@ def main(group, which_part):
     Path(f"results-{group}-{part}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     ran |= {"refused": verified, "never": sorted(never.intersection(chosen)), "seconds": SPENT}
     Path(f"ran-{group}-{part}.json").write_text(json.dumps(ran, indent=1), encoding="utf-8")
-    if group == "compiler":
+    if single:
         trouble = [*wrong_with([ran], [group])]
         for label in expected:
             result = found.get(label, {})

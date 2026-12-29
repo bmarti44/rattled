@@ -486,6 +486,17 @@ jobs:
           time targets/aarch64-macos/tests/whole.sh build
           shasum -a 256 build/first/* build/rattle.dylib
           diff -r build/first build/whole
+      - name: Compare every compiler error with its expected output on the Mac
+        if: ${{ !cancelled() && inputs.check_compiler }}
+        run: rattle/targets/aarch64-linux/tests/run.py diagnostics 1/1
+      - if: ${{ !cancelled() && inputs.check_compiler }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mac-diagnostics
+          path: |
+            results-diagnostics-1.json
+            ran-diagnostics-1.json
+          if-no-files-found: error
       - if: failure()
         run: '"$CRASHES"'
 
