@@ -232,10 +232,30 @@ def drop_damaged(cache):
                 file.unlink()
 
 
+def planted(work, ours):
+    """Damages three proofs in the cache. First Bazel gets them so, and then drop_damaged sees them."""
+    whole = [file for file in files(work / "cache/cas") if file.stat().st_size > 200_000 and not file.read_bytes().startswith(b"\x7fELF")]
+    print("cache:", len(list(files(work / "cache"))), "files,", sum(file.stat().st_size for file in files(work / "cache")) >> 20, "MiB")
+    chosen = sorted(whole, key=lambda file: file.stat().st_size)[-3:]
+    for file in chosen:
+        file.chmod(0o644)
+        text = bytearray(file.read_bytes())
+        text[len(text) // 2] ^= 1
+        file.write_bytes(text)
+        print("PLANTED a wrong byte in", file.name, len(text), "bytes, of", bytes(text[:40]), flush=True)
+    (work / "one").mkdir()
+    (work / "one/results").mkdir()
+    (work / "one/cache").symlink_to(work / "cache")
+    print("BAZEL ALONE:", build_library("ours", work / "one", ours), flush=True)
+    log = (work / "one/results/library-ours.log").read_text(errors="replace")
+    print("\n".join(log.splitlines()[-25:]), flush=True)
+    print("still damaged:", [hashlib.sha256(file.read_bytes()).hexdigest() != file.name for file in chosen], flush=True)
+
+
 def build_group(group, groups, work, upstream, ours, fresh=False):
     started, checkouts = time.monotonic(), {"upstream": Path(upstream), "ours": Path(ours)}
     before, now = kept_results(), made_from(checkouts["upstream"])
-    mine = parts(groups, before)[group]
+    mine = parts(groups, before)[group][5:12]
     (work / "results").mkdir()
     (work / "results/made-from.json").write_text(json.dumps(now, indent=1), encoding="utf-8")
     lacks = {number: "avx512" in project and not features() >= AVX512 for number, project in mine}
@@ -243,6 +263,8 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
     if fresh:
         again = dict.fromkeys(again, "asked for")
     # The library comes first, so that no project's time goes into it. The others find it in the cache.
+    if "plant" in sys.argv:
+        planted(work, checkouts["ours"])
     drop_damaged(work / "cache")
     for side, checkout in checkouts.items():
         if side == "upstream" and not any(again.values()):
@@ -447,8 +469,8 @@ def compare(folder):
 
 if __name__ == "__main__":
     verb, *words = sys.argv[1:] or [""]
-    if verb == "build" and (len(words) == 5 or words[5:] == ["fresh"]):
-        build_group(int(words[0]), int(words[1]), Path(words[2]), *words[3:5], fresh=len(words) == 6)
+    if verb == "build" and len(words) >= 5:
+        build_group(int(words[0]), int(words[1]), Path(words[2]), *words[3:5], fresh="fresh" in words)
     elif verb == "library" and len(words) == 3:
         Path(words[1], "results").mkdir()
         sys.exit(not build_library(words[0], *map(Path, words[1:])))
