@@ -4,6 +4,9 @@
 #
 # use-antt: has Bazel take AnTT from rattle/build/antt instead of building it, which takes 9 minutes. Without that file it
 # does nothing. A workflow that uses this makes AnTT again in another job and compares.
+#
+# After it, a build in rattle/tests/outside needs --noworkspace_rc: that module reads rattle/user.bazelrc too, and has no
+# //bazel:antt.
 
 set -euo pipefail
 
