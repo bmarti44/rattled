@@ -399,13 +399,12 @@ pub fn open_with(arguments: &Arguments<'_>, tests: Tests, pool: &Pool) -> Result
     Ok(session)
 }
 
-/// What a crate's sessions take from the crates below it.
-#[derive(Drop)]
-pub struct Below {
-    interfaces: Vec<Interface>,
-    layouts: Vec<Layouts>,
-    /// The files' checksums, unless the step is `--untracked`.
-    pub sums: Vec<Summed>,
+/// Interfaces, layouts and file checksums shared by sessions over the same crates.
+pub type Below = (Vec<Interface>, Vec<Layouts>, Vec<Summed>);
+
+/// An untracked step has no checksums.
+pub fn sums_below(below: &Below) -> &[Summed] {
+    &below.2
 }
 
 #[unconfined]
@@ -418,11 +417,7 @@ pub fn read_below(arguments: &Arguments<'_>, pool: &Pool) -> Result<Below, Strin
     let (mut used, mut sums) = (Versions::none(), Vec::new());
     let interfaces = read_interfaces(arguments, decoding, &mut used, &mut sums, pool)?;
     let layouts = read_codegen_interfaces(arguments, decoding, &mut used, &mut sums)?;
-    Ok(Below {
-        interfaces,
-        layouts,
-        sums,
-    })
+    Ok((interfaces, layouts, sums))
 }
 
 /// Any number of sessions can share what is below.
@@ -438,7 +433,8 @@ pub fn open_over(
 /// It has read nothing of its crate.
 #[unconfined]
 pub fn begin_over(arguments: &Arguments<'_>, below: &Below) -> Session {
-    begin(arguments, arguments.tests, below.interfaces.clone(), &below.layouts, None)
+    let (interfaces, layouts, _) = below;
+    begin(arguments, arguments.tests, interfaces.clone(), layouts, None)
 }
 
 /// For a step that leads to no verdict. Call [`check_layouts`] after asking for an output.
