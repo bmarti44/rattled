@@ -762,6 +762,11 @@ impl DepModule {
     fn still_available(&self, before: &mut Resolve<'_>, after: &mut Resolve<'_>) -> bool {
         let old = &self.text;
         let name = &old.name;
+        // As in take_in_lower. A file resolver learns which library owns a
+        // module when it names it. Reading the file alone does not tell it.
+        if !after.named_whole(name).is_ok_and(|whole| whole == *name) {
+            return false;
+        }
         // A part has no text. Its interface is compared by sum in takes.
         // A new text would take precedence over the part in a fresh check.
         if self.is_part() {
