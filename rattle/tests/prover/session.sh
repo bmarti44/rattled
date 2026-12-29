@@ -26,6 +26,20 @@ repeats=0
 misplaced=''
 failed=0
 heard=0
+# interrupted AGAIN [BESIDE]: when the cache can't be emptied there is no clean answer to compare with.
+# Only the attempts that began count. Don't carry this diagnostic into the next edit.
+interrupted() {
+  local line answer
+  for line in 1 2 3 4 5; do
+    read -r -t 300 answer <&"${COPROC[0]}" || { cat "$work/session.errors"; exit 1; }
+    echo "$line: $answer"
+    if [ "$line" = 4 ]; then [ "$answer" = "again:${1:+ $1}" ]; fi
+  done
+  [ "$answer" = "failed${2:-}" ]
+  tail -c "+$((heard + 1))" "$work/session.errors" | grep -F "can't empty $work/session/app.theorem.cache to check again"
+  heard=$(stat -c %s "$work/session.errors")
+}
+
 answered() {
   local made moved bound repeated outcome
   if ! read -r -t 300 made <&"${COPROC[0]}" || ! read -r -t 300 moved <&"${COPROC[0]}" ||
