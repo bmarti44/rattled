@@ -16,6 +16,24 @@ cp -RL "$top/tests/programs/cat" programs/cat
 export PATH=$PWD/release:$PATH
 export XDG_CACHE_HOME=none # which isn't a whole path, so it keeps no proofs. kept.sh tests those.
 
+# A watch that should be refused must not leave the test waiting. The native Mac job has no GNU timeout.
+if ! command -v timeout > /dev/null; then
+  mkdir limits
+  cat > limits/timeout <<'END'
+#!/usr/bin/env python3
+import os, signal, subprocess, sys
+
+with subprocess.Popen(sys.argv[2:], start_new_session=True) as child:
+    try:
+        sys.exit(child.wait(timeout=int(sys.argv[1])))
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)
+        sys.exit(124)
+END
+  chmod +x limits/timeout
+  export PATH=$PWD/limits:$PATH
+fi
+
 # Each check says what went wrong, and the others still run.
 failed=
 fails() {
@@ -113,7 +131,9 @@ cached() { env -u XDG_STATE_HOME XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v 
 mkdir -p home
 runs 3 "" "$note" cached
 [ "$(find home/.cache/rattled/crates -name list -type f | wc -l)" -eq 3 ] || fails "--disk-cache=on: it keeps no finished code"
-inodes() { stat -c %i home/.cache/rattled/crates/*/list | sort; }
+inode=(-c %i)
+stat --version > /dev/null 2>&1 || inode=(-f %i)
+inodes() { stat "${inode[@]}" home/.cache/rattled/crates/*/list | sort; }
 before=$(inodes)
 runs 3 "" "$note" cached
 [ "$(inodes)" = "$before" ] || fails "--disk-cache=on: it made what it had"
@@ -150,8 +170,11 @@ saves() { echo "pub fn one() -> u8 { $1 }" > saved && mv saved several/low/lib.r
 # session OPTION...: starts one, whose program is `built`.
 session() {
   : > answers
-  # Without a terminal, bash has what it starts in the background ignore an interrupt. For `env`, a word with `=` ends the options.
-  env -u XDG_STATE_HOME --default-signal=INT XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" \
+  # Bash ignores interrupts for background commands. Reset that signal and keep the same PID on both systems.
+  env -u XDG_STATE_HOME XDG_CACHE_HOME= HOME="$PWD/home" python3 -c '
+import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execv(sys.argv[1], sys.argv[1:])' "$(command -v rattle-run)" \
     --unproved --watch --output built "$@" several > answers 2> said &
   session=$!
 }
