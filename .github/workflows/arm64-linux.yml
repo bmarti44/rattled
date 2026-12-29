@@ -8,8 +8,8 @@
 #
 # The first job takes what earlier runs built from the same inputs, if there is any: our compiler, the prover's image and
 # AnTT. Then `same-compiler` makes all of it again beside the tests, from what is published and the commit alone, and
-# `itself` makes AnTT for ARM64. The run is red if one byte differs. In a release, with `from_nothing` and in a second attempt
-# nothing is taken.
+# `itself` makes AnTT for ARM64. The run is red if one byte differs. A release, a run with `from_nothing` and a second
+# attempt skip the earlier runs' artifacts. The x86-64 compiler and image can still come from the published toolchain.
 #
 # Nothing waits for it: `./dev merge` starts it on main, and each release has one.
 
