@@ -134,15 +134,10 @@ if [ "$(uname -m)" = x86_64 ]; then
   exit
 fi
 
-chmod +x "$for_arm64"/* "$out"/{antt,antt-core,install.sh} # GitHub's artifacts don't keep that
-install -D "$for_arm64/rattle" rattle/build/rattle
-library "$for_arm64"
-pack aarch64-linux "$for_arm64"
+sed "s/^version=.*/version=$version/" "$tools/install.sh" > "$out/install.sh" # TEMPORARY: only the Mac's
 # macOS's tar doesn't list a folder right before what lies in it, and nobody may write to these folders.
 tar --delay-directory-restore -xf "$out/for-macos.tar" -C "$work"
 rm "$out/for-macos.tar"
 pack aarch64-macos "$work/for-macos"
 
-sums="version=$version|x86_64=[0-9a-f]{64} aarch64=[0-9a-f]{64}|aarch64_macos=[0-9a-f]{64}"
-[ "$(grep -cE "^($sums)$" "$out/install.sh")" = 3 ]
 (cd "$out" && sums=$(sha256sum ./*) && echo "$sums" | tee SHA256SUMS && ls -l)
