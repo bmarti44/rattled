@@ -62,6 +62,15 @@ impl Memory {
         self.most() > self.limit
     }
 
+    /// Stop between stages of a build that the session is about to give to another process.
+    #[never_panics]
+    pub fn before_work(&self) -> Result<(), String> {
+        if self.is_over() {
+            return Err(String::from("error: this session holds too much memory"));
+        }
+        Ok(())
+    }
+
     /// How many bytes this process has held at most, as far as somebody has looked.
     #[never_panics]
     pub fn most(&self) -> u64 {

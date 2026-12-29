@@ -501,9 +501,11 @@ impl Build {
         }
 
         let objects = self.objects(arguments, listed, pool, memory)?;
+        memory.before_work()?;
         let outcome = self.executable.link(objects, arguments, pool);
         if outcome.is_err() && !memory.is_over() && self.forget_patched() {
             let objects = self.objects(arguments, listed, pool, memory)?;
+            memory.before_work()?;
             return self.executable.link(objects, arguments, pool);
         }
         outcome
