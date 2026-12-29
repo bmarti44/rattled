@@ -23,6 +23,8 @@ A build that breaks off starts from the beginning the next time, except for what
 
 ## From the seed
 
+Check [the pin](seed) first. If every line is a comment, there is no seed yet. Use `./bootstrap.sh` without arguments.
+
 Most of the time goes into stage 1, where AnTT evaluates a whole compiler. `./bootstrap.sh --seed` leaves that out. It downloads a stage 1 that our CI built from nothing, a *seed*, and refuses it unless it has the SHA-256 in [`seed`](seed). This needs `curl` and `zstd`. All later stages run as always, and the compiler comes out the same, byte for byte.
 
 **Such a build trusts the seed.** Stages 4 and 5 are equal with a bad seed too: one with a backdoor could copy itself into each compiler that it builds, and that comparison would pass. So whoever trusts nobody runs `./bootstrap.sh` without an option, at the commit that they want to use, and compares the SHA-256 of the compiler that it prints at the end. That uses no compiler of ours. On each release's commit our CI builds from nothing and from the seed, and both have to make the same compiler. To check the seed itself, build from nothing at the commit that `seed` names: the SHA-256 of its `build/stage1/bootstrap` has to be the one in `seed`.
