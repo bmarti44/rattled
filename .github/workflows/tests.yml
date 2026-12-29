@@ -156,6 +156,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Say early if this takes longer than a merge should wait
+        if: ${{ inputs.machine }}
+        run: |
+          git fetch --quiet --depth=1 origin main
+          paths=(.cargo antt rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade) # as tools/ci/compiler-inputs
+          paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
+          git diff --quiet FETCH_HEAD HEAD -- "${paths[@]}" ||
+            echo "AnTT or its image differs from main's, so the job before a merge takes about 20 minutes more" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Get its compiler
         id: build
         env:
@@ -241,6 +250,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.machine && '0' || '1' }} # to see what changed since main
 
       - if: ${{ !inputs.machine }}
         run: tools/ci/make-room 32
@@ -252,14 +262,35 @@ jobs:
           path: compiler
 
       - name: Take it if it is the right one
+        id: compiler
         env:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
         run: tools/ci/take-compiler compiler
+
+      # One Bazel in one folder does both parts, so the second takes what the first made.
+      - name: Test what a merge waits for
+        id: first
+        if: ${{ inputs.machine }}
+        run: |
+          sudo sysctl --quiet --write kernel.core_pattern=core # as below
+          tools/ci/measure.py part-first tools/ci/tests.py first origin/main
+
+      - name: Tell the job before-a-merge
+        if: ${{ inputs.machine && !cancelled() && steps.compiler.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: first
+          path: |
+            first.json
+            part-first.json
+            profile-first.gz
 
       - name: Test
         env:
           PART: ${{ matrix.part }}
           PARTS: ${{ strategy.job-total }}
+        # On a large machine this comes after what a merge waits for, and also if that is red.
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         run: |
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
           tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS"
@@ -273,6 +304,35 @@ jobs:
             results-*.json
             part-*.json
             profile-*.gz
+
+  # ./dev merge can go on once this is green, while the same run does the rest. It takes no place on the large machine, and
+  # only reads what the job `test` says after its first part.
+  before-a-merge:
+    name: before a merge
+    if: ${{ !cancelled() && !inputs.targets && inputs.machine }} # so it is red, not skipped, without a compiler
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: read # to see the other job, and what it kept
+      contents: read
+    steps:
+      - name: Fail unless each job that this one needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for the first part of the tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/before_a_merge.py wait
 
   antt:
     if: ${{ !inputs.targets }}
@@ -512,11 +572,18 @@ jobs:
 
   all-tests:
     name: all tests
-    if: ${{ !inputs.targets }}
-    needs: [compiler, same-compiler, test, antt, model, macos-std, arm64] # and it is skipped if one of them fails
+    if: ${{ !cancelled() && !inputs.targets }} # so a whole run that failed is red, and only a small one skips this
+    needs: [compiler, same-compiler, test, antt, model, macos-std, arm64]
     runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
     timeout-minutes: 90
     steps:
+      - name: Fail unless each job that this one needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
