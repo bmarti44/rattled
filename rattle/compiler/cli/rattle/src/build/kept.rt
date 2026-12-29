@@ -11,11 +11,12 @@ use super::jobs::{self, Below, Job};
 use super::sources::{Finding, Seen, Sources};
 use super::specialized::{Export, Specialized};
 use super::turns::Turns;
+use super::watched::Found;
 use crate::config;
 use crate::memory::Memory;
 use backend::Generator;
 use cli::arguments::Arguments;
-use cli::cache::Note;
+use cli::cache::{self, Looks, Note};
 use cli::disk;
 use cli::header::Kind;
 use driver::{Scratches, Session};
@@ -157,6 +158,46 @@ impl Kept {
             Origin::Source(session) => self.sources.refresh(session, listed, pool),
             Origin::Built(files) => files.have_changed(),
         }
+    }
+
+    /// One last watch needs only the answers to file lookups. Include the other names that a
+    /// module might have, and the paths that were absent. The caller checks for edits again
+    /// after this, while it still has the sources of the build that gave the last answer.
+    #[never_panics]
+    #[unconfined]
+    pub fn watch_after(&self, listed: &Crate<'_>, arguments: &Arguments<'_>, pool: &Pool, found: &mut Found) -> bool {
+        match &self.origin {
+            Origin::Built(files) => {
+                for extension in ["rti", "rtc", "rto", "rts", "rtg"] {
+                    let path = format!("{}.{extension}", files.stem);
+                    found.note(&path, cache::look_at(&path).0);
+                }
+            }
+            Origin::Source(session) if session.has_every_file() && self.sources.outcome().is_ok() => {
+                for module in session.modules() {
+                    found.note(module.path(), cache::look_at(module.path()).0);
+                    for path in module.included_paths() {
+                        found.note(path, cache::look_at(path).0);
+                    }
+                    for path in module.rival_paths() {
+                        found.note(&path, cache::look_at(&path).0);
+                    }
+                }
+            }
+            Origin::Source(_) => {
+                // A load error can leave no modules at all. Repeat just the load to find the missing files.
+                let looks = Looks::quiet();
+                let mut source = jobs::new_session(Mode::Incremental, listed, arguments.limits, arguments.effort());
+                let _ = source.load(&looks, listed.path, pool);
+                let Some(paths) = looks.take() else {
+                    return false;
+                };
+                for (path, _) in paths {
+                    found.note(path.as_str(), cache::look_at(path.as_str()).0);
+                }
+            }
+        }
+        true
     }
 
     #[never_panics]
