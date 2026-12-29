@@ -255,14 +255,17 @@ impl Plan<'_> {
     /// Adds this function's row, and of each callee the rank and the cycle, which follow from other bodies.
     pub fn add_row_to(&self, function: &Planned, hasher: &mut DefaultHasher) {
         function.add_to(hasher);
+        let mut count = 0usize;
         for it in function.uses() {
             if let Use::Calls(callee, ..) = it
                 && let Some(callee) = self.function(*callee)
             {
+                count = count.saturating_add(1);
                 callee.id.hash(hasher);
                 callee.rank.hash(hasher);
                 callee.caller.hash(hasher);
             }
         }
+        hasher.write_usize(count);
     }
 }

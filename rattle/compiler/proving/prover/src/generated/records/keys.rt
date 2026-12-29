@@ -193,6 +193,7 @@ pub fn key_of(
         body.add_to(&mut meaning, &mut positions);
 
         let goals = goals_of(wanted, *id);
+        meaning.write_usize(goals.len());
         for goal in goals {
             goal.goal.hash(&mut meaning);
             plan.add_row_to(&goal.function, &mut meaning);
@@ -200,9 +201,13 @@ pub fn key_of(
                 used.push(it.id());
             }
             // The row of an `async fn` has no calls, since its body runs in its future.
-            for method in proof_terms::future_methods(plan.items(), goal.function.id()) {
+            let methods = proof_terms::future_methods(plan.items(), goal.function.id());
+            meaning.write_usize(methods.len());
+            for method in methods {
                 method.hash(&mut meaning);
-                if let Some(method) = plan.function(method) {
+                let found = plan.function(method);
+                found.is_some().hash(&mut meaning);
+                if let Some(method) = found {
                     plan.add_row_to(method, &mut meaning);
                     for it in method.uses() {
                         used.push(it.id());
@@ -217,11 +222,14 @@ pub fn key_of(
             && let Some(file) = source.file(source.file_of_body(*id, header))
             && !file.macros().is_empty()
         {
+            meaning.write_usize(file.macros().len());
             for (name, span) in file.macros() {
                 name.as_str().hash(&mut meaning);
                 span.hash(&mut meaning);
             }
             positions.spans.hash(&mut meaning);
+        } else {
+            meaning.write_usize(0);
         }
     }
     if let Some(statics) = statics {
