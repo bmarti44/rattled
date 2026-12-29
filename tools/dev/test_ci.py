@@ -834,6 +834,32 @@ class Scripts(unittest.TestCase):
                 self.assertNotIn(projects.TWICE, found)
                 self.assertEqual(found["bazelisk test"]["status"], "EXIT CODE 3")
 
+    def test_a_serial_build_can_also_retry(self):
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(projects.subprocess, "run"):
+            Path(work, "results").mkdir()
+            replies = [
+                mock.Mock(stdout="x_test rule //a:b\n", returncode=0),
+                mock.Mock(returncode=projects.BROKE_OFF),
+                mock.Mock(returncode=projects.BROKE_OFF),
+            ]
+            with mock.patch.object(projects, "bazel", side_effect=replies) as called:
+                found = projects.build(work, Path(work), Path(work), "x", serial=True)
+        self.assertEqual([call.args.count("--jobs=1") for call in called.call_args_list], [0, 1, 1])
+        self.assertIn(projects.TWICE, found)
+        self.assertEqual(found["bazelisk test"]["status"], "KILLED TWICE")
+
+    def test_the_serial_projects_count_in_the_script_identity(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, USE_BAZEL_VERSION="9"):
+            tree = Path(folder)
+            (tree / ".git").mkdir()
+            (tree / ".git/HEAD").write_text("commit")
+            (tree / "rattle/build").mkdir(parents=True)
+            (tree / "rattle/build/rattle").write_bytes(b"compiler")
+            before = projects.made_from(tree)
+            with mock.patch.object(projects, "SERIAL", ("x/y",)):
+                after = projects.made_from(tree)
+        self.assertNotEqual(before["script"], after["script"])
+
     def test_what_was_killed_has_a_second_build(self):
         killed, left = "failed: (Killed)", "failed: (Exit 1)"
         for query, builds, status in [
