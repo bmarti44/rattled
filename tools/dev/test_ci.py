@@ -60,12 +60,20 @@ class Scripts(unittest.TestCase):
             rustup() {
                 echo "$*" >> installed
                 if [ "$case" = unavailable ]; then return 35; fi
+                if [ "$case" = installing ]; then
+                    trap 'touch ../rattle/build/installer-ended; exit 1' TERM
+                    kill -TERM $$
+                    for _ in {1..200}; do sleep 0.05; done
+                    touch ../rattle/build/timeout
+                    return 39
+                fi
             }
             cargo() { grep -q "target add $musl" installed; }
             lay_out_image() { :; }
             build_antt() {
                 echo built >> build/built
                 if [ "$case" = slow ] && [ ! -f build/started ]; then return 36; fi
+                if [ "$case" = stopped ] && [ -n "${JOBS-}" ]; then return 40; fi
                 mkdir -p build/cargo/release
                 echo fresh > build/cargo/release/antt
                 case $case in
@@ -107,6 +115,7 @@ class Scripts(unittest.TestCase):
                 fi
             }
             build_image() {
+                if [ "$case" = stopped ]; then return 34; fi
                 if [ "$case" = slow ]; then sleep 0.2; fi
                 touch build/started
                 case $case in
@@ -136,7 +145,9 @@ class Scripts(unittest.TestCase):
             "refused",
             "partial",
             "failed",
+            "stopped",
             "broken",
+            "installing",
             "interrupt",
             "terminate",
             "overlap",
@@ -160,7 +171,7 @@ class Scripts(unittest.TestCase):
                     capture_output=True,
                     timeout=15,
                 )
-                expected = {"broken": 31, "unavailable": 35, "interrupt": 130, "terminate": 143}.get(case, 0)
+                expected = {"broken": 31, "unavailable": 35, "interrupt": 130, "terminate": 143, "installing": 143}.get(case, 0)
                 self.assertEqual(done.returncode, expected, done.stderr)
                 self.assertFalse(list(build.glob("compare.*")))
                 self.assertFalse((build / "timeout").exists())
@@ -168,7 +179,9 @@ class Scripts(unittest.TestCase):
                     self.assertTrue((build / "image-ended").exists(), done.stderr)
                 if case in ("interrupt", "terminate"):
                     self.assertTrue((build / "checking-ended").exists(), done.stderr)
-                if case not in ("warm", "unavailable"):
+                if case == "installing":
+                    self.assertTrue((build / "installer-ended").exists(), done.stderr)
+                if case not in ("warm", "unavailable", "installing"):
                     self.assertEqual((root / "antt/installed").read_text(), "toolchain install\ntarget add target\n")
                     self.assertEqual((build / "built").read_text(), "built\n")
                 if expected:
@@ -1682,7 +1695,7 @@ esac
         self.assertLess(jobs["trial"].index(clean), jobs["trial"].index('tools/ci/tests.py 1 1 "${targets[@]}"'))
         # GitHub skips a job if one that it needs failed, was cancelled or was skipped, unless its condition says otherwise.
         self.assertNotRegex(same, "download-artifact|continue-on-error|sudo")
-        self.assertIn('          tools/ci/get-compiler "$RUNNER_TEMP/again" compare "$LAST"\n', same)
+        self.assertIn('          exec tools/ci/get-compiler "$RUNNER_TEMP/again" compare "$LAST"\n', same)
         # The first job takes a finished one only on a branch, and not again if somebody starts all jobs again.
         mode = " ".join(jobs["compiler"].partition(" MODE: >-\n")[2].partition("\n        run:")[0].split())
         first = "github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished'"
