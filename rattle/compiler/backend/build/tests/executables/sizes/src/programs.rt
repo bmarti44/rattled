@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it also has `floor`'s measure of whole programs with `std`, which only it builds.
 
 //! The sizes of whole programs' executables.
 
 use o3_worker::Worker;
 use backend::Scope;
 use pool::Pool;
+use program_corpus::elf::{Split, show};
 use program_corpus::{CORE, Program, STANDARD, Way, build, fixed, larger, worker, written};
 
 /// How the names of this function's instances begin. They have two callers and are only called
@@ -187,7 +189,7 @@ fn is_runtime(name: &[u8]) -> bool {
 pub fn check(pool: &Pool) {
     let mut workers = vec![worker()];
     let whole = Way::AtOnce(Scope::WholeProgram);
-    let sizes = measure(&fixed(pool), &CORE, whole, &mut workers, pool);
+    let (sizes, _) = measure(&fixed(pool), &CORE, whole, &mut workers, pool);
     sizes.show("fixed");
     println!("fixed: built {}", sizes.built);
     let found = sizes.measures();
@@ -212,10 +214,13 @@ pub fn check(pool: &Pool) {
     let mut programs = written(pool);
     programs.append(&mut larger(pool));
     for (name, way) in [("whole", whole), ("separate", Way::Separately)] {
-        let sizes = measure(&programs, &STANDARD, way, &mut workers, pool);
+        let (sizes, split) = measure(&programs, &STANDARD, way, &mut workers, pool);
         sizes.show(name);
         println!("{}: built {}", name, sizes.built);
         show_function(name, sizes);
+        if name == "whole" {
+            show("whole O3 with std", sizes.built, split);
+        }
     }
 }
 
@@ -232,12 +237,13 @@ fn measure(
     way: Way,
     workers: &mut Vec<Worker>,
     pool: &Pool,
-) -> Sizes {
-    let mut sizes = Sizes::NONE;
+) -> (Sizes, Split) {
+    let (mut sizes, mut split) = (Sizes::NONE, Split::NONE);
     for program in programs {
         if let Some(file) = build(program, way, workers, pool) {
             sizes.add(&file, library);
+            split.add(&file, library);
         }
     }
-    sizes
+    (sizes, split)
 }

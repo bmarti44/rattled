@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: two tests use it, and it says what it found.
 
 //! What an executable's symbol table and code show. Thunks and the runtime don't count.
 //!
@@ -9,6 +10,10 @@
 use std::collections::{HashMap, HashSet};
 
 const FUNCTION: u8 = 2;
+
+/// The most functions of the standard library with a frame, per thousand. It is about twice what
+/// is usual, so that it only fails if much of the library falls back to the one-pass backend.
+const LIBRARY_FRAMED_O3: u64 = 200;
 
 /// `mov [rsp - 8], rbp; lea rbp, [rsp - 8]`, with which the one-pass backends and wrappers open a
 /// frame.
@@ -131,6 +136,21 @@ impl Split {
         self.own.add(file, library, false);
         self.library.add(file, library, true);
     }
+}
+
+/// For programs with the standard library, which only has a loose bound.
+pub fn show(name: &str, built: u64, found: Split) {
+    let (own, library) = (found.own, found.library);
+    eprint!("\n{}: own {:?}; library {:?}; ", name, own, library);
+    println!("{}: built {}", name, built);
+    let framed = (1000 * library.framed).checked_div(library.functions);
+    let what = "library framed a thousand";
+    at_most(name, what, framed.unwrap_or(0), LIBRARY_FRAMED_O3);
+}
+
+pub fn at_most(name: &str, what: &str, found: u64, bound: u64) {
+    eprint!("{} {}; ", what, found);
+    println!("{}: {} at most {}: {}", name, what, bound, found <= bound);
 }
 
 fn code_of(file: &[u8], symbol: Symbol) -> &[u8] {

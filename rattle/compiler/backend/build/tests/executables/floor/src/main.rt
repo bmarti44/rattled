@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `sizes` measures the whole programs with `std`, since it builds them too.
 
 //! Checks that a proved build really optimizes whole programs. It measures the executables, and the
 //! MIR that the optimizer gives, since what `build` counts has no contract. The bounds are on
@@ -7,16 +8,15 @@
 //! bounded loosely.
 
 mod calls;
-mod elf;
 
 use base::ItemId;
 use calls::Calls;
-use elf::Split;
 use limits::CompilationConfig;
 use mir_library::{Bodies, Library};
 use o3_worker::Worker;
 use backend::{Config, Scope, build, compile_crate, executable_from, rewrite_crate};
 use pool::Pool;
+use program_corpus::elf::{Split, at_most, show};
 use program_corpus::{
     CORE, Program, STANDARD, budget, fixed, fuzzed, input_of, larger, worker, written,
 };
@@ -38,10 +38,6 @@ const STEPS_O3: Bounds = [62200, 361, 510, 7];
 
 /// The most of `core`'s functions that the fixed programs may have with a frame.
 const CORE_FRAMED_O3: u64 = 4;
-
-/// The same for the standard library, per thousand. It is about twice what is usual, so that it
-/// only fails if much of the library falls back to the one-pass backend.
-const LIBRARY_FRAMED_O3: u64 = 200;
 
 /// The most calls of shared code from the functions of the apps that aren't generic.
 const SHARED_CALLS_O3: u64 = 15;
@@ -78,13 +74,9 @@ fn main() {
     check_changed(&pool);
 
     let with_std = sources(&pool);
-    for (name, scope) in [
-        ("whole O3 with std", Scope::WholeProgram),
-        ("apart O3 with std", Scope::EachCrate),
-    ] {
-        let (built, found) = at_once(&with_std, &STANDARD, scope, &mut workers, &pool);
-        show(name, built, found);
-    }
+    let apart = Scope::EachCrate;
+    let (built, found) = at_once(&with_std, &STANDARD, apart, &mut workers, &pool);
+    show("apart O3 with std", built, found);
     // Each such build compiles all of the library, so one is enough.
     let last = with_std.split_at(with_std.len().saturating_sub(1)).1;
     let (built, found, _) = in_steps(last, &STANDARD, &mut workers, &pool);
@@ -242,18 +234,4 @@ fn check(name: &str, built: u64, found: Split, bounds: Bounds) {
     at_most(name, "framed", own.framed, bounds[1]);
     at_most(name, "calls", own.calls, bounds[2]);
     at_most(name, "table calls", own.table_calls, bounds[3]);
-}
-
-fn show(name: &str, built: u64, found: Split) {
-    let (own, library) = (found.own, found.library);
-    eprint!("\n{}: own {:?}; library {:?}; ", name, own, library);
-    println!("{}: built {}", name, built);
-    let framed = (1000 * library.framed).checked_div(library.functions);
-    let what = "library framed a thousand";
-    at_most(name, what, framed.unwrap_or(0), LIBRARY_FRAMED_O3);
-}
-
-fn at_most(name: &str, what: &str, found: u64, bound: u64) {
-    eprint!("{} {}; ", what, found);
-    println!("{}: {} at most {}: {}", name, what, bound, found <= bound);
 }
