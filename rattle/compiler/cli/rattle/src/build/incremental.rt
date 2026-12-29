@@ -80,6 +80,7 @@ pub fn run(
         answered = replies;
     }
     let outcome = build.serve(arguments, listed, pool, memory, &mut answered);
+    let published = build.executable.published;
     let cleaned = build.executable.clean_up();
     let next = match outcome {
         Next::Done(result) => {
@@ -118,7 +119,12 @@ pub fn run(
     }
     saver.retire();
     match starter {
-        Ok(starter) => apart::run(arguments, &starter, answered),
+        Ok(starter) => {
+            if arguments.watches && let Some(session) = &mut answered {
+                session.restore(arguments, &starter, published)?;
+            }
+            apart::run(arguments, &starter, answered)
+        }
         Err(error) => Err(format!("error: this session can't go on, since {error}")),
     }
 }
@@ -204,10 +210,12 @@ impl Build {
                     asked
                 });
             if arguments.watches {
-                self.take_changes(listed, pool);
+                self.take_changes(listed, pool, Some(memory));
             }
             // An error leaves no object, so the next build comes to it again.
-            let _ = self.objects(arguments, listed, pool);
+            if !memory.is_over() {
+                let _ = self.objects(arguments, listed, pool);
+            }
             self.turns.end();
             // The reader can be waiting indefinitely for the next line. A measurement of the last step may
             // still be on its way. Wake on the line itself, or in time to see the next measurement.
@@ -253,11 +261,14 @@ impl Build {
     ) -> Next {
         // A build skips the dependents of a crate that fails, and those would then look new.
         if arguments.watches {
-            self.take_changes(listed, pool);
+            self.take_changes(listed, pool, Some(memory));
         }
 
         let mut was_late = false;
         'builds: loop {
+            if memory.is_over() {
+                return Next::Build;
+            }
             let began = if was_late { milliseconds() } else { 0 };
             self.saver.stop();
             let has_program = answered.is_some();
@@ -300,8 +311,8 @@ impl Build {
         }
     }
 
-    /// If a process has said the same already, this says nothing, and that process
-    /// has also left everything on the disk.
+    /// If a process has said the same already, this says nothing. Leave its cache alone too.
+    /// It may have had to retry without saving anything.
     #[never_panics]
     #[unconfined]
     fn answer_and_wait(
@@ -384,7 +395,7 @@ impl Build {
             }
             self.saver.go_on();
             if self.pause(pause_after(milliseconds().saturating_sub(start)))
-                && self.take_changes(listed, pool)
+                && self.take_changes(listed, pool, None)
             {
                 return Next::Build;
             }
@@ -396,7 +407,7 @@ impl Build {
     #[unconfined]
     fn has_changed(&mut self, listed: &[Crate<'_>], looking: &Pool, pool: &Pool) -> bool {
         round::look(listed, &mut self.crates, looking);
-        self.take_changes(listed, pool)
+        self.take_changes(listed, pool, None)
     }
 
     /// It ends early, and says so, if a file that was edited lately has other times.
@@ -418,13 +429,17 @@ impl Build {
         false
     }
 
-    /// Reads what a look has found.
+    /// Reads what a look has found. The initial scan can stop early under pressure.
+    /// After an answer, finish the look so that a handover can keep waiting for an edit.
     #[never_panics]
     #[unconfined]
-    fn take_changes(&mut self, listed: &[Crate<'_>], pool: &Pool) -> bool {
+    fn take_changes(&mut self, listed: &[Crate<'_>], pool: &Pool, starting: Option<&Memory>) -> bool {
         let mut has_changed = false;
         for it in listed {
             self.turns.wait();
+            if starting.is_some_and(|memory| memory.is_over()) {
+                break;
+            }
             if let Some(Some(kept)) = self.crates.get_mut(it.position) {
                 has_changed |= kept.look_for_changes(it, pool);
                 if let Some(file) = kept.sources.take_edited() {
