@@ -40,7 +40,7 @@ STEPS = ("contracts", "theorem", "typing")  # of a crate, each of which is taken
 LACKS = {
     "the proof checker": ("antt/crates/", "antt/kernels/", "rattle/compiler/antt-facade/"),
     "how proofs are made": ("rattle/compiler/proving/",),
-    "the logic, of which it takes only its own texts": ("antt/lib/", "antt/port/", "rattle/logic/", "x86-model/"),
+    "the logic embedded in the compiler": ("antt/lib/", "antt/port/", "rattle/logic/", "x86-model/"),
     "how the rules call it": ("rattle/bazel/",),
 }
 
@@ -174,7 +174,16 @@ def report(commit, built, changed, left_out, failed, named=None, results=None):
     lines.extend(other_results(built, found, named or {}, results or {}))
     if parts := [f"{label} ({' '.join(modules)})" for label in found if (modules := left_out_of(label))]:
         lines.append(f"  NOT WHOLE, since these theorems leave out modules of their crates: {', '.join(parts)}")
-    folders = {package(file) for file in changed if file.startswith("rattle/") and file.endswith((".rt", ".antt"))}
+    # Rattle also accepts crates written in Rust syntax. The bootstrap and the facade have Rust's own sources.
+    folders = {
+        package(file)
+        for file in changed
+        if file.startswith("rattle/")
+        and (
+            file.endswith((".rt", ".antt"))
+            or (file.endswith(".rs") and not file.startswith(("rattle/bootstrap/", "rattle/compiler/antt-facade/")))
+        )
+    }
     folders -= {label[2:].partition(":")[0] for label in found}
     # A library in AnTT alone has a folder of what was checked instead.
     if missing := sorted(folder for folder in folders if not any(map(antt_output, (built / folder).glob("*.checked")))):
@@ -183,7 +192,7 @@ def report(commit, built, changed, left_out, failed, named=None, results=None):
         lines.append(f"  NOT RUN in this trial — {' '.join(left_out)}")
     for what, places in LACKS.items():
         if any(file.startswith(places) and "/tests/" not in file for file in changed):
-            lines.append(f"  IT LACKS YOUR CHANGE to {what}, so nothing here has tried that")
+            lines.append(f"  IT LACKS YOUR CHANGE to {what}")
     own = [file for file in changed if file.startswith("rattle/compiler/") and file.endswith(".rt") and "/tests/" not in file]
     if own:
         crates = " ".join(sorted({package(file) for file in own}))
