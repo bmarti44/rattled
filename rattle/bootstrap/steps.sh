@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: antt's executable is the same wherever it is built, the compiler has no checks,
-# $JOBS holds in every stage, what a build asks for each crate or step is found once, and one process writes both interfaces.
+# $JOBS holds in every stage, the build tracks the workers it starts, and one process writes both interfaces.
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
@@ -223,13 +223,32 @@ optimize() (
   done
 
   # The largest come first, and each begins as soon as any other has ended, so that none runs alone at the end.
-  running=0
+  # Keep each PID until we have its status. A bare wait -n can miss jobs that have already ended.
+  declare -A workers=()
+  limit=${JOBS:-$(nproc)}
+  (( limit > 0 )) || { echo "error: JOBS has to be at least 1" >&2; exit 2; }
+  status=0
   for bodies in $(ls -S "$2"/*.bodies); do
-    if [ $running = "${JOBS:-$(nproc)}" ]; then wait -n; else running=$((running + 1)); fi
+    if (( ${#workers[@]} == limit )); then
+      ended=
+      if (( BASH_VERSINFO[0] > 5 || BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1 )); then
+        wait -n -p ended || status=$?
+      fi
+      # Older Bash can't say which one it waited for. On newer Bash no PID means none was running any more.
+      if [ ! "${ended:-}" ]; then
+        for ended in "${!workers[@]}"; do break; done
+        status=0
+        wait "$ended" || status=$?
+      fi
+      unset 'workers[$ended]'
+      [ "$status" = 0 ] || break
+    fi
     crate=${label[$(basename "$bodies" .bodies)]}
     optimize_crate "$1" "$2" "$crate" "${below[$crate]}" "${@:3}" &
+    workers[$!]=1
   done
-  for ((; running > 0; running--)); do wait -n; done
+  for worker in "${!workers[@]}"; do wait "$worker" || status=$?; done
+  exit "$status"
 )
 
 # optimize_crate COMPILER FOLDER CRATE BELOW [-O3]. A crate may inline any function below it.
