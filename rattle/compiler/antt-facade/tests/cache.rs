@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a private module's pieces are set apart.
 
 //! What an edit leaves alone in antt's cache.
 
@@ -46,7 +47,7 @@ fn cache(test: &str) -> PathBuf {
 fn pieces_in(cache: &std::path::Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let files = std::fs::read_dir(cache).unwrap();
     let paths = files.map(|it| it.unwrap().path());
-    let pieces = paths.filter(|it| it.to_str().unwrap().contains("Own.piece'"));
+    let pieces = paths.filter(|it| it.to_str().unwrap().contains("Own-'.piece'"));
     BTreeMap::from_iter(pieces.map(|it| (it.clone(), std::fs::read(it).unwrap())))
 }
 

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what a pattern's variable may be called.
+// Changed by the Rattled project: what a pattern's variable may be called, kept.rs sees more, and `direct` is new.
 
 //! A generated module.
 
@@ -196,6 +196,8 @@ pub struct Module {
     pub(crate) has_no_line: bool,
     /// In such a piece, the items that it cites of the pieces below it, each with antt's name for its piece.
     pub(crate) below: BTreeMap<String, String>,
+    /// Other modules' items that it takes from the pieces that declare them, each with antt's name for its piece.
+    pub(crate) direct: BTreeMap<(Path, String), String>,
     /// Of each cited item that has further levels.
     pub(crate) cited_floors: BTreeMap<(Path, String), Floor>,
     pub(crate) greater_number: Option<(Path, String)>,
@@ -441,6 +443,7 @@ impl Module {
             floor: self.floor,
             has_no_line: self.has_no_line,
             below: BTreeMap::new(),
+            direct: BTreeMap::new(),
             cited_floors: BTreeMap::new(),
             greater_number: self.greater_number.clone(),
             authors: self.authors.clone(),
@@ -561,7 +564,8 @@ impl Module {
             })
         };
         uses.extend(self.passed_on.iter().filter_map(pass_on));
-        let imports = BTreeSet::from_iter(self.imports.values().chain(self.below.values()));
+        let pieces = self.below.values().chain(self.direct.values());
+        let imports = BTreeSet::from_iter(self.imports.values().chain(pieces));
 
         let sums = self.definitions.iter().map(Definition::sum_of_terms);
 

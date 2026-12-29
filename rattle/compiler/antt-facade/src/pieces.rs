@@ -1,14 +1,18 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a private module's pieces are in a library that is set apart.
 
-//! Divides a generated module into pieces. Each is a private child of the module, which passes on all
-//! their items, so whoever imports it sees the same definitions under the same names.
+//! Divides a generated module into pieces. The module passes on all their items, so whoever imports it sees
+//! the same definitions under the same names. An exported module's pieces are its private children. A private
+//! module's are in a library of their own, as layers are, which no author can name. But a generated library
+//! with no author's text may see it, and takes each item from its piece (`pieces/direct.rs`).
 //!
 //! A large module is divided since antt mostly checks a module on one thread. Such a piece cites only
 //! earlier ones. One whose definitions differ in their levels is divided by those, since antt takes a bound
 //! only on a module's first line. An exported one keeps what it can, since an interface has a row for
 //! each item that is passed on. But a large one is divided in layers (`pieces/layers.rs`).
 
+pub(crate) mod direct;
 pub(crate) mod homes;
 pub(crate) mod layers;
 pub(crate) mod stand_ins;
@@ -36,6 +40,7 @@ use crate::module::pub_use;
 use crate::order::postorder;
 use crate::pieces::layers::LAYERS;
 use crate::pieces::layers::is_set_apart;
+use crate::pieces::layers::layers_of;
 use crate::project::Path;
 use crate::threads;
 
@@ -159,6 +164,19 @@ fn most_pieces() -> usize {
     *MOST.get_or_init(|| crate::trial::plan().most_pieces)
 }
 
+/// TRIAL. Writes each item of a private module and the number of its piece.
+pub(crate) fn tell_homes(project: &crate::project::Project, file: &str) {
+    let mut lines = String::new();
+    for library in project.libraries.iter().filter(|it| !project.exports.contains(&it.name)) {
+        for (piece, module) in library.generated().into_iter().filter(|it| is_piece(it.0)) {
+            for item in module.definitions.iter().flat_map(Definition::names) {
+                lines += &format!("{} {item}\n", piece.replace(LAYERS, ""));
+            }
+        }
+    }
+    std::fs::write(file, lines).expect("the trial's folder is there");
+}
+
 pub(crate) struct Pieces {
     /// By antt's own names for them. What the module keeps is among them, under its own name.
     pub(crate) all: BTreeMap<String, Module>,
@@ -190,14 +208,42 @@ impl Pieces {
         }
     }
 
-    /// Takes a private module's definitions, unless it has too few. `name` is antt's own name for it.
-    pub(crate) fn take(name: &str, module: &mut Module, threads: usize) -> Option<Pieces> {
+    /// Takes a private module's definitions, unless it has too few. `name` is antt's own name for it. Returns the
+    /// pieces for the library that is set apart, and what passes their items on.
+    pub(crate) fn take(name: &str, module: &mut Module, threads: usize) -> Option<(Pieces, Pieces)> {
+        let pieces = Pieces::take_as(&format!("{}{PIECE}", layers_of(name)), module, threads)?;
+        Some(pieces.apart_from(module))
+    }
+
+    /// TRIAL. As it was.
+    pub(crate) fn take_as_children(name: &str, module: &mut Module, threads: usize) -> Option<Pieces> {
         Pieces::take_as(&format!("{name}{PIECE}"), module, threads)
+    }
+
+    /// The same, unless no definition has a bound or a further level.
+    pub(crate) fn private_by_level(
+        name: &str,
+        module: &mut Module,
+        threads: usize,
+    ) -> Option<(Pieces, Pieces)> {
+        let pieces = Pieces::by_level(&layers_of(name), module, true, threads)?;
+        Some(pieces.apart_from(module))
+    }
+
+    /// Of pieces that hold all of the module.
+    fn apart_from(mut self, module: &Module) -> (Pieces, Pieces) {
+        let mut rest = Pieces::new(BTreeMap::new(), module);
+        self.passed_on.clear();
+        for (piece, has_line, items) in self.below("") {
+            let lines = items.into_iter().map(|item| (piece.clone(), item.clone(), has_line));
+            rest.passed_on.extend(lines);
+        }
+        (self, rest)
     }
 
     /// Each piece's name is `start` and a number.
     fn take_as(start: &str, module: &mut Module, threads: usize) -> Option<Pieces> {
-        let library = start.split(PIECE).next().unwrap_or_default();
+        let library = start.split(PIECE).next().unwrap_or_default().trim_end_matches(LAYERS);
         let sets = SETS.get().and_then(|it| it.get(library));
         let mut numbers = match (assign(module, threads), sets) {
             (Some(numbers), _) => numbers,

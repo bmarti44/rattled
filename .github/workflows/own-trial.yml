@@ -64,7 +64,7 @@ jobs:
   measure:
     needs: compiler
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 200
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +106,7 @@ jobs:
           lscpu | grep 'Model name'
           cat rattle/build/kind
           sha256sum rattle/build/rattle old/build/rattle
-          python3 -I trial/one.py old rattle small large 2>&1 | tee said
+          python3 -I trial/direct.py old rattle small large 2>&1 | tee said
 
       - name: Keep what it said
         if: always() && steps.processor.outputs.measures
