@@ -218,6 +218,10 @@ ln -s "$PWD/other/bin/compiler" checkout/build/rattle
 ln -s "$PWD/release/build/release" checkout/build/release
 refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output other/bin/rattle.dylib hello.rt
 [ "$(cat other/bin/rattle.dylib)" = kept ] || failed=1
+rm other/bin/rattle.dylib
+ln -s "$PWD/absent" other/bin/rattle.dylib
+refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output other/bin/rattle.dylib hello.rt
+[ -L other/bin/rattle.dylib ] || fails "a build removed the broken link beside the compiler"
 mv other/bin other/gone
 echo earlier > previous
 refuses "there is no compiler at" checkout/rattle-run --output previous hello.rt
