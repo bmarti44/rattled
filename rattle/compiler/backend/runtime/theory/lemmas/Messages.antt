@@ -4,24 +4,24 @@
 
 -- The processor's memory has the header that a call like `sendmsg` or `getxattrat` loads.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌^◌
 from Rattle.linux.specs.Lemmas.Listed use
-    Fields, as_listed, attribute_at, fields_at, find_attribute, find_by_fields, find_indirect,
-    half_from, has_known_flags, if_asked, is_valid_header, is_valid_list, list_service,
+    as_listed, attribute_at, fields_at, find_attribute, find_by_fields, find_indirect,
+    has_known_flags, if_asked, is_valid_header, is_valid_list, list_service,
     may_be_listed, message_extras, spread_words, transfer_over, word_from
 from Rattle.runtime_routines.specs.Lemmas.Vectored use list_is_named, list_is_shared
 from Rattle.runtime_theory.specs.Lemmas.Simple use cleared
 from Rattle.runtime_theory.specs.Lemmas.SystemCalls use
     AreHeld, HoldsFirst, IsHeldAs, are_passed, by_bool, is_a_transfer, one_more_shared
 from Rattle.runtime_theory.specs.Linux use Means, to_use_list
+from RattleBufferLists.Messages use fields_of, has_header, has_pointer, range_of
 from RattleBufferLists.Stored use
-    LiesAt, are_listed, bind_found, either_shared, has_number, is_public, is_shared, same_sizes,
-    same_test
+    are_listed, bind_found, either_shared, has_number, same_sizes, same_test
 from RattleDenotation.Platform use Buffer, Footprint
 from RattleFunction.Agreement use Encodes
 from RattleFunction.Operations use IsShared
 from RattleIntegers.Integer use pos
-from RattleLanguage.Bytes use Bytes, Range, from_offset, range, read_digits, read_provenance
+from RattleLanguage.Bytes use Bytes, from_offset, range, read_digits
 from RattleLanguage.Options use all, only_if
 from RattleLanguage.Proofs.Options use only_if_found
 from RattleLanguage.Syntax use u32, u64
@@ -43,21 +43,10 @@ from RattleThreads.Stubs use AllShared, IsStored, loads_of, transfer_of, with_lo
 from X86.Init use ◌∈◌
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length, take
-from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
-
-abbrev range_of : Buffer → Range
-range_of it = range it.start.address it.size
-
-abbrev fields_of : Header → (address : Buffer) → Fields
-fields_of it address = record {
-  address = range_of address;
-  list = it.list.address;
-  count = it.count;
-  control = range 0 0;
-}
 
 ranges_of_both :
     (front back : List Buffer) → ranges_of (front ++ back) ≡ ranges_of front ++ ranges_of back
@@ -96,20 +85,6 @@ has_seven true = refl
 has_seven false = refl
 
 mod _ (Describes : Provenance → Type 0) (memory : Memory) (actual : ℕ → ℕ) where
-  has_pointer : (bytes : Bytes) (start : ℕ) (it : Pointer)
-      → LiesAt Describes memory actual bytes start 8
-      → pointer_in bytes ≡ some it
-      → (word_from actual start ≡ it.address) × IsShared memory it
-  unfolding word_from
-  has_pointer bytes start it stored found =
-      let (address, has_address, same) = bind_found (read_digits 8 bytes) _ found in
-      let own : Pointer = record { address = address; provenance = read_provenance 8 bytes } in
-      subst (λ (p : Pointer). (word_from actual start ≡ p.address) × IsShared memory p)
-        (some-injective own it same)
-        (has_number Describes memory actual 8 bytes start address stored has_address,
-          is_shared Describes memory own
-            (is_public Describes memory actual bytes _ (stored 0 start omega omega)))
-
   has_second : (start : Pointer) (bytes : Bytes) (n : ℕ)
       → IsStored (Encodes Describes memory) actual (record { start = start; size = 16 }) bytes
       → read_digits 8 (from_offset 8 bytes) ≡ some n
@@ -121,65 +96,6 @@ mod _ (Describes : Provenance → Type 0) (memory : Memory) (actual : ℕ → �
           let is_there : start.address + (8 + i) ≡ address = omega only place in
           subst (λ at. Encodes Describes memory (bytes (8 + i)) (actual at)) is_there
             (stored (8 + i) (omega only less))
-
-  record HasHeader (start : ℕ) (it : Header) : Type 0 where
-    address : Buffer
-    has_fields : fields_at actual start ≡ fields_of it address
-    has_address : it.address ≡ cond (eqb address.start.address 0) none (some address)
-    is_valid : eqb address.start.address 0 || ltb 0 address.size ≡ true
-    shares_address : IsShared memory address.start
-    shares_list : IsShared memory it.list
-
-  has_header : (start : Pointer) (bytes : Bytes) (it : Header)
-      → IsStored (Encodes Describes memory) actual (header_at start) bytes
-      → header_in bytes ≡ some it
-      → HasHeader start.address it
-  unfolding word_from half_from
-  has_header start bytes it stored found =
-      let (peer, has_peer, second) = bind_found (pointer_in bytes) _ found in
-      let (size, has_size, third) = bind_found (read_digits 4 (from_offset 8 bytes)) _ second in
-      let (list, has_list, fourth) = bind_found (pointer_in (from_offset 16 bytes)) _ third in
-      let (count, has_count, fifth) = bind_found (read_digits 8 (from_offset 24 bytes)) _ fourth in
-      let (control, has_control, sixth) =
-        bind_found (read_digits 8 (from_offset 32 bytes)) _ fifth in
-      let (room, has_room, checked) = bind_found (read_digits 8 (from_offset 40 bytes)) _ sixth in
-      let (is_valid, same) =
-        only_if_found (eqb (control + room) 0 && (eqb peer.address 0 || ltb 0 size)) _ checked in
-      let lies : (offset width : ℕ)
-          → offset + width ≤ 56
-          → LiesAt Describes memory actual (from_offset offset bytes) (start.address + offset)
-              width =
-        λ offset _ inside i address less place.
-          let is_there : start.address + (offset + i) ≡ address = omega only place in
-          subst (λ at. Encodes Describes memory (bytes (offset + i)) (actual at)) is_there
-            (stored (offset + i) (omega only (less, inside))) in
-      let number = λ (offset width n : ℕ) (inside : offset + width ≤ 56).
-        has_number Describes memory actual width (from_offset offset bytes) (start.address + offset)
-          n (lies offset width inside) in
-      let is_peer =
-        has_pointer bytes start.address peer
-          (λ i _ less place.
-            subst (λ at. Encodes Describes memory (bytes i) (actual at)) place
-              (stored i (omega only less)))
-          has_peer in
-      let is_list =
-        has_pointer (from_offset 16 bytes) (start.address + 16) list (lies 16 8 omega) has_list in
-      let has_none : (control ≡ 0) × (room ≡ 0) = grind_qf only is_valid in
-      subst (HasHeader start.address) same (record {
-        address = record { start = peer; size = size };
-        has_fields = λ i. record {
-          address = range (is_peer.0 i) (number 8 4 size omega has_size i);
-          list = is_list.0 i;
-          count = number 24 8 count omega has_count i;
-          control =
-              range ((number 32 8 control omega has_control ∙ has_none.0) i)
-                ((number 40 8 room omega has_room ∙ has_none.1) i);
-        };
-        has_address = refl;
-        is_valid = grind_qf only is_valid;
-        shares_address = is_peer.1;
-        shares_list = is_list.1;
-      })
 
 mod _ (descriptor flags : ℕ) (start : Pointer) (it : Header) (address : Buffer)
     (buffers : List Buffer) where

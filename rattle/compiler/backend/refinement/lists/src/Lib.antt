@@ -4,4 +4,5 @@
 -- The lists of buffers that a process gives to the kernel, on any processor.
 
 pub mod Listed
+pub mod Messages
 pub mod Stored
