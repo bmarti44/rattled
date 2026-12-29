@@ -4,7 +4,7 @@
 
 # Checks a dev build with `--disk-cache=on`, which takes each crate that hasn't changed from the user's cache. After each
 # edit it has to give the program, the messages and the files that a build with an empty cache gives. What it prints and
-# what its program does have to be those of a build without a cache. Each case says how often the build may run, and which
+# the bytes of its program have to be those of a build without a cache. Each case says how often the build may run, and which
 # crates it writes: a second run, or a crate that is made for nothing, would hide what the case looks for.
 set -euo pipefail
 
@@ -186,13 +186,31 @@ files() {
     printf '%s\n' $crates/*/*.*
 }
 
-# A line for each crate in a cache, with the sums of its four files.
+# Keep the same key and root path for the empty-cache build. They are part of the drafts' input sums.
+fresh_build() {
+    rm -rf empty
+    mkdir empty
+    mv kept/.cache previous
+    run kept fresh --disk-cache=on
+    mv kept/.cache empty/.cache
+    mv previous kept/.cache
+}
+
+# Every current interface must equal the fresh one. Compare the whole payload whenever this build wrote it.
+# An older payload may have drafts for callers or roots that are no longer present.
 contents() {
-    local list kind files=()
-    for list in $(lists "$1"); do
-        for kind in rti rtc rtg rts; do files+=("${list%list}$(head -c 16 "$list").$kind"); done
+    local list other first second
+    for list in $(lists empty); do
+        other=kept/${list#empty/}
+        [[ -f $other ]] || { fail "the cache has no list for $list"; continue; }
+        first=${list%list}$(head -c 16 "$list")
+        second=${other%list}$(head -c 16 "$other")
+        cmp "$first.rti" "$second.rti" || fail "the type interface differs at $other"
+        cmp "$first.rtc" "$second.rtc" || fail "the codegen interface differs at $other"
+        if ! grep -qxF "${second##*/} $other" before; then
+            cmp "$first.rtb" "$second.rtb" || fail "the new bodies or drafts differ at $other"
+        fi
     done
-    [[ ${#files[@]} == 0 ]] || sha256sum "${files[@]}" 2> /dev/null | cut -d ' ' -f 1 | paste -d ' ' - - - - | sort
 }
 
 # check RUNS CRATE..: builds after an edit. `any` stands for whichever crates the build writes.
@@ -202,9 +220,7 @@ check() {
     stems > before
     run kept with --disk-cache=on
     stems > after
-    rm -rf empty
-    mkdir empty
-    run empty fresh --disk-cache=on
+    fresh_build
     run empty without --disk-cache=off
 
     found=$(runs with)
@@ -215,18 +231,31 @@ check() {
     diff <(said with) <(said without) || fail 'it says something else than without a cache'
     [[ $(does with) == "$(does without)" ]] || fail "its program gives $(does with), and without a cache $(does without)"
 
-    if [[ -f with || -f fresh ]]; then
+    diff <(said with) <(said fresh) || fail 'it says something else than with an empty cache'
+    if [[ -f with || -f fresh || -f without ]]; then
+        cmp with without || fail 'it gives another program than without a cache'
         cmp with fresh || fail 'it gives another program than with an empty cache'
     fi
     if [[ $times == 1 && -f with ]]; then
-        [[ -z $(comm -23 <(contents empty) <(contents kept)) ]] || fail 'its files are others than with an empty cache'
+        contents
     fi
 }
 
-# Each kept file has to be the one that the single steps write, and so has the program. They get the interfaces in the
-# order of the cached build: what the command line gives as built, and then the sources, each by name.
+# Separate object files do not represent a joined program. Check all the single steps twice, byte by byte,
+# and use the independently linked program as a second oracle for the result.
 steps() {
-    local word name path names below exports crate options
+    single_steps
+    rm -rf first_steps
+    mv single first_steps
+    single_steps
+    diff -r first_steps single || fail 'the single steps differ'
+    if [[ -f with ]]; then
+        [[ $(does single/program) == "$(does with)" ]] || fail 'the single steps give another result'
+    fi
+}
+
+single_steps() {
+    local word name path names below exports crate options objects kind
     declare -A under=()
     rm -rf single
     mkdir single
@@ -249,13 +278,9 @@ steps() {
         "$rattle" object --crate-name "$name" --output "single/$name.rts" "single/$name.rtb" "${exports[@]}" \
             $(for crate in ${at[order]}; do if [[ " ${under[$name]} " == *" $crate "* ]]; then echo "single/$crate.rtg"; fi; done)
         objects+=("single/$name.rts")
-        contents kept > found
-        grep -qxF "$(sha256sum "single/$name".{rti,rtc,rtg,rts} | cut -d ' ' -f 1 | xargs)" found \
-            || fail "the single steps write other files for '$name'"
     done
     [[ -f with ]] || return 0
     "$rattle" link --unproved --crate-name app --output single/program "${objects[@]}"
-    cmp single/program with || fail 'the single steps link another program'
 }
 
 # expect_line TEXT PROGRAM: a build that can't use the cache or write to it. It says so in one line, and still gives this
@@ -276,13 +301,13 @@ edits() {
     steps
     title='nothing changed'; check 1
     title="a function's body"; at[low.private]=3; check 1 low
-    title='an inline body'; at[low.inline]=2; check 1 app low mid up
-    title='a generic body two crates below'; at[low.generic]=3; check 1 app low mid up
+    title='an inline body'; at[low.inline]=2; check 1 low
+    title='a generic body two crates below'; at[low.generic]=3; check 1 low
     title="a field's name"; at[low.field]=other; check 1 app low mid up
     title="a module's file"; at[low.part]=2; check 1 low
     title='an included file'; at[low.text]=6; check 1 low
     title="a function's body in the middle"; at[mid.private]=4; check 1 mid
-    title='a generic body in the middle'; at[mid.generic]=3; check 1 app mid up
+    title='a generic body in the middle'; at[mid.generic]=3; check 1 mid
     title='the body below main'; at[app.private]=2; check 1 app
     steps
     title='a comment, which moves all lines'; at[low.more]='// more'; check 1 low
@@ -291,16 +316,16 @@ edits() {
     at[low.private]=5; check 1 low
     title='an older text'; at[low.private]=4; check 1 low
     found=$(ls "$(dirname "$(list_of low)")" | wc -l)
-    [[ $found == 9 ]] || fail "it keeps $found files of a crate, and not a list and those of two builds"
+    [[ $found == 7 ]] || fail "it keeps $found files of a crate, and not a list and those of two builds"
     title='two crates at once'; at[low.private]=2 at[up.private]=2; check 1 low up
-    title='a body, and a generic body above it'; at[low.private]=3 at[mid.generic]=2; check 1 app low mid up
+    title='a body, and a generic body above it'; at[low.private]=3 at[mid.generic]=2; check 1 low mid
 
     title='a crate that nothing names'; at[order]='low mid up side app'; check 1 side
-    title='and that one above then names'; at[app.names]=core,low,mid,up,side; check 1 app
+    title='and that one above then names'; at[app.names]=core,low,mid,up,side; check 1 app side
     title='others in the order of the command line'; at[order]='low side mid up app'; check 1 app
     title='the first order again'; at[order]='low mid up side app'; check 1
     title='others in the order of a word'; at[mid.names]=low,core; check 1
-    title='a dependency more'; at[up.names]=core,low,mid; check 1 up
+    title='a dependency more'; at[up.names]=core,low,mid; check 1 mid up
     steps
     title='the same names in another folder'
     mkdir there
@@ -327,6 +352,8 @@ edits() {
     check 1 up
 
     title='another option'; options=(--fuel 5); check 1 app low mid up
+    title='the same option in one word'; options=(--fuel=5); check 1 app low mid up
+    title='the earlier spelling'; options=(--fuel 5); check 1
     title='an option that changes no code'; options=(--notes); check 1
     diff with.said fresh.said || fail 'it gives different notes on a cache hit'
     if [[ $(uname -m) == a*64 ]]; then
@@ -359,7 +386,7 @@ edits() {
 
 # A build with a mistake keeps nothing, and says the first one in the order of the command line.
 mistakes() {
-    local crate more
+    local crate more affected
     for crate in low mid up app; do
         title="a mistake in $crate"; at[mistake]=$crate; check 1
     done
@@ -369,7 +396,7 @@ mistakes() {
     title='two mistakes'
     at[mistake]=app at[low.generic]=4 at[mid.more]='fn also_wrong() -> u8 { "" }'; check 1
     grep -q also_wrong with.said || fail 'the first mistake is that of mid'
-    at[mistake]= at[mid.more]=; check 1 app low mid up
+    at[mistake]= at[mid.more]=; check 1 low
 
     # Only the interface of a crate that others name is checked before its bodies, so there the second mistake waits.
     at[order]='low mid up side app'
@@ -392,26 +419,28 @@ mistakes() {
         title='a module that nobody may read'; chmod 000 part.rt; at[low.path]=/dev/null; check 1
         title='one that can be read again'; chmod 644 part.rt; at[low.path]=part.rt; check 1
     fi
-    title='no main'; at[app.main]=other; check 3 app
+    title='no main'; at[app.main]=other; check 2 app
     title='main is there again'; at[app.main]=main; check 1 app
 
-    # No code uses it, and only the backend refuses it. By itself its crate can't be made, and all together can.
+    # Only the backend refuses this function, and neither joined build should ever reach it.
     for crate in low mid up; do
         title="a function in $crate that can't be compiled"
         at[$crate.more]='pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }'
-        # If a lower crate came from the cache, try from source first. Only the joined build omits the function.
-        if [[ $crate == low ]]; then check 2; else check 3; fi
-        grep -q "this build ran .*$crate::large" with.said || fail "it doesn't say why it ran again"
-        cmp with without || fail 'the joined build gives another program than without a cache'
-        check 2
-        cmp with without || fail 'the joined build gives another program than without a cache'
-        title="the function in $crate is gone"; at[$crate.more]=; check 1 app low mid up
+        case $crate in
+            low) affected='app low mid up' ;;
+            mid) affected='app mid up' ;;
+            up) affected='app up' ;;
+        esac
+        check 1 $affected
+        [[ $(< with.status) == 0 ]] || fail 'the build reached the unused function'
+        check 1
+        title="the function in $crate is gone"; at[$crate.more]=; check 1 $affected
     done
 }
 
 # What the command line gives as built counts as below every crate, also if only the one with `main` names it.
 others() {
-    local times names=${at[app.names]}
+    local first second names=${at[app.names]}
     # library CRATE BELOW..: makes its files by the single steps.
     library() {
         local it below=(--crate-name "$1") exports=()
@@ -446,9 +475,10 @@ END
     cp outer.rt? old
     outer 2 3 ''
     mv outer.rt? new
-    for times in 2 1; do
-        title="a library that is replaced while a build reads it, which then runs $times times"
-        cp old/outer.rt? .
+    for first in old new; do
+        if [[ $first == old ]]; then second=new; else second=old; fi
+        title="a library that changes from $first to $second while a build reads it"
+        cp "$first"/outer.rt? .
         rm outer.rtg
         mkfifo outer.rtg
         sources
@@ -456,14 +486,14 @@ END
         files > had
         run kept with --disk-cache=on &
         exec 3> outer.rtg
-        cat old/outer.rtg >&3
-        cp --remove-destination new/outer.rt? .
+        cat "$first"/outer.rtg >&3
+        cp --remove-destination "$second"/outer.rt? .
         exec 3>&-
         all_end
         stems > after
         run empty without --disk-cache=off
-        [[ $(runs with) == $times && -z $(written) ]] || fail "it ran $(runs with) times, and wrote '$(written)'"
-        [[ $(does with) == "$(does without)" ]] || fail 'its program is neither that of the old library nor that of the new one'
+        [[ $(runs with) == 2 && -z $(written) ]] || fail "it ran $(runs with) times, and wrote '$(written)'"
+        cmp with without || fail 'the retry did not use the replacement library'
         [[ -z $(comm -13 had <(files)) ]] || fail "it left $(comm -13 had <(files))"
     done
     title='the library as it was'; cp --remove-destination old/outer.rt? .; check 1 app low mid up
@@ -495,12 +525,9 @@ END
     [[ $(grep -c 'different versions of an item\|with the same error' with.said) == 2 ]] || fail 'both runs should end in that'
     title='and now the other one'; library outer core deep; check 1 app low mid up
 
-    # Of the sources, only app names deep. The first round reads deep's code and makes mid. Only then does the build
-    # see that app has to be made too. The first pipe gives the interface for its sum, the second for app. By then the
-    # build has read the directory of deep's exports, and no crate needs a body from it.
-    title='a library whose interfaces are needed in a later round'
-    local previous=${at[mid.generic]}
-    at[mid.generic]=$((previous + 1))
+    # Even a hit on every source checks the versions of the built interfaces it names. The first pipe gives
+    # the interface for its sum, the next for the version check. Its replacement forces exactly one retry.
+    title='a built interface replaced between lookup and the version check'
     sources
     mv deep.rti saved.rti
     mkfifo deep.rti later.rti
@@ -511,17 +538,12 @@ END
     exec 3>&-
     exec 3> deep.rti
     mv -f saved.rti deep.rti
-    mv deep.rtg saved.rtg
     cat deep.rti >&3
     exec 3>&-
     all_end
-    mv saved.rtg deep.rtg
-    rm -rf empty
-    mkdir empty
-    run empty fresh --disk-cache=on
-    [[ $(< with.status) == 0 && $(runs with) == 1 ]] || fail 'it read the exports again'
-    cmp with fresh || fail 'opening the interfaces later gives another program'
-    at[mid.generic]=$previous
+    run empty without --disk-cache=off
+    [[ $(< with.status) == 0 && $(runs with) == 2 ]] || fail 'it missed the changed interface'
+    cmp with without || fail 'it gives another program after the interface changed'
 
     given=(core=core.rti) at[app.names]=$names
     title='without them'; check 1
@@ -676,7 +698,7 @@ mark() {
 sign() {
     local folder=${1%/list} size kind
     size=$(stat -c %s "$1")
-    { head -c $((size - 40)) "$1"; for kind in rti rtc rtg rts; do mark "$folder/$(head -c 16 "$1").$kind"; done; } > signed
+    { head -c $((size - 32)) "$1"; for kind in rti rtc rtb; do mark "$folder/$(head -c 16 "$1").$kind"; done; } > signed
     { mark $here; le 32; printf %s "${folder##*/}"; le $((size - 8)); cat signed; } > summed
     { cat signed; sip summed; } > "$1"
 }
@@ -686,7 +708,7 @@ list_of() {
     grep -laF "$1.rt" $crates/*/list
 }
 
-# file_of CRATE KIND: one of the four files that this list names.
+# file_of CRATE KIND: one of the three files that this list names.
 file_of() {
     local list
     list=$(list_of "$1")
@@ -710,12 +732,12 @@ damage() {
     for crate in low mid up app; do sign "$(list_of $crate)"; done
     check 1
 
-    for kind in rti rtc rtg rts; do
+    for kind in rti rtc rtb; do
         title="a flipped byte in an .$kind"
         flip "$(file_of low $kind)" 100
         check 1 low
     done
-    # Its last 50 bytes have what the crate shows to others, how many notes it has, its files' marks and the sum of it all.
+    # Its last 49 bytes have the sums of the interfaces and the payload, its files' marks and the sum of it all.
     title='a flipped byte in a list'
     list=$(list_of mid)
     flip "$list" $(($(stat -c %s "$list") - 45))
@@ -724,7 +746,7 @@ damage() {
     title='no list'; rm "$(list_of mid)"; check 1 mid
     title='an empty folder'; rm "$(dirname "$(list_of mid)")"/*; check 1 mid
     title='no folder'; rm -r "$(dirname "$(list_of mid)")"; check 1 mid
-    title='a file less'; rm "$(file_of up rtg)"; check 1 up
+    title='a file less'; rm "$(file_of up rtb)"; check 1 up
     # The same crates are below both, so only the name of its folder tells whose list that is.
     title='two folders that were swapped'
     at[order]='low mid side up app'
@@ -736,14 +758,14 @@ damage() {
     check 1 mid side
     at[order]='low mid up app'
 
-    # Main's crate is made anew each time, so a build reads something of all four files of `low`.
+    # Main's crate is made anew each time, so a build reads something of all three files of `low`.
     at[app.private]=3
     sources
     rm -rf empty
     mkdir empty
     run empty fresh --disk-cache=on
     run empty without --disk-cache=off
-    for kind in rti rtc rtg rts; do
+    for kind in rti rtc rtb; do
         twice=0
         for place in 0 1 3 6 9 13 20 27 35 44 52 61 70 78 86 93 97 99 100; do
             title="a damaged .$kind at $place of 100"
@@ -760,6 +782,7 @@ damage() {
             run kept with --disk-cache=on
             times=$(runs with)
             cmp with fresh || fail 'damage changes the program from what an empty cache gives'
+            cmp with without || fail 'damage changes the program from what no cache gives'
             [[ $(does with) == "$(does without)" ]] || fail 'it does something else than without a cache'
             if [[ $times == 2 ]]; then
                 twice=$((twice + 1))
@@ -770,10 +793,10 @@ damage() {
             diff <(said with) <(said without) || fail 'damage shows as something else'
         done
         echo "of 19 kinds of damage in an .$kind, $twice made the build run twice"
-        ((twice > 4)) || fail "only $twice made it run twice"
+        ((twice == 19)) || fail "only $twice made it run twice"
     done
     # The files of the build before are whole, but they don't fit to the rest any more.
-    for kind in rtg rts; do
+    for kind in rtb; do
         title="an older .$kind"
         rm -rf kept/.cache
         for it in 2 3; do
@@ -793,6 +816,7 @@ damage() {
         run empty without --disk-cache=off
         [[ $(runs with) == 2 ]] || fail 'it took a file that fits to nothing'
         cmp with fresh || fail 'an older file changes the program from what an empty cache gives'
+        cmp with without || fail 'an older file changes the program from what no cache gives'
         [[ $(does with) == "$(does without)" ]] || fail 'it does something else than without a cache'
     done
     title='after the damage'; rm -rf kept/.cache; check 1 app low mid up
@@ -813,12 +837,13 @@ pub fn dive(n: u8) -> u8 { deep(n, n) }'
     [[ $(grep -c 'low::deep' with.said) -gt 0 ]] || fail 'there is no note to look for'
     run kept with --disk-cache=on
     diff first.said with.said || fail 'a crate that was taken from the cache has other notes'
-    title='a note and a damaged object'
-    flip "$(file_of low rts)" 0
+    title='a note and damaged bodies'
+    flip "$(file_of low rtb)" 0
     sign "$(list_of low)"
     run kept with --disk-cache=on
     run kept without --disk-cache=off
     [[ $(runs with) == 2 ]] || fail 'the damage was not seen'
+    cmp with without || fail 'the program changed on a retry with notes'
     diff <(said with) first.said || fail 'on a retry its notes differ from those with an empty cache'
     diff <(said with) <(said without) || fail 'the notes of the first run are there too'
     options=() at[low.more]= at[app.private]=$previous
@@ -865,6 +890,7 @@ emptied() {
         all_end
         [[ $(< with.status) == 0 ]] || fail 'it fails'
         [[ $(runs with) -le 2 ]] || fail 'it ran more than twice'
+        cmp with without || fail 'deleting the cache changed the bytes'
         cmp with fresh || fail 'it gives another program than with an empty cache'
         [[ $(does with) == "$(does without)" ]] || fail 'it does something else than without a cache'
         check 1 any
@@ -962,7 +988,7 @@ cleaning() {
     check 2 app low mid up
     [[ $(< with.status) != 0 && $(grep -c 'with the same error' with.said) == 1 ]] || fail 'both links should fail alike'
     [[ ! -e $old ]] || fail 'a failed link leaves more than 5 GiB'
-    check 3
+    check 2
     at[app.main]=main
     check 1 app
 }
@@ -998,6 +1024,8 @@ random() {
     title="the end of random series $1"; at[mistake]=; check 1 any
     steps
 }
+
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 
 edits
 mistakes
