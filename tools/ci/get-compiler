@@ -177,16 +177,24 @@ compare_job() {
 stop_comparison() {
   trap '' INT TERM
   trap - EXIT
-  local pid
+  local pid groups=() waiting=()
   for pid in "$checking" "$building"; do
-    if [ "$pid" ] && kill -- "-$pid" 2>/dev/null; then
-      for _ in {1..50}; do
-        kill -0 -- "-$pid" 2>/dev/null || break
-        sleep 0.1
-      done
-      kill -KILL -- "-$pid" 2>/dev/null || true
-    fi
+    if [ "$pid" ] && kill -- "-$pid" 2>/dev/null; then groups+=("$pid"); fi
   done
+  # Both groups get the same five seconds, including children still cleaning up after a job ended.
+  for _ in {1..50}; do
+    if [ "${#groups[@]}" = 0 ]; then break; fi
+    waiting=()
+    for pid in "${groups[@]}"; do
+      if kill -0 -- "-$pid" 2>/dev/null; then waiting+=("$pid"); fi
+    done
+    if [ "${#waiting[@]}" = 0 ]; then break; fi
+    groups=("${waiting[@]}")
+    sleep 0.1
+  done
+  if [ "${#waiting[@]}" != 0 ]; then
+    for pid in "${waiting[@]}"; do kill -KILL -- "-$pid" 2>/dev/null || true; done
+  fi
   wait || true
   rm -rf -- "$early"
 }
@@ -199,9 +207,11 @@ if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
   # A separate job keeps errexit in the steps even though we inspect the result of wait.
   compare_job checking begin_comparison
   if wait "$checking"; then
-    checking=
     # Install the toolchain once, before either job can use it.
-    prepare_antt
+    compare_job checking prepare_antt
+    wait "$checking"
+    checking=
+    toolchain_ready=yes
     began=$SECONDS
     compare_job building first_image
     # The first crates need all four processors. The last crate and the link leave time for a second job.
@@ -221,6 +231,8 @@ if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
     fi
     building=
     if [ -f "$early/log" ]; then cat "$early/log"; fi
+  else
+    checking=
   fi
   if [ ! "$ready" ]; then
     echo "Making stage 2 again, starting with the fresh AnTT"
