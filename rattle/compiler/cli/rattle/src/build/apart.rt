@@ -136,6 +136,33 @@ impl Session {
         self.last.is_like(reply) && !self.watch.has_changed()
     }
 
+    /// The warm build may have replaced the last program just before running out of room.
+    /// Even if the inputs have since returned to their earlier text, that text needn't be
+    /// what the new program was made from. Use the old answer only to avoid saying it twice.
+    #[never_panics]
+    #[unconfined]
+    pub fn restore(
+        &mut self,
+        arguments: &Arguments<'_>,
+        starter: &Starter,
+        published: Option<FileStamp>,
+    ) -> Result<(), String> {
+        if self.published == published {
+            return Ok(());
+        }
+        self.published = published;
+        if !self.may_take_over(arguments.output) {
+            return Ok(());
+        }
+        let mut earlier = std::mem::replace(self, Self::new());
+        self.reasons = std::mem::replace(&mut earlier.reasons, Vec::new());
+        self.build(arguments, starter, Wish::Build, None)?;
+        if !earlier.has_said(&self.last) {
+            self.answer(arguments)?;
+        }
+        Ok(())
+    }
+
     /// A helper can have lost the race to publish, or its program can have been replaced since.
     /// Never let a retry or the in-memory build undo that refusal on its own.
     #[never_panics]
