@@ -10,6 +10,7 @@ use crate::statement::{Operand, Rvalue, Statement};
 use base::Span;
 use encoding::{Encode, to_payload};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use types::{Head, IntTy, Scalar, Table};
 
 fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
     let bytes = to_payload(value);
@@ -21,8 +22,8 @@ fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
 #[derive(Drop)]
 pub struct Positions {
     pub spans: Vec<Span>,
-    /// The line and column of each panic, as the body passes them on. They may include other numbers that
-    /// follow a static's borrow in a list of operands. Each stands here once, in the order of the body.
+    /// The line and column of each panic, as the body passes them on. They may include other `u64` constants
+    /// that follow a static's borrow in a list of operands. Each stands here once, in the order of the body.
     pub panics: Vec<u64>,
     /// Whether one is also a number of another kind in the body.
     pub are_mixed: bool,
@@ -55,7 +56,8 @@ impl Function {
     /// that nobody could tell the two apart.
     pub fn panic_places(&self) -> Option<Vec<u64>> {
         let mut positions = Positions::new();
-        self.tables.add_operands_to(&mut DefaultHasher::new(), &mut positions);
+        self.tables
+            .add_operands_to(&self.table, &mut DefaultHasher::new(), &mut positions);
         if positions.are_mixed {
             return None;
         }
@@ -76,7 +78,7 @@ impl Function {
         parameter_count.hash(hasher);
         result.hash(hasher);
         body.hash(hasher);
-        tables.add_to(hasher, positions);
+        tables.add_to(table, hasher, positions);
     }
 }
 
@@ -99,7 +101,7 @@ impl Site {
 
 impl Tables {
     /// Of a panic's place, the hash has only which of them it is, since a proof may be about any.
-    fn add_operands_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
+    fn add_operands_to(&self, table: &Table, hasher: &mut DefaultHasher, positions: &mut Positions) {
         let mut files = Vec::new();
         for node in &self.nodes {
             if let Statement::Assign(variable, Rvalue::BorrowStatic(_)) = node.statement {
@@ -110,7 +112,11 @@ impl Tables {
         let (mut others, mut follows_file) = (Vec::new(), false);
         for operand in &self.operands {
             match operand {
-                Operand::Constant(ty, number) if follows_file => {
+                Operand::Constant(ty, number)
+                    if follows_file
+                        && table.has(*ty)
+                        && table.head_at(*ty) == Head::Scalar(Scalar::Int(IntTy::U64)) =>
+                {
                     ty.hash(hasher);
                     hasher.write_usize(positions.panic_at(*number));
                 }
@@ -126,10 +132,15 @@ impl Tables {
         for it in &positions.panics {
             positions.are_mixed |= others.contains(it);
         }
+        // Calls and constructions have their operands in the list above. All the others are in the nodes themselves.
+        let panics = positions.panics.as_slice();
+        if !panics.is_empty() && self.nodes.iter().any(|it| uses_number(it.statement, panics)) {
+            positions.are_mixed = true;
+        }
         positions.are_mixed.hash(hasher);
     }
 
-    fn add_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
+    fn add_to(&self, table: &Table, hasher: &mut DefaultHasher, positions: &mut Positions) {
         let Tables {
             nodes,
             sites,
@@ -171,7 +182,7 @@ impl Tables {
         places.hash(hasher);
         arms.hash(hasher);
         keys.hash(hasher);
-        self.add_operands_to(hasher, positions);
+        self.add_operands_to(table, hasher, positions);
         variables.hash(hasher);
         types.hash(hasher);
         lifetimes.hash(hasher);
@@ -181,6 +192,49 @@ impl Tables {
         flagged.hash(hasher);
         must_move.hash(hasher);
         has_freezes.hash(hasher);
+    }
+}
+
+/// Whether one of the numbers that look like places also occurs in an operand inside the statement.
+fn uses_number(statement: Statement, places: &[u64]) -> bool {
+    let has = |it: Operand| matches!(it, Operand::Constant(_, bits) if places.contains(&bits));
+    match statement {
+        Statement::Assign(_, value) => match value {
+            Rvalue::Operand(it)
+            | Rvalue::Unary(_, it)
+            | Rvalue::Cast(it)
+            | Rvalue::Repeat(it, _)
+            | Rvalue::ToSlice(it, _) => has(it),
+            Rvalue::Binary(_, left, right) => has(left) || has(right),
+            Rvalue::Read(_)
+            | Rvalue::Take(_)
+            | Rvalue::Borrow(..)
+            | Rvalue::Address(_)
+            | Rvalue::VariantOf(_)
+            | Rvalue::ConstValue(_)
+            | Rvalue::BorrowStatic(_)
+            | Rvalue::ThreadLocal(_)
+            | Rvalue::WideConstant(_)
+            | Rvalue::Construct(..)
+            | Rvalue::Reborrow(_)
+            | Rvalue::ToTable(..)
+            | Rvalue::ToPointer(_) => false,
+        },
+        Statement::Write(_, it)
+        | Statement::Replace(_, it, _)
+        | Statement::Branch(it, _, _)
+        | Statement::Return(it) => has(it),
+        Statement::Call(..)
+        | Statement::Unpack(..)
+        | Statement::Drop(..)
+        | Statement::Scope(..)
+        | Statement::Switch(..)
+        | Statement::Block(_)
+        | Statement::Loop(_)
+        | Statement::Exit(_)
+        | Statement::Unreachable
+        | Statement::Await(..)
+        | Statement::Note(_) => false,
     }
 }
 

@@ -1,14 +1,16 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: which constants can stand for a panic's place.
 
 use base::{ItemId, Span};
 use body::{
-    Callee, Declaration, Home, Operand, Place, Ranged, Rvalue, Site, Statement, Step, Variable,
-    is_structured,
+    BinaryOp, Callee, Declaration, Function, Home, Operand, Place, Positions, Ranged, Rvalue,
+    Site, Statement, Step, Variable, is_structured,
 };
 use expecting::ExpectInInterner;
 use scribe::Scribe;
-use types::{Generics, Head, IntTy, Interner, Items, Lifetime, Scalar, Ty, View};
+use std::hash::{DefaultHasher, Hasher};
+use types::{Access, Generics, Head, IntTy, Interner, Items, Lifetime, Scalar, Ty, View};
 
 #[derive(Drop)]
 struct Sketch {
@@ -48,11 +50,16 @@ impl Sketch {
         self.builder.push(Site::at(Span::new(0, 0)), statement);
     }
 
-    fn passes(mut self, may_await: bool) -> bool {
+    fn finish(mut self, result: Ty) -> Function {
         self.builder.end_scope(&self.variables);
         let generics = Generics::new(Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
         let types = std::mem::replace(&mut self.types, Interner::new(0));
-        let function = self.builder.finish(types.finish(), generics, 0, self.word);
+        self.builder.finish(types.finish(), generics, 0, result)
+    }
+
+    fn passes(self, may_await: bool) -> bool {
+        let result = self.word;
+        let function = self.finish(result);
         let (items, ranged) = (
             Items::new(),
             Ranged::new(&function).expect("it is in range"),
@@ -225,4 +232,49 @@ fn with_one_trait_twice(is_swapped: bool) -> bool {
 fn a_table_is_for_its_whole_bound() {
     assert!(with_one_trait_twice(false));
     assert!(!with_one_trait_twice(true));
+}
+
+/// The two arguments that a panic passes, followed by two constants in statements, outside the argument list.
+fn after_a_static(scalar: Scalar, bits: u64) -> Function {
+    let mut it = Sketch::new();
+    let word = it.types.intern(Head::Scalar(Scalar::Int(IntTy::U64)), &[], &[]);
+    let reference = it.types.intern(Head::Reference(Access::Shared), &[Lifetime::Static], &[word]);
+    let ty = it.types.intern(Head::Scalar(scalar), &[], &[]);
+    let (file, _) = it.declare(reference, Home::InLocal);
+    let (value, _) = it.declare(word, Home::InLocal);
+    it.push(Statement::Assign(file, Rvalue::BorrowStatic(ItemId::root("file"))));
+    let arguments = it.builder.arguments(&[], &[]);
+    let callee = it.builder.callee(Callee::Function(ItemId::root("report"), arguments));
+    let operands = it.builder.operands(&[Operand::Copy(file), Operand::Constant(ty, bits)]);
+    it.push(Statement::Call(value, callee, operands));
+    let or = Rvalue::Binary(BinaryOp::BitOr, Operand::Copy(value), Operand::Constant(word, 8));
+    it.push(Statement::Assign(value, or));
+    it.push(Statement::Return(Operand::Constant(word, 9)));
+    it.finish(word)
+}
+
+fn meaning(function: &Function) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    function.add_to(&mut hasher, &mut Positions::new());
+    hasher.finish()
+}
+
+#[test]
+fn only_a_u64_after_a_static_can_be_a_place() {
+    for ty in [Scalar::Bool, Scalar::Int(IntTy::U32), Scalar::Int(IntTy::Usize), Scalar::Int(IntTy::I64)] {
+        let first = after_a_static(ty, 0);
+        assert!(first.panic_places() == Some(Vec::new()));
+        assert!(meaning(&first) != meaning(&after_a_static(ty, 1)));
+    }
+    let word = Scalar::Int(IntTy::U64);
+    let first = after_a_static(word, 4);
+    assert!(first.panic_places() == Some(vec![4]));
+    assert!(meaning(&first) == meaning(&after_a_static(word, 5)));
+}
+
+#[test]
+fn a_place_used_in_an_expression_or_a_return_is_fixed() {
+    let word = Scalar::Int(IntTy::U64);
+    assert!(after_a_static(word, 8).panic_places().is_none());
+    assert!(after_a_static(word, 9).panic_places().is_none());
 }

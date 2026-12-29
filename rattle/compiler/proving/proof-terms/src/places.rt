@@ -130,14 +130,16 @@ impl<'a> Builder<'a> {
         self.import(&self.own_planned().cite(Library::Src, ""), &[])
     }
 
-    /// The body with a variable for each constant that is a place.
+    /// The body with a variable for each constant that is a place. As in `literal_term`, only a `u64` can be one.
     fn at_any_places(&self, body: Expr<'a>) -> Expr<'a> {
         let (x, mut copy) = (self.exprs, Rewrite::of(self.exprs, body));
         let constant = self.import(&quote::constructor("constant"), &[]);
+        let word = self.import(&quote::quote_ty(mir::Ty::Int(mir::IntTy::U64)), &[]);
         while let Some(part) = copy.next() {
             if let Node::Apply(typed, last) = x.node(part)
-                && let Node::Apply(head, _) = x.node(typed)
+                && let Node::Apply(head, ty) = x.node(typed)
                 && head == constant
+                && ty == word
                 && let Node::Number(bits) = x.node(last)
                 && let Some(index) = self.places.iter().position(|it| *it == bits)
             {
