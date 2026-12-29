@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a host can ask for plain names of variables.
+// Changed by the Rattled project: a host can ask for plain names of variables, and have a check load before it knows its job.
 
 //! The calls that check a file, a library, a project or a list of modules.
 
@@ -535,6 +535,8 @@ pub struct LibraryChecked {
     pub carried: Option<Result<Vec<String>, String>>,
     /// under [`Own::hands_back`], if `carried` is `Ok`; else empty
     pub handed_back: HandedBack,
+    /// under [`CheckOptions::tells_what_came`]: what a later check over the same lower steps can load before it knows its job ([`check_after_loading`])
+    pub came: Option<ToLoad>,
     /// for this crate's tests: the way in for what a check that loads by need has left out of the kernel (`crate::by_need`)
     #[cfg(test)]
     pub(crate) loader: Option<crate::by_need::Loader>,
@@ -596,6 +598,7 @@ impl LibraryChecked {
             first_attempt: None,
             carried: None,
             handed_back: Default::default(),
+            came: None,
             #[cfg(test)]
             loader: None,
             #[cfg(test)]
@@ -1094,6 +1097,9 @@ fn in_attempts(
         Ok(checked) => return Ok(checked),
         Err(given_up) => given_up,
     };
+    if let Road::Parked(parked) = road {
+        return Err(parked.starts_over(&given_up.0.module, &given_up.0.why));
+    }
     // A file that was left unopened could not be loaded when it was wanted. So the check starts over, with each module
     // loaded or passed over at its own turn. (The first attempt's session is gone by now.)
     // (Or it met a cycle late, a module ended its turn with another id, a lower step ran, or a row was missed. Then valid files are still left unopened.)
@@ -1561,7 +1567,7 @@ pub(super) fn was_not_given_up(
 }
 
 /// A check over interfaces of which something could not be read gives no verdict.
-fn all_was_read(table: &Table, below: &Lower) -> Result<(), SessionRefused> {
+pub(super) fn all_was_read(table: &Table, below: &Lower) -> Result<(), SessionRefused> {
     let why = table.interfaces().and(below.unread());
     why.map_or(Ok(()), |why| Err(SessionRefused::NotApart(why.into())))
 }
@@ -1667,6 +1673,7 @@ fn check_modules_once(
                 first_attempt,
                 carried: None,
                 handed_back: Default::default(),
+                came: None,
                 #[cfg(test)]
                 loader: None,
                 #[cfg(test)]
@@ -1724,6 +1731,10 @@ fn check_modules_once(
                 let (front, asked, also) =
                     standing::Front::new(roots, as_written, over, under, resolve);
                 (Some(front), asked, also)
+            }
+            (_, Road::Parked(parked)) => {
+                let also = [parked.held.modules.clone(), Vec::new()];
+                (None, Vec::new(), also)
             }
             _ => (None, roots.to_vec(), Default::default()),
         };
@@ -1806,6 +1817,7 @@ fn check_modules_once(
         start_over,
         left_behind,
         came_upon,
+        came,
         ..
     } = elaborate_graph(
         &mut graph,
@@ -1820,6 +1832,13 @@ fn check_modules_once(
         None,
         &TestFault::default(),
     );
+    // (nothing below goes by what the check began with, if it got its job later)
+    let (roots, opts, road) = match road {
+        Road::Parked(parked) if let Some((roots, opts)) = parked.job() => {
+            (roots, opts.clone(), Road::Alone)
+        }
+        _ => (roots, opts, road),
+    };
     if more.is_some_and(held::More::has_handed_over) {
         return Ok(Ok(LibraryChecked::over(globals, table)));
     }
@@ -1988,6 +2007,7 @@ fn check_modules_once(
         table,
         prim: Some(prim),
         sources_parsed: graph.mods.iter().filter(|m| m.was_parsed).count(),
+        came,
         packs_unwritten,
         imports: graph.with_its_imports(stood.imports),
     }))
