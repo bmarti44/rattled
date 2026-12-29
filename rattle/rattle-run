@@ -104,9 +104,14 @@ state=(stat -Lc '%n %i %s %y %z') times=(stat -c '%i|%y|%z')
 stat --version > /dev/null 2>&1 || state=(stat -Lf '%N %i %z %Fm %Fc') times=(stat -f '%i|%Fm|%Fc') # macOS has another one
 state_of() { find -L "$@" \( -type f -o -type d \) -print0 | LC_ALL=C sort -z | xargs -0 "${state[@]}"; }
 
-# above PATH...: for each folder above the real files there, what tells that it was replaced or moved.
+# above PATH...: what tells that a folder above one of these was replaced or moved, or one above that to which a link there
+# points. All else there lies in a folder that state_of has seen. Of links to links, it sees only the last one's target.
 above() {
-  find -L "$@" -type f -print0 | xargs -0 realpath | LC_ALL=C awk '{ while (sub("/[^/]*$", "") && $0 != "" && !seen[$0]++) print }' |
+  {
+    printf '%s\0' "$@"
+    # shellcheck disable=SC2016 # the inner shell expands it
+    find -L "$@" -type d -print0 | xargs -0 sh -c 'printf "%s\0" "$@" && find -H "$@" -mindepth 1 -maxdepth 1 -type l -print0' sh
+  } | xargs -0 realpath | LC_ALL=C awk '{ while (sub("/[^/]*$", "") && $0 != "" && !seen[$0]++) print }' |
     LC_ALL=C sort | tr '\n' '\0' | xargs -0 "${times[@]}"
 }
 
