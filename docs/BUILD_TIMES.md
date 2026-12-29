@@ -130,7 +130,7 @@ Two of the bold times are close: the mistake at 100,000 lines, and the constant 
 | 100,549 (5) | 211 ms | 76 ms | 16 ms | 301 ms |
 | 1 million (50) | 2.0 s | 0.8 s | 0.1 s | 2.9 s |
 
-This is `rattle build`. The short command `rattle-run` takes programs of one package only.
+This is `rattle build`. The short command `rattle-run --unproved` starts it, from release 0.3 on for [programs of several packages](../rattle/docs/RELEASE_ALONE.md#a-program-of-several-crates) too.
 
 ## One function with a contract
 
