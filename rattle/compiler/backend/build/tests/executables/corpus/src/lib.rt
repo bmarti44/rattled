@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `named`.
 
 //! Whole programs, and the ways to build them.
 
@@ -11,7 +12,7 @@ use pool::Pool;
 use test_programs::FIRST_O3_SEED;
 use whole_programs::generated;
 pub use whole_programs::{
-    CORE, Program, STANDARD, exposed, fixed, larger, pointing, uncalled, with_many_parts,
+    CORE, Program, STANDARD, exposed, fixed, larger, named, pointing, uncalled, with_many_parts,
     without_core, written,
 };
 

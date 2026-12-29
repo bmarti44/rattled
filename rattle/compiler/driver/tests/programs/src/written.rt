@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `named`.
 
 //! The programs of `tests/programs`, `samples` and a few other folders, through the front end.
 
@@ -115,6 +116,21 @@ pub fn with_thread_locals(pool: &Pool) -> Vec<Program> {
         programs.extend(program(name, PROVED, main, libraries, pool));
     }
     programs
+}
+
+/// One of `written`, `with_thread_locals` or `larger`, without compiling the others.
+pub fn named(name: &str, pool: &Pool) -> Option<Program> {
+    if LARGER.contains(&name) {
+        return samples(&[name], Host::Real, pool).pop();
+    }
+    for table in [&PROGRAMS[..], &WITH_THREAD_LOCALS[..]] {
+        for &(own, main, libraries) in table {
+            if own == name {
+                return program(own, PROVED, main, libraries, pool);
+            }
+        }
+    }
+    None
 }
 
 /// Those of `samples`, which have no proofs.
