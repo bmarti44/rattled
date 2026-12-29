@@ -508,8 +508,9 @@ jobs:
       - name: See that another module can use it
         if: ${{ !cancelled() }}
         working-directory: rattle/tests/outside
+        # Without rattle/user.bazelrc, which this module takes too, since use-antt's option there has a name of our own module.
         run: >
-          bazelisk build --noshow_progress --nobuild --define=target=aarch64-macos --define=library=macos
+          bazelisk --noworkspace_rc build --noshow_progress --nobuild --define=target=aarch64-macos --define=library=macos
           --@rattle//bazel:rattle=@rattle//:bootstrapped //:program
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
