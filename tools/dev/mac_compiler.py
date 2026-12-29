@@ -28,7 +28,12 @@ def copy_sources(tree, folder):
     for name in tree.names("ls-files", "--cached", "--others", "--exclude-standard"):
         source, target = tree.root / name, folder / name
         if source.is_symlink():
-            if Path(os.readlink(source)).is_absolute() or not resolved(source).is_relative_to(tree.root):
+            try:
+                destination = resolved(source)
+            except FileNotFoundError:
+                # A file the author removed can leave a relative link dangling. Copy the link as it is.
+                destination = source.resolve(strict=False)
+            if Path(os.readlink(source)).is_absolute() or not destination.is_relative_to(tree.root):
                 raise ValueError(f"{name} would lead out of the copy")
         elif not source.is_file():
             continue  # removed in the working tree
@@ -38,6 +43,8 @@ def copy_sources(tree, folder):
 
 def environment(scratch):
     """Give every invocation, even those in whole.sh and run.py, this copy's own Bazel output base."""
+    if not os.environ.get("PATH"):
+        raise FileNotFoundError("--mac-compiler needs bazelisk on PATH")
     tools = pinned.environment()
     env = {key: tools[key] for key in ("PATH", "HOME", "USER", "CARGO_HOME", "RUSTUP_HOME") if key in tools}
     host = shutil.which("bazelisk", path=env["PATH"])

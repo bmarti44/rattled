@@ -114,6 +114,12 @@ class Compiler(unittest.TestCase):
             if command[-1] == "build":
                 base.mkdir()
                 (base / "output").touch()
+                package = base / "external/package"
+                package.mkdir(parents=True)
+                (package / "data").write_bytes(b"read only")
+                (package / "data").chmod(0o444)
+                package.chmod(0o555)
+                package.parent.chmod(0o555)
             if command[-1] == "1/1":
                 # The tests keep only a link to bazelisk on their reduced PATH.
                 brew, own = self.home / "brew", base / "tools"
@@ -139,6 +145,8 @@ class Compiler(unittest.TestCase):
         self.assertTrue(self.host.exists())
 
     def test_a_missing_bazelisk(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIn("bazelisk on PATH", self.invoke(self.fail)[0])
         self.host.unlink()
         self.assertIn("bazelisk", self.invoke(self.fail)[0])
 
@@ -186,6 +194,17 @@ class Compiler(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(name, self.invoke(self.fail)[0])
             link.unlink()
+
+    def test_a_relative_link_to_a_removed_file(self):
+        (self.root / "rattle/compiler/source.rt").unlink()
+        mac_compiler.copy_sources(self.tree, self.home / "copy")
+        link = self.home / "copy/rattle/new.rt"
+        self.assertTrue(link.is_symlink())
+        self.assertFalse(link.exists())
+        self.assertEqual(os.readlink(link), "compiler/source.rt")
+        (self.root / "rattle/new.rt").unlink()
+        (self.root / "rattle/new.rt").symlink_to("../../also-gone")
+        self.assertIn("out of the copy", self.invoke(self.fail)[0])
 
     def test_the_wrong_machine_a_link_out_or_a_missing_library(self):
         with mock.patch.object(mac_compiler.sys, "platform", "linux"):
