@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the variants share one proof.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:rules.bzl", "rattle_binary")
@@ -12,12 +13,14 @@ rattle_binary(
 rattle_binary(
     name = "reports.o3",
     o3 = True,
+    same_crate_as = ":reports",
     whole_program = True,
 )
 
 rattle_binary(
     name = "reports.baseline",
     baseline = True,
+    same_crate_as = ":reports",
 )
 
 BUILDS = [
