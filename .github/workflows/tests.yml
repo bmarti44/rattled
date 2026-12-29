@@ -11,9 +11,9 @@
 # job same-compiler makes the compiler again and compares. The last job needs that one. So it is with AnTT as Bazel builds
 # it, and the job same-antt, which saves each job that needs AnTT about five minutes.
 #
-# With `machine`, all but those two, the proofs of ARM64 and macOS and the last job runs side by side on one large
-# machine of our own. It has a runner with that label for each of these four jobs. tools/ci/own-machine
-# sets it up, anew for each run.
+# With `machine`, all but the proofs of ARM64 and macOS and the two last jobs runs side by side on one large machine of our
+# own. It has a runner with that label for each of these six jobs, and each runner is another user with a home of its own.
+# tools/ci/own-machine sets it up, anew for each run.
 
 name: Tests
 
@@ -220,12 +220,15 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Makes the compiler again from what is published and the commit alone. It takes no file from another job.
+  # Makes the compiler again from what is published and the commit alone. It takes no file from another job. A merge waits for
+  # this one and the next, so on a large machine they run beside the tests, where they needn't queue.
   same-compiler:
     if: ${{ !inputs.targets }}
     needs: compiler
-    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
+    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 90
+    env:
+      JOBS: ${{ inputs.machine && 8 || '' }} # for bootstrap/steps.sh, which else starts one task for each processor
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -248,11 +251,11 @@ jobs:
           }
           echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # On a machine of its own, since it takes ten minutes and a merge waits for same-compiler.
+  # A job of its own, since it takes ten minutes and a merge waits for same-compiler.
   same-antt:
     if: ${{ !inputs.targets }}
     needs: compiler
-    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
+    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - name: Get the commit
@@ -262,7 +265,7 @@ jobs:
 
       - name: Make AnTT again
         working-directory: rattle
-        run: bazelisk build --noshow_progress @antt_src//:antt
+        run: bazelisk build --noshow_progress --jobs=8 @antt_src//:antt # the tests need the other processors
 
       - name: Compare it with the one that the tests run with
         if: ${{ needs.compiler.outputs.antt }} # without one, each job builds its own

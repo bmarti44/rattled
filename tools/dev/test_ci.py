@@ -1025,7 +1025,7 @@ esac
         self.assertLess(jobs["trial"].index(clean), jobs["trial"].index('tools/ci/tests.py 1 1 "${targets[@]}"'))
         # GitHub skips a job if one that it needs failed, was cancelled or was skipped, unless its condition says otherwise.
         same = jobs["same-compiler"]
-        self.assertNotRegex(same, "download-artifact|continue-on-error|inputs.machine")
+        self.assertNotRegex(same, "download-artifact|continue-on-error|sudo|/home/")
         self.assertIn('run: tools/ci/get-compiler . "" "$LAST"\n', same)
         # The first job takes a finished one only on a branch, and not again if somebody starts all jobs again.
         mode = " ".join(jobs["compiler"].partition(" MODE: >-\n")[2].partition("\n        run:")[0].split())
@@ -1034,10 +1034,10 @@ esac
         self.assertIn('[ "$(sha256sum < rattle/build/rattle)" = "$SHA256  -" ] ||', same)
         # So it is with AnTT, which another job builds from its sources if the others took one.
         same = jobs["same-antt"]
-        self.assertNotRegex(same, "download-artifact|continue-on-error|inputs.machine")
+        self.assertNotRegex(same, "download-artifact|continue-on-error|sudo|/home/")
         self.assertIn('if [ "$MODE" ] && tools/ci/earlier.py "antt-$image" rattle/build antt; then\n', jobs["compiler"])
         self.assertIn("if: ${{ needs.compiler.outputs.antt }} #", same)
-        self.assertIn("        run: bazelisk build --noshow_progress @antt_src//:antt\n\n", same)
+        self.assertIn("        run: bazelisk build --noshow_progress --jobs=8 @antt_src//:antt #", same)
         self.assertIn('/antt)" = "$SHA256  -" ] ||', same)
         self.assertNotIn("take-compiler", same)
         self.assertNotIn("use-antt", same)
@@ -1156,8 +1156,8 @@ esac
         jobs = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  compiler:\n")[2]
         self.assertEqual(re.findall(r"part: .*inputs\.machine && '(.*?)'", jobs), ["[1]", '["all"]'])
         # Each takes a runner of its own, and with too few of them the run would wait for hours.
-        self.assertEqual(jobs.count("    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}\n"), 4)
-        self.assertIn("has four jobs\n", (CI / "own-machine").read_text(encoding="utf-8"))
+        self.assertEqual(jobs.count("    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}\n"), 6)
+        self.assertIn("has six jobs\n", (CI / "own-machine").read_text(encoding="utf-8"))
         # One Bazel would run those with this tag one by one, once all others have ended. What a test reserves can keep it alone
         # on a small machine: Bazel gives two thirds of the memory, there 10.7 GB, and starts one that wants more by itself.
         files = subprocess.run(
