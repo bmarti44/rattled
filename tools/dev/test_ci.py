@@ -22,6 +22,7 @@ from unittest import mock
 
 CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
+import antt_on_mac  # noqa: E402
 import diff  # noqa: E402
 import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
@@ -69,6 +70,54 @@ class Scripts(unittest.TestCase):
             self.assertEqual(kept["wrong"], wrong)
             if wrong:
                 self.assertIn(wrong[0], ended.exception.code)
+
+    def test_when_antts_tests_need_not_run_on_a_mac_again(self):
+        here = {"ImageOS": "macos15", "ImageVersion": "20261215"}
+        with mock.patch.object(antt_on_mac, "sources", dict(HEAD="ours", same="ours", other="another antt/").get):
+            wanted = antt_on_mac.key("HEAD", "macos15 20261215")
+            newer = antt_on_mac.key("HEAD", "macos15 20261222")
+            well = {"antt-build": "success", "antt-tests (1)": "success", "antt-tests (2)": "success"}
+            for what, about, jobs, key, parts, why in [
+                ("a good run", {}, well, wanted, (1, 2), None),
+                ("a part that didn't note it", {}, well, wanted, (1,), "part 2 didn't note"),
+                ("a part that isn't there", {}, dict([*well.items()][:2]), wanted, (1, 2), "not all its parts"),
+                ("a red part", {}, well | {"antt-tests (2)": "failure"}, wanted, (1, 2), "not all its parts"),
+                ("a part that goes on", {}, well | {"antt-tests (2)": None}, wanted, (1, 2), "not all its parts"),
+                ("another antt/", {"head_sha": "other"}, well, wanted, (1, 2), "other sources"),
+                ("another version of macOS", {}, well, newer, (1, 2), ""),
+                ("another workflow", {"path": ".github/workflows/trial.yml"}, well, wanted, (1, 2), "no run of"),
+                ("a trial of this one", {"event": "push"}, well, wanted, (1, 2), "no run of"),
+                ("another repository", {"head_repository": {"id": 2}}, well, wanted, (1, 2), "another repository"),
+            ]:
+                run = {"path": ".github/workflows/macos.yml", "event": "workflow_dispatch", "head_sha": "same"}
+                run |= {"head_repository": {"id": 1}, "repository": {"id": 1}} | about
+                left = [{"name": f"antt-on-mac-{key}-{part}", "workflow_run": {"id": 7}} for part in parts]
+                answers = {
+                    "runs/7": run,
+                    "runs/7/artifacts?per_page=100": {"artifacts": left},
+                    "runs/7/jobs?per_page=100": {"jobs": [{"name": job, "conclusion": it} for job, it in jobs.items()]},
+                }
+
+                def named(name, left=left):
+                    return [it for it in left if it["name"] == name]
+
+                with (
+                    self.subTest(what),
+                    mock.patch.dict(os.environ, here),
+                    mock.patch.object(earlier, "get", lambda path, answers=answers: json.dumps(answers[path])),
+                    mock.patch.object(earlier, "artifacts", named),
+                    mock.patch.object(antt_on_mac, "said"),
+                    contextlib.redirect_stdout(io.StringIO()) as printed,
+                ):
+                    self.assertEqual(antt_on_mac.find(2) is None, why is None)
+                    self.assertIn(why or "", printed.getvalue())
+
+    def test_the_question_about_antts_tests_covers_all_their_parts(self):
+        text = (CI.parents[1] / antt_on_mac.WORKFLOW).read_text(encoding="utf-8")
+        asked = re.findall(r"antt_on_mac\.py find (\d)", text)
+        parts = re.findall(rf"\n  {antt_on_mac.RUNS}:\n(?:    .*\n)*?        part: \[(.*?)\]", text)
+        self.assertEqual(parts, [", ".join(str(part + 1) for part in range(int(asked[0])))])
+        self.assertEqual(len(asked), 1)
 
     def test_a_part_that_ends_before_the_next_look(self):
         with mock.patch.object(measure, "used_gib", side_effect=[3.0, 5.0, 4.0]):

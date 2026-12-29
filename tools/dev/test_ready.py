@@ -87,7 +87,7 @@ class Pretended:
         self.add(SPEED, "speed", "measure", {"speed": {"speed.md": "# Speed\n\nas fast as light\n"}})
         kinds = ("programs", "others", "variants")
         self.add(ARM, "arm64-linux", "itself", {f"{kind}-1-1": {f"results-{kind}-1-1.json": results} for kind in kinds})
-        self.add(MACOS, "macos", "run")
+        self.add(MACOS, "macos", "run,antt-tests (1),antt-tests (2)")
         jobs = [f"{what} on {target}-linux" for target in ("x86_64", "aarch64") for what in ("faults", "load for 300 minutes")]
         self.add(FAULTS, "faults", ",".join(jobs))
         self.logs[FAULTS] = "".join(f"2027-01-01 {line}\n" for line in SUMS.replace("./", "").splitlines()[2:])
@@ -252,6 +252,9 @@ class Ready(unittest.TestCase):
         def without(number):
             return {"runs": [run for run in RUNS if run != number]}
 
+        def mac_skips_antt(it):
+            it.jobs[MACOS][1:] = [{"name": ready.ON_MAC, "conclusion": "skipped"}]
+
         nothing, tests = lambda it: None, {2, 3, 5, 9}
         for name, trouble, given, rows, words in [
             ("no complete run", nothing, without(TESTS), tests, "No runs of tests.yml"),
@@ -290,6 +293,8 @@ class Ready(unittest.TestCase):
             ("a failed test", failed, {}, tests, "1 of 5 targets"),
             ("a run of some tests", lambda it: it.jobs[TESTS].pop(0), {}, tests, "didn't run all tests"),
             ("a run without AnTT's tests", without_antt, {}, {5}, "left out AnTT's own tests"),
+            ("AnTT's tests on a Mac left out", mac_skips_antt, {}, {5}, "left out AnTT's test programs"),
+            ("a part of them skipped", change("jobs", MACOS, 2, conclusion="skipped"), {}, {5}, "left out AnTT's test programs"),
             ("no job with AnTT's tests", lambda it: it.jobs[TESTS].__delitem__(slice(1, 4)), {}, {5}, "left out AnTT's own tests"),
             ("empty results of ARM64's", empty_on_arm, {}, {2, 5}, "an empty result in `others-1-1`"),
             (
@@ -551,6 +556,7 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         for file, name in (("tests.yml", ready.GATE), ("tests.yml", ready.KEEPS), ("compiler.yml", ready.SOURCE)):
             text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
             self.assertEqual(text.count(f"      - name: {name}\n"), 1)
+        self.assertIn(f"\n  {ready.ON_MAC}:\n", (ROOT / ".github/workflows/macos.yml").read_text(encoding="utf-8"))
         text = (ROOT / ".github/workflows/faults.yml").read_text(encoding="utf-8")
         name = "format('load for {0} minutes', inputs.minutes) || 'faults' }} on ${{ matrix.target.name }}\n"
         self.assertEqual(text.count(name), 1)
