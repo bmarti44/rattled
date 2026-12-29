@@ -16,7 +16,7 @@ from unittest import mock
 
 import check
 import mac_compiler
-from test_without_verdicts import runner
+from test_without_verdicts import RATTLE, runner
 
 
 class Compiler(unittest.TestCase):
@@ -124,6 +124,19 @@ class Compiler(unittest.TestCase):
 
 
 class Programs(unittest.TestCase):
+    def test_the_trial_edits_the_version_and_checks_what_the_mac_built(self):
+        workflow = (RATTLE.parent / ".github/workflows/macos.yml").read_text()
+        job = workflow.split("\n  check-compiler:\n")[1].split("\n  tests:\n")[0]
+        self.assertIn("if: inputs.check_compiler", job)
+        self.assertIn("brew install --quiet " + " ".join(runner.GNU), job)
+        self.assertIn("./dev check --mac-compiler rattle/compiler", job)
+        main = (RATTLE / "compiler/cli/rattle/src/main.rt").read_text()
+        self.assertEqual(main.count(", a development build"), 1)
+        self.assertNotIn(", built from the edited sources", main)
+        self.assertEqual(job.count(", built from the edited sources"), 2)
+        self.assertEqual(job.count("cmp rattle/build/whole/rattle rattle/build/rattle"), 2)
+        self.assertEqual(job.count("shasum -a 256 --check"), 2)
+
     def trial(self, status="PASSED", runs=1, message="error: refused", empty=False):
         good, bad = "//compiler/base:run", "//compiler/backend:run"
         labels = [bad, "//library:run"]
