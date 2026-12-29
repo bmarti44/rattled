@@ -125,6 +125,7 @@ stops
 
 # The key of `second` misses what `NAME` borrows, so its proof is kept after an edit that it doesn't fit, and the proof
 # in proofs/ is refused over the old goal. The program is right, so it has to pass all the same.
+# The bound on the sum needs the array lookup as well as the arithmetic, so use grind here.
 cat > "$specs" <<'END'
 from Prim.Native.Nat use ℕ, ◌<◌
 abbrev pub IsSmall : ℕ → Type 0
@@ -139,7 +140,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 use Rattle.app.crate.needs as needs
 pub second-overflow_add-result {𝓁} : needs.second-overflow_add-result-goal {𝓁}
-second-overflow_add-result = λ known. omega
+second-overflow_add-result = λ known. grind
 END
 cat > "$app" <<'END'
 const NAME: &[u8; 3] = &[5, 200, 7];
@@ -155,10 +156,10 @@ sed -i 's/a < 50/a < 200/' "$specs"
 again='second low main'
 edited 'a value that the key misses' '5, 200, 7' '5, 6, 7' 'low second main'
 again='second'
-sed -i 's/omega/known/' "$proofs"
+sed -i 's/grind/known/' "$proofs"
 edited 'a proof that is wrong beside it' '5, 6, 7' '5, 6, 7' 'second' '' failed
 again=''
-sed -i 's/known$/omega/' "$proofs"
+sed -i 's/known$/grind/' "$proofs"
 edited 'that proof, mended once more' '5, 6, 7' '5, 6, 7' ''
 stops
 
@@ -178,8 +179,8 @@ edits=$proofs
 begins 'low second main'
 between_attempts "$work/app.contracts" "$work/untracked"
 again='second low main'
-edited 'contracts that change meanwhile' 'λ known. omega' 'λ known. known' 'low second main' '' failed
+edited 'contracts that change meanwhile' 'λ known. grind' 'λ known. known' 'low second main' '' failed
 wait "$replacing"
 again=''
-edited 'that proof, mended over the new contracts' 'λ known. known' 'λ known. omega' 'low second main'
+edited 'that proof, mended over the new contracts' 'λ known. known' 'λ known. grind' 'low second main'
 ends
