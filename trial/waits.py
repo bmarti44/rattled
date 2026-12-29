@@ -5,8 +5,8 @@
 
     waits.py OLD NEW [PROGRAM...]     as for loop.py
 
-Two ways to start the next process: after the answer, or when the step begins, with the lowest priority. Each edit comes some
-time after the last answer. Its time goes from the word that asks for the step to the answer. Each answer is compared with a
+The next process starts after the answer, and in one row when the step begins, to see what that costs the step. In another row
+as many other programs work as there are processors. Each edit comes some time after the last answer. Its time goes from the word that asks for the step to the answer. Each answer is compared with a
 fresh step's: how it ended, its errors, and the theorem's bytes.
 """
 
@@ -33,13 +33,12 @@ LOADED, PREPARED = "waits: the library is loaded", "waits: the step could begin"
 class Process:
     """One that waits."""
 
-    def __init__(self, folder, words, number, is_low):
+    def __init__(self, folder, words, number):
         self.folder, self.said = folder, folder / f"said-{number}"
         environment = {**os.environ, "TRIAL_WAITS": "1", "TRIAL_PHASES": "1"}
-        low = ["nice", "-n", "19"] if is_low else []
         self.began = time.time()
         with self.said.open("w") as said:
-            self.process = subprocess.Popen([*low, *words, "--incremental"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=said, text=True, env=environment)
+            self.process = subprocess.Popen([*words, "--incremental"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=said, text=True, env=environment)
 
     def marks(self):
         found = []
@@ -85,7 +84,7 @@ class Chain:
 
     def new(self):
         self.count += 1
-        return Process(self.folder, self.words, self.count, self.at_begin and self.count > 1)
+        return Process(self.folder, self.words, self.count)
 
     def ask(self, wait):
         """So long after the last answer."""
@@ -122,11 +121,12 @@ class Chain:
             SAME[0] = False
 
 
-def edits(name, source, words, threads, at_begin):
+def edits(name, source, words, threads, at_begin, is_busy):
     text = source.read_text()
     assert text.count(BODY) == 1
     times = {"small": 7, "medium": 3, "large": 1}[name]
     chain = Chain(words, threads, at_begin)
+    others = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(os.cpu_count() if is_busy else 0)]
     ready, number = [], 1
     for what, wait in (("2 s", 2), ("1 s", 1), ("at once", 0), ("when it was ready", None)):
         for kind in ("passes", "fails"):
@@ -162,6 +162,9 @@ def edits(name, source, words, threads, at_begin):
     print(f"   ready after {middle(ready)}; a waiting one holds {chain.next.memory()} MiB", flush=True)
     source.write_text(text)
     chain.end()
+    for it in others:
+        it.kill()
+        it.wait()
 
 
 def main():
@@ -176,13 +179,16 @@ def main():
     if inner["OLD"] != scope["NEW"]:
         inner["adopt"](programs[PROGRAMS[0]][1])
     for name, (source, words) in programs.items():
-        for threads in (4, 1):
-            for at_begin in (False, True):
-                for loads in ("1", "4") if name == "small" and threads == 4 else ("1",):
-                    os.environ["TRIAL_LOAD_THREADS"] = loads
-                    how = "when the step begins, at the lowest priority" if at_begin else "after the answer"
-                    print(f"== {name}, {threads} threads; the next process starts {how}, and loads with {loads}", flush=True)
-                    edits(name, source, words, threads, at_begin)
+        # threads of the step, threads for loading, starts when the step begins, others work too
+        rows = [(4, 1, False, False), (4, 4, False, False), (1, 1, False, False)]
+        if name == "small":
+            rows += [(4, 1, True, False), (4, 1, False, True), (4, 4, False, True)]
+        for threads, loads, at_begin, is_busy in rows:
+            os.environ["TRIAL_LOAD_THREADS"] = str(loads)
+            how = "when the step begins" if at_begin else "after the answer"
+            busy = f"; {os.cpu_count()} other programs work all the time" if is_busy else ""
+            print(f"== {name}, {threads} threads; the next process starts {how}, and loads with {loads}{busy}", flush=True)
+            edits(name, source, words, threads, at_begin, is_busy)
     print("all answers are those of fresh steps" if SAME[0] else "SOMETHING IS WRONG")
     sys.exit(not SAME[0])
 
