@@ -214,15 +214,17 @@ pub fn read_all(
         if ready > 0 {
             match from.read(&mut some) {
                 Ok(0) => return Ok(all),
-                Ok(count) => all.extend_from_slice(&some[..count]),
+                Ok(count) => {
+                    all.extend_from_slice(&some[..count]);
+                    since = Instant::now();
+                    continue;
+                }
                 Err(why) if why.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(why) => {
                     end(pid);
                     return Err(why);
                 }
             }
-            since = Instant::now();
-            continue;
         }
         let now = processor_time(pid);
         if now.is_some() && now != used {

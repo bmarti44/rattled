@@ -30,6 +30,8 @@ wrong() {
 
 begin() {
   rm -rf "$work/session" && mkdir "$work/session"
+  # At startup the command clears the previous output, including lists a verdict could have left.
+  touch "$result.axioms" "$result.left_out"
   : > "$work/session.errors"
   heard=0
   coproc "$RATTLE" "${theorem[@]}" --incremental --holds-library "$@" --output "$result" 2> "$work/session.errors"
@@ -99,6 +101,7 @@ END
 begin
 edit='the first step'
 answered ok
+[ ! -e "$result.axioms" ] && [ ! -e "$result.left_out" ] || wrong 'a list survived startup'
 edited 'nothing' '// top' '// top' ok
 edited 'a body' 'x + 1' 'x + 2' ok
 # A refused step, right after one that passed, then mended, and refused for another reason.
