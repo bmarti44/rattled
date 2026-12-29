@@ -41,6 +41,7 @@ use resolve::Expansion;
 use runtime::RuntimeConfig;
 use std::io::{self, Write};
 use std::sync::Mutex;
+use std::thread::Builder;
 use types::Items;
 
 /// An interface with no records begins with its checksum, which ties it to the rest of its file.
@@ -615,10 +616,19 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
 }
 
-/// In a copy of the process.
+/// In a copy of the process. A foreign call can reach any C callback. Put each call back
+/// into antt on its own stack, so no chain of callbacks can grow the caller's stack.
 #[unconfined]
 extern "C" fn run_step() {
-    antt::tell(&step_from(KEPT.lock().take()));
+    let thread = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
+        ||
+            panics_only_if { AnttMayPanic }
+        { antt::tell(&step_from(KEPT.lock().take())) },
+    );
+    // If no thread started, the copy has no answer. The host then ends the session.
+    if let Ok(thread) = thread {
+        thread.join();
+    }
 }
 
 #[unconfined]
@@ -672,6 +682,24 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
 
 #[unconfined]
 extern "C" fn answer_step() -> bool {
+    let thread = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
+        ||
+            panics_only_if { AnttMayPanic }
+        { send_answer() },
+    );
+    match thread {
+        Ok(thread) => thread.join(),
+        Err(_) => {
+            *STREAM_ERROR.lock() = Some((String::from("error: can't start a thread to answer"), true));
+            false
+        }
+    }
+}
+
+#[unconfined]
+fn send_answer() -> bool
+    panics_only_if { AnttMayPanic }
+{
     match antt::last_step() {
         antt::Stepped::Ran(outcome) => match waiting::answer(&outcome, "") {
             Ok(()) => true,
