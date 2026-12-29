@@ -43,6 +43,7 @@ impl Files for LastLoad {
 
     ghost is_complete = { λ _. ⊥ };
 
+    #[never_panics]
     #[unconfined]
     fn read(&self, path: &str) -> io::Result<Vec<u8>> {
         let (answer, result) = cache::look_at(path);
