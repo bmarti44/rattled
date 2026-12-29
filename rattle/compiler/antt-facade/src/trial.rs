@@ -49,6 +49,10 @@ pub(crate) struct Plan {
     pub(crate) lists_parts: bool,
     /// `pieces N`: into how many a large module is divided at the most
     pub(crate) most_pieces: usize,
+    /// `apart WORD...`: the definitions whose names have all these words get pieces of their own
+    pub(crate) apart: Vec<String>,
+    /// `one`: only that function's proof is asked for
+    pub(crate) one: bool,
     jobs: Vec<Job>,
 }
 
@@ -90,6 +94,8 @@ pub(crate) fn plan() -> Plan {
             ("memory", [kind]) => (plan.new_memory, plan.forgets) = (kind == "new", kind == "forget"),
             ("answer", _) => plan.answers_alone = true,
             ("parts", _) => plan.lists_parts = true,
+            ("apart", words) => plan.apart = words.to_vec(),
+            ("one", _) => plan.one = true,
             ("pieces", [count]) => plan.most_pieces = count.parse().expect("a number"),
             ("threads", [count]) => plan.threads = count.parse().expect("a number"),
             ("job", [name, keeps, swaps @ ..]) => plan.jobs.push(Job {
@@ -108,6 +114,9 @@ impl Plan {
         let is_crates = matches!(leaves, crate::check::Leaves::Interface(_));
         let alone = is_crates && self.answers_alone;
         antt_elab::trial::ANSWERS_ALONE.store(alone, std::sync::atomic::Ordering::Relaxed);
+        use antt_elab::trial::{HOLDS_THE_PROGRAM, ONE_ALONE};
+        HOLDS_THE_PROGRAM.store(is_crates && !self.apart.is_empty(), std::sync::atomic::Ordering::Relaxed);
+        ONE_ALONE.store(is_crates && self.one, std::sync::atomic::Ordering::Relaxed);
         if is_crates && self.record.is_some() {
             lock(&RECORD).0 = true;
         }

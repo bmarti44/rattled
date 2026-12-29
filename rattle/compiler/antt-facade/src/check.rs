@@ -198,6 +198,9 @@ fn run(
 
     // antt wouldn't miss a lost definition that nothing cites, such as a description's check.
     let undivided = definition_count(&project.libraries);
+    if let Leaves::Interface(_) = Leaves::of(&project) {
+        crate::pieces::find_apart(&project, &crate::trial::plan().apart);
+    }
     let floors = project.divide_by_floor(threads);
     project.divide_large_modules(threads);
     let interfaces = std::mem::take(&mut project.interfaces);
@@ -558,7 +561,15 @@ struct Attempt {
 impl Attempt {
     /// It takes the project's libraries.
     fn new(project: &mut Project, options: CheckOptions) -> Result<Attempt, String> {
-        let (leaves, modules) = (Leaves::of(project), own_modules(&project.libraries));
+        let (leaves, mut modules) = (Leaves::of(project), own_modules(&project.libraries));
+        if crate::trial::plan().one && matches!(leaves, Leaves::Interface(_)) {
+            let number = antt_elab::trial::APART.to_string();
+            modules.retain(|it, _| it.contains("-theorems.piece'") && it.ends_with(&number));
+            assert!(!modules.is_empty(), "the function has no theorem");
+            eprintln!("one: the roots are {:?}", modules.keys());
+            project.whole.clear();
+            project.described.clear();
+        }
         let roots = Vec::from_iter(modules.keys().chain(&project.whole).cloned());
         let names = Paths::of(project.libraries.iter().map(|it| &it.name));
 
@@ -657,7 +668,12 @@ fn parked(
     shape.libraries.extend(below.map(|it| Library::new(&it.name, Source::Interface)));
     let empty = Source::Pieces(Pieces::passing_on(Vec::new()));
     shape.libraries.push(Library::new(ABOVE_ALL, empty));
-    let (_libraries, mut first) = resolver(&mut shape)?;
+    // With one function's proof alone, the parent sees the whole project, and the child goes on with that.
+    let (mut whole, mut first) = match plan.one {
+        true => resolver(project).map(|(libraries, it)| (Some(libraries), it))?,
+        false => resolver(&mut shape).map(|(libraries, it)| (Some(libraries), it))?,
+    };
+    let is_one = plan.one;
 
     let held = Arc::new(Mutex::new((std::mem::take(project), None::<Libraries>)));
     let (theirs, own_plan, own_roots) = (held.clone(), plan.clone(), roots.to_vec());
@@ -665,13 +681,17 @@ fn parked(
     let next = move || {
         let job = crate::trial::serve(&own_plan, &cache);
         let (project, libraries) = &mut *theirs.lock().expect("no panic under it");
+        if is_one {
+            *libraries = whole.take();
+            return antt_elab::trial::Job { roots: own_roots.clone(), resolver: None };
+        }
         for (from, to) in &job.swaps {
             let met: usize = project.libraries.iter_mut().map(|it| it.swap(from, to)).sum();
             assert!(met > 0, "no file has {from}");
         }
         let (own, resolver) = resolver(project).expect("the job's resolver");
         *libraries = Some(own);
-        antt_elab::trial::Job { roots: own_roots.clone(), resolver }
+        antt_elab::trial::Job { roots: own_roots.clone(), resolver: Some(resolver) }
     };
     let park = antt_elab::trial::Park { loaded, next: Box::new(next) };
     *antt_elab::trial::PARK.lock().expect("no panic under it") = Some(park);

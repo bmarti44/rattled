@@ -1052,12 +1052,24 @@ impl<'a> Checking<'a, '_> {
             }
         }
         graph.for_visits = None;
+        let names = || graph.order.iter().map(|&k| &graph.mods[k].text.name);
+        let wrong = Vec::from_iter(names().filter(|it| crate::trial::is_apart(it)));
+        let held = |it: &&ModuleReport| !matches!(it.checked_file, CheckedFile::Held(_));
+        let made = Vec::from_iter(self.modules.iter().filter(held).map(|it| &it.name));
+        crate::report::say(format_args!(
+            "parent: it has {} modules of the function (WRONG unless 0) and made {} anew (WRONG unless 0) {:?}",
+            wrong.len(),
+            made.len(),
+            &made[..made.len().min(12)]
+        ));
         mark("parked");
 
         let job = (park.next)();
 
         // ---- from here on this is a child, with this thread alone
-        self.resolve.is_replaced_by(job.resolver);
+        if let Some(resolver) = job.resolver {
+            self.resolve.is_replaced_by(resolver);
+        }
         if let Some(kept) = self.resolve.kept() {
             kept.keeps_texts(true);
         }
@@ -1087,7 +1099,9 @@ impl<'a> Checking<'a, '_> {
         let resolve = &mut *self.resolve;
         // (as `check_modules_once` does before a graph is loaded)
         let (mut asked, mut beside) = (job.roots.clone(), Default::default());
-        if let (true, Some(cache)) = (crate::trial::answers_alone(), self.artifacts)
+        let by_the_record = crate::trial::answers_alone()
+            && !crate::trial::ONE_ALONE.load(std::sync::atomic::Ordering::Relaxed);
+        if let (true, Some(cache)) = (by_the_record, self.artifacts)
             && let Some(mut carried) = standing::carried_below(self.opts, resolve)
         {
             let mut above = tree::Tree::new(self.opts.limits.stack);
@@ -1140,9 +1154,15 @@ impl<'a> Checking<'a, '_> {
     #[expect(clippy::disallowed_methods, reason = "a trial's look")]
     fn what_came(&self, graph: &DepGraph) -> crate::trial::Loaded {
         let plugins = self.resolve.plugins();
+        let mut above = vec![false; graph.mods.len()];
+        for &k in &graph.order {
+            above[k] = crate::trial::is_apart(&graph.mods[k].text.name)
+                || graph.imports(k).any(|i| above[i]);
+        }
+        let any = crate::trial::HOLDS_THE_PROGRAM.load(std::sync::atomic::Ordering::Relaxed);
         let is_lower = |k: &usize| {
             let name = &*graph.mods[*k].text.name;
-            plugins.of_module(name).is_none() || plugins.lack(name)
+            any && !above[*k] || plugins.of_module(name).is_none() || plugins.lack(name)
         };
         let name = |k: usize| graph.mods[k].text.name.clone();
         let by_need = self.table.by_need();

@@ -63,6 +63,96 @@ const ROUNDS_FOR_SHARED: usize = 64;
 /// The first number of a piece for a large set. Two such sets seldom get the same.
 const ALONE: usize = 1 << 16;
 
+/// By library: the definitions with one function's proof that reach its own, and the others that reach those.
+static SETS: std::sync::OnceLock<BTreeMap<String, (HashSet<String>, HashSet<String>)>> = std::sync::OnceLock::new();
+
+/// TRIAL. Finds the definitions that have to be made anew after an edit of the function whose definitions' names have
+/// all these words: those that its theorem rests on and that reach one of them.
+pub(crate) fn find_apart(project: &crate::project::Project, words: &[String]) {
+    if words.is_empty() || SETS.get().is_some() {
+        return;
+    }
+    let mut all = Vec::new();
+    let mut passes = HashMap::new();
+    for library in &project.libraries {
+        for module in library.generated().into_values() {
+            all.extend(module.definitions.iter().map(|it| (library.name.as_str(), module, it)));
+            for (path, item) in &module.passed_on {
+                if let Some(from) = module.imports.get(path) {
+                    passes.insert((library.name.as_str(), item.as_str()), from.as_str());
+                }
+            }
+        }
+    }
+    let mut by_name = HashMap::<(&str, &str), Vec<usize>>::new();
+    for (index, (library, _, definition)) in all.iter().enumerate() {
+        for name in definition.names() {
+            by_name.entry((*library, name.as_str())).or_default().push(index);
+        }
+    }
+
+    let (mut edges, mut back, mut unknown) = (vec![Vec::new(); all.len()], vec![Vec::new(); all.len()], 0);
+    let generated: HashSet<&str> = all.iter().map(|it| it.0).collect();
+    for (index, (library, module, definition)) in all.iter().enumerate() {
+        for (path, item, _) in definition.cited() {
+            let mut home = match *path == module.path {
+                true => *library,
+                false => module.imports.get(path).map_or("", |it| it.as_str()),
+            };
+            while !by_name.contains_key(&(home, item.as_str())) {
+                match passes.get(&(home, item.as_str())) {
+                    Some(from) if *from != home => home = from,
+                    _ => break,
+                }
+            }
+            match by_name.get(&(home, item.as_str())) {
+                Some(found) => {
+                    edges[index].extend(found);
+                    found.iter().for_each(|it| back[*it].push(index));
+                }
+                None => unknown += usize::from(generated.contains(home)),
+            }
+        }
+    }
+
+    let is_named = |it: &usize| words.iter().all(|word| all[*it].2.name.contains(word.as_str()));
+    let walk = |from: Vec<usize>, edges: &[Vec<usize>]| {
+        let (mut met, mut left) = (vec![false; all.len()], from);
+        while let Some(at) = left.pop() {
+            if !std::mem::replace(&mut met[at], true) {
+                left.extend(&edges[at]);
+            }
+        }
+        met
+    };
+    let named = Vec::from_iter((0..all.len()).filter(is_named));
+    let is_private = |it: &usize| !project.exports.contains(all[*it].0);
+    let reaches = walk(named.iter().copied().filter(is_private).collect(), &back);
+    let theorems = Vec::from_iter(named.iter().copied().filter(|it| all[*it].0.ends_with("-theorems")));
+    let below = walk(theorems.clone(), &edges);
+    eprintln!(
+        "apart: {} definitions in all, {} have the function's name, {} theorems, {} lie below those, {unknown} citations unknown",
+        all.len(),
+        named.len(),
+        theorems.len(),
+        below.iter().filter(|it| **it).count()
+    );
+    let mut sets = BTreeMap::<String, (HashSet<String>, HashSet<String>)>::new();
+    for (index, (library, _, definition)) in all.iter().enumerate().filter(|it| reaches[it.0]) {
+        let (own, above) = sets.entry(library.to_string()).or_default();
+        let set = if below[index] { own } else { above };
+        set.extend(definition.names().cloned());
+    }
+    for (library, (own, above)) in &sets {
+        let kind = if project.exports.contains(library) { "exported, stays whole" } else { "divided" };
+        let mut some = Vec::from_iter(own);
+        some.sort();
+        some.truncate(12);
+        eprintln!("apart: {library} ({kind}): {} names of its own {some:?}, {} above", own.len(), above.len());
+    }
+    _ = SETS.set(sets);
+}
+
 /// TRIAL. It was a constant, 32.
 fn most_pieces() -> usize {
     static MOST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -107,13 +197,28 @@ impl Pieces {
 
     /// Each piece's name is `start` and a number.
     fn take_as(start: &str, module: &mut Module, threads: usize) -> Option<Pieces> {
-        let numbers = assign(module, threads)?;
+        let library = start.split(PIECE).next().unwrap_or_default();
+        let sets = SETS.get().and_then(|it| it.get(library));
+        let mut numbers = match (assign(module, threads), sets) {
+            (Some(numbers), _) => numbers,
+            (None, Some(_)) => vec![0; module.definitions.len()],
+            (None, None) => return None,
+        };
+        if let Some((own, above)) = sets {
+            for (definition, number) in module.definitions.iter().zip(&mut numbers) {
+                if definition.names().any(|it| own.contains(it)) {
+                    *number = antt_elab::trial::APART;
+                } else if definition.names().any(|it| above.contains(it)) {
+                    *number = antt_elab::trial::APART + 1;
+                }
+            }
+        }
         let definitions = std::mem::take(&mut module.definitions);
 
         let mut pieces = BTreeMap::new();
         for (definition, number) in definitions.into_iter().zip(numbers) {
             let own = format!("{start}{number}");
-            if (most_pieces()..ALONE).contains(&number) {
+            if sets.is_some() || (most_pieces()..ALONE).contains(&number) {
                 let placed = definition.names().map(|item| (item.clone(), own.clone()));
                 module.below.extend(placed);
             }
@@ -125,6 +230,9 @@ impl Pieces {
             it.definitions.shrink_to_fit();
             copy_needed(module, it);
         });
+        for (own, piece) in &mut pieces {
+            piece.below.retain(|_, home| *home != *own);
+        }
         Some(Pieces::new(pieces, module))
     }
 

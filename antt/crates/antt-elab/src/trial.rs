@@ -11,7 +11,8 @@ use crate::plugin::WithPlugins;
 /// What a child checks.
 pub struct Job {
     pub roots: Vec<String>,
-    pub resolver: WithPlugins<'static>,
+    /// None: the parent's own goes on.
+    pub resolver: Option<WithPlugins<'static>>,
 }
 
 /// Where the parent stops: with these modules visited, these of them opened, and these items and bodies in. All of it is
@@ -43,6 +44,18 @@ pub static ANSWERS_ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 pub fn answers_alone() -> bool {
     ANSWERS_ALONE.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+/// The numbers of the pieces with one function's definitions, and with the others that reach them.
+pub const APART: usize = 1 << 20;
+
+pub fn is_apart(module: &str) -> bool {
+    module.contains("1048576") || module.contains("1048577")
+}
+
+/// Whether a parent may hold the program's own modules too: those that no such piece is below.
+pub static HOLDS_THE_PROGRAM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Whether one function's proof is all that is asked for.
+pub static ONE_ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static MARKS: Mutex<Vec<(&'static str, Instant)>> = Mutex::new(Vec::new());
 
