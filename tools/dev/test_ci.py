@@ -1540,6 +1540,25 @@ esac
                 subprocess.run(["bash", "-eo", "pipefail", str(script)], cwd=root, check=True, env=environment)
                 self.assertEqual(output.read_text(), "needed=true\n" if needed else "", (main, head, name))
 
+    def test_the_reference_checks_share_nothing_but_the_completed_antt(self):
+        text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        model = text.split("\n  model:\n", 1)[1].split("\n  macos-std:\n", 1)[0]
+        build = model.index("cargo build --release --locked --bin antt")
+        start = model.index("On a large machine, start the reference's tests")
+        check = model.index("tools/ci/measure.py reference rattle/reference/check.sh")
+        self.assertLess(build, start)
+        self.assertLess(start, check)
+        for word in (
+            "if: ${{ inputs.machine }}",
+            'git worktree add --quiet --detach "$RUNNER_TEMP/reference"',
+            'cd "$RUNNER_TEMP/reference"',
+            "reference-tests rattle/reference/tests/run.sh || status=$?",
+            "echo $status > ../status",
+        ):
+            self.assertIn(word, model[start:check])
+        self.assertIn('[ "$MACHINE" ] || exec tools/ci/measure.py reference-tests rattle/reference/tests/run.sh', model[check:])
+        self.assertIn('exit "$(< "$RUNNER_TEMP/status")"', model[check:])
+
     def test_a_large_machine_runs_all_tests_in_one_bazel(self):
         root = CI.parents[1]
         jobs = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  compiler:\n")[2]

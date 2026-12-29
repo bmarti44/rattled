@@ -463,10 +463,8 @@ jobs:
           rustup toolchain install
           cargo build --release --locked --bin antt
 
-      - name: Check the reference, which the build from source compiles the first compiler with
-        run: tools/ci/measure.py reference rattle/reference/check.sh
-
-      # They take half an hour. In a checkout of their own, nothing that the other steps write gets in their way.
+      # The tests need AnTT and their own checkout. In 52473874447 they finished last, after waiting
+      # over six minutes for the check of the reference. Let the two run together on the large machine.
       - name: On a large machine, start the reference's tests beside the other steps
         if: ${{ inputs.machine }}
         run: |
@@ -474,6 +472,9 @@ jobs:
           cd "$RUNNER_TEMP/reference"
           status=0
           { tools/ci/measure.py reference-tests rattle/reference/tests/run.sh || status=$?; echo $status > ../status; } > ../log 2>&1 &
+
+      - name: Check the reference, which the build from source compiles the first compiler with
+        run: tools/ci/measure.py reference rattle/reference/check.sh
 
       - name: Build and check the model
         env:
