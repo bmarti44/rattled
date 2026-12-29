@@ -336,6 +336,8 @@ class Report:
                 return {}
             if every is None:
                 every = ran["all"]
+                if not row.needs(len(set(every)) == len(every), f"{run.name} lists a Mac test twice in `{name}`"):
+                    return {}
             if not row.needs(every and ran["all"] == every, f"{run.name} divides different tests in `{name}`"):
                 return {}
             for kind in ("once", "refused", "never"):

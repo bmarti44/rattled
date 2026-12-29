@@ -403,6 +403,7 @@ class Ready(unittest.TestCase):
             ("other", "another part's list"),
             ("other group", "another part's list"),
             ("different", "divides different tests"),
+            ("listed twice", "lists a Mac test twice"),
             ("extra", "other results"),
             ("missing", "other results"),
             ("twice", "each Mac test once"),
@@ -437,6 +438,10 @@ class Ready(unittest.TestCase):
                     ran["group"] = "others"
                 elif trouble == "different":
                     ran["all"].pop()
+                elif trouble == "listed twice":
+                    for i in (1, 2):
+                        other = github.artifacts[RELEASE][f"mac-tests-programs-{i}-2"]
+                        other[f"ran-programs-{i}.json"]["all"].append(CHECKS)
                 elif trouble == "extra":
                     results[INTERPRETED[0]] = PASSED | {"runs": 1}
                 elif trouble == "missing":
