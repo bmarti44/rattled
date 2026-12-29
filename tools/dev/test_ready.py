@@ -109,6 +109,7 @@ class Pretended:
         ]
         both = ["compiler", "all-tests", "all-verdicts", "itself"]
         mac = [*both, "antt", "antt-changed", "run-threads (macos-15)", "run-threads (macos-26)"]
+        mac += ["verdict", "run-proved (macos-15)", "run-proved (macos-26)"]
         native = {
             MACOS: [*mac, "antt-build", "antt-tests (1)", "antt-tests (2)", "antt-tests (3)"],
             ARM: [*both, "antt (1)", "antt (2)", "antt (3)", "antt (4)"],
@@ -125,7 +126,6 @@ class Pretended:
                 f"ran-programs-{i}.json": ran,
                 f"results-programs-{i}.json": {label: PASSED | {"runs": 1} for label in labels},
             }
-        proved += ",macos / verdict,macos / run-proved (macos-15),macos / run-proved (macos-26)"
         self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}, "threaded": threaded()} | arm64)
         self.logs[RELEASE] += f"2027-01-01 {ORDERED}  rattle.ordered\n"
         for job in self.jobs[RELEASE]:
@@ -138,7 +138,7 @@ class Pretended:
         # What ran on main, and what has changed since. AnTT hadn't, so its tests didn't run on a Mac then.
         self.last = {file: {"id": 70 + number, "head_sha": OTHER, "conclusion": "success"} for number, file in enumerate(native)}
         self.last_jobs = {70: mac, 71: native[ARM]}
-        self.changed, self.asked = "", []
+        self.changed, self.asked, self.skipped = "", [], None
         self.add(PROJECTS, "projects", "compare", {"projects-0": {"0.json": {}}})
         self.add(SPEED, "speed", "measure", {"speed": {"speed.md": "# Speed\n\nas fast as light\n"}})
         targets = ("x86_64-linux", "aarch64-linux", "aarch64-macos")
@@ -175,6 +175,8 @@ class Pretended:
         jobs = [{"name": job, "conclusion": "success"} for job in self.last_jobs[one["id"]]]
         if one["id"] == 70:
             jobs.append({"name": "antt-build", "conclusion": "skipped"})
+            if self.skipped:
+                next(job for job in jobs if job["name"] == self.skipped)["conclusion"] = "skipped"
         return jobs
 
     def get(self, path):
@@ -249,9 +251,9 @@ class Ready(unittest.TestCase):
         self.assertIn("as fast as light", text)
         self.assertIn("- **A1:** A limit", text)
         self.assertNotIn("](../", text)
-        twice = "8 jobs of macos.yml passed both in Run 3 (release.yml) and in run 70 (macos.yml) on main"
+        twice = "11 jobs of macos.yml passed both in Run 3 (release.yml) and in run 70 (macos.yml) on main"
         only = "antt-build, antt-tests (1), antt-tests (2), antt-tests (3), pack-macos (1), pack-macos (2)"
-        only += ", run-proved (macos-15), run-proved (macos-26), tests (programs 1/2), tests (programs 2/2), verdict"
+        only += ", tests (programs 1/2), tests (programs 2/2)"
         self.assertIn(f"{twice}, and only in the first {only};", text)
         self.assertIn("2 tests without proofs on macOS passed", text)
         self.assertIn("2 interpreter tests on macOS passed", text)
@@ -332,12 +334,21 @@ class Ready(unittest.TestCase):
                             github.last_jobs[number].remove(name)
                         failed, _ = self.judged(github)
                         needed = {"compiler": {2, 3, 5}, "all-tests": {2, 5}} if release and number == 70 else {}
+                        if release and prefix + name in ready.MAC_VERDICT:
+                            needed[name] = {3, 5}
                         self.assertEqual(set(failed), needed.get(name, {5}))
                         self.assertTrue(any(name in reason for reason in failed[5]))
         github = copy.deepcopy(self.good)
         github.last_jobs[70].append("antt-tests (1)")
         failed, _ = self.judged(github)
         self.assertTrue(any("antt-tests (3)" in reason for reason in failed[5]))
+        for name in ("verdict", "run-proved (macos-15)", "run-proved (macos-26)"):
+            with self.subTest(skipped=name):
+                github = copy.deepcopy(self.good)
+                github.skipped = name
+                failed, _ = self.judged(github)
+                self.assertEqual(set(failed), {5})
+                self.assertTrue(any(name in reason for reason in failed[5]))
 
     def test_each_mac_part_has_the_passing_runs_it_says_it_has(self):
         for trouble, words in [

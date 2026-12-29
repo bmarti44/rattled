@@ -376,6 +376,7 @@ class Report:
         both = ["compiler", "all-tests", "all-verdicts", "itself"]
         if mac:
             both += ["antt", "antt-changed", "run-threads (macos-15)", "run-threads (macos-26)"]
+            both += [job.removeprefix(called) for job in MAC_VERDICT]
         parts = {f"{antt} ({part})" for part in range(1, 4 if mac else 5)}
         for where, prefix, passed in ((run.name, called, here), (name, "", there)):
             for job in both:
