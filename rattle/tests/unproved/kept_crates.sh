@@ -124,13 +124,24 @@ words() {
     done
 }
 
-# run HOME OUTPUT OPTION..: leaves the program in OUTPUT, and beside it what the build said and its status.
+# run HOME OUTPUT OPTION..: leaves the program in OUTPUT, and beside it what the build said and its status. HOME can be `none`.
+# On a Mac, a program holds the last part of the path that it was made for. So that is the same for all of them.
 run() {
-    local home=$1 output=$2 status=0
-    rm -f "$output"
-    HOME=$PWD/$home "$rattle" build --unproved --threads $threads "${@:3}" "${options[@]}" --crate-name ${at[start]} \
-        --output "$output" "${given[@]}" $(words) 2> "$output.said" || status=$?
+    local output=$2 made=$2.made home=(env HOME="$PWD/$1") status=0
+    [[ $1 != none ]] || home=(env -u HOME)
+    rm -rf "$output" "$made"
+    mkdir "$made"
+    "${home[@]}" "$rattle" build --unproved --threads $threads "${@:3}" "${options[@]}" --crate-name ${at[start]} \
+        --output "$made/program" "${given[@]}" $(words) 2> "$output.said" || status=$?
+    [[ ! -f $made/program ]] || mv "$made/program" "$output"
+    rmdir "$made" || fail 'it leaves something beside its program'
     echo $status > "$output.status"
+}
+
+# Waits for the builds that go on in the background. A failure isn't counted there, so this looks for what they left.
+all_end() {
+    wait
+    ! compgen -G '*.made' > /dev/null || fail 'a build in the background leaves something beside its program'
 }
 
 # How often a build ran, by what it said.
@@ -243,8 +254,8 @@ steps() {
             || fail "the single steps write other files for '$name'"
     done
     [[ -f with ]] || return 0
-    "$rattle" link --unproved --crate-name app --output linked "${objects[@]}"
-    cmp linked with || fail 'the single steps link another program'
+    "$rattle" link --unproved --crate-name app --output single/program "${objects[@]}"
+    cmp single/program with || fail 'the single steps link another program'
 }
 
 # expect_line TEXT PROGRAM: a build that can't use the cache or write to it. It says so in one line, and still gives this
@@ -425,7 +436,7 @@ END
         cat old/outer.rtg >&3
         cp --remove-destination new/outer.rt? .
         exec 3>&-
-        wait
+        all_end
         stems > after
         run empty without --disk-cache=off
         [[ $(runs with) == $times && -z $(written) ]] || fail "it ran $(runs with) times, and wrote '$(written)'"
@@ -554,7 +565,7 @@ homes() {
     [[ $there == 8 ]] || fail "both homes have $there lists there, and not 8"
     unset XDG_CACHE_HOME
     title='no home'
-    (unset HOME; "$rattle" build --unproved --disk-cache=on --crate-name app --output with "${given[@]}" $(words)) 2> with.said
+    run none with --disk-cache=on
     grep -q 'this build has no disk cache, since neither XDG_CACHE_HOME nor HOME is a whole path' with.said || fail 'it says no reason'
     cmp with plain
 
@@ -765,7 +776,7 @@ at_once() {
         mkdir empty
         run empty fresh --disk-cache=on
         for it in 1 2 3 4; do run kept with$it --disk-cache=on & done
-        wait
+        all_end
         run empty without --disk-cache=off
         for it in 1 2 3 4; do
             [[ $(< with$it.status) == 0 ]] || { cat with$it.said; fail 'one of them failed'; }
@@ -790,7 +801,7 @@ emptied() {
         run kept with --disk-cache=on &
         sleep 0.0$turn
         rm -rf $crates/* || true
-        wait
+        all_end
         [[ $(< with.status) == 0 ]] || fail 'it fails'
         cmp -s with fresh || cmp with without || fail 'it gives another program'
         check 1 any
