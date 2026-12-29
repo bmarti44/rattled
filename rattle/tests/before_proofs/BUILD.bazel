@@ -17,6 +17,7 @@ rattle_binary(
         "//compiler/backend/profile",
         "//compiler/base",
         "//compiler/cli",
+        "//compiler/encoding",
         "//compiler/limits",
         "//compiler/pool",
         "//library/std",

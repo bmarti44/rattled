@@ -14,6 +14,7 @@ use backend::{Config, DEFAULT_FUEL, Program, Scope};
 use base::ItemId;
 use cli::arguments::{Arguments, Level};
 use cli::header::Kind;
+use cli::mir_file::MirFile;
 use cli::{disk, messages};
 use codegen::{Named, Unit};
 use limits::{CompilationConfig, MAX_LIBRARY_WORKERS};
@@ -21,6 +22,7 @@ use mir_library::Bodies;
 use o3_worker::Worker;
 use pool::Pool;
 use profile::Profile;
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::thread::Builder;
@@ -37,15 +39,30 @@ fn main() -> ExitCode {
 
 #[unconfined]
 fn run() -> Result<(), String> {
-    let words: Vec<String> = std::env::args().skip(1).collect();
+    let mut words: Vec<String> = std::env::args().skip(1).collect();
+    // A trial: diagnose HOW MIR ..
+    let mut diagnosed = None;
+    if words.first().map_or("", |it| it.as_str()) == "diagnose" {
+        words.remove(0);
+        let how = words.remove(0);
+        diagnosed = Some((how, words.remove(0)));
+    }
     let arguments = Arguments::parse(&words)?;
     disk::remove_old_output(arguments.output)?;
     let pool = Pool::new(arguments.threads.unwrap_or(1));
 
-    let mut crates = Vec::new();
+    let mut crates: Vec<Unit> = Vec::new();
     // A verdict lists the crates from the program down.
     for bodies in read(&arguments.inputs, arguments.limits)?.iter().rev() {
         crates.push(unit_of(bodies)?);
+    }
+    if let Some((how, path)) = &diagnosed {
+        let bytes = disk::read(path.as_str())?;
+        let Ok(file) = encoding::from_bytes::<MirFile>(bytes.as_slice()) else {
+            return Err(String::from("error: not a file of MIR"));
+        };
+        let (_, (verdicts, _)) = file;
+        crates = changed(how.as_str(), crates, verdicts.into_vec());
     }
     let hints = read(&arguments.bodies, arguments.limits)?;
     let program = Program {
@@ -122,4 +139,108 @@ fn workers(arguments: &Arguments<'_>, config: Config, pool: &Pool) -> Result<Vec
         }
     }
     Ok(workers)
+}
+
+/// What the program is built from: all of the verdict's, or ours in some respect like that.
+#[unconfined]
+fn changed(how: &str, own: Vec<Unit>, verdicts: Vec<Unit>) -> Vec<Unit> {
+    if how == "verdicts" {
+        return verdicts;
+    }
+    if how == "tell" {
+        tell(&own, &verdicts);
+        return own;
+    }
+    // `cut` is ours in our order, but only what the verdict has. `order` is ours in the verdict's order.
+    let (from, by) = if how == "cut" { (&verdicts, &own) } else { (&own, &verdicts) };
+    let (mut functions, mut declarations) = (BTreeMap::new(), BTreeMap::new());
+    for unit in from {
+        for it in unit.functions() {
+            functions.insert(it.id().to_bits(), it);
+        }
+        for it in unit.declarations() {
+            declarations.insert(it.id().to_bits(), it);
+        }
+    }
+    let mut all = Vec::new();
+    for unit in by {
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for it in unit.functions() {
+            if let Some(other) = functions.get(&it.id().to_bits()) {
+                a.push(if how == "cut" { it.clone() } else { (*other).clone() });
+            }
+        }
+        for it in unit.declarations() {
+            if let Some(other) = declarations.get(&it.id().to_bits()) {
+                b.push(if how == "cut" { it.clone() } else { (*other).clone() });
+            }
+        }
+        all.push(Unit::new(a, b));
+    }
+    all
+}
+
+#[unconfined]
+fn tell(own: &[Unit], verdicts: &[Unit]) {
+    println!("crates: ours {}, the verdict's {}", own.len(), verdicts.len());
+    for (name, all) in [("ours", own), ("verdict", verdicts)] {
+        for unit in all {
+            let first = unit.functions().first().map_or("-", |it| it.name().as_str());
+            let (f, d) = (unit.functions().len(), unit.declarations().len());
+            println!("  {name}: {f} functions, {d} declarations, first {first}");
+        }
+    }
+    let (mut functions, mut declarations) = (BTreeMap::new(), BTreeMap::new());
+    for (number, unit) in own.iter().enumerate() {
+        for (place, it) in unit.functions().iter().enumerate() {
+            functions.insert(it.id().to_bits(), ((number, place), it));
+        }
+        for (place, it) in unit.declarations().iter().enumerate() {
+            declarations.insert(it.id().to_bits(), ((number, place), it));
+        }
+    }
+    let (mut same, mut lacks, mut others, mut moved) = (0usize, 0usize, 0usize, 0usize);
+    for unit in verdicts {
+        let mut before = (0usize, 0usize);
+        for it in unit.functions() {
+            let name = it.name().as_str();
+            let Some((place, mine)) = functions.get(&it.id().to_bits()) else {
+                lacks += 1;
+                println!("  we lack the function {name}");
+                continue;
+            };
+            if encoding::to_bytes(mine.item()) == encoding::to_bytes(it.item()) {
+                same += 1;
+            } else {
+                others += 1;
+                println!("  another function {name}");
+            }
+            if *place < before {
+                moved += 1;
+                println!("  moved: {name}");
+            }
+            before = *place;
+        }
+        let mut before = (0usize, 0usize);
+        for it in unit.declarations() {
+            let name = it.name().as_str();
+            let Some((place, mine)) = declarations.get(&it.id().to_bits()) else {
+                lacks += 1;
+                println!("  we lack the declaration {name}");
+                continue;
+            };
+            if encoding::to_bytes(mine.item()) == encoding::to_bytes(it.item()) {
+                same += 1;
+            } else {
+                others += 1;
+                println!("  another declaration {name}");
+            }
+            if *place < before {
+                moved += 1;
+                println!("  moved: {name}");
+            }
+            before = *place;
+        }
+    }
+    println!("TOLD: {same} the same, we lack {lacks}, {others} are others, {moved} moved");
 }
