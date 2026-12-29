@@ -6,24 +6,39 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:proofs.bzl", "rattle_logic")
 load("//targets:all.bzl", "LOGIC_OF_ITS_PROCESSOR", "LOGIC_OF_ITS_SYSTEM")
 
+_THREADS = "//compiler/backend/refinement/threads"
+
+# In the order of _BACKEND, whose steps use files that were made with these.
+_FRONT = {
+    "//targets:chosen": "RattleTarget",
+    "//compiler/backend/refinement/behavior": "RattleBehavior",
+    "//compiler/backend/refinement/instances": "RattleInstances",
+    "//compiler/backend/refinement/function": "RattleFunction",
+    _THREADS: "RattleThreads",
+    "//compiler/backend/abi/layout/usable": "RattleUsable",
+    "//compiler/backend/abi/tables/model": "RattleTables",
+    "//compiler/backend/abi/tables/runtime": "RattleTableRuntime",
+    "//compiler/backend/abi/tables/assembly": "RattleTableAssembly",
+    "//compiler/backend/abi/tables/cache": "RattleTableCache",
+    "//compiler/base/lists": "RattleLists",
+    "//compiler/lemmas": "RattleLemmas",
+}
+
+# Without RattleThreads, which nothing here needs. An edit of the threads' proofs would prove all these crates again, and
+# their proofs would wait for it.
 rattle_logic(
     name = "front_logic",
     tags = ["manual"],
-    libraries = {
-        "//targets:chosen": "RattleTarget",
-        "//compiler/backend/refinement/behavior": "RattleBehavior",
-        "//compiler/backend/refinement/instances": "RattleInstances",
-        "//compiler/backend/refinement/function": "RattleFunction",
-        "//compiler/backend/refinement/threads": "RattleThreads",
-        "//compiler/backend/abi/layout/usable": "RattleUsable",
-        "//compiler/backend/abi/tables/model": "RattleTables",
-        "//compiler/backend/abi/tables/runtime": "RattleTableRuntime",
-        "//compiler/backend/abi/tables/assembly": "RattleTableAssembly",
-        "//compiler/backend/abi/tables/cache": "RattleTableCache",
-        "//compiler/base/lists": "RattleLists",
-        "//compiler/lemmas": "RattleLemmas",
-    } | LOGIC_OF_ITS_SYSTEM,
+    libraries = {folder: name for folder, name in _FRONT.items() if folder != _THREADS} | LOGIC_OF_ITS_SYSTEM,
     visibility = ["//visibility:public"],
+)
+
+# For the crates before the backend that state something about threads and about their processor.
+rattle_logic(
+    name = "front_threads_logic",
+    tags = ["manual"],
+    libraries = _FRONT | LOGIC_OF_ITS_SYSTEM | LOGIC_OF_ITS_PROCESSOR,
+    visibility = ["//targets:__subpackages__"],
 )
 
 _BACKEND = {
@@ -54,7 +69,7 @@ _BACKEND = {
 rattle_logic(
     name = "backend_logic",
     tags = ["manual"],
-    # In the order that the logic of //targets/cpu/arm64/theory has, whose files the generator's proofs use.
+    # In the order of front_threads_logic, whose files the generator's proofs use.
     libraries = _BACKEND | LOGIC_OF_ITS_SYSTEM | LOGIC_OF_ITS_PROCESSOR,
     visibility = ["//visibility:public"],
 )
