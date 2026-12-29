@@ -7,6 +7,8 @@ import contextlib
 import io
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -25,6 +27,9 @@ class Compiler(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name).resolve()
         self.root = self.home / "checkout"
+        self.host = self.home / "the host's bin/bazelisk"
+        self.host.parent.mkdir()
+        self.host.touch(mode=0o700)
         self.seed = self.home / "pair"
         self.seed.mkdir()
         for name in ("rattle", "rattle.dylib"):
@@ -42,7 +47,7 @@ class Compiler(unittest.TestCase):
         with (
             mock.patch.object(mac_compiler.sys, "platform", "darwin"),
             mock.patch.object(mac_compiler.platform, "machine", return_value="arm64"),
-            mock.patch.dict(os.environ, TOKEN="private"),
+            mock.patch.dict(os.environ, PATH=str(self.host.parent), HOME=str(self.home), TOKEN="private"),
             mock.patch.object(subprocess, "run", side_effect=run),
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -92,6 +97,47 @@ class Compiler(unittest.TestCase):
 
         self.assertIn("library", self.invoke(fail)[0])
         self.assertEqual(steps, ["build", "library", "shutdown"])
+
+    def test_all_steps_use_the_same_temporary_output_base(self):
+        bases = []
+
+        def run(command, *, env, **_):
+            wrapper = Path(shutil.which("bazelisk", path=env["PATH"]))
+            self.assertEqual(env["HOME"], str(self.home))
+            self.assertEqual(wrapper.parent.parent, Path(env["TMPDIR"]))
+            base = wrapper.parent.parent / "bazel"
+            args = shlex.split(wrapper.read_text().splitlines()[1])
+            self.assertEqual(args, ["exec", str(self.host), f"--output_base={base}", "$@"])
+            if command[-1] == "build":
+                base.mkdir()
+                (base / "output").touch()
+            if command[-1] == "1/1":
+                # The tests keep only a link to bazelisk on their reduced PATH.
+                brew, own = self.home / "brew", base / "tools"
+                for name in runner.GNU:
+                    (brew / "opt" / name).mkdir(parents=True, exist_ok=True)
+                own.mkdir()
+                with (
+                    mock.patch.dict(os.environ, env),
+                    mock.patch.object(runner, "HOMEBREW", brew),
+                    mock.patch.object(runner, "mkdtemp", return_value=str(own)),
+                ):
+                    runner.get_gnu(install=False)
+                    self.assertEqual(Path(shutil.which("bazelisk")).resolve(), wrapper)
+            self.assertTrue((base / "output").exists())
+            bases.append(base)
+            return subprocess.CompletedProcess(command, 0, stdout="")
+
+        for _ in range(2):
+            self.assertEqual(self.invoke(run), [])
+            self.assertFalse(bases[-1].parent.exists())
+        self.assertEqual(bases, [bases[0]] * 5 + [bases[-1]] * 5)
+        self.assertNotEqual(bases[0], bases[-1])
+        self.assertTrue(self.host.exists())
+
+    def test_a_missing_bazelisk(self):
+        self.host.unlink()
+        self.assertIn("bazelisk", self.invoke(self.fail)[0])
 
     def test_the_wrong_machine_a_link_out_or_a_missing_library(self):
         with mock.patch.object(mac_compiler.sys, "platform", "linux"):

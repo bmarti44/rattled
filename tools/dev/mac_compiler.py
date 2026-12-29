@@ -4,6 +4,7 @@
 
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,24 @@ def copy_sources(tree, folder):
         shutil.copy2(source, target, follow_symlinks=False)
 
 
+def environment(scratch):
+    """Give every invocation, even those in whole.sh and run.py, this copy's own Bazel output base."""
+    tools = pinned.environment()
+    env = {key: tools[key] for key in ("PATH", "HOME", "USER", "CARGO_HOME", "RUSTUP_HOME") if key in tools}
+    host = shutil.which("bazelisk", path=env["PATH"])
+    if not host:
+        raise FileNotFoundError("--mac-compiler needs bazelisk on PATH")
+    # Keep the caller's Bazelisk and startup files. run.py links the first bazelisk on PATH before narrowing it.
+    wrapper = scratch / "bin/bazelisk"
+    wrapper.parent.mkdir()
+    command = shlex.join([os.path.abspath(host), f"--output_base={scratch / 'bazel'}"])
+    wrapper.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o700)
+    env["PATH"] = f"{wrapper.parent}{os.pathsep}{env['PATH']}"
+    env.update(TMPDIR=str(scratch), TEST_TMPDIR=str(scratch))
+    return env
+
+
 def check(tree):
     """Only ./dev check --mac-compiler asks for this. It runs code of the checkout, so only use it on a trusted change."""
     if sys.platform != "darwin" or platform.machine() != "arm64":
@@ -35,16 +54,15 @@ def check(tree):
     library = seed.with_name("rattle.dylib")
     if not seed.is_file() or not os.access(seed, os.X_OK) or not library.is_file():
         return ["--mac-compiler needs an executable rattle/build/rattle and its rattle.dylib beside it"]
-    tools = pinned.environment()
-    env = {key: tools[key] for key in ("PATH", "HOME", "USER", "CARGO_HOME", "RUSTUP_HOME") if key in tools}
     # whole.sh installs the new pair, and the tests of programs edit the build rules. Both act only on the copy.
     with tempfile.TemporaryDirectory() as scratch:
-        folder = Path(scratch) / "checkout"
+        scratch = Path(scratch).resolve()
+        folder = scratch / "checkout"
         build = folder / "rattle/build"
         whole = folder / "rattle/targets/aarch64-macos/tests/whole.sh"
         runner = folder / "rattle/targets/aarch64-linux/tests/run.py"
-        env.update(TMPDIR=scratch, TEST_TMPDIR=scratch)
         try:
+            env = environment(scratch)
             copy_sources(tree, folder)
             build.mkdir()
             shutil.copy2(seed, build / "rattle")
