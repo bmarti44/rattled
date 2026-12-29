@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: files that antt can't parse are refused before any proof is made.
 
 //! The author's `proofs/`, as the theorem step divides it. The contracts have `Impls.antt` already.
 
@@ -50,6 +51,19 @@ impl Authored {
             imported,
             proofs,
         })
+    }
+
+    /// Refuses files that antt can't parse. Its check would too, but only after all proofs are made.
+    pub(super) fn check_syntax(&self, specs: &[File]) -> Result<(), Vec<Error>>
+        panics_only_if { AnttMayPanic }
+    {
+        let mut errors = Vec::new();
+        for files in [specs, self.invariants.as_slice(), self.proofs.as_slice()] {
+            for error in antt::misread(files) {
+                errors.push(Error::Antt(error));
+            }
+        }
+        if errors.is_empty() { Ok(()) } else { Err(errors) }
     }
 
     /// What the invariants' roots themselves export. No other file can change what is asked.
