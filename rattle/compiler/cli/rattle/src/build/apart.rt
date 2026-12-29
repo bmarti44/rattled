@@ -31,7 +31,7 @@ pub fn run(arguments: &Arguments<'_>, starter: &Starter, answered: Option<Sessio
     let turns = Turns::new();
     loop {
         if !waits {
-            session.build(arguments, starter, Wish::Build)?;
+            session.build(arguments, starter, Wish::Build, None)?;
             session.answer(arguments)?;
             // The build is over, so nothing here needs memory for a while.
             std::alloc::release_kept();
@@ -63,7 +63,7 @@ pub struct Session {
 enum End {
     /// It has built the program, or has found an error.
     Built,
-    /// It has built nothing, since too few crates have files.
+    /// Too few crates have files, or another process would leave the session too little memory.
     IsEarly,
     Killed,
 }
@@ -90,7 +90,7 @@ impl Session {
     #[unconfined]
     pub fn begin(arguments: &Arguments<'_>, starter: &Starter) -> Result<Option<Session>, String> {
         let mut session = Session::new();
-        if !matches!(session.build(arguments, starter, Wish::First), Ok(End::Built)) {
+        if !matches!(session.build(arguments, starter, Wish::First, None), Ok(End::Built)) {
             return Ok(None);
         }
         session.answer(arguments)?;
@@ -119,9 +119,7 @@ impl Session {
                 return true;
             };
             // Whatever goes wrong with a process, the session can still answer by itself.
-            if !memory.has_room_for(self.needs)
-                || !matches!(self.build(arguments, starter, Wish::Build), Ok(End::Built))
-            {
+            if !matches!(self.build(arguments, starter, Wish::Build, Some(memory)), Ok(End::Built)) {
                 return true;
             }
             if let Err(error) = self.answer(arguments) {
@@ -153,13 +151,26 @@ impl Session {
     /// the text that is there. It fails if the session can start no process.
     #[never_panics]
     #[unconfined]
-    fn build(&mut self, arguments: &Arguments<'_>, starter: &Starter, wish: Wish) -> Result<End, String> {
+    fn build(
+        &mut self,
+        arguments: &Arguments<'_>,
+        starter: &Starter,
+        wish: Wish,
+        warming: Option<&Memory>,
+    ) -> Result<End, String> {
         let mut was_late = false;
         loop {
+            // The compiler waits its turn to release memory. Let it take over even if the edits never stop.
+            if warming.is_some_and(|memory| !memory.has_room_for(self.needs)) {
+                return Ok(End::IsEarly);
+            }
             let began = if was_late { milliseconds() } else { 0 };
             let end = self.build_once(arguments, starter, wish)?;
             if !arguments.watches || !self.may_take_over(arguments.output) || !self.watch.has_changed() {
                 return Ok(end);
+            }
+            if warming.is_some_and(|memory| !memory.has_room_for(self.needs)) {
+                return Ok(End::IsEarly);
             }
             if std::mem::replace(&mut was_late, true) {
                 rest(began);
