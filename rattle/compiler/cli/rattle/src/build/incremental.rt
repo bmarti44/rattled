@@ -170,7 +170,7 @@ impl Build {
         }
 
         let mut was_late = false;
-        loop {
+        'builds: loop {
             self.saver.stop();
             let has_program = answered.is_some();
             let outcome = self.make(arguments, listed, pool, has_program);

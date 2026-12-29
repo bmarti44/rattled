@@ -26,6 +26,7 @@ const LOOKS_IN_SILENCE: usize = 100;
 
 #[derive(Drop)]
 #[partial]
+#[never_panics]
 pub struct Saver {
     /// It is `None` if this session saves nothing, or nothing more.
     starter: Option<Arc<Starter>>,
