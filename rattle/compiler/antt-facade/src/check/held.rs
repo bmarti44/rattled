@@ -787,6 +787,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_interface_contributes_modules_to_load_before_the_next_job() {
+        let add = |project: &mut Project, name: &str, text: &str| {
+            let mut path = crate::Path::default();
+            path.push(name);
+            let mut files = crate::Files::default();
+            files.add("Lib.antt", text, 0);
+            project.add_files(&path, files);
+            project.export(&path);
+        };
+        let root = std::env::temp_dir().join(format!("antt-what-came-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let mut project = Project::default();
+        add(&mut project, "Below", "from Prim.Native.Nat use ℕ\npub limit : ℕ\nlimit = 2\n");
+        let below = crate::check(project, root.join("below").to_str().unwrap(), 1);
+        assert!(below.is_accepted(), "{:?}", below.error(0));
+        let mut project = Project::default();
+        project.add_interface(below.interface());
+        add(&mut project, "Own", "from Below use limit\nfrom Prim.Native.Nat use ℕ\npub n : ℕ\nn = limit\n");
+        let cache = root.join("own");
+        let report = report_of(move |stack| {
+            let mut run = Run::new(project, cache, 1, stack)?;
+            run.tells_what_came = true;
+            run.to_the_end(|attempt| {
+                let checked = attempt.checked.0.as_ref().unwrap();
+                let modules = &checked.came.as_ref().unwrap().modules;
+                assert!(modules.iter().any(|it| it.starts_with("Below")), "{modules:?}");
+            })
+        });
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(report.is_accepted(), "{:?}", report.error(0));
+    }
+
+    #[test]
     fn losing_the_checker_cannot_give_an_answer() {
         for is_ok in [false, true] {
             let answer = Stepped { has_run: true, is_ok, said: "proof".to_string() };
