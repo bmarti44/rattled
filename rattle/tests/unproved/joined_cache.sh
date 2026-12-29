@@ -5,6 +5,7 @@
 # The joined trial keeps the sources' input to specialization. The same compiler with the cache off is the oracle.
 source "$(dirname "$0")/kept_crates.sh"
 export RATTLE_TRIAL_JOINED_MIR=1
+if [[ ${!#} == selected ]]; then RATTLE_TRIAL_JOINED_MIR=selected; fi
 
 same() {
     run kept without --disk-cache=off
@@ -137,6 +138,47 @@ done
 title='all files deleted'
 rm -rf kept/.cache
 compare 'app low mid side up'
+
+if [[ $RATTLE_TRIAL_JOINED_MIR == selected ]]; then
+    # A leaf and an independent sibling. Only today's callers decide which code, thunks and descriptors are needed.
+    rm -rf kept/.cache
+    at[order]='low alone app' at[app.names]=core,low,alone
+    cat > low.rt <<'END'
+#![allow(unproved_code)]
+#[inline(never)] pub fn double(x: u8) -> u8 { x * 2 }
+#[inline(never)] pub fn unused(x: u8) -> u8 { x + 3 }
+END
+    echo '#![allow(unproved_code)]' > alone.rt
+    echo '#[inline(never)] pub fn value() -> u8 { 9 }' >> alone.rt
+    plain() {
+        title="plain drafts, $1"
+        printf '#![allow(unproved_code)]\n%s\n' "$2" > app.rt
+        run kept with --disk-cache=on
+        [[ $(< with.status) == 0 && $(runs with) == 1 ]] || fail 'the joined build failed or retried'
+        [[ $(does with) == "$3" ]] || fail 'the program has the wrong result'
+        same
+    }
+    direct='fn main() -> u8 { low::double(alone::value()) }'
+    plain first "$direct" 18
+    plain warm "$direct" 18
+    # This extra run is instrumented. Every regular run above and below must also agree on diagnostics.
+    RATTLE_TRIAL_TALLY=1 run kept counted --disk-cache=on
+    cat counted.said
+    cmp counted with || fail 'the instrumented build changed the bytes'
+    if [[ $(uname -m) == x86_64 ]]; then
+        grep -qE 'trial selected [1-9][0-9]* drafts' counted.said || fail 'the trial never reused a draft'
+    fi
+    threads=1
+    plain pointer '#[inline(never)] fn call(f: fn(u8) -> u8, x: u8) -> u8 { f(x) }
+fn main() -> u8 { call(low::double, alone::value()) }' 18
+    plain 'fewer roots' 'fn main() -> u8 { alone::value() }' 9
+    plain 'newly reached' 'fn main() -> u8 { low::unused(alone::value()) }' 12
+    threads=4
+    echo '#![allow(unproved_code)]' > alone.rt
+    echo '#[inline(never)] pub fn value() -> u8 { 12 }' >> alone.rt
+    plain 'an edit in one sibling' "$direct" 24
+    plain 'back to calls' "$direct" 24
+fi
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"
 exit $((failures > 0))

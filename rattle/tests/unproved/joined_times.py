@@ -2,7 +2,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""A focused trial, separate from the release workload. Compare the three paths of one compiler on identical text.
+"""A focused trial, separate from the release workload. Compare paths of one compiler on identical text.
 
 Use --test_output=all. Each sample starts a new compiler. The edit changes the first module of the last crate,
 which is reachable even when main uses a tenth of the modules. Each answer is also computed in Python.
@@ -83,10 +83,11 @@ def lists(home):
     return {path: path.read_bytes()[:16] for path in home.glob(".cache/rattled/crates/*/list")}
 
 
-def run(command, work, mode, expected, writes):
+def run(command, work, mode, expected, writes, *, tally=False):
     home = work / mode
     home.mkdir(exist_ok=True)
-    env = {**os.environ, "HOME": str(home), "RATTLE_TRIAL_JOINED_MIR": "1" if mode == "joined" else "0"}
+    setting = {"joined": "1", "selected": "selected"}.get(mode, "0")
+    env = {**os.environ, "HOME": str(home), "RATTLE_TRIAL_JOINED_MIR": setting, "RATTLE_TRIAL_TALLY": str(int(tally))}
     for key in ("XDG_CACHE_HOME", "XDG_STATE_HOME"):
         env.pop(key, None)
     before = lists(home)
@@ -107,7 +108,7 @@ def run(command, work, mode, expected, writes):
     if changed != writes or not before.keys() <= after.keys():
         raise ValueError(f"{mode} wrote {changed} crates, expected {writes}")
     if writes:
-        ext = "rtb" if mode == "joined" else "rts"
+        ext = "rtb" if mode in ("joined", "selected") else "rts"
         if not all(path.with_name(f"{stem.decode()}.{ext}").is_file() for path, stem in after.items()):
             raise ValueError(f"{mode} did not keep its {ext} files")
     executable = work / "program"
@@ -137,7 +138,7 @@ def trial(work, count, rounds, every, compiler, core):
 
     oracle = build("first", "off", 0)
     build("first", "auto", 0)
-    modes = ["separate", "joined"]
+    modes = ["separate", "joined", "selected"]
     for mode in modes:
         build("first", mode, count + 1)
     for turn in range(rounds):
@@ -150,10 +151,15 @@ def trial(work, count, rounds, every, compiler, core):
         oracle = build("edit", "off", 0)
         for mode in reversed(modes):
             build("edit", mode, 1)
-        modes.reverse()
+        modes.append(modes.pop(0))
     for (kind, mode), values in samples.items():
         medians = [statistics.median(series) for series in zip(*values, strict=True)]
         print(f"{kind} {mode} (wall ms, CPU ms, max MiB) medians {medians}, samples {values}", flush=True)
+    # Report reachability separately. Every timed sample above must match the oracle's diagnostics too.
+    _, (digest, notes) = run(command, work, "selected", expected, 0, tally=True)
+    if digest != oracle[0] or "trial selected" not in notes:
+        raise ValueError(f"the separate instrumented run disagrees with the ordinary one\n{notes}")
+    print(notes, flush=True)
 
 
 if __name__ == "__main__":
