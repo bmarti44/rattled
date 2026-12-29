@@ -9,6 +9,7 @@ logic_test(
     name = "variants_test",
     size = "large",
     timeout = "eternal",
+    checked_logic = "//bazel:checked_linux_logic",
     compiler = "//bazel:rattle",
     data = [
         "inputs/variants.sh",
