@@ -5,8 +5,8 @@
 
 from Arm64.Execute use Bytes
 from Arm64.State use Registers
-from LinuxCalls.Table use Form, ListRow, Row, rows
-from LinuxProcess.Process use call_in, call_of, list_row
+from LinuxCalls.Table use Form, HeaderRow, ListRow, Row, rows
+from LinuxProcess.Process use call_in, call_of, header_or_rows, header_row, list_row, message_reading
 from MacosProcess.Calls use Reading, list_reading
 from MacosProcess.Proofs.Decide use none-is-some, same-some
 from Prim.Native.Nat use ℕ
@@ -72,18 +72,74 @@ which-list number {it} = go _ _ _ _ _ _ refl refl refl refl refl refl
     go false false false false false true _ _ _ _ _ is = its (false, with_flags) is
     go false false false false false false _ _ _ _ _ _ = λ never. none-is-some never
 
+-- The messages, by ARM64's numbers too.
+abbrev pub header_of : Bool → HeaderRow
+header_of fills = (record {
+  name = cond fills "recvmsg" "sendmsg";
+  number = cond fills 212 211;
+  form = Form.plain;
+}, fills)
+
+pub in-header : (fills : Bool) → header_row (header_of fills).0.number ≡ some (header_of fills)
+in-header true = refl
+in-header false = refl
+
+abbrev IsHeader : (number : ℕ) → HeaderRow → Type 0
+IsHeader number it = (fills : Bool) × (number ≡ (header_of fills).0.number) × (it ≡ header_of fills)
+
+pub which-header : (number : ℕ) {it : HeaderRow} → header_row number ≡ some it → IsHeader number it
+which-header number {it} = go _ _ refl refl
+  where
+    its : (fills : Bool) → eqb (header_of fills).0.number number ≡ true → some (header_of fills) ≡ some it
+        → IsHeader number it
+    its fills is same = (fills, sym ((eqb-eq-true_iff _ _).0 is), sym (same-some same))
+    go : (a b : Bool) → eqb 212 number ≡ a → eqb 211 number ≡ b
+        → cond a (some (header_of true)) (cond b (some (header_of false)) none) ≡ some it
+        → IsHeader number it
+    go true _ is _ = its true is
+    go false true _ is = its false is
+    go false false _ _ = λ never. none-is-some never
+
+abbrev IsMessageOrRow : (number : ℕ) → Registers → Bytes → Row → Reading → Type 0
+IsMessageOrRow number s bytes row it =
+    ((fills : Bool) × (header_row number ≡ some (row, fills)) × (message_reading fills s bytes ≡ some it))
+    ⊎ (call_in rows number s bytes ≡ some (row, it))
+
+pub by-header-or-row : (number : ℕ) (s : Registers) (bytes : Bytes) {row : Row} {it : Reading}
+    → header_or_rows number s bytes ≡ some (row, it) → IsMessageOrRow number s bytes row it
+by-header-or-row number s bytes {row} {it} = go (header_row number) refl
+  where
+    read : (own : HeaderRow) (found : Option Reading) → header_row number ≡ some own
+        → message_reading own.1 s bytes ≡ found
+        → elim found as (λ _. Option (Row × Reading)) [ some reading ↦ some (own.0, reading) | none ↦ none ]
+          ≡ some (row, it)
+        → IsMessageOrRow number s bytes row it
+    read _ none _ _ never = none-is-some never
+    read own (some reading) has reads same =
+        let both : (own.0, reading) ≡ (row, it) = same-some same in
+        inl (own.1, has ∙ ap (λ (pair : Row × Reading). some (pair.0, own.1)) both,
+          reads ∙ ap (λ (pair : Row × Reading). some pair.1) both)
+    go : (own : Option HeaderRow) → header_row number ≡ own
+        → elim own as (λ _. Option (Row × Reading)) [
+            | some it ↦ elim (message_reading it.1 s bytes) [ some reading ↦ some (it.0, reading) | none ↦ none ]
+            | none ↦ call_in rows number s bytes
+          ] ≡ some (row, it)
+        → IsMessageOrRow number s bytes row it
+    go none _ is = inr is
+    go (some own) has is = read own (message_reading own.1 s bytes) has refl is
+
 abbrev IsEither : (number : ℕ) → Registers → Bytes → Row → Reading → Type 0
 IsEither number s bytes row it =
     ((fills : Bool) × (position : Position) × (list_row number ≡ some (row, fills, position))
       × (list_reading fills position s bytes ≡ some it))
-    ⊎ (call_in rows number s bytes ≡ some (row, it))
+    ⊎ (header_or_rows number s bytes ≡ some (row, it))
 
--- What a thread asks is what the list has, or a row.
+-- A call with its list in the registers, or a call to look up by header or row.
 pub by-list-or-row : (number : ℕ) (s : Registers) (bytes : Bytes) {row : Row} {it : Reading}
     → call_of number s bytes ≡ some (row, it)
     → ((fills : Bool) × (position : Position) × (list_row number ≡ some (row, fills, position))
       × (list_reading fills position s bytes ≡ some it))
-      ⊎ (call_in rows number s bytes ≡ some (row, it))
+      ⊎ (header_or_rows number s bytes ≡ some (row, it))
 by-list-or-row number s bytes {row} {it} = go (list_row number) refl
   where
     read : (own : ListRow) (found : Option Reading) → list_row number ≡ some own
@@ -99,17 +155,21 @@ by-list-or-row number s bytes {row} {it} = go (list_row number) refl
     go : (own : Option ListRow) → list_row number ≡ own
         → elim own as (λ _. Option (Row × Reading)) [
             | some it ↦ elim (list_reading it.1 it.2 s bytes) [ some reading ↦ some (it.0, reading) | none ↦ none ]
-            | none ↦ call_in rows number s bytes
+            | none ↦ header_or_rows number s bytes
           ] ≡ some (row, it)
         → IsEither number s bytes row it
     go none _ is = inr is
     go (some own) has is = read own (list_reading own.1 own.2 s bytes) has refl is
 
--- A number that isn't in the list of its own has only its rows.
-pub only-rows : {number : ℕ} → list_row number ≡ none → (s : Registers) (bytes : Bytes)
+-- A number with no list or message has only its ordinary rows.
+pub only-rows : {number : ℕ} → list_row number ≡ none → header_row number ≡ none → (s : Registers) (bytes : Bytes)
     → call_of number s bytes ≡ call_in rows number s bytes
-only-rows {number} no_list s bytes =
+only-rows {number} no_list no_header s bytes =
     ap (λ (own : Option ListRow). elim own as (λ _. Option (Row × Reading)) [
       | some it ↦ elim (list_reading it.1 it.2 s bytes) [ some reading ↦ some (it.0, reading) | none ↦ none ]
-      | none ↦ call_in rows number s bytes
+      | none ↦ header_or_rows number s bytes
     ]) no_list
+    ∙ ap (λ (own : Option HeaderRow). elim own as (λ _. Option (Row × Reading)) [
+        | some it ↦ elim (message_reading it.1 s bytes) [ some reading ↦ some (it.0, reading) | none ↦ none ]
+        | none ↦ call_in rows number s bytes
+      ]) no_header
