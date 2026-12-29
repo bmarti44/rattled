@@ -181,6 +181,7 @@ session
 answers 1 "built, not proved"
 runs 7 "" "" ./built
 refuses "is a session with --watch that writes" rattle-run --output ./built hello.rt
+refuses "is a session with --watch that writes" rattle-run --output built.partial hello.rt
 runs 7 "" "" ./built
 saves '""'
 answers 2 failed
@@ -205,6 +206,7 @@ echo 'rattle-run --watch' > ".rattle-run.built.$session"
 echo 'another file' > .rattle-run.built.2147483647
 rattle-run --unproved --output built hello.rt 2> err > out || fails "after a session that was killed"
 [ ! -e ".rattle-run.built.$session" ] && [ -f .rattle-run.built.2147483647 ] || fails "it removed the wrong file"
+rm .rattle-run.built.2147483647
 runs 0 hello "" ./built
 for it in "several" "--output built -O3 several" "--output built several argument" "--output built --only low several"; do
   # shellcheck disable=SC2086 # several words
@@ -332,6 +334,12 @@ cat > moves/mv << 'END'
 from=${@: -2:1} to=${@: -1}
 if [ "$to" = moved ]; then
   [ "$(dirname "$from")/.." -ef . ] || { echo "it wasn't made beside its destination"; exit 1; }
+  # A session must also stay away from the output while the build of a proved program is about to publish it.
+  if timeout 60 rattle-run --unproved --watch --output moved hello.rt > other.out 2> other.err ||
+      ! grep -qF 'is a build that writes moved' other.err; then
+    echo "a session could take the place of a proved program"
+    exit 1
+  fi
 fi
 if [ "$(uname -s)" = Linux ]; then
   [ "$(stat -c %d -- "$from")" = "$(stat -c %d -- "$(dirname -- "$to")")" ] || { echo "it is copied"; exit 1; }

@@ -144,33 +144,40 @@ fi
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
 # leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
 # also claims the output, or a session could start between its check and the last rename.
-held='' work=''
+held=() work=''
 clean_up() {
+  local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
-  [ -z "$held" ] || rm -f -- "$held.$$"
+  for it in ${held[@]+"${held[@]}"}; do rm -f -- "$it"; done
 }
-if [ -n "$output" ]; then
-  held=$(dirname -- "$output")/.rattle-run.$(basename -- "$output")
+claim() {
+  local path use it other what
+  path=$(dirname -- "$1")/.rattle-run.$(basename -- "$1")
   use='rattle-run --output'
   [ -z "$watch" ] || use='rattle-run --watch'
-  (set -C; echo "$use" > "$held.$$")
-  trap 'clean_up' EXIT
-  for it in "$held".*; do
+  (set -C; echo "$use" > "$path.$$")
+  held+=("$path.$$")
+  for it in "$path".*; do
     other=${it##*.}
-    [[ -f $it && ! -L $it && $it == "$held.$other" && $other =~ ^[1-9][0-9]*$ && $other != "$$" ]] || continue
+    [[ -f $it && ! -L $it && $it == "$path.$other" && $other =~ ^[1-9][0-9]*$ && $other != "$$" ]] || continue
     use=''
     IFS= read -r use 2> /dev/null < "$it" || true
     if kill -0 "$other" 2> /dev/null; then
       what='a session with --watch'
       [ "$use" != 'rattle-run --output' ] || what='a build'
-      echo "error: process $other is $what that writes $output, as $it says. If it is something else, delete that file" >&2
+      echo "error: process $other is $what that writes $1, as $it says. If it is something else, delete that file" >&2
       exit 2
     fi
     case $use in 'rattle-run --watch' | 'rattle-run --output') rm -f -- "$it" ;; esac
   done
+}
+trap 'clean_up' EXIT
+if [ -n "$output" ]; then
+  claim "$output"
+  if [ -n "$watch" ]; then claim "$output.partial"; fi
+  # Once the output name is valid, a failed build must never leave the previous program there.
+  rm -f -- "${output:?}"
 fi
-# Once the output name is valid, a failed build must never leave the previous program there.
-if [ -n "$output" ]; then rm -f -- "${output:?}"; fi
 build=$(dirname "$(realpath "$0")")/build
 # In a checkout these are links, and a build can have them point elsewhere while this runs. So each step goes by one path.
 rattle=$(realpath "$build/rattle")
@@ -270,7 +277,6 @@ if [ -z "$watch" ]; then
   else
     work=$(mktemp -d)
   fi
-  trap 'clean_up' EXIT
 fi
 
 if [ -z "$proved" ]; then
