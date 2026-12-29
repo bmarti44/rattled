@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from itertools import groupby
 from pathlib import Path
@@ -80,8 +81,12 @@ WEEKLY = ("//tests/release:kept_in_full_test",)
 
 
 def query(expression, *options):
-    command = ["bazelisk", "query", "--noshow_progress", *options, expression]
-    return subprocess.run(command, cwd=RATTLE, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines()
+    # In a file, since Linux takes at most 128 KiB in one argument, and the labels below //tests alone are 315.
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8") as file:
+        file.write(expression)
+        file.flush()
+        command = ["bazelisk", "query", "--noshow_progress", *options, f"--query_file={file.name}"]
+        return subprocess.run(command, cwd=RATTLE, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines()
 
 
 def all_targets(targets):
@@ -116,6 +121,11 @@ def hoped(rule, processor):
 def users(labels):
     """The labels that need each whole compiler. Bazel proves it for each of them, even for a test that only runs it."""
     return {compiler: labels & set(query(f"rdeps(//..., {compiler})")) for compiler in COMPILERS}
+
+
+def compilers_below(labels):
+    """The whole compilers that these need, by one query of only what lies below them."""
+    return query(f"set({' '.join(COMPILERS)}) intersect deps(set({' '.join(labels)}))")
 
 
 def apart(needed, parts):
@@ -249,11 +259,11 @@ def main(part, parts, *words):
     options, named = ([word for word in words if word.startswith("--") is wanted] for wanted in (True, False))
     rules, processor = all_targets(named), features()
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
-    needed = users(rules.keys())
-    if named and sum(map(bool, needed.values())) > 1:  # Each is made from its theorem, so no option helps.
+    if named and len(compilers_below(rules)) > 1:  # Each is made from its theorem, so no option helps.
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     if not named and (gone := {*COMPILERS, *LONG} - rules.keys()):
         return f"error: {min(gone)} is no target any more\n  Correct COMPILERS or LONG in tools/ci/tests.py"
+    needed = {} if named or int(parts) == 1 else users(rules.keys())  # these queries go over all targets
     chosen = rules if named else part_of(weights, apart(needed, int(parts)), int(part), int(parts))
     targets = {label: hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
