@@ -129,7 +129,7 @@ if [ "$(uname -m)" = x86_64 ]; then
 
   # The steps that record proofs run every time. Ask for the release library in
   # that same clean build so that its proofs run just once on each machine.
-  (cd rattle && BAZEL_TEST='bazel test --//bazel:rattle=//:bootstrapped //bazel:release' bootstrap/pack-checked.sh)
+  (cd rattle && BAZEL_TEST='bazel test --//bazel:rattle=//:bootstrapped --nobuild_tests_only //bazel:release' bootstrap/pack-checked.sh)
   mv rattle/build/checked.tar.gz "$out"
   programs x86_64-linux rattle/build/rattle "$work/programs"
   cp "$work/programs"/{antt,antt-core} "$out"
