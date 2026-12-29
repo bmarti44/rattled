@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the unproved program runs without checks, since it rests on the compiler's proofs.
+# Changed by the Rattled project: the unproved program runs without checks, since it rests on the compiler's
+# proofs, and the cases run in three parts.
 
 load("//bazel:logic.bzl", "logic_test")
 load("//bazel:rules.bzl", "rattle_binary")
@@ -83,4 +84,6 @@ logic_test(
         "//library/core:specs",
     ],
     program = ":check",
+    # Each checks `core` again, which is a quarter of the whole.
+    shard_count = 3,
 )
