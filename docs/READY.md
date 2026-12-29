@@ -59,7 +59,7 @@ Each release is rebuilt from source to the same bytes and signed, and upstream's
 
 ### 5
 
-Every test that applies to a target passes on it.
+Every test that applies to a target passes on it, also with the optimizing generator.
 
 - **Evidence:** tests. One run has everything for x86-64 Linux, with the proofs of the compiler's own crates. Two others run on ARM64 machines, with Linux and with macOS.
 - **It doesn't show** what no test asks. [One list](../rattle/targets/aarch64-linux/tests/missing.txt) names the tests that can't pass on ARM64 Linux.
