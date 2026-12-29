@@ -53,8 +53,8 @@ pub enum Said<'a> {
     Full,
     /// A save has come to its end, whatever it could keep.
     Saved,
-    /// The program is complete. Only the session can give it its name, after this process succeeds.
-    Ready(Staged),
+    /// The program in this numbered file is complete. Only the session can give it its name, after this process succeeds.
+    Ready(u32, FileStamp),
     /// It builds nothing, since too few crates have files.
     Few,
     /// It retried, and why.
@@ -63,10 +63,9 @@ pub enum Said<'a> {
     Held(u64),
 }
 
-/// Which of the numbered partial files this process made. A message never chooses an arbitrary path.
+/// Identifies the program a build wrote, even after the session gives the file another name or link.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Staged {
-    pub number: u32,
+pub struct FileStamp {
     device: u64,
     inode: u64,
     size: u64,
@@ -74,10 +73,9 @@ pub struct Staged {
     nanoseconds: i64,
 }
 
-impl Staged {
-    pub fn of(number: u32, file: &Metadata) -> Self {
-        Staged {
-            number,
+impl FileStamp {
+    pub fn of(file: &Metadata) -> Self {
+        FileStamp {
             device: file.dev(),
             inode: file.ino(),
             size: file.size(),
@@ -87,7 +85,7 @@ impl Staged {
     }
 
     pub fn matches(&self, file: &Metadata) -> bool {
-        file.is_file() && *self == Staged::of(self.number, file)
+        file.is_file() && *self == FileStamp::of(file)
     }
 }
 
@@ -105,9 +103,9 @@ pub fn say(said: Said<'_>) -> io::Result<()> {
         Said::Closed(reason) => format!("closed {reason}"),
         Said::Full => String::from("full"),
         Said::Saved => String::from("saved"),
-        Said::Ready(it) => format!(
-            "ready {} {} {} {} {} {}",
-            it.number, it.device, it.inode, it.size, it.seconds, it.nanoseconds
+        Said::Ready(number, it) => format!(
+            "ready {number} {} {} {} {} {}",
+            it.device, it.inode, it.size, it.seconds, it.nanoseconds
         ),
         Said::Few => String::from("few"),
         Said::Retried(why) => format!("retried {why}"),
@@ -141,15 +139,15 @@ pub fn understood(message: &str) -> Option<Said<'_>> {
         "saved" => Some(Said::Saved),
         "ready" => {
             let mut fields = rest.split(" ");
-            let staged = Staged {
-                number: fields.next()?.parse::<u32>().ok()?,
+            let number = fields.next()?.parse::<u32>().ok()?;
+            let file = FileStamp {
                 device: fields.next()?.parse::<u64>().ok()?,
                 inode: fields.next()?.parse::<u64>().ok()?,
                 size: fields.next()?.parse::<u64>().ok()?,
                 seconds: fields.next()?.parse::<i64>().ok()?,
                 nanoseconds: fields.next()?.parse::<i64>().ok()?,
             };
-            fields.next().is_none().then_some(Said::Ready(staged))
+            fields.next().is_none().then_some(Said::Ready(number, file))
         }
         "few" => Some(Said::Few),
         "retried" => Some(Said::Retried(rest)),

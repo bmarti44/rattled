@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: only some targets' files can be patched.
+// Changed by the Rattled project: only some targets' files can be patched. Remove our program if it can't be moved.
 
 //! The executable of an incremental build, which each link patches if it can.
 
 use super::stamp::Stamp;
+use cli::apart::FileStamp;
 use cli::arguments::Arguments;
 use cli::{disk, steps};
 use codegen::{Program, Seen};
@@ -22,6 +23,8 @@ pub struct Executable {
     path: String,
     /// Its name during a build, and after one that fails.
     partial: String,
+    /// What this session has left at the output, even if the file can't be patched.
+    pub(super) published: Option<FileStamp>,
     /// What the last link left.
     last: Option<(Program, Stamp)>,
     /// None of these needs an image.
@@ -34,6 +37,7 @@ impl Executable {
         Executable {
             path: String::from(path),
             partial: disk::partial_path(path),
+            published: None,
             last: None,
             standalone: Seen::new(),
         }
@@ -46,9 +50,20 @@ impl Executable {
         if !fs::metadata(&self.path).is_ok_and(|old| old.is_file()) {
             return Ok(());
         }
-        fs::rename(&self.path, &self.partial).map_err(|error| disk::cannot(
-            "move", &self.path, &error,
-        ))
+        let Err(error) = fs::rename(&self.path, &self.partial) else {
+            return Ok(());
+        };
+        // For instance, a directory may be in the way. Don't leave a stale program by its last name.
+        // Nor should a failed move cost somebody else a file that has taken its place.
+        let message = disk::cannot("move", &self.path, &error);
+        if let Some(previous) = self.published
+            && fs::symlink_metadata(&self.path).is_ok_and(|it| previous.matches(&it))
+            && let Err(other) = fs::remove_file(&self.path)
+            && other.kind() != io::ErrorKind::NotFound
+        {
+            return Err(format!("{message}\n{}", disk::cannot("remove", &self.path, &other)));
+        }
+        Err(message)
     }
 
     #[never_panics]
@@ -70,7 +85,9 @@ impl Executable {
             Err(error) => return Err(steps::link_error(arguments, &error)),
         }
 
-        if IS_LINKERS && let Some(stamp) = Stamp::of(fs::symlink_metadata(&self.path)) {
+        let file = fs::symlink_metadata(&self.path);
+        self.published = file.as_ref().ok().map(|it| FileStamp::of(it));
+        if IS_LINKERS && let Some(stamp) = Stamp::of(file) {
             self.last = Some((program, stamp));
         }
         Ok(())
