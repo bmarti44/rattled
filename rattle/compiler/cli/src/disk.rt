@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: `is_same_file` and `left_out_beside`, the target may need another file
-// than the linker's, but not in place of a joined one, and the process may hold a file that it reads in parts.
+// than the linker's, but not in place of a joined one, the process may hold a file that it reads in parts, and a session may
+// have ended before its program is there.
 
 //! Reading inputs and writing outputs.
 
+use crate::apart::{self, Said};
 use crate::stored;
 use encoding::catalog::{Catalog, Run};
 use crate::header::{self, Kind};
@@ -430,15 +432,35 @@ pub fn left_out_beside(executable: &str) -> String {
 
 #[unconfined]
 pub fn write_executable(path: &str, linked: &Rope) -> Result<(), String> {
-    let other = for_target(path, linked)?;
-    write_joined(path, other.as_ref().unwrap_or(linked))
+    write_for_target(path, linked, false)
 }
 
-/// The same for a file that the target's loader starts as it is, such as one with foreign code.
+/// The same for a process that works for a session. If that has ended, someone may have made a newer program since, so then
+/// this one doesn't get its name.
+#[unconfined]
+pub fn write_executable_for_session(path: &str, linked: &Rope) -> Result<(), String> {
+    write_for_target(path, linked, true)
+}
+
+#[unconfined]
+fn write_for_target(path: &str, linked: &Rope, asks_session: bool) -> Result<(), String> {
+    let other = for_target(path, linked)?;
+    write_whole(path, other.as_ref().unwrap_or(linked), asks_session)
+}
+
+/// For a file that the target's loader starts as it is, such as one with foreign code.
 #[unconfined]
 pub fn write_joined(path: &str, bytes: &Rope) -> Result<(), String> {
+    write_whole(path, bytes, false)
+}
+
+#[unconfined]
+fn write_whole(path: &str, bytes: &Rope, asks_session: bool) -> Result<(), String> {
     let (mut file, partial) = begin_executable(path)?;
-    let outcome = write_rope(&mut file, bytes).map_err(|error| cannot("write", path, &error));
+    let mut outcome = write_rope(&mut file, bytes).map_err(|error| cannot("write", path, &error));
+    if asks_session && outcome.is_ok() {
+        outcome = apart::say(Said::Naming).map_err(|error| cannot("name", path, &error));
+    }
     end_executable(path, file, &partial, outcome)
 }
 
@@ -539,9 +561,14 @@ pub fn cannot(verb: &str, path: &str, error: &io::Error) -> String {
     format!("error: can't {verb} {path}: {error}")
 }
 
+/// A note as it is printed.
+pub fn note_of(text: &str) -> String {
+    format!("note: {text}\n")
+}
+
 #[unconfined]
 pub fn note(text: &str) -> Result<(), String> {
-    match io::stderr().write_all(format!("note: {text}\n").as_bytes()) {
+    match io::stderr().write_all(note_of(text).as_bytes()) {
         Ok(()) => Ok(()),
         Err(error) => Err(format!("error: can't print a note: {error}")),
     }

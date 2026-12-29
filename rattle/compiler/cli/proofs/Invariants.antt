@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `write_joined` is a part of `write_executable`.
+-- Changed by the Rattled project: `write_whole` is a part of `write_executable`.
 
 mod invariants {𝓁} where
 pub mod Stored
@@ -10,7 +10,7 @@ pub mod Exports
 pub mod Disk
 pub mod Arguments
 pub from Rattle.cli.crate.invariants.Arguments {𝓁} use arguments-impl-Arguments-a-parse
-pub from Rattle.cli.crate.invariants.Disk {𝓁} use disk-write_joined
+pub from Rattle.cli.crate.invariants.Disk {𝓁} use disk-write_whole
 pub from Rattle.cli.crate.invariants.Exports {𝓁} use
     exports-neighbors, exports-read_chosen, exports-read_directory
 pub from Rattle.cli.crate.invariants.Render {𝓁} use render-error, render-printable

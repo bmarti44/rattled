@@ -1,53 +1,109 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the theorem step waits and answers in the same way.
+// Changed by the Rattled project: it may hold only so much memory, has its crates kept on the disk if it was asked to, takes
+// its first answers from there, and answers only about the text that is there.
 
 //! A build that runs again when it is asked or a file changes, and redoes only what the edits reach.
 //!
 //! Each one gives a fresh build's errors, or a program that behaves like a fresh build's. That is only
 //! tested, so no step that leads to a verdict takes anything from it. `docs/REFERENCE.md` has exceptions.
+//!
+//! It holds everything in memory. Once that is too much, it lets go of all of it, and `apart` goes on. If the cache on the
+//! disk has most crates, `apart` also gives the first answers, until everything is in memory.
 
+use super::again::Starter;
+use super::apart;
 use super::crates::Crate;
 use super::executable::Executable;
 use super::kept::Kept;
 use super::round::{self, Bases};
+use super::saving::Saver;
 use super::specialized::Export;
-use cli::arguments::Arguments;
+use super::turns::Turns;
+use super::waiting::{Reply, milliseconds, pause_after, rest, wait_for_line};
+use crate::memory::Memory;
+use crate::notes;
+use cli::arguments::{Arguments, DiskCache};
+use cli::cache::Note;
+use cli::disk;
 use driver::Scratches;
-use limits::{
-    WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS, WATCH_LONGEST_LOOK_MILLISECONDS,
-    WATCH_PAUSE_MILLISECONDS, WATCH_PAUSE_PER_LOOK,
-};
+use limits::{WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS, WORKER_STACK_BYTES};
+use object::Object;
 use pool::Pool;
-use std::io::{self, Read, Write};
-use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::io;
+use std::sync::Arc;
+use std::thread::{self, Builder};
+use std::time::Duration;
 
+/// `reason` is why this program can't have a cache on the disk, if it can't.
 #[never_panics]
 #[unconfined]
-pub fn run(arguments: &Arguments<'_>, listed: &[Crate<'_>], pool: &Pool) -> Result<(), String> {
+pub fn run(
+    arguments: &Arguments<'_>,
+    listed: &[Crate<'_>],
+    pool: &Pool,
+    memory: &Memory,
+    reason: Option<String>,
+) -> Result<(), String> {
+    // The compiler's own file may be another one later.
+    let starter = Starter::new(arguments).map(|it| Arc::new(it));
     let mut build = Build {
         crates: Vec::new(),
         bases: Bases::new(),
         offered: Vec::new(),
         executable: Executable::new(arguments.output),
+        noted: Vec::new(),
         edited: Vec::new(),
+        saver: Saver::new(arguments, &starter, reason.clone())?,
+        turns: Turns::new(),
     };
     let scratches = Scratches::new();
     for it in listed {
-        let kept = Kept::new(it, arguments, scratches.share());
+        let kept = Kept::new(it, arguments, scratches.share(), memory.clone(), build.turns.clone());
         build.crates.push(Some(kept));
     }
 
-    let outcome = build.serve(arguments, listed, pool);
+    let mut answered = None;
+    if !memory.is_over()
+        && let (DiskCache::On, None, Ok(starter)) = (arguments.disk_cache(), &reason, &starter)
+        && let Some(session) = apart::Session::begin(arguments, starter)?
+    {
+        answered = build.compile_meanwhile(session, arguments, listed, pool, memory, starter);
+    }
+    let outcome = build.serve(arguments, listed, pool, memory, &mut answered);
     let cleaned = build.executable.clean_up();
+    let Some(outcome) = outcome else {
+        cleaned?;
+        build.let_go(pool);
+        disk::note(&farewell(arguments, memory, &reason))?;
+        return match starter {
+            Ok(starter) => apart::run(arguments, &starter, answered),
+            Err(error) => Err(format!("error: this session can't go on, since {error}")),
+        };
+    };
 
     // The process is about to exit, so freeing this would only waste time.
     std::mem::forget(build);
     outcome.and(cleaned)
 }
 
+/// What a session says once when it lets go of the program. `reason` is as in [`run`].
+#[never_panics]
+fn farewell(arguments: &Arguments<'_>, memory: &Memory, reason: &Option<String>) -> String {
+    let way = match (reason, arguments.disk_cache()) {
+        (Some(reason), _) => format!("from nothing, since {reason}"),
+        (None, DiskCache::Off) => String::from("from nothing, since the disk cache is off"),
+        (None, _) => String::from("over the disk cache"),
+    };
+    let limit = memory.limit() >> 20;
+    format!(
+        "this session has reached its limit of {limit} MiB, so from now on a new process makes each build, {way}. That \
+         takes longer. `--session-memory` sets the limit"
+    )
+}
+
 #[derive(Drop)]
+#[partial]
 struct Build {
     /// One for each listed crate. It is missing only while some thread has it.
     crates: Vec<Option<Kept>>,
@@ -55,11 +111,49 @@ struct Build {
     /// What the crates exported when they were last specialized.
     offered: Vec<Export>,
     executable: Executable,
+    /// What there is to say of the last build, apart from what each crate has.
+    noted: Vec<Note>,
     /// The files that were edited last, which are likely to be again: each one's crate and position.
     edited: Vec<(usize, usize)>,
+    saver: Saver,
+    turns: Turns,
 }
 
 impl Build {
+    /// Compiles everything while processes answer each edit. It gives back what has answered, unless somebody waits for an
+    /// answer that no process has given.
+    #[never_panics]
+    #[unconfined]
+    fn compile_meanwhile(
+        &mut self,
+        mut session: apart::Session,
+        arguments: &Arguments<'_>,
+        listed: &[Crate<'_>],
+        pool: &Pool,
+        memory: &Memory,
+        starter: &Starter,
+    ) -> Option<apart::Session> {
+        let (answering, turns) = (&mut session, self.turns.clone());
+        let is_asked = thread::scope(|scope| {
+            // If the system refuses the thread, the next edit waits.
+            let thread = Builder::new()
+                .stack_size(WORKER_STACK_BYTES)
+                .spawn_scoped(scope, move || answering.answer_meanwhile(arguments, starter, &turns, memory));
+            if arguments.watches {
+                self.take_changes(listed, pool);
+            }
+            // An error leaves no object, so the next build comes to it again.
+            let _ = self.objects(arguments, listed, pool);
+            self.turns.end();
+            thread.is_ok_and(|it| it.join())
+        });
+        // Files may have changed since this process read them.
+        round::look(listed, &mut self.crates, pool);
+        if is_asked { None } else { Some(session) }
+    }
+
+    /// It gives nothing if the session holds too much memory. Then the last build has no answer yet. If `answered` is
+    /// there, a process has answered about the text that its last look has found.
     #[never_panics]
     #[unconfined]
     fn serve(
@@ -67,41 +161,83 @@ impl Build {
         arguments: &Arguments<'_>,
         listed: &[Crate<'_>],
         pool: &Pool,
-    ) -> Result<(), String> {
+        memory: &Memory,
+        answered: &mut Option<apart::Session>,
+    ) -> Option<Result<(), String>> {
         // A build skips the dependents of a crate that fails, and those would then look new.
         if arguments.watches {
             self.take_changes(listed, pool);
         }
 
-        loop {
-            let outcome = self.rebuild(arguments, listed, pool);
-            match self.answer_and_wait(&outcome, arguments.watches, listed, pool) {
-                Ok(true) => {}
-                Ok(false) => {
-                    return outcome.map_err(|_| String::from("error: the last build failed"));
+        let mut was_late = false;
+        'builds: loop {
+            self.saver.stop();
+            let has_program = answered.is_some();
+            let outcome = self.make(arguments, listed, pool, has_program);
+            if memory.is_over() {
+                return None;
+            }
+            // Nobody needs an answer about a text that is gone, and an error is one too. This look also finds what was saved
+            // together with the file that began this build.
+            if arguments.watches && self.has_changed(listed, pool, pool) {
+                if std::mem::replace(&mut was_late, true) {
+                    rest();
+                    self.has_changed(listed, pool, pool);
                 }
-                Err(error) => return Err(format!("error: can't use a standard stream: {error}")),
+                *answered = None;
+                continue;
+            }
+            was_late = false;
+            let outcome = if has_program && outcome.is_err() {
+                self.executable.set_aside().and(outcome)
+            } else {
+                outcome
+            };
+            let reply = self.reply_to(arguments, outcome);
+            let is_said = match answered.take() {
+                Some(mut session) => session.has_said(&reply),
+                None => false,
+            };
+            match self.answer_and_wait(&reply, is_said, arguments, listed, pool) {
+                Ok(true) => {}
+                Ok(false) if reply.is_built => {
+                    self.saver.finish();
+                    return Some(Ok(()));
+                }
+                Ok(false) => return Some(Err(String::from("error: the last build failed"))),
+                Err(error) => return Some(Err(format!("error: can't use a standard stream: {error}"))),
             }
         }
     }
 
-    /// Gives `false` once the input has ended.
+    /// Gives `false` once the input has ended. If a process has said the same already, this says nothing, and that process
+    /// has also left everything on the disk.
     #[never_panics]
     #[unconfined]
     fn answer_and_wait(
         &mut self,
-        outcome: &Result<(), String>,
-        watches: bool,
+        reply: &Reply,
+        is_said: bool,
+        arguments: &Arguments<'_>,
         listed: &[Crate<'_>],
         pool: &Pool,
     ) -> io::Result<bool> {
-        answer(outcome, "")?;
-        if !watches {
-            return wait_for_line();
+        if !is_said {
+            reply.print(arguments)?;
+            if reply.is_built {
+                self.saver.note_build();
+            }
+        }
+        if arguments.watches {
+            self.wait_for_change(listed, pool);
+            return Ok(true);
         }
 
-        self.wait_for_change(listed, pool);
-        Ok(true)
+        let has_line = wait_for_line()?;
+        if has_line {
+            round::look(listed, &mut self.crates, pool);
+        }
+        Ok(has_line)
     }
 
     #[never_panics]
@@ -111,10 +247,10 @@ impl Build {
         let alone = pool.alone();
         loop {
             let start = milliseconds();
-            round::look(listed, &mut self.crates, &alone);
-            if self.take_changes(listed, pool) {
+            if self.has_changed(listed, &alone, pool) {
                 return;
             }
+            self.saver.go_on();
             if self.pause(pause_after(milliseconds().saturating_sub(start)))
                 && self.take_changes(listed, pool)
             {
@@ -123,18 +259,28 @@ impl Build {
         }
     }
 
+    /// Looks at all files with the first pool, and reads what has changed with the other one.
+    #[never_panics]
+    #[unconfined]
+    fn has_changed(&mut self, listed: &[Crate<'_>], looking: &Pool, pool: &Pool) -> bool {
+        round::look(listed, &mut self.crates, looking);
+        self.take_changes(listed, pool)
+    }
+
     /// It ends early, and says so, if a file that was edited lately has other times.
     #[never_panics]
     #[unconfined]
     fn pause(&mut self, milliseconds: u64) -> bool {
         for _glance in 0..milliseconds / WATCH_GLANCE_MILLISECONDS {
             let _ = thread::try_sleep(Duration::from_millis(WATCH_GLANCE_MILLISECONDS));
+            let mut has_moved = false;
             for &(position, file) in &self.edited {
-                if let Some(Some(kept)) = self.crates.get_mut(position)
-                    && kept.sources.glance_at(file)
-                {
-                    return true;
+                if let Some(Some(kept)) = self.crates.get_mut(position) {
+                    has_moved |= kept.sources.glance_at(file);
                 }
+            }
+            if has_moved {
+                return true;
             }
         }
         false
@@ -146,6 +292,7 @@ impl Build {
     fn take_changes(&mut self, listed: &[Crate<'_>], pool: &Pool) -> bool {
         let mut has_changed = false;
         for it in listed {
+            self.turns.wait();
             if let Some(Some(kept)) = self.crates.get_mut(it.position) {
                 has_changed |= kept.look_for_changes(it, pool);
                 if let Some(file) = kept.sources.take_edited() {
@@ -156,39 +303,74 @@ impl Build {
         has_changed
     }
 
+    /// What there is to say of a build: its errors, or notes on the code that was made since the last program. As in a new
+    /// process, there are no notes beside an error.
+    #[never_panics]
+    fn reply_to(&mut self, arguments: &Arguments<'_>, outcome: Result<(), String>) -> Reply {
+        if let Err(errors) = outcome {
+            return Reply {
+                is_built: false,
+                words: format!("{errors}\n").into_bytes(),
+            };
+        }
+        let mut noted = Vec::new();
+        for kept in self.crates.iter_mut().flatten() {
+            noted.append(&mut kept.take_notes());
+        }
+        noted.append(&mut self.noted);
+
+        let mut words = String::new();
+        for line in notes::chosen(&noted, arguments.wants_notes()) {
+            words.push_str(&disk::note_of(line));
+        }
+        words.push_str(&disk::note_of(super::UNPROVED));
+        Reply {
+            is_built: true,
+            words: words.into_bytes(),
+        }
+    }
+
+    /// If a process has just made the program from the same text, that one keeps its place until this one takes it.
     #[never_panics]
     #[unconfined]
-    fn rebuild(
+    fn make(
         &mut self,
         arguments: &Arguments<'_>,
         listed: &[Crate<'_>],
         pool: &Pool,
+        has_program: bool,
     ) -> Result<(), String> {
-        self.executable.set_aside()?;
+        if !has_program {
+            self.executable.set_aside()?;
+        }
 
-        let objects = round::run(
+        let objects = self.objects(arguments, listed, pool)?;
+        let outcome = self.executable.link(objects, arguments, pool);
+        if outcome.is_err() && self.forget_patched() {
+            let objects = self.objects(arguments, listed, pool)?;
+            return self.executable.link(objects, arguments, pool);
+        }
+        outcome
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn objects(
+        &mut self,
+        arguments: &Arguments<'_>,
+        listed: &[Crate<'_>],
+        pool: &Pool,
+    ) -> Result<Vec<Arc<Object>>, String> {
+        self.noted = Vec::new();
+        round::run(
             listed,
             &mut self.crates,
             &mut self.bases,
             &mut self.offered,
+            &mut self.noted,
             arguments,
             pool,
-        )?;
-        let outcome = self.executable.link(objects, arguments, pool);
-        if outcome.is_err() && self.forget_patched() {
-            let objects = round::run(
-                listed,
-                &mut self.crates,
-                &mut self.bases,
-                &mut self.offered,
-                arguments,
-                pool,
-            )?;
-            self.executable.link(objects, arguments, pool)?;
-        } else {
-            outcome?;
-        }
-        super::note_unproved()
+        )
     }
 
     /// Copies that nothing wants any more may be to blame for a failed link.
@@ -200,6 +382,25 @@ impl Build {
         }
         has_any
     }
+
+    /// Gives all memory back that it can.
+    #[never_panics]
+    #[unconfined]
+    fn let_go(self, pool: &Pool) {
+        let Build {
+            crates,
+            bases,
+            offered,
+            executable,
+            ..
+        } = self;
+        parallel::drop_all(pool, crates);
+        drop(bases);
+        drop(offered);
+        drop(executable);
+        pool.dismiss_workers();
+        std::alloc::release_kept();
+    }
 }
 
 #[never_panics]
@@ -207,47 +408,4 @@ fn remember(edited: &mut Vec<(usize, usize)>, file: (usize, usize)) {
     edited.retain(|it| *it != file);
     edited.insert(0, file);
     edited.truncate(WATCH_GLANCE_FILES);
-}
-
-/// Unlike `Instant::now`, this can't abort. But the time of day may jump.
-#[never_panics]
-#[unconfined]
-fn milliseconds() -> u64 {
-    match UNIX_EPOCH.try_elapsed() {
-        Ok(time) => u64::try_from(time.as_millis()).unwrap_or(0),
-        Err(_) => 0,
-    }
-}
-
-#[never_panics]
-fn pause_after(look: u64) -> u64 {
-    let counted = look.min(WATCH_LONGEST_LOOK_MILLISECONDS);
-    let pause = counted.saturating_mul(WATCH_PAUSE_PER_LOOK);
-    pause.max(WATCH_PAUSE_MILLISECONDS)
-}
-
-/// `beside` stands in the line of the result, after it.
-#[never_panics]
-#[unconfined]
-pub(crate) fn answer(outcome: &Result<(), String>, beside: &str) -> io::Result<()> {
-    match outcome {
-        Ok(()) => io::stdout().write_all(format!("ok{beside}\n").as_bytes())?,
-        Err(report) => {
-            io::stderr().write_all(format!("{report}\n").as_bytes())?;
-            io::stdout().write_all(format!("failed{beside}\n").as_bytes())?;
-        }
-    }
-    Ok(())
-}
-
-#[never_panics]
-#[unconfined]
-pub(crate) fn wait_for_line() -> io::Result<bool> {
-    let mut byte = [0u8];
-    while byte[0] != b'\n' {
-        if io::stdin().read(&mut byte)? == 0 {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
