@@ -39,6 +39,7 @@ import tests  # noqa: E402
 class Scripts(unittest.TestCase):
     def test_an_early_image_counts_only_with_the_fresh_sources(self):
         script = (CI / "get-compiler").read_text()
+        prepare = script[script.index("toolchain_ready=") : script.index("# The image for the two files")]
         both = script[script.index("begin_comparison() {") : script.index("# stage NUMBER BUILDER")]
         stand_ins = r"""
             set -euo pipefail
@@ -46,7 +47,8 @@ class Scripts(unittest.TestCase):
             echo old > build/kept/antt
             echo exit 0 > bootstrap/mounts/generate.sh
             chmod +x bootstrap/mounts/generate.sh
-            workspace=build/work image=build/result musl=target
+            workspace=build/work image=build/result musl=target quick=(quick)
+            SECONDS=500
             same() { [ "$case" = warm ]; }
             : "${BASHPID:=$}"
             renice() { :; }
@@ -55,10 +57,15 @@ class Scripts(unittest.TestCase):
                 mkdir -p "$(dirname "$2")"
                 cp "$1" "$2"
             }
-            rustup() { :; }
-            cargo() { :; }
+            rustup() {
+                echo "$*" >> installed
+                if [ "$case" = unavailable ]; then return 35; fi
+            }
+            cargo() { grep -q "target add $musl" installed; }
             lay_out_image() { :; }
-            cargo_builds_antt() {
+            build_antt() {
+                echo built >> build/built
+                if [ "$case" = slow ] && [ ! -f build/started ]; then return 36; fi
                 mkdir -p build/cargo/release
                 echo fresh > build/cargo/release/antt
                 if [ "$case" = broken ]; then return 31; fi
@@ -84,14 +91,32 @@ class Scripts(unittest.TestCase):
                 fi
             }
             build_image() {
+                if [ "$case" = slow ]; then sleep 0.2; fi
+                touch build/started
                 echo 'Compiling antt-facade '
                 mkdir -p "$CARGO_TARGET_DIR/$musl/release"
                 echo early > "$CARGO_TARGET_DIR/$musl/release/image"
                 if [ "$case" = failed ]; then return 34; fi
             }
-            make_image() { echo ordinary > "$image"; }
+            make_image() {
+                if ! same build/inputs; then cargo_builds_antt; fi
+                echo ordinary > "$image"
+            }
         """
-        for case in ("same", "changed", "refused", "partial", "failed", "broken", "warm", "release", "trial", "finished"):
+        for case in (
+            "same",
+            "slow",
+            "changed",
+            "refused",
+            "partial",
+            "failed",
+            "broken",
+            "unavailable",
+            "warm",
+            "release",
+            "trial",
+            "finished",
+        ):
             mode = case if case in ("release", "trial", "finished") else "compare"
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
@@ -99,20 +124,24 @@ class Scripts(unittest.TestCase):
                 (root / "rattle").mkdir()
                 build = root / "rattle/build"
                 done = subprocess.run(
-                    ["bash", "-c", textwrap.dedent(stand_ins) + both],
+                    ["bash", "-c", textwrap.dedent(stand_ins) + prepare + both],
                     cwd=root / "rattle",
                     env=dict(os.environ, case=case, mode=mode),
                     capture_output=True,
                     timeout=15,
                 )
-                self.assertEqual(done.returncode, 31 if case == "broken" else 0, done.stderr)
-                if case == "broken":
+                expected = {"broken": 31, "unavailable": 35}.get(case, 0)
+                self.assertEqual(done.returncode, expected, done.stderr)
+                self.assertFalse(list(build.glob("compare.*")))
+                if case not in ("warm", "unavailable"):
+                    self.assertEqual((root / "antt/installed").read_text(), "toolchain install\ntarget add target\n")
+                    self.assertEqual((build / "built").read_text(), "built\n")
+                if expected:
                     self.assertFalse((build / "result").exists())
                     continue
-                self.assertEqual((build / "result").read_text().strip(), "early" if case == "same" else "ordinary")
+                self.assertEqual((build / "result").read_text().strip(), "early" if case in ("same", "slow") else "ordinary")
                 self.assertEqual((build / "stage2/input").read_text(), "verified\n")
                 self.assertFalse((build / "stage2/partial").exists())
-                self.assertFalse(list(build.glob("compare.*")))
 
     def test_an_interrupt_stops_the_image_and_the_busy_stage(self):
         boot = (CI.parents[1] / "rattle/bootstrap.sh").read_text(encoding="utf-8")
