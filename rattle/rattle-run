@@ -17,6 +17,10 @@
 # --only can stand there several times. A PREFIX has - for ::, as in lists-find. It also proves the functions that those
 # call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
 #
+# Experiment for a complete build with --output and --disk-cache=off. With --suggested-proofs FILE, the theorem
+# step checks sums of its own arithmetic constraints suggested by FILE. With --save-proofs NEW, it writes this
+# run's sums to a new file beside the output, only after the whole build passes. Use a frozen copy of the sources.
+#
 # It keeps AnTT's files of the proof of the program's functions, for the next run of the same program with the same compiler,
 # also with -O3 after one without, since that only changes what comes after this proof. AnTT takes those again whose text and
 # all that they read is as it was, and no kernel checks them a second time. They lie in ~/.cache/rattled/kept, or below
@@ -35,9 +39,11 @@ set -euo pipefail
 # but the theorem of a proved one covers its start, so that can't. Both need the processor that the compiler asks for.
 for it in 0 1 2; do [ -e "/dev/fd/$it" ] || eval "exec $it<> /dev/null"; done
 
+proofs_in='' proofs_out=''
 usage() {
   echo "usage: rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]
        rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM" >&2
+  echo "       rattle-run --disk-cache=off [--suggested-proofs FILE] [--save-proofs NEW] --output FILE PROGRAM" >&2
   exit 2
 }
 
@@ -54,6 +60,16 @@ while [[ ${1:-} == --* || ${1:-} == -O* ]]; do
       only+=(--only "$2")
       shift
       ;;
+    --suggested-proofs)
+      [ -z "$proofs_in" ] && [ -n "${2:-}" ] || usage
+      proofs_in=$2
+      shift
+      ;;
+    --save-proofs)
+      [ -z "$proofs_out" ] && [ -n "${2:-}" ] || usage
+      proofs_out=$2
+      shift
+      ;;
     --output)
       [ -n "${2:-}" ] || usage
       output=$2
@@ -66,6 +82,27 @@ done
 [ $# != 0 ] || usage
 program=$1
 shift
+if [ -n "$proofs_in$proofs_out" ]; then
+  if [ -z "$proved" ] || [ -n "$keeps" ] || [ -z "$output" ] || [ ${#only[@]} != 0 ] || [ $# != 0 ]; then
+    echo "error: arithmetic proofs need a full proved build with --disk-cache=off and --output, with no program arguments" >&2
+    exit 2
+  fi
+  if [[ -n $proofs_in && ($output == "$proofs_in" || $output -ef $proofs_in) ]]; then
+    echo "error: the output would replace the file of arithmetic proofs" >&2
+    exit 2
+  fi
+  if [ -n "$proofs_out" ]; then
+    # Both files will be linked from the build folder without replacing another file.
+    here=$(dirname -- "$output")
+    there=$(dirname -- "$proofs_out")
+    if [[ ! $here -ef $there || -e $proofs_out || -L $proofs_out || $proofs_out == */ ||
+      ${proofs_out##*/} == rattle || ${proofs_out##*/} == rattle.dylib ||
+      ${output##*/} == "${proofs_out##*/}" || $proofs_out =~ \.(rt|rs|antt)$ ]]; then
+      echo "error: --save-proofs needs a new file beside the output, with a different name and no source extension" >&2
+      exit 2
+    fi
+  fi
+fi
 if [ ${#only[@]} != 0 ]; then
   if [ -z "$proved" ] || [ -n "$output" ] || [ ${#level[@]} != 0 ] || [ $# != 0 ]; then
     echo "error: --only makes no program, so of the other options it takes only --explain" >&2
@@ -204,6 +241,24 @@ else
     done
   }
 
+  # Protect the exchange across runs independently of the user's local cache.
+  proof_inputs() {
+    local it
+    if [ -d "$program" ]; then
+      for it in src specs proofs lemmas; do
+        if [ -e "$program/$it" ]; then state_of "$program/$it" || return 1; fi
+      done
+    else
+      state_of "$program"
+    fi
+  }
+  arithmetic=()
+  if [ -n "$proofs_in$proofs_out" ]; then
+    inputs_before=$(proof_inputs | "${hash[@]}")
+    [ -z "$proofs_in" ] || arithmetic+=(--suggested-proofs "$proofs_in")
+    [ -z "$proofs_out" ] || arithmetic+=(--save-proofs "$work/arithmetic.proofs")
+  fi
+
   # The Bazel rules give the steps the same names (antt_name in bazel/proofs.bzl).
   files=()
   if [ -d "$program" ]; then
@@ -289,7 +344,7 @@ link or somebody else's, or gives others a right" >&2
     exit
   fi
   # Proofs that hold wherever a function lies are found again after an edit above it. Without kept files they gain nothing.
-  prove ${keeps:+--keeps-proofs}
+  prove ${keeps:+--keeps-proofs} ${arithmetic[@]+"${arithmetic[@]}"}
   keep
   for file in "${theorems[@]}"; do
     [ -s "$file" ] || {
@@ -302,10 +357,28 @@ link or somebody else's, or gives others a right" >&2
     "${theorems[@]}" "$work/$name.theorem"
   tools_same
   mv -- "$work/$name.verdict" "$work/$name"
+  if [ -n "$proofs_in$proofs_out" ]; then
+    if ! inputs_after=$(proof_inputs | "${hash[@]}") || [ "$inputs_after" != "$inputs_before" ]; then
+      echo "error: the sources changed during the check of arithmetic proofs" >&2
+      exit 1
+    fi
+    if [ -n "$proofs_out" ]; then
+      # No old proofs may be replaced, including when two callers have chosen the same name.
+      # Do not let ln follow a directory link at the requested destination.
+      link=(ln -T --)
+      [ "$(uname -s)" != Darwin ] || link=(/bin/ln -h --)
+      "${link[@]}" "$work/$name" "$output"
+      if [[ -e $proofs_out || -L $proofs_out ]] || ! "${link[@]}" "$work/arithmetic.proofs" "$proofs_out"; then
+        if [ "$output" -ef "$work/$name" ]; then rm -f -- "$output"; fi
+        echo "error: cannot publish arithmetic proofs at $proofs_out" >&2
+        exit 1
+      fi
+    fi
+  fi
   echo "rattle-run: proved that each function of $name is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts." >&2
 fi
 if [ -n "$output" ]; then
-  mv -- "$work/$name" "$output"
+  [ -n "$proofs_out" ] || mv -- "$work/$name" "$output"
   exit
 fi
 

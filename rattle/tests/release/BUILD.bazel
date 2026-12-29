@@ -39,3 +39,23 @@ logic_test(
     ("kept_test", "large", [], []),
     ("kept_in_full_test", "enormous", ["all"], ["manual"]),
 ]]
+
+logic_test(
+    name = "suggestion_options_test",
+    size = "small",
+    data = ["//:rattle-run"],
+    program = "suggestion_options.sh",
+)
+
+# The experiment rechecks the logic on each invocation and needs the full proof of the library.
+logic_test(
+    name = "suggestions_test",
+    size = "enormous",
+    compiler = "//bazel:rattle",
+    data = [
+        "//:rattle-run",
+        "//bazel:release",
+    ],
+    program = "suggestions.sh",
+    tags = ["manual", "cpu:4"],
+)
