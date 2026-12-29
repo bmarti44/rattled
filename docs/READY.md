@@ -38,6 +38,7 @@ No gap that blocks production is open. Every row in `docs/KNOWN_PROBLEMS.md` is 
 Under the operating conditions that each target lists, safe code can't corrupt memory in any build, unless someone chose `--unchecked`.
 
 - **Evidence:** tests, of two kinds. The first are the tests of programs without proofs, with the memory faults that we know among them, and those in the interpreter, which stops at each undefined step. The second are the nights' programs that go wrong on purpose, such as by a bad index. Each may only return, panic with a message or run out of memory.
+- On macOS the release has to show which tests actually ran in each part. Among them must be the tests of [checks without proofs](../rattle/tests/unproved/checks.sh), of [what needs permission without a proof](../rattle/tests/unproved/permission.sh), and tests in the interpreter.
 - **It doesn't show** that there is no other fault. The first kind only knows faults that somebody found. The second only draws what its generator can write, and runs on x86-64 Linux alone. A review that found nothing is no evidence, and what a review finds is a row of the list. Only for a proved program is this a theorem.
 - **Check it:** `bazelisk test //tests/unproved/...` in `rattle`, and `gh workflow run random-tests.yml` in a fork.
 
@@ -62,7 +63,7 @@ Each release is rebuilt from source to the same bytes and signed, and upstream's
 Every test that applies to a target passes on it, also with the optimizing generator.
 
 - **Evidence:** tests. One run has everything for x86-64 Linux, with the proofs of the compiler's own crates. The release's run has those on ARM64 machines, with Linux and with macOS. Both have to have passed on `main` too, on that commit or on an earlier one with the same code.
-- **It doesn't show** what no test asks. [One list](../rattle/targets/aarch64-linux/tests/missing.txt) names the tests that can't pass on ARM64 Linux.
+- **It doesn't show** what no test asks. There are lists of tests that can't pass on [ARM64 Linux](../rattle/targets/aarch64-linux/tests/missing.txt) and on [macOS](../rattle/targets/aarch64-macos/tests/missing.txt). A refusal or a test left out doesn't count as a passing run.
 - **Check it:** `bazelisk test --define checked=off //...` and `bazelisk test //compiler:proved //compiler:verdicts` in `rattle`
 
 ### 6

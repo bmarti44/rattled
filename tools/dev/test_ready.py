@@ -33,6 +33,8 @@ COMPILED, TESTS, RELEASE, PROJECTS, SPEED, FAULTS, NIGHT = 1, 2, 3, 4, 5, 6, 100
 MACOS, ARM = ready.merge.NATIVE
 RUNS = [COMPILED, TESTS, RELEASE, PROJECTS, SPEED, FAULTS, *range(NIGHT, NIGHT + ready.NIGHTS)]
 PASSED = {"status": "PASSED"}
+CHECKS, PERMISSION = "//tests/unproved:checks_test", "//tests/unproved:permission_test"
+INTERPRETED = ["//tests/library/bits:single_ones_interpreter_test", "//tests/library/collections:comparing_interpreter_test"]
 PROBLEMS = [
     {"id": "A1", "problem": "A limit", "blocks_1.0": "no", "status": "limit", "closed_by": "its reason"},
     {"id": "A2", "problem": "Mended", "blocks_1.0": "yes", "status": "fixed", "closed_by": "a test"},
@@ -95,6 +97,15 @@ class Pretended:
         proved += "".join(f",macos / {job}" for job in native[MACOS]) + "".join(f",arm64 / {job}" for job in native[ARM])
         kinds = ("programs", "others", "variants")
         arm64 = {f"{kind}-1-1": {f"results-{kind}-1-1.json": results} for kind in kinds}
+        left, refused = "//tests/config:large_data_test", "//tests/arrays/large:large_test"
+        for i, labels in enumerate(([CHECKS, PERMISSION], [*INTERPRETED]), 1):
+            proved += f",macos / tests (programs {i}/2)"
+            ran = {"group": "programs", "part": f"{i}/2", "all": [CHECKS, PERMISSION, *INTERPRETED, left, refused]}
+            ran |= {"once": labels, "never": [left] if i == 1 else [], "refused": [refused] if i == 2 else []}
+            arm64[f"mac-tests-programs-{i}-2"] = {
+                f"ran-programs-{i}.json": ran,
+                f"results-programs-{i}.json": {label: PASSED | {"runs": 1} for label in labels},
+            }
         self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}} | arm64)
         for job in self.jobs[RELEASE]:
             if job["name"].endswith(" / compiler"):
@@ -217,7 +228,11 @@ class Ready(unittest.TestCase):
         self.assertNotIn("](../", text)
         twice = "8 jobs of macos.yml passed both in Run 3 (release.yml) and in run 70 (macos.yml) on main"
         only = "antt-build, antt-tests (1), antt-tests (2), antt-tests (3), pack-macos (1), pack-macos (2)"
+        only += ", tests (programs 1/2), tests (programs 2/2)"
         self.assertIn(f"{twice}, and only in the first {only};", text)
+        self.assertIn("2 tests without proofs on macOS passed", text)
+        self.assertIn("2 interpreter tests on macOS passed", text)
+        self.assertIn("4 tests that run a program on macOS passed", text)
         self.assertEqual(github.fresh, ["arm64 / compiler", "macos / compiler"])
         self.assertIn("5 systems installed the files and proved and ran programs offline", text)
         self.assertEqual(github.offline, sorted(job["name"] for job in github.jobs[RELEASE] if job["name"].startswith("try ")))
@@ -229,7 +244,8 @@ class Ready(unittest.TestCase):
         missing, _ = self.judged(copy.deepcopy(self.good), later=True)
         self.assertEqual(missing, ready.LATER)
         # Whoever takes one away names the computation that replaces it.
-        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {2: 1, 3: 2, 4: 1, 5: 2, 6: 1, 8: 2})
+        # on_mac reads the results for condition 2. Condition 5 still lacks tests that run no program.
+        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {3: 2, 4: 1, 5: 2, 6: 1, 8: 2})
         self.assertTrue(all("Phase" in one for troubles in missing.values() for one in troubles))
 
     def test_a_release_needs_a_fresh_build_for_each_arm_target(self):
@@ -252,7 +268,7 @@ class Ready(unittest.TestCase):
                     else:
                         trial["steps"][0]["conclusion"] = "skipped"
                     failed, _ = self.judged(github)
-                    self.assertEqual(set(failed), {5})
+                    self.assertEqual(set(failed), {2, 5} if name == "macos" else {5})
                     self.assertTrue(any(job in reason for reason in failed[5]))
 
     def test_every_system_has_to_prove_programs_with_the_release_it_installed(self):
@@ -291,12 +307,99 @@ class Ready(unittest.TestCase):
                         else:
                             github.last_jobs[number].remove(name)
                         failed, _ = self.judged(github)
-                        self.assertEqual(set(failed), {5})
+                        needs_mac = release and number == 70 and name in ("compiler", "all-tests")
+                        self.assertEqual(set(failed), {2, 5} if needs_mac else {5})
                         self.assertTrue(any(name in reason for reason in failed[5]))
         github = copy.deepcopy(self.good)
         github.last_jobs[70].append("antt-tests (1)")
         failed, _ = self.judged(github)
         self.assertTrue(any("antt-tests (3)" in reason for reason in failed[5]))
+
+    def test_each_mac_part_has_the_passing_runs_it_says_it_has(self):
+        for trouble, words in [
+            ("skipped", "macos / tests (programs 1/2)"),
+            ("gone", "lacks a part"),
+            ("expired", "any more"),
+            ("no list", "lacks the list"),
+            ("no results", "lacks the list"),
+            ("bad file", "unreadable results"),
+            ("no refusals listed", "lacks the list"),
+            ("other", "another part's list"),
+            ("other group", "another part's list"),
+            ("different", "divides different tests"),
+            ("extra", "other results"),
+            ("missing", "other results"),
+            ("twice", "each Mac test once"),
+            ("unaccounted", "each Mac test once"),
+            ("zero", "no passing run"),
+            ("no count", "no passing run"),
+            ("built", "no passing run"),
+            ("failed", "no passing run"),
+        ]:
+            with self.subTest(trouble=trouble):
+                github = copy.deepcopy(self.good)
+                name = "mac-tests-programs-1-2"
+                part = github.artifacts[RELEASE][name]
+                ran, results = part["ran-programs-1.json"], part["results-programs-1.json"]
+                if trouble == "skipped":
+                    next(job for job in github.jobs[RELEASE] if "tests (programs 1/2)" in job["name"])["conclusion"] = "skipped"
+                elif trouble == "gone":
+                    del github.artifacts[RELEASE][name]
+                elif trouble == "expired":
+                    github.artifacts[RELEASE][name] = None
+                elif trouble == "no list":
+                    del part["ran-programs-1.json"]
+                elif trouble == "no results":
+                    del part["results-programs-1.json"]
+                elif trouble == "bad file":
+                    part["ran-programs-1.json"] = "{"
+                elif trouble == "no refusals listed":
+                    del ran["refused"]
+                elif trouble == "other":
+                    ran["part"] = "2/2"
+                elif trouble == "other group":
+                    ran["group"] = "others"
+                elif trouble == "different":
+                    ran["all"].pop()
+                elif trouble == "extra":
+                    results[INTERPRETED[0]] = PASSED | {"runs": 1}
+                elif trouble == "missing":
+                    del results[CHECKS]
+                elif trouble == "twice":
+                    ran["once"].append(INTERPRETED[0])
+                    results[INTERPRETED[0]] = PASSED | {"runs": 1}
+                elif trouble == "unaccounted":
+                    ran["never"].clear()
+                elif trouble == "zero":
+                    results[CHECKS]["runs"] = 0
+                elif trouble == "no count":
+                    del results[CHECKS]["runs"]
+                else:
+                    results[CHECKS]["status"] = trouble.upper()
+                missing, _ = self.judged(github)
+                self.assertEqual(set(missing), {2, 5})
+                for row in missing.values():
+                    self.assertTrue(any(words in reason for reason in row), row)
+
+    def test_other_tests_on_a_mac_cannot_stand_in_for_its_memory_checks(self):
+        for labels in ([CHECKS], [PERMISSION], INTERPRETED):
+            with self.subTest(labels=labels):
+                github = copy.deepcopy(self.good)
+                i = 2 if labels == INTERPRETED else 1
+                part = github.artifacts[RELEASE][f"mac-tests-programs-{i}-2"]
+                ran, results = part[f"ran-programs-{i}.json"], part[f"results-programs-{i}.json"]
+                for label in labels:
+                    ran["once"].remove(label)
+                    ran["never"].append(label)
+                    del results[label]
+                if not results:
+                    other = ran["refused"].pop()
+                    ran["once"].append(other)
+                    results[other] = PASSED | {"runs": 1}
+                missing, _ = self.judged(github)
+                self.assertEqual(set(missing), {2})
+                wanted = "interpreter tests" if labels == INTERPRETED else labels[0]
+                self.assertTrue(any(wanted in reason for reason in missing[2]), missing)
 
     def test_each_trouble_is_named_in_its_rows(self):
         def change(kind, number, *place, **values):
@@ -436,7 +539,7 @@ class Ready(unittest.TestCase):
                 "a release without the word on all of a Mac's tests",
                 lambda it: it.jobs.update({RELEASE: [job for job in it.jobs[RELEASE] if job["name"] != "macos / all-tests"]}),
                 {},
-                {5},
+                {2, 5},
                 "lacks the job `macos / all-tests`",
             ),
             ("a failed test", failed, {}, tests, "1 of 5 targets"),

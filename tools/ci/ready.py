@@ -61,15 +61,13 @@ TRIALS = {
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
 LATER = {
-    2: ["No result of the tests for memory faults on macOS is read here (Phase 6)"],
     3: [
         "No verdict of a whole program on macOS (Phase 7) or on ARM64 Linux (Phase 8) is read here",
         "Programs with threads have a verdict on macOS and ARM64 Linux only from a checkout (Phase 9)",
     ],
     4: ["A release's recheck doesn't cover ARM64 or macOS (Phases 7 and 8)"],
     5: [
-        "The tests that run no program, such as those of proofs and errors, don't run on macOS, "
-        "and no result of the others is read here (Phase 6)",
+        "The tests that run no program, such as those of proofs and errors, don't run on macOS (Phase 6)",
         "No compiler for ARM64 has the optimizing generator (Phase 10, step 1)",
     ],
     6: ["No Mac with System Integrity Protection on has tried the files, and GitHub's have it off (Phase 7)"],
@@ -282,6 +280,59 @@ class Report:
             row.needs(parts == {count}, f"{run.name} lacks a part of `{kind}`")
         return self.results(row, run, names) or {}
 
+    def on_mac(self, row):
+        """The programs a release tested on a Mac. Each part says which ones it ran, refused or left out."""
+        run = self.run(row, "release.yml")
+        if not run:
+            return {}
+        compiler = "macos / compiler"
+        green = row.needs(compiler in run.fresh, f"{run.name} lacks a fresh build in `{compiler}`")
+        count = sum(job.startswith("macos / tests (programs ") for job in run.jobs)
+        parts = range(1, count + 1)
+        for job in ["macos / all-tests", *(f"macos / tests (programs {i}/{count})" for i in parts)]:
+            green &= row.needs(run.jobs.get(job) == "success", f"{run.name} lacks the job `{job}`")
+        names = {name for name in run.artifacts if name.startswith("mac-tests-programs-")}
+        complete = count and names == {f"mac-tests-programs-{i}-{count}" for i in parts}
+        if not row.needs(complete, f"{run.name} lacks a part of the tests on macOS") or not green:
+            return {}
+        found, every, seen = {}, None, Counter()
+        for i in parts:
+            name = f"mac-tests-programs-{i}-{count}"
+            folder = run.artifact(name)
+            files = [folder / f"{what}-programs-{i}.json" for what in ("ran", "results")]
+            if not row.needs(all(file.is_file() for file in files), f"{run.name} lacks the list or results in `{name}`"):
+                return {}
+            try:
+                ran, results = (json.loads(file.read_text(encoding="utf-8")) for file in files)
+            except ValueError:
+                row.needs(False, f"{run.name} has unreadable results in `{name}`")
+                return {}
+            valid = isinstance(results, dict) and isinstance(ran, dict)
+            for kind in ("all", "once", "refused", "never"):
+                valid = valid and isinstance(ran.get(kind), list) and all(isinstance(label, str) for label in ran[kind])
+            if not row.needs(valid, f"{run.name} lacks the list or results in `{name}`"):
+                return {}
+            same = ran.get("group") == "programs" and ran.get("part") == f"{i}/{count}"
+            if not row.needs(same, f"{run.name} has another part's list in `{name}`"):
+                return {}
+            if every is None:
+                every = ran["all"]
+            if not row.needs(every and ran["all"] == every, f"{run.name} divides different tests in `{name}`"):
+                return {}
+            for kind in ("once", "refused", "never"):
+                seen.update(ran[kind])
+            if not row.needs(results and set(ran["once"]) == results.keys(), f"{run.name} has other results in `{name}`"):
+                return {}
+            for label, result in results.items():
+                runs = result.get("runs") if isinstance(result, dict) else None
+                passed = type(runs) is int and runs > 0 and result.get("status") == "PASSED"
+                if not row.needs(passed, f"{run.name} has no passing run of `{label}` in `{name}`"):
+                    return {}
+            found.update(results)
+        if not row.needs(seen == dict.fromkeys(every, 1), f"{run.name} didn't account for each Mac test once"):
+            return {}
+        return found
+
     def rounds(self, row, workflow, called, antt):
         """The release ran all jobs of this workflow. Its last run on main has to be green too, with the same code: a test with
         threads or a clock can pass once by luck."""
@@ -412,6 +463,11 @@ class Report:
         known = r"^//tests/unproved\b|_interpreter_test$"
         self.count(row, "tests without proofs or in the interpreter, on x86-64 Linux,", self.tests(row), known)
         self.count(row, "of them, on ARM64 Linux,", self.on_arm(row), known)
+        if found := self.on_mac(row):
+            for label in ("//tests/unproved:checks_test", "//tests/unproved:permission_test"):
+                row.needs(label in found, f"No result of `{label}` on macOS")
+            self.count(row, "tests without proofs on macOS", found, r"^//tests/unproved\b")
+            self.count(row, "interpreter tests on macOS", found, r"_interpreter_test$")
         wrong_on_purpose = 0
         for night in self.nights(row):
             for file in (file for folder in night for file in folder.rglob("result.json")):
@@ -456,6 +512,8 @@ class Report:
         if run := self.run(row, "tests.yml"):
             row.needs(run.gate and {*run.gate} == {"success"}, f"{run.name} left out AnTT's own tests")
         self.count(row, "tests on ARM64 Linux", self.on_arm(row), "")
+        if found := self.on_mac(row):
+            row.facts.append(f"{len(found)} tests that run a program on macOS passed")
         macos, arm64 = merge.NATIVE
         self.rounds(row, macos, "macos / ", "antt-tests")
         self.rounds(row, arm64, "arm64 / ", "antt")
