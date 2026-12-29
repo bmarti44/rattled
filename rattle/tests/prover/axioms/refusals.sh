@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other. The logic comes
+# as the build checked it.
 
 # A proof uses only the axioms that its step names, every step above has to name them, and the verdict lists them.
 source "$(dirname "$0")/../steps.sh"
@@ -63,6 +64,9 @@ pub trait Small { ghost is_small: { 1 ≤ 9 }; }
 impl Small for u8 {}' > "$work/lib.rt"
 echo 'fn main() -> u8 { 7 }' > "$work/app.rt"
 step interface lib "$work/lib.rt"
+
+cp -RL "$CHECKED_LOGIC/." "$work/lib.logic" # so that this checks only the added library
+chmod -R u+w "$work/lib.logic"
 
 refused 'rests on the axiom `Added.postulate`' step logic lib "${logic[@]}" "${lem[@]}"
 refused 'rests on the axiom `Prim.Axiom.lem`' step logic lib "${logic[@]}" "${postulate[@]}"

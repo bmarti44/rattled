@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step says that its crate has a proof.
+# Changed by the Rattled project: a step says that its crate has a proof. The logic comes as the build checked it.
 
 # The tactic isn't given the law of a type that neither its goal nor proofs/ mentions.
 set -euo pipefail
@@ -48,8 +48,7 @@ pub Token-agrees-by_hand : goals.Token-agrees
 Token-agrees-by_hand = grind
 END
 
-step logic
-source=(--checked-logic "$work/logic" "$work/lib.rt")
+source=(--checked-logic "$CHECKED_LOGIC" "$work/lib.rt")
 step contracts "${source[@]}" --antt "Lib.antt=$work/Specs.antt"
 step theorem "${source[@]}" --contracts "$work/contracts" --antt "Lib.antt=$work/Proofs.antt"
 
@@ -80,7 +79,7 @@ by_its_law = refl
 pub ruleset default_tactic = (lengths, by_its_law)
 END
 "$RATTLE" theorem --crate-name app --library-crates lib --threads 8 --output "$work/app.theorem" "${logic[@]}" \
-  --checked-logic "$work/logic" --untracked "$work/app.rt" --interface "$work/interface" \
+  --checked-logic "$CHECKED_LOGIC" --untracked "$work/app.rt" --interface "$work/interface" \
   --contracts "$work/contracts" --antt "Lib.antt=$work/AppProofs.antt" --spec "Lib.antt=$work/AppSpecs.antt"
 
 # The lemma may be among the invariants, so that no other file names the law.
@@ -94,6 +93,6 @@ from native.List use lengths
 pub ruleset default_tactic = (lengths, by_its_law)
 END
 "$RATTLE" theorem --crate-name app --library-crates lib --threads 8 --output "$work/app.theorem" "${logic[@]}" \
-  --checked-logic "$work/logic" --untracked "$work/app.rt" --interface "$work/interface" \
+  --checked-logic "$CHECKED_LOGIC" --untracked "$work/app.rt" --interface "$work/interface" \
   --contracts "$work/contracts" --antt "Lib.antt=$work/AppProofs.antt" --spec "Lib.antt=$work/AppSpecs.antt" \
   --antt "Invariants.antt=$work/AppInvariants.antt"

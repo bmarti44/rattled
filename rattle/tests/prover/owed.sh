@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the interface step says that a proof follows, a table of limits that misleads,
-# members that have to stand in their impl, and names that no file may have.
+# members that have to stand in their impl, and names that no file may have. The logic comes as the build checked it.
 
 # A ghost member that an impl leaves out comes from specs/Impls.antt or from proofs/Impls.antt.
 source "$(dirname "$0")/steps.sh"
@@ -66,6 +66,8 @@ app() {
   prove app "use lib::*; pub struct It; $1" "$it"$'\n'"$2" "$it"$'\n'"$3" lib
 }
 
+cp -RL "$CHECKED_LOGIC/." "$work/lib.logic" # so that this checks only the added library
+chmod -R u+w "$work/lib.logic"
 step logic lib "${logic[@]}"
 prove lib '#[lang = "prelude"] pub mod prelude {}
   pub trait Score {

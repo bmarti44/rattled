@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it.
 
 # A crate is proved for both widths, and no proof can pick one.
 set -euo pipefail
@@ -19,7 +20,7 @@ step() {
 }
 
 proving_step() {
-  step "$@" "$work/lib.rt" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "$work/lib.rt" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 header='from RattleGenerated.Prelude use ThisTarget
@@ -54,7 +55,6 @@ refused() {
   fi
 }
 
-step logic "${logic[@]}"
 prove '2 ^ usize_bits' "$header" "$answer"
 
 # The second bound is enough only at 64 bits.

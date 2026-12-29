@@ -11,11 +11,12 @@ exports_files(
 logic_test(
     name = "edited_test",
     size = "large",
+    checked_logic = "//bazel:checked_linux_logic",
     compiler = "//bazel:rattle",
     data = [
         "edits.sh",
         "forge.py",
-        "//library/core:core_files",
+        "//tests/made:core",
         "//tests/prover:steps.sh",
         "//tests/prover/edited/high:high_files",
         "//tests/prover/edited/low:low_files",

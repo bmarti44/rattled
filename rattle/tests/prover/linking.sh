@@ -3,14 +3,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a definition under its crate's mark, an allocator's under its table, a mark on a
 # default body, the names of unproved modules, a missing file of contracts, ARM64's refusal of machine code, and verdicts
-# from the baseline generator.
+# from the baseline generator. The logic comes as the build checked it.
 
 # Links crates that define what a crate below them declares, and checks what the verdict refuses.
 source "$(dirname "$0")/steps.sh"
 library=core,global
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 # prove CRATE SOURCE DEPENDENCY...
@@ -56,8 +56,6 @@ verdict_with_code() {
     verdict "$@"
   fi
 }
-
-step logic core "${logic[@]}"
 
 prove low 'unsafe extern "Rattle" { pub safe fn f() -> u8; pub safe fn g() -> u8; } pub fn own() -> u8 { g() }'
 prove user 'pub fn call() -> u8 { low::f() } pub fn one() -> u8 { 1 }' low

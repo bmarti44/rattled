@@ -2,27 +2,24 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of the default tactic, which a crate has without asking, and of
-# the advice about a false goal and about a function that may panic.
+# the advice about a false goal and about a function that may panic. The logic comes as the build checked it, and core
+# as the build made it.
 
 # Checks that an error advises only what applies, and that following its advice works.
 source "$(dirname "$0")/steps.sh"
 library=core
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
-core=$(dirname "$0")/../../library/core
-step logic core "${logic[@]}"
-step interface core "$core/src/lib.rt"
-proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
+made=$(dirname "$0")/../made/core # what the build makes of core
 
 # Takes a crate's source.
 proofs=()
 proved() {
   echo "$1" > "$work/app.rt"
-  proving_step theorem app --interface "$work/core.interface" --contracts "$work/core.contracts" "${proofs[@]}" "$work/app.rt"
+  proving_step theorem app --interface "$made/core.interface" --contracts "$made/core.contracts" "${proofs[@]}" "$work/app.rt"
 }
 
 unexpected() {
@@ -126,7 +123,7 @@ holder='pub struct Token<T>(T); pub struct Holder<T>(Token<T>);
   impl<T> core::marker::Model for Holder<T> { ghost Value = { ℕ }; ghost Holder = { λ token. token }; }
   pub fn keep<T>(it: Holder<T>) -> Holder<T> { it }'
 echo "$holder" > "$work/app.rt"
-proving_step contracts app --interface "$work/core.interface" --contracts "$work/core.contracts" --antt "Lib.antt=$work/Specs.antt" \
+proving_step contracts app --interface "$made/core.interface" --contracts "$made/core.contracts" --antt "Lib.antt=$work/Specs.antt" \
   "$work/app.rt"
 for hidden in Token-agrees-Hidden Holder-read-Hidden; do
   grep -q "$hidden" "$work/app.contracts" || { echo "no $hidden"; exit 1; }

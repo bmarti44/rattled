@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step says that its crate has a proof.
+# Changed by the Rattled project: a step says that its crate has a proof. The logic comes as the build checked it, and
+# core as the build made it.
 
 # Contracts that have one bound cite one definition of what it says of a method, and still say the same.
 set -euo pipefail
@@ -21,15 +22,10 @@ step() {
 }
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
-core=$(dirname "$0")/../../../library/core
-step logic core "${logic[@]}"
-step interface core "$core/src/lib.rt"
-proving_step contracts core "$core/src/lib.rt" \
-  $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
+made=$(dirname "$0")/../../made/core # what the build makes of core
 
 echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
 
@@ -53,7 +49,7 @@ write() {
   echo "pub fn last<T: Small, U: Small>(t: &T, u: &U) -> u8 $1 { t.pick(u).get() } ${2:-}"
 }
 
-below=("$work/app.rt" --interface "$work/core.interface" --contracts "$work/core.contracts")
+below=("$work/app.rt" --interface "$made/core.interface" --contracts "$made/core.contracts")
 prove() {
   write "$@" > "$work/app.rt"
   proving_step contracts app "${below[@]}"
