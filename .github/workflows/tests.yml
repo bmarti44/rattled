@@ -38,11 +38,12 @@ jobs:
   # A run of named targets. All of it is on one machine, so it waits only once for one. Its compiler is kept before the
   # tests start, since the run of all tests may take it from here, whatever comes of them.
   trial:
-    if: ${{ inputs.targets }}
-    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
-    timeout-minutes: 350
+    if: ${{ inputs.targets }} # so it is red, not skipped, without a compiler
+    # it asks for the end of the tests' first part itself, or it might have to wait for a machine then
+    runs-on: ubuntu-24.04 # also if there is a machine
+    timeout-minutes: 120
     permissions:
-      actions: read # to find what an earlier run built and proved
+      actions: read # to see the job `test`, and what it kept
       contents: read
     steps:
       - name: Get the commit
@@ -50,98 +51,30 @@ jobs:
         with:
           persist-credentials: false
 
-      - if: ${{ !inputs.machine }}
-        run: tools/ci/make-room 32
+      - name: Start to make AnTT again
+        working-directory: rattle
+        run: |
+          { status=0; bazelisk build --noshow_progress @antt_src//:antt || status=$?; echo $status > "$RUNNER_TEMP/status"; } \
+            &> "$RUNNER_TEMP/antt.log" &
 
-      - name: Get its compiler
-        id: build
+      # In a checkout of its own, since Cargo's build writes into AnTT's folder, which Bazel reads.
+      - name: Make the compiler again
         env:
           GH_TOKEN: ${{ github.token }}
+          LAST: ''
         run: |
-          image=$(tools/ci/compiler-inputs image)
-          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt=antt-$image" >> "$GITHUB_OUTPUT"
-          tools/ci/get-compiler . trial
-          [ ! -f rattle/build/antt ] || echo "has_antt=true" >> "$GITHUB_OUTPUT"
-          sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
+          git worktree add --quiet --detach "$RUNNER_TEMP/again"
+          date -u; df -h / | tail -1
+          tools/ci/measure.py again tools/ci/get-compiler "$RUNNER_TEMP/again" "" "$LAST"
 
-      # Later runs find these by their names, which have a hash of the sources.
-      - name: Keep this commit's compiler
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.name }}
-          path: |
-            rattle/build/rattle
-            rattle/build/built-with
-          retention-days: 7
-
-      - name: Keep what Cargo built for it
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.parts }}
-          path: rattle/build/kept
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Keep AnTT as an earlier run built it
-        if: ${{ steps.build.outputs.has_antt }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.antt }}
-          path: rattle/build/antt
-          retention-days: 7
-
-      - name: Get the library's proofs as an earlier run made them
-        id: kept
-        # With the first option nothing would read them, unless a later one takes that back.
-        if: ${{ !contains(inputs.targets, '--define=checked=off') || contains(inputs.targets, '--define=checked=keep') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/kept_proofs.py get
-
-      - name: Test
-        env:
-          TARGETS: ${{ inputs.targets }}
+      - name: Wait for AnTT
         run: |
-          # What the compiler's build left goes, so that Bazel has the room, and finds a checkout with only these files more.
-          git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt -e '/rattle/build/checked*'
-          git status --short --ignored && ls rattle/build
-          chmod +x rattle/build/* # an artifact doesn't keep that, and AnTT may be there
-          sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
-          read -rd '' -a targets <<< "$TARGETS" || true
-          tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
+          date -u; until [ -s "$RUNNER_TEMP/status" ]; do sleep 5; done
+          cat "$RUNNER_TEMP/antt.log"
+          exit "$(< "$RUNNER_TEMP/status")"
 
-      - name: Keep the results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: part-1
-          path: |
-            results-*.json
-            part-*.json
-            profile-*.gz
-
-      - name: Say which proofs were taken, and pack them if some are new
-        id: proofs
-        if: ${{ always() && steps.kept.outcome == 'success' }}
-        run: tools/ci/kept_proofs.py pack
-
-      - name: Keep the library's proofs for later runs
-        if: ${{ always() && steps.proofs.outputs.name }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.proofs.outputs.name }}
-          path: rattle/build/checked-proofs
-          retention-days: 7
-          compression-level: 0
-
-      - name: Keep AnTT for later runs
-        if: ${{ always() && !steps.build.outputs.has_antt }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.antt }}
-          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
-          retention-days: 7
-          if-no-files-found: ignore
+      - run: |
+          date -u; df -h / | tail -1; cat again.json; sha256sum rattle/bazel-bin/external/+antt_src+antt_src/antt "$RUNNER_TEMP/again/rattle/build/rattle"
 
   compiler:
     if: ${{ !inputs.targets }}
