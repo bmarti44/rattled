@@ -333,6 +333,27 @@ class OnGithub(unittest.TestCase):
         lines = "FAIL 2 targets: 1 PASSED, 1 FAILED, at abc\n  FAILED: //a:y_test\n== //a:y_test\nline 60\n"
         self.assertIn(lines, self.shown(found))
 
+    def test_a_long_stack_report_keeps_the_measured_depth_and_the_limit(self):
+        top = ["note: the deepest stack, with the bytes from each call down:", "  4200000 main"]
+        end = ["error: the deepest stack is over 4194304 bytes"]
+        for length in (55, 500):
+            lines = top + [f"  {length - i} callee" for i in range(length)] + end
+            self.log.write_text("\n".join(["test header", *lines]) + "\n", encoding="utf-8")
+            output = {"name": "test.log", "uri": self.log.as_uri()}
+            failed = {
+                "id": {"testResult": {"label": "//a:y_test"}},
+                "testResult": {"status": "FAILED", "testActionOutput": [output]},
+            }
+            found = self.found(summary("//a:x_test"), failed, summary("//a:y_test", "FAILED"))
+            saved = found["//a:y_test"]["log"]
+            self.assertEqual(saved[-1:], end)
+            self.assertIn(top[1], self.shown(found))
+            if length == 55:
+                self.assertEqual(saved, lines)
+            else:
+                self.assertEqual(len(saved), 160)
+                self.assertIn("...", saved)
+
     def test_each_shard_and_run_that_fails_keeps_its_log(self):
         def failed(shard, run=1):
             log = self.log.with_name(f"log {shard} {run}")
