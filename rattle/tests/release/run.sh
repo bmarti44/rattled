@@ -166,6 +166,16 @@ if ! cmp listed several/crates || ! cmp also_low several/low/lib.rt || ! cmp mid
   fails "it wrote over a source"
 fi
 rm also_low middle.partial
+for suffix in axioms left_out; do
+  ln several/middle.rt "middle.$suffix"
+  refuses "middle isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output middle several
+  cmp "middle.$suffix" several/middle.rt || fails "a watch removed a source beside the output"
+  rm "middle.$suffix"
+done
+echo old > blocked
+mkdir blocked.partial
+refuses "blocked.partial isn't an ordinary file" timeout 60 rattle-run --unproved --watch --output blocked several
+[ "$(cat blocked)" = old ] || fails "a watch removed the prior program before checking its partial file"
 saves() { echo "pub fn one() -> u8 { $1 }" > saved && mv saved several/low/lib.rt; }
 # session OPTION...: starts one, whose program is `built`.
 session() {
@@ -173,10 +183,12 @@ session() {
   # Bash ignores interrupts for background commands. Reset that signal and keep the same PID on both systems.
   env -u XDG_STATE_HOME XDG_CACHE_HOME= HOME="$PWD/home" python3 -c '
 import os, signal, sys
+os.setsid()
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 os.execv(sys.argv[1], sys.argv[1:])' "$(command -v rattle-run)" \
     --unproved --watch --output built "$@" several > answers 2> said &
   session=$!
+  trap 'kill -KILL "$session" 2> /dev/null || true; wait "$session" || true' EXIT
 }
 # answers NUMBER TEXT: its answer with this number comes, and is this one.
 answers() {
@@ -190,13 +202,14 @@ answers() {
 # ends SIGNAL STATUS: it ends so, and leaves no file but its program.
 ends() {
   local status=0 it
-  kill -s "$1" "$session"
+  if [ "${3:-}" = group ]; then kill -s "$1" -- "-$session"; else kill -s "$1" "$session"; fi
   for ((it = 0; it < 200; it++)); do
     kill -0 "$session" 2> /dev/null || compgen -G ".rattle-run.built.*" > /dev/null || break
     sleep 0.05
   done
   if [ "$it" = 200 ]; then kill -9 "$session" || true; fi
   wait "$session" || status=$?
+  trap - EXIT
   if [ $status != "$2" ] || [ "$it" = 200 ]; then cp answers out && cp said err && fails "--watch: it ends with $status"; fi
 }
 saves 3
@@ -205,6 +218,8 @@ answers 1 "built, not proved"
 runs 7 "" "" ./built
 refuses "is a session with --watch that writes" rattle-run --output ./built hello.rt
 refuses "is a session with --watch that writes" rattle-run --output built.partial hello.rt
+refuses "is a session with --watch that writes" rattle-run --output built.axioms hello.rt
+refuses "is a session with --watch that writes" rattle-run --output built.left_out hello.rt
 runs 7 "" "" ./built
 saves '""'
 answers 2 failed
@@ -217,7 +232,7 @@ done
 saves 4
 answers 3 "built, not proved"
 runs 9 "" "" ./built
-ends INT 130
+ends INT 130 group
 runs 9 "" "" ./built
 [ "$(wc -l < answers)" -eq 3 ] || fails "--watch: it answers more than once"
 # The last new process kept the three crates when one() returned 2. Only that body has changed since then. The file
