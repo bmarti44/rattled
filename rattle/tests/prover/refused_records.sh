@@ -134,6 +134,13 @@ if [ -c /dev/full ]; then
     echo "a failed note left a theorem or returned status $status"
     failed=1
   fi
+  status=0
+  "$RATTLE" "${theorem[@]}" --incremental --output "$work/alone.theorem" </dev/null >/dev/full 2> "$work/errors" || status=$?
+  if [ "$status" != 1 ] || [ -e "$work/alone.theorem" ] || ! grep -qF "can't use a standard stream" "$work/errors"; then
+    echo "the answer couldn't be written, but the step kept its theorem or ended with the wrong error ($status)"
+    cat "$work/errors"
+    failed=1
+  fi
 fi
 # misses WORD ERROR [OPTION]
 misses() {
@@ -152,5 +159,9 @@ misses kept:low 'needs `--incremental`'
 misses missed:low 'needs `--incremental`'
 misses shown:sure 'needs `--incremental`'
 misses sure 'takes `new:NAME`, `kept:NAME`, `missed:NAME` or `shown:NAME`'
+
+# An IO harness with nothing to prove can't exercise a misplaced proof.
+theorem+=(--if-io-tests "$made/core.interface")
+misses new:sure 'names `sure`, and no function of that name'
 
 ends

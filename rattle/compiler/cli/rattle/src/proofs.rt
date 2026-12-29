@@ -5,7 +5,7 @@
 // Where no theorem covers an executable, `verdict` says so, and its notes speak of proofs instead. A target may take no
 // optimized one. The theorem step can run again for each line of its standard input. It also compares the files that
 // two attempts read, including the contracts and the parts that they pass on. The next request removes the
-// previous theorem, after checking the output name again.
+// previous theorem, after checking the output name again. An answer that can't be written leaves no theorem.
 // A verdict can write several executables of the program that it checked, and leaves none after a failure.
 
 
@@ -352,7 +352,10 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         clear_failed(arguments, &outcome)?;
         let heard = match answer(&outcome, &records) {
             Ok(()) => incremental::wait_for_line(),
-            Err(error) => Err(error),
+            Err(error) => {
+                clear_theorem(arguments)?;
+                Err(error)
+            }
         };
         if !heard
             .map_err(
@@ -459,6 +462,7 @@ fn check_once(
     records.begin_check();
     // An empty theorem is an answer too. Either kind of test can come and go between requests.
     if !arguments.if_io_tests.is_empty() && !crate::testing::has_io_test(&arguments.if_io_tests)? {
+        records.check_misplaced()?;
         return disk::write(arguments.output, &[]);
     }
     if arguments.misplaced.is_empty()

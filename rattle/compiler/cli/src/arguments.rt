@@ -68,7 +68,8 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             with auto, the default, a build reads and writes nothing there
   --tests                   keep the crate's tests, for the harness to call, and read ForTests.antt
   --if-io-tests INTERFACE   only write an empty file, unless one of the interfaces so given has a
-                            test with `io` clauses; this is for those tests' harness
+                            test with `io` clauses. This is for those tests' harness. A build with
+                            --incremental or --watch refuses this option
   --library-crates NAME,... the crates that are the standard library's, and so can declare
                             intrinsics, system calls and lang items, and have none of the
                             checks; a step needs the contracts of each that is below it,
