@@ -282,6 +282,9 @@ def main(part, parts, *words):
     options, named = ([word for word in words if word.startswith("--") is wanted] for wanted in (True, False))
     if os.environ.get("CHECKED_BY") and not named:
         return "error: main's compiler checks only the targets that you name"
+    # Only `keep` records which proofs came from another run. The author's report needs that record.
+    if os.environ.get("CHECKED_BY") and "--define=checked=take" in options:
+        return "error: --checked-by=main needs a record of reused proofs. Use --define=checked=keep or --define=checked=off"
     rules, processor = all_targets(named), features()
     if os.environ.get("CHECKED_BY"):
         left_out = [label for label, rule in rules.items() if rule["ruleClass"] not in fixed_compiler.KINDS]

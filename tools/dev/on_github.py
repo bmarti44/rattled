@@ -138,6 +138,8 @@ def find(*targets):
 
 
 def test(*words):
+    if any(word.startswith("--checked-by=") and word != "--checked-by=main" for word in words):
+        raise SystemExit("FAIL: only --checked-by=main can ask for a published compiler")
     ours = [word for word in words if word.startswith("--machine=") or word == "--checked-by=main"]
     for_bazel = [word for word in words if word not in ours]
     if "--checked-by=main" in ours and not for_bazel:

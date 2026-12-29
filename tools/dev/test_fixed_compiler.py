@@ -98,6 +98,8 @@ class FixedCompiler(unittest.TestCase):
 
     def test_what_would_only_try_mains_compiler_is_left_out(self):
         self.assertIn("only the targets that you name", self.run_of(CHECKED_BY="c0ffee")[0])
+        mode = "--define=checked=take"
+        self.assertIn("needs a record", self.run_of("//compiler/a", mode, CHECKED_BY="c0ffee")[0])
         self.assertEqual(self.run_of(*RULES)[0], [*RULES])
         self.assertFalse(Path(fixed_compiler.LEFT_OUT).exists())
         self.assertEqual(self.run_of(*RULES, CHECKED_BY="c0ffee")[0], [*RULES][:3])
@@ -114,6 +116,8 @@ class FixedCompiler(unittest.TestCase):
             started.assert_called_with("tests.yml", "targets=//compiler", "machine=own-checked-by")
             with self.assertRaisesRegex(SystemExit, "only the targets that you name"):
                 on_github.test("--checked-by=main")
+            with self.assertRaisesRegex(SystemExit, "only --checked-by=main"):
+                on_github.test("--checked-by=other", "//compiler")
 
     def test_the_answers_last_line_says_it(self):
         def run(*command):
@@ -161,7 +165,7 @@ class FixedCompiler(unittest.TestCase):
     def test_no_name_of_this_commit_for_mains_compiler(self):
         trial = (fixed_compiler.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  compiler:\n")[0]
         keep = next(step for step in trial.split("\n\n") if "- name: Keep this commit's compiler\n" in step)
-        self.assertIn("        if: ${{ !steps.build.outputs.checked_by }}", keep)
+        self.assertIn("        if: ${{ !inputs.checked_by }}", keep)
 
     def test_the_last_commit_of_main_with_a_published_compiler(self):
         git = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]

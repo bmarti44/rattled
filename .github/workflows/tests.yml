@@ -71,6 +71,9 @@ jobs:
           if [ "$CHECKED_BY" = main ]; then
             tools/ci/fixed_compiler.py get
             tools/ci/earlier.py "antt-$image" rattle/build antt || true
+          elif [ "$CHECKED_BY" ]; then
+            echo "error: checked_by must be main or empty"
+            exit 1
           else
             tools/ci/get-compiler . trial
           fi
@@ -79,7 +82,7 @@ jobs:
 
       # Later runs find these by their names, which have a hash of the sources.
       - name: Keep this commit's compiler
-        if: ${{ !steps.build.outputs.checked_by }} # not main's, which would get this commit's name
+        if: ${{ !inputs.checked_by }} # not main's, which would get this commit's name
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ steps.build.outputs.name }}
@@ -220,7 +223,12 @@ jobs:
           # somebody starts all jobs again, since the finished one may be why the first attempt failed.
           MODE: >-
             ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished' || '' }}
+          CHECKED_BY: ${{ inputs.checked_by }}
         run: |
+          if [ "$CHECKED_BY" ]; then
+            echo "error: checked_by requires named targets"
+            exit 1
+          fi
           image=$(tools/ci/compiler-inputs image)
           printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt_name=antt-$image" >> "$GITHUB_OUTPUT"
           tools/ci/get-compiler . "$MODE"
