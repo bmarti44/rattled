@@ -1,52 +1,52 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
-name: Diff
-
+name: Compare two ways to pack a library
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  diff:
+  compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 100
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Get the compiler published for this tree
         env:
           GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler .
+      - name: Pack the freshly proved library and compare with a second clean build
+        shell: bash
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          lscpu | grep -E 'CPU[(]s[)]:|Model name:'
+          awk '/^# pack TARGET / { exit } {print}' tools/ci/pack-release > "$RUNNER_TEMP/check-library"
+          cat >> "$RUNNER_TEMP/check-library" <<'BASH'
+          (cd rattle && time BAZEL_TEST='bazel test --//bazel:rattle=//:bootstrapped //bazel:release' bootstrap/pack-checked.sh)
+          cp rattle/build/checked.tar.gz "$work/first.tar.gz"
+          for variant in same separate; do
+            dest=$work/$variant
+            mkdir "$dest"
+            cp rattle/build/rattle "$dest/"
+            if [ "$variant" = same ]; then
+              echo "== Package with this job's own results"
+              time copy_library "$dest"
+            else
+              (cd rattle && time bootstrap/pack-checked.sh)
+              sha256sum "$work/first.tar.gz" rattle/build/checked.tar.gz
+              cmp "$work/first.tar.gz" rattle/build/checked.tar.gz
+              echo "== Package from a separate clean build"
+              time library "$dest"
+            fi
+            (cd "$dest/release" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$work/$variant.files"
+            wc -l "$work/$variant.files"
+            sha256sum "$work/$variant.files"
+            tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,a-st -cf - -C "$dest" release | sha256sum > "$work/$variant.tar.sum"
+            cat "$work/$variant.tar.sum"
+          done
+          cmp "$work/same.files" "$work/separate.files"
+          cmp "$work/same.tar.sum" "$work/separate.tar.sum"
+          diff -qr "$work/same/release" "$work/separate/release"
+          echo "The library files and archive bytes agree"
+          BASH
+          bash "$RUNNER_TEMP/check-library" trial "$RUNNER_TEMP/out"
