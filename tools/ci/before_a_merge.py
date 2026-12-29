@@ -188,8 +188,9 @@ def wait(minutes=80, every=30):
         if checked not in (None, "success"):
             return f"the comparison of AnTT in `macos-std` ended with: {checked}"
         waiting = "test" if not end else "macos-std"
-        if end == checked == "success":
-            status = steps.get(TESTED) or "not finished"
+        status = steps.get(TESTED) or "not finished"
+        # A failed test already rules out a merge, even if the other machine is still in the queue.
+        if end == "success" and (checked == "success" or status in ("failure", "cancelled", "skipped")):
             print(f"test: {status}, after {turn * every / 60:.1f} minutes here", flush=True)
             ask("run", "download", os.environ["GITHUB_RUN_ID"], "--name=first", "--dir=first")
             results, later = (json.loads(Path("first", name).read_text(encoding="utf-8")) for name in ("first.json", LATER))
