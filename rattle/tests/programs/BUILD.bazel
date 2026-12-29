@@ -9,6 +9,7 @@ logic_test(
     name = "variants_test",
     size = "large",
     timeout = "eternal",
+    checked_logic = "//bazel:checked_linux_logic",
     compiler = "//bazel:rattle",
     data = [
         "inputs/variants.sh",
@@ -39,6 +40,7 @@ logic_test(
         "//library/std/tests/exit_status:exit_status_files",
         "//library/std/tests/system/socket_bytes:socket_bytes_files",
         "//tests/library/promised:promised_files",
+        "//tests/made:library",
         "//tests/programs/allowing:variants.sh",
         "//tests/programs/assuming:image",
         "//tests/programs/assuming:variants.sh",
