@@ -18,6 +18,7 @@ use object::{
 use pool::Pool;
 use std::collections::HashSet;
 use std::io;
+use std::sync::Arc;
 
 /// An object to link.
 #[derive(Drop)]
@@ -30,6 +31,8 @@ pub enum Input {
 #[derive(Drop)]
 pub struct ObjectFile {
     path: String,
+    /// A waiting session must see the same bytes as the link, even if the path changes.
+    held: Option<Arc<Vec<u8>>>,
     limits: CompilationConfig,
     /// What it recorded when it was opened.
     versions: Versions,
@@ -48,10 +51,28 @@ impl Input {
         limits: CompilationConfig,
         pool: &Pool,
     ) -> Result<(Versions, Input), String> {
-        if let Some((versions, file)) = ObjectFile::open(path, limits) {
+        if let Some((versions, file)) = ObjectFile::open(path, None, limits) {
             return Ok((versions, Input::Stored(file)));
         }
         let (versions, object) = disk::read_object(path, limits, pool)?;
+        if disk::is_file(path) {
+            return Err(disk::damaged(path));
+        }
+        Ok((versions, Input::Loaded(object)))
+    }
+
+    #[unconfined]
+    pub fn held(
+        path: &str,
+        file: Vec<u8>,
+        limits: CompilationConfig,
+        pool: &Pool,
+    ) -> Result<(Versions, Input), String> {
+        let bytes = Arc::new(file);
+        if let Some((versions, file)) = ObjectFile::open(path, Some(bytes.clone()), limits) {
+            return Ok((versions, Input::Stored(file)));
+        }
+        let (versions, object) = disk::object_in(path, &bytes, limits, pool)?;
         if disk::is_file(path) {
             return Err(disk::damaged(path));
         }
@@ -70,7 +91,10 @@ impl Input {
         match self {
             Input::Loaded(object) => Ok(object),
             Input::Stored(file) => {
-                let (versions, object) = disk::read_object(&file.path, file.limits, pool)?;
+                let (versions, object) = match &file.held {
+                    Some(bytes) => disk::object_in(&file.path, bytes, file.limits, pool)?,
+                    None => disk::read_object(&file.path, file.limits, pool)?,
+                };
                 disk::check_unchanged(&file.path, &file.versions, versions)?;
                 Ok(object)
             }
@@ -167,7 +191,7 @@ fn choose(inputs: &[Input], mut choice: Choice<'_>, pool: &Pool) -> Result<Vec<K
         }
         'runs: for run in runs {
             let it = stored.get(run.file).ok_or_else(|| damaged(run.file))?;
-            let is_whole = disk::open_again(&mut files, run.file, Location::Path(&it.path))
+            let is_whole = disk::open_again(&mut files, run.file, it.location())
                 .and_then(|file| disk::read_run(file, it.pages, run, choice.catalog()))
                 .map_err(|error| it.cannot_read(&error))?;
             if !is_whole {
@@ -194,9 +218,19 @@ fn load_all(inputs: &[Input], chosen: &[Kept], pool: &Pool) -> Vec<Result<Loaded
 }
 
 impl ObjectFile {
+    fn location(&self) -> Location<'_> {
+        match &self.held {
+            Some(file) => Location::Held(file),
+            None => Location::Path(&self.path),
+        }
+    }
+
     #[unconfined]
-    fn open(path: &str, limits: CompilationConfig) -> Option<(Versions, Self)> {
-        let file = Opened::new(path).ok()?;
+    fn open(path: &str, held: Option<Arc<Vec<u8>>>, limits: CompilationConfig) -> Option<(Versions, Self)> {
+        let file = match &held {
+            Some(bytes) => Opened::at(Location::Held(bytes)).ok()?,
+            None => Opened::new(path).ok()?,
+        };
         let footer_at = file.len().ok()?.checked_sub(FOOTER_BYTES as u64)?;
         let (read, whole) = StoredObject::lengths_in(&file.read_part(footer_at, FOOTER_BYTES)?)?;
         let end = footer_at.checked_sub(read as u64)?;
@@ -208,6 +242,7 @@ impl ObjectFile {
         let versions = disk::check_header(path, &before, Kind::Object, limits)?;
         let opened = ObjectFile {
             path: String::from(path),
+            held,
             limits,
             versions: versions.copy(),
             first,
@@ -233,7 +268,7 @@ impl ObjectFile {
     /// It opens the file itself, since no proof can share one between threads.
     #[unconfined]
     fn load_some(&self, blocks: &[Place]) -> Result<Batch, String> {
-        let file = Opened::new(&self.path).map_err(|error| self.cannot_read(&error))?;
+        let file = Opened::at(self.location()).map_err(|error| self.cannot_read(&error))?;
         let (mut definitions, mut buffer, mut rest) = (Vec::new(), Vec::new(), blocks);
         while let Some(first) = rest.first() {
             let (count, end) = neighbors(first, rest);
@@ -251,7 +286,7 @@ impl ObjectFile {
         let (Some(first), Some(last)) = (imports.first(), imports.last()) else {
             return Ok(Vec::new());
         };
-        let file = Opened::new(&self.path).map_err(|error| self.cannot_read(&error))?;
+        let file = Opened::at(self.location()).map_err(|error| self.cannot_read(&error))?;
         let (mut loaded, mut buffer) = (Vec::with_capacity(imports.len()), Vec::new());
         let front = self.object.front();
         let start = front.saturating_add(first.start as u64);

@@ -11,7 +11,7 @@ use crate::bodies::read_own;
 use base::ItemId;
 use cli::arguments::Level;
 use cli::exports::Export;
-use cli::{messages, render, stored};
+use cli::{cache, messages, render, stored};
 use driver::{Diagnostic, Loaded, Scratches, Session};
 use engine::Mode;
 use files::Disk;
@@ -104,6 +104,9 @@ pub fn open<'a>(
             None
         } else if let Some(package) = listed.package {
             Some(Part::interfaces(stem, package)?)
+        } else if listed.heard || listed.expected.is_some() {
+            let (types, layouts) = cache::read_pair(stem, listed.expected, listed.heard)?;
+            Some(Interfaces::from_files(types, layouts))
         } else {
             Some(Interfaces::open(stem)?)
         };
@@ -335,7 +338,7 @@ impl Finish<'_> {
                     let part = Part::read(stem, package).map(|it| Compiled::ToJoin(it));
                     return (position, part.map_err(|error| Failure::Other(error)));
                 }
-                let outcome = read_code(stem, limits, level, pool).map(|code| code.with_interfaces(&wanted));
+                let outcome = read_code(listed, stem, limits, level, pool).map(|code| code.with_interfaces(&wanted));
                 return (position, outcome.map_err(|error| Failure::Other(error)));
             }
         };
@@ -354,19 +357,32 @@ impl Finish<'_> {
 #[never_panics]
 #[unconfined]
 fn read_code(
+    listed: &Crate<'_>,
     stem: &str,
     limits: CompilationConfig,
     level: Level,
     pool: &Pool,
 ) -> Result<Compiled, String> {
+    let open = |path: &str| {
+        if listed.heard {
+            stored::Input::held(path, cache::read_built(path, true)?, limits, pool)
+        } else {
+            stored::Input::open(path, limits, pool)
+        }
+    };
     match level {
         Level::Baseline => {
-            let (versions, object) = stored::Input::open(&format!("{stem}.rto"), limits, pool)?;
+            let (versions, object) = open(&format!("{stem}.rto"))?;
             Ok(Compiled::Built(versions, object, None))
         }
         Level::Dev => {
-            let (mut versions, object) = stored::Input::open(&format!("{stem}.rts"), limits, pool)?;
-            let (exported, export) = Export::open(&format!("{stem}.rtg"), limits)?;
+            let (mut versions, object) = open(&format!("{stem}.rts"))?;
+            let path = format!("{stem}.rtg");
+            let (exported, export) = if listed.heard || listed.expected.is_some() {
+                Export::held(&path, cache::read_export(&path, listed.expected, listed.heard)?, limits)?
+            } else {
+                Export::open(&path, limits)?
+            };
             versions.add_dependency(&exported);
             Ok(Compiled::Built(versions, object, Some(export)))
         }

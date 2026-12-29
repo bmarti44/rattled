@@ -214,6 +214,7 @@ impl<'a> Crates<'a> {
         for (mut it, place) in listed.into_iter().zip(places) {
             match place {
                 Ok(Place::Given(place)) => {
+                    it.expected = Some(place.expected);
                     built.push(Some(it.built_at(it.path)));
                     given.push(place);
                     shown.push(Some(place.shown));
