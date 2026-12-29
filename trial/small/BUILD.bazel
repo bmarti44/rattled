@@ -1,0 +1,17 @@
+# Throwaway.
+load("//bazel:rules.bzl", "rattle_library")
+load(":theorems.bzl", "theorems")
+
+rattle_library(
+    name = "small",
+    deps = ["//library/std"],
+)
+
+[theorems(
+    name = name,
+    crate = crate,
+) for name, crate in {
+    "small_theorem": ":small",
+    "core_theorem": "//library/core",
+    "types_theorem": "//compiler/types",
+}.items()]

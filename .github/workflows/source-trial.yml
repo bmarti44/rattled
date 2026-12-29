@@ -1,0 +1,54 @@
+# Throwaway: other splits of the optimized image's work, how long each takes to build, and how fast proofs are with each.
+name: Source trial
+on:
+  push:
+    branches: ["trial/source-**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
+      - run: lscpu | grep -E 'Model name|L2|L3'
+      - run: src/tools/ci/make-room 40
+      - name: Build from the seed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52363612890 --repo "$GITHUB_REPOSITORY" --name whole --dir given
+          zstd -dq given/seed.zst -o seed
+          [ "$(sha256sum < seed)" = "fa05c823f8fc06f4b84e2ccec85deaad887f106b1888ab3a33191a9860458e31  -" ]
+          chmod +x seed
+          (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
+          src/tools/ci/measure.py bootstrap src/rattle/bootstrap.sh "$PWD/seed"
+      - name: The image in each split, and a compiler with each
+        run: src/trial/image.sh
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compilers
+          path: |
+            compilers
+            out
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Three theorem steps with each
+        run: |
+          cp -r src/trial/small src/rattle/trial_small
+          python3 -I src/trial/proofs.py 9 3 2
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: proofs
+          path: out
+          retention-days: 7
+          if-no-files-found: ignore
