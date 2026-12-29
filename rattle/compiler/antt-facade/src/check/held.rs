@@ -211,7 +211,7 @@ pub fn serve(output: &str, writes_output: bool, room: bool) -> bool {
         }
         let steps = place.as_mut().expect("just begun");
         if !steps.folders.matches(output, writes_output) {
-            return Err("the output name or whether to write it changed between steps".into());
+            return Err("the output name, working directory or whether to write it changed between steps".into());
         }
         steps.next()
     });
@@ -219,10 +219,6 @@ pub fn serve(output: &str, writes_output: bool, room: bool) -> bool {
         Ok(None) => return true,
         Ok(Some(stepped)) => stepped,
         Err(why) => {
-            // No caller can start another step after losing the checker.
-            STARTED.store(true, Ordering::Release);
-            // A refusal before the first step has not yet taken the staged interfaces.
-            drop(lock(&HELD).take());
             stop_serving();
             Stepped::not_run(why)
         }
@@ -257,9 +253,13 @@ pub fn end_step() {
     }
 }
 
-/// In the parent after the last step, even if the host failed to write an answer.
+/// In the parent after the last step, or if the host could not start.
 pub fn stop_serving() {
     if !ends_soon() {
+        STARTED.store(true, Ordering::Release);
+        // Before the first step, the interfaces are still staged here.
+        let staged = lock(&HELD).take();
+        drop(staged);
         drop(SESSION.take());
     }
 }

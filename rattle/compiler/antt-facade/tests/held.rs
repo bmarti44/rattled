@@ -204,7 +204,7 @@ const PARTIAL: &str = "a cache that lacks the imported folder";
 const TRANSITIVE: &str = "a checked module over a changed import";
 const CHILD: &str = "from Prim.Native.Nat use ℕ\nabbrev pub number : ℕ\nnumber = 1\n";
 const PARENT: &str = "pub mod Child\nfrom Logic.Child use number\nfrom Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = number\n";
-const CASES: [&str; 24] = [
+const CASES: [&str; 25] = [
     "the first alone",
     IN_LAYERS,
     "a second",
@@ -227,6 +227,7 @@ const CASES: [&str; 24] = [
     "a different output",
     "a different working directory",
     "no room at the start",
+    "cancelled before the first step",
     "no longer writing the output",
     "the process is killed",
 ];
@@ -373,6 +374,15 @@ fn main() {
             assert!(!end.has_run());
             assert!(end.said().contains(why), "{}", end.said());
         }
+        "cancelled before the first step" => {
+            begin(checks(), 1);
+            antt_facade::stop_serving();
+            let end = serve(compares);
+            assert!(!end.has_run());
+            assert_eq!(end.said(), "a process can serve steps only once");
+            assert_eq!(DONE.load(Ordering::Relaxed), 0);
+            assert!(left_beside().is_empty());
+        }
         "no room at the start" => {
             begin(checks(), 1);
             let end = serve(compares);
@@ -383,7 +393,7 @@ fn main() {
         }
         "a different output" | "no longer writing the output" | "a different working directory" => {
             begin(checks(), 1);
-            refused("the output name or whether to write it changed", 1);
+            refused("the output name, working directory or whether to write it changed", 1);
             assert!(!in_temp("elsewhere").exists());
         }
         "is killed" => {
