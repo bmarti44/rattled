@@ -33,15 +33,18 @@ case ${1:-} in
   take)
     [ -d /outside ] || exit 0
     sudo systemctl stop outside.service || true # it still runs if the step before was cancelled
-    sudo chown "$USER" /outside
+    sudo chown -h "$USER" /outside
     sudo chmod 700 /outside
     # A link that it left there would have the next steps write or publish a file that it can't touch itself.
     if [ -L /outside/results ] || [ -e /outside/results ]; then
-      sudo find /outside/results ! -type d \( -path /outside/results -o ! -type f \) -delete
+      sudo find /outside/results \( -path /outside/results/killed.log -o -path '/outside/results/killed.log/*' \
+        -o \( ! -type d \( -path /outside/results -o ! -type f \) \) \) -delete
     fi
     mkdir -p /outside/results # the service may have ended before it made the folder
+    sudo chown -hR "$USER" /outside/results
+    chmod -R u+rwX /outside/results
     # The processes that the limit on memory ended.
-    sudo dmesg | grep -i 'out of memory' | sudo tee /outside/results/killed.log > /dev/null || true
+    sudo dmesg | grep -i 'out of memory' > /outside/results/killed.log || true
     ;;
   *)
     sed -n '5,7s/^# //p' "$0" >&2
