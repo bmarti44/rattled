@@ -203,7 +203,7 @@ const UNPREPARED: &str = "a folder without a cache";
 const PARTIAL: &str = "a cache that lacks the imported folder";
 const TRANSITIVE: &str = "a checked module over a changed import";
 const CHILD: &str = "from Prim.Native.Nat use ℕ\nabbrev pub number : ℕ\nnumber = 1\n";
-const PARENT: &str = "from Logic.Child use number\nfrom Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = number\n";
+const PARENT: &str = "pub mod Child\nfrom Logic.Child use number\nfrom Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = number\n";
 const CASES: [&str; 20] = [
     "the first alone",
     IN_LAYERS,
