@@ -487,11 +487,13 @@ jobs:
           ./elan-init -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
+      # Run 52537240050 saved 411 seconds building this copy by splitting code generation.
+      # The release profile's overflow checks stay on. Only the model job uses this binary.
       - name: Build AnTT
         run: |
           cd antt
           rustup toolchain install
-          cargo build --release --locked --bin antt
+          cargo build --release --locked --bin antt --config profile.release.lto=false --config profile.release.codegen-units=16
 
       # The tests need AnTT and their own checkout. In 52473874447 they finished last, after waiting
       # over six minutes for the check of the reference. Let the two run together on the large machine.

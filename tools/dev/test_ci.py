@@ -1625,7 +1625,11 @@ esac
     def test_the_reference_checks_share_nothing_but_the_completed_antt(self):
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         model = text.split("\n  model:\n", 1)[1].split("\n  macos-std:\n", 1)[0]
-        build = model.index("cargo build --release --locked --bin antt")
+        command = (
+            "cargo build --release --locked --bin antt --config profile.release.lto=false --config profile.release.codegen-units=16"
+        )
+        build = model.index(command)
+        self.assertEqual(text.count("profile.release.lto=false"), 1)
         start = model.index("On a large machine, start the reference's tests")
         check = model.index("tools/ci/measure.py reference rattle/reference/check.sh")
         self.assertLess(build, start)
