@@ -22,6 +22,7 @@
 # It holds the program in memory, so an edit takes a moment. --session-memory limits that, as the compiler's --help says.
 # While it runs, .rattle-run.claim.PROCESS.XXXXXX/FILE lies beside FILE, so that nobody else puts a program there.
 # After a failed in-memory build, the compiler has the last program as FILE.partial.
+# A session also needs FILE.NUMBER.partial while it writes a program.
 #
 # --only can stand there several times. A PREFIX has - for ::, as in lists-find. It also proves the functions that those
 # call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
@@ -196,7 +197,7 @@ keep_installation() {
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
 # leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
 # also claims the output, or a session could start between its check and the last rename.
-claims='' work='' probe='' staging=''
+claims='' work='' probe='' staging='' numbered=''
 clean_up() {
   local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
@@ -205,6 +206,7 @@ clean_up() {
     CDPATH= cd -P -- "$parent" 2> /dev/null || exit 0
     [[ -d $claims && ! -L $claims ]] || exit 0
     [[ -z $probe || ! -f $claims/$probe || -L $claims/$probe ]] || rm -f -- "$claims/$probe"
+    [[ -z $numbered || ! -f $claims/$numbered || -L $claims/$numbered ]] || rm -f -- "$claims/$numbered"
     for it in "${outputs[@]}"; do
       it=$claims/${it##*/}
       [[ ! -f $it || -L $it ]] || rm -f -- "$it"
@@ -228,15 +230,27 @@ staging_name() {
   probe=${staging##*/}
 }
 
+# Only FILE and FILE.partial can have the form BASE.NUMBER.partial, and never both.
+# Claim BASE too in that case. A session on BASE may need any number after the
+# first probe, even one that isn't free yet. A one-shot build on BASE uses none.
+numbered_name() {
+  local name=${1##*/} LC_ALL=C
+  if [[ $name =~ ^(.+)\.([0-9]+)\.[Pp][Aa][Rr][Tt][Ii][Aa][Ll]$ ]]; then
+    local base=${BASH_REMATCH[1]}
+    if [[ $base != . && $base != .. ]]; then numbered=$base; fi
+  fi
+}
+
 claim() {
-  local use it other what name marker folder LC_ALL=C
+  local use it other what name marker folder own LC_ALL=C
   name=${1##*/}
   # Use the full name in a folder of its own. The filesystem compares it, even when
   # it ignores case or normalizes Unicode, and a 255-byte output name still fits.
   marker=$claims/$name
-  use='rattle-run --output'
-  [ -z "$watch" ] || use='rattle-run --watch'
-  (set -C; echo "$use" > "$marker")
+  own='rattle-run --output'
+  [ -z "$watch" ] || own='rattle-run --watch'
+  [ -z "${2:-}" ] || own='rattle-run --numbered'
+  (set -C; echo "$own" > "$marker")
   for folder in .rattle-run.claim.*.??????; do
     [[ -d $folder && ! -L $folder && ${folder##*/} =~ ^\.rattle-run\.claim\.([1-9][0-9]*)\.[[:alnum:]]{6}$ ]] || continue
     other=${BASH_REMATCH[1]}
@@ -245,13 +259,18 @@ claim() {
     use=''
     IFS= read -r use 2> /dev/null < "$it" || true
     if kill -0 "$other" 2> /dev/null; then
+      if [[ $own == 'rattle-run --numbered' && ( $use == 'rattle-run --output' || $use == 'rattle-run --numbered' ) ]] ||
+        [[ $use == 'rattle-run --numbered' && $own == 'rattle-run --output' ]]; then
+        continue
+      fi
       what='a session with --watch'
       [ "$use" != 'rattle-run --output' ] || what='a build'
+      [ "$use" != 'rattle-run --numbered' ] || what='a build using a numbered file'
       echo "error: process $other is $what that writes $1, as $parent/$it says. If it is something else, delete that file" >&2
       exit 2
     fi
     case $use in
-      'rattle-run --watch' | 'rattle-run --output')
+      'rattle-run --watch' | 'rattle-run --output' | 'rattle-run --numbered')
         rm -f -- "$it"
         rmdir -- "$folder" 2> /dev/null || true
         ;;
@@ -264,6 +283,7 @@ if [ -n "$output" ]; then
   parent=$(dirname -- "$output")
   [[ $parent != -* ]] || parent=./$parent
   [ -z "$watch" ] || staging_name
+  for file in "${outputs[@]}"; do numbered_name "$file"; done
   claims=$(CDPATH= cd -P -- "$parent" && mktemp -d -- ".rattle-run.claim.$$.XXXXXX")
   (
     # Use short paths inside the output folder. The full path to a marker can otherwise be too long.
@@ -277,6 +297,7 @@ if [ -n "$output" ]; then
       rm -f -- "$first"
     fi
     for file in "${outputs[@]}"; do claim "$file"; done
+    if [ -n "$numbered" ]; then claim "$numbered" numbered; fi
   )
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
