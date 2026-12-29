@@ -7,6 +7,11 @@
 # itself there to the same files, all but its library, which has the prover. With that compiler, the tests that run a
 # program run there, and AnTT's test programs. It has AnTT tell its own builds apart. And it runs programs with threads many
 # times, with plain and with ordered loads. On Linux it asks for a verdict on every proved program, built for macOS.
+#
+# GitHub runs five of our Macs at once, so this takes what an earlier run made from the same sources: the compiler for x86-64
+# and the library for a Mac. Two jobs make both again beside the tests and compare the bytes. AnTT's test programs don't run
+# again if they have passed on a Mac with the same sources. On main, for a release, and if somebody starts all jobs again,
+# this takes nothing and runs everything.
 
 name: macOS
 
@@ -31,21 +36,31 @@ env:
   HELLO: targets/aarch64-linux/tests/hello
   CHECK: rattle/targets/os/macos/macho/tests/check.py
   LIST: rattle/targets/aarch64-macos/tests/programs.txt
+  # Whether this may take what an earlier run made, as tests.yml does.
+  MODE: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished' || '' }}
   CRASHES: rattle/targets/aarch64-macos/tests/crashes.py # prints macOS's own reports, for a job that failed
 
 jobs:
   write:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      actions: read # to find what an earlier run made
+      contents: read
+    outputs:
+      sha256: ${{ steps.get.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: tools/ci/make-room 32
       - name: Get the compiler for these sources
+        id: get
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler .
+        run: |
+          tools/ci/get-compiler . "$MODE"
+          echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Build the program that writes programs
         run: |
           cd rattle
@@ -115,15 +130,26 @@ jobs:
   compiler:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    permissions:
+      actions: read # to find what an earlier run made
+      contents: read
+    outputs:
+      sha256: ${{ steps.get.outputs.sha256 }}
+      taken: ${{ steps.get.outputs.taken }}
+      built_with: ${{ steps.get.outputs.built_with }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: tools/ci/make-room 32
       - name: Get the compiler for these sources
+        id: get
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler .
+        run: |
+          tools/ci/get-compiler . "$MODE"
+          echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          [ ! -f rattle/build/taken ] || printf '%s\n' taken=true "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
       - name: Build the compiler for macOS
         working-directory: rattle
         run: |
@@ -144,6 +170,27 @@ jobs:
         with:
           name: compiler-ordered
           path: rattle/build/rattle.ordered
+
+  # Makes the compiler for x86-64 again, if it was taken from an earlier run, and compares.
+  same-compiler:
+    needs: [write, compiler]
+    if: needs.compiler.outputs.taken
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make it again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAST: ${{ needs.compiler.outputs.built_with }}
+        run: tools/ci/get-compiler . "" "$LAST"
+      - name: Compare it with those that this run used
+        env:
+          WRITER: ${{ needs.write.outputs.sha256 }}
+          COMPILER: ${{ needs.compiler.outputs.sha256 }}
+        run: sha256sum --check <<< "$WRITER  rattle/build/rattle"$'\n'"$COMPILER  rattle/build/rattle"
 
   # The whole compiler as a program for macOS, all but its library.
   whole:
@@ -178,6 +225,13 @@ jobs:
     needs: whole
     runs-on: macos-15
     timeout-minutes: 90
+    permissions:
+      actions: read # to find what an earlier run made
+      contents: read
+    outputs:
+      key: ${{ steps.library.outputs.key }}
+      sha256: ${{ steps.library.outputs.sha256 }}
+      taken: ${{ steps.library.outputs.taken }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -188,8 +242,25 @@ jobs:
           path: rattle/build
       - name: Show the machine
         run: sw_vers; sysctl -n hw.ncpu hw.memsize; df -h .
-      - name: Build the library
-        run: time rattle/targets/aarch64-macos/tests/whole.sh library
+      - name: Build the library, or take it from a run that built it from the same with the same tools
+        id: library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          key=$({
+            tools/ci/compiler-inputs image
+            git rev-parse HEAD:rattle/targets/aarch64-macos/tests/whole.sh
+            shasum -a 256 rattle/build/whole/{antt.shims,rattle.imports}
+            xcodebuild -version
+          } | git hash-object --stdin | cut -c 1-16)
+          if [ "$MODE" ] && tools/ci/earlier.py "mac-library-$key" rattle/build rattle.dylib; then
+            install rattle/build/whole/rattle rattle/build/rattle
+            echo "taken=true" >> "$GITHUB_OUTPUT"
+          else
+            time rattle/targets/aarch64-macos/tests/whole.sh library
+          fi
+          sha256=$(shasum -a 256 < rattle/build/rattle.dylib | cut -d ' ' -f 1)
+          printf '%s\n' "key=$key" "sha256=$sha256" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: library
@@ -198,6 +269,34 @@ jobs:
             rattle/build/rattle.dylib
             rattle/build/hello
             rattle/build/whole
+      # Later runs find it by its name, which has a hash of all that it is made from.
+      - if: ${{ !steps.library.outputs.taken }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mac-library-${{ steps.library.outputs.key }}
+          path: rattle/build/rattle.dylib
+          retention-days: 7
+
+  # Builds the library again, if it was taken from an earlier run, and compares.
+  same-library:
+    needs: library
+    if: needs.library.outputs.taken
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: whole
+          path: rattle/build
+      - name: Build it again
+        run: time rattle/targets/aarch64-macos/tests/whole.sh library
+      - name: Compare it with the one that this run used
+        env:
+          SHA256: ${{ needs.library.outputs.sha256 }}
+        run: shasum -a 256 --check <<< "$SHA256  rattle/build/rattle.dylib"
 
   itself:
     needs: library
@@ -240,7 +339,6 @@ jobs:
     if: github.workflow == 'macOS'
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         part: [programs 1/4, programs 2/4, programs 3/4, programs 4/4]
     runs-on: macos-15
@@ -269,35 +367,63 @@ jobs:
           name: mac-${{ env.NAME }}
           path: results-*.json
 
-  # AnTT's test programs, also the long ones. The rest of its gate, `antt/devloop.sh`, runs only on Linux: format and clippy,
-  # the checks of the sources and of its tools, the audit builds, the release build's tests and the doc-tests. The proved
-  # kernel runs on Linux alone too (antt/docs/core-checker.md). It asks for memory with Linux's numbers, in
-  # antt/kernels/proved/store/src/raw.rs, so on a Mac it gets none and answers that a limit is met. It accepts nothing. So
-  # its two packages are left out, and `antt_core_alone` and `antt_core_with_elab`, whose tests ask for that kernel.
-  antt-tests:
+  # Whether AnTT's test programs have passed on a Mac with the same sources. A release calls this workflow too, and doesn't
+  # wait for them, nor for the tests of our own below.
+  antt-before:
     if: github.workflow == 'macOS'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read # to find what an earlier run made
+      contents: read
+    outputs:
+      key: ${{ steps.look.outputs.key }}
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for a run in which they passed
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          reads=(antt rattle/targets/aarch64-macos/tests/{antt,shell}.sh)
+          key=$(git ls-tree HEAD "${reads[@]}" | git hash-object --stdin | cut -c 1-16)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          if [ "$MODE" ] && tools/ci/earlier.py "antt-on-mac-$key" . passed; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+            echo "AnTT's test programs passed with the same sources in $(< passed)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # AnTT's test programs, also the long ones.
+  antt-tests:
+    needs: antt-before
+    if: ${{ !needs.antt-before.outputs.passed }}
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        part: [1/2, 2/2]
+        part: [1, 2]
     runs-on: macos-15
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run AnTT's test programs
-        working-directory: antt
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          brew install --quiet bash coreutils findutils gawk gnu-sed grep
-          tests=tools/par-tests
-          python3 $tests/par_tests.py build programs.json --skip antt-core:antt_core_alone \
-            --skip antt-core:antt_core_with_elab -- --workspace --exclude antt-proved --exclude antt-proved-store
-          time ../rattle/targets/aarch64-macos/tests/shell.sh python3 $tests/par_tests.py run programs.json \
-            --ignored $tests/landing-skip-tests.txt --share "$PART"
+      - run: rattle/targets/aarch64-macos/tests/antt.sh ${{ matrix.part }}/${{ strategy.job-total }}
+
+  # Notes that all of them passed, for later runs.
+  antt-passed:
+    needs: [antt-before, antt-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID, commit $GITHUB_SHA" > passed
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-on-mac-${{ needs.antt-before.outputs.key }}
+          path: passed
+          retention-days: 10 # there is a run on main each week
 
   # Programs that call C and Rust.
   foreign:
@@ -457,6 +583,10 @@ jobs:
   # Asks for a verdict on every proved program. Those that can't have one stand in a list with their reasons.
   verdicts:
     needs: compiler
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -470,13 +600,31 @@ jobs:
           path: rattle/build
       - run: chmod +x rattle/build/rattle
       - name: Build each proved program with its verdict, and compare the others with the list
-        run: rattle/targets/verdicts.py answers.tsv
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: rattle/targets/verdicts.py "answers-${PART%/*}.tsv" "$PART"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
-          name: answers-aarch64-macos # a release calls ARM64's workflow too, in the same run
-          path: answers.tsv
+          name: answers-aarch64-macos-${{ matrix.part }} # a release calls ARM64's workflow too, in the same run
+          path: answers-*.tsv
           if-no-files-found: error
+
+  # Each program has one answer, and there are as many verdicts as the list says.
+  all-verdicts:
+    needs: verdicts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: answers-aarch64-macos-*
+          path: answers
+          merge-multiple: true
+      - run: rattle/targets/verdicts.py --all aarch64-macos answers/*.tsv
 
   run-proved:
     needs: prove
