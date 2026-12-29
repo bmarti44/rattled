@@ -129,6 +129,26 @@ fn a_library_that_is_held_back_stays_out_of_the_interface() {
     assert_eq!(error.message(), "no library `Kepd` to hold back", "{error:?}");
 }
 
+/// The intervening private module takes the item directly from its piece.
+#[test]
+fn an_item_taken_directly_from_a_piece_can_still_be_held_back() {
+    let check = |allowed: &[&str]| {
+        let (mut project, kept) = (Project::default(), path_of(&["Kept"]));
+        project.add_module(&kept, module_with(700));
+        project.hold_back(&kept, &path_of(allowed));
+        let mut middle = Module::default();
+        let natural = Term::global(path_of(&["Prim", "Native", "Nat"]), "ℕ");
+        middle.define("word", natural, Term::global(kept, "claimed"), false, NO_LOCATION);
+        project.add_module(&path_of(&["Middle"]), middle);
+        step_over("Over", project, "from Middle use word\nabbrev pub meant : ℕ\nmeant = word")
+    };
+    check(&["claimed"]).unwrap();
+    for allowed in [&[][..], &["other"]] {
+        let error = check(allowed).unwrap_err();
+        assert_eq!(error.message(), "held back: Kept.claimed", "{error:?}");
+    }
+}
+
 /// An exported library is in the interface whole. A large one is there in layers, which have another library's name.
 #[test]
 fn an_exported_library_that_is_held_back_is_refused() {

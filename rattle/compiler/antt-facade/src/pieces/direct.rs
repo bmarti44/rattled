@@ -23,12 +23,15 @@ use crate::project::Project;
 /// constructors may.
 type PieceOf = BTreeMap<String, HashMap<String, Option<String>>>;
 
-/// A library with an author's text goes on importing whole modules, since the text could name any piece that the
-/// library may see.
+/// Exported libraries keep their original imports. So do libraries with an author's text, since the text
+/// could name any piece that the library may see.
 pub(crate) fn take_items_directly(project: &mut Project) {
     let piece_of = piece_of(project);
+    if piece_of.is_empty() {
+        return;
+    }
     for library in &mut project.libraries {
-        if !library.has_no_text() {
+        if project.exports.contains(&library.name) || !library.has_no_text() {
             continue;
         }
         let modules: Vec<&mut Module> = match &mut library.source {
