@@ -32,7 +32,10 @@ WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
 # But some are a part of their own: each of these tests runs for up to an hour with nothing beside it, and to prove a whole
 # compiler takes one of GitHub's machines two hours and 71 GB of disk.
 COMPILERS = tuple(f"//compiler/cli/{name}:{name}" for name in ("bootstrap", "rattle", "verified"))
-LONG = ("//tests/programs:variants_test", *(f"//tests/verdict:{name}_test" for name in ("command", "other_module", "programs")))
+LONG = (
+    "//tests/programs:variants_test",
+    *(f"//tests/verdict:{name}_test" for name in ("command", "first_program", "other_module", "programs")),
+)
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"

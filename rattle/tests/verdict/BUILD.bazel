@@ -27,6 +27,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
     )
     for name in [
         "command",
+        "first_program",
         "other_module",
         "programs",
     ]

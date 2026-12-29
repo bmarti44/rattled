@@ -306,7 +306,7 @@ Start from the old requirement and the test that observes it. For a repair, conf
 
 Check [which proofs a build requests](../bazel/proofs.bzl). With `proves_on_build = False` a library may compile without its theorem. Look for a `theorem_test` on the actual crate, as in [`compiler/base`](../compiler/base/BUILD.bazel), or a verdict that uses it. The program's verdict omits its own tests. Check [`NAME.tests`](../compiler/base/memo/tests/BUILD.bazel) separately and read any `unproved_tests` exclusions.
 
-Exercise [`//tests/verdict:programs_test`, `//tests/verdict:command_test` and `//tests/verdict:other_module_test`](../tests/verdict/BUILD.bazel) in authorized CI. The [first](../tests/verdict/programs.sh) has the first three cases below, the [second](../tests/verdict/command.sh) the next two, and the [third](../tests/verdict/other_module.sh) the last. Each uses a disposable clone and a cache for repeated checks. Read the assertions as well as the run result.
+Exercise [`//tests/verdict:programs_test`, `//tests/verdict:command_test`, `//tests/verdict:other_module_test` and `//tests/verdict:first_program_test`](../tests/verdict/BUILD.bazel) in authorized CI. The [first](../tests/verdict/programs.sh) has the first three cases below, the [second](../tests/verdict/command.sh) the next two, and the [third](../tests/verdict/other_module.sh) the last. The [fourth](../tests/verdict/first_program.sh) has a program with `std` in such a module, and one that runs a library's tests. Each uses a disposable clone and a cache for repeated checks. Read the assertions as well as the run result.
 
 | Case | Required reading |
 |---|---|
