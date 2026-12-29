@@ -77,9 +77,9 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             while nothing is edited, and one with --incremental at its end.
                             With off, and with auto, the default, a regular build never uses this cache
   --session-memory BYTES    how much memory --incremental and --watch may hold. Past that, they build
-                            each time in a process of its own, which takes longer. It uses the cache
-                            above, unless that is off (default: a quarter of the machine's memory, or
-                            of its container's)
+                            each time in a process of its own, which takes longer. They also switch
+                            for a built crate read from a pipe. Each uses the cache unless it is off
+                            (default limit: a quarter of the machine's memory, or of its container's)
   --for-session WORD        what they tell such a process. Nobody else needs this
   --tests                   keep the crate's tests, for the harness to call, and read ForTests.antt
   --if-io-tests INTERFACE   only write an empty file, unless one of the interfaces so given has a

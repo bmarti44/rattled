@@ -233,6 +233,13 @@ echo 'pub fn value() -> u8 { 2 }' > "$work/part.rt"
 echo >&"$ask"
 answered failed
 grep -q "low.contracts is out of date" "$work/errors" || wrong 'no stale contract'
+echo 'other work' > "$result.axioms"
+echo 'another list' > "$result.left_out"
+edited 'a syntax error over stale contracts' 'pub fn sure' 'pub fnn sure' failed
+[[ $(< "$result.axioms") == 'other work' && $(< "$result.left_out") == 'another list' ]] ||
+  wrong 'the step removed a verdict list'
+rm "$result.axioms" "$result.left_out"
+edited 'restored syntax over stale contracts' 'pub fnn sure' 'pub fn sure' failed
 edit='the original source again'
 echo 'pub fn value() -> u8 { 1 }' > "$work/part.rt"
 echo >&"$ask"
