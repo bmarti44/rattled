@@ -933,10 +933,11 @@ esac
         words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
-        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial"})
+        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial", "before-a-merge"})  # the last has only what `test` said
         # A run has either the trial or all the others.
         conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}
-        self.assertEqual(conditions, {name: ["${{ !inputs.targets }}"] for name in jobs} | {"trial": ["${{ inputs.targets }}"]})
+        others = {"trial": ["${{ inputs.targets }}"], "before-a-merge": ["${{ !inputs.targets && inputs.machine }}"]}
+        self.assertEqual(conditions, {name: ["${{ !inputs.targets }}"] for name in jobs} | others)
         # The run of all tests may take a trial's compiler, also of one whose tests fail or still run.
         steps = re.findall(r"^      - name: (.*)$", jobs["trial"], re.MULTILINE)
         self.assertLess(steps.index("Keep this commit's compiler"), steps.index("Test"))

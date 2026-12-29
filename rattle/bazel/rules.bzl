@@ -309,19 +309,25 @@ def _publish(ctx, linked):
     )
     return executable
 
+def _own_proofs(ctx, proof):
+    """The theorems of the crate and of its tests alone. Those of the crates below it have to be asked for too."""
+    tests = [ctx.attr.with_tests[ProofInfo].theorem] if ctx.attr.with_tests else []
+    return depset([proof.theorem] + tests)
+
 def _library_impl(ctx):
     # The standard library is proved, so it has no checks and only one set of files.
     crate = _compile(ctx, _CHECKED, None if is_library(ctx) else _compile(ctx, _UNCHECKED_TOO))
     own = _compiled_in(_mode(ctx), crate)
     beside = [own.bodies, own.dev_objects, own.exports, own.objects]
     code = depset([own.interface, own.codegen_interface], transitive = beside)
-    common = [crate, foreign_info(ctx), OutputGroupInfo(code = code, mir = own.mir)]
+    common = [crate, foreign_info(ctx)]
     if not ctx.attr.proved:
-        return common + [DefaultInfo(files = code)]
+        return common + [DefaultInfo(files = code), OutputGroupInfo(code = code, mir = own.mir)]
 
     # These can't be validations, which Bazel would run for an unproved dependent too.
     proof = _prove(ctx, is_program = False)
-    return common + [proof, DefaultInfo(files = depset(transitive = [code, proof.checks]))]
+    groups = OutputGroupInfo(code = code, mir = own.mir, own_proofs = _own_proofs(ctx, proof))
+    return common + [proof, groups, DefaultInfo(files = depset(transitive = [code, proof.checks]))]
 
 def _build_whole(ctx, crate):
     """Compiles every crate's bodies in one step, as a verdict would."""
@@ -379,7 +385,7 @@ def _binary_impl(ctx):
         executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate))
     published = _publish(ctx, executable)
     files = depset([published] + listed)
-    groups = {"verdict": depset(transitive = [files, rests_on])} if rests_on else {}
+    groups = {"verdict": depset(transitive = [files, rests_on]), "own_proofs": depset([published], transitive = [_own_proofs(ctx, program.proof)])} if rests_on else {}
     return more + [crate, program, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = program.checks, listed = depset(listed), mir = crate.mir, **groups)]
 
 def _test_impl(ctx):

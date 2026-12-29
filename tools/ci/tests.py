@@ -2,6 +2,7 @@
 """Runs upstream's Bazel tests, or one part of them, and records a result for each.
 
     tests.py PART PARTS [--OPTION...] [TARGET...]    writes results-PART-of-PARTS.json
+    tests.py first BASE                              runs what a merge waits for, on a large machine, and writes first.json
     tests.py rest FOLDER                             runs the tests that all these parts left, for lack of AVX-512
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
@@ -42,6 +43,9 @@ EVERYTHING = (
     "--local_resources=memory=HOST_RAM*1.5",
     "--experimental_profile_include_primary_output",
 )
+# The first part of such a run compiles the programs before their proofs (before_a_merge.py). This has each compared with its
+# verdict's.
+COMPARED = ("--define=programs=compared",)
 # These crates hold only in a compiler for ARM64, and all but the first only in one for one of its systems. The job `arm64`
 # of tests.yml proves them, in each run of all tests.
 OTHER_TARGETS = (
@@ -247,7 +251,13 @@ def main(part, parts, *words):
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     if not named and (gone := {*COMPILERS, *LONG} - rules.keys()):
         return f"error: {min(gone)} is no target any more\n  Correct COMPILERS or LONG in tools/ci/tests.py"
-    chosen = rules if named else part_of(weights, apart(needed, int(parts)), int(part), int(parts))
+    is_first, is_whole = part == "first", not named and parts in (1, "1")
+    if is_first:
+        import before_a_merge  # which imports this
+
+        chosen, how = before_a_merge.choose(rules, parts), before_a_merge.EARLY
+    else:
+        chosen, how = rules if named else part_of(weights, apart(needed, int(parts)), int(part), int(parts)), COMPARED
     targets = {label: hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
         lacks = f"error: this machine has no AVX-512, which {next(it for it in targets if targets[it] == NOT_RUN)} needs"
@@ -266,13 +276,13 @@ def main(part, parts, *words):
         command.append("--//bazel:antt=//:build/antt")
     if named and part != "rest" and (RATTLE / "build/checked").exists():  # as kept_proofs.py makes it
         command.append("--define=checked=keep")
-    if not named and int(parts) == 1:
-        command += EVERYTHING
+    if is_first or is_whole:
+        command += [*EVERYTHING, *how]
     command += options
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
-    Path(f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
+    Path("first.json" if is_first else f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = report(found)
     lines[0] += "".join(f", with {option}" for option in options)
     print("\n".join(lines[:60]))
