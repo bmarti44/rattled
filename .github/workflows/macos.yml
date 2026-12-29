@@ -172,7 +172,7 @@ jobs:
           tools/ci/get-compiler . "$MODE"
           sha256sum < rattle/build/rattle | sed 's/-$/the compiler for x86-64/' > sums
           if [ "$MODE" ]; then
-            tools/ci/earlier.py "antt-$(tools/ci/compiler-inputs image)" rattle/build antt || true
+            tools/ci/earlier.py "antt-$(tools/ci/compiler-inputs antt)" rattle/build antt || true
           fi
           tools/ci/use-antt
           cd rattle/build
@@ -330,9 +330,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          antt=$({ tools/ci/compiler-inputs image; xcodebuild -version; } | git hash-object --stdin | cut -c 1-16)
+          mac_inputs() {
+            { tools/ci/compiler-inputs "$1"; xcodebuild -version; } | git hash-object --stdin | cut -c 1-16
+          }
+          antt=$(mac_inputs antt)
+          image=$(mac_inputs image)
           key=$({
-            echo "$antt"
+            echo "$image"
             git rev-parse HEAD:rattle/targets/aarch64-macos/tests/whole.sh
             shasum -a 256 rattle/build/whole/{antt.shims,rattle.imports}
           } | git hash-object --stdin | cut -c 1-16)

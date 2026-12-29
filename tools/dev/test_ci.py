@@ -1388,6 +1388,43 @@ esac
                 hashes.add(subprocess.run(command, cwd=folder, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 6)
 
+    def test_an_edit_of_the_facade_changes_the_image_but_leaves_bazels_antt_alone(self):
+        git = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run([*git, "init", "--quiet"], cwd=folder, check=True)
+
+            def inputs(kind):
+                return subprocess.run([CI / "compiler-inputs", kind], cwd=folder, check=True, capture_output=True).stdout
+
+            def edit(name):
+                file = Path(folder, name)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("an edit")
+                subprocess.run([*git, "add", "."], cwd=folder, check=True)
+                subprocess.run([*git, "commit", "--quiet", "--message", "edit"], cwd=folder, check=True)
+
+            edit("antt/crates/antt/src/main.rs")
+            image, antt = inputs("image"), inputs("antt")
+            for name in ("rattle/compiler/antt-facade/src/check.rs", "rattle/bootstrap/steps.sh"):
+                edit(name)
+                self.assertEqual(inputs("antt"), antt)
+                self.assertNotEqual(inputs("image"), image)
+                image = inputs("image")
+            for name in (
+                "antt/crates/antt-elab/src/lib.rs",
+                "antt/Cargo.lock",
+                ".cargo/config.toml",
+                "rattle/.bazelrc",
+                "rattle/bazel/antt.BUILD.bazel",
+                "rattle/bazel/antt_src.bzl",
+                "rattle/bazel/rust.bzl",
+                "rattle/MODULE.bazel.lock",
+            ):
+                edit(name)
+                self.assertNotEqual(inputs("antt"), antt, name)
+                self.assertNotEqual(inputs("image"), image, name)
+                image, antt = inputs("image"), inputs("antt")
+
     def test_a_pinned_seed_makes_no_other_compiler(self):
         hashes = []
         with tempfile.TemporaryDirectory() as folder:
@@ -1705,7 +1742,7 @@ esac
         self.assertEqual(mode, "${{ " + first + " || '' }}")
         self.assertIn('[ "$(sha256sum < "$RUNNER_TEMP/again/rattle/build/rattle")" = "$SHA256  -" ] ||', same)
         # AnTT's independent job builds from source whether the others took one or not.
-        self.assertIn('if [ "$MODE" ] && tools/ci/earlier.py "antt-$image" rattle/build antt; then\n', jobs["compiler"])
+        self.assertIn('if [ "$MODE" ] && tools/ci/earlier.py "antt-$antt" rattle/build antt; then\n', jobs["compiler"])
         self.assertIn("bazelisk build --noshow_progress @antt_src//:antt\n", independent)
         self.assertIn('elif [ "$made" = "$SHA256  -" ]; then', independent)
         self.assertNotIn("take-compiler", same)
@@ -2023,10 +2060,10 @@ esac
             for name, text in (("earlier.py", ""), ("earlier.py", "\n# x\n"), ("get-compiler", "\nprintf x >> build/rattle\n")):
                 with open(Path(folder, name), "a", encoding="utf-8") as recipe:
                     recipe.write(text)
-                for words in ([], ["image"]):
+                for words in ([], ["image"], ["antt"]):
                     command = [Path(folder, "compiler-inputs"), *words]
                     hashes.add(subprocess.run(command, cwd=CI, check=True, capture_output=True).stdout)
-        self.assertEqual(len(hashes), 6)
+        self.assertEqual(len(hashes), 9)
 
     def test_the_release_cache_tests_still_find_each_rule_they_take_out(self):
         rattle = CI.parents[1] / "rattle"
