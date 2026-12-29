@@ -1,0 +1,44 @@
+# Throwaway: AnTT's two programs as pack-release makes them, on Linux and on a Mac, before and after a change.
+name: Source trial
+on:
+  push:
+    branches: ["trial/source-**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  # What pack-release gives of AnTT, with the changed scripts and with those before the three changes.
+  programs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, target: aarch64-macos}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
+          fetch-depth: 5
+      - name: Make them in both ways, in one folder
+        run: |
+          [ "$RUNNER_OS" != macOS ] || export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
+          cp -R src/trial trial
+          new=$(git -C src rev-parse HEAD^)
+          for way in new before; do
+            git -C src clean -qffdx
+            [ $way = new ] && at=$new || at=$new~3
+            git -C src checkout -q --force "$at"
+            git -C src log -1 --format="== $way: %H %s"
+            trial/programs.sh src ${{ matrix.target }} $way
+          done
+          bad=
+          for it in antt antt-core; do python3 -I trial/bytes.py new/$it before/$it || bad=yes; done
+          [ -z "$bad" ] || { echo "MORE THAN THE IDENTIFIER AND THE SIGNATURE DIFFERS"; exit 1; }
+          echo "ONLY THE IDENTIFIER AND THE SIGNATURE DIFFER"
+          new/antt --version
