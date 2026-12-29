@@ -122,12 +122,13 @@ impl Kept {
         }
     }
 
-    /// What there is to say of the code that was made since the last time.
+    /// What there is to say of its code, if that was made since the last time. A crate with an error has none.
     #[never_panics]
     pub fn take_notes(&mut self) -> Vec<Note> {
+        let has_code = self.object.is_some();
         match &mut self.specialized {
-            Some(specialized) => std::mem::replace(&mut specialized.notes, Vec::new()),
-            None => Vec::new(),
+            Some(specialized) if has_code => std::mem::replace(&mut specialized.notes, Vec::new()),
+            _ => Vec::new(),
         }
     }
 

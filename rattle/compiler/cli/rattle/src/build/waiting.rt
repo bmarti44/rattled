@@ -6,7 +6,8 @@
 
 use limits::{WATCH_LONGEST_LOOK_MILLISECONDS, WATCH_PAUSE_MILLISECONDS, WATCH_PAUSE_PER_LOOK};
 use std::io::{self, Read, Write};
-use std::time::UNIX_EPOCH;
+use std::thread;
+use std::time::{Duration, UNIX_EPOCH};
 
 /// Unlike `Instant::now`, this can't abort. But the time of day may jump.
 #[never_panics]
@@ -23,6 +24,14 @@ pub fn pause_after(look: u64) -> u64 {
     let counted = look.min(WATCH_LONGEST_LOOK_MILLISECONDS);
     let pause = counted.saturating_mul(WATCH_PAUSE_PER_LOOK);
     pause.max(WATCH_PAUSE_MILLISECONDS)
+}
+
+/// For when two builds in a row were too late. Otherwise a session would do nothing but build while something writes a file
+/// all the time.
+#[never_panics]
+#[unconfined]
+pub fn rest() {
+    let _ = thread::try_sleep(Duration::from_millis(WATCH_PAUSE_MILLISECONDS));
 }
 
 #[never_panics]

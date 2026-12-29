@@ -104,6 +104,7 @@ is_idle() { [[ -z $(children | tr -d ' \n') ]]; }
 has_saved() { [[ $(lists kept | wc -l) == "$1" ]] && is_idle; }
 has_begun() { [[ $(lists kept | wc -l) -ge $1 ]]; }
 has_said() { grep -qF -- "$1" with.said; }
+is_building() { [[ ! -e with ]]; } # each build first takes the old program away
 is_another() { [[ $(stems) != "$(< before)" ]]; }
 
 # put FILE TEXT: writes it all at once, for whoever watches.
@@ -112,16 +113,70 @@ put() {
     mv new "$1"
 }
 
-# Puts the files in place that an edit has changed, each by a rename. So one that changes a single file is seen at once.
+# edit [FILE]: puts the files in place that an edit has changed, or this one alone, each by a rename. So one that changes a
+# single file is seen at once.
 edit() {
     local file
     rm -rf next
     mkdir -p next/part
     (cd next; sources)
-    for file in $(cd next; find . -type f); do
+    for file in ${1:-$(cd next; find . -type f)}; do
         cmp -s "next/$file" "$file" || mv "next/$file" "$file"
     done
     rm -rf next
+}
+
+# twins FIRST SECOND: the module's file has the first number at once, and the second one after `twin second`. Both come through
+# one mapping of the file. A system gives a file a new time for the first write through one, but not for those that follow, so
+# the second number changes neither the file's size nor any of its times. After `twin done`, `alike` is 1 if that was still so
+# by then. The system may have written the file to the disk in between, and then the time is another one after all.
+twins() {
+    alike=0
+    rm -f first second written done alike
+    python3 - part.rt "$@" << 'END' &
+import mmap, os, sys, time
+
+path, first, second = sys.argv[1], sys.argv[2].encode(), sys.argv[3].encode()
+
+
+def state():
+    it = os.stat(path)
+    return it.st_ino, it.st_size, it.st_mtime_ns, it.st_ctime_ns
+
+
+def wait_for(name):
+    while not os.path.exists(name):
+        time.sleep(0.001)
+
+
+with open(path, "r+b") as file, mmap.mmap(file.fileno(), 0) as text:
+    at = text.find(b"}") - 2
+    text[at : at + 1] = first
+    os.utime(path)
+    open("first", "w").close()
+    wait_for("second")
+    before = state()
+    text[at : at + 1] = second
+    if time.time() - before[3] / 1e9 > 2:
+        os.utime(path)  # by now, its time would rightly count for more than its text
+    open("written", "w").close()
+    wait_for("done")
+    is_alike = state() == before
+with open("alike.new", "w") as file:
+    file.write(str(int(is_alike)))
+os.rename("alike.new", "alike")
+END
+    until_it test -e first
+}
+
+twin() {
+    : > "$1"
+    if [[ $1 == second ]]; then
+        until_it test -e written
+    else
+        until_it test -e alike
+        alike=$(< alike)
+    fi
 }
 
 # The next answer, or `none`.
@@ -498,12 +553,127 @@ late() {
     at[app.private]=1 at[low.text]=5
 }
 
+# A build whose text is gone when it ends has no answer, and nobody hears of an error or a note in that text. The session stands
+# still while the text is replaced, so no machine is too fast for this.
+gone() {
+    local it turn alike number=1 threads=1
+    # long [TEXT]: an edit whose build takes a while, with this text besides.
+    long() {
+        number=$((number + 1))
+        at[low.more]=$(for ((it = 0; it < 6000; it++)); do
+            echo "pub fn g$it(n: u32) -> u32 { let mut it = n; while it > $number { if it % 3 == 1 { it -= 1 } it = it / 3 + $it; if it < 200 { return it + n % 7; } } it }"
+        done; echo "${1-}")
+    }
+    # The session has begun to build, and stands still.
+    caught() {
+        until_it is_building
+        kill -STOP $server
+        [[ $(answer 0.01) == none ]] || fail 'this program is too small for the case'
+    }
+    freed() { kill -CONT $server; built; }
+    title='a crate of many functions'
+    long
+    begin --watch
+    built
+
+    title='an edit during a build'
+    long; edit; caught
+    at[low.private]=3; edit; freed
+    title='an edit during a build that is about to fail'
+    long; at[mistake]=low; edit; caught
+    at[low.private]=4 at[mistake]=; edit; freed
+    title='two files that belong together, and the session has seen only the first'
+    long; at[low.field]=other; edit low.rt; caught
+    edit; freed
+
+    title='a second file for a module, during a build'
+    long; edit; caught
+    mkdir part; put part/mod.rs 'pub fn piece() -> u8 { 8 }'; freed
+    title+=', and it is gone again'; rm -r part; built
+    title='a file that goes during a build'
+    long; edit; caught
+    rm part.rt; freed
+    title+=', and is there again'; edit; built
+    title='a module in a folder'
+    mkdir part; rm part.rt; at[low.path]=part/mod.rs; edit; reached
+    title='a folder that goes and comes back during a build'
+    long; edit; caught
+    mv part away; mv away part; freed
+    title='a folder that goes during a build'
+    long; edit; caught
+    mv part away; freed
+    title+=', and comes back'; mv away part; built
+    title='a module in a file again'
+    rm -r part; at[low.path]=part.rt; edit; reached
+
+    alike=0
+    for ((turn = 1; turn <= 5 && alike == 0; turn++)); do
+        title="a text of the same size and times, turn $turn"
+        twins 2 3
+        [[ $(answer 60) == ok ]] || fail 'it fails with the first text'
+        says_now > /dev/null
+        sleep 0.1
+        twin second; at[low.part]=3; built
+        twin done
+    done
+    [[ $alike == 1 ]] || fail 'each text had a time of its own'
+    alike=0
+    for ((turn = 1; turn <= 5 && alike == 0; turn++)); do
+        title="a text of the same size and times as the one that a build has read, turn $turn"
+        kill -STOP $server
+        long; edit low.rt; twins 4 5
+        kill -CONT $server
+        caught
+        twin second; at[low.part]=5; freed
+        twin done
+    done
+    [[ $alike == 1 ]] || fail 'each text had a time of its own'
+
+    if [[ -d /proc/self/task ]]; then
+        title='a file that changes all the time'
+        at[low.more]=; edit; built
+        while :; do echo 1 > low.txt; echo 2 > low.txt; done &
+        it=$!
+        sleep 0.3
+        number=$(used)
+        sleep 2
+        number=$(($(used) - number))
+        kill $it
+        wait $it 2> /dev/null || true
+        [[ $number -lt 150 ]] || fail "it worked for $number hundredths of a second in two seconds"
+        while [[ $(answer 0.5) != none ]]; do :; done
+        at[low.text]=6; edit; reached
+    fi
+    end TERM
+
+    title='a note about a function that is gone'
+    options=(--notes)
+    begin --watch
+    [[ $(answer 60) == ok ]] || fail 'it fails'
+    long "$deep"; at[app.private]='low::dive(1)'; edit; caught
+    long; at[app.private]=1; edit
+    kill -CONT $server
+    [[ $(answer 60) == ok ]] || fail 'it fails after the edit'
+    ! grep -q 'low::deep' with.said || fail 'it says something of a text that is gone'
+    title+=', and there again'
+    long "$deep"; at[app.private]='low::dive(1)'; edit
+    [[ $(answer 60) == ok ]] || fail 'it fails'
+    grep -q 'low::deep' with.said || fail 'there is no note to look for'
+    end TERM
+    options=() at[low.more]= at[low.field]=second at[low.part]=1 at[low.text]=5 at[app.private]=1
+}
+
+# How long the session has worked so far, in hundredths of a second.
+used() { awk '{ print $14 + $15 }' /proc/$server/stat; }
+
+# Its first function has a note.
+deep='pub fn deep<T: Copy>(n: u8, it: T) -> u8 { if n == 0 { 0 } else { deep(n - 1, (it, it)) } }
+pub fn dive(n: u8) -> u8 { deep(n, n) }'
+
 # The notes of a build come once, and so does what the session says of itself.
 said_once() {
     local way number
-    at[low.more]='pub fn deep<T: Copy>(n: u8, it: T) -> u8 { if n == 0 { 0 } else { deep(n - 1, (it, it)) } }
-pub fn dive(n: u8) -> u8 { deep(n, n) }'
-    at[app.private]='low::dive(1)' options=(--notes)
+    at[low.more]=$deep at[app.private]='low::dive(1)' options=(--notes)
     for way in --watch --incremental; do
         title="notes in the first build of a session with $way"
         rm -rf kept/.cache
@@ -599,7 +769,7 @@ left_behind() {
 
 # The file of the compiler becomes another program while a session runs.
 replaced() {
-    local first=$rattle other
+    local first=$rattle other mistake turn alike
     cp "$first" own
     next() { at[mid.private]=$((${at[mid.private]} % 5 + 2)); }
     for other in 'exit 0' 'printf "compiler 00-other\0"; sleep 1' 'kill -9 $$'; do
@@ -652,7 +822,7 @@ replaced() {
     says_once 'keeps no more on the disk'
     end TERM
 
-    title='a process that finds two texts in one file, and then the first one again'
+    # This one is done with everything, and then waits for as long as `held` is there.
     mv true_one own
     rattle=$PWD/own
     begin --watch --session-memory=1
@@ -664,6 +834,8 @@ here=${0%/*}
 "$here/true_one" "$@" > "$here/told.$$"
 status=$?
 cat "$here/told.$$"
+[ ! -e "$here/hold" ] || mv "$here/hold" "$here/held"
+while [ -e "$here/held" ]; do sleep 0.01; done
 look=$(tr '\0' '\n' < "$here/told.$$" | grep '^look ' | head -n 1)
 [ ! -e "$here/once" ] || printf 'look 7 1 7 %s\0%s\0' "$(echo "$look" | cut -d ' ' -f 5-)" "$look"
 rm -f "$here/once" "$here/told.$$"
@@ -671,9 +843,32 @@ exit $status
 END
     chmod +x own
     started 1
+    for mistake in '' mid; do
+        title="an edit after a process has read everything${mistake:+ and found a mistake}"
+        : > hold
+        at[mistake]=$mistake; next; edit
+        until_it test -e held
+        at[mistake]=; next; edit
+        rm held
+        built
+        started 2
+    done
+    alike=0
+    for ((turn = 1; turn <= 5 && alike == 0; turn++)); do
+        title="a text of the same size and times as the one that a process has read, turn $turn"
+        : > hold
+        twins 2 3
+        until_it test -e held
+        twin second; at[low.part]=3
+        rm held
+        built
+        twin done
+        started 2
+    done
+    [[ $alike == 1 ]] || fail 'each text had a time of its own'
+    title='a process that finds two texts in one file, and then the first one again'
     : > once
-    next; edit
-    [[ $(answer 20) == ok && $(answer 20) == ok && $(answer 1) == none ]] || fail 'it has to build once more, and only once'
+    next; rebuilt
     started 2
     end TERM
 
@@ -711,7 +906,7 @@ many_files() {
 }
 
 case ${!#} in
-    within) pauses; in_vain; damaged; said_once; of_no_use; long_program ;;
+    within) pauses; in_vain; damaged; said_once; of_no_use; gone; long_program ;;
     past)
         past --watch empty
         past --watch full
