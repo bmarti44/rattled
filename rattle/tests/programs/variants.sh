@@ -4,7 +4,7 @@
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its table
 # limits, `dyn`s whose impls disagree, the variants of `digits`, and what ARM64 refuses. All programs that there are
 # get checked, share the library's outputs, and more of them run at once on a large machine. For ARM64 most verdicts make MIR.
-# The library is sliced, as in a real build.
+# The library is sliced, as in a real build, and comes from that.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -58,6 +58,12 @@ declare -A unproved
 for name in core alloc std; do
     unproved[$name]=$(tr -d ' \n' < "$here/$name/BUILD.bazel" |
         sed -n 's/.*,unproved=\[\([^]]*\)\].*/\1/p' | sed 's/"\([^"]*\)",\?/--unproved-module \1 /g')
+done
+
+# The depth at which a build proves these, without which antt would check a changed one from nothing.
+declare -A depth
+for name in core os access heap global alloc std; do
+    depth[$name]=$(sed -n 's/^    needs_type_depth = \([0-9]*\),$/--max-type-depth \1/p' "$here/$name/BUILD.bazel")
 done
 
 # No crate passes on these crates' contracts.
@@ -117,11 +123,11 @@ step() {
 own() {
     local checked=$(realpath "$1.cache")
     rm "$1"* || return
-    [[ ! -d $checked ]] || { cp -r "$checked" "$1.cache" && chmod -R u+w "$1.cache"; }
+    [[ ! -d $checked ]] || { cp -rL "$checked" "$1.cache" && chmod -R u+w "$1.cache"; }
 }
 
 proving_step() {
-    step "$@" "${logic[@]}" --checked-logic "$out/core.logic"
+    step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 build_crate() {
@@ -141,8 +147,8 @@ build_crate() {
     if [[ $root == */main.rt ]]; then
         proving_step theorem $1 "${theorem_options[@]}" $source $contracts $(antt_files $1/specs --spec) $proofs
     else
-        proving_step contracts $1 $source $contracts $(antt_files $1/specs --antt) $impls &&
-            proving_step theorem $1 ${sliced[$1]:-} $source $contracts --contracts "$out/$name.contracts" $proofs &&
+        proving_step contracts $1 ${depth[$1]:-} $source $contracts $(antt_files $1/specs --antt) $impls &&
+            proving_step theorem $1 ${depth[$1]:-} ${sliced[$1]:-} $source $contracts --contracts "$out/$name.contracts" $proofs &&
             proving_step typing $1 ${sliced[$1]:-} $(outputs contracts --contracts $(below $1)) "$out/$name.theorem"
     fi
 }
@@ -1234,9 +1240,8 @@ check_impl_trait() {
 }
 
 cp -r $here "$work/original"
-step logic core "${logic[@]}"
 # Its crates are sliced, so //tests/library/whole is the test that all of it links.
-for crate in $(below std) std; do build_crate $crate; done
+ln -s "$(realpath "$(dirname "$0")/../made/library")"/* "$out"
 
 for fact in mapping_uses thread_uses; do
     if grep -aq $fact "$out/core.theorem" || ! grep -aq $fact "$out"/{heap,os,std}.theorem; then
@@ -1250,8 +1255,7 @@ if grep -rh '#\[system_call' "$here/core/src" | grep -v '"report"'; then
 fi
 
 # Each program gets its own copy, so that several are checked at once and one failure hides no other's. The library's
-# outputs are gigabytes, so all read the same ones, through links. Nothing can write to those.
-chmod -R a-w "$out"
+# outputs are gigabytes, so all read the ones that the build has made, through links.
 in_copy() {
     mkdir -p "$work/$1/out"
     cp -r "$work"/{original,programs} "$work/$1"
