@@ -37,6 +37,47 @@ import tests  # noqa: E402
 
 
 class Scripts(unittest.TestCase):
+    def test_bootstrap_waits_for_every_optimizer_even_if_some_finish_at_once(self):
+        # Run the actual scheduler and optimize_crate. Only looking up the synthetic crates and compiling are stand-ins.
+        script = r"""
+            source bootstrap/steps.sh
+            compile() { :; }
+            unchecked() { :; }
+            dependencies() { :; }
+            crates() { printf 'crate%s\n' {1..9}; }
+            step() {
+                [ "$4" = object ] && [ "$5" = -O3 ] || exit 41
+                echo "$3" >> "$2/started"
+                if [ "$3" = "$DELAYED" ]; then sleep 0.1; fi
+                echo "$3" >> "$2/ended"
+                if [ "$3" = "$BROKEN" ]; then return "$CODE"; fi
+            }
+            optimize compiler "$1" -O3
+        """
+        for jobs, delayed, broken, code in (
+            (1, "", "", 0),
+            (4, "", "", 0),
+            (4, "crate9", "", 0),
+            (4, "", "crate8", 42),
+            (4, "crate2", "crate2", 127),
+        ):
+            with self.subTest(jobs=jobs, delayed=delayed, broken=broken), tempfile.TemporaryDirectory() as folder:
+                names = [f"crate{number}" for number in range(9, 0, -1)]
+                for size, name in enumerate(reversed(names), 1):
+                    Path(folder, f"{name}.bodies").write_bytes(b"x" * size)
+                env = dict(os.environ, JOBS=str(jobs), DELAYED=delayed, BROKEN=broken, CODE=str(code))
+                command = ["bash", "-euo", "pipefail", "-c", script, "bootstrap", folder]
+                run = subprocess.run(command, env=env, cwd=CI.parents[1] / "rattle", capture_output=True, timeout=15)
+                self.assertEqual(run.returncode, code, run.stderr)
+                started, ended = (Path(folder, part).read_text().splitlines() for part in ("started", "ended"))
+                self.assertCountEqual(started, ended)
+                if not broken:
+                    self.assertCountEqual(ended, names)
+                else:
+                    self.assertIn(broken, ended)
+                if jobs == 1:
+                    self.assertEqual(started, names)
+
     def test_a_program_for_speed_has_its_plain_lines_in_plain_rattle_alone(self):
         text = "// plain: #[unconfined]\npub fn main() {\n    sum += it.join().unwrap(); // plain: sum += it.join();\n}\n"
         self.assertEqual(speed.in_plain(text), "#[unconfined]\npub fn main() {\n    sum += it.join();\n}\n")
