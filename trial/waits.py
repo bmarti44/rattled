@@ -254,15 +254,28 @@ def places(source, words):
             not said and status != 0 and "can't remove" in why and sum_of(chain.output) == old)
     chain.next = chain.new()
 
-    # An output that is a source file.
+    # An output that is a source file. No theorem step takes such a name, so it ends before it loads anything.
     victim = chain.folder / "victim.rs"
     victim.write_text("fn main() {}\n")
     mistaken = Process(chain.folder, [str(victim) if it == str(chain.output) else it for it in chain.words], 9999)
-    good(2)
-    mistaken.asks()
     said, status, why = mistaken.ends()
     expects(f"an output that is a source file: {said or 'no answer'}, status {status}, {why[:200]!r}",
-            not said and status != 0 and "would overwrite a source file" in why and victim.exists() and victim.read_text() == "fn main() {}\n")
+            not said and status != 0 and "would overwrite an input" in why)
+    expects("   and that file is as it was", victim.exists() and victim.read_text() == "fn main() {}\n")
+
+    # An output that becomes the program's source while the process waits.
+    good(2)
+    chain.rests()
+    chain.output.unlink(missing_ok=True)
+    os.link(source, chain.output)
+    chain.next.asks()
+    said, status, why = chain.next.ends()
+    expects(f"an output that has become an input: {said or 'no answer'}, status {status}, {why[:200]!r}",
+            not said and status != 0 and "would overwrite an input" in why)
+    expects("   and nobody has touched it", chain.output.exists() and chain.output.samefile(source))
+    chain.output.unlink()
+    chain.stands = None
+    chain.next = chain.new()
 
     # Killed at any time after the question: no answer, and an old theorem, none or the whole new one.
     good(4)

@@ -237,7 +237,15 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler . trial
+          FROM: ${{ inputs.compiler }}
+        run: |
+          if [ "$FROM" ]; then
+            gh run download "$FROM" --repo "$GITHUB_REPOSITORY" --name compiler --dir rattle/build
+            chmod +x rattle/build/rattle
+            sha256sum rattle/build/rattle
+          else
+            tools/ci/get-compiler . trial
+          fi
 
       - name: The test passes with the mend
         if: always()
