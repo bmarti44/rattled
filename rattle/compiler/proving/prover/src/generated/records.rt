@@ -42,6 +42,8 @@ pub struct Records {
     fixed: Vec<String>,
     /// Those whose proofs antt refused in the last check, though they may pass in another form.
     again: Vec<String>,
+    /// How many of these already had another attempt, in case the next one can't start.
+    repeated: usize,
     /// The functions whose proofs can't leave the places open, each with its key's meaning if it has a key.
     refused: BTreeMap<String, Option<u64>>,
     /// The bodies of those that the check at hand has.
@@ -483,6 +485,7 @@ impl Records {
             moved: Vec::new(),
             fixed: Vec::new(),
             again: Vec::new(),
+            repeated: 0,
             refused: BTreeMap::new(),
             fixed_bodies: BTreeSet::new(),
             misplaced: (BTreeSet::new(), BTreeSet::new()),
@@ -540,7 +543,7 @@ impl Records {
     #[never_panics]
     pub fn cancel_repeat(&mut self) {
         self.has_to_repeat = false;
-        self.again = Vec::new();
+        self.again.truncate(self.repeated);
         // Leave the drop of AnTT's values to begin_check, as for a check that ended early.
         if let Some(aside) = &mut self.aside {
             aside.are_right = false;
@@ -938,6 +941,7 @@ impl Records {
             }
         }
         self.has_to_repeat = false;
+        self.repeated = self.again.len();
         self.fixed_bodies = BTreeSet::new();
         self.misplaced_bodies = BTreeSet::new();
         self.keys = Vec::new();
