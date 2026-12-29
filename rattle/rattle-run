@@ -4,6 +4,7 @@
 
 # rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]: proves a program of one
 # crate and runs it, without Bazel and without a network.
+# rattle-run --unproved --watch [--disk-cache=auto|on|off] [--session-memory BYTES] --output FILE PROGRAM: builds after each edit.
 # rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM: only tries to prove the functions whose names start so, and those that they call.
 #
 # PROGRAM is its root, such as hello.rt, or a folder with src/main.rt, and perhaps with specs/, proofs/ and lemmas/. The
@@ -15,6 +16,12 @@
 # doesn't run. An old FILE is deleted before the build starts, whose own files lie beside it meanwhile, in .rattle-run.*,
 # and stay there if it is killed. With -O3 it is optimized, which takes longer. Like every build, this is a development
 # build: only verdict.sh gives a verdict that counts.
+#
+# With --watch it is a session: it goes on, and builds again each time that a source is saved. It runs nothing. After each build
+# it prints one line: `built, not proved`, or `failed` after the errors, and then there is no FILE. It ends with an interrupt.
+# It holds the program in memory, so an edit takes a moment. --session-memory limits that, as the compiler's --help says.
+# While it runs, .rattle-run.FILE.PROCESS lies beside FILE, so that nobody else puts a program there, and after a failed build
+# the compiler has the last program as FILE.partial.
 #
 # --only can stand there several times. A PREFIX has - for ::, as in lists-find. It also proves the functions that those
 # call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
@@ -44,14 +51,21 @@ rattle=$(realpath "$build/rattle")
 release=$(realpath "$build/release")
 usage() {
   echo "usage: rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]
+       rattle-run --unproved --watch [--disk-cache=auto|on|off] [--session-memory BYTES] --output FILE PROGRAM
        rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM" >&2
   exit 2
 }
 
-proved=1 cache=auto output='' level=() only=() explain=()
+proved=1 watch='' cache=auto output='' memory=() level=() only=() explain=()
 while [[ ${1:-} == --* || ${1:-} == -O* ]]; do
   case $1 in
     --unproved) proved= ;;
+    --watch) watch=1 ;;
+    --session-memory)
+      [ -n "${2:-}" ] || usage
+      memory=(--session-memory "$2")
+      shift
+      ;;
     --disk-cache=auto | --disk-cache=on | --disk-cache=off) cache=${1#*=} ;;
     -O3) level=(-O3) ;;
     --explain) explain=(--explain) ;;
@@ -81,6 +95,16 @@ if [ ${#only[@]} != 0 ]; then
   fi
 elif [ ${#explain[@]} != 0 ]; then
   echo "error: --explain needs --only" >&2
+  exit 2
+fi
+if [ -n "$watch" ]; then
+  if [ -z "$output" ] || [ ${#level[@]} != 0 ] || [ ${#only[@]} != 0 ] || [ $# != 0 ]; then
+    echo "error: --watch builds after each edit and runs nothing, so it needs --output FILE, and takes no -O3, no --only and no argument of the program" >&2
+    exit 2
+  fi
+  [ -z "$proved" ] || { echo "error: --watch can't prove yet. With --unproved, it builds after each edit" >&2; exit 2; }
+elif [ ${#memory[@]} != 0 ]; then
+  echo "error: --session-memory needs --watch" >&2
   exit 2
 fi
 
@@ -168,6 +192,34 @@ keep_proofs() (
   rmdir lock
 ) 2> /dev/null
 
+# A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
+# leaves its file and then looks for others, so of two that start at once, none or one goes on.
+if [ -n "$output" ]; then
+  held=$(dirname -- "$output")/.rattle-run.$(basename -- "$output")
+  [ -z "$watch" ] || : > "$held.$$"
+  for it in "$held".*; do
+    other=${it##*.}
+    [[ -f $it && $it == "$held.$other" && $other =~ ^[1-9][0-9]*$ && $other != "$$" ]] || continue
+    if kill -0 "$other" 2> /dev/null; then
+      [ -z "$watch" ] || rm -f -- "$held.$$"
+      echo "error: process $other is a session with --watch that writes $output, as $it says. If it is something else, delete that file" >&2
+      exit 2
+    fi
+    rm -f -- "$it"
+  done
+fi
+# answers: says what the compiler's session answers. It ends with the session, however that ended.
+answers() {
+  local it
+  while read -r it; do
+    case $it in
+      ok) echo "built, not proved" ;;
+      *) echo "$it" ;;
+    esac
+  done
+  rm -f -- "$held.$$"
+}
+
 # The compiler, which is two files on macOS, and all of the release, so that no file that a step reads can be missing here. A
 # proof looks at them before it reads any.
 tools=("$rattle" "$release")
@@ -185,19 +237,20 @@ fi
 read -ra library < "$release/crates"
 of_library=$release/library
 # An old program can't pass for a new one after a build that fails, nor can half of one: the last step renames it in its own folder.
-if [ -n "$output" ]; then
-  rm -f -- "${output:?}"
-  work=$(mktemp -d -- "$(dirname -- "$output")/.rattle-run.XXXXXX")
-else
-  work=$(mktemp -d)
+[ -z "$output" ] || rm -f -- "${output:?}"
+if [ -z "$watch" ]; then
+  if [ -n "$output" ]; then work=$(mktemp -d -- "$(dirname -- "$output")/.rattle-run.XXXXXX"); else work=$(mktemp -d); fi
+  trap 'rm -rf -- "${work:?}"' EXIT
 fi
-trap 'rm -rf -- "${work:?}"' EXIT
 
 if [ -z "$proved" ]; then
   crates=()
   for it in "${library[@]}"; do crates+=("$it=$of_library/$it.rti"); done
-  "$rattle" build --unproved "--disk-cache=$cache" ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" \
-    --library-crates "$(IFS=,; echo "${library[*]}")" "${crates[@]}" "${of_program[@]}"
+  builds=("$rattle" build --unproved "--disk-cache=$cache" ${level[@]+"${level[@]}"} --crate-name "$name"
+    --library-crates "$(IFS=,; echo "${library[*]}")" "${crates[@]}" "${of_program[@]}")
+  # The session takes this process's place, so whatever ends this one ends that.
+  [ -z "$watch" ] || exec "${builds[@]}" --watch ${memory[@]+"${memory[@]}"} --output "$output" > >(answers)
+  "${builds[@]}" --output "$work/$name"
 else
   # sources PATH...: the .antt files at and below these, but no hidden ones, such as an editor's.
   sources() {
