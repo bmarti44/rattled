@@ -131,6 +131,7 @@ impl Drop for Command {
 
 impl Command {
     #[partial]
+    #[never_panics]
     pub fn new<S: AsOsStr + Drop>(program: S) -> Command
         ensures {
             (bytes : List ℕ) × S-AsOsStr.as_ref_gives program bytes × (result ≡ specs.processes.plain bytes)
@@ -150,6 +151,7 @@ impl Command {
     }
 
     #[partial]
+    #[never_panics]
     pub fn arg<S: AsOsStr + Drop>(&mut self, argument: S) -> &mut Command
         ensures {
             (bytes : List ℕ) × S-AsOsStr.as_ref_gives argument bytes
@@ -162,6 +164,7 @@ impl Command {
     }
 
     #[partial]
+    #[never_panics]
     pub fn args<I, S>(&mut self, arguments: I) -> &mut Command
     where
         I: IntoIterator<Item = S> + Drop,
@@ -181,6 +184,7 @@ impl Command {
 
     /// Sets a variable, or replaces what an earlier call set.
     #[partial]
+    #[never_panics]
     pub fn env<K: AsOsStr + Drop, V: AsOsStr + Drop>(&mut self, name: K, value: V) -> &mut Command
         ensures { (result.old ≡ record self.old { changes = result.old.changes }) × (self.new ≡ result.new) }
     {
@@ -190,6 +194,7 @@ impl Command {
     }
 
     #[partial]
+    #[never_panics]
     pub fn envs<I, K, V>(&mut self, variables: I) -> &mut Command
     where
         I: IntoIterator<Item = (K, V)> + Drop,
@@ -205,6 +210,7 @@ impl Command {
 
     /// The child doesn't get this variable, even if the parent has it.
     #[partial]
+    #[never_panics]
     pub fn env_remove<K: AsOsStr + Drop>(&mut self, name: K) -> &mut Command
         ensures { (result.old ≡ record self.old { changes = result.old.changes }) × (self.new ≡ result.new) }
     {
@@ -222,6 +228,7 @@ impl Command {
     }
 
     #[partial]
+    #[never_panics]
     fn change(&mut self, name: &[u8], value: Option<Vec<u8>>)
         ensures { self.new ≡ record self.old { changes = self.new.changes } }
     {
@@ -237,6 +244,7 @@ impl Command {
     /// The folder that the child starts in. A program or a folder of `PATH` that is a relative path is looked for
     /// from there.
     #[partial]
+    #[never_panics]
     pub fn current_dir<P: AsPath + Drop>(&mut self, directory: P) -> &mut Command
         ensures {
             (result.old ≡ record self.old { directory = Some (P-AsPath.text directory) }) × (self.new ≡ result.new)
@@ -352,6 +360,7 @@ impl Command {
 }
 
 #[partial]
+#[never_panics]
 fn bytes_of<S: AsOsStr>(argument: &S) -> Vec<u8>
     ensures { S-AsOsStr.as_ref_gives argument.now result }
 {
@@ -359,6 +368,7 @@ fn bytes_of<S: AsOsStr>(argument: &S) -> Vec<u8>
 }
 
 #[partial]
+#[never_panics]
 fn push_all<S: AsOsStr + Drop, I: Iterator<Item = S> + Drop>(all: &mut Vec<Vec<u8>>, arguments: I)
     ensures {
         (added : List (List ℕ))
