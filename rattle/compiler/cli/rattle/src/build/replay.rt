@@ -1,0 +1,120 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Trial for a new process. Keep exactly what `Session::bodies_in_program` hands to the joined build, including
+//! the ordered ids that it found in the function bodies. The compact summaries alone don't name all of these.
+//! No copy, inlining decision or note from an earlier build passes through here.
+
+use super::crates::{Crate, Interfaces};
+use super::jobs::{Compiled, Failure, worded};
+use super::package::{self, Package};
+use base::{IdVec, ItemId};
+use cli::cache::{self, Cache, Given, List};
+use cli::disk;
+use driver::Session;
+use mir_library::Bodies;
+use pool::Pool;
+use std::sync::Arc;
+
+type Input = (Bodies, IdVec<(), ItemId>);
+
+#[derive(Drop)]
+pub struct Part {
+    pub shown: u64,
+    input: Input,
+    /// Only a crate made in this build has files to write.
+    files: Option<(Vec<u8>, Vec<u8>)>,
+}
+
+#[never_panics]
+#[unconfined]
+pub fn requested() -> bool {
+    matches!(std::env::var("RATTLE_TRIAL_JOINED_MIR"), Ok(value) if value.as_str() == "1")
+}
+
+impl Part {
+    #[never_panics]
+    #[unconfined]
+    pub fn new(
+        listed: &Crate<'_>,
+        package: &Package,
+        session: &mut Session,
+        own: Option<&Interfaces>,
+        pool: &Pool,
+    ) -> Result<Self, Failure> {
+        let result = session.bodies_in_program(pool);
+        let (bodies, wanted) = worded(session, result)?;
+        let (types, layouts) = match own {
+            Some(own) => package::files_of(listed, session, own)?,
+            None => (Vec::new(), Vec::new()),
+        };
+        Ok(Part {
+            shown: package.looks.keys().sum_of(&[types.as_slice(), layouts.as_slice()]),
+            input: (bodies, IdVec::from_vec(wanted)),
+            files: Some((types, layouts)),
+        })
+    }
+
+    #[never_panics]
+    #[unconfined]
+    pub fn read(stem: &str, package: &Package) -> Result<Self, String> {
+        let path = format!("{stem}.rtb");
+        let Some(found) = &package.found else {
+            return Err(disk::damaged(&path));
+        };
+        let bytes = disk::read(&path)?;
+        if Some(package.looks.keys().sum_of(&[bytes.as_slice()])) != found.list.bodies {
+            return Err(disk::damaged(&path));
+        }
+        let input = encoding::from_shared_payload::<Input>(&Arc::new(bytes)).map_err(|_| disk::damaged(&path))?;
+        Ok(Part { shown: found.list.shown, input, files: None })
+    }
+
+    #[never_panics]
+    #[unconfined]
+    pub fn interfaces(stem: &str, package: &Package) -> Result<Interfaces, String> {
+        let Some(found) = &package.found else {
+            return Err(disk::damaged(stem));
+        };
+        let keys = package.looks.keys();
+        let ((_, types), (_, layouts)) = cache::interfaces(stem, keys, found.list.shown)?;
+        Ok(Interfaces::made(types, layouts))
+    }
+
+    #[never_panics]
+    pub fn into_compiled(self) -> Compiled {
+        let Part { input: (bodies, wanted), .. } = self;
+        Compiled::ToOptimize(bodies, wanted.into_vec())
+    }
+
+    #[never_panics]
+    #[unconfined]
+    pub fn keep(&self, package: &Package, below: Vec<u64>, given: &[&Given], cache: &Cache) {
+        let Some((types, layouts)) = &self.files else {
+            return;
+        };
+        let Some(looks) = package.looks.take() else {
+            return;
+        };
+        if !cache.is_open() || below.len() != package.below.len() {
+            return;
+        }
+        let (folder, bytes) = (package.folder.as_str(), encoding::to_payload(&self.input));
+        cache.begin(folder);
+        cache.write(folder, "rti", types);
+        cache.write(folder, "rtc", layouts);
+        cache.write(folder, "rtb", &bytes);
+        let list = if given.iter().all(|it| cache.is_unchanged(it)) {
+            Some(List {
+                looks,
+                below,
+                shown: self.shown,
+                bodies: Some(package.looks.keys().sum_of(&[bytes.as_slice()])),
+                notes: Vec::new(),
+            })
+        } else {
+            None
+        };
+        cache.keep(folder, list);
+    }
+}

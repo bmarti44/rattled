@@ -7,6 +7,7 @@
 
 use super::crates::{Crate, Interfaces};
 use super::package::Made;
+use super::replay::Part;
 use crate::bodies::read_own;
 use base::ItemId;
 use cli::arguments::Level;
@@ -101,10 +102,12 @@ pub fn open<'a>(
     pool: &Pool,
 ) -> Result<Opened<'a>, Failure> {
     if let Some(stem) = listed.built() {
-        let interfaces = if listed.is_wanted {
-            Some(Interfaces::open(stem)?)
-        } else {
+        let interfaces = if !listed.is_wanted {
             None
+        } else if let Some(package) = listed.package && package.joins {
+            Some(Part::interfaces(stem, package)?)
+        } else {
+            Some(Interfaces::open(stem)?)
         };
         return Ok(Opened::Built(listed, stem, interfaces));
     }
@@ -189,10 +192,18 @@ impl<'a> Exchange<'a> {
         let Exchange { mut parsed, below } = self;
         import(&mut parsed.session, &below);
         parsed.session.share_object_with(&parsed.listed.partners);
-        if parsed.listed.package.is_some() {
+        if matches!(parsed.listed.package, Some(package) if !package.joins) {
             parsed.session.omit_library();
         }
         load_asked(&mut parsed.session, parsed.listed, pool).map_err(|error| Failure::Mistake(error))?;
+        if matches!(parsed.listed.package, Some(package) if package.joins) {
+            if !parsed.listed.is_wanted {
+                return Ok((parsed, None));
+            }
+            let own = export(&mut parsed.session, pool)?.recording();
+            parsed.to_keep = Some(Ok((Versions::none(), own.clone())));
+            return Ok((parsed, Some(own)));
+        }
         if parsed.listed.package.is_none() {
             let own = if parsed.listed.is_wanted {
                 Some(export(&mut parsed.session, pool)?)
@@ -274,9 +285,9 @@ pub struct Finish<'a> {
 #[derive(Drop)]
 pub enum Input<'a> {
     Source(Parsed<'a>),
-    /// Its position, its files' path, the limits that they have to record, and its interfaces if
+    /// The crate, its files' path, the limits that they have to record, and its interfaces if
     /// any crate wants them.
-    Built(usize, &'a str, CompilationConfig, Option<Interfaces>),
+    Built(&'a Crate<'a>, &'a str, CompilationConfig, Option<Interfaces>),
 }
 
 /// A crate's position, and what came of it.
@@ -315,6 +326,8 @@ pub enum Compiled {
     ToOptimize(Bodies, Vec<ItemId>),
     /// For the disk's cache.
     ToKeep(Made),
+    /// The same input a joined build gets without the disk cache.
+    ToJoin(Part),
     /// Read from files. In a dev build, it has what the crate exports.
     Built(Versions, stored::Input, Option<Export>),
     /// Read from a file, for O3 to compile again.
@@ -341,7 +354,12 @@ impl Finish<'_> {
         let Finish { input, level } = self;
         let mut parsed = match input {
             Input::Source(parsed) => parsed,
-            Input::Built(position, stem, limits, wanted) => {
+            Input::Built(listed, stem, limits, wanted) => {
+                let position = listed.position;
+                if let Some(package) = listed.package && package.joins {
+                    let part = Part::read(stem, package).map(|it| Compiled::ToJoin(it));
+                    return (position, part.map_err(|error| Failure::Other(error)));
+                }
                 let outcome = read_code(stem, limits, level, pool).map(|code| code.with_interfaces(&wanted));
                 return (position, outcome.map_err(|error| Failure::Other(error)));
             }
@@ -391,6 +409,13 @@ fn compile(parsed: &mut Parsed<'_>, level: Level, pool: &Pool) -> Result<Compile
     if let Level::Baseline = level {
         let outcome = session.object(pool);
         return Ok(Compiled::Code(worded(session, outcome)?));
+    }
+    if let Some(package) = listed.package && package.joins {
+        let own = match &parsed.to_keep {
+            Some(Ok((_, own))) => Some(own),
+            _ => None,
+        };
+        return Ok(Compiled::ToJoin(Part::new(listed, package, session, own, pool)?));
     }
     let failure = match (listed.package, parsed.to_keep.take()) {
         (Some(package), Some(Ok(own))) => {

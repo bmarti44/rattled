@@ -19,6 +19,7 @@ mod incremental;
 mod jobs;
 mod kept;
 mod package;
+mod replay;
 mod round;
 mod saving;
 mod schedule;
@@ -159,7 +160,8 @@ fn build_listed<'a>(
     match config::of(arguments).generator() {
         Generator::Baseline => link(arguments, joined(&build.own), build, pool)?,
         Generator::Quick(policy) => {
-            let own = specialize(arguments, &build, policy, pool)?;
+            let compiled = specialize(arguments, &build, policy, pool)?;
+            let own = bodies::noted(compiled, arguments.wants_notes())?;
             link(arguments, own, build, pool)?;
         }
         Generator::Optimizing => {
@@ -180,12 +182,12 @@ fn specialize(
     build: &Build,
     policy: Policy,
     pool: &Pool,
-) -> Result<Object, String> {
+) -> Result<objects::Compiled, String> {
     let (name, limits) = (arguments.crate_name, arguments.limits);
     let (own, below) = build.shelve_and_read(pool)?;
     let (imported, afterward) = (stored::imported_items(&build.objects), Afterward::Exits);
     match objects::compile_shelved(name, imported, own, &below, policy, limits, afterward, pool) {
-        Ok(compiled) => bodies::noted(compiled, arguments.wants_notes()),
+        Ok(compiled) => Ok(compiled),
         Err(error) => Err(format!("error: {}", messages::build_error(&error, "main"))),
     }
 }
@@ -357,7 +359,7 @@ impl Build {
                 self.wanted.push(wanted);
             }
             // Only `cached` asks for one.
-            Compiled::ToKeep(_) => {}
+            Compiled::ToKeep(_) | Compiled::ToJoin(_) => {}
             Compiled::Built(versions, object, export) => {
                 self.versions.push(versions);
                 self.objects.push(object);

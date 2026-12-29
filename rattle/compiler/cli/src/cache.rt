@@ -30,8 +30,10 @@ use home::Home;
 use limits::CompilationConfig;
 use link_versions::Versions;
 use list::NO_STEM;
+use mir_library::Layouts;
 use object::Object;
 use pool::Pool;
+use resolve::Interface;
 use std::digits;
 use std::fs::{self, DirBuilder};
 use std::io::{self, ErrorKind};
@@ -45,6 +47,9 @@ const SHOWING: [&str; 3] = ["rti", "rtc", "rtg"];
 /// Those, and its object.
 const ALL: [&str; 4] = ["rti", "rtc", "rtg", "rts"];
 
+/// The joined trial keeps both interfaces and the crate's program MIR in a folder of its own.
+const PROGRAM: [&str; 3] = ["rti", "rtc", "rtb"];
+
 #[derive(Drop)]
 pub struct Cache {
     /// It is `None` if there is no place for one. Then every crate is made anew, and nothing is written.
@@ -56,6 +61,8 @@ pub struct Cache {
     stem: String,
     /// Whether a session hears of each look at a source.
     is_heard: bool,
+    /// In the trial, sources share an object, just as in a build without the cache.
+    pub joins: bool,
     progress: Mutex<Progress>,
 }
 
@@ -110,6 +117,7 @@ impl Cache {
             compiler,
             stem,
             is_heard: false,
+            joins: false,
             progress: Mutex::new(Progress {
                 failure: None,
                 has_new_folder: false,
@@ -152,7 +160,7 @@ impl Cache {
         let file = fs::read(&path).ok()?;
         let (list, marks) = list::from_bytes(&file, start)?;
         let files = format!("{folder}/{}", list::stems_in(&file)?.0);
-        if self.marks_at(&files, &ALL)? != marks {
+        if self.joins != list.bodies.is_some() || self.file_marks(&files)? != marks {
             return None;
         }
 
@@ -174,6 +182,15 @@ impl Cache {
         sum.add_number(self.home.as_ref()?.mark);
         sum.add(name.as_bytes());
         Some(sum)
+    }
+
+    #[unconfined]
+    fn file_marks(&self, path: &str) -> Option<Vec<u64>> {
+        if self.joins {
+            self.marks_at(path, &PROGRAM)
+        } else {
+            self.marks_at(path, &ALL)
+        }
     }
 
     #[unconfined]
@@ -302,7 +319,7 @@ impl Cache {
             let mut progress = self.progress.lock();
             progress.has_new_files = true;
         } else if self.home.is_some() {
-            remove_files(folder, &self.stem);
+            self.remove_files(folder, &self.stem);
         }
     }
 
@@ -312,7 +329,7 @@ impl Cache {
     fn try_to_keep(&self, folder: &str, list: List) -> Result<bool, String> {
         let (Some(start), Some(marks)) = (
             self.start_of_list(folder),
-            self.marks_at(&format!("{folder}/{}", self.stem), &ALL),
+            self.file_marks(&format!("{folder}/{}", self.stem)),
         ) else {
             return Ok(false);
         };
@@ -331,9 +348,18 @@ impl Cache {
             return Err(error);
         }
         if unused != NO_STEM {
-            remove_files(folder, unused);
+            self.remove_files(folder, unused);
         }
         Ok(true)
+    }
+
+    #[unconfined]
+    fn remove_files(&self, folder: &str, stem: &str) {
+        if self.joins {
+            remove_files(folder, stem, &PROGRAM);
+        } else {
+            remove_files(folder, stem, &ALL);
+        }
     }
 
     /// The next build makes this crate anew.
@@ -371,12 +397,27 @@ pub fn tell_of(path: &str) {
     }
 }
 
-/// Removes the four files of a crate with this name.
+/// Removes the files of a crate with this name.
 #[unconfined]
-fn remove_files(folder: &str, stem: &str) {
-    for extension in ALL {
+fn remove_files(folder: &str, stem: &str, extensions: &[&str]) {
+    for extension in extensions {
         let _ = fs::remove_file(&format!("{folder}/{stem}.{extension}"));
     }
+}
+
+/// Check the exact bytes that will be decoded. In the joined trial these are all that any other source reads.
+#[unconfined]
+pub fn interfaces(
+    stem: &str,
+    keys: Keys,
+    shown: u64,
+) -> Result<((Versions, Interface), (Versions, Layouts)), String> {
+    let (types, layouts) = (format!("{stem}.rti"), format!("{stem}.rtc"));
+    let (first, second) = (disk::read(&types)?, disk::read(&layouts)?);
+    if keys.sum_of(&[first.as_slice(), second.as_slice()]) != shown {
+        return Err(format!("error: the interfaces at {stem} no longer match their list"));
+    }
+    Ok((disk::interface_in(&types, first)?, disk::layouts_in(&layouts, second)?))
 }
 
 /// The path without links and dots, if there is such a file.
