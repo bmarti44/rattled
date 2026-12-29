@@ -58,8 +58,8 @@ again='high'
 edited 'a bound that is too wide' 'a < 90' 'a < 256' 'high' '' failed
 again=''
 edited 'that bound, mended' 'a < 256' 'a < 100' 'high'
-# With a file that antt can't read, nothing is kept in the first place.
-edited 'a word that is no name' '-- other' 'nonsense' 'low high count half main' '' failed
+# A file that antt can't parse is reported before any proof is made, and nothing is lost.
+edited 'a word that is no name' '-- other' 'nonsense' '' '' failed
 edited 'that word gone' 'nonsense' '-- other' ''
 
 edits=$invariants
@@ -71,6 +71,8 @@ edited 'that invariant, mended' 'now.n ≤ 254' 'now.n ≤ 255' 'count'
 
 edits=$proofs
 edited 'a comment in proofs/' '-- first' '-- other' ''
+edited 'a proof that no bracket ends' 'λ known. omega' 'λ known. (omega' '' '' failed
+edited 'that bracket' 'λ known. (omega' 'λ known. omega' ''
 again='low high count half main'
 edited 'a proof that is wrong' 'λ known. omega' 'λ known. known' "$again" '' failed
 again=''
