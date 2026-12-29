@@ -838,15 +838,17 @@ fill_cache() {
 
 # What nothing uses goes: a folder after two weeks, and a file that no list names after a day.
 cleaning() {
-    local old new others link
+    local old new missing others link
     title='cleaning'
     rm -rf kept/.cache
     check 1 app low mid up
     old=$crates/00000000000000000000000000000000 new=$crates/11111111111111111111111111111111
-    mkdir $old $new
+    missing=$crates/33333333333333333333333333333333
+    mkdir $old $new $missing
     echo x | tee $old/list $new/list $new/today.rts $new/yesterday.rts > /dev/null
     touch -d '15 days ago' $old/list
-    touch -d '2 days ago' $new/yesterday.rts
+    # Neither a damaged list nor a missing one names a file with the placeholder for an absent name.
+    touch -d '2 days ago' $new/yesterday.rts $new/----------------.rts $missing/----------------.rtg
     # What no build has made stays, and so does all that a link leads to.
     others=$crates/a_folder_of_the_user_is_no_crate link=$crates/22222222222222222222222222222222
     mkdir $others outside
@@ -861,6 +863,7 @@ cleaning() {
     check 1 app low mid up
     options=()
     [[ ! -e $old && -f $new/today.rts && ! -e $new/yesterday.rts ]] || fail 'it cleaned something else'
+    [[ ! -e $new/----------------.rts && ! -e $missing/----------------.rtg ]] || fail 'the placeholder kept a stray file'
     [[ -f $others/list && -f outside/list && -f outside/yesterday.rts ]] || fail 'it cleaned what is not its own'
     truncate -s 6G $new/today.rts
     touch -d '3 days ago' $new/list

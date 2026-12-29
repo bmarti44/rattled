@@ -139,7 +139,7 @@ fn stems_at(folder: &str) -> (String, String) {
 
 fn is_named(name: &str, stems: &(String, String)) -> bool {
     let start = name.split_at_checked(STEM_BYTES).map_or("", |it| it.0);
-    name == "list" || start == stems.0 || start == stems.1
+    name == "list" || start != NO_STEM && (start == stems.0 || start == stems.1)
 }
 
 #[unconfined]
