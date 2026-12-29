@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe some of its definitions.
+// Changed by the Rattled project: a check can describe some of its definitions, and private
+// modules are divided in libraries of their own.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -399,7 +400,9 @@ impl Project {
             {
                 *layered = Some(library.beside(layers_of(&library.name), layers));
                 library.divide(rest);
-            } else if let Some(pieces) = Pieces::by_level(&library.name, module, is_private, threads) {
+            } else if is_private {
+                *layered = Pieces::private_by_level(&library.name, module, threads).map(|it| library.set_apart(it));
+            } else if let Some(pieces) = Pieces::by_level(&library.name, module, false, threads) {
                 library.divide(pieces);
             }
         });
@@ -415,11 +418,14 @@ impl Project {
     /// Puts them before the library at this index, which passes their items on.
     fn add_layers(&mut self, index: usize, layers: Library) {
         let owner = &self.libraries[index];
-        self.exports.insert(layers.name.clone());
+        let is_exported = self.exports.contains(&owner.name);
+        if is_exported {
+            self.exports.insert(layers.name.clone());
+        }
         if self.reported_alone.contains(&owner.name) {
             self.reported_alone.insert(layers.name.clone());
         }
-        if let Source::Pieces(pieces) = &owner.source {
+        if is_exported && let Source::Pieces(pieces) = &owner.source {
             let library = |module: &str| module.split('.').next().unwrap_or_default().to_string();
             let all = pieces.passed_on.iter().map(|it| self.homes.follow(it));
             let shown = Vec::from_iter(all.filter(|it| self.exports.contains(&library(&it.0))));
@@ -457,13 +463,15 @@ impl Project {
     /// a new definition could rename others, and change the interfaces of later checks that don't use it.
     /// Nor is one whose definitions are computed, since those are found by their names.
     pub(crate) fn divide_large_modules(&mut self, threads: usize) {
-        for library in &mut self.libraries {
+        for index in (0..self.libraries.len()).rev() {
+            let library = &mut self.libraries[index];
             if let Source::Module(module) = &mut library.source
                 && !self.exports.contains(&library.name)
                 && self.computed.iter().all(|(own, _)| *own != library.name)
                 && let Some(pieces) = Pieces::take(&library.name, module, threads)
             {
-                library.source = Source::Pieces(pieces);
+                let pieces = library.set_apart(pieces);
+                self.add_layers(index, pieces);
             }
         }
     }
