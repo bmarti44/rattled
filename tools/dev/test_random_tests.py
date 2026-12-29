@@ -44,6 +44,24 @@ class Pruning(unittest.TestCase):
         number = self.lines.index(line) + 1
         return f"error: no\n --> cases.rt:{number}:1\n  |\n{number} | {line}\n  | ^\n\nfound 1 error"
 
+    def test_rust_compiles_what_no_refusal_changes_once(self):
+        asked, refusals = [], [self.error("a();"), self.error('b("}");')]
+
+        def step(command, folder):
+            name = command[command.index("--crate-name") + 1]
+            asked.append(name if command[0] == "rustc" else command[1])
+            return refusals.pop() if command[1] == "build" and refusals else ""
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(random_tests, "step", step):
+            random_tests.Compilers(folder).compile(self.program, Path(folder))
+        self.assertEqual((asked.count("support"), asked.count("app"), refusals), (1, 1, []))
+        self.assertLess(asked.index("support"), asked.index("cases"))
+
+        refused = json.dumps({"level": "error", "message": "no", "spans": [], "rendered": "no"})
+        compilers = random_tests.Compilers(".")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(random_tests, "step", lambda *_: refused):
+            self.assertRaisesRegex(random_tests.Stuck, "refused", compilers.compile, self.program, Path(folder))
+
     def test_only_what_is_refused_goes(self):
         before = list(self.lines)
         random_tests.blank_refused(self.program, self.error('b("}");'))

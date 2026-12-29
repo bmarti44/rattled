@@ -421,7 +421,10 @@ class Compilers:
         topic, needs = program.topic, crates(program.topic)
         refusable = [self.build(topic, "unoptimized")]
         if topic != PLAIN:
-            refusable += [self.rust(name, others) for name, others in needs.items()]
+            refusable += [self.rust(name, others) for name, others in needs.items() if name != "support"]
+            program.write(folder)
+            if report := step(self.rust("support", []), folder):
+                blank_refused(program, report)  # None of its lines can go, so this gives up. And so once is enough.
         if program.rust_first:
             refusable.append(refusable.pop(0))
         while True:
