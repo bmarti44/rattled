@@ -685,22 +685,13 @@ extern "C" fn answer_step() -> bool {
     let thread = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
         ||
             panics_only_if { AnttMayPanic }
-        { send_answer() },
+        { antt::last_step() },
     );
-    match thread {
-        Ok(thread) => thread.join(),
-        Err(_) => {
-            *STREAM_ERROR.lock() = Some((String::from("error: can't start a thread to answer"), true));
-            false
-        }
-    }
-}
-
-#[unconfined]
-fn send_answer() -> bool
-    panics_only_if { AnttMayPanic }
-{
-    match antt::last_step() {
+    let Ok(thread) = thread else {
+        *STREAM_ERROR.lock() = Some((String::from("error: can't start a thread to answer"), true));
+        return false;
+    };
+    match thread.join() {
         antt::Stepped::Ran(outcome) => match waiting::answer(&outcome, "") {
             Ok(()) => true,
             Err(error) => {
