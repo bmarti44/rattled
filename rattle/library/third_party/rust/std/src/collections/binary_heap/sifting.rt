@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: rebuild a heap when the new part is larger than the old one.
 
 //! Moving one element to its place. It is taken out once, and each other element moves into the hole.
 
@@ -99,6 +100,11 @@ pub(crate) fn is_cheaper_to_rebuild(start: usize, len: usize) -> bool
     requires { start ≤ len }
 {
     let (added, all) = ((len - start) as u64, len as u64);
+    // The cost of adding one element at a time assumes that at least half the heap is in order.
+    // Rust rebuilds the whole heap otherwise. This can also change the order in which elements are dropped.
+    if added > start as u64 {
+        return true;
+    }
     let levels = all.max(1).ilog2() as u64 + 2;
     added / 2 > all / levels
 }

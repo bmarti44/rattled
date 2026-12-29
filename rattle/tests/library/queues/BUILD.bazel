@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: extend a heap with a longer one.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -24,5 +25,13 @@ program_test(
     srcs = ["exact_room.rs"],
     output = "exact_room.stdout",
     root = "exact_room.rs",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "extend_heap",
+    srcs = ["extend_heap.rs"],
+    output = "extend_heap.stdout",
+    root = "extend_heap.rs",
     deps = ["//library/std"],
 )
