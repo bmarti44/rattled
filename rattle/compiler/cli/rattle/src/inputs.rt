@@ -298,8 +298,16 @@ fn options_of(arguments: &Arguments<'_>, krate: &str) -> u64 {
 
 /// A hash of all that a check has read of the crate and of its dependencies, also in a step that is `--untracked`.
 #[never_panics]
-pub fn hash_of_read(session: &Session, interfaces: &[Summed], sources: &Sources<'_>) -> u64 {
+pub fn hash_of_read(
+    session: &Session,
+    interfaces: &[Summed],
+    sources: &Sources<'_>,
+    contracts: &[u64],
+    logic: &[u8],
+) -> u64 {
     let mut hasher = DefaultHasher::new();
+    logic.hash(&mut hasher);
+    contracts.hash(&mut hasher);
     for module in session.modules() {
         (module.path(), module.text_as_read()).hash(&mut hasher);
         for (path, held) in module.included_paths().iter().zip(module.included_contents()) {

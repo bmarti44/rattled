@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a caller can take a file's checksum with its contents.
 
 //! The files beside a crate's contracts. Unless the step was `--untracked`, the contracts have their checksums.
 
@@ -31,7 +32,8 @@ pub fn write<T: Encode>(
     disk::write_chunks(&format!("{}.{extension}", arguments.output), &chunks)
 }
 
-/// `made_from` is what the contracts at that path record.
+/// `made_from` is what the contracts at that path record. The sum is of what was read, even if the step
+/// that wrote it was `--untracked`.
 #[never_panics]
 #[unconfined]
 pub fn read<T: Encode>(
@@ -39,11 +41,11 @@ pub fn read<T: Encode>(
     contracts: &str,
     extension: &str,
     made_from: &Inputs,
-) -> Result<T, String> {
+) -> Result<(T, u64), String> {
     let path = format!("{contracts}.{extension}");
     let file = disk::read(&path)?;
     if !made_from.had_beside(extension, &file) {
         return Err(format!("error: {path} wasn't made with {contracts}"));
     }
-    decode(known, &path, &file)
+    Ok((decode(known, &path, &file)?, encoding::stored_checksum(&file)))
 }

@@ -3,7 +3,8 @@
 // Changed by the Rattled project: reading the arguments refuses `--checked-logic` where a logic is made.
 // A verdict can take whole crates, and then lists what their theorems leave out. A trial can explain clauses.
 // Where no theorem covers an executable, `verdict` says so, and its notes speak of proofs instead. A target may take no
-// optimized one. The theorem step can run again for each line of its standard input.
+// optimized one. The theorem step can run again for each line of its standard input. It also compares the files that
+// two attempts read, including the contracts and the parts that they pass on.
 
 //! What each proving step reads and writes.
 
@@ -106,7 +107,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
-    let (below, interfaces) = read_contracts(arguments, &known, &mut inputs, pool)?;
+    let (below, interfaces, _) = read_contracts(arguments, &known, &mut inputs, pool)?;
 
     let mut all = Vec::new();
     if prover::reads_bodies(session.items(), arguments.crate_name, &below) {
@@ -229,7 +230,7 @@ fn has_types_from_bodies(items: &Items, crate_name: &str) -> bool {
 }
 
 /// Each crate's contracts, after the parts of those below it that it passes on. `inputs` gains
-/// their specs.
+/// their specs. The last list is for comparing two attempts, in the order of the files.
 #[never_panics]
 #[unconfined]
 fn read_contracts(
@@ -237,7 +238,7 @@ fn read_contracts(
     known: &KnownLogic,
     inputs: &mut Inputs,
     pool: &Pool,
-) -> Result<(Vec<Contracts>, Interfaces), String> {
+) -> Result<(Vec<Contracts>, Interfaces, Vec<u64>), String> {
     let own = arguments.crate_name;
     let files = pool.map(&arguments.contracts, |path| {
         let is_last = arguments.contracts.last() == Some(path);
@@ -249,9 +250,14 @@ fn read_contracts(
         read_with_passed(arguments, known, path, records)
     });
 
-    let (mut all, mut interfaces) = (Vec::new(), Interfaces::new());
+    let (mut all, mut interfaces, mut sums) = (Vec::new(), Interfaces::new(), Vec::new());
     for file in files {
-        let (passed, (made_from, whole, interface)) = file?;
+        let ((passed, of_passed), (made_from, whole, interface, of_whole)) = file?;
+        if arguments.is_incremental {
+            sums.push(of_whole);
+            sums.push(of_passed);
+            sums.push(u64::from_le_bytes(encoding::checksum_of(&interface.records)));
+        }
         for part in passed.as_slice() {
             if part.krate() == own {
                 return Err(format!(
@@ -271,10 +277,10 @@ fn read_contracts(
         }
         whole.add_to(&mut all);
     }
-    Ok((all, interfaces))
+    Ok((all, interfaces, sums))
 }
 
-type Whole = (Inputs, Contracts, StoredInterface);
+type Whole = (Inputs, Contracts, StoredInterface, u64);
 
 #[never_panics]
 #[unconfined]
@@ -283,7 +289,7 @@ fn read_with_passed(
     known: &KnownLogic,
     path: &str,
     records: &[&str],
-) -> Result<(IdVec<(), Contracts>, Whole), String> {
+) -> Result<((IdVec<(), Contracts>, u64), Whole), String> {
     let whole = read_whole(arguments, known, path, Some(arguments.crate_name), records)?;
     Ok((beside::read(known, path, beside::PASSED, &whole.0)?, whole))
 }
@@ -298,16 +304,16 @@ fn read_whole(
     own: Option<&str>,
     other_records: &[&str],
 ) -> Result<Whole, String> {
-    let (inputs, contracts, mut interface) = read_before::<Contracts>(arguments, known, path)?;
+    let (inputs, contracts, mut interface, sum) = read_before::<Contracts>(arguments, known, path)?;
     if own == Some(contracts.krate()) {
-        let records: SharedBytes = beside::read(known, path, beside::RECORDS, &inputs)?;
+        let records: SharedBytes = beside::read(known, path, beside::RECORDS, &inputs)?.0;
         interface.records = records.as_slice().to_vec();
     }
     for other in other_records {
         let records: SharedBytes = read(known, other)?;
         interface.records.extend_from_slice(records.as_slice());
     }
-    Ok((inputs, contracts, interface))
+    Ok((inputs, contracts, interface, sum))
 }
 
 #[never_panics]
@@ -453,8 +459,10 @@ fn check_once(
     let specs = sources.read_library(&arguments.spec_files, arguments.tests)?;
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
-    records.note_inputs(hash_of_read(&session, &summed, &sources));
-    let (contracts, interfaces) = read_contracts(arguments, &known, &mut inputs, pool)?;
+    let (contracts, interfaces, sums) = read_contracts(arguments, &known, &mut inputs, pool)?;
+    if arguments.is_incremental {
+        records.note_inputs(hash_of_read(&session, &summed, &sources, &sums, &known.stamp(&[])));
+    }
     if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(
             |it|
@@ -567,7 +575,7 @@ fn read_theorem(
     known: &KnownLogic,
     path: &str,
 ) -> Result<(Inputs, StoredIds, Layers, StoredInterface), String> {
-    let (inputs, head, mut interface) = read_before(arguments, known, path)?;
+    let (inputs, head, mut interface, _) = read_before(arguments, known, path)?;
     let ((ids, theorem), records): ((StoredIds, Layers), SharedBytes) = head;
     interface.records = records.as_slice().to_vec();
     Ok((inputs, ids, theorem, interface))
@@ -616,8 +624,8 @@ pub fn typing(arguments: &Arguments<'_>) -> Result<(), String>
     let (mut contracts, mut interfaces) = (Vec::new(), Interfaces::new());
     let mut layouts: Vec<Layouts> = Vec::new();
     for below in &arguments.contracts {
-        let (made_from, whole, interface) = read_whole(arguments, &known, below, None, &[])?;
-        layouts.push(beside::read(&known, below, beside::LAYOUTS, &made_from)?);
+        let (made_from, whole, interface, _) = read_whole(arguments, &known, below, None, &[])?;
+        layouts.push(beside::read(&known, below, beside::LAYOUTS, &made_from)?.0);
         if interfaces
             .insert(Name::new(whole.krate()), interface)
             .is_some()
@@ -962,7 +970,7 @@ fn read_before<T: Encode + Drop>(
     arguments: &Arguments<'_>,
     known: &KnownLogic,
     path: &str,
-) -> Result<(Inputs, T, StoredInterface), String> {
+) -> Result<(Inputs, T, StoredInterface, u64), String> {
     let (head, length) = disk::read_before_tail(path)?;
     let ((stored, value), checksum): ((StoredInputs, T), IdVec<(), u8>) = decode(
         known, path, &head,
@@ -977,7 +985,8 @@ fn read_before<T: Encode + Drop>(
         length,
         checksum: checksum.into_vec(),
     };
-    Ok((inputs, value, interface))
+    // The checksum that `decode` just checked covers the contracts and the checksum of the interface.
+    Ok((inputs, value, interface, encoding::stored_checksum(&head)))
 }
 
 /// For a step that writes it again.

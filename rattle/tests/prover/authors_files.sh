@@ -12,6 +12,7 @@ source "$(dirname "$0")/session.sh"
 specs=$work/Specs.antt
 invariants=$work/Invariants.antt
 proofs=$work/Proofs.antt
+from_contracts=("${theorem[@]}" --contracts "$work/app.contracts" --antt "Invariants.antt=$invariants" --antt "Lib.antt=$proofs")
 theorem+=(--spec "Lib.antt=$specs" --antt "Invariants.antt=$invariants" --antt "Lib.antt=$proofs")
 
 cat > "$specs" <<'END'
@@ -82,21 +83,35 @@ again=''
 # The new proofs were the kept ones, so these are there again.
 edited 'that proof, mended' 'λ known. known known' 'λ known. omega' ''
 
+# Replaces a file between attempts. Both read the proof before the contracts, so once the first opens the parts
+# passed on by core, the next to read the proof will be the second. Only then can the contracts be replaced too.
+between_attempts() {
+  local file=$1 other=$2 below=$work/core.contracts.below
+  mv "$below" "$work/saved.below"
+  mkfifo "$below"
+  {
+    exec 3> "$below"
+    mv "$work/saved.below" "$below"
+    mv "$proofs" "$work/saved.proof"
+    mkfifo "$proofs"
+    cat "$below" >&3
+    exec 3>&-
+
+    exec 3> "$proofs"
+    mv "$work/saved.proof" "$proofs"
+    mv "$other" "$file"
+    cat "$proofs" >&3
+  } &
+  replacing=$!
+}
+
 # Here the proof changes once more after the first check, so what is made anew then says nothing of its error. A third
 # check makes all proofs, and only its error counts.
-right=$(< "$proofs")
-rm "$proofs"
-mkfifo "$proofs"
-{
-  printf '%s\n' "${right/known. omega/known. known}" > "$proofs"
-  sleep 1 # the first check has read all of it, and the next waits for more
-  printf '%s\n' "${right/known. omega/known. known known}" | tee "$work/later" > "$proofs"
-  mv "$work/later" "$proofs"
-} &
-edit='a proof that changes meanwhile'
+sed 's/known\. omega/known. known known/' "$proofs" > "$work/later"
+between_attempts "$proofs" "$work/later"
 again='count half low high main'
-echo >&"${COPROC[1]}"
-answered 'low high count half main' '' failed
+edited 'a proof that changes meanwhile' 'λ known. omega' 'λ known. known' 'low high count half main' '' failed
+wait "$replacing"
 again=''
 edited 'that proof, mended too' 'λ known. known known' 'λ known. omega' 'low high count half main'
 edited 'nothing after that' '-- other' '-- other' ''
@@ -139,4 +154,26 @@ edited 'a proof that is wrong beside it' '5, 6, 7' '5, 6, 7' 'second' '' failed
 again=''
 sed -i 's/known$/omega/' "$proofs"
 edited 'that proof, mended once more' '5, 6, 7' '5, 6, 7' ''
+stops
+
+# Only the contracts file changes between the attempts. It has the same claims and a different record of its inputs,
+# so the proofs made anew agree. The first attempt's error still has to be checked over the new file.
+contracts=("$app" --interface "$work/core.interface" --contracts "$work/core.contracts" --antt "Lib.antt=$specs")
+proving_step contracts app "${contracts[@]}" --untracked
+mv "$work/app.contracts" "$work/untracked"
+proving_step contracts app "${contracts[@]}"
+if cmp -s "$work/untracked" "$work/app.contracts"; then
+  echo "the contracts files were the same"
+  exit 1
+fi
+misplaced=''
+theorem=("${from_contracts[@]}")
+edits=$proofs
+begins 'low second main'
+between_attempts "$work/app.contracts" "$work/untracked"
+again='second low main'
+edited 'contracts that change meanwhile' 'λ known. omega' 'λ known. known' 'low second main' '' failed
+wait "$replacing"
+again=''
+edited 'that proof, mended over the new contracts' 'λ known. known' 'λ known. omega' 'low second main'
 ends
