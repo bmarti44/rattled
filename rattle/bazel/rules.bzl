@@ -57,6 +57,16 @@ CrateInfo = provider(
     },
 )
 
+VerdictInfo = provider(
+    doc = "What a proved program's executable is compiled from, for //tests/before_proofs. It has no foreign code.",
+    fields = {
+        "bodies": "The File of each crate's bodies, in the order of the verdict's theorems.",
+        "hints": "The Files of the bodies that guide the verdict.",
+        "others": "The other Files that the words name.",
+        "words": "The verdict's options.",
+    },
+)
+
 _ProgramInfo = provider(
     doc = "What a program shares with another that has it as `same_crate_as`.",
     fields = {
@@ -345,7 +355,7 @@ def _binary_impl(ctx):
     if foreign_info(ctx).shims:
         fail("a crate below this program calls foreign code, so the program needs `cc_deps = []`")
 
-    program, listed, rests_on = _program(ctx), [], None
+    program, listed, rests_on, more = _program(ctx), [], None, []
     crate = program.crate
     if ctx.attr.proved:
         # An IO harness with no test writes no list, so only the plain harness declares one. The two would be equal.
@@ -356,6 +366,13 @@ def _binary_impl(ctx):
             options.append("--whole-crates")
             listed.append(ctx.actions.declare_file(ctx.label.name + ".verdict.left_out"))
         executable, rests_on = _verdict(ctx, program.proof, options, _hints(ctx, crate), listed)
+        bodies = {file.owner: file for file in crate.bodies.to_list()}
+        more.append(VerdictInfo(
+            bodies = [bodies[file.owner] for file in program.proof.theorems.to_list()],
+            hints = _hints(ctx, crate),
+            others = _profile(ctx),
+            words = crate_words(ctx) + limit_words(ctx) + options,
+        ))
     elif ctx.attr.o3:
         executable = _build_whole(ctx, crate)
     else:
@@ -363,7 +380,7 @@ def _binary_impl(ctx):
     published = _publish(ctx, executable)
     files = depset([published] + listed)
     groups = {"verdict": depset(transitive = [files, rests_on])} if rests_on else {}
-    return [crate, program, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = program.checks, listed = depset(listed), mir = crate.mir, **groups)]
+    return more + [crate, program, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = program.checks, listed = depset(listed), mir = crate.mir, **groups)]
 
 def _test_impl(ctx):
     crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])

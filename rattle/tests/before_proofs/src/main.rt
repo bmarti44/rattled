@@ -1,0 +1,125 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Compiles a program as its verdict would, from the bodies of its crates and before any proof is there. Only our tests
+//! use it, to run a program early. Once there is a verdict, ../defs.bzl compares the two files, which have to be the same.
+//!
+//!     before_proofs verdict OPTIONS.. --bodies FILE.. BODIES..
+//!
+//! These are the verdict's options and hints, and last each crate's bodies in the order of the verdict's theorems.
+
+#![targets("64-bit")]
+
+use backend::{Config, DEFAULT_FUEL, Program, Scope};
+use base::ItemId;
+use cli::arguments::{Arguments, Level};
+use cli::header::Kind;
+use cli::{disk, messages};
+use codegen::{Named, Unit};
+use limits::{CompilationConfig, MAX_LIBRARY_WORKERS};
+use mir_library::Bodies;
+use o3_worker::Worker;
+use pool::Pool;
+use profile::Profile;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::thread::Builder;
+
+#[unconfined]
+fn main() -> ExitCode {
+    std::collections::hash_map::fix_seeds();
+    // This thread takes a share of the pool's work, so it needs as much stack as a worker has.
+    match Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(|| cli::finish(run())) {
+        Ok(thread) => thread.join(),
+        Err(_) => cli::finish(Err(String::from("error: can't start a thread"))),
+    }
+}
+
+#[unconfined]
+fn run() -> Result<(), String> {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let arguments = Arguments::parse(&words)?;
+    disk::remove_old_output(arguments.output)?;
+    let pool = Pool::new(arguments.threads.unwrap_or(1));
+
+    let mut crates = Vec::new();
+    // A verdict lists the crates from the program down.
+    for bodies in read(&arguments.inputs, arguments.limits)?.iter().rev() {
+        crates.push(unit_of(bodies)?);
+    }
+    let hints = read(&arguments.bodies, arguments.limits)?;
+    let program = Program {
+        crates: &crates,
+        hints: &hints,
+        assembly: &[],
+        main: ItemId::root(arguments.crate_name).child("main"),
+        limits: arguments.limits,
+        runtime: arguments.runtime(),
+    };
+
+    let config = config_of(&arguments);
+    let mut workers = workers(&arguments, config, &pool)?;
+    let built = backend::build(program, config, &mut workers, &pool)
+        .map_err(|error| format!("error: {}", messages::build_error(&error, "main")))?;
+    if arguments.refuses_fallback && !built.retries.is_empty() {
+        return Err(String::from("error: the first try failed, and `--no-fallback` allows no other"));
+    }
+    disk::write_executable(arguments.output, &built.bytes)
+}
+
+#[unconfined]
+fn read(paths: &[&str], limits: CompilationConfig) -> Result<Vec<Bodies>, String> {
+    let mut all = Vec::new();
+    for path in paths {
+        all.push(disk::read_with_limits::<Bodies>(path, Kind::Bodies, limits)?.1);
+    }
+    Ok(all)
+}
+
+fn unit_of(bodies: &Bodies) -> Result<Unit, String> {
+    let (mut functions, mut declarations) = (Vec::new(), Vec::new());
+    for it in bodies.functions() {
+        let Some(source) = &it.source else {
+            return Err(format!("error: no input has the body of `{}`", it.name.as_str()));
+        };
+        functions.push(Named::new(it.id, it.name.clone(), source.function.clone()));
+    }
+    for it in bodies.declarations() {
+        declarations.push(Named::new(it.id, it.name.clone(), it.declaration.clone()));
+    }
+    Ok(Unit::new(functions, declarations))
+}
+
+/// As `config::of_whole_build` in ../../../compiler/cli/rattle has it.
+fn config_of(arguments: &Arguments<'_>) -> Config {
+    match arguments.level() {
+        Level::Baseline => Config::baseline(),
+        Level::Dev => Config::dev_over_optimized_library(arguments.fuel.unwrap_or(DEFAULT_FUEL)),
+        Level::O3 if arguments.is_whole_program => Config::o3(Scope::WholeProgram),
+        Level::O3 => Config::o3(Scope::EachCrate),
+    }
+}
+
+/// With fewer than it asks for, the code could differ from the verdict's, so that is an error here.
+#[unconfined]
+fn workers(arguments: &Arguments<'_>, config: Config, pool: &Pool) -> Result<Vec<Worker>, String> {
+    let count = if config.optimizes_library() {
+        pool.threads().min(MAX_LIBRARY_WORKERS)
+    } else if let Level::O3 = arguments.level() {
+        pool.threads()
+    } else {
+        return Ok(Vec::new());
+    };
+    let mut workers = Worker::several(count);
+    if workers.is_empty() {
+        return Err(String::from("error: the address space has no room for O3's tables"));
+    }
+    if let Some(path) = arguments.profile {
+        let text = String::from_utf8(disk::read(path)?).map_err(|_| disk::damaged(path))?;
+        let profile = Arc::new(Profile::parse(&text));
+        for worker in workers.iter_mut() {
+            worker.follow(Arc::clone(&profile));
+        }
+    }
+    Ok(workers)
+}

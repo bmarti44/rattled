@@ -1,0 +1,24 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+# Only ../defs.bzl uses it, and what it writes is never called proved.
+rattle_binary(
+    name = "before_proofs",
+    proved = False,
+    unchecked = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//compiler/backend/bodies:mir_library",
+        "//compiler/backend/build:backend",
+        "//compiler/backend/codegen",
+        "//compiler/backend/codegen/optimizing/worker:o3_worker",
+        "//compiler/backend/profile",
+        "//compiler/base",
+        "//compiler/cli",
+        "//compiler/limits",
+        "//compiler/pool",
+        "//library/std",
+    ],
+)

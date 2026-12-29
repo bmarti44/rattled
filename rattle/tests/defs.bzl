@@ -10,7 +10,8 @@
 
 load("//bazel:limits.bzl", "LIMIT_ATTRIBUTES", "limit_words")
 load("//bazel:proofs.bzl", "ProofInfo")
-load("//bazel:rules.bzl", "CrateInfo", "rattle_binary", "rattle_join")
+load("//bazel:malloc.bzl", "MALLOC_TUNING")
+load("//bazel:rules.bzl", "CrateInfo", "VerdictInfo", "rattle_binary", "rattle_join")
 
 # The statuses that a shell reports for a program that dies of SIGILL and of SIGTRAP.
 PANICKED = 132
@@ -53,8 +54,50 @@ def _limits(ctx):
     limits = ["-v $((used + %s))" % it.removeprefix("-v ") if it.startswith("-v ") else it for it in limits]
     return _FIND_USED, "".join([_LIMIT % limit for limit in limits])
 
+_COMPARE = """
+cmp "$1" "$2" && cp "$1" "$3" && exit
+echo "error: before its proofs, this program was compiled to other bytes than its verdict has"
+echo "  Correct //tests/before_proofs, or have it leave this program out"
+exit 1
+"""
+
+def _program_of(ctx):
+    """The program that a test runs, and what else it brings.
+
+    That is the verdict's. With --define=programs=early it is compiled before anything is proved, and nothing says that
+    it has a verdict. With --define=programs=compared it is the verdict's again, once that has the same bytes. It has one
+    path in both, so Bazel keeps the test's result.
+    """
+    program, when = ctx.executable.program, ctx.var.get("programs")
+    if when not in ("early", "compared") or VerdictInfo not in ctx.attr.program:
+        return program, ctx.attr.program
+    info = ctx.attr.program[VerdictInfo]
+    early = ctx.actions.declare_file(ctx.label.name + ".early")
+    arguments = ctx.actions.args().add("verdict").add_all(info.words).add("--threads", 2).add("--output", early)
+    arguments.add_all(info.hints, before_each = "--bodies").add_all(info.bodies)
+    ctx.actions.run(
+        executable = ctx.executable._before_proofs,
+        arguments = [arguments],
+        inputs = depset(info.hints + info.bodies + info.others),
+        outputs = [early],
+        env = MALLOC_TUNING,
+        execution_requirements = {"cpu:2": "", "resources:memory:1000": ""},
+        mnemonic = "RattleEarly",
+        progress_message = "Compiling %{label} before its proofs",
+    )
+    own = ctx.actions.declare_file(ctx.label.name + ".program")
+    proved = [program] if when == "compared" else []
+    ctx.actions.run_shell(
+        command = _COMPARE if proved else 'cp "$1" "$2"',
+        arguments = [file.path for file in [early] + proved + [own]],
+        inputs = [early] + proved,
+        outputs = [own],
+        mnemonic = "RattleSame" if proved else "RattlePublish",
+    )
+    return own, None
+
 def _run_test_impl(ctx):
-    program = ctx.executable.program
+    program, brings = _program_of(ctx)
     find_used, limits = _limits(ctx)
 
     # In a subshell, since a shell's own report of a signal may follow the redirections of the command that it ran. The limits
@@ -78,7 +121,7 @@ echo "exited with $status"
         signal = _SIGNAL.format(ctx.attr.signal) if ctx.attr.signal else "",
         status = ctx.attr.status,
     )
-    return _script(ctx, text, [program] + ctx.files.input + ctx.files.output + ctx.files.errors, ctx.attr.program)
+    return _script(ctx, text, [program] + ctx.files.input + ctx.files.output + ctx.files.errors, brings)
 
 _run_test = rule(
     implementation = _run_test_impl,
@@ -93,6 +136,7 @@ _run_test = rule(
         "status": attr.int(),
         "ulimits": attr.string_list(),
         "variables": attr.string_dict(),
+        "_before_proofs": attr.label(default = "//tests/before_proofs", executable = True, cfg = "target"),
     },
     test = True,
 )
