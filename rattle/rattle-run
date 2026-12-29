@@ -145,12 +145,12 @@ fi
 # Neither the output nor a session's previous program may replace the compiler. Before even leaving a marker, keep the
 # installation's library unchanged. In a checkout the compiler can be a link to another folder.
 build=$(dirname "$(realpath "$0")")/build
+# In a checkout the compiler can be a link. The loader looks beside the executable, even if it has another name.
+rattle=$(realpath "$build/rattle")
+dylib=${rattle%/*}/rattle.dylib
 keep_installation() {
-  local it compiler library_path destination installed=("$0" "$build/rattle" "$build/rattle.dylib")
-  if [ -f "$build/rattle" ] && compiler=$(realpath "$build/rattle"); then
-    installed+=("${compiler%/*}/rattle.dylib")
-  fi
-  for it in "${installed[@]}"; do
+  local it library_path destination
+  for it in "$0" "$rattle" "$dylib" "$build/rattle.dylib"; do
     if [[ $output -ef $it || -n $watch && $output.partial -ef $it ]]; then
       echo "error: choose an output outside the installed compiler and library" >&2
       exit 2
@@ -201,8 +201,7 @@ if [ -n "$output" ]; then
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
 fi
-# In a checkout these are links, and a build can have them point elsewhere while this runs. So each step goes by one path.
-rattle=$(realpath "$build/rattle")
+# A build can change either link while this runs. So each step goes by the same paths.
 release=$(realpath "$build/release")
 name=$(basename "$(realpath "$program")")
 name=${name%.r[ts]}
@@ -279,8 +278,6 @@ answers() {
 # The compiler, which is two files on macOS, and all of the release, so that no file that a step reads can be missing here. A
 # proof looks at them before it reads any.
 tools=("$rattle" "$release")
-# The loader looks for this name beside the actual executable even if the executable has another name.
-dylib=${rattle%/*}/rattle.dylib
 [ ! -e "$dylib" ] || tools+=("$dylib")
 if [ -n "$proved" ]; then
   for it in "$rattle" "$release"; do

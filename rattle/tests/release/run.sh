@@ -342,18 +342,21 @@ ln release/rattle-run previous.partial
 refuses "choose an output outside the installed compiler and library" timeout 60 rattle-run --unproved --watch --output previous hello.rt
 if [ "$(< previous)" != earlier ] || ! cmp previous.partial release/rattle-run; then fails "a session replaced the runner"; fi
 rm previous previous.partial
-# A checkout can link to a compiler with a different name. Its library is still rattle.dylib beside the compiler.
-mkdir -p session-link/build session-link/bin
-cp release/rattle-run session-link
-touch session-link/bin/compiler
-ln -s ../bin/compiler session-link/build/rattle
-echo library > session-link/bin/rattle.dylib
+# In a checkout the compiler can have another name and a library of its own beside it.
+mkdir -p checkout/build other/bin
+cp release/rattle-run checkout
+touch other/bin/compiler
+echo kept > other/bin/rattle.dylib
+ln -s "$PWD/other/bin/compiler" checkout/build/rattle
+ln -s "$PWD/release/build/release" checkout/build/release
+refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output other/bin/rattle.dylib hello.rt
+[ "$(cat other/bin/rattle.dylib)" = kept ] || failed=1
 echo earlier > previous
-ln session-link/bin/rattle.dylib previous.partial
-for it in session-link/bin/rattle.dylib previous; do
-  refuses "choose an output outside the installed compiler and library" timeout 60 session-link/rattle-run --unproved --watch --output "$it" hello.rt
+ln other/bin/rattle.dylib previous.partial
+for it in other/bin/rattle.dylib previous; do
+  refuses "choose an output outside the installed compiler and library" timeout 60 checkout/rattle-run --unproved --watch --output "$it" hello.rt
 done
-if [ "$(< previous)" != earlier ] || [ "$(< session-link/bin/rattle.dylib)" != library ] || ! cmp previous.partial session-link/bin/rattle.dylib; then
+if [ "$(< previous)" != earlier ] || [ "$(< other/bin/rattle.dylib)" != kept ] || ! cmp previous.partial other/bin/rattle.dylib; then
   fails "a session replaced the compiler's library"
 fi
 rm previous previous.partial
