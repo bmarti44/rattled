@@ -258,14 +258,15 @@ impl Project {
         facade::hold_folder(&mut self.raw, library, paths, bytes);
     }
 
-    /// Keeps the folders and the interfaces for the steps of [`crate::serve`], and nothing else.
-    pub fn hold<level l>(&mut self)
+    /// On the thread that will start the host and wait for it. Waits for the readers of
+    /// the interfaces, watches the executable and keeps the folders and interfaces for [`crate::serve`].
+    #[partial]
+    pub fn before_serving<level l>(&mut self)
         logic l
         ensures { (libraries_of {l}) self.new ≡ (libraries_of {l}) self.old }
-        total_if { bounds-end }
         panics_only_if { AnttMayPanic }
     {
-        facade::hold(&mut self.raw);
+        facade::before_serving(&mut self.raw);
     }
 
     /// Checks all of a folder's library, and not only what is imported.

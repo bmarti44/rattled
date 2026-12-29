@@ -51,7 +51,6 @@ pub use check::held::Stepped;
 pub use check::held::before_serving;
 pub use check::held::end_step;
 pub use check::held::from_held;
-pub use check::held::hold;
 pub use check::held::last;
 pub use check::held::serve;
 pub use check::held::serve_copy;

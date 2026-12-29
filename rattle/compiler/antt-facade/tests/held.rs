@@ -273,7 +273,7 @@ fn main() {
         "the first alone" => {
             compare(checks(), 2);
             antt_facade::watch(&as_text(in_temp("logic")));
-            antt_facade::hold(&mut Project::default());
+            antt_facade::before_serving(&mut Project::default());
             let end = serve(compares);
             assert!(!end.has_run() && end.said().contains("only once"), "{}", end.said());
         }
@@ -524,7 +524,7 @@ fn begin(checks: Vec<Check>, rounds: usize) {
     if is_now("an axiom below") {
         held.accept_axiom(LEM);
     }
-    antt_facade::hold(&mut held);
+    antt_facade::before_serving(&mut held);
     *LIBRARY.lock().unwrap() = Some(held);
     assert!(ALL.set((checks, fresh, rounds)).is_ok());
 }
@@ -654,7 +654,6 @@ fn remembers_its_size(done: usize) {
 
 /// The same calls as the compiler, in particular on the same threads.
 fn serve(answer: fn() -> bool) -> antt_facade::Stepped {
-    antt_facade::before_serving();
     let run = move || {
         let output = if is_now("a different working directory") {
             std::env::set_current_dir(in_temp("")).unwrap();

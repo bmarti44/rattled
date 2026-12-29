@@ -84,20 +84,12 @@ pub enum Stepped {
     Lost(String),
 }
 
-/// Call on the thread that will start the host and then wait for it, before the first step.
-#[partial]
-pub fn before_serving()
-    panics_only_if { AnttMayPanic }
-{
-    facade::before_serving()
-}
-
 /// One step, on a thread with room for antt's stack. Returns true in a new copy of this process.
 /// In this process it waits for the copy to end. [`last_step`] then gives the answer, or why there is none.
 ///
 /// The host makes room at `output` first. If the step passes, its result comes to `output` and `output.cache`.
 /// A passing step must leave its output unless it is a trial with `writes_output` set to false.
-/// The process keeps only what antt loads of the libraries it was given to hold ([`Project::hold`]).
+/// The process keeps only what antt loads of the libraries it was given to hold ([`Project::before_serving`]).
 /// A folder without checked files is checked in each copy. If a file that [`watch`] was told of has
 /// changed, or anything goes wrong with a copy, there is no answer and no further step.
 #[partial]
