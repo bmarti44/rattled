@@ -166,6 +166,7 @@ jobs:
       - name: Turn off core dumps
         run: sudo sysctl kernel.core_pattern=core
       - name: Get what tells which programs start threads
+        if: startsWith(matrix.part, 'programs')
         run: sudo apt-get install --yes --no-install-recommends strace
       - name: Run the tests
         env:
