@@ -27,6 +27,7 @@ import ready  # noqa: E402
 COMMIT, OTHER, COMPILER = "c" * 40, "d" * 40, "a" * 64
 FILES = {"antt": "1" * 64, "install.sh": "2" * 64}
 FILES |= {"rattled-1.0.0-x86_64-linux.tar.zst": "3" * 64, "rattled-1.0.0-aarch64-linux.tar.zst": "4" * 64}
+FILES["rattled-1.0.0-aarch64-macos.tar.xz"] = "5" * 64
 SUMS = "".join(f"{digest}  ./{name}\n" for name, digest in FILES.items())
 COMPILED, TESTS, RELEASE, PROJECTS, SPEED, FAULTS, NIGHT = 1, 2, 3, 4, 5, 6, 100
 MACOS, ARM = ready.merge.NATIVE
@@ -70,6 +71,8 @@ class Pretended:
         targets = [f"//tests/{folder}:{folder}_test" for folder in ("unproved", "verdict", "programs", "errors")]
         results = dict.fromkeys(targets, PASSED)
         proved = "pack (1),pack (2),read-twice,prove,recheck,draft,try (ubuntu-24.04)"
+        proved += ",macos / pack-macos (1),macos / pack-macos (2),pack-arm64 (1),pack-arm64 (2)"
+        proved += ",try (ubuntu-22.04),try (ubuntu-24.04-arm),try (macos-15),try (macos-26)"
         self.artifacts, self.runs, self.jobs, self.logs = {}, {}, {}, {}
         self.add(COMPILED, "compiler", "build")
         self.jobs[COMPILED][0]["steps"] = [{"name": ready.SOURCE, "conclusion": "success"}]
@@ -88,13 +91,17 @@ class Pretended:
         kinds = ("programs", "others", "variants")
         arm64 = {f"{kind}-1-1": {f"results-{kind}-1-1.json": results} for kind in kinds}
         self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}} | arm64)
+        for job in self.jobs[RELEASE]:
+            if job["name"].startswith("try "):
+                job["steps"] = [{"name": name, "conclusion": "success"} for name in sorted(ready.OFFLINE)]
         # What ran on main, and what has changed since. AnTT hadn't, so its tests didn't run on a Mac then.
         self.last = {file: {"id": 70 + number, "head_sha": OTHER, "conclusion": "success"} for number, file in enumerate(native)}
         self.last_jobs = {70: ["all-tests", "antt", "run-threads (macos-15)"], 71: native[ARM]}
         self.changed, self.asked = "", []
         self.add(PROJECTS, "projects", "compare", {"projects-0": {"0.json": {}}})
         self.add(SPEED, "speed", "measure", {"speed": {"speed.md": "# Speed\n\nas fast as light\n"}})
-        jobs = [f"{what} on {target}-linux" for target in ("x86_64", "aarch64") for what in ("faults", "load for 300 minutes")]
+        targets = ("x86_64-linux", "aarch64-linux", "aarch64-macos")
+        jobs = [f"{what} on {target}" for target in targets for what in ("faults", "load for 300 minutes")]
         self.add(FAULTS, "faults", ",".join(jobs))
         self.logs[FAULTS] = "".join(f"2027-01-01 {line}\n" for line in SUMS.replace("./", "").splitlines()[2:])
         for number in RUNS[6:]:
@@ -177,6 +184,9 @@ class Ready(unittest.TestCase):
             template = (ROOT / "docs/READY.md").read_text(encoding="utf-8")
             text, holds, rows, trouble = ready.page(report, template, "the command", [])
             github.kept = {file.parent.name for file in Path(folder).glob("evidence/*/run.json")}
+            record = Path(folder, "evidence", str(RELEASE), "run.json")
+            if record.exists():
+                github.offline = json.loads(record.read_text(encoding="utf-8"))["offline"]
         missing = {row.number: row.missing for row in rows if row.missing} | ({0: trouble} if trouble else {})
         self.assertEqual(holds, not missing)
         self.assertEqual(
@@ -195,7 +205,9 @@ class Ready(unittest.TestCase):
         self.assertIn("- **A1:** A limit", text)
         self.assertNotIn("](../", text)
         twice = "3 jobs of macos.yml passed both in Run 3 (release.yml) and in run 70 (macos.yml) on main"
-        self.assertIn(f"{twice}, and only in the first antt-tests (1);", text)
+        self.assertIn(f"{twice}, and only in the first antt-tests (1), pack-macos (1), pack-macos (2);", text)
+        self.assertIn("5 systems installed the files and proved and ran programs offline", text)
+        self.assertEqual(github.offline, sorted(job["name"] for job in github.jobs[RELEASE] if job["name"].startswith("try ")))
         self.assertLessEqual({"70", "71"}, github.kept)
         paths = (*ready.merge.TESTED, MACOS, ARM)
         self.assertEqual(github.asked, [("diff", "--name-only", OTHER, COMMIT, "--", *paths)] * 2)
@@ -204,8 +216,27 @@ class Ready(unittest.TestCase):
         missing, _ = self.judged(copy.deepcopy(self.good), later=True)
         self.assertEqual(missing, ready.LATER)
         # Whoever takes one away names the computation that replaces it.
-        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {2: 1, 3: 2, 4: 2, 5: 2, 6: 1, 8: 2})
+        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {2: 1, 3: 2, 4: 1, 5: 2, 6: 1, 8: 2})
         self.assertTrue(all("Phase" in one for troubles in missing.values() for one in troubles))
+
+    def test_a_mac_has_to_prove_programs_with_the_release_it_installed(self):
+        for name in ready.OFFLINE:
+            self.assertIn("rattle-run", step("release", name))
+        for machine in ("macos-15", "macos-26"):
+            job = f"try ({machine})"
+            for skip in (*ready.OFFLINE, None):
+                with self.subTest(job=job, skip=skip):
+                    github = copy.deepcopy(self.good)
+                    trial = next(it for it in github.jobs[RELEASE] if it["name"] == job)
+                    if skip:
+                        next(it for it in trial["steps"] if it["name"] == skip)["conclusion"] = "skipped"
+                    else:
+                        github.jobs[RELEASE].remove(trial)
+                    missing, _ = self.judged(github)
+                    self.assertEqual(set(missing), {4, 6})
+                    self.assertNotIn(job, github.offline)
+                    for row in missing.values():
+                        self.assertTrue(any(job in reason for reason in row), row)
 
     def test_each_trouble_is_named_in_its_rows(self):
         def change(kind, number, *place, **values):
@@ -265,7 +296,11 @@ class Ready(unittest.TestCase):
 
             return changed
 
-        also_for_macs = released(FILES | {"rattled-1.0.0-aarch64-macos.tar.xz": "5" * 64})
+        def no_faults_on_a_mac(it):
+            it.jobs[FAULTS] = [job for job in it.jobs[FAULTS] if "macos" not in job["name"]]
+            it.logs[FAULTS] = "\n".join(line for line in it.logs[FAULTS].splitlines() if "macos" not in line)
+
+        without_mac = released({name: digest for name, digest in FILES.items() if "macos" not in name})
         without_archives = released({name: digest for name, digest in FILES.items() if not name.startswith("rattled-")})
 
         def without(number):
@@ -378,6 +413,15 @@ class Ready(unittest.TestCase):
             ),
             ("built another", lambda it: it.logs.update({COMPILED: f"{COMPILER}  build/rattle"}), {}, {4}, "built another commit"),
             ("no draft job", not_drafted, {}, {4}, "The job `draft`"),
+            (
+                "only one Mac made the library",
+                lambda it: next(job for job in it.jobs[RELEASE] if job["name"] == "macos / pack-macos (2)").update(
+                    conclusion="skipped"
+                ),
+                {},
+                {4},
+                "The job `macos / pack-macos (2)`",
+            ),
             ("another file", lambda it: it.releases[0]["assets"][0].update(digest="sha256:3"), {}, {4, 6}, "aren't those of"),
             (
                 "one more file",
@@ -415,7 +459,7 @@ class Ready(unittest.TestCase):
             ("no reason", nothing, {"problems": [PROBLEMS[0] | {"closed_by": ""}]}, {1}, "have no reason: A1"),
             ("no faults", nothing, without(FAULTS), {9}, "No runs of faults.yml"),
             ("faults that were found", change("runs", FAULTS, conclusion="failure"), {}, {9}, "(faults.yml) is red"),
-            ("a target too few", also_for_macs, {}, {9}, "on aarch64-macos: the faults, 5 hours of load, the release's own"),
+            ("a target too few", no_faults_on_a_mac, {}, {9}, "on aarch64-macos: the faults, 5 hours of load, the release's own"),
             ("a job left out", change("jobs", FAULTS, 2, conclusion="skipped"), {}, {9}, "this on aarch64-linux: the faults"),
             (
                 "too short a load",
@@ -432,7 +476,8 @@ class Ready(unittest.TestCase):
                 "this on aarch64-linux: the release's own archive",
             ),
             ("faults started again", change("runs", FAULTS, run_attempt=2), {}, {9}, "was started again"),
-            ("no archive", without_archives, {}, {9}, "no archive for any target"),
+            ("no archive", without_archives, {}, {4, 6, 9}, "no archive for any target"),
+            ("neither manifest nor draft has the Mac archive", without_mac, {}, {4, 6}, "lacks the Mac archive"),
             ("no exercise", nothing, {"issue": None}, {9}, "No issue was given"),
             ("not fixed", lambda it: it.issue.update(state="open"), {}, {9}, "still open"),
             (

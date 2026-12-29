@@ -51,6 +51,7 @@ GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it ski
 # The steps of tests.yml which it skips if it took a compiler, or an AnTT, that an earlier run finished.
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
+OFFLINE = {"Prove and run programs, with no network", "Prove and run the first guide's program, with no network"}
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
 LATER = {
@@ -59,10 +60,7 @@ LATER = {
         "No verdict of a whole program on macOS (Phase 7) or on ARM64 Linux (Phase 8) is read here",
         "Programs with threads have no verdict on macOS, and on ARM64 Linux only from a checkout (Phase 9)",
     ],
-    4: [
-        "A release's recheck doesn't cover ARM64 or macOS (Phases 7 and 8)",
-        "The release for Macs lacks the library's proofs (Phase 7)",
-    ],
+    4: ["A release's recheck doesn't cover ARM64 or macOS (Phases 7 and 8)"],
     5: [
         "The tests that run no program, such as those of proofs and errors, don't run on macOS, "
         "and no result of the others is read here (Phase 6)",
@@ -114,7 +112,7 @@ class Run:
         said = self.said = github.get(f"actions/runs/{number}")
         self.file, self.attempt = PurePosixPath(said["path"].partition("@")[0]).name, said["run_attempt"]
         self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
-        self.wrong, self.archives = [], {}
+        self.wrong, self.archives, self.offline = [], {}, set()
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
         if said["event"] not in ("workflow_dispatch", "push", "schedule") or said["head_repository"]["full_name"] != REPOSITORY:
@@ -127,6 +125,14 @@ class Run:
             return
         jobs = github.all(f"actions/runs/{number}/jobs", "jobs")
         self.jobs = {job["name"]: job["conclusion"] for job in jobs}
+        # A green trial used to mean that rattle-run refused to make a proved program on a Mac.
+        self.offline = {
+            job["name"]
+            for job in jobs
+            if job["name"].startswith("try ")
+            and job["conclusion"] == "success"
+            and OFFLINE.issubset(step["name"] for step in job.get("steps", ()) if step["conclusion"] == "success")
+        }
         self.gate = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == GATE]
         kept = {step["name"]: step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] in KEEPS}
         if self.file == "tests.yml" and kept != dict.fromkeys(KEEPS, "success"):
@@ -195,6 +201,8 @@ class Report:
             run.folder.mkdir(parents=True)  # GitHub forgets a run after 90 days
             archives = {name: sorted(digests) for name, digests in run.archives.items()}
             kept = {"run": run.said, "jobs": run.jobs, "compilers": sorted(run.compilers), "archives": archives}
+            if run.file == "release.yml":
+                kept["offline"] = sorted(run.offline)
             (run.folder / "run.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
         # Those that nobody gave are named, so that none can be left out in silence.
         self.others = [it for it in github.all(f"actions/runs?head_sha={commit}", "workflow_runs") if it["id"] not in numbers]
@@ -308,12 +316,14 @@ class Report:
         row.needs(counted, "No night was given that counts")
         return counted
 
-    def packed(self, run):
-        """The files of the release that this run packed, each with its hash."""
+    def packed(self, row, run):
+        """The files of the release, each with its hash, and the archive for each target."""
         sums = run.artifact("sums-2") / "SHA256SUMS"  # from the machine whose files aren't in the draft
         text = sums.read_text(encoding="utf-8")
         files = {PurePosixPath(name.lstrip("*")).name: digest for digest, name in (line.split() for line in text.splitlines())}
-        return files | {"SHA256SUMS": hashlib.sha256(sums.read_bytes()).hexdigest()}
+        targets = {it[1]: it[0] for it in (re.fullmatch(r"rattled-.+-(\w+-\w+)\.tar\.\w+", name) for name in files) if it}
+        row.needs(targets, f"{run.name} packed no archive for any target")
+        return files | {"SHA256SUMS": hashlib.sha256(sums.read_bytes()).hexdigest()}, targets
 
     def on_each_target(self, row):
         """Faults and hours of load, with the very files of the release, on each target that it has an archive for."""
@@ -322,9 +332,7 @@ class Report:
             return
         # As for a night: the first attempt could have found something.
         row.needs(run.attempt == 1, f"{run.name} was started again, so it doesn't count")
-        files = self.packed(release)
-        targets = {it[1]: it[0] for it in (re.fullmatch(r"rattled-.+-(\w+-\w+)\.tar\.\w+", name) for name in files) if it}
-        row.needs(targets, f"{release.name} packed no archive for any target")
+        files, targets = self.packed(row, release)
         passed = {job for job, ended in run.jobs.items() if ended == "success"}
         done = []
         for target, archive in sorted(targets.items()):
@@ -345,9 +353,14 @@ class Report:
         run = self.run(row, "release.yml")
         if not run:
             return None
-        wanted = self.packed(run)
+        wanted, targets = self.packed(row, run)
+        for trial in ("try (macos-15)", "try (macos-26)"):
+            row.needs(trial in run.offline, f"{run.name} lacks the proofs with the installed library in `{trial}`")
         if not row.needs(self.version, "No version was given, so no draft's files were compared"):
             return run
+        if targets:
+            archive = f"rattled-{self.version}-aarch64-macos.tar.xz"
+            row.needs(targets.get("aarch64-macos") == archive, f"{run.name} lacks the Mac archive `{archive}`")
         drafts = [it for it in self.github.all("releases") if it["tag_name"] == f"v{self.version}"]
         if row.needs(len(drafts) == 1, f"There is no draft or release v{self.version} that this account can see"):
             has = {asset["name"]: (asset["digest"] or "").removeprefix("sha256:") for asset in drafts[0]["assets"]}
@@ -406,7 +419,8 @@ class Report:
                 row.facts.append(f"built from source, the compiler has SHA-256 `{next(iter(self.compiler))}`")
         run = self.released(row)
         if run:
-            jobs = ("pack (1)", "pack (2)", "read-twice", "prove", "recheck", "draft")
+            builders = ("pack", "macos / pack-macos", "pack-arm64")
+            jobs = [f"{job} ({machine})" for job in builders for machine in (1, 2)] + ["read-twice", "prove", "recheck", "draft"]
             for job in jobs:
                 row.needs(run.jobs.get(job) == "success", f"The job `{job}` of {run.name} didn't pass")
             if all(run.jobs.get(job) == "success" for job in jobs):
@@ -424,10 +438,10 @@ class Report:
     def row_6(self, row):
         run = self.released(row)
         if run:
-            tried = {name: result for name, result in run.jobs.items() if name.startswith("try ")}
-            if row.needs(tried and set(tried.values()) == {"success"}, f"{run.name} didn't try its files on every system"):
+            tried = {name for name in run.jobs if name.startswith("try ")}
+            if row.needs(tried and tried == run.offline, f"{run.name} didn't try its files on every system"):
                 row.facts.append(
-                    f"{len(tried)} systems installed the files and used them with no network: {', '.join(sorted(tried))}"
+                    f"{len(tried)} systems installed the files and proved and ran programs offline: {', '.join(sorted(tried))}"
                 )
 
     def row_7(self, row):

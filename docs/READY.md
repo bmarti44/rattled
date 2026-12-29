@@ -69,7 +69,7 @@ Every test that applies to a target passes on it, also with the optimizing gener
 
 It installs with one command, and the published download has been tested.
 
-- **Evidence:** tests. Three systems, one of them on ARM64, install the release's files and then, with no network, prove and run programs. Two of them, one on ARM64, then follow [the first guide](../rattle/docs/FIRST_PROGRAM.md) to its verdict. The draft has files with the same hashes.
+- **Evidence:** tests. Three Linux systems and two versions of macOS install the release and then prove and run programs offline, including [the first guide's program](../rattle/docs/FIRST_PROGRAM.md). On x86-64 and ARM64 Linux the trials also follow that guide to its verdict. The draft has files with the same hashes.
 - **It doesn't show** that the public address works, since that exists only afterwards. The release's last step is [another workflow](../.github/workflows/published.yml), which installs from there on bare systems. Its result can't be on this page. It is under [its runs](https://github.com/bmarti44/rattled/actions/workflows/published.yml).
 - **Check it:** [the README's command](../README.md#install)
 
