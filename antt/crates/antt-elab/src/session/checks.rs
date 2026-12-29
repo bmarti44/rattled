@@ -3015,9 +3015,14 @@ mod a_root_whose_visit_fails {
                 };
                 let roots = ["l.X", "l.M", "l.M.In"].map(String::from);
                 // (not `check_modules`, which asks once, so that no later read could fail)
-                in_attempts(&roots, &mut resolve, options(&dir, stack), Road::Alone)
-                    .expect("opens")
-                    .accepted()
+                checking::now(in_attempts(
+                    &roots,
+                    &mut resolve,
+                    options(&dir, stack),
+                    Road::Alone,
+                ))
+                .expect("opens")
+                .accepted()
             })
         };
         let own = format!("{T}\naxiom pub ax : ⊥\n{BOOM}");
