@@ -6,32 +6,26 @@
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
 use limits::{MEMORY_PAUSE_MILLISECONDS, WORKER_STACK_BYTES};
-use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::thread::{self, Builder};
 use std::time::Duration;
 
+// The command runs one build or one session per process. Each helper has a process of its own. The watcher
+// and the final look of a helper can coincide, and neither may replace a higher reading with a lower one.
+static MOST: AtomicU64 = AtomicU64::new(0);
+
 /// Whether this process has held more than it may. Only antt can measure that on each system, and what asks here can't call
-/// antt, so a thread of its own does.
-/// If the thread fails to start, dropping its copy must never panic, regardless of what the two atomics hold.
-#[derive(Clone, Drop)]
+/// antt, so a thread of its own does. If starting it fails, its unused closure holds only a copy of the limit.
+#[derive(Clone, Copy)]
 #[total]
 pub struct Memory {
     limit: u64,
-    is_over: Arc<AtomicBool>,
-    /// How many bytes the looks have found at most.
-    most: Arc<AtomicU64>,
 }
 
 impl Memory {
     #[never_panics]
     pub fn unlimited() -> Self {
-        Memory {
-            limit: u64::MAX,
-            is_over: Arc::new(AtomicBool::new(false)),
-            most: Arc::new(AtomicU64::new(0)),
-        }
+        Memory { limit: u64::MAX }
     }
 
     /// Without a limit in bytes, it is a quarter of what the process can have.
@@ -44,17 +38,12 @@ impl Memory {
             None => antt::quarter_of_memory(),
         };
         // The first build may be over before the thread has looked once.
-        let memory = Memory {
-            limit,
-            is_over: Arc::new(AtomicBool::new(false)),
-            most: Arc::new(AtomicU64::new(0)),
-        };
+        let memory = Memory { limit };
         memory.look();
-        let watched = memory.clone();
         let thread = Builder::new().stack_size(WORKER_STACK_BYTES).spawn(
             move ||
                 panics_only_if { AnttMayPanic }
-            { watched.watch() },
+            { memory.watch() },
         );
         match thread {
             Ok(_) => Ok(memory),
@@ -70,13 +59,13 @@ impl Memory {
 
     #[never_panics]
     pub fn is_over(&self) -> bool {
-        self.is_over.load(Relaxed)
+        self.most() > self.limit
     }
 
     /// How many bytes this process has held at most, as far as somebody has looked.
     #[never_panics]
     pub fn most(&self) -> u64 {
-        self.most.load(Relaxed)
+        MOST.load(Relaxed)
     }
 
     /// Whether this process and another one, which needs so many bytes, stay below the limit together.
@@ -89,11 +78,7 @@ impl Memory {
     pub fn look(&self)
         panics_only_if { AnttMayPanic }
     {
-        let held = antt::held_memory();
-        self.most.store(self.most().max(held), Relaxed);
-        if held > self.limit {
-            self.is_over.store(true, Relaxed);
-        }
+        MOST.fetch_max(antt::held_memory(), Relaxed);
     }
 
     #[unconfined]

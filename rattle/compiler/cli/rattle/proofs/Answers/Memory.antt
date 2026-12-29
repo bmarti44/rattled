@@ -11,5 +11,5 @@ pub memory-impl-Memory-limited-spawn-thread-allowed :
 memory-impl-Memory-limited-spawn-thread-allowed known = λ does.
     elim does [
       | inl (_, runs) ↦ elim runs [ inl it ↦ it.lower | inr drops ↦ grind_qf ]
-      | inr (_, drops) ↦ grind only drops
+      | inr drops ↦ grind_qf
     ]
