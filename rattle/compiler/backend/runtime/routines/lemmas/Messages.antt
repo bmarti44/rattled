@@ -1,0 +1,222 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: share the proof between Linux targets.
+
+-- The header and the list of buffers give exactly the request that MIR describes.
+-- This also accounts for the peer address, its length, and the fields written on return.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌^◌
+from Rattle.runtime_routines.specs.Lemmas.Operands use AreHeld
+from RattleBufferLists.Listed use is_valid_list, may_be_listed, transfer_over
+from RattleBufferLists.Messages use
+    as_listed, fields_at, fields_of, find_by_fields, find_message, has_header, is_valid_header,
+    message_extras, range_of
+from RattleBufferLists.Stored use
+    are_listed, bind_found, either_shared, one_more_shared, same_sizes, same_test
+from RattleDenotation.Platform use Buffer, Footprint
+from RattleFunction.Agreement use Encodes
+from RattleFunction.Operations use IsShared
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes, range
+from RattleLanguage.Options use all, only_if
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Syntax use u32
+from RattleLanguage.Value use Pointer, Provenance, Value, int, ptr, uninit
+from RattleLinux.Messages use
+    Header, besides_list, field_at, header_at, header_in, message, message_footprint
+from RattleLinux.Proofs use message_flags, message_row
+from RattleLinux.Translation use no_load
+from RattleLinux.Vectored use buffers_in, list_at, list_footprint, may_list
+from RattleMemory.Memory use Memory
+from RattleThreads.Proofs.Protocol use ranges_of
+from RattleThreads.Stubs use AllShared, IsStored, loads_of, transfer_of, with_loads
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+ranges_of_both :
+    (front back : List Buffer) → ranges_of (front ++ back) ≡ ranges_of front ++ ranges_of back
+ranges_of_both [] _ = refl
+ranges_of_both (first ∷ front) back = ap (range_of first ∷◌) (ranges_of_both front back)
+
+both_hold : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both_hold _ _ holds = grind_qf only holds
+
+both_shared : (memory : Memory) (front back : List Buffer)
+    → AllShared memory front
+    → AllShared memory back
+    → AllShared memory (front ++ back)
+both_shared _ [] _ _ later = later
+both_shared memory (first ∷ front) back each later =
+    one_more_shared memory first (front ++ back) (each 0 first refl)
+      (both_shared memory front back (λ i. each (suc i)) later)
+
+mod _ (descriptor flags : ℕ) (start : Pointer) (it : Header) (address : Buffer)
+    (buffers : List Buffer) where
+  abbrev extras_for : (fills is_null : Bool) → Footprint
+  extras_for fills is_null = besides_list start fills flags (cond is_null none (some address))
+
+  abbrev footprint_for : (fills : Bool) (more : Footprint) → Footprint
+  footprint_for fills more = record {
+    arguments = descriptor ∷ it.count ∷ more.arguments ++ map (λ (own : Buffer). own.size) buffers;
+    sent = cond fills [] buffers ++ more.sent;
+    filled = cond fills buffers [] ++ more.filled;
+  }
+
+  mod _ (memory : Memory) (shares_header : IsShared memory start)
+      (shares_address : IsShared memory address.start) where
+    none_shared : AllShared memory []
+    none_shared _ _ never = cc only never
+
+    fields_shared : AllShared memory [ field_at start 40 8, field_at start 48 4 ]
+    fields_shared =
+        one_more_shared memory (field_at start 40 8) [ field_at start 48 4 ] shares_header
+          (one_more_shared memory (field_at start 48 4) [] shares_header none_shared)
+
+    extras_are_shared : (fills is_null : Bool)
+        → AllShared memory (extras_for fills is_null).sent
+          × AllShared memory (extras_for fills is_null).filled
+    extras_are_shared false true = (none_shared, none_shared)
+    extras_are_shared false false =
+        (one_more_shared memory address [] shares_address none_shared, none_shared)
+    extras_are_shared true true = (none_shared, fields_shared)
+    extras_are_shared true false =
+        (one_more_shared memory (field_at start 8 4) [] shares_header none_shared,
+          one_more_shared memory address (field_at start 8 4 ∷ (extras_for true true).filled)
+            shares_address
+            (one_more_shared memory (field_at start 8 4) (extras_for true true).filled shares_header
+              fields_shared))
+
+  same_header_test : (fills : Bool)
+      → all (may_be_listed true (range start.address 56)) (cond fills (ranges_of buffers) [])
+        ≡ all (may_list true (header_at start)) (cond fills buffers [])
+  same_header_test true = same_test true (header_at start) buffers
+  same_header_test false = refl
+
+  mod _ (word : ℕ → ℕ) (a : word 0 % 2 ^ 32 ≡ descriptor) (b : word 1 ≡ start.address)
+      (c : word 2 % 2 ^ 32 ≡ flags) where
+    same_transfer : (fills is_null : Bool)
+        → transfer_over fills
+            (message_extras fills word is_null (range_of address))
+            (as_listed fills word (fields_of it address))
+            (ranges_of buffers)
+          ≡ with_loads
+              (header_at start, list_at it.list it.count)
+              (transfer_of
+                (message_row fills).name
+                (footprint_for fills (extras_for fills is_null)))
+    same_transfer false true = rw (a, b, c, same_sizes buffers, ranges_of_both buffers [])
+    same_transfer false false = rw (a, b, c, same_sizes buffers, ranges_of_both buffers [ address ])
+    same_transfer true true =
+        rw (a, b, c, same_sizes buffers, ranges_of_both buffers (extras_for true true).filled)
+    same_transfer true false =
+        rw (a, b, c, same_sizes buffers, ranges_of_both buffers (extras_for true false).filled)
+
+mod _ (Describes : Provenance → Type 0) (memory : Memory) (word : ℕ → ℕ) where
+  abbrev list_in : Option Header → Buffer
+  list_in found = elim found [ some it ↦ list_at it.list it.count | none ↦ no_load ]
+
+  pub message_header_is_shared : (fills : Bool) (operands : List Value)
+      → AreHeld operands memory word
+      → IsShared memory ((message fills (message_flags fills)).header operands).start
+  message_header_is_shared _ (_ ∷ ptr start ∷ _) holds = (holds 1 (ptr start) omega refl).1
+  message_header_is_shared _ _ _ = λ _ never. cc only never
+
+  mod _ (header : Bytes) (bytes : ℕ → ℕ) where
+    pub message_list_is_shared : (fills : Bool) (operands : List Value)
+        → let call = message fills (message_flags fills) in
+          IsStored (Encodes Describes memory) bytes (call.header operands) header
+          → (call.header operands ≡ no_load → header ≡ λ _. uninit)
+          → IsShared memory (call.list header operands).start
+    message_list_is_shared _ (_ ∷ ptr start ∷ _) stored _ =
+        when_found (header_in header) refl
+      where
+        when_found : (found : Option Header)
+            → header_in header ≡ found
+            → IsShared memory (list_in found).start
+        when_found none _ = λ _ never. cc only never
+        when_found (some it) same =
+            (has_header Describes memory bytes start header it stored same).shares_list
+    message_list_is_shared _ _ _ if_empty =
+        subst (λ it. IsShared memory (list_in (header_in it)).start) (sym (if_empty refl))
+          λ _ never. absurd (none-ne-some _ never)
+
+    pub message_is_named :
+        (fills : Bool) (operands : List Value) (list : Bytes) (footprint : Footprint)
+        → AreHeld operands memory word
+        → message_footprint fills (message_flags fills) header list operands ≡ some footprint
+        → let loads = loads_of (message fills (message_flags fills)) operands header in
+          IsStored (Encodes Describes memory) bytes loads.0 header
+          → IsStored (Encodes Describes memory) bytes loads.1 list
+          → (AllShared memory footprint.sent × AllShared memory footprint.filled)
+            × (message_flags fills (word 2 % 2 ^ 32) ≡ true)
+            × (find_message fills word bytes
+                ≡ some (with_loads loads (transfer_of (message_row fills).name footprint)))
+    message_is_named fills [ int u32 (pos descriptor), ptr start, int u32 (pos flags) ] contents
+          footprint holds found in_header in_list =
+        let (it, is_header, more) = bind_found (header_in header) _ found in
+        let options = (besides_list start fills flags it.address).arguments in
+        let (own, has_own, last) =
+          bind_found (list_footprint fills descriptor it.list it.count options contents) _ more in
+        let (buffers, has_buffers, checked) = bind_found (buffers_in it.count contents) _ has_own in
+        let list = list_at it.list it.count in
+        let (is_valid, is_own) =
+          only_if_found (leb it.count 1024 && all (may_list fills list) buffers) _ checked in
+        let misses = λ (found : Footprint). all (may_list true (header_at start)) found.filled in
+        let (passes, is_whole) = only_if_found (message_flags fills flags && misses own) _ last in
+        let both = both_hold (message_flags fills flags) (misses own) passes in
+        let has = has_header Describes memory bytes start header it in_header is_header in
+        let is_null = eqb has.address.start.address 0 in
+        let extras = extras_for descriptor flags start it has.address buffers fills is_null in
+        let whole = footprint_for descriptor flags start it has.address buffers fills in
+        let same : whole extras ≡ footprint =
+          ap (λ peer. whole (besides_list start fills flags peer)) (sym has.has_address)
+          ∙ ap
+              (λ (part : Footprint).
+                let rest = besides_list start fills flags it.address in
+                record part { sent = part.sent ++ rest.sent; filled = part.filled ++ rest.filled })
+              is_own
+          ∙ is_whole in
+        let is_list : list_in (header_in header) ≡ list = ap list_in is_header in
+        let stored =
+          subst (λ at. IsStored (Encodes Describes memory) bytes at contents) is_list in_list in
+        let (are_theirs, shared) =
+          are_listed Describes memory bytes it.count contents buffers it.list.address has_buffers
+            λ i _ less place.
+              subst (λ at. Encodes Describes memory (contents i) (bytes at)) place
+                (stored i less) in
+        let (is_start, shares_header) = holds 1 (ptr start) omega refl in
+        let has_flags = holds 2 (int u32 (pos flags)) omega refl in
+        let listed_shared = either_shared memory buffers fills shared in
+        let others_shared =
+          extras_are_shared descriptor flags start it has.address buffers memory shares_header
+            has.shares_address fills is_null in
+        let fields = fields_of it has.address in
+        let is_fine : is_valid_header fills word fields bytes
+              && is_valid_list fills (as_listed fills word fields) bytes
+            ≡ true =
+          rw (is_start, are_theirs, has.is_valid,
+            same_header_test descriptor flags start it has.address buffers fills,
+            ap misses is_own ∙ both.1, same_test fills list buffers, is_valid) in
+        let is_transfer =
+          ap
+            (transfer_over fills (message_extras fills word is_null (range_of has.address))
+              (as_listed fills word fields))
+            are_theirs
+          ∙ same_transfer descriptor flags start it has.address buffers word
+              (holds 0 (int u32 (pos descriptor)) omega refl) is_start has_flags fills is_null
+          ∙ λ i.
+              with_loads (header_at start, sym is_list i)
+                (transfer_of (message_row fills).name (same i)) in
+        (subst (λ (part : Footprint). AllShared memory part.sent × AllShared memory part.filled)
+            same
+            (both_shared memory (cond fills [] buffers) extras.sent listed_shared.0 others_shared.0,
+              both_shared memory (cond fills buffers []) extras.filled listed_shared.1
+                others_shared.1),
+          ap (message_flags fills) has_flags ∙ both.0,
+          ap (λ found. find_by_fields fills word found bytes)
+            (ap (fields_at bytes) is_start ∙ has.has_fields)
+          ∙ λ i. only_if (is_fine i) (is_transfer i))
+    message_is_named _ _ _ footprint _ never _ _ = absurd (none-ne-some footprint never)
