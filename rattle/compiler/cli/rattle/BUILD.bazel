@@ -5,7 +5,7 @@
 
 load("//bazel:rules.bzl", "rattle_binary")
 load("//compiler/cli:defs.bzl", "all_sources")
-load("//tests:defs.bzl", "verdict_test")
+load("//tests:defs.bzl", "theorem_test", "verdict_test")
 
 rattle_binary(
     name = "rattle",
@@ -74,4 +74,10 @@ all_sources(
     name = "sources",
     crate = "rattle.crate",
     leaving_out = ["//compiler/cli"],
+)
+
+theorem_test(
+    name = "rattle_theorem_test",
+    tags = ["manual"],
+    crate = ":rattle.crate",
 )
