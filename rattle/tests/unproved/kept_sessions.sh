@@ -390,6 +390,32 @@ meanwhile() {
     release_build on
     built
     end
+
+    # Only the session's second read gets the large comment. With no line to read, it must give
+    # the memory back and keep the first answer in place before we ask for the next one.
+    all_kept
+    title='past the limit while the first answer waits for a line'
+    limit=$((limit + (32 << 20)))
+    hold_build --session-memory="$limit"
+    cp with first
+    cp low.rt small.rt
+    { printf '\n//'; head -c "$limit" /dev/zero | tr '\0' ' '; echo; } >> low.rt
+    release_build on
+    until_it has_said 'this session has reached its limit'
+    [[ $(answer 0.3) == none ]] || fail 'a handover without a line gave another answer'
+    cmp with first || fail 'a handover without a line changed the program'
+    awk -v limit="$limit" '
+        /^VmHWM:/ { peak = $2 * 1024 }
+        /^VmRSS:/ { held = $2 * 1024 }
+        END { exit !(peak > limit && held > 0 && held < limit) }
+    ' "/proc/$server/status" || fail 'the warm build did not cross the limit and release its memory'
+    started 0
+    mv small.rt low.rt
+    at[app.private]=5; rebuilt
+    started 1
+    says_once 'this session has reached its limit'
+    end
+    [[ $(< with.status) == 0 ]] || fail 'it failed after giving up the warm build'
 }
 
 # A helper compiles the joined program from the cache. A session compiles even a function that has
