@@ -16,9 +16,10 @@ use super::turns::Turns;
 use super::waiting::{Reply, report, rest, wait_for_line};
 use super::watched::{Found, Watch};
 use crate::memory::Memory;
-use cli::apart::{self, Said, Wish};
+use cli::apart::{self, Said, Staged, Wish};
 use cli::arguments::Arguments;
 use cli::disk;
+use std::fs;
 use std::process::{self, Output, Stdio};
 
 /// Builds until the input ends, or for ever if it watches. A session that has answered already waits first.
@@ -174,12 +175,19 @@ impl Session {
             return Err(format!("error: this session can't go on, since {}", starter.replaced()));
         }
         let mut end = if has_exited(Some(status)) { End::Built } else { End::Killed };
+        let mut ready = None;
         for &message in &said {
             match apart::understood(message) {
                 Some(Said::Look(last, path)) => found.note(path, last),
                 Some(Said::Closed(reason)) => self.note(reason),
                 Some(Said::Few) => end = End::IsEarly,
                 Some(Said::Retried(why)) => self.retried = Some(String::from(why)),
+                Some(Said::Ready(file)) => {
+                    // A later attempt supersedes any file of the first one.
+                    if let Some(earlier) = ready.replace(file) {
+                        self.finish_file(arguments.output, earlier, false);
+                    }
+                }
                 Some(Said::Held(bytes)) => self.needs = bytes,
                 _ => {}
             }
@@ -189,12 +197,39 @@ impl Session {
             is_built: status.success(),
             words,
         };
+        let publish = end == End::Built && status.success();
+        if let Some(file) = ready {
+            self.finish_file(arguments.output, file, publish);
+        } else if publish {
+            self.fail("error: the process that built this returned no program");
+        }
         if end == End::Killed {
             let how = ending(Some(status));
             let error = format!("error: the process that built this ended early, {how}\n");
             self.last.words.extend_from_slice(error.as_bytes());
         }
         Ok(end)
+    }
+
+    /// Only a session that has heard a successful exit publishes the program. A process that outlives
+    /// its session can leave a numbered file, but can never replace the next session's program.
+    #[never_panics]
+    #[unconfined]
+    fn finish_file(&mut self, path: &str, file: Staged, publish: bool) {
+        let partial = disk::numbered_path(path, file.number);
+        if publish {
+            if !fs::symlink_metadata(&partial).is_ok_and(|it| file.matches(&it)) {
+                self.fail(&format!("error: the program at {partial} changed before it could be named"));
+                return;
+            }
+            // A rename would overwrite anything written to the output while this process ran.
+            if let Err(error) = fs::hard_link(&partial, path) {
+                self.fail(&disk::cannot("write", path, &error));
+            }
+        }
+        if fs::symlink_metadata(&partial).is_ok_and(|it| file.matches(&it)) {
+            let _ = fs::remove_file(&partial);
+        }
     }
 
     #[never_panics]
