@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits.
+// Changed by the Rattled project: it works on every target with 64 bits. A joined build can take earlier code.
 
 //! Compiles a crate, or the top of a program, to an object, for a build with no verdict. No theorem
 //! covers the code that this emits.
@@ -22,6 +22,7 @@ mod emitter;
 mod kept;
 mod linking;
 mod optimize;
+mod selected;
 mod shelves;
 mod tries;
 mod worker;
@@ -37,6 +38,7 @@ use mir::PackedFunction;
 use mir_library::Bodies;
 use object::Object;
 use pool::Pool;
+pub use selected::Selection;
 pub use shelves::Shelved;
 pub use specializer::{DEFAULT_FUEL, Policy};
 use specializer::{Library, Shelf};
@@ -122,6 +124,7 @@ pub fn specialize_crate<'a>(
         &foreign,
         Scope::Crate,
         None,
+        None,
         policy,
         limits,
         afterward,
@@ -141,6 +144,7 @@ pub fn specialize_program<'a>(
     let afterward = Afterward::Exits;
     compile_from(
         Scope::Program,
+        None,
         None,
         main_crate,
         Shelved::new(own, pool),
@@ -173,7 +177,7 @@ pub fn compile_reached<'a>(
 /// The same, where these crates were shelved while the ones below were read.
 pub fn compile_shelved<'a>(
     main_crate: &str,
-    mut imported: HashSet<ItemId>,
+    imported: HashSet<ItemId>,
     own: Shelved<'a>,
     below: &'a [Bodies],
     policy: Policy,
@@ -181,10 +185,31 @@ pub fn compile_shelved<'a>(
     afterward: Afterward,
     pool: &Pool,
 ) -> Result<Compiled, BuildError> {
+    compile_selectively(main_crate, imported, own, below, policy, limits, afterward, pool, None)
+}
+
+/// A fresh process takes the same inputs as `compile_shelved`, plus any earlier plain code.
+pub fn compile_selectively<'a>(
+    main_crate: &str,
+    mut imported: HashSet<ItemId>,
+    own: Shelved<'a>,
+    below: &'a [Bodies],
+    policy: Policy,
+    limits: CompilationConfig,
+    afterward: Afterward,
+    pool: &Pool,
+    selected: Option<&mut Selection>,
+) -> Result<Compiled, BuildError> {
     imported.insert(ItemId::root(main_crate).child("main"));
+    // No outside symbol may bypass the caller's check of inputs, not even through a linkage name.
+    let selected = match selected {
+        Some(it) if it.covers_links && own.crates.iter().all(|bodies| bodies.foreign().is_empty()) => Some(it),
+        _ => None,
+    };
     compile_from(
         Scope::Program,
         Some(imported),
+        selected,
         main_crate,
         own,
         below,
@@ -198,6 +223,7 @@ pub fn compile_shelved<'a>(
 fn compile_from<'a>(
     scope: Scope,
     mut entries: Option<HashSet<ItemId>>,
+    selected: Option<&mut Selection>,
     main_crate: &str,
     own: Shelved<'a>,
     below: &'a [Bodies],
@@ -218,6 +244,7 @@ fn compile_from<'a>(
         &foreign,
         scope,
         entries.as_ref(),
+        selected,
         policy,
         limits,
         afterward,
@@ -316,6 +343,7 @@ fn compile_shelves<'s, 'a>(
     foreign: &[Name],
     scope: Scope,
     entries: Option<&HashSet<ItemId>>,
+    selected: Option<&mut Selection>,
     policy: Policy,
     limits: CompilationConfig,
     afterward: Afterward,
@@ -331,7 +359,14 @@ fn compile_shelves<'s, 'a>(
         scope,
         afterward,
     };
-    let mut compiled = tries::compile(goal, &library, &ids, policy, pool)?;
+    let reused = match selected {
+        Some(it) => tries::select(goal, &library, &ids, policy, pool, it),
+        None => None,
+    };
+    let mut compiled = match reused {
+        Some(compiled) => compiled,
+        None => tries::compile(goal, &library, &ids, policy, pool)?,
+    };
     compiled.object = linking::with_foreign(compiled.object, foreign);
     Ok(compiled)
 }

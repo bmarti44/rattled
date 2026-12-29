@@ -1,0 +1,132 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reusing a plain function before the joined build decides what it points to. A function that could
+//! queue a copy is compiled again, as are all functions that can emit notes. As usual, only reaching a function
+//! brings it and its relocations in.
+
+use crate::emitted::Output;
+use crate::shelves::{self, Shelved};
+use base::ItemId;
+use mir::PackedFunction;
+use mir_library::Bodies;
+use object::Code;
+use specializer::Library;
+use std::collections::{HashMap, HashSet};
+
+pub type Plain = HashMap<ItemId, (Code, PackedFunction)>;
+
+#[derive(Drop)]
+pub struct Selection {
+    /// Only the caller knows whether all the inputs to these drafts are still the same.
+    pub earlier: Plain,
+    /// The functions of sources whose files the caller is about to write.
+    pub wanted: HashSet<ItemId>,
+    /// Which of those can be kept, before adding any thunks or descriptors.
+    pub fresh: Plain,
+    pub(crate) covers_links: bool,
+}
+
+impl Selection {
+    pub fn new() -> Self {
+        Selection {
+            earlier: HashMap::new(),
+            wanted: HashSet::new(),
+            fresh: HashMap::new(),
+            covers_links: false,
+        }
+    }
+
+    /// Even a caller in an independent crate can see a definition with a linkage name, such as the allocator
+    /// supplied by main. Bind every draft to these definitions and all the code they can reach, including helpers
+    /// in other sources. The caller already binds the full MIR loaded from built crates.
+    pub fn linkage(&mut self, own: &Shelved<'_>) -> Option<Bodies> {
+        self.covers_links = false;
+        let mut pending = own.linked.clone();
+        let mut linked = Vec::new();
+        for bodies in own.crates {
+            for item in bodies.linked() {
+                item.add_named_in_program(&mut pending);
+                linked.push(item.clone());
+            }
+            for item in bodies.declarations() {
+                if shelves::is_linked(&item.name) {
+                    pending.push(item.id);
+                }
+            }
+        }
+        if pending.is_empty() {
+            self.covers_links = true;
+            return None;
+        }
+        let (mut functions, mut declarations) = (HashMap::new(), HashMap::new());
+        for bodies in own.crates {
+            for item in bodies.functions() {
+                if functions.insert(item.id, item).is_some() {
+                    return None;
+                }
+            }
+            for item in bodies.declarations() {
+                if declarations.insert(item.id, item).is_some() {
+                    return None;
+                }
+            }
+        }
+
+        // Remove an item on the first visit. A recursive call, or another way to reach it, adds nothing.
+        let (mut code, mut data) = (Vec::new(), Vec::new());
+        while let Some(id) = pending.pop() {
+            if let Some(item) = functions.remove(&id) {
+                // A joined build has only a count and hint in each summary. Read the actual function.
+                item.add_named_in_program(&mut pending);
+                code.push(item.clone());
+            }
+            if let Some(item) = declarations.remove(&id) {
+                item.add_reachable(&mut pending);
+                data.push(item.clone());
+            }
+        }
+        self.covers_links = true;
+        Some(Bodies::new(code, data, own.linked.clone()).with_linked(linked))
+    }
+
+    /// This runs before a bare function can get a descriptor on account of some other crate.
+    pub(crate) fn remember(&mut self, library: &Library<'_, '_>, output: &Output) -> bool {
+        // A static has no caller of its own. Until we can attribute its trips, save nothing in this case.
+        if !output.uses_by_statics.is_empty() {
+            return self.earlier.is_empty();
+        }
+        let mut copies = HashSet::new();
+        for item in &output.emitted {
+            if item.is_declared || library.own_function(item.id).is_none() && library.declaration(item.id).is_none() {
+                copies.insert(item.id);
+            }
+        }
+        // Include every exposure the specializer looked into, even when another buyer got there first.
+        let mut buyers: HashSet<ItemId> = output.buyers.iter().copied().collect();
+        for &(_, buyer) in &output.uses {
+            buyers.insert(buyer);
+        }
+        if !copies.is_empty() {
+            for item in &output.emitted {
+                if item.symbols.iter().any(|(id, _)| copies.contains(id)) {
+                    buyers.insert(item.id);
+                }
+            }
+        }
+        if buyers.iter().any(|id| self.earlier.contains_key(id)) {
+            return false;
+        }
+        // Only the successful flat path makes bare code. It emits no fallback. Shared or unspecialized code
+        // still goes through the ordinary emitter and gives precisely the same notes.
+        for item in &output.emitted {
+            if let Some(bare) = &item.bare
+                && self.wanted.contains(&item.id)
+                && !buyers.contains(&item.id)
+            {
+                drop(self.fresh.insert(item.id, (bare.code.clone(), bare.header.clone())));
+            }
+        }
+        true
+    }
+}
