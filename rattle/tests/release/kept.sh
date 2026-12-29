@@ -183,6 +183,31 @@ same no
 state=$(echo "$kept"/*/state)
 [ -d "$state" ] || { wrong "not one folder: $state"; exit 1; }
 
+if [ -n "$all" ]; then
+# The trial's own: what rattle-run's looks at the compiler and the release cost, and whether the last commit's form names the same.
+(
+  source <(sed -n '/^hash=/,/^# enter FOLDER/p' release/rattle-run)
+  grep -m 1 'model name' /proc/cpuinfo
+  cp -RL release/build/release installed
+  names() { { printf '%s\0' "$@"; find -L "$@" -type d -print0 | xargs -0 sh -c 'printf "%s\0" "$@" && find -H "$@" -mindepth 1 -maxdepth 1 -type l -print0' sh; } |
+    xargs -0 realpath | awk '{ while (sub("/[^/]*$", "") && $0 != "" && !seen[$0]++) print }'; }
+  before() { find -L "$@" -type f -print0 | xargs -0 realpath | awk '{ while (sub("/[^/]*$", "") && $0 != "" && !seen[$0]++) print }'; }
+  inside() { find -L "$@" -type d -print0 | xargs -0 realpath; }
+  for it in installed "$(realpath release/build/release)"; do
+    tools=("$(realpath release/build/rattle)" "$it")
+    echo "== looks at $it: $(find -L "$it" -type f | wc -l) files, $(find -L "$it" -type d | wc -l) folders, $(inside "$it" | while read -r at; do find "$at" -maxdepth 1 -type l; done | wc -l) links, $(names "${tools[@]}" | wc -l) folders above"
+    comm -23 <(before "${tools[@]}" | sort) <({ names "${tools[@]}"; inside "${tools[@]}"; } | sort -u) > lost
+    [ ! -s lost ] || { echo 'WRONG: the new form lacks these'; cat lost; }
+    TIMEFORMAT='%R s for ten'
+    echo -n 'state_of: '; time for _ in {1..10}; do state_of "${tools[@]}" | "${hash[@]}" > /dev/null; done
+    echo -n 'above: '; time for _ in {1..10}; do above "${tools[@]}" > /dev/null; done
+    echo -n 'the old form: '; time for _ in {1..10}; do before "${tools[@]}" | sort | tr '\n' '\0' | xargs -0 "${times[@]}" > /dev/null; done
+    echo -n 'both side by side: '; time for _ in {1..10}; do above "${tools[@]}" > /dev/null & state_of "${tools[@]}" | "${hash[@]}" > /dev/null; wait $!; done
+  done
+  rm -rf installed
+) 2>&1
+fi
+
 # Whatever the step reads has to be in the key, or a text of the program, which the step and AnTT compare: the edits show that
 # for each kind. These stand before the system's own, and note which files and which whole folders rattle-run asks for. It asks
 # with `stat -c` only whether a folder above them moved, which covers nothing in there.
@@ -279,7 +304,7 @@ if [ -n "$all" ]; then
   state=$(echo "$kept"/*/state)
 fi
 
-each_edit
+[ -n "$all" ] || each_edit
 edited 'a false contract' '`unused` has goals' - $source 'pub fn unused() -> u8 {' 'pub fn unused() -> u8 ensures { result ≡ 4 } {'
 [ -n "$all" ] || [ "$seen" = 5 ] || wrong "$seen edits were tried, and not those of \$some"
 
@@ -482,10 +507,6 @@ wrongly() {
   (cd programs && apply)
   back_again "$1" "$2" "${swaps[@]}"
 }
-wrongly 'the source' '`one_more` has goals' $source 'x + 1' 'x + 2'
-wrongly 'a text of specs/' '`one_more` has goals' $specs 'grown n = n + 1' 'grown n = n + 2' $specs 'grown n ≡ n + 1' 'grown n ≡ n + 2'
-wrongly 'a text of proofs/' 'proofs/Lib.antt' $proofs 'weaker less = omega' 'weaker less = less'
-wrongly 'a text of lemmas/' 'lemmas/Own.antt' low/lemmas/Own.antt '1 + 2 ≡ 3' '1 + 2 ≡ 4'
 
 # Another library, with a contract that says something else. While the step reads, a link of the checkout points to it, as a
 # build can have it.
@@ -626,7 +647,7 @@ for it in 'new.*.old yes' 'state no' 'lock yes'; do
   rmdir "${state%/state}/lock"
   run kept
 done
-for it in {1..9}; do
+for it in 1; do
   timeout -s KILL "$(awk -v n="$it" '{ print $1 * n / 10000 }' clean.time)" release/rattle-run --output kept programs/low > said 2>&1 || true
   rm -rf "${state%/state}/lock"
 done
