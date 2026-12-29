@@ -282,6 +282,17 @@ class Scripts(unittest.TestCase):
                 self.assertEqual("x-upstream" in sides, bool(why))
                 self.assertEqual("library-upstream" in sides, bool(why))
 
+    def test_a_damaged_proof_from_another_job_is_made_again(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            projects.drop_damaged(Path(folder, "none"))
+            right, wrong = (Path(folder, "cas/ab", hashlib.sha256(text).hexdigest()) for text in (b"a theorem", b"another"))
+            action = Path(folder, "ac/cd/key")
+            for file in (right, wrong, action):
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b"a theorem")
+            projects.drop_damaged(Path(folder))
+            self.assertEqual([right.exists(), wrong.exists(), action.exists()], [True, False, True])
+
     def test_a_patch_with_which_a_test_does_nothing(self):
         line = "=" * 20
         log = f"{line} Test output for //a:v4:\nok      one\nnot run: no AVX-512\n{line * 4}\nnot run: by whom?\n"
