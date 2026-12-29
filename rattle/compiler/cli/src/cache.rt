@@ -381,10 +381,10 @@ fn compiler_in(keys: Keys) -> Result<u64, String> {
     sum.add(SOURCE_HASH);
     sum.add(runtime::TARGET.as_bytes());
     sum.add_file(&file);
-    // Where the loader takes the library, the compiler is two files. Even a renamed copy names the same library.
+    // The Mac loader looks for the install name from targets/aarch64-macos/tests/whole.sh,
+    // even when the compiler was renamed. A cross compiler can have a different host suffix.
     if !hosted::READS_IMAGE {
-        let name = format!("rattle{}", std::env::consts::DLL_SUFFIX);
-        let library = path.as_path().with_file_name(name);
+        let library = path.as_path().with_file_name("rattle.dylib");
         match fs::metadata(&library) {
             Ok(file) => sum.add_file(&file),
             // A compiler for another system may itself have no library.
