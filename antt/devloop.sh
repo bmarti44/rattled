@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the folder mathlib/ is gone, it runs tools/test_tools.py, Miri's
 # records hold the key that miri.sh gives, antt-meter's tests run in a release build too, and --part
-# runs one of several parts of a whole run.
+# runs one of several parts of a whole run. The read-only checks overlap the builds.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -17,14 +17,14 @@
 #                              # --part=K is K/3
 #   FMT_CHECK=1 ./devloop.sh   # reviewers: check formatting and Cargo.lock instead of rewriting them
 #
-# Steps, in the order of the log: the lock fits (under FMT_CHECK) -> fmt -> every debug-only check has its row -> docs/elaborator/codes/ is what the sources declare -> the editor's grammar matches the table of words -> the spelling is American -> the nesting floor's tool passes its own cases -> the tool that runs the tests passes its own cases -> the tool that pastes prints back passes its own cases -> the faults that tools/statement-faults plants still fit -> the faults that tools/match-faults plants still fit -> the tool that sweeps sketches passes its own cases -> the tool that makes long mismatches passes its own cases -> the tool that runs right texts under ladders of limits passes its own cases -> no `use` path below a library's root begins with a module of the library's top -> the other tools and scripts pass their tests -> the test programs are built -> clippy -D warnings -> the build with a second kernel compiles -> antt-elab with each of the two audits, and their tests -> the controls of the second reading -> antt-judge's tests in its three test builds -> the release profile compiles -> the crates that Rattle links compile as Rattle builds them -> antt-meter's tests in a release build -> the tests of API misuse with
-# debug assertions off -> test
+# Steps (the source checks print after the test build, the tests just before green): the lock fits (under FMT_CHECK) -> fmt -> every debug-only check has its row -> docs/elaborator/codes/ is what the sources declare -> the editor's grammar matches the table of words -> the spelling is American -> the nesting floor's tool passes its own cases -> the tool that runs the tests passes its own cases -> the tool that pastes prints back passes its own cases -> the faults that tools/statement-faults plants still fit -> the faults that tools/match-faults plants still fit -> the tool that sweeps sketches passes its own cases -> the tool that makes long mismatches passes its own cases -> the tool that runs right texts under ladders of limits passes its own cases -> no `use` path below a library's root begins with a module of the library's top -> the other tools and scripts pass their tests -> the test programs are built -> clippy -D warnings -> the build with a second kernel compiles -> antt-elab with each of the two audits, and their tests -> the controls of the second reading -> antt-judge's tests in its three test builds -> the release profile compiles -> the crates that Rattle links compile as Rattle builds them -> antt-meter's tests in a release build -> the tests of API misuse with
+# debug assertions off -> doc-tests
 # -> antt-appendvec and the kernels' unsafe code are unchanged since Miri last passed
 # them -> the one dependency of antt-terms -> antt-judge's two, and no global state -> what the proved kernel links, and its global state -> what the elaborator's four crates link, and no global state -> addresses as keys -> antt-core links no elaborator -> unsafe code -> dependency allowlist -> trusted admission granted in one
 # place -> orphan
 # modules -> generated files are fresh -> every recursion checks the stack
 # budget, is a loop or is excused -> private-name exposure (warn-only) -> the tool that mends private names in
-# public types passes its own cases.
+# public types passes its own cases -> test.
 # The long ones run in the background and are waited for at their place in that order ("Lanes" below).
 set -euo pipefail
 
@@ -117,7 +117,7 @@ fi
 
 # Lanes. Each long step runs in the background, as a lane. Clippy, the audit builds, the release
 # profile and the recursion audit start while the foreground builds the test programs; the tests
-# start when those are built. With every lane running, a whole run peaked at 38 GB.
+# start when those are built and the checks of the sources have passed. With every lane running, a whole run peaked at 38 GB.
 #   lane NAME FUNCTION   starts FUNCTION in a shell of its own and keeps what it prints
 #   join NAME            waits for it, prints that where the step always stood in this log, and fails if it failed
 # Where a lane does call cargo it may wait for the foreground's lock on the build directory, and the
@@ -165,8 +165,8 @@ source tools/workspace/own-workspace.sh
 trap 'end_lanes; leave_own_workspace' EXIT
 own_workspace
 
-# What only reads the sources, and the tools' own tests. Of several parts, the first has it all.
-of_the_sources() {
+# Cargo can write to the tree here. Finish before the first reader starts.
+prepare_sources() {
 if [[ -n "${FMT_CHECK:-}" ]]; then
   echo "== Cargo.lock fits the manifests"
   cargo fetch --locked
@@ -180,7 +180,10 @@ if [[ -n "$CRATE" ]]; then
 else
   cargo fmt --all -- "${FMT_ARGS[@]}"
 fi
+}
 
+# What only reads the sources, and the tools' own tests. Of several parts, the first has it all.
+of_the_sources() {
 echo "== docs/debug-only-checks.md matches the debug_assert and debug_assertions lines in the crates' sources (tools/debug-only-places/places.py)"
 # A check that runs only with debug assertions guards nothing in a release build, so
 # docs/debug-only-checks.md gives each debug_assert! or cfg(debug_assertions) a reason to stay.
@@ -257,7 +260,10 @@ python3 tools/own-library-paths/own_library_paths.py --check --beside port/cubic
 echo "== the tools and scripts that have no cases of their own pass their tests (tools/test_tools.py)"
 python3 tools/test_tools.py
 }
-[[ -n "$PART" && "$PART" != 1 ]] || of_the_sources
+if [[ -z "$PART" || "$PART" == 1 ]]; then
+  prepare_sources
+  lane sources of_the_sources
+fi
 
 # What the lanes do. The log reads as if they ran in a row.
 # (what of LANDING_SKIP applies to this run: all of it, or the named crate's entries)
@@ -388,6 +394,7 @@ echo "== the test programs are built (tools/par-tests/par_tests.py build); the l
 SKIPS=()
 for s in "${APPLIES[@]}"; do SKIPS+=(--skip "$s"); done
 python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" "${SKIPS[@]}" -- "${SCOPE[@]}"
+if [[ -z "$PART" || "$PART" == 1 ]]; then join sources; fi
 lane tests the_tests
 if [[ -n "$PART" && "$PART" != 1 ]]; then
   join tests
@@ -399,7 +406,7 @@ join clippy
 for l in "${AUDITS[@]}"; do join "$l"; done
 join release
 
-join tests
+# The test executables are built. Nothing below replaces them while they run.
 # Doc-tests are not programs, so cargo runs them. A package without a library has none, and cargo refuses to
 # look for them there. (The answer is taken in an assignment and must be one of two words: were the question
 # itself to fail inside an 'if', the doc-tests would be passed over and the run would still end green.)
@@ -656,6 +663,8 @@ python3 tools/private-exposure/private_exposure.py lib/src port/seplogic/src por
 
 echo "== the tool that mends private names in public types (tools/shown-private): its self-test"
 python3 tools/shown-private/migrate.py --self-test
+
+join tests
 
 GREEN="devloop green${CRATE:+ ($CRATE)}"
 [[ -z "$PART" ]] || GREEN+=" — PART 1 OF $PARTS: all but the audit builds, with share 1 of $((PARTS - 1)) of the test programs"
