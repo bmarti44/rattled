@@ -373,7 +373,10 @@ static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
 fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    disk::remove_old_output(arguments.output)?;
+    // (a process that waits does so when it is asked, since another one may be at work)
+    if !antt::trial_is_set("TRIAL_WAITS") {
+        disk::remove_old_output(arguments.output)?;
+    }
     // What is held isn't read again, so nothing may be read before antt has looked at it.
     for word in &arguments.logic {
         antt::watch(name_and_path(word)?.1);

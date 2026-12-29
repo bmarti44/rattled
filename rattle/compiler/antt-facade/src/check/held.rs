@@ -18,6 +18,7 @@
 
 mod folders;
 mod key;
+mod waiting;
 
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -79,6 +80,8 @@ use crate::report::Report;
 
 use folders::Folders;
 use key::Key;
+use waiting::WAITING;
+use waiting::Waiting;
 
 /// What the host does for one step. It runs in a copy of the process, and says by [`tell`] how it ended.
 pub type Step = extern "C" fn();
@@ -143,6 +146,9 @@ static GO: Mutex<Option<PipeReader>> = Mutex::new(None);
 
 /// A step calls this before it reads anything of its crate. In a spare it returns when there is something to do.
 pub fn wait_for_job() {
+    if let Some(it) = WAITING.get() {
+        return it.waits();
+    }
     let Some(mut go) = lock(&GO).take() else {
         return;
     };
@@ -225,6 +231,10 @@ pub fn serve(step: Step, answer: Ask, wait: Ask, output: &str, stack_bytes: usiz
     crate::trial_mark(&format!("the key has {} files and folders", key.count()));
     prepare_process();
     crate::stacks::end_parsers();
+    if crate::trial_is_set("TRIAL_WAITS") {
+        let host = Host { step, answer, wait, stack_bytes };
+        return waiting::serve(shape, Waiting::new(key, folders, host, output));
+    }
 
     let mut waiting = vec![own_thread(), std::process::id()];
     waiting.dedup();
@@ -527,7 +537,7 @@ impl Steps {
                 exit_now(1);
             }
             crate::trial_mark("copy: has antt's files");
-            return Ok(Side::Here(InACopy::begin(self.host, start, to)));
+            return Ok(Side::Here(InACopy::begin(self.host, start, Some(to))));
         };
         Ok(Side::There(Copied { number, from, go: to_go, folder }))
     }
@@ -567,7 +577,7 @@ const NO_WAIT: &str = "a step in a spare copy didn't wait for its job";
 
 /// What such a step has read may be older than the job.
 fn has_not_waited() -> bool {
-    lock(&GO).is_some()
+    lock(&GO).is_some() || WAITING.get().is_some_and(|it| !it.has_waited())
 }
 
 /// Gives the question back if this process isn't a copy.
@@ -612,6 +622,10 @@ struct Outcome {
 impl Outcome {
     /// The process ends here, with this as its last deed. If something goes wrong, the other one sees no whole message.
     fn send(&self, stepped: Stepped) -> ! {
+        if let Some(waiting) = WAITING.get() {
+            let was_from_held = self.was_from_held.load(Ordering::Relaxed);
+            waiting.ends(stepped, was_from_held, lock(&self.came).take())
+        }
         let Some(mut to) = lock(&self.to).take() else {
             // The other thread is about to end the process.
             stay()
@@ -630,7 +644,8 @@ impl Outcome {
 }
 
 impl InACopy {
-    fn begin(host: Host, start: Start, to: PipeWriter) -> InACopy {
+    /// Without `to`, this is no copy but a process that waits for its one step ([`waiting`]).
+    fn begin(host: Host, start: Start, to: Option<PipeWriter>) -> InACopy {
         crate::trial_mark("copy: begins");
         ENDS_SOON.store(true, Ordering::Relaxed);
         if !has_not_waited() {
@@ -640,7 +655,7 @@ impl InACopy {
         let (asks, questions) = channel();
         *lock(&ASKS) = Some(asks);
         let outcome = Arc::new(Outcome {
-            to: Mutex::new(Some(to)),
+            to: Mutex::new(to),
             start,
             was_from_held: AtomicBool::new(false),
             came: Mutex::new(None),
@@ -698,6 +713,7 @@ impl InACopy {
         let (project, cache, threads) = question;
         let begun = Run::new(project, cache, threads, stack).and_then(|mut run| {
             crate::trial_mark("facade: a run");
+            run.tells_what_came = WAITING.get().is_some();
             let begun = run.begin()?;
             Ok((run, begun))
         });
@@ -721,7 +737,10 @@ impl InACopy {
                 self.outcome.send(Stepped::not_run(format!("what this process holds can't serve this step: {why}")))
             }
             Err(refused) => Err(vec![Error::without_location(refused.to_string())]),
-            Ok(Served::Checked(checked)) => {
+            Ok(Served::Checked(mut checked)) => {
+                if let Some(came) = checked.came.take() {
+                    *lock(&self.outcome.came) = Some(came);
+                }
                 attempt.checked = FreedAside(Some(*checked));
                 let ended = run.noted(attempt);
                 run.intact().and(ended).and_then(|attempt| match run.after(&attempt) {

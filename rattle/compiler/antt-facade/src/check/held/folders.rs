@@ -21,6 +21,7 @@ const CACHE: &str = "output.cache";
 pub(super) struct Folders {
     own: PathBuf,
     output: PathBuf,
+    kept: PathBuf,
 }
 
 /// `PATH.session-PROCESS-` begins the name.
@@ -38,7 +39,12 @@ impl Folders {
         let process = std::process::id();
         let own = beside(&output, &format!(".session-{process}-{:016x}", RandomState::new().hash_one(process)));
         DirBuilder::new().mode(0o700).create(&own)?;
-        Ok(Folders { own, output })
+        Ok(Folders { kept: own.join("kept"), own, output })
+    }
+
+    /// The files of the last step that passed stay for the next process.
+    pub(super) fn that_last(self) -> Folders {
+        Folders { kept: beside(&self.output, ".kept"), ..self }
     }
 
     /// For what antt may write while it loads.
@@ -57,14 +63,10 @@ impl Folders {
 
     /// Gives a step antt's files of the last one that passed. The step's copy does so for itself.
     pub(super) fn begin(&self, step: &Path) -> Result<()> {
-        match copy_all(&self.kept(), &step.join(CACHE)) {
+        match copy_all(&self.kept, &step.join(CACHE)) {
             Err(why) if why.kind() == ErrorKind::NotFound => Ok(()),
             done => done,
         }
-    }
-
-    fn kept(&self) -> PathBuf {
-        self.own.join("kept")
     }
 
     fn cache(&self) -> PathBuf {
@@ -83,8 +85,8 @@ impl Folders {
         if cache.is_dir() {
             if has_one_attempt(&cache)? {
                 copy_all(&cache, &self.cache())?;
-                if_there(std::fs::rename(self.kept(), step.join("old")))?;
-                std::fs::rename(cache, self.kept())?;
+                if_there(std::fs::rename(&self.kept, step.join("old")))?;
+                std::fs::rename(cache, &self.kept)?;
             } else {
                 std::fs::rename(cache, self.cache())?;
             }
