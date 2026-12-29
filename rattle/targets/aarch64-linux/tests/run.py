@@ -29,6 +29,7 @@ it passes now. Where the reason begins with `error: `, some test of this part th
 failure will do for the others. Whatever else fails is an error.
 """
 
+import gzip
 import json
 import os
 import re
@@ -55,6 +56,9 @@ ALL = f"//... except ({' + '.join(OTHER_TARGETS)})"
 # them slow, and leaves no test out. `--all` writes it anew. Without this file the time limits divide them.
 SECONDS = MISSING.with_name("seconds.txt")
 BUILD = 8  # about what it takes to build one
+# Programs with foreign code that ask for a verdict all the same. All need the library's proof, so one part has them all.
+WITH_PROOFS = "kind('_test rule$', rdeps(//..., attr(proved, 1, kind('^_conditional_binary rule$', //...)), 1))"
+LIBRARYS_PROOF = 2400
 FOLDERS = ("//targets/aarch64-linux/tests", "//tests/", "//library/", "//examples/")
 # What these prove is what they test. For the others Bazel would prove much that they don't.
 PROOFS = ("_theorem_test", "_checked_test", "_proves_test", "_verdict_test")
@@ -160,14 +164,30 @@ def test(labels, *options):
     names.write_text("\n".join(labels), encoding="utf-8")
     events.write_text("", encoding="utf-8")
     command = ["bazelisk", "test", "--noshow_progress", *options, *([f"--run_under={SHELL}"] if ON_MACOS else [])]
-    command.append(f"--profile={Path(f'profile-{next(NUMBER)}.gz').resolve()}")  # where the time went, for chrome://tracing
+    profile = Path(f"profile-{next(NUMBER)}.gz").resolve()  # where the time went, for chrome://tracing
+    command.append(f"--profile={profile}")
     ended = run([*command, f"--target_pattern_file={names}", f"--build_event_json_file={events}"], cwd=RATTLE).returncode
     found = results(events, dict.fromkeys(labels, "PASSED"), ended)
     SPENT.update({label: found[label].get("seconds", 0) for label in labels})
+    for package, took in long_proofs(profile):
+        if first := next((label for label in sorted(labels) if label.startswith(f"{package}:")), None):
+            SPENT[first] += took
     for event in all_events(events):  # and not how often it was told to
         if (summary := event.get("testSummary")) and (label := event["id"]["testSummary"]["label"]) in labels:
             found[label]["runs"] = int(summary.get("totalRunCount", 0))
     return found
+
+
+def long_proofs(profile):
+    """The package of each theorem that took over five minutes, and its seconds."""
+    try:
+        with gzip.open(profile, "rt", encoding="utf-8") as file:
+            events = json.load(file)["traceEvents"]
+    except (OSError, EOFError, ValueError):  # it only tells the next run how to divide
+        return
+    for event in events:
+        if event.get("args", {}).get("mnemonic") == "RattleTheorem" and (took := event["dur"] / 1e6) > 300:
+            yield re.search(r"//[^:]*", event["name"])[0], took
 
 
 def take(compiler, name="rattle"):
@@ -219,7 +239,7 @@ def why_not(label, reason, found):
     return None
 
 
-def seconds(rules):
+def seconds(rules, together):
     """How many seconds all runs of each test take, how many if they run side by side, and whether nothing else can then."""
     lines = (line.split() for line in SECONDS.read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
     measured = {label: float(number) for number, label in lines}
@@ -231,6 +251,9 @@ def seconds(rules):
         took = measured.get(label, guess)
         side_by_side = runs_program(rule) and FEWER.get(label) != 1
         found[label] = (took + BUILD, took / 4 if side_by_side else took, alone)
+    for label in sorted(together)[:1]:
+        took, least, alone = found[label]
+        found[label] = (took + LIBRARYS_PROOF, least, alone)
     return found
 
 
@@ -242,16 +265,17 @@ def lasts(tests):
     )
 
 
-def divide(weights, parts):
+def divide(weights, parts, together=frozenset()):
     """The labels of each part, from what `seconds` says of each test.
 
-    The tests of a folder stay together, since they share what they are built from. Only one that takes a third of a part or
-    more goes by itself. The heavy folders go first, each to where it ends first. The light ones fill the parts up in the
-    order of names.
+    The tests of a folder stay together, since they share what they are built from, and so do those in `together`. Only one that
+    takes a third of a part or more goes by itself. The heavy folders go first, each to where it ends first. The light ones
+    fill the parts up in the order of names.
     """
     share, folders = lasts(weights.values()) / parts, {}
     for label in sorted(weights):
-        folders.setdefault(label if lasts([weights[label]]) > share / 3 else label.split(":")[0], []).append(label)
+        folder = "together" if label in together else label if lasts([weights[label]]) > share / 3 else label.split(":")[0]
+        folders.setdefault(folder, []).append(label)
     takes = {folder: lasts([weights[label] for label in labels]) for folder, labels in folders.items()}
     heavy = sorted((folder for folder in folders if takes[folder] > share / 20), key=lambda it: (-takes[it], it))
     chosen = [[] for _ in range(parts)]
@@ -334,7 +358,9 @@ def main(group, which_part):
     if group == "variants":
         rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which_part}", "--test_output=all"]
     elif SECONDS.exists():
-        chosen = sorted(divide(seconds(rules), parts)[part - 1])
+        # The other group proves the library in most of its parts.
+        together = rules.keys() & set(query(WITH_PROOFS)) if group == "programs" else frozenset()
+        chosen = sorted(divide(seconds(rules, together), parts, together)[part - 1])
     else:
         weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
         chosen = part_of(weights, [], part, parts)

@@ -78,6 +78,11 @@ class Parts(unittest.TestCase):
         first, second = runner.divide(weights | {"//a:slower": took(60)}, 2)
         self.assertEqual(sorted(("//a:slow" in part) + ("//a:slower" in part) for part in (first, second)), [1, 1])
 
+        # Those that need the same proof, from several folders.
+        found = runner.divide(weights, 4, {"//b:x", "//e:y", "//g:x"})
+        self.assertEqual(sorted(label for labels in found for label in labels), sorted(weights))
+        self.assertEqual(sum(not {"//b:x", "//e:y", "//g:x"}.isdisjoint(labels) for labels in found), 1)
+
     def test_how_long_a_part_lasts(self):
         self.assertEqual(runner.lasts([]), 0)
         self.assertEqual(runner.lasts([(8, 2, False), (4, 1, False)]), 3)
