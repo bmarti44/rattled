@@ -61,6 +61,17 @@ run 'closed again' yes
 sed -i '' 's,n / 2,n / 4,' small.rt
 run 'an edit' yes
 
+# rattle-run copies the kept files just before the step.
+mkdir early
+printf '#!/bin/bash\nmv "%s/one" "%s/aside" && mv "%s/aside" "%s/one"\nexec /bin/cp "$@"\n' "$PWD" "$PWD" "$PWD" "$PWD" > early/cp
+chmod +x early/cp
+echo '== a folder above the release moves away meanwhile, and comes back'
+status=0
+PATH=$PWD/early:$PATH /bin/bash copy/rattle-run --output out small.rt > said 2>&1 || status=$?
+[ "$status $(tail -n 1 said)" = '1 error: the compiler, its library or a folder above them changed during this run. Run it again.' ] && [ ! -e out ] ||
+  wrong 'it should end with that error'
+run 'and after it' yes
+
 file=$(find "$kept" -name '*.oantt' | head -n 1)
 printf x >> "$file"
 run 'damage' no
