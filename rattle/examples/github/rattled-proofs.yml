@@ -1,0 +1,161 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Experiment for the systems crate. See README.md before installing it.
+name: Check the arithmetic proofs of systems
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  systems:
+    if: github.repository == 'Andersonlimahw/rattle-verified-systems-poc' && github.event.repository.fork == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Install the agreed release before reading any project files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ vars.RATTLED_VERSION }}
+          SHA256: ${{ vars.RATTLED_INSTALL_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ && $SHA256 =~ ^[0-9a-f]{64}$ ]] || exit 1
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --proto-redir '=https' -o install.sh \
+            "https://github.com/bmarti44/rattled/releases/download/v$VERSION/install.sh"
+          printf '%s  install.sh\n' "$SHA256" | sha256sum --check
+          gh attestation verify install.sh --repo bmarti44/rattled --source-ref refs/heads/main \
+            --signer-workflow bmarti44/rattled/.github/workflows/release.yml
+          unset GH_TOKEN
+          bash install.sh
+          "$HOME/.local/bin/rattle" --version | grep -F "rattled $VERSION for "
+
+      - name: Find a successful push of this workflow still on main
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
+
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", "repos/" + repo + "/" + path]))
+
+          def require(condition):
+              if not condition:
+                  raise SystemExit("unexpected origin of the arithmetic proofs")
+
+          def number(n):
+              require(type(n) is int and n > 0)
+              return n
+
+          runs = api("actions/workflows/rattled-proofs.yml/runs?event=push&branch=main&status=success&per_page=1")
+          if not runs["workflow_runs"]:
+              raise SystemExit(0)
+          run, = runs["workflow_runs"]
+          for source in (run["repository"], run["head_repository"]):
+              require(source["id"] == repo_id and source["full_name"] == repo and source["fork"] is False)
+          require(run["path"] == ".github/workflows/rattled-proofs.yml")
+          require(run["event"] == "push" and run["head_branch"] == "main")
+          require(run["status"] == "completed" and run["conclusion"] == "success")
+          sha = run["head_sha"]
+          require(re.fullmatch("[0-9a-f]{40}", sha))
+          comparison = api(f"compare/{sha}...main")
+          require(comparison["status"] in ("ahead", "identical") and comparison["merge_base_commit"]["sha"] == sha)
+
+          run_id = number(run["id"])
+          name = "arithmetic-proofs-" + str(number(run["run_attempt"]))
+          available = api(f"actions/runs/{run_id}/artifacts?name={name}")
+          if not available["artifacts"]:
+              raise SystemExit(0)
+          artifact, = available["artifacts"]
+          require(available["total_count"] == 1 and artifact["name"] == name)
+          if artifact["expired"]:
+              raise SystemExit(0)
+          require(number(artifact["size_in_bytes"]) <= 2 * 1024 * 1024)
+          source = artifact["workflow_run"]
+          require(source["id"] == run_id and source["head_branch"] == "main" and source["head_sha"] == sha)
+          require(source["repository_id"] == repo_id and source["head_repository_id"] == repo_id)
+          artifact_id = number(artifact["id"])
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("run=" + str(run_id), file=out)
+              print("artifact=" + str(artifact_id), file=out)
+          PY
+
+      - name: Get that one artifact outside the checkout
+        if: steps.previous.outputs.artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous.outputs.run }}
+          artifact-ids: ${{ steps.previous.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/incoming
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: systems
+
+      - name: Prove the same sources from scratch and with any suggestions
+        env:
+          ARTIFACT: ${{ steps.previous.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          umask 077
+          src=$RUNNER_TEMP/systems
+          out=$RUNNER_TEMP/out
+          mkdir "$src" "$out"
+          for part in src specs proofs lemmas; do
+            input=systems/$part
+            if [[ -e $input || -L $input ]]; then
+              [[ -d $input && ! -L $input ]] || exit 1
+              special=$(find "$input" ! -type f ! -type d -print -quit)
+              [[ -z $special ]] || exit 1
+              cp -R "$input" "$src/"
+            fi
+          done
+          chmod -R a-w "$src"
+          run=("$HOME/.local/bin/rattle-run" --disk-cache=off)
+          time "${run[@]}" --output "$out/fresh" "$src"
+          if [[ -n $ARTIFACT ]]; then
+            proofs=$RUNNER_TEMP/incoming/next.proofs
+            [[ ! -L $RUNNER_TEMP/incoming && -f $proofs && ! -L $proofs && -s $proofs ]] || exit 1
+            other=$(find "$RUNNER_TEMP/incoming" -mindepth 1 ! -path "$proofs" -print -quit)
+            [[ -z $other ]] || exit 1
+            [[ $(wc -c < "$proofs") -le 1048576 ]] || exit 1
+            time "${run[@]}" --output "$out/checked" --suggested-proofs "$proofs" "$src"
+            cmp "$out/checked" "$out/fresh"
+          fi
+          # Publish only sums found here without suggestions.
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]; then
+            "${run[@]}" --output "$out/producer" --save-proofs "$out/next.proofs" "$src"
+            cmp "$out/producer" "$out/fresh"
+          fi
+
+      - name: Keep only the new arithmetic proofs
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.fork == false
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: arithmetic-proofs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out/next.proofs
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:logic.bzl", "logic_test")
+
+logic_test(
+    name = "example_test",
+    size = "small",
+    data = ["rattled-proofs.yml"],
+    program = "check.py",
+)

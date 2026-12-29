@@ -24,6 +24,8 @@ Only `src/main.rt` has to be there. [The example `store`](../examples/store/READ
 
 ## Proving
 
+A [separate experiment](../examples/github/README.md) tries arithmetic proofs across two GitHub runs. It needs a compiler and runner with the experimental proof options.
+
 | Where you read | With a release alone |
 |---|---|
 | `bazel build //PACKAGE:store` | `rattle-run --output FILE store` proves it all, and writes the program to `FILE` |
