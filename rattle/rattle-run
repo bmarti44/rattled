@@ -195,19 +195,36 @@ keep_installation() {
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
 # leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
 # also claims the output, or a session could start between its check and the last rename.
-claims='' work=''
+claims='' work='' probe=''
 clean_up() {
   local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
-  [ -n "$claims" ] || return 0
+  [[ -n $claims && -d $claims && ! -L $claims ]] || return 0
   (
-    CDPATH= cd -P -- "$claims" || exit 0
+    CDPATH= cd -P -- "$claims" 2> /dev/null || exit 0
+    [[ -z $probe || ! -f $probe || -L $probe ]] || rm -f -- "$probe"
     for it in "${outputs[@]}"; do
       [[ ! -f ${it##*/} || -L ${it##*/} ]] || rm -f -- "${it##*/}"
     done
   )
   rmdir -- "$claims" 2> /dev/null || true
 }
+
+# The compiler uses the full path, even though this script checks the basename in a private folder.
+staging_name() {
+  local number=0 full limit LC_ALL=C
+  while [[ -e $output.$number.partial || -L $output.$number.partial ]]; do
+    number=$((number + 1))
+  done
+  full=$output.$number.partial
+  limit=$(getconf PATH_MAX "$parent" 2> /dev/null) || limit=''
+  if [[ $limit =~ ^[1-9][0-9]*$ && ${#full} -ge $limit ]]; then
+    echo "error: --watch needs room for $full beside its output" >&2
+    exit 2
+  fi
+  probe=${full##*/}
+}
+
 claim() {
   local use it other what name marker folder LC_ALL=C
   name=${1##*/}
@@ -243,19 +260,15 @@ if [ -n "$output" ]; then
   for file in "${outputs[@]}"; do keep_installation "$file"; done
   parent=$(dirname -- "$output")
   [[ $parent == /* ]] || parent=./$parent
+  [ -z "$watch" ] || staging_name
   claims=$(mktemp -d -- "$parent/.rattle-run.claim.$$.XXXXXX")
   (
     # Use short paths inside the output folder. The full path to a marker can otherwise be too long.
     CDPATH= cd -P -- "$parent"
-    if [ -n "$watch" ]; then
-      # Try the first free numbered name, just as the compiler will, before removing an old program.
-      number=0
-      while [[ -e ${output##*/}.$number.partial || -L ${output##*/}.$number.partial ]]; do
-        number=$((number + 1))
-      done
-      first=${claims##*/}/${output##*/}.$number.partial
+    if [ -n "$probe" ]; then
+      first=${claims##*/}/$probe
       if ! (set -C; : > "$first"); then
-        echo "error: --watch needs room for $output.$number.partial beside its output" >&2
+        echo "error: --watch needs room for $parent/$probe beside its output" >&2
         exit 2
       fi
       rm -f -- "$first"
