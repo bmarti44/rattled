@@ -774,8 +774,11 @@ impl Records {
             }
             return Compared::Same(errors);
         }
-        for name in &fresh.taken {
-            self.again.push(name.clone());
+        // Report each attempt in the crate's order, as for the proofs that antt refused directly.
+        for (name, _) in self.keys.iter().flatten() {
+            if fresh.taken.contains(name) {
+                self.again.push(name.clone());
+            }
         }
         self.aside = None;
         self.items = BTreeMap::new();
@@ -846,11 +849,15 @@ impl Records {
                     return false;
                 }
                 let mut items = BTreeMap::new();
+                for (name, _) in self.keys.iter().flatten() {
+                    if seen.contains(name) {
+                        self.again.push(name.clone());
+                    }
+                }
                 for name in seen {
                     if let Some(item) = self.items.remove(&name) {
-                        items.insert(name.clone(), item);
+                        items.insert(name, item);
                     }
-                    self.again.push(name);
                 }
                 self.aside = Some(Aside {
                     items,
