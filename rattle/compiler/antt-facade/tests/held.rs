@@ -77,7 +77,7 @@ fn check_folder(text: &str) {
 /// What a check has from below.
 fn library(check: &Check) -> Project {
     let mut project = check.logic.map(folder).unwrap_or_default();
-    if check.logic.is_some() {
+    if check.logic.is_some() && !is_now(UNPREPARED) {
         project.add_cache(&as_text(in_temp("checked")));
     }
     check.below.iter().for_each(|it| project.add_interface(it));
@@ -186,13 +186,15 @@ pub mine : 1 ≤ 2
 mine = small
 ";
 
-const CASES: [&str; 17] = [
+const UNPREPARED: &str = "a folder without a cache";
+const CASES: [&str; 18] = [
     "the first alone",
     IN_LAYERS,
     "a second",
     "a third",
     "a first that moves",
     "a folder",
+    UNPREPARED,
     "an axiom below",
     "many",
     "the library changes between two steps",
@@ -257,6 +259,13 @@ fn main() {
             compare(vec![plain(), broken, plain()], 2);
         }
         "a folder" => compare(checks_of_a_folder(), 2),
+        UNPREPARED => {
+            let mut checks = checks_of_a_folder();
+            for check in &mut checks {
+                check.is_served = false;
+            }
+            compare(checks, 2);
+        }
         // As in the compiler.
         "a second" => std::thread::spawn(|| compare(checks(), 1)).join().unwrap(),
         "many" => {
@@ -449,7 +458,9 @@ impl Drop for Wake {
 
 fn begin(checks: Vec<Check>, rounds: usize) {
     write_logic(ONE);
-    checks[0].logic.iter().for_each(|it| check_folder(it));
+    if !is_now(UNPREPARED) {
+        checks[0].logic.iter().for_each(|it| check_folder(it));
+    }
     std::fs::write(in_temp("job"), "0").unwrap();
     let fresh = |(nth, it)| {
         let cache = in_temp(&format!("fresh-{nth}"));
