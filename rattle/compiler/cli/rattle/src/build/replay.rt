@@ -3,7 +3,7 @@
 
 //! Trial for a new process. Keep exactly what `Session::bodies_in_program` hands to the joined build, including
 //! the ordered ids that it found in the function bodies. The compact summaries alone don't name all of these.
-//! The second trial also keeps plain drafts of leaf crates when the joined build made no copies or notes.
+//! The second trial also keeps plain drafts over unchanged dependencies when the build made no copies or notes.
 
 use super::crates::{Crate, Interfaces};
 use super::jobs::{Compiled, Failure, worded};
@@ -145,15 +145,26 @@ impl Part {
     }
 }
 
-/// The MIR payload and its drafts share the list's checksum. The list checks the compiler, flags, sources and all
-/// given interfaces and exports. Match the actual lower MIR as well, since which bodies are read depends on the
-/// other sources. A crate without source dependencies can only see its own definitions and these lower ones.
+/// A private body can be inlined into any caller, even through a third crate. Include all transitive inputs in
+/// command order, even when nothing about a dependency's interface changed. A missing input rules out reuse.
+#[never_panics]
+pub(super) fn stamp(package: &Package, position: usize, inputs: &[Option<u64>]) -> Option<u64> {
+    let mut sums = vec![inputs.get(position).copied().flatten()?];
+    for &at in &package.below {
+        sums.push(inputs.get(at).copied().flatten()?);
+    }
+    let bytes = encoding::to_payload(&IdVec::<(), u64>::from_vec(sums));
+    Some(package.looks.keys().sum_of(&[bytes.as_slice()]))
+}
+
+/// The MIR payload and its drafts share the list's checksum. Match the actual lower MIR as well, since which
+/// bodies are read depends on the other sources.
 #[never_panics]
 #[unconfined]
 pub(super) fn specialize(
     arguments: &Arguments<'_>,
     build: &Build,
-    parts: &mut [(&Package, Part, bool)],
+    parts: &mut [(&Package, Part, Option<u64>)],
     cache: &Cache,
     policy: Policy,
     pool: &Pool,
@@ -165,12 +176,15 @@ pub(super) fn specialize(
     for bytes in &encoded {
         keys.push(bytes.as_slice());
     }
-    let stamp = cache.looks().keys().sum_of(&keys);
+    let sums = cache.looks().keys();
+    let common = sums.sum_of(&keys);
     let mut selected = Selection::new();
     for (item, bodies) in parts.iter_mut().zip(&build.bodies) {
-        if !item.2 {
+        let Some(input) = item.2 else {
             continue;
-        }
+        };
+        let stamp = sums.sum_of(&[&common.to_le_bytes(), &input.to_le_bytes()]);
+        item.2 = Some(stamp);
         let part = &mut item.1;
         if part.is_new() {
             for function in bodies.functions() {
@@ -195,7 +209,10 @@ pub(super) fn specialize(
         ))?;
     }
     for (item, bodies) in parts.iter_mut().zip(&build.bodies) {
-        if !item.2 || !item.1.is_new() {
+        let Some(stamp) = item.2 else {
+            continue;
+        };
+        if !item.1.is_new() {
             continue;
         }
         let mut drafts = Vec::new();

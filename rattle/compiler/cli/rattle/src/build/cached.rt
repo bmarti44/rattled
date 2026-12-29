@@ -840,6 +840,19 @@ impl<'a> Rounds<'a> {
             return Err(String::from("error: a built crate changed during the build"));
         }
 
+        let mut inputs = self.crates.shown.clone();
+        if cache.selects {
+            for it in &self.crates.listed {
+                if let Some(package) = it.package && let Some(input) = inputs.get_mut(it.position) {
+                    let earlier = if self.fate_of(it.position) == Fate::Fits {
+                        package.found.as_ref().map(|it| &it.list)
+                    } else {
+                        None
+                    };
+                    *input = package.looks.source(&package.folder, earlier);
+                }
+            }
+        }
         let mut parts = Vec::new();
         for it in &self.crates.listed {
             if let Some(package) = it.package {
@@ -847,11 +860,9 @@ impl<'a> Rounds<'a> {
                     return Err(format!("error: internal: no bodies for `{}`", it.name));
                 };
                 // The earlier code of a caller could include any part of a dependency's body, even its private code.
-                let leaf = cache.selects && package.below.iter().all(|at| {
-                    self.crates.listed.get(*at).is_some_and(|other| other.package.is_none())
-                });
+                let stamp = replay::stamp(package, it.position, &inputs);
                 build.keep(part.take());
-                parts.push((package, part, leaf));
+                parts.push((package, part, stamp));
             }
         }
         // A failed link may retry. Wait until it succeeds before printing any of the optimizer's notes.

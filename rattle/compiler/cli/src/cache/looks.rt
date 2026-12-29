@@ -3,7 +3,7 @@
 
 //! What a crate's source was read from.
 
-use super::list::Look;
+use super::list::{List, Look};
 use super::sums::Keys;
 use crate::apart::{self, Said};
 use base::Name;
@@ -89,7 +89,33 @@ impl Looks {
     /// Each path once, in order. It gives nothing if a later build can't tell whether the same source is there, as when
     /// a file changed between two looks.
     pub fn take(&self) -> Option<Vec<Look>> {
-        let mut looks = std::mem::replace(&mut *self.noted.lock(), None)?;
+        Self::ordered(std::mem::replace(&mut *self.noted.lock(), None)?)
+    }
+
+    /// The joined trial can inline even the private code of another source. Count all the source inputs that led
+    /// to that code, including a path where there was no file. Only a crate taken from the cache uses its list.
+    pub fn source(&self, folder: &str, earlier: Option<&List>) -> Option<u64> {
+        if let Some(list) = earlier {
+            return Some(self.source_of(folder, &list.looks));
+        }
+        let now = Self::ordered(self.noted.lock().as_ref()?.clone())?;
+        Some(self.source_of(folder, &now))
+    }
+
+    fn source_of(&self, folder: &str, looks: &[Look]) -> u64 {
+        let mut sum = self.keys.start();
+        sum.add(folder.as_bytes());
+        for (path, text) in looks {
+            sum.add(path.as_str().as_bytes());
+            match text {
+                Some(number) => sum.add(&number.to_le_bytes()),
+                None => sum.add(&[]),
+            }
+        }
+        sum.finish()
+    }
+
+    fn ordered(mut looks: Vec<Look>) -> Option<Vec<Look>> {
         looks.sort_unstable();
         looks.dedup();
 

@@ -178,6 +178,57 @@ fn main() -> u8 { call(low::double, alone::value()) }' 18
     echo '#[inline(never)] pub fn value() -> u8 { 12 }' >> alone.rt
     plain 'an edit in one sibling' "$direct" 24
     plain 'back to calls' "$direct" 24
+
+    # A private body can be inlined across two interfaces. Their MIR stays valid but the code above it may change.
+    rm -rf kept/.cache
+    at[order]='low mid up app' at[mid.names]=core,low at[up.names]=core,mid at[app.names]=core,up
+    bottom() {
+        cat > low.rt <<END
+#![allow(unproved_code)]
+fn hidden(x: u8) -> u8 { x + $1 }
+pub fn add(x: u8) -> u8 { hidden(x) }
+#[inline(never)] pub fn first() -> u8 { 3 }
+END
+    }
+    cat > mid.rt <<'END'
+#![allow(unproved_code)]
+pub fn add(x: u8) -> u8 { low::add(x) }
+#[inline(never)] pub fn pass() -> u8 { low::add(low::first()) }
+END
+    cat > up.rt <<'END'
+#![allow(unproved_code)]
+#[inline(never)] pub fn both() -> u8 { mid::add(mid::pass()) }
+END
+    count_drafts() {
+        RATTLE_TRIAL_TALLY=1 run kept counted --disk-cache=on
+        cat counted.said
+        cmp counted with || fail 'the instrumented build changed the bytes'
+        drafts=$(awk '/trial selected/ { print $4 }' counted.said)
+        [[ $drafts =~ ^[0-9]+$ ]] || fail 'no count of reused drafts'
+    }
+    chain='fn main() -> u8 { up::both() }'
+    bottom 2
+    plain 'three crates below app' "$chain" 7
+    plain 'the same chain' "$chain" 7
+    count_drafts
+    all_drafts=$drafts
+    if [[ $(uname -m) == x86_64 ]]; then
+        ((all_drafts >= 3)) || fail 'no evidence of reuse above the leaf'
+    fi
+    stems > before
+    bottom 6
+    plain 'a private body two interfaces below' "$chain" 15
+    stems > after
+    [[ $(written) == low ]] || fail "it wrote '$(written)' instead of 'low'"
+    plain 'the callers still have old code on disk' "$chain" 15
+    count_drafts
+    if [[ $(uname -m) == x86_64 ]]; then
+        ((drafts < all_drafts)) || fail 'the trial accepted the earlier callers'
+    fi
+    bottom 2
+    plain 'the first body again' "$chain" 7
+    count_drafts
+    [[ $drafts == "$all_drafts" ]] || fail 'the earlier callers no longer fit the same sources'
 fi
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"
