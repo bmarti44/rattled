@@ -620,12 +620,12 @@ fn steps(output: &str, writes_output: bool) -> (Result<(), String>, bool)
     loop {
         if antt::serve(output, writes_output, room.is_ok()) {
             // In the copy only. No foreign call has to call the compiler back.
-            let step = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
+            let thread = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
                 ||
                     panics_only_if { AnttMayPanic }
                 { antt::tell(&step_from(KEPT.lock().take())) },
             );
-            antt::serve_copy(step.is_ok());
+            antt::serve_copy(thread.is_ok());
             return (Err(String::from("error: internal: the copy returned")), false);
         }
         if let Err(error) = room {
