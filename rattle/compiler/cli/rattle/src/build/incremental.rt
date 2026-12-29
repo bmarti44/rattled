@@ -114,6 +114,7 @@ pub fn run(
         }
         Next::Watching(mut watch) => {
             watch.wait_for_change(&Turns::new(), Some(&mut saver));
+            answered = Some(apart::Session::after_edit(watch));
         }
         _ => {}
     }
@@ -184,7 +185,7 @@ struct Build {
 
 impl Build {
     /// Compiles everything while processes answer each edit. It gives back the build if it still fits, and what has
-    /// answered unless somebody waits for an answer that no process has given.
+    /// answered, including the paths to keep watching when an edit is still owed an answer.
     #[never_panics]
     #[unconfined]
     fn compile_meanwhile(
@@ -246,11 +247,12 @@ impl Build {
                 round::look(listed, &mut build.crates, pool);
             }
         }
-        Ok((warm, if is_asked { None } else { Some(session) }))
+        session.owes_reply = is_asked;
+        Ok((warm, Some(session)))
     }
 
-    /// Once the session holds too much memory, give back what remains to do. If `answered` is there,
-    /// a process has answered about the text that its last look has found.
+    /// Once the session holds too much memory, give back what remains to do. A helper session
+    /// carries the last watch even when a new edit is still waiting for its answer.
     #[never_panics]
     #[unconfined]
     fn serve(
@@ -273,7 +275,7 @@ impl Build {
             }
             let began = if was_late { milliseconds() } else { 0 };
             self.saver.stop();
-            let has_program = answered.is_some();
+            let has_program = answered.as_ref().is_some_and(|it| !it.owes_reply);
             let outcome = self.make(arguments, listed, pool, memory, has_program);
             if memory.is_over() {
                 return Next::Build;
@@ -291,7 +293,9 @@ impl Build {
                     }
                     self.has_changed(listed, pool, pool);
                 }
-                *answered = None;
+                if let Some(session) = answered.as_mut() {
+                    session.owes_reply = true;
+                }
                 continue;
             }
             was_late = false;
