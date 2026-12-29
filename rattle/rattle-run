@@ -35,10 +35,6 @@ set -euo pipefail
 # but the theorem of a proved one covers its start, so that can't. Both need the processor that the compiler asks for.
 for it in 0 1 2; do [ -e "/dev/fd/$it" ] || eval "exec $it<> /dev/null"; done
 
-build=$(dirname "$(realpath "$0")")/build
-# In a checkout these are links, and a build can have them point elsewhere while this runs. So each step goes by one path.
-rattle=$(realpath "$build/rattle")
-release=$(realpath "$build/release")
 usage() {
   echo "usage: rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]
        rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM" >&2
@@ -89,6 +85,12 @@ if [[ $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output || $output -ef $r
   echo "error: $output isn't an ordinary file, or has the name of a source" >&2
   exit 2
 fi
+# Once the output name is valid, a failed build must never leave the previous program there.
+if [ -n "$output" ]; then rm -f -- "${output:?}"; fi
+build=$(dirname "$(realpath "$0")")/build
+# In a checkout these are links, and a build can have them point elsewhere while this runs. So each step goes by one path.
+rattle=$(realpath "$build/rattle")
+release=$(realpath "$build/release")
 name=$(basename "$(realpath "$program")")
 name=${name%.r[ts]}
 name=${name//-/_}
@@ -163,9 +165,8 @@ if [ -n "$proved" ]; then
 fi
 read -ra library < "$release/crates"
 of_library=$release/library
-# An old program can't pass for a new one after a build that fails, nor can half of one: the last step renames it in its own folder.
+# The last step renames the finished file in its own folder.
 if [ -n "$output" ]; then
-  rm -f -- "${output:?}"
   work=$(mktemp -d -- "$(dirname -- "$output")/.rattle-run.XXXXXX")
 else
   work=$(mktemp -d)

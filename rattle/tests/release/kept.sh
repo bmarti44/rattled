@@ -372,9 +372,11 @@ broken=$PWD/$'a\nb/own'
 mkdir "${broken%/own}"
 cp -R libraries/own "$broken"
 ln -sfn "$broken" release/build/release
+[ -f kept ] || wrong 'there should still be a program from the previous build'
 run kept --disk-cache=off
 [ "$(< kept.status) $(< kept.rest)" = "1 error: rattle-run can't prove with a release below a folder whose name has a line break: \
 $broken" ] || { wrong 'it should say so'; cat kept.said; }
+[ ! -e kept ] || wrong 'the old program stayed after the release check failed'
 ln -sfn "$PWD/libraries/own" release/build/release
 other_file() { cp -L --remove-destination "$(realpath "$1")" "$1"; }
 other_file libraries/own/library/core.contracts
