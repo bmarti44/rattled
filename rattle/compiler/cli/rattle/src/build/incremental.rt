@@ -32,9 +32,9 @@ use limits::{MEMORY_PAUSE_MILLISECONDS, WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISE
 use object::Object;
 use pool::Pool;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::thread::{self, Builder, JoinHandle};
+use std::thread::{self, Builder};
 use std::time::Duration;
 
 /// `reason` is why this program can't have a cache on the disk, if it can't.
@@ -97,7 +97,13 @@ pub fn run(
     // wait, even if it had already read part of a line. Only a new request needs a process.
     match next {
         Next::Reading(line, built) => {
-            if !line.join().map_err(|error| format!("error: can't use a standard stream: {error}"))? {
+            let result = loop {
+                if let Some(result) = line.lock().take() {
+                    break result;
+                }
+                thread::park();
+            };
+            if !result.map_err(|error| format!("error: can't use a standard stream: {error}"))? {
                 return if built { Ok(()) } else { Err(String::from("error: the last build failed")) };
             }
         }
@@ -118,7 +124,7 @@ pub fn run(
 #[never_panics]
 enum Next {
     Build,
-    Reading(JoinHandle<io::Result<bool>>, bool),
+    Reading(Arc<Mutex<Option<io::Result<bool>>>>, bool),
     Watching(Watch),
     Done(Result<(), String>),
 }
@@ -305,21 +311,23 @@ impl Build {
             return Ok(self.wait_for_change(arguments, listed, pool, memory));
         }
 
-        let done = Arc::new(AtomicBool::new(false));
-        let (finished, compiler) = (Arc::clone(&done), thread::current());
-        let line = Builder::new().stack_size(WORKER_STACK_BYTES).spawn(move || {
-            let result = wait_for_line();
-            finished.store(true, Relaxed);
+        let line = Arc::new(Mutex::new(None));
+        let (finished, compiler) = (Arc::clone(&line), thread::current());
+        let _ = Builder::new().stack_size(WORKER_STACK_BYTES).spawn(move || {
+            let read = wait_for_line();
+            *finished.lock() = Some(read);
             compiler.unpark();
-            result
         })?;
-        while !done.load(Relaxed) {
+        let read = loop {
+            if let Some(result) = line.lock().take() {
+                break result;
+            }
             if memory.is_over() {
                 return Ok(Next::Reading(line, reply.is_built));
             }
             thread::park_timeout(Duration::from_millis(MEMORY_PAUSE_MILLISECONDS));
-        }
-        if line.join()? {
+        };
+        if read? {
             if !memory.is_over() {
                 round::look(listed, &mut self.crates, pool);
             }
