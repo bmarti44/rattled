@@ -64,12 +64,12 @@ class OnGithub(unittest.TestCase):
     def test_one_large_machine_runs_every_test_once(self):
         needed = {compiler: {compiler, f"{compiler}_verdict_test"} for compiler in upstream.COMPILERS}
         weights = WEIGHTS | dict.fromkeys(chain(upstream.LONG, *needed.values()), 60)
-        for parts in (5, 21):
+        for parts in (6, 21):
             alone = upstream.apart(weights.keys(), needed, parts)
             found = [upstream.part_of(weights, alone, part, parts) for part in range(1, parts + 1)]
             self.assertEqual(sorted(chain(*found)), sorted(weights))
             self.assertEqual([part for part in found if len(part) == 1], [[test] for test in upstream.LONG])
-            self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 1 if parts == 5 else 3)
+            self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 1 if parts == 6 else 3)
 
     def test_a_machine_of_our_own(self):
         with mock.patch.object(on_github, "started", side_effect=SystemExit) as started:
