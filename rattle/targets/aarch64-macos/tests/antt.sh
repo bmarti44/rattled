@@ -27,12 +27,12 @@ case $1 in
     # back far.
     mkdir -p target/tmp
     { printf '%s\n' programs.json target/tmp; find target/debug -type f -perm -u+x ! -name 'build-script-*'; } |
-      tar -cf - -T - | zstd -T0 --long=30 -q -o "$archive"
+      tar -cf - -T - | zstd -T0 --long=27 -q -o "$archive"
     ls -l "$archive"
     ;;
   run)
     brew install --quiet bash coreutils findutils gawk gnu-sed grep
-    zstd -dc --long=30 "$archive" | tar -xf -
+    zstd -dc --long=27 "$archive" | tar -xf -
     time "$shell" python3 $tests/par_tests.py run programs.json --ignored $tests/landing-skip-tests.txt --share "$3"
     ;;
   *) echo "error: the first word is build or run"; exit 2 ;;

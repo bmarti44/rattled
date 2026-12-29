@@ -1264,7 +1264,7 @@ esac
 
             def pack(name):
                 subprocess.run([script, "build", name], check=True, cwd=root, capture_output=True)
-                data = subprocess.run(["zstd", "-dc", "--long=30", root / name], check=True, capture_output=True).stdout
+                data = subprocess.run(["zstd", "-dc", "--long=27", root / name], check=True, capture_output=True).stdout
                 with tarfile.open(fileobj=io.BytesIO(data)) as archive:
                     return archive.getnames()
 
