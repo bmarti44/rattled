@@ -335,7 +335,7 @@ release_build() {
 }
 
 meanwhile() {
-    local way=--incremental signal writer limit
+    local way=--incremental signal writer limit status
     title='two edits while the session compiles everything'
     hold_build
     from_disk 1
@@ -358,7 +358,12 @@ meanwhile() {
         cp with first
         end "$signal"
         release_build stop
-        [[ -n $signal || $(< with.status) == 0 ]] || fail 'the end of input failed'
+        case $signal in
+            '') status=0 ;;
+            INT) status=130 ;;
+            KILL) status=137 ;;
+        esac
+        [[ $(< with.status) == "$status" ]] || fail "it ended with $(< with.status), and not $status"
         cmp with first || fail 'the program changed at the end'
         all_kept
     done
@@ -854,8 +859,9 @@ gone() {
         at[low.text]=6; edit; reached
     fi
 
-    title='a file that changes all the time'
-    at[low.more]=; edit; built
+    title='a file that gets a different text on every write'
+    # The preceding case already removed the functions on Linux. Change the included text on both systems.
+    at[low.more]='' at[low.text]=4; edit; built
     # No two of its texts are the same, so each build is late.
     (number=0; while :; do echo $((number++)) > low.txt; done) &
     it=$!
