@@ -105,9 +105,19 @@ same() {
 quick=(--config profile.release.opt-level=0)
 [ "$mode" != release ] || quick=()
 
-cargo_builds_antt() {
+toolchain_ready=
+prepare_antt() {
+  if [ "$toolchain_ready" ]; then return; fi
   (cd ../antt && rustup toolchain install && rustup target add "$musl")
+  toolchain_ready=yes
+}
+
+fresh_antt=
+cargo_builds_antt() {
+  if [ "$fresh_antt" ]; then return; fi
+  prepare_antt
   build_antt --config profile.release.lto=false --config profile.release.codegen-units=16 "${quick[@]}"
+  fresh_antt=yes
 }
 
 # The image for the two files that a compiler has just written to build/stage2. Cargo builds it, unless what is kept
@@ -133,7 +143,6 @@ begin_comparison() {
 
 # build_image uses Cargo offline. Usually building AnTT has already fetched the crates.
 first_image() {
-  (cd ../antt && rustup toolchain install && rustup target add "$musl")
   lay_out_image
   local manifest=$PWD/$workspace/Cargo.toml
   (cd ../antt && cargo fetch --manifest-path "$manifest" --target "$musl")
@@ -144,15 +153,19 @@ first_image() {
 ready=
 if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
   early=$(mktemp -d build/compare.XXXXXXXX)
+  building=
+  trap 'if [ "$building" ]; then wait "$building" || true; fi; rm -rf -- "$early"' EXIT
   # A separate job keeps errexit in the steps even though we inspect the result of wait.
   begin_comparison &
   if wait "$!"; then
+    # Install the toolchain once, before either job can use it.
+    prepare_antt
+    began=$SECONDS
     first_image &
     building=$!
-    trap 'wait "$building" || true' EXIT
     # The first crates need all four processors. The last crate and the link leave time for a second job.
     # Cargo's progress is only a hint. A change to its wording can cost time, never a check.
-    until ! kill -0 "$building" 2>/dev/null || (( SECONDS >= 235 )) ||
+    until ! kill -0 "$building" 2>/dev/null || (( SECONDS - began >= 180 )) ||
       grep -q 'Compiling antt-facade ' "$early/log" 2>/dev/null; do
       sleep 1
     done
@@ -161,12 +174,13 @@ if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
       JOBS=2 cargo_builds_antt
       generate_sources
     )
+    fresh_antt=yes
     if wait "$building" && diff -r --brief "$early/generated" build/compiler; then
       install -D "$early/target/$musl/release/image" "$image"
       ready=yes
       echo "The fresh AnTT reproduced the sources of the early image"
     fi
-    trap - EXIT
+    building=
     if [ -f "$early/log" ]; then cat "$early/log"; fi
   fi
   if [ ! "$ready" ]; then
@@ -176,6 +190,7 @@ if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
     mkdir build/stage2
   fi
   rm -rf -- "$early"
+  trap - EXIT
 fi
 
 if [ ! "$ready" ]; then
