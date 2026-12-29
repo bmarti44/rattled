@@ -27,8 +27,8 @@ A test of a patched project may say "not run:" and pass, though it did nothing. 
 projects-upstream.json keeps what passed with upstream's compiler, by project, and the run that showed it. A project of
 which all passed isn't built with that compiler again, unless the project's commit or patch, upstream's, its compiler,
 Bazel or what builds here is another one, or `fresh` asks for it. Only what passed is kept, and only of a green run. The
-rest may have failed by chance, so the whole project is built again each time, and what was kept still counts beside that.
-So what is kept can only ask more of ours.
+rest may have failed by chance, so upstream's compiler builds that again each time, with all tests of the project, and with
+all else if it is patched. What was kept still counts beside that. So what is kept can only ask more of ours.
 
 This runs other people's code, so it belongs on a machine that nobody needs afterwards. What that code writes goes to
 files, since GitHub obeys some lines that a step prints. It can still change the results, its own and those of others, so
@@ -81,8 +81,8 @@ def bazel(folder, log, rattle, minutes, verb, *words, **options):
     return subprocess.run(command, cwd=folder, stderr=log, text=True, **options)
 
 
-def build(folder, checkout, work, name):
-    """Bazel's result for each target of the module in the folder. Its output goes to NAME.log."""
+def build(folder, checkout, work, name, known=()):
+    """Bazel's result for each target of the module in the folder but the known ones. Its output goes to NAME.log."""
     rattle, events, names = checkout / "rattle", work / "events.json", work / "targets"
     with (work / f"results/{name}.log").open("w", encoding="utf-8") as log:
         query = bazel(folder, log, rattle, 10, "query", "--output=label_kind", WANTED, stdout=subprocess.PIPE)
@@ -90,13 +90,15 @@ def build(folder, checkout, work, name):
         hoped = {label: "PASSED" if kind.endswith("_test") else "BUILT" for label, kind in kinds.items()}
         if not hoped:
             return {"bazelisk query": {"status": "NO TARGETS"}}
+        hoped = {label: status for label, status in hoped.items() if label not in known}
         names.write_text("\n".join(hoped), encoding="utf-8")
+        events.write_text("", encoding="utf-8")
         verb = "test" if "PASSED" in hoped.values() else "build"
         options = [f"--target_pattern_file={names}", f"--build_event_json_file={events}", f"--disk_cache={work / 'cache'}"]
         options += [f"--flaky_test_attempts={TRIES}"] if verb == "test" else []
-        before = time.monotonic()
+        before, ended, killed, alone = time.monotonic(), 0, False, []
         # What is killed for lack of memory is chance. So what is left then builds again, one step at a time.
-        for alone in [], ["--jobs=1"]:
+        for alone in ([], ["--jobs=1"]) if hoped else ():
             events.write_text("", encoding="utf-8")
             said = Path(log.name).stat().st_size
             left = MINUTES - int((time.monotonic() - before) / 60)
@@ -253,9 +255,11 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
         result = {**project, LACKS: lacks[number]}
         if again[number]:
             result["again"] = again[number]
-        kept = before["projects"].get(project["repository"], {})
+        kept, known = before["projects"].get(project["repository"], {}), set()
         if again[number] in ("", NOT_ALL, LACKS):
             result["kept"] = {word: kept[word] for word in ("runs", *GOOD)}
+        if again[number] == NOT_ALL and "patched" not in project:  # a patched one has to show some of it in each run
+            known = {*kept["BUILT"]}  # a test may still fail by chance, so each run asks for it
         if (passed := before_patch(project, before)) is not None:
             result[UNPATCHED] = passed
         for side, checkout in checkouts.items():
@@ -270,7 +274,7 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
                 folder = work / "project" / project.get("folder", ".")
                 if "patched" in project:  # this is the home folder there, and only so does Bazel show what a good test says
                     (work / ".bazelrc").write_text("test --test_output=all\n", encoding="utf-8")
-                result[side] = build(folder, checkout, work, f"{number}-{side}")
+                result[side] = build(folder, checkout, work, f"{number}-{side}", known if side == "upstream" else ())
                 if "patched" in project:
                     (work / ".bazelrc").unlink()
                     note_not_run(result[side], work / f"results/{number}-{side}.log")
@@ -307,7 +311,9 @@ def keep(folder, run):
         old = kept.get(result["repository"], {})
         if any(old.get(name) != result.get(name) for name in WHICH):
             old = {}
-        passed = {word: {label for label, status in targets.items() if status == word} for word in GOOD}
+        # What this run left out counts too, or `whole` would say more than is kept.
+        taken = result.get("kept", {})
+        passed = {word: {label for label, status in targets.items() if status == word} | {*taken.get(word, [])} for word in GOOD}
         kept[result["repository"]] = {
             **{name: result[name] for name in WHICH if name in result},
             "runs": sorted({*old.get("runs", []), run}),
