@@ -126,7 +126,8 @@ options, whose values may also follow an equals sign, as in --threads=4:
 options of build, object and verdict, which by default make a dev build. That specializes generic
 code, inlines small functions and allocates registers, and compiles quickly:
   --fuel COUNT     how many times its size a dev build's function may have specialized (default: 1024)
-  --notes          name each function that a pass gave up on, as -O3 does but for a library crate
+  --notes          name each function that a pass gave up on, as -O3 does but for a library crate.
+                   A dev build says once if this target has no quick generator at all.
   -O3              run every pass, for a release
   --profile FILE   with -O3, what ran when the program was last measured
   --whole-program  with -O3, optimize all the crates as one; object then takes every crate's bodies

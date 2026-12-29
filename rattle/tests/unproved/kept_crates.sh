@@ -328,6 +328,10 @@ edits() {
 
     title='another option'; options=(--fuel 5); check 1 app low mid up
     title='an option that changes no code'; options=(--notes); check 1
+    diff with.said fresh.said || fail 'it gives different notes on a cache hit'
+    if [[ $(uname -m) == a*64 ]]; then
+        [[ $(grep -c 'this target has no quick generator' with.said) == 1 ]] || fail 'it should say once why it uses the baseline generator'
+    fi
     options=()
     title='another path to the compiler'
     cp "$rattle" other_compiler

@@ -22,6 +22,9 @@ use mir::Function;
 use object::Code;
 use x64_backend::{Compiled, Signatures};
 
+/// Whether this target has a quick generator.
+pub const COMPILES: bool = false;
+
 #[derive(Drop)]
 pub struct Backend;
 

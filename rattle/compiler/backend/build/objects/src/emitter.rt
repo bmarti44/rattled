@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the absence of a quick generator is a note for the whole build.
 
 //! Turns what a session has written into definitions.
 
@@ -399,7 +400,7 @@ impl<'a> Emitter<'a> {
                 out,
             );
         }
-        if is_offered {
+        if is_offered && flat::COMPILES {
             self.note(declared.name(), Loss::OnePass, self.flat.cause());
         }
         define_in_one_pass(

@@ -30,6 +30,7 @@ use backend::{Config, Generator, Retry};
 use base::{ItemId, Name};
 use codegen::{BuildError, Named, Piece};
 use fallback::Fallback;
+pub use flat::COMPILES as HAS_QUICK_GENERATOR;
 pub use kept::{Kept, Settings};
 use limits::CompilationConfig;
 use mir::PackedFunction;

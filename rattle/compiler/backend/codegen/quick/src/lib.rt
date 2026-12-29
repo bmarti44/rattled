@@ -54,6 +54,9 @@ use reached::Reached;
 use table::Table;
 use x64_backend::{Compiled, Signatures};
 
+/// Whether this target has a quick generator.
+pub const COMPILES: bool = true;
+
 /// What one thread reuses from function to function.
 #[derive(Drop)]
 pub struct Backend {
