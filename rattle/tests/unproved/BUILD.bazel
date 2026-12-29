@@ -209,6 +209,19 @@ filegroup(
     tags = ["manual"],
 )
 
+logic_test(
+    name = "race_counts_test",
+    size = "medium",
+    args = ["counts"],
+    compiler = "//bazel:rattle",
+    data = [
+        "joined_times.py",
+        ":race_library",
+    ],
+    program = "race_times.py",
+    tags = ["manual"],
+)
+
 [
     logic_test(
         name = "race_times_" + size,

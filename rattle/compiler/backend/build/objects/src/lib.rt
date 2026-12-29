@@ -203,9 +203,15 @@ pub fn compile_selectively<'a>(
     imported.insert(ItemId::root(main_crate).child("main"));
     // A source without a dependency can nevertheless see another source's definition through a linkage name.
     let selected = match selected {
-        Some(it) if own.linked.is_empty()
-            && own.crates.iter().all(|bodies| bodies.linked().is_empty() && bodies.foreign().is_empty()) => Some(it),
-        _ => None,
+        Some(it) => {
+            it.links = own.linked.len();
+            for bodies in own.crates {
+                it.links = it.links.saturating_add(bodies.linked().len());
+                it.imports = it.imports.saturating_add(bodies.foreign().len());
+            }
+            if it.links == 0 && it.imports == 0 { Some(it) } else { None }
+        }
+        None => None,
     };
     compile_from(
         Scope::Program,

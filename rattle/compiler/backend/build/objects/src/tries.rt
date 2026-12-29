@@ -150,7 +150,13 @@ pub fn select<'a>(
         claims: Claims::new(library, roots, pool.threads()),
         queue: Queue::new(ordered, pool.threads()),
     };
-    let output = build.run_using(pool.threads(), pool, Some(&selected.earlier)).ok()?;
+    let output = match build.run_using(pool.threads(), pool, Some(&selected.earlier)) {
+        Ok(output) => output,
+        Err(error) => {
+            selected.reason = Some(error);
+            return None;
+        }
+    };
     if !selected.remember(library, &output) {
         return None;
     }
@@ -160,11 +166,15 @@ pub fn select<'a>(
     {
         parallel::leave(pool, vec![build]);
     }
-    if outcome.is_err() {
-        selected.fresh = std::collections::HashMap::new();
-        selected.reused = 0;
+    match outcome {
+        Ok(it) => Some(it),
+        Err(error) => {
+            selected.fresh = std::collections::HashMap::new();
+            selected.reused = 0;
+            selected.reason = Some(error);
+            None
+        }
     }
-    outcome.ok()
 }
 
 fn finish(

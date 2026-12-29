@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 type Input = (Bodies, IdVec<(), ItemId>);
 type Drafts = IdVec<(), (ItemId, (Code, PackedFunction))>;
-type Saved = (Input, Option<(u64, Drafts)>);
+type Saved = (Input, Option<((u64, u64), Drafts)>);
 
 #[derive(Drop)]
 pub struct Part {
@@ -179,23 +179,32 @@ pub(super) fn specialize(
     let sums = cache.looks().keys();
     let common = sums.sum_of(&keys);
     let mut selected = Selection::new();
+    let (mut incomplete, mut changed, mut different, mut empty) = (0usize, 0usize, 0usize, 0usize);
     for (item, bodies) in parts.iter_mut().zip(&build.bodies) {
         let Some(input) = item.2 else {
+            incomplete = incomplete.saturating_add(1);
             continue;
         };
-        let stamp = sums.sum_of(&[&common.to_le_bytes(), &input.to_le_bytes()]);
-        item.2 = Some(stamp);
         let part = &mut item.1;
         if part.is_new() {
             for function in bodies.functions() {
                 selected.wanted.insert(function.id);
             }
-        } else if let Some((earlier, drafts)) = part.saved.1.take()
-            && stamp == earlier
-        {
+        } else if let Some(((earlier, lower), drafts)) = part.saved.1.take() {
+            if earlier != input {
+                changed = changed.saturating_add(1);
+            }
+            if lower != common {
+                different = different.saturating_add(1);
+            }
+            if earlier != input || lower != common {
+                continue;
+            }
             for (id, draft) in drafts.into_vec() {
                 drop(selected.earlier.insert(id, draft));
             }
+        } else {
+            empty = empty.saturating_add(1);
         }
     }
     let imported = stored::imported_items(&build.objects);
@@ -207,6 +216,18 @@ pub(super) fn specialize(
             "trial selected {} drafts, saved {}, saw {} copies and {} fallbacks",
             selected.reused, selected.fresh.len(), selected.copies, selected.notes,
         ))?;
+        disk::note(&format!(
+            "of {} packages, {incomplete} incomplete, {changed} sources changed, {different} lower MIR changed, {empty} empty",
+            parts.len(),
+        ))?;
+        disk::note(&format!(
+            "trial had {} earlier, wanted {}, reached {}, bare {}, linked {}, foreign {}, declared {}",
+            selected.earlier.len(), selected.wanted.len(), selected.reached, selected.bare, selected.links,
+            selected.imports, selected.declarations,
+        ))?;
+        if let Some(error) = &selected.reason {
+            disk::note(&format!("trial declined: {}", messages::build_error(error, "main")))?;
+        }
     }
     for (item, bodies) in parts.iter_mut().zip(&build.bodies) {
         let Some(stamp) = item.2 else {
@@ -222,7 +243,7 @@ pub(super) fn specialize(
             }
         }
         if !drafts.is_empty() {
-            item.1.saved.1 = Some((stamp, IdVec::from_vec(drafts)));
+            item.1.saved.1 = Some(((stamp, common), IdVec::from_vec(drafts)));
         }
     }
     parallel::leave(pool, vec![selected]);

@@ -273,10 +273,7 @@ def prepare(work, lines, sparse):
     (work / "input.json").write_text(json.dumps((len(files), edited, offset, answers)))
 
 
-def trial(work, compiler, lines, rounds, sparse):
-    work.mkdir(parents=True)
-    subprocess.run([sys.executable, __file__, "--prepare", work, str(lines), str(int(sparse))], check=True)
-    count, path, offset, answers = json.loads((work / "input.json").read_text())
+def words(work, compiler, count, library_names, threads):
     library = Path(__file__).absolute().parents[2] / "library"
     packages = [f"p{i}" for i in range(count)]
     command = [
@@ -284,17 +281,51 @@ def trial(work, compiler, lines, rounds, sparse):
         "build",
         "--unproved",
         "--threads",
-        "4",
+        str(threads),
         "--library-crates",
-        ",".join(LIBRARY),
+        ",".join(library_names),
         "--crate-name",
         "app",
         "--output",
         "program",
     ]
-    command.extend(f"{it}={library}/{it}/{it}.rti" for it in LIBRARY)
-    command.extend(f"{it}={work}/{it}/src/lib.rt,{'' if it == 'p0' else 'p0,'}core,std" for it in packages)
-    command.append(f"app={work}/app/src/main.rt,{','.join(packages)},core,std")
+    command.extend(f"{it}={library}/{it}/{it}.rti" for it in library_names)
+    names = "core,std" if "std" in library_names else "core"
+    command.extend(f"{it}={work}/{it}/src/lib.rt,{'' if it == 'p0' else 'p0,'}{names}" for it in packages)
+    command.append(f"app={work}/app/src/main.rt,{','.join(packages)},{names}")
+    return command
+
+
+def counts(work, compiler):
+    work.mkdir(parents=True)
+    prepare(work, 100_000, False)
+    count, _, _, answers = json.loads((work / "input.json").read_text())
+    main = work / "app/src/main.rt"
+    printed = main.read_text()
+    quiet = printed.replace("fn main()", "fn main() -> u8").replace('println!("{}", sum);', "(sum % 239) as u8")
+    for reaches, library, threads in [(True, LIBRARY, 4), (True, LIBRARY, 1), (False, LIBRARY, 4), (False, ("core",), 4)]:
+        print(f"prints={reaches}, library={library}, threads={threads}", flush=True)
+        main.write_text(printed if reaches else quiet)
+        if (work / "selected").exists():
+            shutil.rmtree(work / "selected")
+        command = words(work, compiler, count, library, threads)
+        expected = f"{answers[0]}\n".encode() if reaches else answers[0] % 239
+        _, oracle = run(command, work, "off", expected, 0)
+        for writes in (count + 1, 0):
+            _, (digest, notes) = run(command, work, "selected", expected, writes, tally=True)
+            print(notes, flush=True)
+            if digest != oracle[0] or "trial selected" not in notes:
+                raise ValueError("the instrumented run disagrees with the ordinary one")
+        _, selected = run(command, work, "selected", expected, 0)
+        if selected != oracle:
+            raise ValueError("the runs disagree on diagnostics or program bytes")
+
+
+def trial(work, compiler, lines, rounds, sparse):
+    work.mkdir(parents=True)
+    subprocess.run([sys.executable, __file__, "--prepare", work, str(lines), str(int(sparse))], check=True)
+    count, path, offset, answers = json.loads((work / "input.json").read_text())
+    command = words(work, compiler, count, LIBRARY, 4)
     samples, ratios = defaultdict(list), defaultdict(list)
     modes = ["off", "selected", "separate"]
 
@@ -351,6 +382,8 @@ def trial(work, compiler, lines, rounds, sparse):
 if __name__ == "__main__":
     if sys.argv[1] == "--prepare":
         prepare(Path(sys.argv[2]), int(sys.argv[3]), bool(int(sys.argv[4])))
+    elif sys.argv[-1] == "counts":
+        counts(Path(sys.argv[1]).absolute() / "counts", Path(os.environ["RATTLE"]).absolute())
     else:
         compiler = Path(os.environ["RATTLE"]).absolute()
         print(f"compiler SHA-256 {sha256(compiler)}, clock {time.get_clock_info('monotonic')}", flush=True)

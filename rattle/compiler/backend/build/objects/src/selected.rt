@@ -7,6 +7,7 @@
 
 use crate::emitted::Output;
 use base::ItemId;
+use codegen::BuildError;
 use mir::PackedFunction;
 use object::Code;
 use specializer::Library;
@@ -22,6 +23,12 @@ pub struct Selection {
     pub reused: usize,
     pub copies: usize,
     pub notes: usize,
+    pub reached: usize,
+    pub bare: usize,
+    pub links: usize,
+    pub imports: usize,
+    pub declarations: usize,
+    pub reason: Option<BuildError>,
 }
 
 impl Selection {
@@ -33,13 +40,26 @@ impl Selection {
             reused: 0,
             copies: 0,
             notes: 0,
+            reached: 0,
+            bare: 0,
+            links: 0,
+            imports: 0,
+            declarations: 0,
+            reason: None,
         }
     }
 
     /// This runs before a bare function can get a descriptor on account of some other crate.
     pub(crate) fn remember(&mut self, library: &Library<'_, '_>, output: &Output) -> bool {
         self.notes = output.fallbacks.len();
+        self.reached = output.emitted.len();
         for item in &output.emitted {
+            if item.bare.is_some() {
+                self.bare = self.bare.saturating_add(1);
+            }
+            if item.is_declared {
+                self.declarations = self.declarations.saturating_add(1);
+            }
             if item.is_declared || library.own_function(item.id).is_none() && library.declaration(item.id).is_none() {
                 self.copies = self.copies.saturating_add(1);
             }
