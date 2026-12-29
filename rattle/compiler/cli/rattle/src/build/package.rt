@@ -47,7 +47,11 @@ impl Package {
         cache: &Cache,
         pool: &Pool,
     ) -> Package {
-        let below = crates::all_below(it.position, listed);
+        let below = if cache.scans {
+            crates::scanned_below(it.position, listed)
+        } else {
+            crates::all_below(it.position, listed)
+        };
         let (mut built, mut sources) = (Vec::new(), Vec::new());
         for &at in &below {
             match listed.get(at) {

@@ -231,6 +231,22 @@ fn library_missing_in(listed: &Crate<'_>, below: &Crate<'_>) -> Option<&'static 
     None
 }
 
+/// The reference implementation from the parent of the index change. This branch is only for timing.
+#[never_panics]
+pub fn scanned_below(position: usize, listed: &[Crate<'_>]) -> Vec<usize> {
+    let (mut wanted, mut below) = (HashSet::new(), Vec::new());
+    for it in listed.iter().rev() {
+        if it.position == position {
+            wanted.extend(it.below.iter().copied());
+        } else if it.built().is_some() || wanted.contains(&it.position) {
+            wanted.extend(it.below.iter().copied());
+            below.push(it.position);
+        }
+    }
+    below.reverse();
+    below
+}
+
 /// The positions of all that is below a crate, in command line order. A built crate may be listed without its own,
 /// so the whole prefix of built crates counts. Follow the sources by position to skip unrelated crates altogether.
 #[never_panics]

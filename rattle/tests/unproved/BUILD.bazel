@@ -153,11 +153,14 @@ logic_test(
 
 logic_test(
     name = "wide_cache_test",
-    size = "large",
+    size = "enormous",
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "wide_cache.py",
-    tags = ["manual"],
+    tags = [
+        "exclusive",
+        "manual",
+    ],
 )
 
 [

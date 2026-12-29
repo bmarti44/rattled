@@ -32,6 +32,7 @@ use objects::Policy;
 use pool::{Pool, Started};
 use std::collections::{BTreeMap, HashSet};
 use std::io;
+use std::time::Instant;
 
 /// Each source has to be one that can be compiled by itself. The pool may grow to `most_threads`.
 #[never_panics]
@@ -45,7 +46,7 @@ pub fn build(
 ) -> Result<(), String> {
     crates::separate(&mut listed);
 
-    let (cache, reason) = Cache::open(arguments.is_heard());
+    let (mut cache, reason) = Cache::open(arguments.is_heard());
     // A session that starts builds by itself, unless this is much faster.
     let is_first = matches!(arguments.for_session, Some((Wish::First, _)));
     if let Some(reason) = reason {
@@ -57,7 +58,22 @@ pub fn build(
     }
     pool.grow(most_threads.min(listed.len() / CRATES_PER_OPENING_THREAD), started);
     let options = arguments.options_for_code();
+    let trial = std::env::var("RATTLE_TRIAL_LOOKUP").unwrap_or(String::new());
+    cache.scans = trial.as_str() == "scan";
+    if trial.as_str() == "check" {
+        for it in &listed {
+            if crates::all_below(it.position, &listed) != crates::scanned_below(it.position, &listed) {
+                return Err(format!("error: the order below `{}` differs", it.name));
+            }
+        }
+    }
+    let before = Instant::try_now().ok();
     let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
+    if !trial.is_empty() && let (Some(before), Ok(after)) = (before, Instant::try_now()) {
+        let micros = after.saturating_duration_since(before).as_micros();
+        let method = if cache.scans { "scan" } else { "index" };
+        disk::note(&format!("trial {method} lookup {micros} us"))?;
+    }
     if is_first && have_few_files(&places) {
         let _ = apart::say(Said::Few);
         return Ok(());

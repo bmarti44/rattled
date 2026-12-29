@@ -56,6 +56,8 @@ pub struct Cache {
     stem: String,
     /// Whether a session hears of each look at a source.
     is_heard: bool,
+    /// Trial only. The reference and the candidate share a compiler and cache.
+    pub scans: bool,
     progress: Mutex<Progress>,
 }
 
@@ -110,6 +112,7 @@ impl Cache {
             compiler,
             stem,
             is_heard: false,
+            scans: false,
             progress: Mutex::new(Progress {
                 failure: None,
                 has_new_folder: false,
