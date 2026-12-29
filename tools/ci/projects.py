@@ -81,8 +81,8 @@ def bazel(folder, log, rattle, minutes, verb, *words, **options):
     return subprocess.run(command, cwd=folder, stderr=log, text=True, **options)
 
 
-def build(folder, checkout, work, name, known=()):
-    """Bazel's result for each target of the module in the folder but the known ones. Its output goes to NAME.log."""
+def build(folder, checkout, work, name):
+    """Bazel's result for each target of the module in the folder. Its output goes to NAME.log."""
     rattle, events, names = checkout / "rattle", work / "events.json", work / "targets"
     with (work / f"results/{name}.log").open("w", encoding="utf-8") as log:
         query = bazel(folder, log, rattle, 10, "query", "--output=label_kind", WANTED, stdout=subprocess.PIPE)
@@ -90,15 +90,13 @@ def build(folder, checkout, work, name, known=()):
         hoped = {label: "PASSED" if kind.endswith("_test") else "BUILT" for label, kind in kinds.items()}
         if not hoped:
             return {"bazelisk query": {"status": "NO TARGETS"}}
-        hoped = {label: status for label, status in hoped.items() if label not in known}
         names.write_text("\n".join(hoped), encoding="utf-8")
-        events.write_text("", encoding="utf-8")
         verb = "test" if "PASSED" in hoped.values() else "build"
         options = [f"--target_pattern_file={names}", f"--build_event_json_file={events}", f"--disk_cache={work / 'cache'}"]
         options += [f"--flaky_test_attempts={TRIES}"] if verb == "test" else []
-        before, ended, killed, alone = time.monotonic(), 0, False, []
+        before = time.monotonic()
         # What is killed for lack of memory is chance. So what is left then builds again, one step at a time.
-        for alone in ([], ["--jobs=1"]) if hoped else ():
+        for alone in [], ["--jobs=1"]:
             events.write_text("", encoding="utf-8")
             said = Path(log.name).stat().st_size
             left = MINUTES - int((time.monotonic() - before) / 60)
@@ -115,6 +113,19 @@ def build(folder, checkout, work, name, known=()):
         found[TWICE] = {"status": "DONE"}
     subprocess.run(["bazelisk", "clean", "--expunge"], cwd=folder, capture_output=True)
     return found
+
+
+def build_unknown(known, *words):
+    """Like `build`, but without the targets that are known. `made_from` has all of WANTED, and `build` as it is."""
+    global WANTED
+    whole = WANTED
+    try:
+        WANTED = f"({whole}) except set({' '.join(sorted(known))})" if known else whole
+        found = build(*words)
+    finally:
+        WANTED = whole
+    # If all of them are known, that finds no targets, as in a project that has none. So then it is asked for all.
+    return build(*words) if known and [*found] == ["bazelisk query"] else found
 
 
 def listed(skipped=False):
@@ -245,7 +256,7 @@ def asked_twice(work, before, upstream):
         for way, known in ("known", {*kept["BUILT"]}), ("whole", set()):
             fetch(project, work / "project")
             begun = time.monotonic()
-            seen[way] = build(work / "project" / project.get("folder", "."), upstream, work, f"{project['repository'].replace('/', '-')}-{way}", known)
+            seen[way] = build_unknown(known, work / "project" / project.get("folder", "."), upstream, work, f"{project['repository'].replace('/', '-')}-{way}")
             print("TIMED", project["repository"], way, round(time.monotonic() - begun), "s,", count(seen[way]), flush=True)
             for file in set(files(work / "cache")) - library:
                 file.unlink()
@@ -295,7 +306,7 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
                 folder = work / "project" / project.get("folder", ".")
                 if "patched" in project:  # this is the home folder there, and only so does Bazel show what a good test says
                     (work / ".bazelrc").write_text("test --test_output=all\n", encoding="utf-8")
-                result[side] = build(folder, checkout, work, f"{number}-{side}", known if side == "upstream" else ())
+                result[side] = build_unknown(known if side == "upstream" else (), folder, checkout, work, f"{number}-{side}")
                 if "patched" in project:
                     (work / ".bazelrc").unlink()
                     note_not_run(result[side], work / f"results/{number}-{side}.log")
