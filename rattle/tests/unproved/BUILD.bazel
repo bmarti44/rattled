@@ -1,7 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: explain_test, checks_test, same_bytes_test, permission_test, across_files_test,
-# each_crate_test, kept_crates_test, joined_cache_test and wide_cache_test are new.
+# each_crate_test, kept_crates_test, joined_cache_test, wide_cache_test, kept_sessions_test,
+# first_answer_test and past_memory_test are new.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -150,6 +151,26 @@ logic_test(
     program = "kept_crates.sh",
     tags = ["manual"],
 )
+
+[
+    logic_test(
+        name = name,
+        size = "large",
+        args = args,
+        compiler = "//bazel:rattle",
+        data = [
+            "kept_crates.sh",
+            ":core",
+        ],
+        program = "kept_sessions.sh",
+        tags = ["manual"],
+    )
+    for name, args in [
+        ("kept_sessions_test", ["within"]),
+        ("first_answer_test", ["first"]),
+        ("past_memory_test", ["past"]),
+    ]
+]
 
 logic_test(
     name = "joined_cache_test",
