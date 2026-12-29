@@ -11,16 +11,15 @@ here=$(dirname "$(realpath "$0")")
 # shellcheck source=common.sh
 source "$here/common.sh"
 
-package=tests/prover/axioms/classical # a small program whose proof uses three axioms
-
 # The program's own verdict, after which the executable is there and runs.
 passes() {
-  gives "//$package" "axioms: Postulates.digit Prim.Axiom.ac Prim.Axiom.lem"
+  local name=${package##*/}
+  gives "//$package" "$axioms"
   grep -qF "no undefined behavior, no input or output but what a panic prints, and what" "$work/output"
   grep -qF "target: x86_64-linux, as the compiler says" "$work/output"
-  grep -qF '"RattleLanguage.Target.x86_64" = record {pointer_size = ' "build/verdicts/$package/classical.verdict/classical.verdict.claim"
+  grep -qF '"RattleLanguage.Target.x86_64" = record {pointer_size = ' "build/verdicts/$package/$name.verdict/$name.verdict.claim"
   status=0
-  "build/verdicts/$package/classical.verdict/classical" || status=$?
+  "build/verdicts/$package/$name.verdict/$name" || status=$?
   [ $status = 10 ]
   if grep "^other programs: " "$work/output"; then exit 1; fi
 }
@@ -33,9 +32,14 @@ edited() {
   git reset -q --hard HEAD~
 }
 
+# Two small programs whose proofs use axioms. The first is as most are, and both kernels check all of `core` for it. The other
+# does without, so its verdict takes a fraction of the time. Most cases are about the script and not about the program.
+classical=tests/prover/axioms/classical
+package=$classical axioms="axioms: Postulates.digit Prim.Axiom.ac Prim.Axiom.lem"
 passes
 edited tests/prover/axioms/digits/src/lib.rt 's/^    10$/    9/' refused "a proof of it fails" \
   "Checking the theorem of //tests/prover/axioms/digits:digits failed"
+package=tests/prover/axioms/small axioms="axioms: Postulates.digit Prim.Axiom.lem"
 passes
 edited targets/x86_64-linux/verdict.txt '/^system:/d' refused "has to say once: system" ""
 
@@ -60,15 +64,15 @@ refused "a copy has other files than the commit" ""
 git config --unset core.autocrlf
 
 # Another run for the same target ends while this one runs.
-other=$PWD/build/verdicts/$package/classical.verdict
-refused "another run for it ended meanwhile" "" "mkdir -p '$other' && echo VERDICT > '$other/classical.verdict.statement'"
+other=$PWD/build/verdicts/$package/small.verdict
+refused "another run for it ended meanwhile" "" "mkdir -p '$other' && echo VERDICT > '$other/small.verdict.statement'"
 
 # As with a full disk.
 refused "it can't be written to" "" "chmod a-w '$PWD/build/verdicts/$package'"
 chmod u+w "build/verdicts/$package"
 
 # An ELF file names its processor at byte 18, and ARM64 is 183.
-refused "its executable isn't one for x86_64-linux" "" "printf '\\267\\0' | dd conv=notrunc bs=1 seek=18 of=classical"
+refused "its executable isn't one for x86_64-linux" "" "printf '\\267\\0' | dd conv=notrunc bs=1 seek=18 of=small"
 
 # What a compiler says that was built in a way no theorem covers. Here it is added to what this one said.
 # shellcheck disable=SC2016 # the stand-in for Bazel expands it
@@ -82,15 +86,16 @@ refused "Bazel doesn't say that the step for the verdict ran" "" \
   'sed -i "/\"type\":\"RattleVerdict\"/d" "$(dirname "${2#*=}")/events"'
 
 unaccepted="the kernels don't accept"
-refused "$unaccepted" "no definition \`Rattle-classical-crate-code.own\` is installed" 'rm -r classical.theorem.cache/*'
+refused "$unaccepted" "no definition \`Rattle-small-crate-code.own\` is installed" 'rm -r small.theorem.cache/*'
 refused "a folder that the proof rests on can't be read" "digits.theorem.cache" 'rm -r ../digits/digits.theorem.cache'
-refused "$unaccepted" "Program.oantt\" is damaged" 'printf x | dd conv=notrunc bs=1 seek=5000 of=classical.verdict.cache/Program.oantt'
+refused "$unaccepted" "Program.oantt\" is damaged" 'printf x | dd conv=notrunc bs=1 seek=5000 of=small.verdict.cache/Program.oantt'
 
 # What AnTT accepts in another attempt lies in such a folder. None of 470 verdicts needed one, so this plants it.
-refused "a step has files that the kernels don't read" "classical.verdict.cache/run-0" \
-  'mkdir classical.verdict.cache/run-0 && cp classical.verdict.cache/Program.oantt classical.verdict.cache/run-0'
+refused "a step has files that the kernels don't read" "small.verdict.cache/run-0" \
+  'mkdir small.verdict.cache/run-0 && cp small.verdict.cache/Program.oantt small.verdict.cache/run-0'
 
 # The folder of checked files that an earlier statement of the axiom gave. Each file is whole, so only a kernel sees it.
+# This program has `core`, so there is also a refusal among very many files.
 stale() {
   "$work/bin/bazelisk" --ignore_all_rc_files --output_base="$work/other" build --lockfile_mode=error \
     --@rules_rust//rust/toolchain/channel=nightly --incompatible_strict_action_env --//bazel:rattle=//:bootstrapped \
@@ -99,9 +104,9 @@ stale() {
   "$work/bin/bazelisk" --ignore_all_rc_files --output_base="$work/other" shutdown
 }
 edited tests/prover/axioms/postulates/src/Lib.antt 's/< 10/< 12/' stale
-refused "$unaccepted" "the kernel refuses this (TypeMismatch)" "rm -r ../logic && cp -r '$work/stale' ../logic"
+package=$classical refused "$unaccepted" "the kernel refuses this (TypeMismatch)" "rm -r ../logic && cp -r '$work/stale' ../logic"
 
-list=classical.verdict.axioms
+list=small.verdict.axioms
 refused "$unaccepted" "does not name them: \"Postulates.digit\"" "sed -i '/^axiom Postulates.digit/,/^\$/d' $list"
 refused "the proof rests on axioms that aren't listed: Prim.Axiom.lem" "" "sed -i '/^axiom Prim.Axiom.lem/,/^\$/d' $list"
 refused "$unaccepted" "\"Listed.1\": 1:1: TypeMismatch" "sed -i '/\"Postulates.digit\"/s/10/11/' $list"
