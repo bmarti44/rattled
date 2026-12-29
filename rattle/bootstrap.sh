@@ -85,6 +85,8 @@ build_image &
 optimized=$!
 set +m
 trap 'kill -- -$optimized 2> /dev/null || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "Stage 3"
 optimize build/stage2/rattle build/stage3
@@ -98,7 +100,7 @@ echo "Stage 5"
 optimize build/stage4/rattle build/stage5 -O3 --profile compiler/cli/rattle/profile.txt
 echo "== the last two with the optimized image"
 wait $optimized
-trap - EXIT
+trap - EXIT INT TERM
 link build/stage3/rattle build/stage4 rattle --image $image
 link build/stage4/rattle build/stage5 rattle --image $image
 
