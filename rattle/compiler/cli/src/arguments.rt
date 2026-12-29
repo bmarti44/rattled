@@ -675,7 +675,7 @@ impl<'a> Arguments<'a> {
 
     /// Whether a session has to hear of each look at a source, since it waits for the next edit.
     pub fn is_heard(&self) -> bool {
-        self.watches && matches!(self.for_session, Some((Wish::Build, _)))
+        self.watches && matches!(self.for_session, Some((Wish::Build | Wish::First, _)))
     }
 
     /// The words that give these arguments, for a process that works for a session.
@@ -1074,7 +1074,7 @@ fn parse_disk_cache(word: &str) -> Result<DiskCache, String> {
 
 fn parse_wish(word: &str) -> Result<(Wish, &str), String> {
     if let Some((asked, compiler)) = word.split_once(':') {
-        for wish in [Wish::Save, Wish::Build] {
+        for wish in [Wish::Save, Wish::Build, Wish::First] {
             if asked == wish.word() {
                 return Ok((wish, compiler));
             }

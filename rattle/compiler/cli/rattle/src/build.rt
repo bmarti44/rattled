@@ -25,6 +25,7 @@ mod schedule;
 mod sources;
 mod specialized;
 mod stamp;
+mod turns;
 pub(crate) mod waiting;
 mod watched;
 mod whole;
@@ -47,6 +48,8 @@ use object::Object;
 use objects::{Afterward, Policy, Shelved};
 use pool::{Pool, Started};
 use schedule::{STEPS_PER_CRATE, Schedule};
+
+const UNPROVED: &str = "this build checks no proof, so no theorem covers it";
 
 /// A build that defines this many symbols gives its memory back side by side, however short its source is.
 const DEFINITIONS_OF_A_BRIEF_BUILD: usize = 1024;
@@ -233,7 +236,7 @@ fn joined(objects: &[Object]) -> Object {
 #[never_panics]
 #[unconfined]
 fn note_unproved() -> Result<(), String> {
-    disk::note("this build checks no proof, so no theorem covers it")
+    disk::note(UNPROVED)
 }
 
 #[derive(Drop)]
