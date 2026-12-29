@@ -153,6 +153,22 @@ run() {
     echo $status > "$output.status"
 }
 
+# A writer can be stuck opening a FIFO if the build failed before reading it. Keep that wait inside a child.
+wait_for_writer() {
+    local writer=$1 turn
+    for ((turn = 0; turn < 600; turn++)); do
+        if ! kill -0 "$writer" 2> /dev/null; then
+            wait "$writer"
+            return
+        fi
+        sleep 0.1
+    done
+    kill -KILL "$writer" 2> /dev/null || true
+    wait "$writer" || true
+    echo "the build did not read the pipe in the case '$title'"
+    exit 1
+}
+
 # Waits for the builds that go on in the background. A failure isn't counted there, so this looks for what they left.
 all_end() {
     wait
@@ -514,10 +530,12 @@ END
         stems > before
         files > had
         run kept with --disk-cache=on &
-        exec 3> outer.rtg
-        cat "$first"/outer.rtg >&3
-        cp --remove-destination "$second"/outer.rt? .
-        exec 3>&-
+        (
+            exec 3> outer.rtg
+            cat "$first"/outer.rtg >&3
+            cp --remove-destination "$second"/outer.rt? .
+        ) &
+        wait_for_writer "$!"
         all_end
         stems > after
         run empty without --disk-cache=off
@@ -561,14 +579,16 @@ END
     mv deep.rti saved.rti
     mkfifo deep.rti later.rti
     run kept with --disk-cache=on &
-    exec 3> deep.rti
-    cat saved.rti >&3
-    mv -f later.rti deep.rti
-    exec 3>&-
-    exec 3> deep.rti
-    mv -f saved.rti deep.rti
-    cat deep.rti >&3
-    exec 3>&-
+    (
+        exec 3> deep.rti
+        cat saved.rti >&3
+        mv -f later.rti deep.rti
+        exec 3>&-
+        exec 3> deep.rti
+        mv -f saved.rti deep.rti
+        cat deep.rti >&3
+    ) &
+    wait_for_writer "$!"
     all_end
     run empty without --disk-cache=off
     [[ $(< with.status) == 0 && $(runs with) == 2 ]] || fail 'it missed the changed interface'
