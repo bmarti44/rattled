@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clause's variables have plain, new names, it calls no tactic, and each term sees its instances.
+// Changed by the Rattled project: a clause's variables have plain, new names, it calls no tactic, each term sees
+// its instances and arithmetic proofs can be suggested for generated answers.
 
 //! Replays a generated module into antt's builder.
 
@@ -11,6 +12,7 @@ mod terms;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::LazyLock;
 
 use antt_elab::ast::BinderKind;
@@ -39,6 +41,7 @@ use antt_elab::session::entry::GuestScope;
 use antt_elab::session::entry::GuestUse;
 use antt_elab::span::Handle;
 use antt_elab::span::Span;
+use antt_elab::tactic::on_values::ours::Suggestions;
 use antt_terms::store::FixedState;
 
 use self::citing::Found;
@@ -70,6 +73,7 @@ pub(crate) fn replay<'t>(
     roots: &Roots,
     filling: Filling<'_, 't>,
     names: NameTable<'_, 't>,
+    suggestions: Option<&Arc<Suggestions>>,
 ) -> Result<(), Refusal> {
     let mut replay = Replay {
         module,
@@ -115,9 +119,21 @@ pub(crate) fn replay<'t>(
         first.map(|it| (!it.has_no_level, !it.has_no_instance))
     });
     for cycle in cycles {
-        replay.submit(&cycle)?;
+        let proofs = suggestions.filter(|_| is_answer(&cycle));
+        replay.submit(&cycle, proofs)?;
     }
     Ok(())
+}
+
+/// There are no authored terms here and there is no tactic in the type. Only a generated
+/// call in an opaque proof gets a suggestion. The theorem, all statements, and even answers
+/// written by hand go through the usual path.
+fn is_answer(cycle: &[&Definition]) -> bool {
+    let [it] = cycle else { return false };
+    it.opaque
+        && it.snippets.is_empty()
+        && !it.ty.nodes().any(|node| matches!(node, Term::Tactic(..) | Term::Snippet(_)))
+        && it.body.nodes().any(|node| matches!(node, Term::Tactic(name, _) if name == "grind_qf" || name == "grind"))
 }
 
 /// A definition's name and its constructors', each with its spelling.
@@ -205,7 +221,7 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
         Ok(())
     }
 
-    fn submit(&mut self, cycle: &[&'m Definition]) -> Result<(), Refusal> {
+    fn submit(&mut self, cycle: &[&'m Definition], suggestions: Option<&Arc<Suggestions>>) -> Result<(), Refusal> {
         let mut declared = Vec::new();
         for definition in cycle {
             declared.push(self.declare(definition)?);
@@ -216,7 +232,14 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
             .collect();
 
         let minted = match self.block(cycle, &declared) {
-            Ok(built) => self.filling.submit_ahead(&self.names, &built).minted,
+            Ok(built) => match suggestions {
+                Some(proofs) => {
+                    // Submit synchronously, so the suggestion stays with this proof and this thread.
+                    self.filling.settle(&self.names);
+                    proofs.during(|| self.filling.submit(&self.names, &built).minted)
+                }
+                None => self.filling.submit_ahead(&self.names, &built).minted,
+            },
             Err(refusal) => {
                 let names = declared.iter().flat_map(Declaring::all);
                 let names = Vec::from_iter(names.map(|(_, it)| it.clone()));

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and refuses a
 // value that a tactic chooses in `specs/` and a name with two meanings, but not in `lemmas/`.
-// An error's words depend on whether the compiler wrote what is at fault. `misread` is new.
+// An error's words depend on whether the compiler wrote what is at fault. `misread` and `suggestions` are new.
 
 //! The result of a check.
 
@@ -49,6 +49,7 @@ pub(crate) struct Accepted {
     pub(crate) interface: Vec<u8>,
     pub(crate) computed: Vec<Vec<u8>>,
     pub(crate) described: Vec<String>,
+    pub(crate) suggestions: Vec<String>,
 }
 
 impl Report {
@@ -76,6 +77,11 @@ impl Report {
     /// one with its body.
     pub fn described(&self) -> Names {
         Names(self.0.as_ref().map_or(Vec::new(), |it| it.described.clone()))
+    }
+
+    /// A summary and the arithmetic proofs of this check, if asked for and if the whole check passed.
+    pub fn suggestions(&self) -> Names {
+        Names(self.0.as_ref().map_or(Vec::new(), |it| it.suggestions.clone()))
     }
 
     pub fn error_count(&self) -> usize {

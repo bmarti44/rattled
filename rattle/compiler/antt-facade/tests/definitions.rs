@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a test of tactics in a clause, and one of `only`.
+// Changed by the Rattled project: tests of tactics in a clause, `only` and suggested arithmetic proofs.
 
 //! Generated data types, recursion and levels, as an author's file sees them.
 
@@ -511,4 +511,233 @@ fn a_term_keeps_its_last_node_however_many_it_has() {
         };
         assert!(is_accepted(nodes - 3) && !is_accepted(0), "{nodes}");
     }
+}
+
+fn arithmetic_folder() -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!(
+        "antt-arithmetic-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&folder).unwrap();
+    folder
+}
+
+/// Each call has its own folder. An earlier check passes only the arithmetic proofs that it wrote.
+fn arithmetic_proofs(
+    suggestions: Option<&[u8]>,
+    edited: u128,
+    opaque: bool,
+    exported: bool,
+) -> antt_facade::Report {
+    arithmetic_check(suggestions, edited, opaque, exported, None)
+}
+
+fn arithmetic_check(
+    suggestions: Option<&[u8]>,
+    edited: u128,
+    opaque: bool,
+    exported: bool,
+    authored: Option<&str>,
+) -> antt_facade::Report {
+    let folder = arithmetic_folder();
+    let answers = path(&["Rattle", "demo", "crate", "answers"]);
+    let mut project = Project::default();
+    if let Some(text) = authored {
+        let mut files = Files::default();
+        files.add("Lib.antt", text, 2);
+        project.add_files(&path(&["Authored"]), files);
+    }
+    let mut module = Module::default();
+    let claim = |k| call(native("◌≤◌"), [Term::Number(k), Term::Local(0)]);
+    for (name, low, high) in [("stable", 10, 12), ("changed", edited, 5)] {
+        let ty = Term::pi("n", native("ℕ"), arrow(claim(high), claim(low)));
+        let call = Term::tactic("grind_qf", Fields::default());
+        let second = Term::tactic("omega", Fields::default());
+        let tactic = Term::tactic("first_of", fields([("", call), ("", second)]));
+        let proof = Term::lambda("n", Term::lambda("known", tactic));
+        module.define(name, ty, proof, opaque, 0);
+    }
+    if let Some(bytes) = suggestions {
+        project.suggest_proofs(&answers, bytes);
+    }
+    project.add_module(&answers, module);
+    let mut public = Module::default();
+    public.define("number", native("ℕ"), Term::Number(edited), false, 1);
+    project.add_module(&path(&["Public"]), public);
+    project.export(&path(&["Public"]));
+    if exported {
+        project.export(&answers);
+    }
+    let report = antt_facade::check(project, folder.to_str().unwrap(), 2);
+    std::fs::remove_dir_all(folder).unwrap();
+    report
+}
+
+#[test]
+fn suggestions_are_checked_on_the_new_questions() {
+    let first = arithmetic_proofs(Some(&[]), 3, true, false);
+    assert!(first.is_accepted(), "{:?}", first.error(0));
+    let recorded = first.suggestions();
+    let bytes = recorded.get(1).as_bytes();
+    assert!(bytes.starts_with(b"rattled arithmetic 1\n"));
+    assert!(recorded.get(1).lines().count() > 1, "{}", recorded.get(0));
+    let after = arithmetic_proofs(Some(bytes), 4, true, false);
+    let fresh = arithmetic_proofs(None, 4, true, false);
+    assert!(fresh.is_accepted(), "{:?}", fresh.error(0));
+    assert!(after.is_accepted(), "{:?}", after.error(0));
+    assert_ne!(fresh.interface(), first.interface());
+    assert_eq!(after.interface(), fresh.interface());
+    let result = after.suggestions();
+    assert!(!result.get(0).starts_with("arithmetic proofs used 0,"), "{}", result.get(0));
+    assert!(result.get(0).contains("refused 0,"), "{}", result.get(0));
+    assert!(!result.get(0).contains("unused 0,"), "{}", result.get(0));
+
+    // The old question has a valid proof. The new one has none.
+    let wrong = arithmetic_proofs(Some(bytes), 6, true, false);
+    let clean = arithmetic_proofs(None, 6, true, false);
+    assert!(!wrong.is_accepted() && !clean.is_accepted());
+    assert_eq!(clean.error(0).message(), wrong.error(0).message());
+    assert!(wrong.interface().is_empty() && wrong.suggestions().count() == 0);
+
+    // Valid format and the right keys, yet every sum names a nonexistent row. The solver
+    // must supply a new proof for each one and no reader can see the invalid one.
+    let mut invalid = String::from("rattled arithmetic 1\n");
+    for row in recorded.get(1).lines().skip(1) {
+        invalid.push_str(&format!("{} 256\n", row.split_once(' ').unwrap().0));
+    }
+    let corrected = arithmetic_proofs(Some(invalid.as_bytes()), 3, true, false);
+    assert!(corrected.is_accepted(), "{:?}", corrected.error(0));
+    let result = corrected.suggestions();
+    assert!(
+        result.get(0).starts_with("arithmetic proofs used 0,"),
+        "{}",
+        result.get(0)
+    );
+    assert!(!result.get(0).contains("refused 0,"), "{}", result.get(0));
+    assert_eq!(result.get(1).as_bytes(), bytes);
+    assert_eq!(corrected.interface(), first.interface());
+
+    // No suggestion goes to a transparent definition, or leaves as part of an interface.
+    let transparent = arithmetic_proofs(Some(bytes), 3, false, false);
+    assert!(transparent.is_accepted(), "{:?}", transparent.error(0));
+    assert_eq!(transparent.suggestions().get(1), "rattled arithmetic 1\n");
+    let visible = arithmetic_proofs(Some(bytes), 3, true, true);
+    assert!(!visible.is_accepted());
+    assert!(
+        visible.error(0).message().contains("held back"),
+        "{:?}",
+        visible.error(0)
+    );
+    assert_eq!(visible.suggestions().count(), 0);
+}
+
+#[test]
+fn suggestions_never_read_an_interface_or_source_as_proofs() {
+    let plain = arithmetic_proofs(None, 3, true, false);
+    assert!(plain.is_accepted(), "{:?}", plain.error(0));
+    assert_eq!(plain.suggestions().count(), 0);
+    for invalid in [
+        plain.interface(),
+        b"axiom pub wrong : 1 \xe2\x89\xa4 0\n",
+        b"rattled arithmetic 1\nshort 1\n",
+    ] {
+        let report = arithmetic_proofs(Some(invalid), 3, true, false);
+        assert!(!report.is_accepted());
+        assert!(
+            report
+                .error(0)
+                .message()
+                .contains("not a file of arithmetic proofs")
+        );
+        assert_eq!(report.suggestions().count(), 0);
+    }
+}
+
+#[test]
+fn suggestions_require_a_fresh_check() {
+    let folder = arithmetic_folder();
+    let earlier = arithmetic_folder();
+    let answers = path(&["Rattle", "demo", "crate", "answers"]);
+    for cache in [false, true] {
+        let mut project = Project::default();
+        if cache {
+            project.add_cache(earlier.to_str().unwrap());
+        } else {
+            std::fs::write(folder.join("previous"), b"kept").unwrap();
+        }
+        project.suggest_proofs(&answers, &[]);
+        let report = antt_facade::check(project, folder.to_str().unwrap(), 1);
+        assert!(!report.is_accepted());
+        assert!(report.error(0).message().contains("empty folder and no earlier caches"));
+        if !cache {
+            assert_eq!(std::fs::read(folder.join("previous")).unwrap(), b"kept");
+            std::fs::remove_file(folder.join("previous")).unwrap();
+        }
+    }
+    std::fs::remove_dir(folder).unwrap();
+    std::fs::remove_dir(earlier).unwrap();
+}
+
+#[test]
+fn suggestions_cannot_authorize_a_new_axiom() {
+    let first = arithmetic_proofs(Some(&[]), 3, true, false);
+    assert!(first.is_accepted(), "{:?}", first.error(0));
+    let recorded = first.suggestions();
+    let bytes = recorded.get(1).as_bytes();
+    let axiom = Some("axiom pub extra : ⊥\n");
+    let fresh = arithmetic_check(None, 3, true, false, axiom);
+    let offered = arithmetic_check(Some(bytes), 3, true, false, axiom);
+    assert!(!fresh.is_accepted() && !offered.is_accepted());
+    assert!(fresh.error(0).message().contains("Authored.extra"), "{:?}", fresh.error(0));
+    assert_eq!(offered.error(0).message(), fresh.error(0).message());
+    assert!(offered.interface().is_empty() && offered.suggestions().count() == 0);
+}
+
+#[test]
+fn suggestions_check_the_logic_from_its_texts() {
+    let source = arithmetic_folder();
+    let prior = arithmetic_folder();
+    let text = "axiom pub given : Unit {0}\n";
+    std::fs::write(source.join("Lib.antt"), text).unwrap();
+    let logic = || {
+        let mut project = Project::default();
+        project.add_folder("Selected", source.to_str().unwrap());
+        project.hold_folder("Selected", "Lib.antt", format!("{text}\0").as_bytes());
+        project.accept_axiom("Selected.given");
+        project
+    };
+    let mut project = logic();
+    project.check_whole("Selected");
+    let report = antt_facade::check(project, prior.to_str().unwrap(), 2);
+    assert!(report.is_accepted(), "{:?}", report.error(0));
+
+    // The ordinary theorem step takes the logic step's results. With suggestions the same
+    // records must come from this step's own check of the current texts.
+    let theorem = |with_suggestions: bool| {
+        let folder = arithmetic_folder();
+        let mut project = logic();
+        if with_suggestions {
+            project.check_whole("Selected");
+            let answers = path(&["Rattle", "demo", "crate", "answers"]);
+            project.suggest_proofs(&answers, &[]);
+        } else {
+            project.add_cache(prior.to_str().unwrap());
+        }
+        let mut files = Files::default();
+        files.add("Lib.antt", "from Selected use given\npub it : Unit {0}\nit = given\n", 0);
+        project.add_files(&path(&["Authored"]), files);
+        project.export(&path(&["Authored"]));
+        let report = antt_facade::check(project, folder.to_str().unwrap(), 2);
+        std::fs::remove_dir_all(folder).unwrap();
+        assert!(report.is_accepted(), "{:?}", report.error(0));
+        report.interface().to_vec()
+    };
+    let expected = theorem(false);
+    std::fs::remove_dir_all(&prior).unwrap();
+    let actual = theorem(true);
+    assert_eq!(actual, expected);
+    std::fs::remove_dir_all(source).unwrap();
 }

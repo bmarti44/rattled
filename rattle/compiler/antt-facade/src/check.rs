@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
+// One theorem step may ask for suggestions on arithmetic.
 
 //! Runs antt on a project.
 
@@ -173,6 +174,27 @@ fn run(
         let cache = cache.display();
         return Err(fail(format!("antt had a fault of its own in an earlier check; remove {cache}")));
     }
+    if project.suggestions.is_some()
+        && (!project.caches.is_empty()
+            || !std::fs::symlink_metadata(&cache).is_ok_and(|file| file.is_dir())
+            || !std::fs::read_dir(&cache).is_ok_and(|mut entries| entries.next().is_none()))
+    {
+        return Err(fail("arithmetic proofs need an empty folder and no earlier caches".to_string()));
+    }
+    let cache = if project.suggestions.is_some() && !project.whole.is_empty() {
+        // A folder's axiom must be the one the logic step checked. Run that step now,
+        // on this check's texts, without any interfaces, suggestions or earlier cache.
+        // AnTT keeps the two folders disjoint, one to read and one to write.
+        let fresh = || new_folder_in(&cache)
+            .map_err(|error| fail(format!("can't use {}: {error}", cache.display())));
+        let (folder, own) = (fresh()?, fresh()?);
+        let logic = project.take_logic();
+        run(logic, folder.clone(), threads, stack)?;
+        project.add_cache(folder.to_str().ok_or_else(|| fail("the cache path is not text".to_string()))?);
+        own
+    } else {
+        cache
+    };
     if let Some(name) = project.find_shadowing_folder() {
         return Err(fail(format!("a library can't be named `{name}`")));
     }
@@ -254,6 +276,12 @@ fn run(
     let (leaves, homes) = (attempt.leaves, project.exported_homes());
     let (modules, names, mut held) = (attempt.modules, attempt.names, attempt.checked);
 
+    if let Some((library, proofs)) = &project.suggestions
+        && proofs.counts()[0] > 0
+    {
+        // No reader of an interface is to see a suggested answer.
+        project.held_back.insert(library.clone(), BTreeSet::new());
+    }
     let held_back = std::mem::take(&mut project.held_back);
     drop(attempt.libraries);
     let roots = Vec::from_iter(modules.keys().chain(&project.whole));
@@ -265,6 +293,7 @@ fn run(
         reported_alone,
         computed: wanted,
         described,
+        suggestions,
         handles,
         axioms,
         ..
@@ -382,7 +411,13 @@ fn run(
     };
 
     intact()?;
+    let suggestions = suggestions.map_or_else(Vec::new, |(_, proofs)| {
+        let [used, refused, unused, saved] = proofs.counts();
+        let note = format!("arithmetic proofs used {used}, refused {refused}, unused {unused}, available {saved}");
+        vec![note, String::from_utf8(proofs.written()).expect("only numbers and words")]
+    });
     Ok(Accepted {
+        suggestions,
         interface,
         computed,
         described,

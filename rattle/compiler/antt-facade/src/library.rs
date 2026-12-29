@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a file knows whether it is from `lemmas/`, and a library gives all its files.
+// Changed by the Rattled project: a library gives all its files, including those of `lemmas/`,
+// and passes arithmetic proofs to generated answers.
 
 //! The libraries that antt gets from memory, each as a plug-in.
 
@@ -22,6 +23,7 @@ use antt_elab::plugin::Refusal;
 use antt_elab::plugin::Scope;
 use antt_elab::session::Child;
 use antt_elab::span::Span;
+use antt_elab::tactic::on_values::ours::Suggestions;
 
 use crate::HOST;
 use crate::module::Module;
@@ -37,6 +39,7 @@ pub(crate) type Roots = BTreeMap<String, BTreeSet<String>>;
 pub(crate) struct Library {
     pub(crate) name: String,
     pub(crate) source: Source,
+    pub(crate) suggestions: Option<Arc<Suggestions>>,
     /// Those of all the project's libraries.
     pub(crate) roots: Arc<Roots>,
     pub(crate) sum_of_roots: Sum,
@@ -59,6 +62,7 @@ impl Library {
         Library {
             name: name.to_string(),
             source,
+            suggestions: None,
             roots: Arc::default(),
             sum_of_roots: Sum::default(),
             sees: BTreeSet::new(),
@@ -71,6 +75,7 @@ impl Library {
         let mut library = Library::new(&name, Source::Interface);
         (library.roots, library.sum_of_roots) = (self.roots.clone(), self.sum_of_roots);
         library.sees = self.sees.clone();
+        library.suggestions = self.suggestions.clone();
         library.divide(pieces);
         library
     }
@@ -214,7 +219,7 @@ impl Plugin for Library {
         names: NameTable<'_, 't>,
     ) -> Result<(), Refusal> {
         match (self.generated_module(name), &self.source) {
-            (Some(module), _) => replay(module, &self.roots, filling, names),
+            (Some(module), _) => replay(module, &self.roots, filling, names, self.suggestions.as_ref()),
             (None, Source::Pieces(_)) => Ok(()),
             (None, _) => {
                 let message = format!("`{name}` isn't a generated module");

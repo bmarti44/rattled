@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe some of its definitions, and holds libraries back.
+// Changed by the Rattled project: a check can describe some of its definitions, hold libraries back,
+// and ask for suggestions on arithmetic subgoals.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -13,6 +14,8 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use antt_elab::session::RestedOn;
+use antt_elab::tactic::on_values::ours::Suggestions;
+use antt_text::hash::Sha256;
 
 use crate::check::hashed::Hashed;
 use crate::check::hashed::Texts;
@@ -92,6 +95,8 @@ pub struct Project {
     /// The layered modules that this one exports as they came.
     passed_on: BTreeSet<String>,
     pub(crate) records: Records,
+    /// Only for the generated answers of one theorem being proved.
+    pub(crate) suggestions: Option<(String, Arc<Suggestions>)>,
     pub(crate) libraries: Vec<Library>,
     pub(crate) exports: BTreeSet<String>,
     /// The libraries of which no later check may see anything but these definitions.
@@ -352,6 +357,14 @@ impl Project {
         project
     }
 
+    /// Just what the logic step gets. All the folders' texts are the ones held by this check.
+    pub(crate) fn take_logic(&mut self) -> Project {
+        let mut logic = self.folders_alone();
+        logic.greater_number = self.greater_number.clone();
+        logic.whole = std::mem::take(&mut self.whole);
+        logic
+    }
+
     /// Returns the bounds that a later check may need.
     pub(crate) fn divide_by_floor(&mut self, threads: usize) -> Floors {
         let mut floors = std::mem::take(&mut self.floors);
@@ -478,6 +491,23 @@ impl Project {
         }
     }
 
+    /// Use or record short arithmetic proofs only while checking the answers that this step
+    /// generated. An empty slice asks to record alone. The report of a successful check gives
+    /// what this check found. The caller starts with a fresh folder.
+    pub fn suggest_proofs(&mut self, path: &Path, bytes: &[u8]) {
+        let expected = matches!(path.names(), [root, _, own, last]
+            if root == "Rattle" && own == "crate" && last == "answers");
+        if !expected || self.suggestions.is_some() {
+            self.problems.push("only one library of answers can take arithmetic proofs".to_string());
+            return;
+        }
+        let input = (!bytes.is_empty()).then_some(bytes);
+        match Suggestions::read(input, |question| Sha256::digest(question).0) {
+            Ok(proofs) => self.suggestions = Some((path.0.join(JOINER), proofs)),
+            Err(message) => self.problems.push(message.to_string()),
+        }
+    }
+
     /// Tells each library how all their paths begin.
     pub(crate) fn share_roots(&mut self) {
         let mut roots = Roots::from([(BUILT_IN.to_string(), BTreeSet::new())]);
@@ -504,6 +534,12 @@ impl Project {
         let (sum, roots) = (Sum::of(&roots), Arc::new(roots));
         for library in &mut self.libraries {
             (library.roots, library.sum_of_roots) = (roots.clone(), sum);
+            if let Some((name, proofs)) = &self.suggestions
+                && library.name == *name
+                && matches!(library.source, Source::Module(_))
+            {
+                library.suggestions = Some(proofs.clone());
+            }
         }
     }
 
