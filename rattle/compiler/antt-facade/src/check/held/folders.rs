@@ -40,6 +40,11 @@ fn beside(output: &Path, more: &str) -> PathBuf {
 }
 
 impl Folders {
+    /// Only the output the host cleared for this step can receive the result.
+    pub(super) fn matches(&self, output: &str, writes_output: bool) -> bool {
+        self.output.as_os_str() == std::ffi::OsStr::new(output) && self.writes_output == writes_output
+    }
+
     /// Nobody can guess its name, and nobody else may enter. If the name is taken, that is an error.
     pub(super) fn beside(output: &str, writes_output: bool) -> Result<Folders> {
         let output = PathBuf::from(output);

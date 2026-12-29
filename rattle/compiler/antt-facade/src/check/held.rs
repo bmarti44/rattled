@@ -207,7 +207,11 @@ pub fn serve(output: &str, writes_output: bool, room: bool) -> bool {
         if place.is_none() {
             *place = Some(Steps::begin(output, writes_output)?);
         }
-        place.as_mut().expect("just begun").next()
+        let steps = place.as_mut().expect("just begun");
+        if !steps.folders.matches(output, writes_output) {
+            return Err("the output name or whether to write it changed between steps".into());
+        }
+        steps.next()
     });
     let stepped = match step {
         Ok(None) => return true,
