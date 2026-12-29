@@ -82,6 +82,11 @@ impl Looks {
         Looks::new(Keys::NONE, true)
     }
 
+    /// A session can need the names looked up by a failed load, for one last watch after it lets go.
+    pub fn quiet() -> Self {
+        Looks::new(Keys::NONE, false)
+    }
+
     pub fn keys(&self) -> Keys {
         self.keys
     }
