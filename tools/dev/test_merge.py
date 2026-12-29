@@ -21,9 +21,9 @@ JUDGE = "Judge: yes, Astra, it only adds a rule"
 PASSED = [("check", "success"), ("all tests", "success")]
 
 
-def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(INTENT,), checks=PASSED):
+def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(INTENT,), checks=PASSED, native=merge.NATIVE):
     jobs = {name for name, how in checks if how == "success"}
-    return " ".join(refusals(contains_main, files, taken_back, comments, jobs, checks))
+    return " ".join(refusals(contains_main, files, taken_back, comments, jobs, native, checks))
 
 
 class Refusals(unittest.TestCase):
@@ -127,6 +127,50 @@ class Refusals(unittest.TestCase):
             self.assertIn("all tests", refused(checks=few, files=["docs/x.md", file]))
         self.assertEqual(refused(checks=[*few, *PASSED], files=[code]), "")
 
+    def test_a_target_needs_its_own_machines(self):
+        mac, linux = merge.NATIVE
+        for file, asked in (
+            ("rattle/targets/aarch64-macos/plain-build/BUILD.bazel", {mac, linux}),
+            ("rattle/targets/os/macos/std/specs/Allows.antt", {mac}),
+            ("rattle/logic/macos/calls/src/Calls.antt", {mac}),
+            ("rattle/targets/aarch64-linux/tests/run.py", {mac, linux}),
+            ("rattle/targets/os/linux/BUILD.bazel", {linux}),
+            ("rattle/logic/linux/calls/src/Calls.antt", {linux}),
+            ("rattle/targets/cpu/arm64/BUILD.bazel", {mac, linux}),
+            ("rattle/targets/table.bzl", {mac, linux}),
+            ("rattle/compiler/backend/build/src/lib.rt", {mac, linux}),
+            ("rattle/bazel/rules.bzl", {mac, linux}),
+            ("rattle/tests/defs.bzl", {mac, linux}),
+            *((f"rattle/{name}", {mac, linux}) for name in ("BUILD.bazel", "MODULE.bazel", "MODULE.bazel.lock", ".bazelrc")),
+            ("antt/crates/antt-elab/src/artifact.rs", {mac, linux}),
+            (mac, {mac}),
+            (linux, {linux}),
+            ("rattle/targets/x86_64-linux/verdict.txt", set()),
+            ("rattle/compiler/typeck/src/lib.rt", set()),
+            ("rattle/library/std/src/fs.rt", set()),
+            ("rattle/library/std/BUILD.bazel", set()),
+            ("rattle/compiler/backend/README.md", set()),
+        ):
+            for passed in (set(), {mac}, {linux}, {mac, linux}):
+                said = refused(files=["docs/x.md", file], comments=[INTENT, JUDGE], native=passed)
+                missing = {workflow for workflow in merge.NATIVE if f"hasn't passed {Path(workflow).name}, for {file}" in said}
+                self.assertEqual(missing, asked - passed, f"{file} after {passed}: {said}")
+                self.assertEqual(bool(said), bool(missing), said)
+
+    def test_the_folders_that_ask_for_a_targets_machines_are_there(self):
+        """Or a folder that moves would no longer ask for them."""
+        files = merge.run("git", "ls-files").splitlines()
+        for workflow, asks in merge.NATIVE.items():
+            self.assertIn(workflow, files)
+            for folder in ("antt/", "rattle/bazel/", "rattle/compiler/backend/", "rattle/targets/cpu/", "rattle/targets/aarch64-"):
+                self.assertTrue(any(file.startswith(folder) and merge.re.match(asks, file) for file in files), folder)
+        targets = {file.split("/")[2] for file in files if file.startswith("rattle/targets/") and file.count("/") > 2}
+        self.assertEqual(targets, {"aarch64-linux", "aarch64-macos", "cpu", "os", "x86_64-linux"})
+        for system, workflow in (("macos", ".github/workflows/macos.yml"), ("linux", ".github/workflows/arm64-linux.yml")):
+            for folder in (f"rattle/targets/os/{system}/", f"rattle/logic/{system}/"):
+                found = [file for file in files if file.startswith(folder)]
+                self.assertTrue(found and all(merge.re.match(merge.NATIVE[workflow], file) for file in found), folder)
+
 
 class MovingMain(unittest.TestCase):
     def setUp(self):
@@ -170,17 +214,24 @@ class MovingMain(unittest.TestCase):
             self.assertEqual(merge.main("work"), 0)
         self.assertEqual(self.branches(), {"main": self.second})
 
-    def judge(self, commit, checks=PASSED, comments=(INTENT,), run_of=merge.OURS):
+    def judge(self, commit, checks=PASSED, comments=(INTENT,), run_of=merge.OURS, native=()):
         """What it asks a person for, and what it compares with when it checks the rules. Each answer has its own page."""
         run, said = merge.run, io.StringIO()
         github = {"comments": [[{"author_association": "OWNER", "body": body}] for body in comments]}
         jobs = [{"name": name, "conclusion": how} for name, how in checks]
         github["check-runs"] = [{"check_runs": [job]} for job in jobs]
-        github["runs"] = [{"workflow_runs": [{"id": 7, "path": path, "event": event}]} for path, event in run_of]
+        runs = [*((path, event, "success") for path, event in run_of), *native]
+        github["runs"] = [
+            {"workflow_runs": [{"id": 7, "path": path, "event": event, "conclusion": how}]} for path, event, how in runs
+        ]
         github["jobs"] = [{"jobs": [job]} for job in jobs]
 
         def without_github(*command):
-            return run(*command) if command[0] == "git" else json.dumps(github[command[-1].split("/")[-1].split("?")[0]])
+            if command[0] == "git":
+                return run(*command)
+            asked = command[-1].split("/")[-1].split("?")[0]
+            self.assertIn(commit, command[-1] if asked != "jobs" else commit, "it asks for another commit")
+            return json.dumps(github[asked])
 
         rules = mock.Mock(return_value=0)
         with mock.patch.multiple(merge, run=without_github, check=mock.Mock(main=rules)), contextlib.redirect_stdout(said):
@@ -224,6 +275,21 @@ class MovingMain(unittest.TestCase):
         self.assertEqual(self.judge(self.third)[0], "")
         for run_of in ((".github/workflows/other.yml", push),), ((check, "pull_request"), (tests, "pull_request")), ():
             self.assertIn("GitHub's check", self.judge(self.third, run_of=run_of)[0])
+
+    def test_only_a_whole_run_shows_a_target(self):
+        (self.clone / "antt").mkdir()
+        (self.clone / "antt/x.rs").write_text("new")
+        self.git("add", ".")
+        tip = self.commit("AnTT runs on each target")
+        self.git("reset", "--quiet", "--hard", self.third)
+        mac, linux = merge.NATIVE
+        whole = [(mac, "workflow_dispatch", "success"), (linux, "workflow_dispatch", "success")]
+        comments = [INTENT, JUDGE]
+        self.assertEqual(self.judge(tip, comments=comments, native=whole)[0], "")
+        for other in (("workflow_dispatch", "failure"), ("workflow_dispatch", None), ("push", "success")):
+            said = self.judge(tip, comments=comments, native=[whole[0], (linux, *other)])[0]
+            self.assertIn("hasn't passed arm64-linux.yml, for antt/x.rs", said)
+            self.assertNotIn("macos.yml", said)
 
     def test_a_reader_follows_links(self):
         (self.clone / "file").write_text("text\nof it")

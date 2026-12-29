@@ -30,6 +30,14 @@ TESTED = ("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/test
 # What a commit has to pass are jobs of these runs, which take the workflow's file from that commit. A check's name shows
 # nothing, since any job that may write checks can give any commit one of any name.
 OURS = ((".github/workflows/check.yml", "push"), (".github/workflows/tests.yml", "workflow_dispatch"))
+# All tests run programs on x86-64 only. These two run them on Macs and on ARM64 Linux, for hours, so they hold up only what
+# is about that system or what both share: how code is made for them, the ARM64 targets, which use each other's folders, the
+# Bazel rules and settings, and AnTT, which runs there too. After any other change they run on main, and a release needs both.
+SHARED = r"antt/|rattle/(bazel|compiler/backend|targets/(?!x86_64-|os/)|[^/]*bazel[^/]*$|tests/defs\.bzl$)"
+NATIVE = {
+    ".github/workflows/macos.yml": rf"{SHARED}|rattle/(targets/os|logic)/macos/",
+    ".github/workflows/arm64-linux.yml": rf"{SHARED}|rattle/(targets/os|logic)/linux/",
+}
 # What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
 # processors mean, how the compiler is built, how it asks for proofs and runs tests, what a verdict assumes, and what agents
 # are told to do. The front end isn't here, though a verdict takes its word for what the source says: nearly every change of
@@ -56,10 +64,11 @@ def pages(path, only=""):
 
 
 def passed(commit):
-    """The names of the jobs that a commit has passed in our own workflows."""
+    """The names of the jobs that a commit has passed in our own workflows, and those of NATIVE that it has passed as a whole."""
     runs = [one for page in pages(f"repos/{REPOSITORY}/actions/runs", f"&head_sha={commit}") for one in page["workflow_runs"]]
     ours = [f"repos/{REPOSITORY}/actions/runs/{one['id']}/jobs" for one in runs if (one["path"], one["event"]) in OURS]
-    return {job["name"] for jobs in ours for page in pages(jobs) for job in page["jobs"] if job["conclusion"] == "success"}
+    jobs = {job["name"] for jobs in ours for page in pages(jobs) for job in page["jobs"] if job["conclusion"] == "success"}
+    return jobs, {one["path"] for one in runs if one["event"] == "workflow_dispatch" and one["conclusion"] == "success"} & {*NATIVE}
 
 
 def content(commit, file):
@@ -80,9 +89,9 @@ def cited(commit):
     return {re.split("[.-]", path)[-1] for path in done.stdout.split()}
 
 
-def refusals(contains_main, files, taken_back, comments, jobs, checks):
-    """Why the commit can't go in, if anything. `jobs` has the names of those of ours that it has passed, and `checks` the name
-    and GitHub's conclusion of each check."""
+def refusals(contains_main, files, taken_back, comments, jobs, native, checks):
+    """Why the commit can't go in, if anything. `jobs` has the names of those of ours that it has passed, `native` the workflows
+    of NATIVE, and `checks` the name and GitHub's conclusion of each check."""
     said = dict(re.findall(r"^(Intent|Judge): (.*)$", "\n".join(comments), re.MULTILINE))
     if not contains_main:
         yield "it doesn't contain the newest main. Rebase it"
@@ -98,6 +107,11 @@ def refusals(contains_main, files, taken_back, comments, jobs, checks):
         yield "it hasn't passed GitHub's check, which begins when you push the branch"
     if any(file.startswith(TESTED) for file in files) and "all tests" not in jobs:
         yield "it hasn't passed all tests on GitHub. Run ./dev test"
+    for workflow, asks in NATIVE.items():
+        about = [file for file in files if file == workflow or (re.match(asks, file) and not file.endswith(".md"))]
+        if about and workflow not in native:
+            name = workflow.rpartition("/")[2]
+            yield f"it hasn't passed {name}, for {about[0]}. Run gh workflow run {name} --repo {REPOSITORY} --ref BRANCH"
     # A job is skipped if it has nothing to do for a change, or if one failed that it needs.
     yield from (f"on GitHub, {name} says {how or 'nothing yet'}" for name, how in checks if how not in ("success", "skipped"))
 
@@ -130,7 +144,7 @@ def judge(commit, change):
     comments = [c["body"] for page in pages(f"{about}/comments") for c in page if c["author_association"] == "OWNER"]
     # As pairs, since jobs of two workflows can share a name.
     checks = [(c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
-    found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, passed(commit), checks))
+    found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, *passed(commit), checks))
     if found:
         print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
     return not found and check.main(root=change, tests=False, since=main) == 0
