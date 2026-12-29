@@ -58,8 +58,10 @@ def apart(built, files):
 def chosen(found, commit, count):
     """As many programs with one variant as with several, if there are, in an order that only the commit gives."""
     order = sorted(found, key=lambda label: hashlib.sha256(f"{commit} {label}".encode()).digest())
-    several = [label for label in order if len(found[label]) > 1][: count // 2]
-    return several + [label for label in order if len(found[label]) == 1][: count - len(several)]
+    several = [label for label in order if len(found[label]) > 1]
+    one = [label for label in order if len(found[label]) == 1]
+    take = min(len(several), max(count // 2, count - len(one)))
+    return several[:take] + one[: count - take]
 
 
 def differences(built, kept, files):
@@ -70,8 +72,14 @@ def differences(built, kept, files):
 
 
 def alike(kept, files):
-    """Whether two of a program's files are the same, so that nobody could see them swapped."""
-    return len({hashlib.sha256((kept / it).read_bytes()).digest() for it in files.values()}) < len(files)
+    """Whether every executable is the same. Even with two alike a third can show a swap."""
+    return len({hashlib.sha256((kept / it).read_bytes()).digest() for it in files.values()}) == 1
+
+
+def target(path):
+    """A file's label, including at the top of the workspace."""
+    folder = path.parent.as_posix() if path.parent != Path(".") else ""
+    return f"//{folder}:{path.name}"
 
 
 def bazel(*words):
@@ -104,10 +112,10 @@ def main(count, *options):
         return "error: each program's variants are the same, so this would show nothing"
 
     targets = Path("twins-targets").resolve()
-    targets.write_text("\n".join(f"//{it.parent}:{it.name}" for files in every.values() for it in files.values()), encoding="utf-8")
+    targets.write_text("\n".join(target(it) for files in every.values() for it in files.values()), encoding="utf-8")
     bazel("build", "--noshow_progress", "--norun_validations", *options, "--define=twins=apart", f"--target_pattern_file={targets}")
     wrong = [line for files in every.values() for line in differences(built, KEPT, files)]
-    print(f"compared {sum(map(len, every.values()))} executables of {len(every)} programs, {len(same)} of these with two alike")
+    print(f"compared {sum(map(len, every.values()))} executables of {len(every)} programs, {len(same)} of these with all alike")
     print("\n".join(sorted(every)))
     return "\n".join(["error: a shared step made something else than separate ones", *wrong]) if wrong else 0
 

@@ -81,6 +81,21 @@ class Twins(unittest.TestCase):
     def test_a_program_whose_files_are_all_one_shows_nothing(self):
         self.assertIn("would show nothing", self.ran(shared=lambda files: dict.fromkeys(files, "same"))[0])
 
+    def test_another_level_still_shows_a_difference_when_two_are_alike(self):
+        def twice(files):
+            first, second, *others = files
+            return {first: files[first], second: files[first], **{it: files[it] for it in others}}
+
+        self.assertIn("tests/cat/cat.baseline differs", self.ran(shared=twice)[0])
+
+    def test_one_group_fills_the_sample_when_the_other_is_short(self):
+        several = {"//:cat": ["cat.o3", "cat.dev"]}
+        self.assertEqual(twins.chosen(several, "a", 1), ["//:cat"])
+        found = {**several, "//:sort": ["sort.o3", "sort.dev"], "//:words": ["words.o3"]}
+        self.assertCountEqual(twins.chosen(found, "a", 3), found)
+        self.assertEqual(twins.target(Path("cat.o3")), "//:cat.o3")
+        self.assertEqual(twins.target(Path("tests/cat/cat.o3")), "//tests/cat:cat.o3")
+
     def test_it_fails_if_the_second_build_had_no_step_for_each(self):
         self.assertIn("sort.baseline had no step of its own", self.ran(separate=False)[0])
 
@@ -119,6 +134,7 @@ class FullRun(unittest.TestCase):
         self.assertIn("--define=twins=together", tests.EVERYTHING)
         ran, compared = job.index('tools/ci/tests.py "$PART"'), job.index("tools/ci/twins.py ")
         self.assertLess(ran, compared)
+        self.assertLess(job.index("name: Keep the results", ran), compared)
         # Only a large machine gets `EVERYTHING`, and a failed comparison has to fail the job.
         step = job[job.rindex("- name:", 0, compared) : compared]
         self.assertIn("if: ${{ inputs.machine }}\n", step)
