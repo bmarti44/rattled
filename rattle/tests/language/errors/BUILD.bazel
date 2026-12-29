@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: one test expects another text for each target.
+# Changed by the Rattled project: one test expects the exact name of each of the three targets.
 
 load("//tests:defs.bzl", "errors_test")
 
@@ -22,6 +22,7 @@ errors_test(
     src = "target.rt",
     expected = select({
         "//targets:arm64_linux": "target-aarch64-linux.stderr",
+        "//targets:macos": "target-aarch64-macos.stderr",
         "//conditions:default": "target.stderr",
     }),
     deps = ["//library/core"],
