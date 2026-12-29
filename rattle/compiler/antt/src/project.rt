@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and gives
-// each error once, and a large module takes what an earlier check kept.
+// each error once, and a large module takes what an earlier check kept. A process can hold the crates below.
 
 //! What one check takes and gives.
 
@@ -255,6 +255,16 @@ impl Project {
         panics_only_if { AnttMayPanic }
     {
         facade::hold_folder(&mut self.raw, library, paths, bytes);
+    }
+
+    /// Keeps the folders and the interfaces for the steps of [`crate::serve`], and nothing else.
+    pub fn hold<level l>(&mut self)
+        logic l
+        ensures { (libraries_of {l}) self.new ≡ (libraries_of {l}) self.old }
+        total_if { bounds-end }
+        panics_only_if { AnttMayPanic }
+    {
+        facade::hold(&mut self.raw);
     }
 
     /// Checks all of a folder's library, and not only what is imported.

@@ -1,9 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a check can load before it knows its job.
 
 //! The checking loop. It keeps the import graph and the order, chooses the module whose turn comes, and does those steps of a module's task ([`super::task`]) that need the graph or the cache.
 
 use super::*;
+
+pub(super) mod parked;
 
 /// Elaborate every module of `graph` ONCE — or load it from its checked artifact when
 /// [`CheckOptions::cache`] holds a valid one (`crate::artifact`) — dependencies before
@@ -81,17 +84,7 @@ pub(super) fn elaborate_graph(
     let by_need_over_parts = graph.over_parts && graph.leave_unopened;
     let all_enters = by_need_over_parts && road.opens_all(opts);
     let opens_late = graph.leave_unopened && opts.by_statement && !all_enters;
-    let of_another_text = |m: &DepModule| {
-        m.unread.is_none()
-            && !m.is_part()
-            && (m.artifact.as_ref()).is_none_or(|file| file.head().source() != m.source_hash)
-    };
-    let room_for_files: usize = match graph.mods.iter().any(of_another_text) {
-        true => 128 << 20,
-        false => 0,
-    };
-    let made = (0..graph.mods.len()).filter(|&k| of_another_text(&graph.mods[k]));
-    let opened_at_once = opens_late.then(|| made.flat_map(|k| graph.wanted_at_once(k)).collect());
+    let (room_for_files, opened_at_once) = room_for(graph, opens_late);
     let mut importers_to_come = vec![0u32; graph.mods.len()];
     for &k in &graph.order[graph.admitted_upto..] {
         graph.imports(k).for_each(|i| importers_to_come[i] += 1);
@@ -246,6 +239,22 @@ pub(super) fn elaborate_graph(
             return it.ends(graph);
         }
     }
+}
+
+/// [`Checking::room_for_files`] and [`Checking::opened_at_once`], by the modules that are to be made.
+fn room_for(graph: &DepGraph, opens_late: bool) -> (usize, Option<Set<usize>>) {
+    let of_another_text = |m: &DepModule| {
+        m.unread.is_none()
+            && !m.is_part()
+            && (m.artifact.as_ref()).is_none_or(|file| file.head().source() != m.source_hash)
+    };
+    let room_for_files = match graph.mods.iter().any(of_another_text) {
+        true => 128 << 20,
+        false => 0,
+    };
+    let made = (0..graph.mods.len()).filter(|&k| of_another_text(&graph.mods[k]));
+    let opened_at_once = opens_late.then(|| made.flat_map(|k| graph.wanted_at_once(k)).collect());
+    (room_for_files, opened_at_once)
 }
 
 /// What the checking loop keeps from turn to turn. The graph is handed to each step beside it, so that a step can hold a module of the graph while it calls another.
@@ -660,6 +669,8 @@ struct Opens {
     all: bool,
     itself: bool,
     its_imports: bool,
+    /// not what the module reaches, but every module that the loop has come to
+    of_all: bool,
 }
 
 impl Opens {
@@ -667,6 +678,10 @@ impl Opens {
     const NOT_ITS_IMPORTS: Opens = Opens {
         its_imports: false,
         ..Opens::BY_NEED
+    };
+    const OF_ALL: Opens = Opens {
+        of_all: true,
+        ..Opens::NOT_ITS_IMPORTS
     };
     const ITSELF_ALONE: Opens = Opens {
         itself: true,
@@ -678,6 +693,7 @@ impl Opens {
             all,
             itself: false,
             its_imports: true,
+            of_all: false,
         }
     }
 }
@@ -1020,6 +1036,9 @@ impl<'a> Checking<'a, '_> {
             let why = A_CYCLE_MET_LATE.into();
             return Err(self.give_up(graph, k, crate::artifact::Refused::NothingAdmitted(why)));
         }
+        if let Road::Parked(parked) = self.road {
+            return self.parks(graph, parked);
+        }
         if let Some((mut front, unread)) = graph.front.take_if(|_| self.start_over.is_none()) {
             self.note_what_rests_on_a_hole();
             self.note_what_lies_over_a_file_in_part(graph);
@@ -1279,7 +1298,7 @@ impl<'a> Checking<'a, '_> {
             printed_here: match self.road {
                 Road::Printing { modules, .. } => m.is_built() && modules.contains(&m.text.name),
                 Road::Named(module, _) => module == m.text.name,
-                Road::Alone | Road::Gathering(_) => false,
+                Road::Alone | Road::Gathering(_) | Road::Parked(_) => false,
             },
             file_kept: None,
             checked_file: CheckedFile::NotFound,
@@ -4483,6 +4502,7 @@ impl<'a> Checking<'a, '_> {
             std::mem::take(&mut self.tasks),
             std::mem::take(&mut self.hands),
         ));
+        let came = (self.opts.tells_what_came).then(|| self.what_came(graph));
         self.completes_the_reports(graph);
         let left_behind = self.takes_back_what_it_made(graph).err();
         graph.kept_whole = Default::default();
@@ -4539,6 +4559,7 @@ impl<'a> Checking<'a, '_> {
             start_over: self.start_over,
             left_behind,
             came_upon: self.came_upon,
+            came,
             entry_paths: self.entry_paths,
             entry_limit: self.entry_limit,
             entry_unused: self.entry_unused,
@@ -5172,10 +5193,11 @@ impl<'a> Checking<'a, '_> {
             all,
             itself,
             its_imports,
+            of_all,
         }: Opens,
     ) -> Goes<()> {
         self.wants_the_loader(graph)?;
-        if graph.leave_unopened {
+        if graph.leave_unopened && !of_all {
             self.table
                 .by_need_mut()
                 .is_at_hand(&graph.mods[k].text.name);
@@ -5188,8 +5210,8 @@ impl<'a> Checking<'a, '_> {
                         (cache, &self.ranks.rank[..]),
                         (&self.done[..], self.builtins),
                     );
-                    let below =
-                        graph.to_open_for((k, its_imports), of, had, loader, &mut self.table);
+                    let whose = (k, its_imports, of_all);
+                    let below = graph.to_open_for(whose, of, had, loader, &mut self.table);
                     below.into_iter().chain(itself.then_some(k)).collect()
                 }
                 None => {
