@@ -2071,6 +2071,25 @@ esac
             taken = {name for name in names if any(fnmatch.fnmatch(name, one) for one in any_of)}
             self.assertTrue(taken and taken <= {*uploads[workflow]}, f"{workflow} takes {taken} by {pattern}")
 
+    def test_the_same_antt_key_is_used_to_find_it_and_to_keep_it(self):
+        folder = CI.parents[1] / ".github/workflows"
+        tests = (folder / "tests.yml").read_text(encoding="utf-8")
+        arm = (folder / "arm64-linux.yml").read_text(encoding="utf-8")
+        mac = (folder / "macos.yml").read_text(encoding="utf-8")
+        # A named trial fills the cache that the full run and the two cross builds can read.
+        for kind in ("antt", "image"):
+            self.assertEqual(tests.count(f"{kind}=$(tools/ci/compiler-inputs {kind})"), 2)
+            self.assertIn(f"{kind}=$(../../tools/ci/compiler-inputs {kind})", arm)
+            self.assertIn(f"{kind}=$(mac_inputs {kind})", mac)
+        self.assertEqual(tests.count('=antt-$antt"'), 2)
+        self.assertEqual(tests.count('=parts-$image"'), 2)
+        self.assertEqual(tests.count('earlier.py "antt-$antt"'), 2)
+        self.assertIn('earlier.py "antt-$antt"', arm)
+        self.assertIn('earlier.py "antt-$(tools/ci/compiler-inputs antt)"', mac)
+        for system, workflow in (("linux", arm), ("macos", mac)):
+            self.assertIn(f'earlier.py "antt-aarch64-{system}-$antt"', workflow)
+        self.assertIn('earlier "antt-$("$tools/compiler-inputs" antt)"', (CI / "get-compiler").read_text(encoding="utf-8"))
+
     def test_another_recipe_makes_another_compiler(self):
         hashes = set()
         with tempfile.TemporaryDirectory() as folder:
