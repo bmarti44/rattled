@@ -50,7 +50,8 @@ class Scripts(unittest.TestCase):
             workspace=build/work image=build/result musl=target quick=(quick)
             SECONDS=500
             same() { [ "$case" = warm ]; }
-            : "${BASHPID:=$}"
+            unset JOBS
+            : "${BASHPID:=$$}"
             renice() { :; }
             install() {
                 if [ "$1" = -D ]; then shift; fi
@@ -184,6 +185,8 @@ class Scripts(unittest.TestCase):
                 if case not in ("warm", "unavailable", "installing"):
                     self.assertEqual((root / "antt/installed").read_text(), "toolchain install\ntarget add target\n")
                     self.assertEqual((build / "built").read_text(), "built\n")
+                else:
+                    self.assertFalse((build / "built").exists())
                 if expected:
                     self.assertFalse((build / "result").exists())
                     continue
