@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A trial. BASE is batch 29, and the commit under test is the one below this one.
 set -uo pipefail
-BASE=4967c00641 HEAD_=$(git rev-parse HEAD~1) out=/tmp/out
+BASE=4967c00641 HEAD_=ee2cb249e6 out=/tmp/out
 mkdir -p $out
 echo "PROCESSOR $(lscpu | sed -n 's/^Model name: *//p'), $(nproc)"
 (cd antt && rustup toolchain install) || exit 1
