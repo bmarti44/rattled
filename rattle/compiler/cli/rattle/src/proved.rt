@@ -1,9 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a target may need another file than the linker's, or prove only the plain build. Then
-// `plain_executable` makes the program.
+// `plain_executable` makes the program. A verdict can write several executables of the program that it checked.
 
-//! Makes a proved program's executable. [`executable`] ensures that its bytes are built from the
+//! Makes a proved program's executables. [`executable`] ensures that its bytes are built from the
 //! verdict's crates, and [`write_built`] writes only such bytes. Two things are trusted: that what antt
 //! accepted (`WasChecked`) makes those `IsVerified`, or `IsVerifiedWith` routines whose bytes are
 //! `IsAssembled`, if its axioms hold; and the steps around that call.
@@ -18,7 +18,7 @@ ghost { from std.List use map };
 use crate::ids::Ids;
 use crate::{bodies, config, notes, plain};
 use backend::{Built, Config, Program, Retry};
-use cli::arguments::Arguments;
+use cli::arguments::{Arguments, Level};
 use cli::{disk, messages, mir_file};
 use codegen::BuildError;
 use object::Rope;
@@ -28,16 +28,25 @@ use runtime::RuntimeConfig;
 use std::fs::File;
 use std::io;
 
+/// Builds the program as each of `all` asks, and writes nothing before all are built. So the ids of every build are
+/// checked together.
 #[never_panics]
 #[unconfined]
-pub fn write_executable(
-    arguments: &Arguments<'_>,
+pub fn write_executables<level l>(
+    all: &[&Arguments<'_>],
     verdict: &Verdict,
     ids: Ids,
     config: RuntimeConfig,
     pool: &Pool,
-) -> Result<(), String> {
+) -> Result<(), String>
+where
+    l >= 1,
+    logic l
+{
     if plain::IS_THERE {
+        let &[arguments] = all else {
+            return Err(String::from("error: internal error: this target has one executable for a verdict"));
+        };
         let bytes = plain_executable::executable(arguments.output, verdict, config, pool)
             .map_err(|refused| plain::explained(arguments, &refused))?;
         ids.with_own()?;
@@ -51,10 +60,64 @@ pub fn write_executable(
         return disk::end_executable(arguments.output, file, &partial, outcome);
     }
 
-    let bytes = executable(arguments, verdict, config, pool)?;
+    let mut built = Vec::new();
+    'build: for &arguments in all {
+        let bytes = executable(arguments, verdict, config, pool)
+            .map_err(|message| about_twin(arguments, message))?;
+        built.push((arguments, bytes));
+    }
     ids.with_own()?;
+    'write: for (arguments, bytes) in &built {
+        write_one(arguments, bytes, verdict, config)?;
+    }
+    Ok(())
+}
+
+/// Says which of several executables a message is about.
+#[never_panics]
+fn about_twin(arguments: &Arguments<'_>, message: String) -> String {
+    if !arguments.has_twins {
+        return message;
+    }
+    let level = match arguments.level() {
+        Level::Dev => "by a dev build",
+        Level::O3 if arguments.is_whole_program => "with `-O3 --whole-program`",
+        Level::O3 => "with `-O3`",
+        Level::Baseline => "with `--baseline`",
+    };
+    format!("{message}\n  That is about {}, {level}. So this step writes none of its executables", arguments.output)
+}
+
+/// The `requires` are those of [`write_built`].
+#[never_panics]
+#[unconfined]
+fn write_one<level l>(
+    arguments: &Arguments<'_>,
+    bytes: &Rope,
+    verdict: &Verdict,
+    sizes: RuntimeConfig,
+) -> Result<(), String>
+where
+    l >= 1,
+    logic l
+    requires alone {
+        let it = verdict.now in
+        let config = record sizes { uses_avx512 = it.uses_avx512 } in
+        IsBuiltFrom it.limits config (map code_of it.crates) it.main bytes.now
+    }
+    requires with_routines {
+        let it = verdict.now in
+        IsBuiltWithRoutines it.assembly
+          (λ own. own)
+          it.limits
+          (record sizes { uses_avx512 = it.uses_avx512 })
+          (map code_of it.crates)
+          it.main
+          bytes.now
+    }
+{
     let (mut file, partial) = disk::begin_executable(arguments.output)?;
-    let outcome = write_built(&mut file, &bytes, verdict, config).map_err(|error| disk::cannot(
+    let outcome = write_built(&mut file, bytes, verdict, sizes).map_err(|error| disk::cannot(
         "write",
         arguments.output,
         &error,

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a target may have no optimizing generator.
+// Changed by the Rattled project: a target may have no optimizing generator, and a verdict for several executables makes
+// none that differs from its own step's.
 
 //! What the command line asks of the backend.
 
@@ -46,7 +47,7 @@ pub fn workers(
                 "this target has no optimizing generator yet, so only the library's intermediate code is optimized",
             )?;
         }
-        return workers_for_library(pool);
+        return workers_for_library(arguments.has_twins, pool);
     }
     let Generator::Optimizing = config.generator() else {
         return Ok(Vec::new());
@@ -88,12 +89,18 @@ pub fn workers(
     Ok(workers)
 }
 
-/// The build can do without them.
+/// The build can do without them, but one of several in a process could lack the room only for the others' sake.
 #[never_panics]
 #[unconfined]
-fn workers_for_library(pool: &Pool) -> Result<Vec<Worker>, String> {
+fn workers_for_library(has_twins: bool, pool: &Pool) -> Result<Vec<Worker>, String> {
     let workers = Worker::several(pool.threads().min(MAX_LIBRARY_WORKERS));
     if workers.is_empty() {
+        if has_twins {
+            return Err(String::from(
+                "error: the address space has no room for O3's tables, so this executable would differ from one of a \
+                 step for itself; raise the limit on it (ulimit -v), or leave out `--each`",
+            ));
+        }
         disk::note(
             "the address space has no room for O3's tables, so the library isn't optimized, and the \
              executable differs from one built with more room",
