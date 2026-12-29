@@ -546,6 +546,48 @@ END
     mv -f outer.saved-layouts outer.rtc
     rm -f only-code
 
+    # This time the object comes through a pipe. It stays there after the sole writer has left.
+    # A look for edits mustn't need a second writer, and must notice the replacement.
+    title='one writer for a built object in a watch'
+    mv outer.rts outer.saved-object
+    HOME=$PWD/code-only python3 - "$rattle" "${given[@]}" $(words) <<'END'
+import os, select, subprocess, sys
+
+_, compiler, *crates = sys.argv
+for mode in ([], ["--session-memory=1"]):
+    command = [compiler, "build", "--unproved", "--watch", "--threads=1", "--disk-cache=off",
+               *mode, "--crate-name", "app", "--output", "only-code", *crates]
+    os.mkfifo("outer.rts")
+    writer = subprocess.Popen(["sh", "-c", "exec cat outer.saved-object > outer.rts"])
+    child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
+    try:
+        writer.wait(timeout=60)
+        if writer.returncode != 0:
+            raise SystemExit("could not send the object")
+        def expect(answer):
+            if not select.select([child.stdout], [], [], 60)[0] or child.stdout.readline() != answer:
+                raise SystemExit(f"expected {answer!r} for the streamed object with {mode}")
+            if os.access("only-code", os.X_OK) != (answer == b"ok\n"):
+                raise SystemExit("the answer disagrees with the program left behind")
+
+        expect(b"ok\n")
+        open("empty-object", "wb").close()
+        os.replace("empty-object", "outer.rts")
+        expect(b"failed\n")
+        os.symlink("outer.saved-object", "valid-object")
+        os.replace("valid-object", "outer.rts")
+        expect(b"ok\n")
++    finally:
+        if child.poll() is None:
+            os.killpg(child.pid, 9)
+        child.wait()
+        writer.kill()
+        writer.wait()
+        os.unlink("outer.rts")
+END
+    mv outer.saved-object outer.rts
+    rm -f only-code
+
     at[app.names]=core,outer,low,mid,up
     title='a crate that is given as built'; check 1 app low mid up
     steps
