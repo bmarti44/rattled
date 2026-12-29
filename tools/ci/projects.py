@@ -241,7 +241,8 @@ def build_library(side, work, checkout):
     found = build(work / f"library-{side}", checkout, work, f"library-{side}")
     statuses = " ".join(result["status"] for result in found.values())
     print("library", side, statuses, "in", round(time.monotonic() - begun), "seconds", flush=True)
-    return all(map(is_good, found.values()))
+    # A second build is a note alongside the actual results. The retry still has to finish every target.
+    return any(label.startswith("//") for label in found) and all(is_good(it) for label, it in found.items() if label != TWICE)
 
 
 def drop_damaged(cache):

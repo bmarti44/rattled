@@ -843,6 +843,28 @@ class Scripts(unittest.TestCase):
             self.assertEqual(projects.TWICE in found, len(builds) == 2)
             self.assertEqual(found.get("bazelisk query"), {"status": "EXIT CODE 3"} if query else None)
 
+    def test_the_library_after_a_second_build(self):
+        good = {"//a:b": {"status": "BUILT"}, "//a:t": {"status": "PASSED"}}
+        retry = {projects.TWICE: {"status": "DONE"}}
+        for results, expected in [
+            (good, True),
+            ({**good, **retry}, True),
+            ({**good, **retry, "//a:t": {"status": "NO RESULT"}}, False),
+            ({**good, **retry, "bazelisk test": {"status": "KILLED TWICE"}}, False),
+            ({**good, **retry, "bazelisk query": {"status": "EXIT CODE 3"}}, False),
+            (retry, False),
+            ({}, False),
+        ]:
+            with (
+                self.subTest(results=results),
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(projects, "build", return_value=results),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                work = Path(folder)
+                (work / "rattle/tests/outside").mkdir(parents=True)
+                self.assertIs(projects.build_library("ours", work, work), expected)
+
     def test_a_project_is_fetched_again_if_github_does_not_answer(self):
         silent = subprocess.CalledProcessError(128, "git")
         for answers, tries in [([None], 1), ([silent, None], 2), ([silent, silent], 2)]:
