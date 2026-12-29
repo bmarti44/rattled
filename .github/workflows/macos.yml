@@ -11,9 +11,8 @@
 # GitHub runs five of our Macs at once, so this takes what earlier runs made from the same sources: the compiler for x86-64,
 # AnTT for both kinds of machine and the library for a Mac. The jobs `same-compiler`, `same-library` and `itself` make them
 # again beside the tests, and the run is red if one byte differs. AnTT's test programs run only if something of theirs has changed
-# since the last run on main, or if that isn't green, and each week. With `from_nothing`, on a tag, and if somebody starts all jobs
-# again, this takes nothing and runs everything. When a release calls it, it takes nothing either, and leaves out our tests of
-# programs and AnTT's, which a run of this workflow by itself has.
+# since the last run on main, or if that isn't green, and each week. In a release, with `from_nothing`, on a tag, and
+# if somebody starts all jobs again, this takes nothing and runs everything.
 
 name: macOS
 
@@ -468,10 +467,9 @@ jobs:
       - if: failure()
         run: '"$CRASHES"'
 
-  # The tests of our own that run a program. A release calls this workflow too, and doesn't wait for them.
+  # The tests of our own that run a program.
   tests:
     needs: library
-    if: github.workflow == 'macOS'
     strategy:
       fail-fast: false
       matrix:
@@ -530,7 +528,6 @@ jobs:
   # AnTT's test programs run if what they test or what runs them isn't as in the last run on main, or if that isn't green. A green
   # one ran them, or it had the same as one before that did. A Mac's own tools change too, so each week they run in any case.
   antt-changed:
-    if: github.workflow == 'macOS'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
