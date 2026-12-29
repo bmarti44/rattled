@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the unproved program runs without checks, since it rests on the compiler's proofs.
+# Changed by the Rattled project: the unproved program runs without checks, since it rests on the compiler's proofs. The
+# cases start from the logic as the build checked it.
 
 load("//bazel:logic.bzl", "logic_test")
 load("//bazel:rules.bzl", "rattle_binary")
@@ -77,10 +78,12 @@ logic_test(
         runfile("library/core"),
         runfile("compiler/proving/statements/tests/cases"),
     ],
+    checked_logic = "//bazel:checked_linux_logic",
     data = [
+        ":check",
         "//compiler/proving/statements/tests/cases",
         "//library/core:sources",
         "//library/core:specs",
     ],
-    program = ":check",
+    program = "cases.sh",
 )
