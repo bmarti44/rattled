@@ -316,7 +316,7 @@ jobs:
   before-a-merge:
     name: before a merge
     if: ${{ !cancelled() && !inputs.targets && inputs.machine }} # so it is red, not skipped, without a compiler
-    needs: [compiler, same-compiler] # with a compiler from other sources the tests would show nothing
+    needs: compiler # it asks for the end of same-compiler itself, or it might have to wait for a machine after that
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
