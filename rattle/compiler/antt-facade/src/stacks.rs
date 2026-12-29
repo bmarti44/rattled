@@ -81,6 +81,8 @@ fn over(held: u64) {
 fn held_to<T: Send + 'static>(limit: u64, work: impl FnOnce(StackBudget) -> T + Send + 'static) -> T {
     let on_thread = |_| work(StackBudget::at_thread_entry(STACK_BYTES));
     let thread = Builder::new().stack_size(STACK_BYTES);
+    #[cfg(all(test, target_os = "macos"))]
+    let thread = tests::stack_in_child(thread);
     match antt_meter::run(thread, antt_meter::resident_or_swapped, limit, over, on_thread) {
         Ok(outcome) => outcome.unwrap_or_else(|_| end_at_fault()),
         Err(why) => end_without_thread(&why),
@@ -190,6 +192,19 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use super::*;
 
+    const NO_THREAD: &str = "a_check_that_gets_no_thread_is_an_error";
+
+    // macOS refuses `ulimit -v`. Ask it for a stack larger than its address space in this one child.
+    // Thread creation itself has to fail, just as under the limit on Linux.
+    #[cfg(target_os = "macos")]
+    pub(super) fn stack_in_child(thread: Builder) -> Builder {
+        if std::env::var("ENDS").as_deref() == Ok(NO_THREAD) {
+            thread.stack_size(1usize << 56)
+        } else {
+            thread
+        }
+    }
+
     /// Runs `ends` in a process of its own, which is this file's `test` once more, under a shell's `limit`. It has to
     /// end with an error. Gives what it wrote to standard error.
     fn errors_of(test: &str, limit: &str, ends: impl FnOnce()) -> String {
@@ -201,7 +216,7 @@ mod tests {
         let mut command = std::process::Command::new("bash");
         command.args(["-c", &format!("{limit} exec \"$@\""), "bash"]).arg(own);
         command.args(["--exact", "--nocapture", "--test-threads=1", &format!("stacks::tests::{test}")]);
-        let done = command.env("ENDS", "1").output().unwrap();
+        let done = command.env("ENDS", test).output().unwrap();
         let errors = String::from_utf8(done.stderr).unwrap();
         assert_eq!(done.status.code(), Some(1), "{errors}");
         errors
@@ -236,7 +251,8 @@ mod tests {
 
     #[test]
     fn a_check_that_gets_no_thread_is_an_error() {
-        let errors = errors_of("a_check_that_gets_no_thread_is_an_error", "ulimit -v 1000000;", || watched(|_| ()));
+        let limit = if cfg!(target_os = "macos") { "" } else { "ulimit -v 1000000;" };
+        let errors = errors_of(NO_THREAD, limit, || watched(|_| ()));
         assert!(errors.contains("error: this check can't start a thread"), "{errors}");
     }
 }

@@ -160,7 +160,7 @@ pub mine : 1 ≤ 2
 mine = small
 ";
 
-const CASES: [&str; 15] = [
+const CASES: [&str; 16] = [
     "the first alone",
     "a second",
     "a third",
@@ -174,6 +174,7 @@ const CASES: [&str; 15] = [
     "one more library below",
     "a step that breaks off",
     "an old result in the way",
+    "an input in place of the result",
     "a step in another folder",
     "the process is killed",
 ];
@@ -267,6 +268,20 @@ fn main() {
         "an old result in the way" => {
             begin(checks(), 1);
             refused("an old result is in the way", CHANGES_AFTER);
+        }
+        "an input in place of the result" => {
+            begin(checks(), 1);
+            let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
+            assert!(!end.has_run());
+            if cfg!(target_os = "linux") {
+                assert!(end.said().contains("an old result is in the way"), "{}", end.said());
+                assert_eq!(DONE.load(Ordering::Relaxed), CHANGES_AFTER);
+                assert_eq!(std::fs::read_to_string(in_temp("made")).unwrap(), "input");
+                assert!(in_temp("made.cache").is_dir());
+            } else {
+                assert!(end.said().contains("only on Linux"), "{}", end.said());
+            }
+            assert!(left_beside().is_empty());
         }
         "a step in another folder" => {
             begin(checks(), 1);
@@ -480,13 +495,29 @@ extern "C" fn compares_none() -> bool {
 }
 
 extern "C" fn has_room() -> bool {
-    !(DONE.load(Ordering::Relaxed) == CHANGES_AFTER && is_now("an old result in the way"))
+    if DONE.load(Ordering::Relaxed) == CHANGES_AFTER {
+        if is_now("an old result in the way") {
+            // The host removed the theorem but couldn't remove a list beside it.
+            std::fs::remove_file(in_temp("made")).unwrap();
+            return false;
+        }
+        if is_now("an input in place of the result") {
+            // The host refuses before removing anything. The session may not remove the input for it.
+            return false;
+        }
+    }
+    true
 }
 
 extern "C" fn has_more() -> bool {
     let done = DONE.load(Ordering::Relaxed);
     // A copy that is there already mustn't have looked for it.
     std::fs::write(in_temp("job"), done.to_string()).unwrap();
+    if done == CHANGES_AFTER && is_now("an input in place of the result") {
+        std::fs::write(in_temp("input"), "input").unwrap();
+        std::fs::remove_file(in_temp("made")).unwrap();
+        std::fs::hard_link(in_temp("input"), in_temp("made")).unwrap();
+    }
     if done == CHANGES_AFTER && is_now("the library changes between two steps") {
         write_logic(TWO);
     }
