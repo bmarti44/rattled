@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: both programs share one crate and its proof.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -17,6 +18,7 @@ exports_files(["variants.sh"])
         interpret = False,
         o3 = o3,
         rust_deps = [],
+        same_crate_as = "assuming" if o3 else None,
         status = 42,
         whole_program = o3,
         deps = ["//tests/programs/assuming/numbers"],

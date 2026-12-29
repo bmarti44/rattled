@@ -498,7 +498,9 @@ _RUNTIME_CONFIG = {
     "table_space": attr.string(doc = "Room for the tables that generic code builds."),
 }
 
-_library = rule(implementation = _library_impl, attrs = _ATTRIBUTES)
+_library = rule(implementation = _library_impl, attrs = _ATTRIBUTES | {
+    "given": attr.string(doc = "What a program with foreign code gave its crate. One that has it as `same_crate_as` has to give the same."),
+})
 _binary = rule(
     implementation = _binary_impl,
     attrs = _ATTRIBUTES | _RUNTIME_CONFIG | _LEVEL | _FALLBACK | {
@@ -664,7 +666,8 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     if attributes.get("proved", True) != bool(foreign):
         fail("%s calls foreign code, so it needs either foreign `axioms` or `proved = False`" % name)
 
-    crate = name + ".crate"
+    first = attributes.pop("same_crate_as", None)
+    crate = (first or name) + ".crate"
     level = {key: attributes.pop(key) for key in _LEVEL if key in attributes} | _among(attributes, _FUEL)
 
     # Each crate builds its own objects, so only a verdict can take these.
@@ -673,7 +676,14 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
         fail("%s calls foreign code and isn't proved, so nothing would read its `profile`" % name)
     common = {key: attributes[key] for key in ["tags", "threads", "unchecked", "visibility"] if key in attributes}
 
-    _library(name = crate, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
+    # Only the first of the programs that are the same crate declares it.
+    given = str(sorted([(key, str(it)) for key, it in attributes.items() if key not in _FUEL and key not in ["tags", "threads", "visibility"]]) + [cc_deps, rust_deps])
+    if not first:
+        _library(name = crate, given = given, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
+    elif "fuel" in attributes:
+        fail("%s takes its code from %s, so it has no use for `fuel`" % (name, first))
+    elif (native.existing_rule(crate.removeprefix(":")) or {}).get("given") != given:
+        fail("%s doesn't give its crate what %s does above it, so they aren't the same crate" % (name, first))
 
     # A verdict does its own optimizing.
     _imports(name = name + ".imports", crate = crate, **(common | ({"unchecked": True} if foreign else level)))
