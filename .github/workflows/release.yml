@@ -273,6 +273,9 @@ jobs:
           cmp made "$kept"
 
   arm64:
+    permissions:
+      actions: read # a run on a branch takes what earlier ones built, but this doesn't
+      contents: read
     uses: ./.github/workflows/arm64-linux.yml
 
   same-compiler:

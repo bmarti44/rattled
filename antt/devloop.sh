@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the folder mathlib/ is gone, it runs tools/test_tools.py, Miri's
 # records hold the key that miri.sh gives, antt-meter's tests run in a release build too, and --part
-# runs a third of a whole run.
+# runs one of several parts of a whole run.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -12,8 +12,9 @@
 #   ./devloop.sh --landing     # an ordinary landing's gate: all but what "What --landing leaves out" below lists
 #   ./devloop.sh --landing --kernel   # the same, and the steps for a change to a kernel
 #   ./devloop.sh antt-terms   # one crate (--landing applies to it too)
-#   ./devloop.sh --part=N     # one of three parts of the whole run, for three machines: 1 has all but the audit builds
-#                              # and half of the test programs, 2 the other half, and 3 the audit builds (AUDITS below)
+#   ./devloop.sh --part=K/N   # part K of the whole run, for N machines, from 3 to 9: the last has the audit builds (AUDITS
+#                              # below), and the others share the test programs. The first has all other steps too.
+#                              # --part=K is K/3
 #   FMT_CHECK=1 ./devloop.sh   # reviewers: check formatting and Cargo.lock instead of rewriting them
 #
 # Steps, in the order of the log: the lock fits (under FMT_CHECK) -> fmt -> every debug-only check has its row -> docs/elaborator/codes/ is what the sources declare -> the editor's grammar matches the table of words -> the spelling is American -> the nesting floor's tool passes its own cases -> the tool that runs the tests passes its own cases -> the tool that pastes prints back passes its own cases -> the faults that tools/statement-faults plants still fit -> the faults that tools/match-faults plants still fit -> the tool that sweeps sketches passes its own cases -> the tool that makes long mismatches passes its own cases -> the tool that runs right texts under ladders of limits passes its own cases -> no `use` path below a library's root begins with a module of the library's top -> the other tools and scripts pass their tests -> the test programs are built -> clippy -D warnings -> the build with a second kernel compiles -> antt-elab with each of the two audits, and their tests -> the controls of the second reading -> antt-judge's tests in its three test builds -> the release profile compiles -> the crates that Rattle links compile as Rattle builds them -> antt-meter's tests in a release build -> the tests of API misuse with
@@ -68,14 +69,16 @@ echo "== build dirs: ${ISOLATED}"
 LANDING=""
 KERNEL=""
 PART=""
+PARTS=3
 CRATE=""
 for arg in "$@"; do
   case "$arg" in
     --landing) LANDING=1 ;;
     --kernel) KERNEL=1 ;;
-    --part=[123]) PART=${arg#*=} ;;
+    --part=[1-9]) PART=${arg#*=} ;;
+    --part=[1-9]/[1-9]) PART=${arg:7:1} PARTS=${arg:9} ;;
     -*)
-      echo "devloop.sh: unknown option $arg (there are three: --landing, --kernel and --part=1, 2 or 3)" >&2
+      echo "devloop.sh: unknown option $arg (there are three: --landing, --kernel and --part=K/N)" >&2
       exit 2
       ;;
     *)
@@ -89,6 +92,10 @@ for arg in "$@"; do
 done
 if [[ -n "$PART" && -n "$LANDING$KERNEL$CRATE" ]]; then
   echo "devloop.sh: --part is of the whole run, so it stands alone" >&2
+  exit 2
+fi
+if [[ -n "$PART" && ( "$PARTS" -lt 3 || "$PART" -gt "$PARTS" ) ]]; then
+  echo "devloop.sh: there is no part $PART of $PARTS: a whole run has 3 to 9" >&2
   exit 2
 fi
 if [[ -n "$CRATE" ]]; then SCOPE=(-p "$CRATE"); else SCOPE=(--workspace); fi
@@ -158,6 +165,8 @@ source tools/workspace/own-workspace.sh
 trap 'end_lanes; leave_own_workspace' EXIT
 own_workspace
 
+# What only reads the sources, and the tools' own tests. Of several parts, the first has it all.
+of_the_sources() {
 if [[ -n "${FMT_CHECK:-}" ]]; then
   echo "== Cargo.lock fits the manifests"
   cargo fetch --locked
@@ -247,6 +256,8 @@ python3 tools/own-library-paths/own_library_paths.py --check --beside port/cubic
 
 echo "== the tools and scripts that have no cases of their own pass their tests (tools/test_tools.py)"
 python3 tools/test_tools.py
+}
+[[ -n "$PART" && "$PART" != 1 ]] || of_the_sources
 
 # What the lanes do. The log reads as if they ran in a row.
 # (what of LANDING_SKIP applies to this run: all of it, or the named crate's entries)
@@ -269,7 +280,7 @@ the_tests() {
   # At most sixteen programs at a time: several gates may share a machine. DEVLOOP_TEST_POOL overrides.
   python3 tools/par-tests/par_tests.py run "$ISOLATED/test-programs.json" ${DEVLOOP_TEST_POOL:+--pool "$DEVLOOP_TEST_POOL"} \
     ${ELAB_CUT:+--without tools/par-tests/landing-skip-tests.txt} \
-    ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt} ${PART:+--share "$PART/2"}
+    ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt} ${PART:+--share "$PART/$((PARTS - 1))"}
 }
 the_recursion_audit() {
   echo "== every recursion checks the stack budget, is a loop, or is excused with a reason (tools/recursion-audit)"
@@ -357,14 +368,14 @@ fi
 if [[ -z "$LANDING" && ( -z "$CRATE" || "$CRATE" == antt-judge ) ]]; then
   AUDITS+=(the_judges_builds)
 fi
-for l in "${AUDITS[@]}"; do [[ "$PART" == [12] ]] || lane "$l" "$l"; done
-if [[ "$PART" == 3 ]]; then
+for l in "${AUDITS[@]}"; do [[ -n "$PART" && "$PART" != "$PARTS" ]] || lane "$l" "$l"; done
+if [[ "$PART" == "$PARTS" ]]; then
   for l in "${AUDITS[@]}"; do join "$l"; done
-  echo "devloop green — PART 3 OF 3: ${AUDITS[*]}"
+  echo "devloop green — PART $PART OF $PARTS: ${AUDITS[*]}"
   exit
 fi
 [[ -z "$PART" ]] || AUDITS=()
-if [[ "$PART" != 2 ]]; then
+if [[ -z "$PART" || "$PART" == 1 ]]; then
   lane clippy clippy
   lane release the_release_profile
   lane recursion-audit the_recursion_audit
@@ -378,9 +389,9 @@ SKIPS=()
 for s in "${APPLIES[@]}"; do SKIPS+=(--skip "$s"); done
 python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" "${SKIPS[@]}" -- "${SCOPE[@]}"
 lane tests the_tests
-if [[ "$PART" == 2 ]]; then
+if [[ -n "$PART" && "$PART" != 1 ]]; then
   join tests
-  echo "devloop green — PART 2 OF 3: half of the test programs"
+  echo "devloop green — PART $PART OF $PARTS: share $PART of $((PARTS - 1)) of the test programs"
   exit
 fi
 
@@ -647,7 +658,7 @@ echo "== the tool that mends private names in public types (tools/shown-private)
 python3 tools/shown-private/migrate.py --self-test
 
 GREEN="devloop green${CRATE:+ ($CRATE)}"
-[[ -z "$PART" ]] || GREEN+=" — PART 1 OF 3: all but the audit builds, with half of the test programs"
+[[ -z "$PART" ]] || GREEN+=" — PART 1 OF $PARTS: all but the audit builds, with share 1 of $((PARTS - 1)) of the test programs"
 if [[ -n "$LANDING" ]]; then
   GREEN+=" — LANDING RUN"
   [[ ${#APPLIES[@]} -eq 0 ]] || GREEN+=": left out test target(s) ${APPLIES[*]}"

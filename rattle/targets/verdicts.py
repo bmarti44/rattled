@@ -5,12 +5,16 @@
 """Builds each proved program of this repository with its verdict for the target of build/rattle, and compares what can't
 have one with the target's list.
 
-    targets/verdicts.py [ANSWERS]
+    targets/verdicts.py [ANSWERS [PART/PARTS]]
+    targets/verdicts.py --all TARGET ANSWERS...
 
 Bazel says which programs there are, so a new one is asked about too. All have to get a verdict but those in
 targets/TARGET/tests/no_verdict.txt, which gives the reason for each. It is an error if one of them gets a verdict now, or
 if the compiler gives another reason, or if fewer programs than the list says have a verdict. ANSWERS, a file, gets a line
 for each program, also when something fails.
+
+With PART/PARTS it asks only about the programs of that part, so that several machines can share the work. Then `--all`
+reads the answers of all parts, judges them again, and fails if a program has none or two, or if there are too few verdicts.
 
 It runs on Linux and starts no program. build/rattle has to be a compiler for the target without proofs, as
 targets/aarch64-linux/tests/whole.sh makes it. Only `verdict.sh` gives a verdict that counts: it takes a proved compiler and
@@ -22,9 +26,13 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RATTLE.parent / "tools/ci"))
+from tests import part_of  # noqa: E402
+
 COMPILER = RATTLE / "build/rattle"
 # Not the same program again at a fixed level, nor what a library's own verdict is built from.
 PROVED = """
@@ -151,33 +159,55 @@ def ask(options, found):
     found |= stopped | dict.fromkeys(done)
 
 
-def main(answers=None):
-    known = re.match(r"[^,]* for ([a-z0-9_]+-[a-z0-9]+),", said(COMPILER, "--version"))
-    if not known:
-        fail("build/rattle doesn't say which target it is for")
-    folder = RATTLE / "targets" / known[1]
-    options = re.search(r"^options: (.*)$", (folder / "verdict.txt").read_text(encoding="utf-8"), re.M)[1].split()
-    reasons, anywhere, least = exceptions((folder / "tests/no_verdict.txt").read_text(encoding="utf-8"))
+def listed(target):
+    """What the target's list says, and the programs to ask about. The third is what is wrong with the list."""
+    reasons, anywhere, least = exceptions((RATTLE / "targets" / target / "tests/no_verdict.txt").read_text(encoding="utf-8"))
     programs = sorted(bazel("query", PROVED, stdout=subprocess.PIPE, check=True).stdout.split())
     asked = [label for label in programs if not reasons.get(label, "").startswith(NEVER)]
     if len(asked) < least:
         fail(f"Bazel gives {len(asked)} programs to ask about, and at least {least} have a verdict by the list")
     wrong = [f"{label} is on the list and no proved program" for label in sorted({*reasons} - {*programs})]
+    return reasons, anywhere, least, asked, wrong
+
+
+def main(answers=None, which="1/1"):
+    known = re.match(r"[^,]* for ([a-z0-9_]+-[a-z0-9]+),", said(COMPILER, "--version"))
+    if not known:
+        fail("build/rattle doesn't say which target it is for")
+    options = re.search(r"^options: (.*)$", (RATTLE / "targets" / known[1] / "verdict.txt").read_text(encoding="utf-8"), re.M)
+    reasons, anywhere, least, asked, wrong = listed(known[1])
+    part, parts = map(int, which.split("/"))
+    asked = part_of(dict.fromkeys(asked, 1), [], part, parts)
 
     found = dict.fromkeys(asked, "nobody asked to the end")
     try:
-        ask(options, found)
+        ask(options[1].split(), found)
     finally:
         if answers:
             lines = (f"{label}\t{answer or 'verdict'}\n" for label, answer in found.items())
             Path(answers).write_text("".join(lines), encoding="utf-8")
+    return told(known[1], found, reasons, anywhere, least if parts == 1 else 0, wrong)
+
+
+def read_all(target, *files):
+    """Judges the answers of all parts together."""
+    reasons, anywhere, least, asked, wrong = listed(target)
+    lines = [line.split("\t", 1) for file in files for line in Path(file).read_text(encoding="utf-8").splitlines()]
+    times = Counter(label for label, _ in lines)
+    wrong += [f"{label} has {times[label]} answers" for label in sorted({*asked} | {*times}) if times[label] != (label in asked)]
+    found = {label: None if answer == "verdict" else answer for label, answer in lines}
+    return told(target, found, reasons, anywhere, least, wrong)
+
+
+def told(target, found, reasons, anywhere, least, wrong):
+    """Prints what is wrong, and whether anything is."""
     wrong += [it for label, answer in found.items() if (it := judged(label, answer, reasons, anywhere))]
     verdicts = [*found.values()].count(None)
     if verdicts < least:
         wrong.append(f"the list says that at least {least} programs have a verdict")
-    print(*wrong, f"{verdicts} programs have a verdict for {known[1]}, {len(wrong)} answers are wrong", sep="\n")
+    print(*wrong, f"{verdicts} of {len(found)} programs have a verdict for {target}, {len(wrong)} answers are wrong", sep="\n")
     return bool(wrong)
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]))
+    sys.exit(read_all(*sys.argv[2:]) if sys.argv[1:2] == ["--all"] else main(*sys.argv[1:]))

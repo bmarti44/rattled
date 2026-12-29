@@ -1237,6 +1237,7 @@ cp -r $here "$work/original"
 step logic core "${logic[@]}"
 # Its crates are sliced, so //tests/library/whole is the test that all of it links.
 for crate in $(below std) std; do build_crate $crate; done
+echo "The library took $SECONDS seconds"
 
 for fact in mapping_uses thread_uses; do
     if grep -aq $fact "$out/core.theorem" || ! grep -aq $fact "$out"/{heap,os,std}.theorem; then
@@ -1261,7 +1262,9 @@ in_copy() {
     out=$work/out
     trap 'rm -rf "$out"' EXIT # What a program adds can be large too.
 
+    local began=$SECONDS
     "check_$1"
+    echo "$1 took $((SECONDS - began)) seconds"
     touch "$work/passed"
 }
 
