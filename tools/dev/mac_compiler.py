@@ -17,12 +17,16 @@ from pathlib import Path
 import pinned
 
 
-def resolved(path):
+def resolved(path, *, strict=True):
     """A symlink loop is a failed check, including on Python 3.9 where it raises RuntimeError."""
     try:
-        return path.resolve(strict=True)
+        destination = path.resolve(strict=strict)
     except RuntimeError as trouble:
         raise ValueError(f"cannot resolve {path}: {trouble}") from trouble
+    # With a missing directory before "..", newer Python can leave a loop unresolved.
+    if not strict and destination.is_symlink():
+        raise ValueError(f"cannot resolve {path}: symlink loop")
+    return destination
 
 
 def copy_sources(tree, folder):
@@ -34,7 +38,7 @@ def copy_sources(tree, folder):
                 destination = resolved(source)
             except FileNotFoundError:
                 # A file the author removed can leave a relative link dangling. Copy the link as it is.
-                destination = source.resolve(strict=False)
+                destination = resolved(source, strict=False)
             if Path(os.readlink(source)).is_absolute() or not destination.is_relative_to(tree.root):
                 raise ValueError(f"{name} would lead out of the copy")
         elif not source.is_file():
@@ -107,8 +111,10 @@ def check(tree):
     failures = []
     try:
         seed = tree.root / "rattle/build/rattle"
-        if seed.is_symlink() and seed.exists():
-            seed = resolved(seed)
+        if seed.is_symlink():
+            # Give a dangling link the same advice as a missing compiler. Report a loop in its own right.
+            with contextlib.suppress(FileNotFoundError):
+                seed = resolved(seed)
         library = seed.with_name("rattle.dylib")
         if not seed.is_file() or not os.access(seed, os.X_OK) or not library.is_file():
             return ["--mac-compiler needs an executable rattle/build/rattle and its rattle.dylib beside it"]

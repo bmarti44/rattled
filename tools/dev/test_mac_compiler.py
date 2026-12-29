@@ -101,9 +101,13 @@ class Compiler(unittest.TestCase):
 
     def test_all_steps_use_the_same_temporary_output_base(self):
         bases = []
-        original = self.home / "read-only"
+        outside = self.home / "outside"
+        outside.mkdir()
+        original = outside / "read-only"
         original.write_bytes(b"outside")
         original.chmod(0o444)
+        outside.chmod(0o555)
+        self.addCleanup(outside.chmod, 0o755)
 
         def run(command, *, env, **_):
             wrapper = Path(shutil.which("bazelisk", path=env["PATH"]))
@@ -122,6 +126,7 @@ class Compiler(unittest.TestCase):
                 (package / "data").write_bytes(b"read only")
                 (package / "data").chmod(0o444)
                 (package / "link").symlink_to(original)
+                (package / "directory").symlink_to(outside, target_is_directory=True)
                 package.chmod(0o555)
                 package.parent.chmod(0o555)
             if command[-1] == "1/1":
@@ -147,6 +152,7 @@ class Compiler(unittest.TestCase):
         self.assertEqual(bases, [bases[0]] * 5 + [bases[-1]] * 5)
         self.assertNotEqual(bases[0], bases[-1])
         self.assertTrue(self.host.exists())
+        self.assertEqual(outside.stat().st_mode & 0o777, 0o555)
         self.assertEqual(original.stat().st_mode & 0o777, 0o444)
         self.assertEqual(original.read_bytes(), b"outside")
 
@@ -198,8 +204,16 @@ class Compiler(unittest.TestCase):
             link.unlink()
             link.symlink_to(link.name)
             with self.subTest(name=name):
-                self.assertIn(name, self.invoke(self.fail)[0])
+                message = self.invoke(self.fail)[0]
+                self.assertIn(name, message)
+                self.assertNotIn("needs an executable", message)
             link.unlink()
+
+    def test_a_loop_after_a_removed_directory(self):
+        link = self.root / "rattle/new.rt"
+        link.unlink()
+        link.symlink_to("gone/../new.rt")
+        self.assertIn("new.rt", self.invoke(self.fail)[0])
 
     def test_a_relative_link_to_a_removed_file(self):
         (self.root / "rattle/compiler/source.rt").unlink()
