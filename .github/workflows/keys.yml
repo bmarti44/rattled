@@ -5,26 +5,27 @@ on:
 permissions:
   contents: read
 jobs:
-  keys:
+  mapping:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
       - run: |
-          set -euo pipefail
-          out=$(mktemp -d); cp tools/ci/keys.py "$out/keys.py"
-          for each in before:4967c006419f904ef595e071ed8e54b12717d85d five:5a031e966e95cf4b936abaa7af27951d0246278a tip:2c33c247e395fb2407baa6e61e66159c0538db93; do
+          out=$(mktemp -d)
+          for each in before:4967c006419f904ef595e071ed8e54b12717d85d tip:2c33c247e395fb2407baa6e61e66159c0538db93; do
             name=${each%%:*}
             git checkout -q "${each#*:}"
-            mkdir -p rattle/build; echo none > rattle/build/rattle; chmod +x rattle/build/rattle # no step runs
-            echo "== $name: is all of //... analysed?"
-            (cd rattle; bazelisk build --nobuild --noshow_progress //... 2>&1 | tail -4)
-            python3 "$out/keys.py" "$name" "$out"
+            mkdir -p rattle/build
+            for file in rattle antt; do printf '#!/bin/sh\nexit 1\n' > rattle/build/$file; chmod +x rattle/build/$file; done # the steps fail
+            cd rattle
+            timeout 10m bazelisk build --keep_going --noshow_progress --//bazel:antt=//:build/antt //compiler/backend/abi/tables/tests/... //tests/library/... //tests/dialect/... > "$out/$name.log" 2>&1 || tail -2 "$out/$name.log"
+            (cd "$(bazelisk info bazel-bin 2>/dev/null)"; find . -name '*.repo_mapping' -type f | grep -v before_proofs | sort | xargs sha256sum) > "$out/$name"
+            cd ..
+            wc -l < "$out/$name"
+            bazelisk --version > /dev/null; (cd rattle; bazelisk clean > /dev/null 2>&1)
           done
-          echo "== with programs=early"
-          (cd rattle; bazelisk build --nobuild --noshow_progress --define=programs=early --norun_validations --output_groups=own_proofs //... 2>&1 | tail -4)
-          python3 "$out/keys.py" early "$out" --define=programs=early
-          for pair in "before five" "five tip" "before tip" "tip early"; do python3 "$out/keys.py" compare "$out" $pair; done
+          cmp "$out/before" "$out/tip" && echo "RESULT: each of these files has the same bytes"
+          cut -c1-64 "$out/tip" | sort | uniq -c | head
