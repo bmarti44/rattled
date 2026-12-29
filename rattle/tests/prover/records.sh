@@ -15,14 +15,7 @@ END
 mkdir -p "$work/session/saved"
 ln -s saved "$work/session/app.theorem.cache"
 coproc "$RATTLE" "${theorem[@]}" --incremental --misplace new:sure --output "$work/session/app.theorem" 2> "$work/session.errors"
-for line in 1 2 3 4 5; do
-  read -r -t 300 answer <&"${COPROC[0]}" || { cat "$work/session.errors"; exit 1; }
-  echo "$line: $answer"
-  if [ "$line" = 4 ]; then [ "$answer" = 'again:' ]; fi
-done
-[ "$answer" = 'failed, and --misplace changed new:sure' ]
-grep -F "can't empty $work/session/app.theorem.cache to check again" "$work/session.errors"
-heard=$(stat -c %s "$work/session.errors")
+interrupted '' ', and --misplace changed new:sure'
 rm "$work/session/app.theorem.cache"
 misplaced=', and --misplace changed nothing'
 edited 'another edit after an interrupted retry' 'x + 3' 'x +' '' '' failed
