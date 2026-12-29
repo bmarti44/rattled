@@ -9,3 +9,9 @@ logic_test(
     data = ["rattled-proofs.yml"],
     program = "check.py",
 )
+
+filegroup(
+    name = "example_files",
+    srcs = ["check.py", "rattled-proofs.yml"],
+    visibility = ["//tests/release:__pkg__"],
+)

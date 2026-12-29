@@ -23,13 +23,27 @@ fn main() -> u8 { low(12) }
 RT
 }
 
+# Run the exact build step of the example. It gets a fresh folder each time and never invokes GitHub.
+python3 -I "$top/examples/github/check.py" --show-build > build.sh
+mkdir -p home/.local/bin before after/incoming
+ln -s "$PWD/release/rattle-run" home/.local/bin/rattle-run
+
 program 'x + 1'
-"${run[@]}" --output first --save-proofs first.proofs systems
-[ "$(head -1 first.proofs)" = 'rattled arithmetic 1' ]
-[ "$(wc -l < first.proofs)" -gt 1 ]
-cp first.proofs incoming.proofs
+HOME=$PWD/home RUNNER_TEMP=$PWD/before GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main ARTIFACT='' bash build.sh
+proofs=before/out/next.proofs
+[ "$(head -1 "$proofs")" = 'rattled arithmetic 1' ]
+[ "$(wc -l < "$proofs")" -gt 1 ]
+cp "$proofs" after/incoming/next.proofs
 program 'x + 2'
-"${run[@]}" --output fresh systems
+HOME=$PWD/home RUNNER_TEMP=$PWD/after GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/1/merge ARTIFACT=1 \
+  bash build.sh 2> said || { cat said; exit 1; }
+grep -E 'arithmetic proofs used [1-9][0-9]*, refused 0,' said
+cmp after/out/checked after/out/fresh
+[ ! -e after/out/next.proofs ]
+
+# Also try the two options together and compare with the fresh build of the same edit.
+cp after/out/fresh fresh
+cp after/incoming/next.proofs incoming.proofs
 "${run[@]}" --suggested-proofs incoming.proofs --save-proofs next.proofs --output second systems 2> said ||
   { cat said; exit 1; }
 grep -E 'arithmetic proofs used [1-9][0-9]*, refused 0,' said
@@ -43,4 +57,4 @@ if "${run[@]}" --suggested-proofs incoming.proofs --save-proofs bad.proofs --out
 diff errors other
 if grep -q 'compiler bug' errors; then exit 1; fi
 for missing in fresh second bad.proofs "$XDG_CACHE_HOME/rattled/kept"; do [ ! -e "$missing" ]; done
-cmp first.proofs incoming.proofs
+cmp "$proofs" incoming.proofs

@@ -7,6 +7,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -168,4 +169,8 @@ if [[ ${3##*/} == "$FAULT" ]]; then echo different > "$3"; fi
 
 
 if __name__ == "__main__":
-    unittest.main(argv=[__file__])
+    if sys.argv[1:] == ["--show-build"]:
+        # The release's test runs this step with the real compiler. The installer and the GitHub calls stay out.
+        print(build, end="")
+    else:
+        unittest.main(argv=[__file__])

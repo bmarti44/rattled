@@ -55,6 +55,7 @@ logic_test(
     data = [
         "//:rattle-run",
         "//bazel:release",
+        "//examples/github:example_files",
     ],
     program = "suggestions.sh",
     tags = ["manual", "cpu:4"],

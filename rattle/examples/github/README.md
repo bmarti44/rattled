@@ -68,4 +68,5 @@ cache from a previous run.
 
 `//examples/github:example_test` runs the selection and build steps with
 local records and an argument recorder. `//tests/release:suggestions_test`
-uses the compiler and library on a small edit and a broken contract.
+runs the same build step with the compiler and library on a small edit.
+It also checks a broken contract.
