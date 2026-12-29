@@ -4,15 +4,24 @@
 
 # rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]: proves a program of one
 # crate and runs it, without Bazel and without a network.
+# rattle-run --unproved --watch [--disk-cache=auto|on|off] [--session-memory BYTES] --output FILE PROGRAM: builds after each edit.
 # rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM: only tries to prove the functions whose names start so, and those that they call.
 #
 # PROGRAM is its root, such as hello.rt, or a folder with src/main.rt, and perhaps with specs/, proofs/ and lemmas/. The
 # file or the folder gives the crate its name.
+# A program of several crates is a folder with a file `crates`, and needs --unproved. That file has a line for each, those
+# below first: NAME=FILE,CRATE... has its root, seen from the folder, and the other ones that it names. The last one is the program.
 # With --unproved, nothing is proved. A program in Rattle's own dialect then checks its arithmetic on integers, its
 # indexes and its casts while it runs, and nothing else of what a proof would show. With --output, it is written there and
 # doesn't run. An old FILE is deleted before the build starts, whose own files lie beside it meanwhile, in .rattle-run.*,
 # and stay there if it is killed. With -O3 it is optimized, which takes longer. Like every build, this is a development
 # build: only verdict.sh gives a verdict that counts.
+#
+# With --watch it is a session: it goes on, and builds again each time that a source is saved. It runs nothing. After each build
+# it prints one line: `built, not proved`, or `failed` after the errors, and then there is no FILE. It ends with an interrupt.
+# It holds the program in memory, so an edit takes a moment. --session-memory limits that, as the compiler's --help says.
+# While it runs, .rattle-run.FILE.PROCESS lies beside FILE, so that nobody else puts a program there, and after a failed build
+# the compiler has the last program as FILE.partial.
 #
 # --only can stand there several times. A PREFIX has - for ::, as in lists-find. It also proves the functions that those
 # call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
@@ -21,7 +30,8 @@
 # also with -O3 after one without, since that only changes what comes after this proof. AnTT takes those again whose text and
 # all that they read is as it was, and no kernel checks them a second time. They lie in ~/.cache/rattled/kept, or below
 # $XDG_CACHE_HOME, and only you may have a right to that folder: whoever writes there can have a false contract accepted. With
-# --disk-cache=off it reads and writes none. `auto`, which it does by itself, and `on` are the same for now.
+# --disk-cache=off it reads and writes none. With `on`, an unproved build can also keep the inputs to code generation
+# for a program of several crates. By default only a session past its memory limit uses those files.
 #
 # It comes with a release, whose build/ has the compiler and the library. In a checkout, build/release has to be a link
 # to bazel-bin/bazel/release, which `bazel build //bazel:release` makes.
@@ -37,16 +47,22 @@ for it in 0 1 2; do [ -e "/dev/fd/$it" ] || eval "exec $it<> /dev/null"; done
 
 usage() {
   echo "usage: rattle-run [--unproved] [--disk-cache=auto|on|off] [-O3] [--output FILE] PROGRAM [ARGUMENT...]
+       rattle-run --unproved --watch [--disk-cache=auto|on|off] [--session-memory BYTES] --output FILE PROGRAM
        rattle-run [--disk-cache=auto|on|off] --only PREFIX [--explain] PROGRAM" >&2
   exit 2
 }
 
-proved=1 keeps=1 output='' level=() only=() explain=()
+proved=1 watch='' cache=auto output='' memory=() level=() only=() explain=()
 while [[ ${1:-} == --* || ${1:-} == -O* ]]; do
   case $1 in
     --unproved) proved= ;;
-    --disk-cache=auto | --disk-cache=on) keeps=1 ;;
-    --disk-cache=off) keeps= ;;
+    --watch) watch=1 ;;
+    --session-memory)
+      [ -n "${2:-}" ] || usage
+      memory=(--session-memory "$2")
+      shift
+      ;;
+    --disk-cache=auto | --disk-cache=on | --disk-cache=off) cache=${1#*=} ;;
     -O3) level=(-O3) ;;
     --explain) explain=(--explain) ;;
     --only)
@@ -63,6 +79,8 @@ while [[ ${1:-} == --* || ${1:-} == -O* ]]; do
   esac
   shift
 done
+keeps=1
+[ "$cache" != off ] || keeps=
 [ $# != 0 ] || usage
 program=$1
 shift
@@ -75,42 +93,132 @@ elif [ ${#explain[@]} != 0 ]; then
   echo "error: --explain needs --only" >&2
   exit 2
 fi
+if [ -n "$watch" ]; then
+  if [ -z "$output" ] || [ ${#level[@]} != 0 ] || [ ${#only[@]} != 0 ] || [ $# != 0 ]; then
+    echo "error: --watch builds after each edit and runs nothing, so it needs --output FILE, and takes no -O3, no --only and no argument of the program" >&2
+    exit 2
+  fi
+  [ -z "$proved" ] || { echo "error: --watch can't prove yet. With --unproved, it builds after each edit" >&2; exit 2; }
+elif [ ${#memory[@]} != 0 ]; then
+  echo "error: --session-memory needs --watch" >&2
+  exit 2
+fi
 
-root=$program
-if [ -d "$program" ]; then
+# A name without a source's extension can still refer to it. Check the file listing the crates and every root, including
+# those before the crate of main. A session also writes FILE.partial.
+keep_source() {
+  if [[ $output -ef $1 || -n $watch && $output.partial -ef $1 ]]; then
+    echo "error: $output isn't an ordinary file, or has the name of a source" >&2
+    exit 2
+  fi
+}
+
+root=$program of_program=()
+if [ -f "$program/crates" ]; then
+  if [ -n "$proved" ]; then
+    echo "error: $program/crates names several crates, and this proves only one. --unproved builds them, and Bazel proves them" >&2
+    exit 2
+  fi
+  keep_source "$program/crates"
+  while read -r line || [ -n "$line" ]; do
+    [[ -n $line && $line != \#* ]] || continue
+    if [[ ! $line =~ ^[[:alpha:]_][[:alnum:]_]*=[^,=]+(,[[:alnum:]_]+)*$ ]]; then
+      echo "error: $program/crates has the line \`$line\`, which isn't NAME=FILE,CRATE..." >&2
+      exit 2
+    fi
+    of_program+=("${line%%=*}=$program/${line#*=},core,std")
+    root=${line#*=} root=$program/${root%%,*}
+    [ -f "$root" ] || break
+    keep_source "$root"
+  done < "$program/crates"
+  [ ${#of_program[@]} != 0 ] || { echo "error: $program/crates names no crate" >&2; exit 2; }
+elif [ -d "$program" ]; then
   for root in "$program"/src/main.{rt,rs}; do [ ! -f "$root" ] || break; done
 fi
 [ -f "$root" ] || { echo "error: there is no file $root" >&2; exit 2; }
-if [[ $output == */ || $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output || $output -ef $root ]]; then
+keep_source "$root"
+if [[ $output == */ || $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output ]]; then
   echo "error: $output isn't an ordinary file, or has the name of a source" >&2
   exit 2
 fi
+
+# Neither the output nor a session's previous program may replace the compiler. Check before even leaving a marker.
 build=$(dirname -- "$(realpath -- "$0")")/build
 # In a checkout the compiler can be a link. The loader looks beside the executable, even if it has another name.
-# Report a broken link after clearing a previous program at a valid output name.
 rattle=$(realpath -- "$build/rattle" 2> /dev/null) || rattle=''
 dylib=$build/rattle.dylib
 [ -z "$rattle" ] || dylib=${rattle%/*}/rattle.dylib
-if [ -n "$output" ]; then
-  # The proof checks that its library stayed as it was, and the last move starts beside the output.
+keep_installation() {
+  local it library_path destination parent
   parent=$(dirname -- "$output")
+  # A broken link has no inode that -ef can compare.
   if [[ $parent -ef $build && (${output##*/} == rattle || ${output##*/} == rattle.dylib || ${output##*/} == release) ]] ||
-    [[ -L $dylib && $parent -ef ${dylib%/*} && ${output##*/} == rattle.dylib ]] ||
-    [[ $output -ef $0 || $output -ef $rattle || $output -ef $dylib || $output -ef $build/rattle.dylib ]] ||
-    { [ -d "$parent" ] && [ -d "$build/release" ] && library_path=$(realpath -- "$build/release") &&
-      destination=$(realpath -- "$parent") && [[ $destination/ == "$library_path/"* ]]; }; then
+    [[ -L $dylib && $parent -ef ${dylib%/*} && ${output##*/} == rattle.dylib ]]; then
     echo "error: choose an output outside the installed compiler and library" >&2
     exit 2
   fi
+  for it in "$0" "$rattle" "$dylib" "$build/rattle" "$build/rattle.dylib"; do
+    if [[ $output -ef $it || -n $watch && $output.partial -ef $it ]]; then
+      echo "error: choose an output outside the installed compiler and library" >&2
+      exit 2
+    fi
+  done
+  if [ -d "$parent" ] && [ -d "$build/release" ] && library_path=$(realpath -- "$build/release") &&
+    destination=$(realpath -- "$parent") && [[ $destination/ == "$library_path/"* ]]; then
+    echo "error: choose an output outside the installed compiler and library" >&2
+    exit 2
+  fi
+}
+
+# A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
+# leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
+# also claims the output, or a session could start between its check and the last rename.
+held=() work=''
+clean_up() {
+  local it
+  [ -z "$work" ] || rm -rf -- "${work:?}"
+  for it in ${held[@]+"${held[@]}"}; do rm -f -- "$it"; done
+}
+claim() {
+  local path use it other what
+  path=$(dirname -- "$1")/.rattle-run.$(basename -- "$1")
+  use='rattle-run --output'
+  [ -z "$watch" ] || use='rattle-run --watch'
+  (set -C; echo "$use" > "$path.$$")
+  held+=("$path.$$")
+  for it in "$path".*; do
+    other=${it##*.}
+    [[ -f $it && ! -L $it && $it == "$path.$other" && $other =~ ^[1-9][0-9]*$ && $other != "$$" ]] || continue
+    use=''
+    IFS= read -r use 2> /dev/null < "$it" || true
+    if kill -0 "$other" 2> /dev/null; then
+      what='a session with --watch'
+      [ "$use" != 'rattle-run --output' ] || what='a build'
+      echo "error: process $other is $what that writes $1, as $it says. If it is something else, delete that file" >&2
+      exit 2
+    fi
+    case $use in 'rattle-run --watch' | 'rattle-run --output') rm -f -- "$it" ;; esac
+  done
+}
+trap 'clean_up' EXIT
+if [ -n "$output" ]; then
+  keep_installation
+  claim "$output"
+  if [ -n "$watch" ]; then claim "$output.partial"; fi
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
 fi
-[ -f "$rattle" ] || { echo "error: there is no compiler at $build/rattle" >&2; exit 2; }
+# Even a broken compiler link must leave no previous program at a valid output path.
+if [[ -z $rattle || ! -f $rattle ]]; then
+  echo "error: there is no compiler at $build/rattle" >&2
+  exit 2
+fi
 # A build can change either link while this runs. So each step goes by the same paths.
 release=$(realpath -- "$build/release")
 name=$(basename -- "$(realpath -- "$program")")
 name=${name%.r[ts]}
 name=${name//-/_}
+if [ ${#of_program[@]} = 0 ]; then of_program=("$name=$root,core,std"); else name=${of_program[${#of_program[@]} - 1]%%=*}; fi
 
 hash=(sha256sum)
 command -v sha256sum > /dev/null || hash=(shasum -a 256)
@@ -167,6 +275,18 @@ keep_proofs() (
   rmdir lock
 ) 2> /dev/null
 
+# answers: says what the compiler's session answers. It ends with the session, however that ended.
+answers() {
+  local it
+  while read -r it; do
+    case $it in
+      ok) echo "built, not proved" ;;
+      *) echo "$it" ;;
+    esac
+  done
+  clean_up
+}
+
 # The compiler, which is two files on macOS, and all of the release, so that no file that a step reads can be missing here. A
 # proof looks at them before it reads any.
 tools=("$rattle" "$release")
@@ -183,19 +303,23 @@ if [ -n "$proved" ]; then
 fi
 read -ra library < "$release/crates"
 of_library=$release/library
-# The last step renames the finished file in its own folder.
-if [ -n "$output" ]; then
-  work=$(mktemp -d -- "$(dirname -- "$output")/.rattle-run.XXXXXX")
-else
-  work=$(mktemp -d)
+# The last step renames the finished file in its own folder. A session does that itself.
+if [ -z "$watch" ]; then
+  if [ -n "$output" ]; then
+    work=$(mktemp -d -- "$(dirname -- "$output")/.rattle-run.XXXXXX")
+  else
+    work=$(mktemp -d)
+  fi
 fi
-trap 'rm -rf -- "${work:?}"' EXIT
 
 if [ -z "$proved" ]; then
   crates=()
   for it in "${library[@]}"; do crates+=("$it=$of_library/$it.rti"); done
-  "$rattle" build --unproved ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" \
-    --library-crates "$(IFS=,; echo "${library[*]}")" "${crates[@]}" "$name=$root,core,std"
+  builds=("$rattle" build --unproved "--disk-cache=$cache" ${level[@]+"${level[@]}"} --crate-name "$name"
+    --library-crates "$(IFS=,; echo "${library[*]}")" "${crates[@]}" "${of_program[@]}")
+  # The session takes this process's place, so whatever ends this one ends that.
+  [ -z "$watch" ] || exec "${builds[@]}" --watch ${memory[@]+"${memory[@]}"} --output "$output" > >(answers)
+  "${builds[@]}" --output "$work/$name"
 else
   # sources PATH...: the .antt files at and below these, but no hidden ones, such as an editor's.
   sources() {
