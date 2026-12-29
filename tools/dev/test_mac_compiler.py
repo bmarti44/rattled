@@ -215,6 +215,34 @@ class Compiler(unittest.TestCase):
         link.symlink_to("gone/../new.rt")
         self.assertIn("new.rt", self.invoke(self.fail)[0])
 
+    def test_only_the_copied_rules_can_be_edited(self):
+        for name in ("rattle/bazel/rules.bzl", "rattle/tests/defs.bzl", "rattle/tests/other.bzl"):
+            path = self.root / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("rule")
+            path.chmod(0o444)
+            self.tree.names.return_value.append(name)
+        copy = self.home / "copy"
+        mac_compiler.copy_sources(self.tree, copy)
+        for name in ("rattle/bazel/rules.bzl", "rattle/tests/defs.bzl"):
+            self.assertEqual((copy / name).stat().st_mode & 0o777, 0o644)
+            (copy / name).write_text("edited")
+            self.assertEqual((self.root / name).read_text(), "rule")
+            self.assertEqual((self.root / name).stat().st_mode & 0o777, 0o444)
+        self.assertEqual((copy / "rattle/tests/other.bzl").stat().st_mode & 0o777, 0o444)
+
+    def test_a_relative_link_in_place_of_a_tracked_directory(self):
+        old = self.root / "rattle/compiler"
+        old.rename(self.root / "rattle/moved")
+        old.symlink_to("moved", target_is_directory=True)
+        self.tree.names.return_value.extend(("rattle/compiler", "rattle/moved/source.rt"))
+        for index in range(2):
+            copy = self.home / f"copy{index}"
+            mac_compiler.copy_sources(self.tree, copy)
+            self.assertEqual(os.readlink(copy / "rattle/compiler"), "moved")
+            self.assertEqual((copy / "rattle/new.rt").read_text(), "edited")
+            self.tree.names.return_value.reverse()
+
     def test_a_relative_link_to_a_removed_file(self):
         (self.root / "rattle/compiler/source.rt").unlink()
         mac_compiler.copy_sources(self.tree, self.home / "copy")
