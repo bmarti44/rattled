@@ -1274,6 +1274,36 @@ esac
                     status = run(script, SHA256=hashlib.sha256(content).hexdigest())
                     self.assertEqual(status == 0, right == content)
 
+    @unittest.skipUnless(shutil.which("zstd") and shutil.which("sha256sum"), "GitHub's machines have both")
+    def test_the_machines_of_a_night_get_the_same_tools(self):
+        text = (CI.parents[1] / ".github/workflows/random-tests.yml").read_text(encoding="utf-8")
+        methods, _, machines = text.partition("\n  machine:\n")
+        self.assertIn("SAMPLES: 4", methods)
+        self.assertIn('--runs_per_test="$SAMPLES" //tests/random/sample:app_interpreter_test', methods)
+        self.assertIn("SAMPLES: 1\n        run: *prepare", machines)
+        pack = methods.partition("        id: pack\n")[2].partition("        run: |\n")[2].partition("\n\n")[0]
+        unpack = (
+            machines.partition("TOOLS: ${{ needs.methods.outputs.tools }}")[2].partition("        run: |\n")[2].partition("\n\n")[0]
+        )
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            compiler = root / "tools/rattle"
+            compiler.parent.mkdir()
+            compiler.write_bytes(b"the compiler")
+            compiler.chmod(0o755)
+            env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": "output"}
+            bash = ["bash", "-eo", "pipefail", "-c"]
+            subprocess.run([*bash, pack], cwd=root, env=env, check=True)
+            checksum = (root / "output").read_text(encoding="utf-8").strip().removeprefix("tools=")
+            compiler.unlink()
+            for given in (checksum.replace(checksum[:64], "0" * 64), checksum):
+                ran = subprocess.run([*bash, unpack], cwd=root, env=env | {"TOOLS": given}, capture_output=True)
+                self.assertEqual(ran.returncode == 0, given == checksum)
+                self.assertEqual(compiler.exists(), given == checksum)
+            self.assertTrue(os.access(compiler, os.X_OK))
+            self.assertEqual(compiler.read_bytes(), b"the compiler")
+
     @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
     def test_the_archive_of_antts_tests_on_a_mac(self):
         with tempfile.TemporaryDirectory() as folder:
