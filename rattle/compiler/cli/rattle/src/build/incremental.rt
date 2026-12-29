@@ -234,7 +234,8 @@ impl Build {
         noted?;
         // Without a new request, a transfer may replace only the program of the last answer.
         // A failed helper has already reported the conflict. Wait for the next edit in that session.
-        if !is_asked && !session.may_take_over(arguments.output) {
+        // Without a thread to hear a line, keep waiting for it in the helper session.
+        if !is_asked && (!arguments.watches || !session.may_take_over(arguments.output)) {
             if let Some(build) = warm {
                 build.let_go(pool).retire();
             }
