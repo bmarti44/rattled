@@ -327,7 +327,7 @@ def main(group, which_part):
         long = rules.pop(LONG)
     options = []
     if group == "variants":
-        rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which_part}"]
+        rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which_part}", "--test_output=all"]
     elif SECONDS.exists():
         chosen = sorted(divide(seconds(rules), parts)[part - 1])
     else:
