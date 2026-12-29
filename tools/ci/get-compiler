@@ -61,7 +61,7 @@ finished() {
   recent "$with" && touch build/taken
 }
 
-earlier "antt-$("$tools/compiler-inputs" image)" build || true
+earlier "antt-$("$tools/compiler-inputs" antt)" build || true
 
 # The checksum is uploaded last, so a compiler that has one is complete.
 published=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
