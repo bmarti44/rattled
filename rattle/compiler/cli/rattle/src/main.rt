@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, `--version`, its maps
-// have fixed seeds, and a proof has no more threads than there are processors.
+// have fixed seeds, a proof has no more threads than there are processors, and a verdict can write several executables.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -30,7 +30,7 @@ mod refused;
 mod sources;
 mod testing;
 
-use cli::arguments::{Arguments, Level, Step, USAGE};
+use cli::arguments::{Arguments, Level, Step, USAGE, words_of_each};
 use cli::disk;
 use pool::{Pool, Started};
 use std::io::Write;
@@ -82,9 +82,25 @@ fn run() -> Result<(), String>
         return print(&format!("its prover: {}\n", antt::build().join("")));
     }
 
-    let mut arguments = Arguments::parse(&words)?;
+    let (first, others) = words_of_each(&words)?;
+    let mut arguments = Arguments::parse(&first)?;
+    arguments.has_twins = !others.is_empty();
+    let mut twins = Vec::new();
+    for words in &others {
+        let mut twin = Arguments::parse(words)?;
+        twin.has_twins = true;
+        twins.push(twin);
+    }
+    arguments.check_twins(&twins)?;
+
     disk::remove_old_output(arguments.output)?;
+    for twin in &twins {
+        disk::remove_old_output(twin.output)?;
+    }
     if !arguments.if_io_tests.is_empty() && !testing::has_io_test(&arguments.if_io_tests)? {
+        if arguments.has_twins {
+            return Err(String::from("error: a step with `--each` takes no `--if-io-tests`"));
+        }
         return disk::write(arguments.output, &[]);
     }
 
@@ -135,7 +151,7 @@ fn run() -> Result<(), String>
         Step::Verdict if arguments.image.is_some() => {
             proofs::conditional_verdict(&arguments, &pool)
         }
-        Step::Verdict => proofs::verdict(&arguments, &pool),
+        Step::Verdict => proofs::verdict(&arguments, &twins, &pool),
         Step::Interpret => interpret::run(&arguments),
         Step::Build => {
             build::build(&arguments, &pool, &started, most)?;

@@ -5,6 +5,8 @@
 // Where no theorem covers an executable, `verdict` says so, and its notes speak of proofs instead. A target may take no
 // optimized one. The theorem step can run again for each line of its standard input. It also compares the files that
 // two attempts read, including the contracts and the parts that they pass on.
+// A verdict can write several executables of the program that it checked, and leaves none after a failure.
+
 
 //! What each proving step reads and writes.
 
@@ -659,12 +661,23 @@ pub fn typing(arguments: &Arguments<'_>) -> Result<(), String>
 }
 
 /// antt compares the MIR in the theorems' files with what they prove.
+///
+/// `twins` ask for more executables of the same program. All that is proved, `arguments` says for them too.
 #[unconfined]
-pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+pub fn verdict(arguments: &Arguments<'_>, twins: &[Arguments<'_>], pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
     if plain::IS_THERE && !arguments.writes_mir {
         plain::check_level(arguments)?;
+        if !twins.is_empty() {
+            return Err(String::from(
+                "error: on this target a verdict has only one kind of executable, so leave out `--each`",
+            ));
+        }
+    }
+    let mut all = vec![arguments];
+    for twin in twins {
+        all.push(twin);
     }
     let (prover, known) = start(arguments)?;
     let (theorems, proved, ids) = read_theorems(arguments, &known, pool)?;
@@ -694,20 +707,46 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         note_space(runtime::HAS_VERDICT, config)?;
     }
 
-    list_axioms(arguments.output, &described)?;
-    if let Some(list) = left_out {
-        disk::write(&disk::left_out_beside(arguments.output), list.as_bytes())?;
-    }
-    let written = if arguments.writes_mir {
-        crate::proved::write_mir(arguments, verdict, ids)
-    } else {
-        crate::proved::write_executable(arguments, &verdict, ids, config, pool)
+    let written = match write_lists(&all, &described, left_out) {
+        Err(message) => Err(message),
+        Ok(()) if arguments.writes_mir => crate::proved::write_mir(arguments, verdict, ids),
+        Ok(()) => crate::proved::write_executables(&all, &verdict, ids, config, pool),
     };
-    if let Err(message) = written {
-        disk::remove_old_output(arguments.output)?;
-        return Err(message);
+    written.map_err(
+        |message|
+            panics_only_if { ⊥ }
+        { without_outputs(&all, message) },
+    )
+}
+
+/// What lies beside each executable.
+#[never_panics]
+#[unconfined]
+fn write_lists(
+    all: &[&Arguments<'_>],
+    descriptions: &[String],
+    left_out: Option<String>,
+) -> Result<(), String> {
+    list_axioms(all, descriptions)?;
+    if let Some(list) = left_out {
+        for it in all {
+            disk::write(&disk::left_out_beside(it.output), list.as_bytes())?;
+        }
     }
     Ok(())
+}
+
+/// Removes every output of a step that failed, and returns the message for it.
+#[never_panics]
+#[unconfined]
+fn without_outputs(all: &[&Arguments<'_>], mut message: String) -> String {
+    for it in all {
+        if let Err(other) = disk::remove_old_output(it.output) {
+            message.push('\n');
+            message.push_str(&other);
+        }
+    }
+    message
 }
 
 /// All the crates' layers, each crate's interface, and the ids that their steps made.
@@ -764,15 +803,17 @@ pub fn conditional_verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(),
     crate::hosted::write_executable(arguments, &verdict, ids, &described, pool)
 }
 
-/// This and the notes come before the executable, so that none is left without them.
+/// This and the notes come before the executables, so that none is left without them.
 #[never_panics]
 #[unconfined]
-fn list_axioms(executable: &str, descriptions: &[String]) -> Result<(), String> {
+fn list_axioms(all: &[&Arguments<'_>], descriptions: &[String]) -> Result<(), String> {
     if descriptions.is_empty() {
         return Ok(());
     }
     let list = axioms::list_of_logic(runtime::HAS_VERDICT, descriptions);
-    disk::write(&disk::axioms_beside(executable), list.as_bytes())?;
+    for it in all {
+        disk::write(&disk::axioms_beside(it.output), list.as_bytes())?;
+    }
     disk::note(list.trim_end())
 }
 
