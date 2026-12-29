@@ -1,15 +1,17 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Changed by the Rattled project: loaded_mach_header, own_mach_header and memory are new.
+// Changed by the Rattled project: copies, loaded_mach_header, own_mach_header and memory are new.
 
 //! The process-level system calls that std does not offer safely: an exit status in place of an abort where memory runs out
-//! ([`exit_where_memory_ran_out`]), no huge pages ([`no_huge_pages`]), an exit that runs nothing more ([`exit_now`]), two
+//! ([`exit_where_memory_ran_out`]), no huge pages ([`no_huge_pages`]), an exit that runs nothing more ([`exit_now`]), a copy of the process while its other threads sleep ([`copies`]), two
 //! questions about processes, and on macOS the headers of the running executable and of the file that this code is in
 //! ([`loaded_mach_header`], [`own_mach_header`]) and what the system says about memory ([`memory`]), where Linux has `/proc`. Each unsafe block carries its safety argument; nothing
 //! here touches antt's own data.
 #![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
+
+pub mod copies;
 
 /// End this process NOW with `code`: no destructors, no atexit handlers, no flushing beyond what
 /// the caller did. For a thread that must end the whole process (the watcher of what the process holds).

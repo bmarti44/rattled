@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: one more option.
+// Changed by the Rattled project: two more options.
 
 //! PRECISION of the per-declaration reuse rule (crate::incr::reuse): which
 //! declaration groups a second check elaborates again — the cached-versus-fresh oracle
@@ -65,6 +65,7 @@ impl Cache {
             keeps_files: |_| true,
             shows_goals: |_, _| true,
             lists_tactics: |_| false,
+            tells_what_came: false,
             interfaces: Default::default(),
             progress: None,
             places: None,

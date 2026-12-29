@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: one more option, and tests of parentheses.
+// Changed by the Rattled project: two more options, and tests of parentheses.
 
 //! The surface front end as the language server sees it (`ide`; `docs/tooling.md`): tokens
 //! colored by the resolution table — operator parts included — go-to-definition and hover from
@@ -5797,6 +5797,7 @@ fn recording_never_changes_a_verdict() {
         keeps_files: |_| true,
         shows_goals: |_, _| true,
         lists_tactics: |_| false,
+        tells_what_came: false,
         interfaces: Default::default(),
         progress: None,
         places: None,
