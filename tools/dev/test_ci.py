@@ -178,6 +178,7 @@ class Scripts(unittest.TestCase):
                 self.assertFalse((build / "timeout").exists())
                 if case in ("broken", "interrupt", "terminate"):
                     self.assertTrue((build / "image-ended").exists(), done.stderr)
+                    self.assertIn(b"Compiling antt-facade ", done.stderr)
                 if case in ("interrupt", "terminate"):
                     self.assertTrue((build / "checking-ended").exists(), done.stderr)
                 if case == "installing":
