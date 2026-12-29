@@ -340,11 +340,6 @@ jobs:
           rustup toolchain install
           cargo build --release --locked --bin antt
 
-      - name: Build and check the model
-        env:
-          ANTT_HOME: ${{ github.workspace }}/antt
-        run: tools/ci/measure.py model x86-model/env.sh x86-model/build_all.sh
-
       - name: Check the reference, which the build from source compiles the first compiler with
         run: tools/ci/measure.py reference rattle/reference/check.sh
 
@@ -356,6 +351,11 @@ jobs:
           cd "$RUNNER_TEMP/reference"
           status=0
           { tools/ci/measure.py reference-tests rattle/reference/tests/run.sh || status=$?; echo $status > ../status; } > ../log 2>&1 &
+
+      - name: Build and check the model
+        env:
+          ANTT_HOME: ${{ github.workspace }}/antt
+        run: tools/ci/measure.py model x86-model/env.sh x86-model/build_all.sh
 
       - name: Read the claims that a recheck compares with
         run: tools/ci/measure.py claims rattle/bootstrap/recheck/read-claims.sh
