@@ -1845,14 +1845,14 @@ async fn check_modules_once(
     )
     .await;
     // (nothing below goes by what the check began with, if it got its job later)
-    let (roots, opts, road) = match road {
+    let (roots, opts, road, preloaded) = match road {
         Road::Parked(parked) if let Some((roots, opts, loaded)) = parked.job() => {
             // The earlier job suggested these modules. Only paths from the new roots keep
             // their reports in its verdict. The rest go in opened_for_nothing below.
             graph.dropped.extend(0..loaded);
-            (roots, opts.clone(), Road::Alone)
+            (roots, opts.clone(), Road::Alone, loaded)
         }
-        _ => (roots, opts, road),
+        _ => (roots, opts, road, 0),
     };
     if more.is_some_and(held::More::has_handed_over) {
         return Ok(Ok(LibraryChecked::over(globals, table)));
@@ -2024,7 +2024,7 @@ async fn check_modules_once(
         sources_parsed: graph.mods.iter().filter(|m| m.was_parsed).count(),
         came,
         packs_unwritten,
-        imports: graph.with_its_imports(stood.imports),
+        imports: graph.with_its_imports(stood.imports, &idle[..preloaded]),
     }))
 }
 
