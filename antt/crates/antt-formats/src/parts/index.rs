@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a list's names are put together only where one is needed.
 
 //! The index of a part. It follows from the clusters and from the table that the part shows, and each entry is read where it lies.
 
@@ -550,11 +551,23 @@ impl<'b> Index<'b> {
 
     /// What the item `whole` is stated to rest on. `near`: as for [`Index::place`], if it is not 0.
     pub fn states(&self, whole: &str, near: &mut usize) -> Option<Digest> {
-        let rest = whole.strip_prefix(self.module)?.strip_prefix('.')?;
+        self.states_own(whole.strip_prefix(self.module)?.strip_prefix('.')?, near)
+    }
+
+    fn states_own(&self, rest: &str, near: &mut usize) -> Option<Digest> {
         if *near > 0 && self.bytes(Of::Names, *near - 1, 0) > rest.as_bytes() {
             *near = 0;
         }
         Some(self.hash(Of::Names, self.place(rest.as_bytes(), near)?))
+    }
+
+    /// [`Index::states`] of the item whose whole name is `of` and then `rest`, as a list has it. Where `of` is this part's
+    /// module, the name isn't put together.
+    pub fn states_listed(&self, of: &str, rest: &str, near: &mut usize) -> Option<Digest> {
+        if of != self.module {
+            return self.states(&[of, rest].concat(), near);
+        }
+        self.states_own(rest.strip_prefix('.')?, near)
     }
 
     /// The items whose whole names begin with `begin`, and what each is stated to rest on.
