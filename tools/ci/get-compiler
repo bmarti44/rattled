@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# get-compiler CHECKOUT [release|trial|finished] [LAST]: puts the compiler for a checkout's sources where its Bazel rules
+# get-compiler CHECKOUT [release|trial|finished|compare] [LAST]: puts the compiler for a checkout's sources where its Bazel rules
 # look for it, in rattle/build/rattle. It needs GH_TOKEN and GITHUB_REPOSITORY.
 #
 # If the workflow Compiler has published one for the same sources, this downloads it. If not, the newest published one
@@ -18,7 +18,8 @@
 # run if there is one, and nothing else, and doesn't run it. Another job makes the compiler again without `finished`, and the
 # run passes only if both have the same SHA-256. The bytes depend on the published compiler that built it, whose name is in
 # rattle/build/built-with, so that job names it as LAST. For both jobs it has to be one of the last two published, since an
-# older one may have a fault that has been mended.
+# older one may have a fault that has been mended. With `compare` that second job starts the image early if it can,
+# checking all the generated sources with the proof checker built from this checkout before it uses the image.
 
 # shellcheck disable=SC2154 # steps.sh sets image and musl
 
@@ -120,20 +121,79 @@ make_image() {
   install -D build/kept/image "$image"
 }
 
-echo "== the proof checker"
-if same build/inputs; then
-  install -D build/kept/antt build/cargo/release/antt
-else
-  cargo_builds_antt
+# Only a comparison tries the published AnTT on a changed source tree. It writes one table.
+# If that doesn't work we can start over with our own AnTT, as a release always does.
+begin_comparison() {
+  install build/kept/antt "$early/antt"
+  PATH="$PWD/$early:$PATH" generate_sources
+  bootstrap/mounts/generate.sh
+  compile_with_prover build/last build/stage2
+  mv build/compiler "$early/generated"
+}
+
+# build_image uses Cargo offline. Usually building AnTT has already fetched the crates.
+first_image() {
+  (cd ../antt && rustup toolchain install && rustup target add "$musl")
+  lay_out_image
+  local manifest=$PWD/$workspace/Cargo.toml
+  (cd ../antt && cargo fetch --manifest-path "$manifest" --target "$musl")
+  export CARGO_TARGET_DIR=$PWD/$early/target
+  build_image > "$early/log" 2>&1
+}
+
+ready=
+if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
+  early=$(mktemp -d build/compare.XXXXXXXX)
+  # A separate job keeps errexit in the steps even though we inspect the result of wait.
+  begin_comparison &
+  if wait "$!"; then
+    first_image &
+    building=$!
+    trap 'wait "$building" || true' EXIT
+    # The first crates need all four processors. The last crate and the link leave time for a second job.
+    # Cargo's progress is only a hint. A change to its wording can cost time, never a check.
+    until ! kill -0 "$building" 2>/dev/null || (( SECONDS >= 235 )) ||
+      grep -q 'Compiling antt-facade ' "$early/log" 2>/dev/null; do
+      sleep 1
+    done
+    (
+      renice -n 15 -p "$BASHPID" || true
+      JOBS=2 cargo_builds_antt
+      generate_sources
+    )
+    if wait "$building" && diff -r --brief "$early/generated" build/compiler; then
+      install -D "$early/target/$musl/release/image" "$image"
+      ready=yes
+      echo "The fresh AnTT reproduced the sources of the early image"
+    fi
+    trap - EXIT
+    if [ -f "$early/log" ]; then cat "$early/log"; fi
+  fi
+  if [ ! "$ready" ]; then
+    echo "Making stage 2 again, starting with the fresh AnTT"
+    [ ! -d build/compiler ] || mv build/compiler "$early/unconfirmed"
+    mv build/stage2 "$early/unused"
+    mkdir build/stage2
+  fi
+  rm -rf -- "$early"
 fi
-generate_sources
-bootstrap/mounts/generate.sh
 
-echo "Stage 2"
-compile_with_prover build/last build/stage2
+if [ ! "$ready" ]; then
+  echo "== the proof checker"
+  if same build/inputs; then
+    install -D build/kept/antt build/cargo/release/antt
+  else
+    cargo_builds_antt
+  fi
+  generate_sources
+  bootstrap/mounts/generate.sh
 
-echo "== the image"
-make_image
+  echo "Stage 2"
+  compile_with_prover build/last build/stage2
+
+  echo "== the image"
+  make_image
+fi
 
 # stage NUMBER BUILDER OPTION...
 stage() {
