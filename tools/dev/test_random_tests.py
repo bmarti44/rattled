@@ -684,6 +684,33 @@ class Explaining(unittest.TestCase):
         )
         self.assertEqual(random_tests.explain("(3..=3u8).fuse()", rust, ours), "")
 
+    def test_an_ended_iterator_dropped_before_its_guard(self):
+        source = (
+            "let mut x = std::iter::repeat_n(loud(2),2).take_while({|v| {  key(175, &v) == 1 } }).fuse();\n"
+            "let mut r = Guard(x).next();"
+        )
+        ours = (
+            "returned 0\nnew 2#1\n777: u16\n6\nclone #1\ncall 175 2#1001\ndrop #1001\ndrop #1\n4\n"
+            "false: bool\nNone: Option<Loud>\n0 live\n"
+        )
+        rust = ours.replace("drop #1\n4", "4\ndrop #1")
+        self.only_explains(
+            "RT11",
+            source,
+            ours,
+            rust,
+            ours.replace("drop #1\n", ""),
+            ours.replace("drop #1\n", "drop #2\n"),
+            ours.replace("drop #1001\ndrop #1", "drop #1\ndrop #1001"),
+            ours.replace("2#1001", "3#1001"),
+            ours.replace("None", "Some(2#1)"),
+            ours.replace("0 live", "1 live"),
+        )
+        self.assertEqual(random_tests.explain(source, rust, ours), "")
+        for word in (".fuse()", "Guard(x).next()", "175", "loud(2)", ",2)"):
+            self.assertEqual(random_tests.explain(source.replace(word, ""), ours, rust), "")
+        self.assertEqual(random_tests.explain(source.replace("== 1", "== 2"), ours, rust), "")
+
     def test_clones_that_are_passed_over(self):
         source = "let mut x = std::iter::repeat_n((loud(1),loud(1)),2).cycle().take(7).fuse(); x.count()"
         used = "clone #1001\nclone #1002\n{}drop #2001\ndrop #2002\n6: usize\n"
