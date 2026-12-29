@@ -211,15 +211,18 @@ def results(events, targets, ended):
 
 
 def failure_lines(lines):
-    """Keep the outer frames of a stack report. The last 40 lines alone can omit the measured size and its cause."""
+    return stack_report(lines, 160, 40) or lines[-40:]
+
+
+def stack_report(lines, limit, tail):
+    """Keep the outer frames and the reason for the last stack failure, even on a long path."""
     note = "note: the deepest stack, with the bytes from each call down:"
-    try:
-        start = lines.index(note, 0, -40)
-    except ValueError:
-        return lines[-40:]
-    if len(lines) - start <= 160:
-        return lines[start:]
-    return [*lines[start : start + 119], "...", *lines[-40:]]
+    for start in range(len(lines) - 1, -1, -1):
+        if lines[start] == note:
+            if len(lines) - start <= limit:
+                return lines[start:]
+            return [*lines[start : start + limit - tail - 1], "...", *lines[-tail:]]
+    return []
 
 
 def all_events(file):
