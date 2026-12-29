@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the tests of AnTT's overflow checks and of a proved crate's MIR are new,
-# and that of a proof that two programs share.
+# and those of a shared proof and the positional arguments of rattle_binary.
 
 load("//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 load("//tests:defs.bzl", "theorem_test")
@@ -38,13 +38,15 @@ BELOW = [
             tags = ["manual"],
             deps = [":below"],
         ),
+        # These five positional arguments predate uses_core. The fifth must still supply the foreign axiom.
         rattle_binary(
-            name = mode + "_foreign",
-            axioms = ["proved_foreign"] if proved else [],
-            cc_deps = [],
+            mode + "_foreign",
+            [":below"],
+            [],
+            None,
+            ["proved_foreign"] if proved else [],
             proved = proved,
             tags = ["manual"],
-            deps = [":below"],
         ),
         rattle_test(
             name = mode + "_tests",
