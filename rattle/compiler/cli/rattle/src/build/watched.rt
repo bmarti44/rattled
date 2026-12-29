@@ -98,7 +98,9 @@ impl Watch {
     /// have looked at. What it did look at then counts more than what the one before it found there.
     #[never_panics]
     pub fn take(&mut self, found: Found, came_to_its_end: bool) {
-        if came_to_its_end {
+        // A process can report a failure even before it has a thread to read any file.
+        // An empty report then tells nothing about which paths can still change.
+        if came_to_its_end && !found.looks.is_empty() {
             self.looks = BTreeMap::new();
         }
         self.is_torn = found.is_torn;
