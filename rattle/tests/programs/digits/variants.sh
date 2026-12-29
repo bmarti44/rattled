@@ -27,22 +27,25 @@ breaks() {
     restore
 }
 
-check_digits() {
+check_digits_core() {
     trial core
-    trial std
 
     breaks 'reading past spaces' core 'digits(text, most' 'digits(text.trim_ascii(), most' digits-read_decimal-returns
     breaks 'reading a number of any size' core 'digits(text, most' 'digits(text, u64::MAX' \
         digits-read_decimal-returns{,-clause-fits}
 
-    breaks "leaving the first digit out, so that 0 writes nothing" std 'split_at(start)' 'split_at(start + 1)' \
-        digits-push_decimal-returns
-    breaks 'a zero in front' std 'out.extend' "out.push(b'0'); out.extend" digits-push_decimal-returns
-
     breaks 'reading past spaces around hexadecimal digits' core 'digits(text, 16' 'digits(text.trim_ascii(), 16' \
         digits-read_hex_number-returns
     breaks 'reading a hexadecimal number of any size' core '16, most' '16, u64::MAX' \
         digits-read_hex_number-returns{,-clause-fits}
+}
+
+check_digits_std() {
+    trial std
+
+    breaks "leaving the first digit out, so that 0 writes nothing" std 'split_at(start)' 'split_at(start + 1)' \
+        digits-push_decimal-returns
+    breaks 'a zero in front' std 'out.extend' "out.push(b'0'); out.extend" digits-push_decimal-returns
 
     breaks "a byte's low half first" std 'high * 16 + low' 'low * 16 + high' digits-byte_of
     edit std/src/digits.rt 'while index <' 'while index + 1 <'
@@ -51,7 +54,9 @@ check_digits() {
     # This breaks `size` too, but the proof already fails at the invariant that the clause rests on.
     breaks 'one digit for a byte below 16' std 'out.push(digit_char(byte / 16));' \
         'if byte > 15 { out.push(digit_char(byte / 16)); }' digits-push_hex-loop-byte-preserved
+}
 
+check_digits_word() {
     # The bytes in the wrong order, and then a write one place too far.
     edit digits/word/src/main.rt 'from_be_bytes(copy' 'from_le_bytes(copy'
     refuses digits/word {known_word,word_at}-returns

@@ -4,9 +4,12 @@
 """How the tests on ARM64 are divided between machines, and what notices a test that no machine ran."""
 
 import copy
+import os
+import re
+import subprocess
 import unittest
 
-from test_without_verdicts import runner
+from test_without_verdicts import RATTLE, runner
 
 
 def part(group, number, once, every, threads=()):
@@ -89,6 +92,39 @@ class Parts(unittest.TestCase):
         # One that can't be cut has room beside it, unless it takes the whole machine.
         self.assertEqual(runner.lasts([(10, 10, False), (20, 5, False)]), 10)
         self.assertEqual(runner.lasts([(10, 10, True), (20, 5, False)]), 15)
+
+
+class Variants(unittest.TestCase):
+    """The test that divides its programs by itself."""
+
+    def setUp(self):
+        programs = RATTLE / "tests/programs"
+        text = (programs / "variants.sh").read_text(encoding="utf-8")
+        sources = re.findall(r'^source "\$scripts/(.*)"$', text, re.MULTILINE)
+        every = [text] + [(programs / name).read_text(encoding="utf-8") for name in sources]
+        self.names = [name for each in every for name in re.findall(r"^check_(\w+)\(\) ", each, re.MULTILINE)]
+        self.divides = re.search(r'^seconds=".*?^esac$', text, re.MULTILINE | re.DOTALL)[0]
+        self.seconds = re.search(r'^seconds="(.*?)"$', text, re.MULTILINE | re.DOTALL)[1].split()
+
+    def chosen(self, variants):
+        functions = "".join(f"check_{name}() {{ :; }}\n" for name in self.names)
+        command = ["bash", "-euo", "pipefail", "-c", f"{functions}{self.divides}\necho $programs"]
+        ran = subprocess.run(command, env=os.environ | {"VARIANTS": variants}, check=True, stdout=subprocess.PIPE, text=True)
+        return ran.stdout.split()
+
+    def test_each_program_is_in_one_part(self):
+        self.assertGreater(len(self.names), 50)
+        for parts in range(1, 6):
+            found = [self.chosen(f"{part}/{parts}") for part in range(1, parts + 1)]
+            self.assertEqual(sorted(name for names in found for name in names), sorted(self.names))
+        self.assertEqual(sorted(self.chosen("")), sorted(self.names))
+        self.assertEqual(self.chosen("hello"), ["hello"])
+
+    def test_the_longest_come_first_and_apart(self):
+        takes = dict(zip(self.seconds[::2], map(int, self.seconds[1::2]), strict=True))
+        self.assertEqual({*takes} - {*self.names}, set())
+        slowest = sorted(takes, key=lambda name: (-takes[name], name))[:3]
+        self.assertEqual([self.chosen(f"{part}/3")[0] for part in (1, 2, 3)], slowest)
 
 
 if __name__ == "__main__":
