@@ -451,7 +451,8 @@ impl<'a> Checking<'a, '_> {
             let name = &*module.text.name;
             // A lower step can have checked only part of a folder. The rest, including
             // files written to this job's own cache, still belong to the next job.
-            module.lies_below()
+            // A part in an interface has no file of its own.
+            (module.is_part() || module.lies_below())
                 && !module.was_parsed
                 && module.written_at.get().is_none()
                 && (plugins.of_module(name).is_none() || plugins.lack(name))
