@@ -27,11 +27,12 @@ use cli::arguments::{Arguments, DiskCache};
 use cli::cache::Note;
 use cli::disk;
 use driver::Scratches;
-use limits::{WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS, WORKER_STACK_BYTES};
+use limits::{MEMORY_PAUSE_MILLISECONDS, WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS, WORKER_STACK_BYTES};
 use object::Object;
 use pool::Pool;
 use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::thread::{self, Builder};
 use std::time::Duration;
 
@@ -62,13 +63,20 @@ pub fn run(
         let kept = Kept::new(it, arguments, scratches.share(), memory.clone(), build.turns.clone());
         build.crates.push(Some(kept));
     }
+    // Only those crates should hold the spare workspaces when the session lets go of them.
+    drop(scratches);
 
     let mut answered = None;
     if !memory.is_over()
         && let (DiskCache::On, None, Ok(starter)) = (arguments.disk_cache(), &reason, &starter)
         && let Some(session) = apart::Session::begin(arguments, starter)?
     {
-        answered = build.compile_meanwhile(session, arguments, listed, pool, memory, starter);
+        let (warm, replies) = build.compile_meanwhile(session, arguments, listed, pool, memory, starter)?;
+        let Some(held) = warm else {
+            return apart::run(arguments, starter, replies);
+        };
+        build = held;
+        answered = replies;
     }
     let outcome = build.serve(arguments, listed, pool, memory, &mut answered);
     let cleaned = build.executable.clean_up();
@@ -120,36 +128,57 @@ struct Build {
 }
 
 impl Build {
-    /// Compiles everything while processes answer each edit. It gives back what has answered, unless somebody waits for an
-    /// answer that no process has given.
+    /// Compiles everything while processes answer each edit. It gives back the build if it still fits, and what has
+    /// answered unless somebody waits for an answer that no process has given.
     #[never_panics]
     #[unconfined]
     fn compile_meanwhile(
-        &mut self,
+        mut self,
         mut session: apart::Session,
         arguments: &Arguments<'_>,
         listed: &[Crate<'_>],
         pool: &Pool,
         memory: &Memory,
         starter: &Starter,
-    ) -> Option<apart::Session> {
+    ) -> Result<(Option<Self>, Option<apart::Session>), String> {
         let (answering, turns) = (&mut session, self.turns.clone());
-        let is_asked = thread::scope(|scope| {
+        let done = AtomicBool::new(false);
+        let (finished, compiler) = (&done, thread::current());
+        let (mut warm, is_asked, noted) = thread::scope(move |scope| {
             // If the system refuses the thread, the next edit waits.
             let thread = Builder::new()
                 .stack_size(WORKER_STACK_BYTES)
-                .spawn_scoped(scope, move || answering.answer_meanwhile(arguments, starter, &turns, memory));
+                .spawn_scoped(scope, move || {
+                    let asked = answering.answer_meanwhile(arguments, starter, &turns, memory);
+                    finished.store(true, Relaxed);
+                    compiler.unpark();
+                    asked
+                });
             if arguments.watches {
                 self.take_changes(listed, pool);
             }
             // An error leaves no object, so the next build comes to it again.
             let _ = self.objects(arguments, listed, pool);
             self.turns.end();
-            thread.is_ok_and(|it| it.join())
+            // The reader can be waiting indefinitely for the next line. A measurement of the last step may
+            // still be on its way. Wake on the line itself, or in time to see the next measurement.
+            while thread.is_ok() && !arguments.watches && !finished.load(Relaxed) && !memory.is_over() {
+                thread::park_timeout(Duration::from_millis(MEMORY_PAUSE_MILLISECONDS));
+            }
+            let (warm, noted) = if memory.is_over() {
+                self.let_go(pool);
+                (None, disk::note(&farewell(arguments, memory, &None)))
+            } else {
+                (Some(self), Ok(()))
+            };
+            (warm, thread.is_ok_and(|it| it.join()), noted)
         });
-        // Files may have changed since this process read them.
-        round::look(listed, &mut self.crates, pool);
-        if is_asked { None } else { Some(session) }
+        noted?;
+        if let Some(build) = &mut warm {
+            // Files may have changed since this process read them.
+            round::look(listed, &mut build.crates, pool);
+        }
+        Ok((warm, if is_asked { None } else { Some(session) }))
     }
 
     /// It gives nothing if the session holds too much memory. Then the last build has no answer yet. If `answered` is
