@@ -82,6 +82,10 @@ END
 runs 0 hello "$(proved hello)" rattle-run hello.rt
 note="note: this build checks no proof, so no theorem covers it"
 runs 0 hello "$note" rattle-run --unproved hello.rt
+long=$(printf '%0255d' 0)
+rattle-run --unproved --output "$long" hello.rt
+runs 0 hello "" "./$long"
+rm "$long"
 
 # It gives the program that Bazel's rules give, with specs/ and proofs/.
 rattle-run --output copy programs/cat
@@ -266,7 +270,7 @@ timeout 90 head -n 1 replies > answers &
 reader=$!
 reply_file=replies session --disk-cache=off
 answers 1 "built, not proved"
-wait "$reader"
+wait "$reader" || fails "--watch: the reader did not get the first line"
 rm replies
 saves '""'
 for ((turn = 0; turn < 1200; turn++)); do
