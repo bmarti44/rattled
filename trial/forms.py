@@ -6,22 +6,22 @@
 Use the release folder with build/rattle and build/release. Use --busy only on a dedicated
 worker. It measures both quiet and busy runs. With --fixture, only check the source edits.
 Run 'small --series all' for changes to the program, its imports and its size, with two
-sessions and a fresh step over every text.
+sessions and a fresh step over every text. Separately, run 'large --series bodies' to
+time edits of one function in a large program without rebuilding all its siblings.
 """
 
 import argparse
-from contextlib import contextmanager
 import os
-from pathlib import Path
 import re
 import shutil
-from statistics import median
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-
+from contextlib import contextmanager
+from pathlib import Path
+from statistics import median
 
 SPEED = Path(__file__).resolve().parent.parent / "tools/ci/speed"
 BODY = "        x + 1\n"
@@ -84,7 +84,7 @@ exit 1
 """)
     wrapper.chmod(0o755)
     run = subprocess.run([copy / "rattle-run", "--disk-cache=off", "--output", seen / "made", source],
-                         env={**os.environ, "SEEN": str(seen)}, capture_output=True, text=True)
+                         env={**os.environ, "SEEN": str(seen)}, capture_output=True, text=True, check=False)
     if not (seen / "theorem").is_file():
         raise RuntimeError(f"could not get a theorem command: {run.stderr[-1200:]}")
     words = (seen / "theorem").read_text().split("\0")[:-1]
@@ -114,6 +114,17 @@ def new_folder(name, start=None):
     return folder
 
 
+def theorem_at(output, accepted):
+    """A refused step must have removed even a previous result in the same folder."""
+    if not accepted:
+        if output.exists() or output.is_symlink():
+            raise RuntimeError(f"{output}: a failed step left a theorem")
+        return b""
+    if output.is_symlink() or not output.is_file() or not output.stat().st_size:
+        raise RuntimeError(f"{output}: an accepted step left no ordinary theorem")
+    return output.read_bytes()
+
+
 def fresh(words, threads, start=None):
     folder = new_folder("fresh", start)
     words, output = words_in(folder, words, threads)
@@ -122,7 +133,7 @@ def fresh(words, threads, start=None):
     seconds = time.perf_counter() - began
     if done.returncode not in (0, 1):
         raise RuntimeError(f"compiler exited with {done.returncode}: {done.stderr[-1000:]}")
-    theorem = output.read_bytes() if done.returncode == 0 else b""
+    theorem = theorem_at(output, done.returncode == 0)
     return seconds, (done.returncode == 0, errors_of(done.stderr, folder), theorem)
 
 
@@ -146,7 +157,7 @@ class Session:
             print(f"THE SESSION ENDED: {word!r}, status {self.process.poll()}\n{new[-6000:]}")
             raise SystemExit(1)
         self.accepted = word == "ok"
-        theorem = self.output.read_bytes() if self.accepted else b""
+        theorem = theorem_at(self.output, self.accepted)
         return seconds, (word == "ok", errors_of(new, self.folder), theorem), new
 
     def ask(self):
@@ -216,7 +227,7 @@ def kept(words, threads, start):
     seconds = time.perf_counter() - began
     if done.returncode not in (0, 1):
         raise RuntimeError(f"compiler exited with {done.returncode}: {done.stderr[-1000:]}")
-    return seconds, (done.returncode == 0, errors_of(done.stderr, folder), output.read_bytes() if done.returncode == 0 else b"")
+    return seconds, (done.returncode == 0, errors_of(done.stderr, folder), theorem_at(output, done.returncode == 0))
 
 
 def ours_now():
@@ -261,7 +272,7 @@ def alone(text, source, words, threads):
         session.at_rest()
         rest = ours_now()
 
-        def steps():
+        def steps(session=session):
             for number in (901, 902, 903):
                 source.write_text(text.replace(BODY, f"        x + {number}\n"))
                 session.ask()
@@ -315,16 +326,20 @@ def edits(text, source, words, threads, rounds):
         times = {}
         for turn in range(rounds):
             for moment, wait in (("ready", None), ("1 s after", 1), ("at once", 0)):
+                # Each session sees the same edits in the same order. Alternate which goes first.
+                number += 1
+                changed = edit(number)
                 order = list(sessions.items())
                 for what, session in order if turn % 2 else reversed(order):
                     session.at_rest()
                     if wait is not None:
                         # (an answer comes first, and the time is counted from it)
                         source.write_text(text.replace(BODY, f"        x + {number + 1000}\n"))
-                        session.ask()
+                        _, before, _ = session.ask()
+                        if not before[0]:
+                            raise RuntimeError(f"{what}: refused the preceding edit: {before[1][:1000]}")
                         time.sleep(wait)
-                    number += 1
-                    source.write_text(edit(number))
+                    source.write_text(changed)
                     seconds, answer, said = session.ask()
                     times.setdefault((what, moment), []).append(seconds)
                     new = fresh(words, threads)
@@ -471,27 +486,35 @@ def changed_sources(text):
     return [(text, True), *((case, known.get(case)) for case in all_), (text, True)]
 
 
-def series_cases(asked, small):
+def series_cases(asked, text):
     """Each list starts and ends with a known good program."""
     result = {}
+    if asked == "bodies":
+        if text.count(BODY) != 1:
+            raise ValueError("the program must contain one body to edit")
+        # Keep the same line and width. Each edit changes a single digit. The last undoes it.
+        result["bodies"] = [(text.replace(BODY, f"        x + {n}\n"), True) for n in (1, 2, 3, 4, 1)]
     if asked in ("all", "edits"):
-        result["edits"] = changed_sources(small)
+        result["edits"] = changed_sources(text)
     if asked in ("all", "imports"):
-        result["imports"] = [(text, True) for text in (small, small + IMPORTS, small, small + IMPORTS, small)]
+        result["imports"] = [(it, True) for it in (text, text + IMPORTS, text, text + IMPORTS, text)]
     if asked in ("all", "sizes"):
         large, medium = program("large"), program("medium")
-        result["empty first"] = [(text, True) for text in (EMPTY, large, EMPTY, medium, small)]
-        result["large first"] = [(text, True) for text in (large, EMPTY, small, medium)]
+        result["empty first"] = [(it, True) for it in (EMPTY, large, EMPTY, medium, text)]
+        result["large first"] = [(it, True) for it in (large, EMPTY, text, medium)]
     assert result
     for name, changes in result.items():
         print(f"   {name}: {len(changes)} texts in sequence, each checked in two sessions and a new process", flush=True)
     return result
 
 
-def comparisons(changes, source, words, threads):
+def comparisons(changes, source, words, threads, *, bodies=False):
     """From the same immutable texts, compare both processes with a new one after every edit."""
     source.write_text(changes[0][0])
     sessions = {"copies": Session(words, threads), "records": Records(words, threads)}
+    samples = {name: [] for name in ("fresh", *sessions)}
+    initial = []
+    edited = []
     try:
         for number, (text, expected) in enumerate(changes):
             if number:
@@ -501,19 +524,35 @@ def comparisons(changes, source, words, threads):
                 raise RuntimeError(f"edit {number}: a fresh run should have passed: {expected}. It said: {clean[1][:2000]}")
             if not clean[0] and (not clean[1] or "compiler bug" in clean[1]):
                 raise RuntimeError(f"edit {number}: missing diagnostic or compiler bug: {clean[1][:2000]}")
-            elapsed = []
-            for name, session in sessions.items():
+            times = {"fresh": seconds}
+            order = reversed(sessions) if bodies and number % 2 else sessions
+            for name in order:
+                session = sessions[name]
                 taken, found, _ = session.first if not number else session.ask()
                 compare(f"{name}, edit {number}", found, clean)
-                if not found[0] and (session.output.exists() or session.output.is_symlink()):
-                    raise RuntimeError(f"{name}, edit {number}: a failed step left a theorem")
-                elapsed.append(f"{name} {taken:.3f}")
+                times[name] = taken
+            if source.read_text() != text:
+                raise RuntimeError(f"edit {number}: the source changed during the comparison")
             outcome = f"ok, {len(clean[2])} bytes" if clean[0] else "refused"
-            count = len(sessions["records"].named[0].split()) - 1
-            print(f"   {number}: {outcome}, made {count}, seconds: fresh {seconds:.3f}, " + ", ".join(elapsed), flush=True)
+            made = sessions["records"].named[0].split()[1:]
+            elapsed = ", ".join(f"{name} {times[name]:.3f}" for name in samples)
+            print(f"   {number}: {outcome}, made {len(made)}, seconds: {elapsed}", flush=True)
+            if bodies:
+                if not number:
+                    initial = made
+                    continue
+                if len(made) != 1 or len(initial) < 2 or made[0] not in initial or (edited and made != edited):
+                    raise RuntimeError(f"edit {number}: expected just the same function to be made again, got {made}")
+                edited = made
+                for name, measured in samples.items():
+                    measured.append(times[name])
     finally:
         for session in sessions.values():
             session.end()
+    if bodies and SAME[0]:
+        print(f"   {edited[0]} alone made again, {len(initial)} functions at first")
+        for name, times in samples.items():
+            print(f"      {name}, four edits after opening: {middle(times)}")
 
 
 def main():
@@ -527,7 +566,7 @@ def main():
     parser.add_argument("--fixture", action="store_true")
     parser.add_argument(
         "--series",
-        choices=("edits", "imports", "sizes", "all"),
+        choices=("edits", "imports", "sizes", "all", "bodies"),
         help="compare longer sequences of edits, independently of the timed runs",
     )
     args = parser.parse_args()
@@ -540,8 +579,10 @@ def main():
     assert changed.count("ensures { x < result }\n        ensures { result ≤ x + 23 }") == 1
     assert len(changed.splitlines()) == len(text.splitlines()) + 1
     print(f"{args.size}, {len(text.splitlines())} lines, {args.threads} threads", flush=True)
-    if args.series and (args.size != "small" or args.rounds is not None or args.busy):
-        parser.error("--series starts with small and takes neither --rounds nor --busy")
+    if args.series and (args.rounds is not None or args.busy):
+        parser.error("--series takes neither --rounds nor --busy")
+    if args.series and args.series != "bodies" and args.size != "small":
+        parser.error("only --series bodies can start with medium or large")
     cases = series_cases(args.series, text) if args.series else {}
     if args.fixture:
         return
@@ -556,7 +597,7 @@ def main():
         if cases:
             for name, changes in cases.items():
                 print(f"== {name}", flush=True)
-                comparisons(changes, source, words, args.threads)
+                comparisons(changes, source, words, args.threads, bodies=name == "bodies")
         else:
             alone(text, source, words, args.threads)
             equal(text, source, words, args.threads)
