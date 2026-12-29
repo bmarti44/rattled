@@ -203,11 +203,23 @@ def results(events, targets, ended):
                     before = each.get("log", [])
                     number = ", ".join(f"{name} {which[name]}" for name in ("shard", "run") if which.get(name, 1) > 1)
                     head = [f"== {number or 'the first shard or run'}"] if before or number else []
-                    each["log"] = before + head + lines_of(output)[-40:]
+                    each["log"] = before + head + failure_lines(lines_of(output))
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
             found[f"the build of {label}"] = {"status": "FAILED", "log": lines_of(action.get("stderr"))[:40]}
     return found
+
+
+def failure_lines(lines):
+    """Keep the outer frames of a stack report. The last 40 lines alone can omit the measured size and its cause."""
+    note = "note: the deepest stack, with the bytes from each call down:"
+    try:
+        start = lines.index(note, 0, -40)
+    except ValueError:
+        return lines[-40:]
+    if len(lines) - start <= 160:
+        return lines[start:]
+    return [*lines[start : start + 119], "...", *lines[-40:]]
 
 
 def all_events(file):
