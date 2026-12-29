@@ -64,7 +64,7 @@ pub trait Weighed {
 fn main() {}
 END
 
-given=("$work/app.rt" "${logic[@]}" --checked-logic "$work/app.logic" --untracked)
+given=("$work/app.rt" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked)
 specs=(--spec "Lib.antt=$work/specs.antt")
 
 # explained PREFIX...
@@ -78,7 +78,6 @@ refused() {
   fails step theorem app "${given[@]}" "${@:2}" && grep -qF -- "$1" "$work/errors" || { cat "$work/errors"; exit 1; }
 }
 
-step logic app "${logic[@]}"
 
 # They are in the order of the source. No body here meets its contract, and that doesn't matter.
 explained least count- Shelf Priced-cost > "$work/found"

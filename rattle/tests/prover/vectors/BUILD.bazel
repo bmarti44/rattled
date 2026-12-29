@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it, and core as the build made it.
 
 load("//bazel:logic.bzl", "logic_test")
 load("//tests:defs.bzl", "program_test")
@@ -13,9 +14,10 @@ program_test(
 logic_test(
     name = "wrong_test",
     size = "large",
+    checked_logic = "//bazel:checked_linux_logic",
     compiler = "//bazel:rattle",
     data = glob(["*/*"]) + [
-        "//library/core:core_files",
+        "//tests/made:core",
         "//tests/prover:steps.sh",
     ],
     program = "wrong.sh",

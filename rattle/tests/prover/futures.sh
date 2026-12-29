@@ -1,20 +1,17 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it, and core as the build made it.
 
 # A goal's text doesn't apply an `async fn`'s clauses to its future.
 source "$(dirname "$0")/steps.sh"
 library=core
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
-core=$(dirname "$0")/../../library/core
-step logic core "${logic[@]}"
-step interface core "$core/src/lib.rt"
-proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
+made=$(dirname "$0")/../made/core # what the build makes of core
 
 cat > "$work/app.rt" << 'END'
 async fn same(n: u8) -> u8 ensures { result ≡ n } { n }
@@ -25,7 +22,7 @@ async fn user() -> u8 ensures { result ≡ 3 } {
     first.await
 }
 END
-source=(--interface "$work/core.interface" --contracts "$work/core.contracts" "$work/app.rt")
+source=(--interface "$made/core.interface" --contracts "$made/core.contracts" "$work/app.rt")
 proving_step contracts app "${source[@]}"
 fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --only user
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a repeated `--env` is tried too.
+# Changed by the Rattled project: a repeated `--env` is tried too. The logic comes as the build checked it.
 
 # Run by hand, a step refuses a proof that was made with other options, and a verdict refuses one that
 # read an old interface.
@@ -10,7 +10,7 @@ library=lib
 failed=0
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/lib.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 # Each of these takes more options.
@@ -67,7 +67,6 @@ edit() {
   [[ $status == 2 ]]
 }
 
-step logic lib "${logic[@]}"
 
 item='#[macro_export] macro_rules! status { () => { 1 }; }'
 edit "$item" "${item/1/2}" 'fn main() -> u8 { lib::status!() }'

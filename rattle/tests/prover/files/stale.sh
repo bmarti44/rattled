@@ -1,13 +1,14 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it.
 
 # A verdict refuses a theorem that was proved over an older spec of a crate below it.
 source "$(dirname "$0")/../steps.sh"
 library=lib
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # Only its lemmas tell what an abstract definition is, and an interface has neither one's body.
@@ -95,7 +96,6 @@ told() {
   exit 1
 }
 
-step logic lib "${logic[@]}"
 # A foreign function needs a library that has this type.
 standard='#[lang = "prelude"] pub mod prelude {} #[lang = "option"] pub enum Option<T> { None, Some(T) }'
 tactic='pub from native.List use lengths as default_tactic'

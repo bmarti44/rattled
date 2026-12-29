@@ -1,14 +1,15 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict that takes whole crates, and the names of unproved modules.
+# Changed by the Rattled project: a verdict that takes whole crates, and the names of unproved modules. The logic comes
+# as the build checked it.
 
 # A verdict takes only what its program reaches of a sliced crate, and still checks all of that.
 source "$(dirname "$0")/steps.sh"
 library=lib
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # Takes the number that `status` promises and returns.
@@ -60,7 +61,6 @@ fail() {
 }
 
 write_library 7
-step logic lib "${logic[@]}"
 step interface lib "$work/lib.rt"
 step codegen-interface lib "$work/lib.rt"
 proving_step contracts lib "$work/lib.rt"

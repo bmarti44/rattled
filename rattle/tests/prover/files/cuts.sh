@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the logic comes as the build checked it.
 
 # A function proves whose cuts are small, but too many for one definition.
 set -euo pipefail
@@ -20,7 +21,7 @@ step() {
 }
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 echo '#[lang = "prelude"] pub mod prelude {}' > "$work/lib.rt"
@@ -31,7 +32,6 @@ echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
   echo "x0 }"
 } > "$work/app.rt"
 
-step logic lib "${logic[@]}"
 step interface lib "$work/lib.rt"
 proving_step contracts lib "$work/lib.rt"
 source=(--interface "$work/lib.interface" --contracts "$work/lib.contracts" "$work/app.rt")

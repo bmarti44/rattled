@@ -2,6 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a step says that its crate has a proof, and the verdict takes the baseline generator.
+# The logic comes as the build checked it.
 
 # Editing a proof that a crate's contracts rest on changes nothing that another crate reads. In return, the
 # verdict has to refuse steps from two builds.
@@ -14,7 +15,7 @@ step() {
 }
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/first/lib.logic" --untracked
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" --untracked
 }
 
 # An antt file with this name, and this text after the usual imports.
@@ -77,7 +78,6 @@ pub trait Small { ghost is_small: { 1 ≤ 9 }; }
 impl Small for u8 {}'
 program='fn seven<T: lib::Small>() -> u8 { 7 } fn main() -> u8 { seven::<u8>() }'
 
-step first logic lib "${logic[@]}"
 prove first lib "$library" "$(lemma omega)" "$(law omega)"
 prove first app "$program" '' '' lib
 verdict first/lib first/app

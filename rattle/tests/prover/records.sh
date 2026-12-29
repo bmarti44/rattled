@@ -8,18 +8,14 @@ source "$(dirname "$0")/steps.sh"
 library=core
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
-core=$(dirname "$0")/../../library/core
-step logic core "${logic[@]}"
-step interface core "$core/src/lib.rt"
-proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
+made=$(dirname "$0")/../made/core # what the build makes of core
 
 app=$work/app.rt
 theorem=(theorem --crate-name app --proved --library-crates core --threads 1 "${logic[@]}"
-  --checked-logic "$work/core.logic" --interface "$work/core.interface" --contracts "$work/core.contracts" "$app")
+  --checked-logic "$CHECKED_LOGIC" --interface "$made/core.interface" --contracts "$made/core.contracts" "$app")
 
 # answered WORDS OUTCOME: what the session has to say of this check.
 answered() {

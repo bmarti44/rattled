@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other. The logic comes
+# as the build checked it, and core as the build made it.
 
 # Each odd name here is chosen so that two paths have the same hash. The program is then refused for that,
 # or is proved as under any other name.
@@ -9,7 +10,7 @@ source "$(dirname "$0")/steps.sh"
 library=core
 
 proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$work/core.logic"
+  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
 }
 
 # prove CRATE SOURCE DEPENDENCY...
@@ -40,7 +41,6 @@ refused() {
   fi
 }
 
-step logic core "${logic[@]}"
 
 # Takes a name, and prints a struct whose fields its contracts hide.
 hidden() {
@@ -98,10 +98,9 @@ prove lib "$(for i in $(seq 160); do
   echo "mod m$i { mod inner { pub mod n$i$long {} } pub use self::inner::*; } use m$i::n$i$long;"
 done)"
 
-core=$(dirname "$0")/../../library/core
-step interface core "$core/src/lib.rt"
-proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.antt' -printf '--antt %P=%p\n') \
-  $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
+# From here on it is the real core, as the build made it.
+rm -rf "$work"/core.*
+ln -s "$(realpath "$(dirname "$0")/../made/core")"/* "$work"
 
 # Its impl has the id of the Drop impl that f's future doesn't have.
 refused prove app 'struct Linear; async fn pause() {} async fn f(it: Linear) { pause().await; let Linear = it; }
