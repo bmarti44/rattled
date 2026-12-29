@@ -2071,6 +2071,41 @@ esac
             taken = {name for name in names if any(fnmatch.fnmatch(name, one) for one in any_of)}
             self.assertTrue(taken and taken <= {*uploads[workflow]}, f"{workflow} takes {taken} by {pattern}")
 
+    @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
+    def test_each_copy_of_the_installer_has_its_own_three_archives(self):
+        script = (
+            (CI / "pack-release").read_text(encoding="utf-8").split("# Check the release before writing its list of hashes.")[1]
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("antt", "antt-core", "checked.tar.gz"):
+                (root / name).write_bytes(b"program")
+            installer = (CI / "install.sh").read_text(encoding="utf-8").replace("version=''", "version=0.3.0")
+            archives = {
+                "x86_64": "x86_64-linux.tar.zst",
+                "aarch64": "aarch64-linux.tar.zst",
+                "aarch64_macos": "aarch64-macos.tar.xz",
+            }
+            for name, suffix in archives.items():
+                archive = root / f"rattled-0.3.0-{suffix}"
+                archive.write_bytes(name.encode())
+                digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                installer = installer.replace(f"{name}=''", f"{name}={digest}")
+            (root / "install.sh").write_text(installer, encoding="utf-8")
+            command = ["bash", "-euc", "set -o pipefail; out=$PWD; version=0.3.0\n" + script]
+            sums = root / "SHA256SUMS"
+            subprocess.run(command, cwd=root, capture_output=True, check=True)
+            self.assertEqual(len(sums.read_bytes().splitlines()), 7)
+            subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=root, capture_output=True, check=True)
+            sums.unlink()
+            for suffix in archives.values():
+                archive = root / f"rattled-0.3.0-{suffix}"
+                saved = archive.read_bytes()
+                archive.write_bytes(b"another machine's file")
+                self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0, suffix)
+                self.assertFalse(sums.exists())
+                archive.write_bytes(saved)
+
     def test_the_same_antt_key_is_used_to_find_it_and_to_keep_it(self):
         folder = CI.parents[1] / ".github/workflows"
         tests = (folder / "tests.yml").read_text(encoding="utf-8")

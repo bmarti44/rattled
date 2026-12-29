@@ -115,7 +115,7 @@ class Pretended:
         targets = [f"//tests/{folder}:{folder}_test" for folder in ("unproved", "verdict", "programs", "errors")]
         results = dict.fromkeys(targets, PASSED)
         proved = "pack (1),pack (2),read-twice,prove,recheck,draft,try (ubuntu-24.04)"
-        proved += ",macos / pack-macos (1),macos / pack-macos (2),pack-arm64 (1),pack-arm64 (2)"
+        proved += ",pack-linux (1),pack-linux (2),macos / pack-macos (1),macos / pack-macos (2),pack-arm64 (1),pack-arm64 (2)"
         proved += ",try (ubuntu-22.04),try (ubuntu-24.04-arm),try (macos-15),try (macos-26)"
         self.artifacts, self.runs, self.jobs, self.logs = {}, {}, {}, {}
         self.add(COMPILED, "compiler", "build")
@@ -300,6 +300,14 @@ class Ready(unittest.TestCase):
         # For condition 3, mac_counter and arm_midpoint check two verdicts. The ordered compilers still need a checkout.
         self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {3: 1, 4: 1, 5: 2, 6: 1, 8: 2})
         self.assertTrue(all("Phase" in one for troubles in missing.values() for one in troubles))
+
+    def test_both_linux_builds_have_to_finish_before_the_release_counts(self):
+        for machine in (1, 2):
+            github = copy.deepcopy(self.good)
+            name = f"pack-linux ({machine})"
+            github.jobs[RELEASE] = [job for job in github.jobs[RELEASE] if job["name"] != name]
+            missing, _ = self.judged(github)
+            self.assertTrue(any(name in why for why in missing[4]))
 
     def test_a_release_needs_a_fresh_build_for_each_arm_target(self):
         workflows = ROOT / ".github/workflows"
