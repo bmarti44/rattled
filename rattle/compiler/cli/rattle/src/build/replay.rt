@@ -105,15 +105,15 @@ impl Part {
 
     #[never_panics]
     #[unconfined]
-    pub fn keep(&self, package: &Package, below: Vec<u64>, given: &[&Given], cache: &Cache) {
+    pub fn keep(&self, package: &Package, below: Vec<u64>, given: &[&Given], cache: &Cache) -> bool {
         let Some((types, layouts)) = &self.files else {
-            return;
+            return false;
         };
         let Some(looks) = package.looks.take() else {
-            return;
+            return false;
         };
         if !cache.is_open() || below.len() != package.below.len() {
-            return;
+            return false;
         }
         let (folder, bytes) = (package.folder.as_str(), encoding::to_payload(&self.saved));
         cache.begin(folder);
@@ -130,7 +130,7 @@ impl Part {
         } else {
             None
         };
-        cache.keep(folder, list);
+        cache.keep(folder, list)
     }
 }
 
