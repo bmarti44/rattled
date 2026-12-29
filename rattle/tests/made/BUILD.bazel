@@ -11,3 +11,18 @@ made(
     name = "core",
     crates = ["//library/core"],
 )
+
+# With what antt checked for each crate, for the tests that change one.
+made(
+    name = "library",
+    caches = True,
+    crates = ["//library/" + name for name in [
+        "access",
+        "alloc",
+        "core",
+        "global",
+        "heap",
+        "os",
+        "std",
+    ]],
+)
