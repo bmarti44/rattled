@@ -180,9 +180,10 @@ def main():
         inner["adopt"](programs[PROGRAMS[0]][1])
     for name, (source, words) in programs.items():
         # threads of the step, threads for loading, starts when the step begins, others work too
-        rows = [(4, 1, False, False), (4, 4, False, False), (1, 1, False, False)]
+        most = min(4, os.cpu_count())
+        rows = [(most, 1, False, False), (most, most, False, False), (1, 1, False, False)]
         if name == "small":
-            rows += [(4, 1, True, False), (4, 1, False, True), (4, 4, False, True)]
+            rows += [(most, 1, True, False), (most, 1, False, True), (most, most, False, True)]
         for threads, loads, at_begin, is_busy in rows:
             os.environ["TRIAL_LOAD_THREADS"] = str(loads)
             how = "when the step begins" if at_begin else "after the answer"

@@ -199,3 +199,75 @@ jobs:
           else
             python3 -I trial/loop.py old rattle small medium large 2>&1
           fi
+
+  # The same compiler for macOS, all but its library, as in macos.yml.
+  mac-compiler:
+    if: inputs.what == 'mac'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 32
+
+      - name: Build it with the trial's compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.compiler }}
+        run: |
+          gh run download "$FROM" --repo "$GITHUB_REPOSITORY" --name compiler --dir rattle/build
+          chmod +x rattle/build/rattle
+          sha256sum rattle/build/rattle
+          cd rattle
+          build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
+          "${build[@]}" //compiler/cli/rattle:rattle_image
+          install bazel-bin/compiler/cli/rattle/rattle_image build/image
+          "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
+          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle.plain
+          mv build/rattle.plain build/rattle
+          targets/aarch64-macos/tests/whole.sh build
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: whole
+          path: rattle/build/whole
+          if-no-files-found: error
+
+  mac:
+    needs: mac-compiler
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: whole
+          path: rattle/build/whole
+
+      - name: Build its library, and the contracts of ours
+        run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          rattle/targets/aarch64-macos/tests/whole.sh library
+          (cd rattle && bazelisk build --noshow_progress --//bazel:rattle=//:bootstrapped //bazel:release && bazelisk shutdown)
+          cp -RL rattle/bazel-bin/bazel/release rattle/build/release
+
+      - name: Measure
+        run: python3 -I trial/waits.py rattle rattle small medium 2>&1
+
+      - name: Keep it for another measurement
+        if: always()
+        run: tar -cf mac.tar rattle/build/rattle rattle/build/rattle.dylib rattle/build/release
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: mac
+          path: mac.tar
+          retention-days: 3
