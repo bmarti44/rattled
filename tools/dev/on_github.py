@@ -47,8 +47,8 @@ def verdict(passed, whole, found, about, log, jobs=""):
     shown = next((name for name in failed if found[name].get("log")), "")
     if not shown:
         return lines + first_error(log())
-    saved = found[shown]["log"]
-    return [*lines, f"== {shown}", *(tests.stack_report(saved, 25, 5) or saved[:25])]
+    saved = found[shown]
+    return [*lines, f"== {shown}", *(saved.get("stack") or saved["log"][:25])]
 
 
 def first_error(log):

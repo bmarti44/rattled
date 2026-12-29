@@ -214,8 +214,8 @@ jobs:
           git fetch --quiet --depth=1 origin main
           # Each commit computes its own key. The checkout only needs these scripts. All other inputs come from git.
           base=$(mktemp -d "$RUNNER_TEMP/main-inputs.XXXXXX")
+          trap 'git worktree remove --force "$base" 2>/dev/null || rmdir "$base"' EXIT
           git worktree add --quiet --detach --no-checkout "$base" FETCH_HEAD
-          trap 'git worktree remove --force "$base"' EXIT
           git -C "$base" restore --source=HEAD --staged --worktree -- tools/ci/{compiler-inputs,get-compiler,earlier.py}
           main=$(cd "$base" && tools/ci/compiler-inputs image)
           current=$(tools/ci/compiler-inputs image)
