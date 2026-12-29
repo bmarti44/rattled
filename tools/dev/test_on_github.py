@@ -493,26 +493,16 @@ class BeforeAMerge(unittest.TestCase):
             """The job `test`, whose step ended so, or hasn't."""
             return {"name": "test (1)", "status": status, "conclusion": whole, "steps": [{"name": first.KEPT, "conclusion": end}]}
 
-        def same(*ends):
-            """The jobs that make the compiler and AnTT again, with how each ended. The rest have passed."""
-            ends = [*ends, "success", "success"]
-            return [{"name": name, "conclusion": end} for name, end in zip(first.SAME, ends)]
-
-        both = [tests("success"), *same()]
         never = [[]] * 160  # as often as it asks
         wrong = ("failure", "cancelled", "skipped")
         for jobs, result, said in (
-            ([[], [tests(None), *same(None)], [tests("success"), *same(None)], both], good, "test: success, after 1.0 minutes"),
-            ([[tests(None), *same()], both], good, "test: success, after 0.5 minutes"),
-            ([both], bad, "FAIL 1 targets"),
-            *(([[tests(None), *same(end)]], good, f"`same-compiler` ended with: {end}") for end in wrong),
-            *(([[tests("success"), *same("success", end)]], good, f"`same-antt` ended with: {end}") for end in wrong),
-            *(([[tests(end), *same()]], good, f"`test` ended with: {end}") for end in wrong),
-            ([[tests(None, "completed", "cancelled"), *same()]], good, "ended with: cancelled before it had results"),
-            ([[tests("success")]] * 160, good, "no result after 80 minutes of the job `same-compiler` and `same-antt`"),
-            ([[tests("success"), *same()[:1]]] * 160, good, "no result after 80 minutes of the job `same-antt`"),
-            ([same()] * 160, good, "no result after 80 minutes of the job `test`"),
-            (never, good, "no result after 80 minutes of the job `same-compiler` and `same-antt` and `test`"),
+            ([[], [tests(None)], [tests("success")]], good, "test: success, after 1.0 minutes"),
+            ([[tests("success")]], good, "test: success, after 0.0 minutes"),
+            ([[tests("success")]], bad, "FAIL 1 targets"),
+            *(([[tests(end)]], good, f"`test` ended with: {end}") for end in wrong),
+            ([[tests(None, "completed", "cancelled")]], good, "ended with: cancelled before it had results"),
+            ([[tests(None)]] * 160, good, "no result after 80 minutes of the job `test`"),
+            (never, good, "no result after 80 minutes of the job `test`"),
         ):
             red = "success, after" not in said
             Path("first/first.json").write_text(json.dumps(result))
@@ -532,7 +522,7 @@ class BeforeAMerge(unittest.TestCase):
             self.assertIn(said, f"{log.getvalue()}{ended}")
         workflow = (upstream.RATTLE.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertEqual(workflow.count(f"- name: {first.KEPT}\n"), 1)
-        self.assertEqual(workflow.count("name: before a merge\n"), 1)
+        self.assertEqual(workflow.count("name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}\n"), 1)
         kept = workflow.partition(f"- name: {first.KEPT}\n")[2].partition("\n\n")[0]
         for line in ("name: first", "overwrite: true", "first.json", first.LATER):
             self.assertRegex(kept, rf"(?m)^ +{re.escape(line)}( #|$)")
