@@ -413,6 +413,24 @@ class BeforeAMerge(unittest.TestCase):
         )
         self.assertEqual(first.without_proofs(graph), {"//tests/prover:refusals_test", "//tests/prover:paths_test"})
 
+    def test_the_list_of_steps_is_of_the_build_that_follows(self):
+        """With another option for rules in one of the two, Bazel would analyse all targets twice."""
+        asked = []
+
+        def bazel(command, **_):
+            asked.extend(command)
+            return mock.Mock(stdout="{}")
+
+        self.addCleanup(os.chdir, os.getcwd())
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(first.subprocess, "run", bazel):
+            os.chdir(folder)
+            self.assertEqual(first.steps_for({"//a:x": {}}), {})
+            os.chdir("/")
+        for option in (*first.EARLY, *upstream.EVERYTHING):
+            if option.startswith(("--define", "--@", "--//")):
+                self.assertIn(option, asked)
+        self.assertIn(upstream.PIPELINED, upstream.EVERYTHING)
+
     def test_what_the_set_has(self):
         kinds = {"//a:x": "_library", "//a/b:y": "_binary", "//a/b:y_test": "_run_test", "//c:z": "_library"}
         kinds |= {"//d:foreign": "_conditional_binary", "//d:most": "limit"}

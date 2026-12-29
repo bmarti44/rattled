@@ -43,7 +43,12 @@ NOT_RUN = "BUILT (no AVX-512 to run it)"
 # out two thirds of the memory, to the first step that fits. So the compiler's large proofs, which others wait for, would come
 # last. Together the steps take about half of the memory that they reserve: 176 of 290 GB in run 52406058695, all else included.
 # The last option has the profile name what each step wrote, since many steps of one target look alike without that.
+#
+# With PIPELINED a Rust crate needs only the metadata of those below it. That takes some more steps, for which only such a machine
+# has room. It changes the libraries, but AnTT's program came out with the same bytes.
+PIPELINED = "--@rules_rust//rust/settings:pipelined_compilation=True"
 EVERYTHING = (
+    PIPELINED,
     "--jobs=HOST_CPUS*2",
     "--local_resources=cpu=HOST_CPUS*2",
     "--local_resources=memory=HOST_RAM*1.5",
