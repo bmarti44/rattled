@@ -34,7 +34,9 @@ begin() {
   heard=0
   coproc "$RATTLE" "${theorem[@]}" --incremental --holds-library "$@" --output "$result" 2> "$work/session.errors"
   session=$COPROC_PID
-  exec {ask}>&"${COPROC[1]}" {hear}<&"${COPROC[0]}"
+  # There must be only one writer. Closing it below ends the session's input before we wait.
+  ask=${COPROC[1]}
+  exec {hear}<&"${COPROC[0]}"
 }
 
 # answered ok|failed
@@ -151,6 +153,7 @@ edit='a last process'
 answered ok
 exec {ask}>&-
 wait "$session" || { edit='the end of its input'; wrong "it failed"; }
+exec {hear}<&-
 [ -e "$result" ] || { edit='the end of its input'; wrong "the last result is gone"; }
 
 # A new proof that gives the wrong place has to be made again in the same copy. The next copy takes
