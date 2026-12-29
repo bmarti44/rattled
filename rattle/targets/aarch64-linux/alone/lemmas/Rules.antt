@@ -20,8 +20,8 @@ from LinuxThreads.Process use
     answer_for, doing_of, fate_after, fills_for, gives_answer, is_among, is_served, is_sure, lent_to_fill, lent_to_read,
     reads_for, registers_of, stores_waiting, takes_pages, view
 from MacosProcess.Calls use
-    Reading, buffer_at, bytes_at, list_reading, listed, may_be_listed, nothing_read, options_of, read_all, read_one, size_in,
-    string_at, typed, with_argument, with_filled, with_sent
+    Reading, buffer_at, list_reading, listed, may_be_listed, nothing_read, options_of, read_all, read_one,
+    reading_listed, size_in, string_at, typed, with_argument, with_filled, with_sent
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_alone.specs.Alone use IsLow
@@ -30,7 +30,9 @@ from Rattle.linux_alone.specs.Lemmas.Relation use IsLone, activity_as
 from Rattle.linux_alone.specs.Lemmas.Writing use both-written, list-written, word-written
 from Rattle.linux_kernel.specs.Lemmas.Written use load-small
 from RattleCallTable.Linux.External.Signature use Extent
+from RattleDenotation.Platform use Footprint
 from RattleLanguage.Bytes use Range, range
+from RattleLinux.Proofs use message_flags
 from RattleLinux.SystemCalls use kinds_named
 from RattleLinux.Translation use Kind, may_be_null, may_lend
 from RattleLinux.Vectored use Position, options_in
@@ -386,35 +388,102 @@ listed-low zero _ _ = StartLow.no_more
 listed-low (suc count) start bytes =
     StartLow.and_one (omega (load-small 8 start bytes)) (listed-low count (wrap (start + 16)) bytes)
 
+listed-parts-low : (fills : Bool) (descriptor start count : ℕ) (options : List ℕ) (bytes : Bytes) (it : Reading)
+    → reading_listed fills descriptor start count options bytes ≡ some it
+    → StartLow it.fills
+listed-parts-low fills descriptor start count options bytes it is = by_rules _ _ (either fills) is
+  where
+    either : (fills : Bool) → StartLow (cond fills (listed count start bytes) [])
+    either true = listed-low count start bytes
+    either false = StartLow.no_more
+    by_rules : (keeps : Bool) (found : Reading) → StartLow found.fills → cond keeps (some found) none ≡ some it
+        → StartLow it.fills
+    by_rules true found low same = subst (λ (it : Reading). StartLow it.fills) (some-injective found it same) low
+    by_rules false _ _ never = absurd (none-ne-some it never)
+
 list-low : (fills : Bool) (position : Position) (s : Registers) (bytes : Bytes) (it : Reading)
     → list_reading fills position s bytes ≡ some it
     → StartLow it.fills
 list-low fills position s bytes it = by_options (options_in fills position (options_of position s))
   where
-    either : (fills : Bool) → StartLow (cond fills (listed (reg s 2) (reg s 1) bytes) [])
-    either true = listed-low (reg s 2) (reg s 1) bytes
-    either false = StartLow.no_more
-    by_rules : (keeps : Bool) (found : Reading) → StartLow found.fills → cond keeps (some found) none ≡ some it
-        → StartLow it.fills
-    by_rules true found low is = subst (λ (it : Reading). StartLow it.fills) (some-injective found it is) low
-    by_rules false _ _ never = absurd (none-ne-some it never)
     by_options : (options : Option (List ℕ))
         → elim options as (λ _. Option Reading) [
-            | some options ↦
-                let count = reg s 2 in
-                let list = range (reg s 1) (16 * count) in
-                let buffers = listed count (reg s 1) bytes in
-                cond (leb count 1024 && all buffers (may_be_listed fills list)) (some (record {
-                  arguments = reg s 0 % 2 ^ 32 ∷ count ∷ options ++ map (λ (it : Range). it.size) buffers;
-                  sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start bytes) buffers);
-                  reads = cond (eqb count 0) [] [ list ] ++ cond fills [] buffers;
-                  fills = cond fills buffers [];
-                })) none
+            | some options ↦ reading_listed fills (reg s 0) (reg s 1) (reg s 2) options bytes
             | none ↦ none
           ] ≡ some it
         → StartLow it.fills
-    by_options (some _) is = by_rules _ _ (either fills) is
+    by_options (some options) = listed-parts-low fills (reg s 0) (reg s 1) (reg s 2) options bytes it
     by_options none never = absurd (none-ne-some it never)
+
+-- The address of a peer comes from a word too. A field within the header adds an offset to a word, so here we
+-- also use the right to read the first byte of the header. All readable addresses are below 2^56.
+low-both : {first rest : List Range} → StartLow first → StartLow rest → StartLow (first ++ rest)
+low-both StartLow.no_more more = more
+low-both (StartLow.and_one first others) more = StartLow.and_one first (low-both others more)
+
+header-low : {one : One.Process} → IsLow one → (start : ℕ) → start < 2 ^ 64
+    → {rest : List Range} → All (One.Readable one.pages) (range start 56 ∷ rest)
+    → start < 2 ^ 56
+header-low low start word (All.one_more may _) =
+    let first : (start + 0) % 2 ^ 64 < 2 ^ 56 =
+      right-is-low (λ it. it.read) (wrap (start + 0)) low.pages (may 0 omega) in
+    omega only (first, word)
+
+extra-low : (fills is_null : Bool) (header flags peer size : ℕ)
+    → header < 2 ^ 56 → peer < 2 ^ 64
+    → StartLow (map One.range_of (One.message_parts fills is_null header flags peer size).filled)
+extra-low false true _ _ _ _ _ _ = StartLow.no_more
+extra-low false false _ _ _ _ _ _ = StartLow.no_more
+extra-low true true _ _ _ _ low _ =
+    StartLow.and_one (omega low) (StartLow.and_one (omega low) StartLow.no_more)
+extra-low true false _ _ _ _ low peer_low =
+    StartLow.and_one peer_low (StartLow.and_one (omega low)
+      (StartLow.and_one (omega low) (StartLow.and_one (omega low) StartLow.no_more)))
+
+abbrev LowWhenLent : One.Process → Reading → Type 0
+LowWhenLent one it = One.CanLend one it → StartLow it.fills
+
+kept : (test : Bool) {found : Option Reading} {it : Reading} → cond test found none ≡ some it → found ≡ some it
+kept true is = is
+kept false {it = it} never = absurd (none-ne-some it never)
+
+mod _ {one : One.Process} (low : IsLow one) (fills : Bool) (it : Reading)
+    (descriptor header flags peer size start count control room : ℕ) (word : header < 2 ^ 64) (peer_low : peer < 2 ^ 64) where
+  abbrev more : Footprint
+  more = One.message_parts fills (eqb peer 0) header flags peer size
+
+  with-list : (found : Option Reading)
+      → ((own : Reading) → found ≡ some own → StartLow own.fills)
+      → elim found as (λ _. Option Reading) [
+          | some own ↦ cond (all own.fills (may_be_listed true (range header 56)))
+              (some (One.with_message header one.bytes more own)) none
+          | none ↦ none
+        ] ≡ some it
+      → LowWhenLent one it
+  with-list none _ never = absurd (none-ne-some it never)
+  with-list (some own) listed_low is =
+      let checks = all own.fills (may_be_listed true (range header 56)) in
+      let same = some-injective (One.with_message header one.bytes more own) it (kept checks is) in
+      subst (LowWhenLent one) same λ may.
+        low-both (listed_low own refl) (extra-low fills (eqb peer 0) header flags peer size
+          (header-low low header word may.0) peer_low)
+
+  from-message : One.reading_message fills descriptor header flags peer size start count control room one.bytes ≡ some it
+      → LowWhenLent one it
+  from-message read =
+      let keeps = message_flags fills flags && eqb (control + room) 0 && (eqb peer 0 || ltb 0 size) in
+      with-list (reading_listed fills descriptor start count more.arguments one.bytes)
+        (listed-parts-low fills descriptor start count more.arguments one.bytes) (kept keeps read)
+
+message-low : {one : One.Process} → IsLow one → (fills : Bool) (it : Reading)
+    → One.message_reading fills one.registers one.bytes ≡ some it
+    → LowWhenLent one it
+message-low {one} low fills it =
+    let s = one.registers in
+    let field = λ (offset size : ℕ). load size (wrap (reg s 1 + offset)) one.bytes in
+    from-message low fills it (reg s 0) (reg s 1) (reg s 2 % 2 ^ 32)
+      (field 0 8) (field 8 4) (field 16 8) (field 24 8) (field 32 8) (field 40 8)
+      omega (omega (load-small 8 (wrap (reg s 1 + 0)) one.bytes))
 
 all-short : {one : One.Process} → IsLow one → (parts : List Range) → StartLow parts → All (Writable one.pages) parts
     → AreShort parts
