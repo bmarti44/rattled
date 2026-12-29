@@ -49,9 +49,11 @@ def check(width, work, compiler, core):
     first = (work / "program").read_bytes()
     if len(before) != width + 5 or subprocess.run([work / "program"]).returncode != 12:
         raise ValueError("the first build missed a crate or gave another answer")
-    warm = [build() for _ in range(7)]
-    if lists() != before or first != (work / "program").read_bytes():
-        raise ValueError("a cache hit changed the files or the program")
+    warm = []
+    for _ in range(7):
+        warm.append(build())
+        if lists() != before or first != (work / "program").read_bytes():
+            raise ValueError("a cache hit changed the files or the program")
     (work / "low.rt").write_text("#![allow(unproved_code)]\n#[inline] pub fn value() -> u8 { 7 }\n")
     edited = build()
     after = lists()
