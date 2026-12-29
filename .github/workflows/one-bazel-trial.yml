@@ -1,0 +1,47 @@
+name: One Bazel, a trial
+on:
+  push:
+    branches: [trial/one-bazel]
+permissions:
+  contents: read
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: everything
+            command: trial.py
+          - name: side-by-side
+            command: tests.py 1 1 --local_resources=cpu=8 --local_resources=memory=100000 //tests/verdict:command_test //tests/verdict:other_module_test
+          - name: alone
+            command: tests.py 1 1 //tests/verdict:other_module_test //tests/programs/hello/... //tests/programs/cat/... //tests/errors/...
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - run: |
+          git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt
+          chmod +x rattle/build/*
+          sudo sysctl --quiet --write kernel.core_pattern=core
+          tools/ci/measure.py part-1 python3 tools/ci/${{ matrix.command }}
+      - if: always()
+        run: find ~/.cache -maxdepth 4 | head -50
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            results-*.json
+            part-*.json
+            profile-*.gz

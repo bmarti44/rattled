@@ -1,0 +1,22 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+sh_test(
+    name = "red_test",
+    size = "small",
+    srcs = ["red.sh"],
+)
+
+sh_test(
+    name = "not_built_test",
+    size = "small",
+    srcs = [":not_made"],
+)
+
+genrule(
+    name = "not_made",
+    outs = ["not_made.sh"],
+    cmd = "echo 'planted: this step fails' >&2; exit 1",
+)
