@@ -90,7 +90,7 @@ app=src/main.rt,shapes,store
 
 Each line gives a crate name, its first source file relative to the program's folder, and the names of any other crates it uses. You can leave out `core` and `std`. Every crate can use both. The last crate contains `main` and gives the program its name.
 
-`rattle-run --unproved --disk-cache=on FOLDER` keeps intermediate code and interfaces in `~/.cache/rattled/crates`. The next build can reuse them, along with machine code for some functions. An edit to a public type may require rebuilding every caller. [The reference](REFERENCE.md#a-program-without-proofs) explains when this cache is used and who may write to it.
+`rattle-run --unproved --disk-cache=on FOLDER` keeps intermediate code and interfaces in `~/.cache/rattled/crates`. The next build can reuse them, along with machine code for some functions. An edit to a public type may require rebuilding every caller. [The reference](REFERENCE.md#a-crate) explains when this cache is used and who may write to it.
 
 With the default `--disk-cache=auto`, the runner keeps proofs and an unproved build uses the code cache only after a session reaches its memory threshold. Use `--disk-cache=off` to disable both caches. On a Mac, use `--disk-cache=off` for a session until [the session tests](REFERENCE.md#a-crate) pass there.
 
@@ -100,14 +100,14 @@ With the default `--disk-cache=auto`, the runner keeps proofs and an unproved bu
 rattle-run --unproved --watch --output app store
 ```
 
-This builds `store` each time you save a source file. It writes the executable to `app` and leaves it there when you interrupt the session. Keep `app.partial`, `app.axioms` and `app.left_out` free for the same session. Choose an output on a file system that supports hard links, since the session uses one to name a program made by a helper process. It never runs the program. Each completed build prints one line.
+This builds `store` each time you save a source file. It writes the executable to `app` and leaves it there when you interrupt the session. Keep `app.partial`, `app.axioms` and `app.left_out` free for the same session. Leave room on the filesystem for a temporary name such as `app.0.partial`. Choose an output on a file system that supports hard links, since the session uses one to name a program made by a helper process. It never runs the program. Each completed build prints one line.
 
 - `built, not proved` means `app` is ready to run.
 - `failed` follows the diagnostics. The previous `app` has been removed.
 
 The session keeps the program in memory between edits. It reports when it reaches its memory threshold and then starts a new process for each build. Use `--session-memory BYTES` to change the threshold from a quarter of the available memory.
 
-With `--disk-cache=on`, a separate process can update the cache before the first answer if most crates are there already. The session saves intermediate code from memory after five seconds without an edit. A later process can use those files. While the session is running, other invocations of `rattle-run` cannot use its output name. After changing the file `crates`, restart the session to pick up the new list.
+With `--disk-cache=on`, a separate process can update the cache before the first answer if at least half the source crates are there already. After five seconds without an edit, a helper reads the sources again and saves intermediate code. A later process can use those files. While the session is running, other invocations of `rattle-run` cannot use its output name. After changing the file `crates`, restart the session to pick up the new list.
 
 To prove a program of one crate, use `rattle-run` without `--watch` or `--unproved`. For several crates, use Bazel.
 
