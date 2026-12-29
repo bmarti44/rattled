@@ -16,7 +16,7 @@ use super::turns::Turns;
 use super::waiting::{Reply, report, rest, wait_for_line};
 use super::watched::{Found, Watch};
 use crate::memory::Memory;
-use cli::apart::{self, Said, Staged, Wish};
+use cli::apart::{self, FileStamp, Said, Wish};
 use cli::arguments::Arguments;
 use cli::disk;
 use std::fs;
@@ -51,6 +51,8 @@ pub struct Session {
     reasons: Vec<String>,
     /// How many bytes of memory the last process has held at most.
     needs: u64,
+    /// The program the in-memory build takes over when this process has answered.
+    pub(super) published: Option<FileStamp>,
     last: Reply,
     /// Why the last process retried, if it did. That is no part of the reply, since the session itself never does.
     retried: Option<String>,
@@ -73,6 +75,7 @@ impl Session {
             watch: Watch::new(),
             reasons: Vec::new(),
             needs: 0,
+            published: None,
             last: Reply {
                 is_built: false,
                 words: Vec::new(),
@@ -161,6 +164,7 @@ impl Session {
             self.fail(&error);
             return Ok(End::Built);
         }
+        self.published = None;
         let outcome = starter.start(wish, Stdio::piped()).and_then(|it| it.output());
         let (status, output, words) = match outcome {
             Ok(Output { status, stdout, stderr }) => (status, stdout, stderr),
@@ -182,9 +186,9 @@ impl Session {
                 Some(Said::Closed(reason)) => self.note(reason),
                 Some(Said::Few) => end = End::IsEarly,
                 Some(Said::Retried(why)) => self.retried = Some(String::from(why)),
-                Some(Said::Ready(file)) => {
+                Some(Said::Ready(number, file)) => {
                     // A later attempt supersedes any file of the first one.
-                    if let Some(earlier) = ready.replace(file) {
+                    if let Some(earlier) = ready.replace((number, file)) {
                         self.finish_file(arguments.output, earlier, false);
                     }
                 }
@@ -215,8 +219,9 @@ impl Session {
     /// its session can leave a numbered file, but can never replace the next session's program.
     #[never_panics]
     #[unconfined]
-    fn finish_file(&mut self, path: &str, file: Staged, publish: bool) {
-        let partial = disk::numbered_path(path, file.number);
+    fn finish_file(&mut self, path: &str, staged: (u32, FileStamp), publish: bool) {
+        let (number, file) = staged;
+        let partial = disk::numbered_path(path, number);
         if publish {
             if !fs::symlink_metadata(&partial).is_ok_and(|it| file.matches(&it)) {
                 self.fail(&format!("error: the program at {partial} changed before it could be named"));
@@ -225,6 +230,8 @@ impl Session {
             // A rename would overwrite anything written to the output while this process ran.
             if let Err(error) = fs::hard_link(&partial, path) {
                 self.fail(&disk::cannot("write", path, &error));
+            } else {
+                self.published = Some(file);
             }
         }
         if fs::symlink_metadata(&partial).is_ok_and(|it| file.matches(&it)) {
