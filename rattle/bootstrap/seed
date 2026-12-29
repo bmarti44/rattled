@@ -3,4 +3,4 @@
 #
 # The seed that `../bootstrap.sh --seed` starts from. It is the build/stage1/bootstrap that a build from nothing made of an
 # earlier commit on main. The line has its SHA-256, that commit, and the number of the run on GitHub that made it.
-# None is pinned yet.
+acd17e9f6d36fb44cce1cc06552296c89b9615ba208b743992897180d3b721b3 ff72a6c5b6f38916accf79ac4baa11f08c1f92e8 52614691131
