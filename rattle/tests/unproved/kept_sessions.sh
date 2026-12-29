@@ -489,7 +489,8 @@ idle_limit() {
         echo
     } > longer
     mv longer low.rt
-    [[ $(answer 60) == failed ]] || fail 'it accepted the missing include'
+    built
+    [[ $(< without.status) != 0 ]] || fail 'it accepted the missing include'
     until_it has_said 'this session has reached its limit'
     [[ $(answer 0.5) == none ]] || fail 'it repeated the failure without an edit'
     put later.txt 9
@@ -514,10 +515,10 @@ idle_limit() {
         echo
     } > longer
     mv longer top.rs
-    [[ $(answer 60) == failed ]] || fail 'it accepted the missing module'
+    built
+    [[ $(< without.status) != 0 ]] || fail 'it accepted the missing module'
     until_it has_said 'this session has reached its limit'
     [[ $(answer 0.5) == none ]] || fail 'it repeated the failure without an edit'
-    says_now > /dev/null
     put top/d.rs 'pub fn get() -> u8 { 8 }'
     built
     [[ -x with ]] || fail 'adding the missing module gave no program'
