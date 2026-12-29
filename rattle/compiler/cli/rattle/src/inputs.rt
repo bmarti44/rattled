@@ -162,7 +162,8 @@ impl Inputs {
     pub fn add_own_interfaces(
         &mut self,
         arguments: &Arguments<'_>,
-        held: Option<&steps::Below>,
+        below: &steps::Below,
+        is_held: bool,
         pool: &Pool,
     ) -> Result<(), String> {
         if arguments.is_untracked {
@@ -171,21 +172,9 @@ impl Inputs {
 
         // A process holding the library checks all its files before and after each step.
         // Otherwise read the interfaces below again too, so add_session can compare the two readings.
-        match held {
-            Some(below) => self.add_over(arguments, below, pool),
-            None => self.add_over(arguments, &steps::read_below(arguments, pool)?, pool),
-        }
-    }
-
-    /// A session that is resolved for proofs has no interface.
-    #[never_panics]
-    #[unconfined]
-    fn add_over(
-        &mut self,
-        arguments: &Arguments<'_>,
-        below: &steps::Below,
-        pool: &Pool,
-    ) -> Result<(), String> {
+        let read = if is_held { None } else { Some(steps::read_below(arguments, pool)?) };
+        let below = read.as_ref().unwrap_or(below);
+        // A session that is resolved for proofs has no interface.
         let mut session = steps::open_over(arguments, below, pool)?;
         let (interface, layouts) = steps::both_interfaces(&mut session, pool)?;
         self.add_session(&session, steps::sums_below(below))?;
