@@ -112,14 +112,14 @@ if [ -e home/.cache ]; then fails "without the option, it keeps finished code"; 
 cached() { env -u XDG_STATE_HOME XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" --unproved --disk-cache=on several; }
 mkdir -p home
 runs 3 "" "$note" cached
-[ "$(ls home/.cache/rattled/crates/*/list | wc -l)" = 3 ] || fails "--disk-cache=on: it keeps no finished code"
+[ "$(find home/.cache/rattled/crates -name list -type f | wc -l)" -eq 3 ] || fails "--disk-cache=on: it keeps no finished code"
 inodes() { stat -c %i home/.cache/rattled/crates/*/list | sort; }
 before=$(inodes)
 runs 3 "" "$note" cached
 [ "$(inodes)" = "$before" ] || fails "--disk-cache=on: it made what it had"
 echo 'pub fn one() -> u8 { 2 }' > several/low/lib.rt
 runs 5 "" "$note" cached
-[ "$(comm -13 <(echo "$before") <(inodes) | wc -l)" = 1 ] || fails "--disk-cache=on: an edited body made more than its own crate"
+[ "$(comm -13 <(echo "$before") <(inodes) | wc -l)" -eq 1 ] || fails "--disk-cache=on: an edited body made more than its own crate"
 echo 'pub fn one() -> u8 { 255 }' > several/low/lib.rt
 runs 132 "" "$note
 panicked at several/middle.rt:1:22:
@@ -131,6 +131,99 @@ echo "# none" > several/crates
 refuses "several/crates names no crate" rattle-run --unproved several
 echo "low=src/lib.rt" > several/crates
 refuses "there is no file several/src/lib.rt" rattle-run --unproved several
+
+# With --watch it builds after each edit, and says so in one line. After a mistake there is no program. No other run may
+# write over a session's, by whatever path.
+printf 'low=low/lib.rt\nmiddle=middle.rt,low\nas_named=src/main.rt,low,middle' > several/crates
+cp several/crates listed
+ln several/low/lib.rt also_low
+ln several/middle.rt middle.partial
+for it in several/crates also_low; do
+  refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --unproved --output "$it" several
+done
+refuses "middle isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output middle several
+if ! cmp listed several/crates || ! cmp also_low several/low/lib.rt || ! cmp middle.partial several/middle.rt; then
+  fails "it wrote over a source"
+fi
+rm also_low middle.partial
+saves() { echo "pub fn one() -> u8 { $1 }" > saved && mv saved several/low/lib.rt; }
+# session OPTION...: starts one, whose program is `built`.
+session() {
+  : > answers
+  # Without a terminal, bash has what it starts in the background ignore an interrupt. For `env`, a word with `=` ends the options.
+  env -u XDG_STATE_HOME --default-signal=INT XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" \
+    --unproved --watch --output built "$@" several > answers 2> said &
+  session=$!
+}
+# answers NUMBER TEXT: its answer with this number comes, and is this one.
+answers() {
+  local it
+  for ((it = 0; it < 1200; it++)); do
+    [ "$(wc -l < answers)" -lt "$1" ] || break
+    sleep 0.05
+  done
+  [ "$(sed -n "$1p" answers)" = "$2" ] || { cp answers out && cp said err && fails "--watch: its answer $1 isn't '$2'"; }
+}
+# ends SIGNAL STATUS: it ends so, and leaves no file but its program.
+ends() {
+  local status=0 it
+  kill -s "$1" "$session"
+  for ((it = 0; it < 200; it++)); do
+    kill -0 "$session" 2> /dev/null || compgen -G ".rattle-run.built.*" > /dev/null || break
+    sleep 0.05
+  done
+  if [ "$it" = 200 ]; then kill -9 "$session" || true; fi
+  wait "$session" || status=$?
+  if [ $status != "$2" ] || [ "$it" = 200 ]; then cp answers out && cp said err && fails "--watch: it ends with $status"; fi
+}
+saves 3
+session
+answers 1 "built, not proved"
+runs 7 "" "" ./built
+refuses "is a session with --watch that writes" rattle-run --output ./built hello.rt
+refuses "is a session with --watch that writes" rattle-run --output built.partial hello.rt
+runs 7 "" "" ./built
+saves '""'
+answers 2 failed
+if [ -e built ] || ! grep -q "several/low/lib.rt:1" said; then fails "--watch: there is a program after a mistake, or no error"; fi
+ln -s . here
+for it in "--watch --output built several" "--watch --output here/built several" "--output ./built hello.rt"; do
+  # shellcheck disable=SC2086 # several words
+  refuses "is a session with --watch that writes" timeout 60 rattle-run --unproved $it
+done
+saves 4
+answers 3 "built, not proved"
+runs 9 "" "" ./built
+ends INT 130
+runs 9 "" "" ./built
+[ "$(wc -l < answers)" -eq 3 ] || fails "--watch: it answers more than once"
+# The last new process kept the three crates when one() returned 2. Only that body has changed since then. The file
+# names in the cache must show that a process has already answered, before the first pause in this session.
+before=$(inodes)
+session --disk-cache=on
+answers 1 "built, not proved"
+runs 9 "" "" ./built
+[ "$(comm -13 <(echo "$before") <(inodes) | wc -l)" -eq 1 ] || fails "--watch: the first answer did not use the cache"
+ends TERM 143
+[ "$(wc -l < answers)" -eq 1 ] || fails "--watch: it answered again when the session took over"
+session --disk-cache=off --session-memory 1
+answers 1 "built, not proved"
+grep -q "a new process makes each build, from nothing, since the disk cache is off" said || fails "--watch: it takes no option"
+ends TERM 143
+# What a killed one leaves is in nobody's way.
+echo 'rattle-run --watch' > ".rattle-run.built.$session"
+echo 'another file' > .rattle-run.built.2147483647
+rattle-run --unproved --output built hello.rt 2> err > out || fails "after a session that was killed"
+[ ! -e ".rattle-run.built.$session" ] && [ -f .rattle-run.built.2147483647 ] || fails "it removed the wrong file"
+rm .rattle-run.built.2147483647
+runs 0 hello "" ./built
+for it in "several" "--output built -O3 several" "--output built several argument" "--output built --only low several"; do
+  # shellcheck disable=SC2086 # several words
+  refuses "error: --" timeout 60 rattle-run --unproved --watch $it
+done
+refuses "--watch can't prove yet" timeout 60 rattle-run --watch --output built hello.rt
+refuses "--session-memory needs --watch" rattle-run --unproved --session-memory 1 hello.rt
+refuses "usage: rattle-run" timeout 60 rattle-run --unproved --watch --output built --session-memory
 
 # A proved program says nothing itself when it ends so.
 cat > deep.rt << 'END'
@@ -238,9 +331,32 @@ for it in ./hello.rt other.rt other.rs other.antt programs /dev/null; do
   refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --output "$it" hello.rt
 done
 refuses "same isn't an ordinary file, or has the name of a source" rattle-run --output same linked.rt
-for it in release/rattle-run release/build/rattle release/build/release/new release/build/release/library/new; do
+ln -s "$PWD/release/build/release/library" installed
+for it in release/rattle-run release/build/rattle release/build/release/new release/build/release/library/new installed/new; do
   refuses "choose an output outside the installed compiler and library" rattle-run --output "$it" hello.rt
+  refuses "choose an output outside the installed compiler and library" timeout 60 rattle-run --unproved --watch --output "$it" hello.rt
 done
+rm installed
+echo earlier > previous
+ln release/rattle-run previous.partial
+refuses "choose an output outside the installed compiler and library" timeout 60 rattle-run --unproved --watch --output previous hello.rt
+if [ "$(< previous)" != earlier ] || ! cmp previous.partial release/rattle-run; then fails "a session replaced the runner"; fi
+rm previous previous.partial
+# A checkout can link to a compiler with a different name. Its library is still rattle.dylib beside the compiler.
+mkdir -p session-link/build session-link/bin
+cp release/rattle-run session-link
+touch session-link/bin/compiler
+ln -s ../bin/compiler session-link/build/rattle
+echo library > session-link/bin/rattle.dylib
+echo earlier > previous
+ln session-link/bin/rattle.dylib previous.partial
+for it in session-link/bin/rattle.dylib previous; do
+  refuses "choose an output outside the installed compiler and library" timeout 60 session-link/rattle-run --unproved --watch --output "$it" hello.rt
+done
+if [ "$(< previous)" != earlier ] || [ "$(< session-link/bin/rattle.dylib)" != library ] || ! cmp previous.partial session-link/bin/rattle.dylib; then
+  fails "a session replaced the compiler's library"
+fi
+rm previous previous.partial
 grep -q println hello.rt || failed=1
 [ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
 rattle-run --output -named hello.rt
@@ -253,6 +369,12 @@ cat > moves/mv << 'END'
 from=${@: -2:1} to=${@: -1}
 if [ "$to" = moved ]; then
   [ "$(dirname "$from")/.." -ef . ] || { echo "it wasn't made beside its destination"; exit 1; }
+  # A session must also stay away from the output while the build of a proved program is about to publish it.
+  if timeout 60 rattle-run --unproved --watch --output moved hello.rt > other.out 2> other.err ||
+      ! grep -qF 'is a build that writes moved' other.err; then
+    echo "a session could take the place of a proved program"
+    exit 1
+  fi
 fi
 if [ "$(uname -s)" = Linux ]; then
   [ "$(stat -c %d -- "$from")" = "$(stat -c %d -- "$(dirname -- "$to")")" ] || { echo "it is copied"; exit 1; }

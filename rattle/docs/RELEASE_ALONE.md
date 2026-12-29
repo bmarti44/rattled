@@ -103,6 +103,26 @@ If other crates see the edit, as that of a type or of a generic function, it tak
 
 **`--disk-cache` in one sentence:** `auto`, which is what you get without it, keeps what costs you next to nothing, and that is proofs; `on` keeps finished code too, and `off` keeps neither.
 
+## Building after each edit
+
+```sh
+rattle-run --unproved --watch --output app store
+```
+
+This one stays. It builds `store` again each time that you save one of its files, and writes the program to `app`. It runs nothing. After each build it prints one line:
+
+- `built, not proved`: `app` is the program of the files as they are now.
+- `failed`: the errors came before this line, and there is no `app`.
+
+It has the program in memory, so it's the fastest way to try an edit. At 100,000 lines, the new program is there 36 ms after a line in a function's body has changed, where a new process takes 410 ms ([all times](../../docs/BUILD_TIMES.md)). An interrupt ends it, and `app` stays.
+
+- **Memory:** it holds up to a quarter of the machine's, or as much as `--session-memory BYTES` says. If a program needs more, a new process makes each build from then on, which takes longer. It says so once.
+- **`--disk-cache=on`** keeps the finished code of a program of several crates while you edit nothing. The next new process then finds it.
+- **One FILE has one session.** As long as it runs, `rattle-run` puts no other program there.
+- After a change to the file `crates`, start it again. It doesn't watch that one.
+
+It can't prove yet. For that, use `rattle-run` without `--watch`.
+
 ## What only `verdict.sh` can say
 
 `rattle-run` makes a development build. It checks each proof of your program, but it takes the library's proofs as given, and checks with one of AnTT's two kernels. **Only `verdict.sh` gives a verdict that counts.** It proves the library too, checks everything with both kernels, and prints what the verdict promises. It needs x86-64 or ARM64 Linux, Git, Bazel and a network. For a program for macOS it has to be x86-64. [The first guide](FIRST_PROGRAM.md#before-you-rely-on-it) says how to run it for a folder like this one, and [the threat model](THREAT_MODEL.md#which-build-counts) which build counts.
