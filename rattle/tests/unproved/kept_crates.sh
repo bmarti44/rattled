@@ -126,16 +126,29 @@ words() {
     done
 }
 
+# copy_compiler PATH: put the compiler and what it loads at an absolute path.
+copy_compiler() {
+    local program=$rattle
+    if [[ $(uname) == Darwin ]]; then
+        # Under Bazel this can be the script from //:bootstrapped. Copy the two files it starts.
+        if [[ $(head -c 2 "$program") == '#!' ]]; then
+            program=$(sed -n 's/^exec "\(.*\)" "\$@"$/\1/p' "$program")
+        fi
+        cp -L "${program%/*}/rattle.dylib" "${1%/*}/"
+    fi
+    cp -L "$program" "$1"
+}
+
 # run HOME OUTPUT OPTION..: leaves the program in OUTPUT, and beside it what the build said and its status. HOME can be `none`.
 # On a Mac, a program holds the last part of the path that it was made for. So that is the same for all of them.
 run() {
-    local output=$2 made=$2.made home=(env HOME="$PWD/$1") status=0
+    local output=$2 made=$2.made name=${program_name:-program} home=(env HOME="$PWD/$1") status=0
     [[ $1 != none ]] || home=(env -u HOME)
     rm -rf "$output" "$made"
     mkdir "$made"
     "${home[@]}" "$rattle" build --unproved --threads $threads "${@:3}" "${options[@]}" --crate-name ${at[start]} \
-        --output "$made/program" "${given[@]}" $(words) 2> "$output.said" || status=$?
-    [[ ! -f $made/program ]] || mv "$made/program" "$output"
+        --output "$made/$name" "${given[@]}" $(words) 2> "$output.said" || status=$?
+    [[ ! -f $made/$name ]] || mv "$made/$name" "$output"
     rmdir "$made" || fail 'it leaves something beside its program'
     echo $status > "$output.status"
 }
@@ -363,16 +376,8 @@ edits() {
     fi
     options=()
     title='another path to the compiler'
-    local program=$rattle
     mkdir copy
-    if [[ $(uname) == Darwin ]]; then
-        # Under Bazel this can be the script from //:bootstrapped. Copy the two files it starts.
-        if [[ $(head -c 2 "$program") == '#!' ]]; then
-            program=$(sed -n 's/^exec "\(.*\)" "\$@"$/\1/p' "$program")
-        fi
-        cp -L "${program%/*}/rattle.dylib" copy/
-    fi
-    cp -L "$program" copy/other_compiler
+    copy_compiler "$PWD/copy/other_compiler"
     rattle=$PWD/copy/other_compiler
     check 1 app low mid up
     if [[ $(uname) == Darwin ]]; then
@@ -565,10 +570,6 @@ without_cache() {
     run empty without --disk-cache=off
     expect_line 'this build uses no disk cache, since `bare` depends on `low`, and names no `core`' without
     at[order]='low mid up app'
-    title='a session'
-    run kept with --disk-cache=on --incremental < /dev/null
-    says_why '`--incremental` and `--watch` have none yet'
-    [[ $(does with) == "$(does without)" ]] || fail 'its program does something else'
     # It ends in an error, since nothing here has the library's MIR.
     title='an optimized build'
     run kept with --disk-cache=on -O3
@@ -1027,7 +1028,8 @@ random() {
     steps
 }
 
-if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
+# Other tests source the helpers above.
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
 
 edits
 mistakes
