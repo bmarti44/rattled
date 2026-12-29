@@ -1413,6 +1413,9 @@ esac
                 image = inputs("image")
             for name in (
                 "antt/crates/antt-elab/src/lib.rs",
+                "antt/crates/antt-elab/src/notes.md",
+                "antt/crates/antt-elab/prelude/generate.py",
+                "antt/kernels/judge/src/nested/tool.sh",
                 "antt/Cargo.lock",
                 ".cargo/config.toml",
                 "rattle/.bazelrc",
@@ -1421,10 +1424,27 @@ esac
                 "rattle/bazel/rust.bzl",
                 "rattle/MODULE.bazel.lock",
             ):
+                compiler = inputs("")
                 edit(name)
                 self.assertNotEqual(inputs("antt"), antt, name)
                 self.assertNotEqual(inputs("image"), image, name)
+                self.assertNotEqual(inputs(""), compiler, name)
                 image, antt = inputs("image"), inputs("antt")
+            link = Path(folder, "rattle/antt/lib")
+            link.parent.mkdir()
+            for root in ("first", "second"):
+                link.unlink(missing_ok=True)
+                link.symlink_to(root)
+                subprocess.run([*git, "add", "."], cwd=folder, check=True)
+                subprocess.run([*git, "commit", "--quiet", "--message", "link"], cwd=folder, check=True)
+                self.assertNotEqual(inputs("antt"), antt)
+                self.assertNotEqual(inputs("image"), image)
+                image, antt = inputs("image"), inputs("antt")
+
+            for args in (["annt"], ["image", "antt"]):
+                done = subprocess.run([CI / "compiler-inputs", *args], cwd=folder, capture_output=True)
+                self.assertEqual(done.returncode, 2)
+                self.assertFalse(done.stdout)
 
     def test_a_pinned_seed_makes_no_other_compiler(self):
         hashes = []
