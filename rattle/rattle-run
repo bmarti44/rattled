@@ -105,12 +105,17 @@ elif [ ${#memory[@]} != 0 ]; then
 fi
 
 # A name without a source's extension can still refer to it. Check the file listing the crates and every root, including
-# those before the crate of main. A session also writes FILE.partial.
+# those before the crate of main. A session also moves the old program aside and removes a verdict's lists.
+outputs=("$output")
+if [ -n "$watch" ]; then outputs+=("$output.partial" "$output.axioms" "$output.left_out"); fi
 keep_source() {
-  if [[ $output -ef $1 || -n $watch && $output.partial -ef $1 ]]; then
-    echo "error: $output isn't an ordinary file, or has the name of a source" >&2
-    exit 2
-  fi
+  local file
+  for file in "${outputs[@]}"; do
+    if [[ $file -ef $1 ]]; then
+      echo "error: $output isn't an ordinary file, or has the name of a source" >&2
+      exit 2
+    fi
+  done
 }
 
 root=$program of_program=()
@@ -137,10 +142,12 @@ elif [ -d "$program" ]; then
 fi
 [ -f "$root" ] || { echo "error: there is no file $root" >&2; exit 2; }
 keep_source "$root"
-if [[ $output == */ || $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output ]]; then
-  echo "error: $output isn't an ordinary file, or has the name of a source" >&2
-  exit 2
-fi
+for file in "${outputs[@]}"; do
+  if [[ $file == */ || $file =~ \.(rt|rs|antt)$ || -e $file && ! -f $file ]]; then
+    echo "error: $file isn't an ordinary file, or has the name of a source" >&2
+    exit 2
+  fi
+done
 
 # Neither the output nor a session's previous program may replace the compiler. Check before even leaving a marker.
 build=$(dirname -- "$(realpath -- "$0")")/build
@@ -149,7 +156,7 @@ rattle=$(realpath -- "$build/rattle" 2> /dev/null) || rattle=''
 dylib=$build/rattle.dylib
 [ -z "$rattle" ] || dylib=${rattle%/*}/rattle.dylib
 keep_installation() {
-  local it library_path destination parent
+  local output=$1 it library_path destination parent
   parent=$(dirname -- "$output")
   # A broken link has no inode that -ef can compare.
   if [[ $parent -ef $build && (${output##*/} == rattle || ${output##*/} == rattle.dylib || ${output##*/} == release) ]] ||
@@ -158,7 +165,7 @@ keep_installation() {
     exit 2
   fi
   for it in "$0" "$rattle" "$dylib" "$build/rattle" "$build/rattle.dylib"; do
-    if [[ $output -ef $it || -n $watch && $output.partial -ef $it ]]; then
+    if [[ $output -ef $it ]]; then
       echo "error: choose an output outside the installed compiler and library" >&2
       exit 2
     fi
@@ -202,9 +209,8 @@ claim() {
 }
 trap 'clean_up' EXIT
 if [ -n "$output" ]; then
-  keep_installation
-  claim "$output"
-  if [ -n "$watch" ]; then claim "$output.partial"; fi
+  for file in "${outputs[@]}"; do keep_installation "$file"; done
+  for file in "${outputs[@]}"; do claim "$file"; done
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
 fi
@@ -278,6 +284,8 @@ keep_proofs() (
 # answers: says what the compiler's session answers. It ends with the session, however that ended.
 answers() {
   local it
+  # An interrupt may reach the whole group. Keep the markers until the compiler closes its pipe.
+  trap '' HUP INT TERM
   while read -r it; do
     case $it in
       ok) echo "built, not proved" ;;
