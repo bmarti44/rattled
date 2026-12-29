@@ -459,6 +459,7 @@ class Scripts(unittest.TestCase):
             ({**bad, **ended}, good, bad, projects.NOT_ALL, False),  # what was kept as a failure really passes
             (flaky, good, flaky, projects.NOT_ALL, False),
             ({**good, **ended}, good, good, projects.NOT_ALL, True),
+            ({**good, **ended}, {}, good, projects.NOT_ALL, False),  # what was kept cannot hide a missing test on a retry
             ({**good, **ended}, bad, good, projects.NOT_ALL, False),  # it failed now and then, though both seem to pass it
             ({**good, "//a:c": {"status": "NO RESULT"}}, {**bad, "//a:c": {"status": "BUILT"}}, bad, projects.NOT_ALL, False),
             ({**good, **ended}, {**bad, **ended}, {**bad, **ended}, projects.NOT_ALL, False),
@@ -507,6 +508,31 @@ class Scripts(unittest.TestCase):
                     self.assertIs(projects.compare(work), expected, (first, upstream, ours))
                 self.assertEqual("x-upstream" in sides, bool(why))
                 self.assertEqual("library-upstream" in sides, bool(why))
+
+    def test_upstream_builds_only_what_is_not_known(self):
+        asked, before = [], projects.WANTED
+
+        def build(folder, checkout, work, name):
+            asked.append(projects.WANTED)
+            left = [label for label in ("//a:b", "//a:c") if label not in projects.WANTED]
+            return {label: {"status": "BUILT"} for label in left} or {"bazelisk query": {"status": "NO TARGETS"}}
+
+        with mock.patch.object(projects, "build", build):
+            both = ["//a:b", "//a:c"]
+            for known, labels, calls in ((), both, 1), (both[1:], both[:1], 1), (both, both, 2):
+                asked.clear()
+                self.assertEqual([*projects.build_unknown(known, "folder", "checkout", "work", "0-upstream")], labels)
+                self.assertEqual((len(asked), projects.WANTED), (calls, before))
+            self.assertEqual(asked, [f"({before}) except set(//a:b //a:c)", before])
+            projects.build_unknown(["//a:all", "//a:all-targets", "//a:b+c"], "folder", "checkout", "work", "0-upstream")
+            self.assertEqual(asked[-1], before)
+
+        def broken(*words):
+            raise OSError
+
+        with mock.patch.object(projects, "build", broken):
+            self.assertRaises(OSError, projects.build_unknown, ["//a:b"], "folder")
+        self.assertEqual(projects.WANTED, before)
 
     def test_a_damaged_proof_from_another_job_is_made_again(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
@@ -682,6 +708,54 @@ class Scripts(unittest.TestCase):
                     self.assertIs(projects.compare(work), expected, (lacks, upstream, ours))
             self.assertEqual("1 not run: no AVX-512 on that machine\n    x/y: //a:v4" in said.getvalue(), lacks)
             self.assertIn(f"x/y: upstream {'1 of 1' if lacks else '2 of 2'} good", said.getvalue())
+
+    def test_which_targets_of_other_projects_are_known(self):
+        now = {label: {"status": status} for label, status in (("//a:b", "BUILT"), ("//a:c", "PASSED"), ("//a:d", "BUILT"))}
+        cases = [("c", False, False, ["//a:b"]), ("d", False, False, []), ("c", True, False, []), ("c", False, True, [])]
+        for commit, patched, fresh, expected in cases:
+            kept = {"commit": "c", "runs": ["7"], "BUILT": ["//a:b"], "PASSED": ["//a:c"], "whole": False, "seconds": [1, 1]}
+            project = {"repository": "x/y", "commit": commit}
+            if patched:
+                project |= {"patched": "why", "mended": []}
+                kept["patch"] = hashlib.sha256(b"a patch").hexdigest()
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+                Path(folder, "projects.json").write_text(json.dumps([project]))
+                Path(folder, "patches").mkdir()
+                projects.patch_of(project).write_text("a patch")
+                text = json.dumps({"made from": {"script": "1"}, "projects": {"x/y": kept}})
+                Path(folder, "projects-upstream.json").write_text(text)
+                Path(folder, "rattle/tests/outside").mkdir(parents=True)
+                work, seen = Path(folder, "work"), {}
+                work.mkdir()
+
+                def build(where, checkout, work, name, seen=seen):
+                    known = [label for label in now if label in projects.WANTED]
+                    seen[name] = known
+                    (work / f"results/{name}.log").write_text("")
+                    return {label: result for label, result in now.items() if label not in known}
+
+                made = mock.Mock(return_value={"script": "1"})
+                with (
+                    mock.patch.multiple(projects, build=build, fetch=mock.Mock(), patch=mock.Mock(), made_from=made),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    projects.build_group(0, 1, work, folder, folder, fresh=fresh)
+                    self.assertTrue(projects.compare(work))
+                    self.assertEqual((seen["0-upstream"], seen["0-ours"]), (expected, []))
+                    account = work / "results/0.json"
+                    original = account.read_text(encoding="utf-8")
+                    for side, missing in (("ours", "//a:b"), ("upstream", "//a:d")):
+                        changed = json.loads(original)
+                        del changed[side][missing]
+                        account.write_text(json.dumps(changed), encoding="utf-8")
+                        self.assertFalse(projects.compare(work))
+                    account.write_text(original, encoding="utf-8")
+                    # Even if the file has lost it since, `whole` says no more than what is kept.
+                    Path(folder, "projects-upstream.json").write_text(json.dumps({"made from": {}, "projects": {}}))
+                    projects.keep(work, "8")
+                again = projects.kept_results()["projects"]["x/y"]
+                self.assertEqual(again["runs"], ["7", "8"] if commit == "c" and not fresh else ["8"])
+                self.assertEqual((again["BUILT"], again["PASSED"], again["whole"]), (["//a:b", "//a:d"], ["//a:c"], True))
 
     def test_when_nothing_is_kept_of_other_projects(self):
         project, good, bad = {"repository": "x/y", "commit": "c"}, *({"//a:b": {"status": it}} for it in ("PASSED", "FAILED"))
