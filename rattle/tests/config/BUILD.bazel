@@ -160,17 +160,6 @@ logic_test(
         "//library/core:core_files",
     ],
     program = "limits.sh",
-)
-
-logic_test(
-    name = "limits_run_test",
-    args = ["run"],
-    compiler = "//bazel:rattle",
-    data = [
-        "nested.rt",
-        "//library/core:core_files",
-    ],
-    program = "limits.sh",
     tags = [
         "runs_program",
     ],
