@@ -91,19 +91,16 @@ impl<'a> Statics<'a> {
     /// statics of nobody are left out, since each key has them.
     #[never_panics]
     fn read_by(&self, position: usize, used: Vec<ItemId>) -> Vec<&'a Named<PackedDeclaration>> {
-        let (mut pending, mut reached) = (used, BTreeSet::new());
+        drop(used); // PLANTED: nothing of what a function's own statics or its uses lead to
+        let (mut pending, mut reached) = (Vec::new(), BTreeSet::new());
         if let Some(own) = self.by_item.get(&position) {
             for id in own {
                 pending.push(*id);
             }
         }
         while let Some(id) = pending.pop() {
-            if let Some((_, leads_to)) = self.declarations.get(&id)
-                && reached.insert(id)
-            {
-                for next in leads_to {
-                    pending.push(*next);
-                }
+            if self.declarations.contains_key(&id) {
+                reached.insert(id);
             }
         }
         let mut read = Vec::new();
