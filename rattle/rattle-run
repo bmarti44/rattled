@@ -304,7 +304,7 @@ if [ -n "$output" ]; then
     fi
     for file in "${outputs[@]}"; do claim "$file"; done
     # Let this filesystem decide, for example, whether .PARTIAL is .partial.
-    if [[ -n $numbered && -f $claims/$candidate ]]; then claim "$numbered" numbered; fi
+    if [[ -n $numbered && -f $claims/$candidate ]]; then claim "$parent/$numbered" numbered; fi
   )
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"

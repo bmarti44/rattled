@@ -259,6 +259,7 @@ refuses "is a session with --watch that writes" rattle-run --output built.axioms
 refuses "is a session with --watch that writes" rattle-run --output built.left_out hello.rt
 echo old > built.17.partial
 refuses "is a session with --watch that writes" rattle-run --output built.17.partial hello.rt
+refuses "is a session with --watch that writes $PWD/built," rattle-run --output "$PWD/built.17.partial" hello.rt
 refuses "is a session with --watch that writes" rattle-run --unproved --output built.0.partial hello.rt
 refuses "is a session with --watch that writes" rattle-run --unproved --output built.4294967294.partial hello.rt
 refuses "is a session with --watch that writes" timeout 60 rattle-run --unproved --watch --output built.17 several
