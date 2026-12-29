@@ -8,6 +8,7 @@ difference/ gets a summary and, if any MIR differs, all of it as text and what c
 """
 
 import difflib
+import filecmp
 import shutil
 import subprocess
 import sys
@@ -84,7 +85,10 @@ def compare(main, target, out, work):
     compilers = {side: work / f"{side}-rattle" for side in ("main", "edited")}
     shutil.copy(main / "build/rattle", compilers["main"])
     shutil.copy(RATTLE / "build/rattle", compilers["edited"])
-    old, new = (build(compilers[side], target, work / side) for side in compilers)
+    old = build(compilers["main"], target, work / "main")
+    # An edit of a document or a test leaves the compiler as it is.
+    same = filecmp.cmp(*compilers.values(), shallow=False)
+    new = old if same else build(compilers["edited"], target, work / "edited")
     if not new:
         raise SystemExit(f"error: {target} has no crate")
     if [parts(file)[1] for file in old] == [parts(file)[1] for file in new]:

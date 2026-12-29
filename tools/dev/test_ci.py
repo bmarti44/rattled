@@ -1439,6 +1439,32 @@ esac
         self.assertEqual(len(diff.summary("//a", *diff.differences("", long))), 36)
         self.assertIn("Something else", diff.summary("//a", *diff.differences(old, old))[1])
 
+    def test_the_same_compiler_builds_a_target_only_once(self):
+        for edited, mir, calls in ("one", "x", 1), ("two", "x", 2), ("two", "y", 2), ("one", None, 1):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(diff, "RATTLE", Path(folder, "edited")):
+                for side, text in ("main", "one"), ("edited", edited):
+                    Path(folder, side, "build").mkdir(parents=True)
+                    Path(folder, side, "build/rattle").write_text(text)
+                work, built = Path(folder, "work"), []
+                work.mkdir()
+
+                def build(compiler, target, where, mir=mir, built=built):
+                    built.append(compiler.read_text())
+                    where.mkdir()
+                    (where / "a.rtm").write_text(f"{built[-1]}\n{mir if built[-1] == 'two' else 'x'}")
+                    return [where / "a.rtm"] if mir else []
+
+                # Where the MIR differs, the next step asks whether both can read it.
+                with mock.patch.object(diff, "build", build), mock.patch.object(diff, "agree", side_effect=InterruptedError):
+                    if mir is None:
+                        self.assertRaisesRegex(SystemExit, "has no crate", diff.compare, Path(folder, "main"), "//a", None, work)
+                    elif mir == "y":
+                        self.assertRaises(InterruptedError, diff.compare, Path(folder, "main"), "//a", None, work)
+                    else:
+                        said = diff.compare(Path(folder, "main"), "//a", None, work)
+                        self.assertTrue(said[0].startswith("No difference: //a"))
+                self.assertEqual(len(built), calls)
+
 
 if __name__ == "__main__":
     unittest.main()
