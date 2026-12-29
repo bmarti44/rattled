@@ -248,22 +248,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Start to make AnTT again
-        working-directory: rattle
-        run: |
-          { status=0; bazelisk build --noshow_progress @antt_src//:antt || status=$?; echo $status > "$RUNNER_TEMP/status"; } \
-            &> "$RUNNER_TEMP/antt.log" &
-
-      # In a checkout of its own, since Cargo's build writes into AnTT's folder, which Bazel reads.
-      - name: Make the compiler again
+      # The compiler needs its own checkout. Cargo writes into AnTT's folder, which Bazel reads.
+      - name: Make the compiler and AnTT again
         env:
           GH_TOKEN: ${{ github.token }}
           LAST: ${{ needs.compiler.outputs.built_with }}
         run: |
+          (
+            unset GH_TOKEN
+            cd rattle
+            bazelisk build --noshow_progress @antt_src//:antt
+          ) &
+          antt=$!
           git worktree add --quiet --detach "$RUNNER_TEMP/again"
           tools/ci/get-compiler "$RUNNER_TEMP/again" "" "$LAST"
+          wait "$antt"
 
-      - name: Compare it with the one that the tests run with
+      - name: Compare the compiler with the one that the tests run with
         env:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
         run: |
@@ -272,12 +273,6 @@ jobs:
             exit 1
           }
           echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Wait for AnTT
-        run: |
-          until [ -s "$RUNNER_TEMP/status" ]; do sleep 5; done
-          cat "$RUNNER_TEMP/antt.log"
-          exit "$(< "$RUNNER_TEMP/status")"
 
       - name: Compare AnTT with the one that the tests run with
         if: ${{ needs.compiler.outputs.antt }} # without one, each job builds its own

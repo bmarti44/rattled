@@ -1009,10 +1009,8 @@ esac
             [
                 "Fail unless each job that this one needs has passed",
                 "Get the commit",
-                "Start to make AnTT again",
-                "Make the compiler again",
-                "Compare it with the one that the tests run with",
-                "Wait for AnTT",
+                "Make the compiler and AnTT again",
+                "Compare the compiler with the one that the tests run with",
                 "Compare AnTT with the one that the tests run with",
                 "Keep the AnTT that this run built",
                 "Wait for the first part of the tests",
@@ -1064,7 +1062,7 @@ esac
         self.assertIn('[ "$(sha256sum < "$RUNNER_TEMP/again/rattle/build/rattle")" = "$SHA256  -" ] ||', same)
         # So it is with AnTT, which this job builds from its sources whether the others took one or not.
         self.assertIn('if [ "$MODE" ] && tools/ci/earlier.py "antt-$image" rattle/build antt; then\n', jobs["compiler"])
-        self.assertIn("bazelisk build --noshow_progress @antt_src//:antt ||", same)
+        self.assertIn("bazelisk build --noshow_progress @antt_src//:antt\n", same)
         self.assertIn('/antt)" = "$SHA256  -" ] ||', same)
         self.assertNotIn("take-compiler", same)
         self.assertNotIn("use-antt", same)
@@ -1090,6 +1088,51 @@ esac
             self.assertEqual(targets == f"//targets/{target}:ordered_proofs", loads == "ordered")
         # Without the second, the ordered rows would prove the plain compilers again.
         self.assertIn("--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }}", jobs["arm64"])
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
+    def test_both_rebuilds_have_to_pass_and_match_the_tests(self):
+        workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        job = workflow.partition("\n  same-compiler:\n")[2].partition("\n  test:\n")[0]
+        _, build, compiler, antt = [
+            textwrap.dedent(script) for script in re.findall(r"        run: \|\n((?:          .*\n)+)", job)
+        ]
+        self.assertIn("          LAST: ${{ needs.compiler.outputs.built_with }}\n", job)
+        self.assertEqual(re.findall(r"SHA256: \$\{\{ needs.compiler.outputs\.(\w+) \}\}", job), ["sha256", "antt"])
+        # Give each build its own checkout. Both leave the right bytes even when the build fails.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "rattle").mkdir()
+            (root / "tools/ci").mkdir(parents=True)
+            for file, script in (
+                (
+                    "bazelisk",
+                    "mkdir -p bazel-bin/external/+antt_src+antt_src\nprintf a > bazel-bin/external/+antt_src+antt_src/antt\n"
+                    '[ -z "$GH_TOKEN" ] && exit "$BAZEL"',
+                ),
+                (
+                    "tools/ci/get-compiler",
+                    'mkdir -p "$1/rattle/build"\nprintf r > "$1/rattle/build/rattle"\n'
+                    '[ -z "$2" ] && [ "$3" = last ] && exit "$CARGO"',
+                ),
+            ):
+                (root / file).write_text("#!/bin/bash\n" + script + "\n")
+                (root / file).chmod(0o755)
+            git = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+            for words in (["init", "--quiet"], ["commit", "--quiet", "--allow-empty", "-m", "test"]):
+                subprocess.run([*git, *words], cwd=folder, check=True)
+            env = {"PATH": f"{folder}:{os.environ['PATH']}", "LAST": "last", "GH_TOKEN": "token", "GITHUB_STEP_SUMMARY": "summary"}
+
+            def run(script, **options):
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env=env | options, capture_output=True)
+                return done.returncode
+
+            for bazel, cargo in (("1", "0"), ("0", "1"), ("0", "0")):
+                env["RUNNER_TEMP"] = str(root / (bazel + cargo))
+                self.assertEqual(run(build, BAZEL=bazel, CARGO=cargo), int(bazel) + int(cargo))
+            for script, right in ((compiler, b"r"), (antt, b"a")):
+                for content in (right, b"x"):
+                    status = run(script, SHA256=hashlib.sha256(content).hexdigest())
+                    self.assertEqual(status == 0, right == content)
 
     def test_the_workflow_for_arm64_takes_what_needs_that_machine(self):
         """run.py leaves out what the job above takes, and never a test that only this machine can run."""
