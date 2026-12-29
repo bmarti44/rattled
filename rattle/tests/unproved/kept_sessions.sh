@@ -755,6 +755,9 @@ damaged() {
 # comes last.
 long_program() {
     local crate it plain during before=0 threads=1
+    write_app() {
+        echo "#![allow(unproved_code)] fn main() -> u8 { (c39::all(5) % 50) as u8 + ${at[app.private]} }"
+    }
     sources() {
         local function
         for ((crate = 10; crate < 40; crate++)); do
@@ -766,7 +769,7 @@ long_program() {
                 if ((crate > 10)); then echo "pub fn all(n: u32) -> u32 { c$((crate - 1))::all(n) + f1(n) }"; else echo 'pub fn all(n: u32) -> u32 { f2(n) }'; fi
             } > c$crate.rt
         done
-        echo "#![allow(unproved_code)] fn main() -> u8 { (c39::all(5) % 50) as u8 + ${at[app.private]} }" > app.rt
+        write_app > app.rt
     }
     words() {
         echo c10=c10.rt,core
@@ -777,7 +780,9 @@ long_program() {
     timed() {
         local start
         at[app.private]=$1
-        edit
+        # Remaking and comparing all 31 files here can let the save finish before the edit.
+        write_app > next-app.rt
+        mv -f next-app.rt app.rt
         start=$(date +%s%N)
         [[ $(answer 60) == ok ]] || echo 'no answer'
         echo $((($(date +%s%N) - start) / 1000000))
@@ -803,7 +808,9 @@ long_program() {
     done
     title='a save that is killed'
     until_it has_begun $((before + 3))
-    kill -9 $(children)
+    it=$(children)
+    [[ -n $it ]] || { fail "the save ended before the signal, after $before crates were already saved"; exit 1; }
+    kill -9 $it
     sleep 7
     started 1
     says_once "note: what keeps this session's crates on the disk ended early, signal: 9 (SIGKILL)"
