@@ -31,11 +31,12 @@ export XDG_CACHE_HOME=$PWD/cache
 kept=$XDG_CACHE_HOME/rattled/kept
 
 # The compiler. After the step that proves the program's functions, it counts AnTT's files in $files that this step made
-# anew, and does what a case has happen then. A case can also $PUT other files there before the step, and have them go $BACK
-# after $WAIT seconds, or when the step has ended. It lists its own path and the step's words in $WORDS, and what the step asks the system
-# about files in $CALLS, where $ASKS can be a program that asks for more before it becomes the step.
+# anew, and does what a case has happen then, or, as $LATER, before the last step. A case can also $PUT other files there
+# before the step, and have them go $BACK after $WAIT seconds, or when the step has ended. It lists its own path and the step's
+# words in $WORDS, and what the step asks the system about files in $CALLS, where $ASKS can be a program that asks for more before it becomes the step.
 cat > compiler/rattle << 'END'
 #!/bin/bash
+[ "$1" != verdict ] || eval "${LATER:-}"
 [ "$1" = theorem ] || exec "$RATTLE" "$@"
 [[ " $* " =~ \ --output\ ([^ ]+)\  ]]
 files=${BASH_REMATCH[1]}.cache
@@ -143,12 +144,28 @@ refused() {
   one "$1" no
   grep -q "$leaves" kept.said || wrong "it doesn't say so"
 }
-# without TEXT NEW: a copy of the script with one of its rules taken out, to see that a case here depends on it.
+# changed TITLE TOOK [OPTION...]: one more run, during which the compiler or its library changes. It says so, makes no program
+# and keeps nothing.
+changes='error: the compiler, its library or a folder above them changed during this run. Run it again.'
+changed() {
+  sum > before
+  echo "== $1"
+  run kept "${@:3}"
+  cat kept.rest
+  [ "$(< kept.status)" = 1 ] && [ "$(< kept.rest)" = "$changes" ] && [ ! -e kept ] || wrong 'it should end with that error alone'
+  [ "$(< kept.took)" = "$2" ] || wrong "whether it took files: $(< kept.took)"
+  sum | cmp - before || wrong 'it kept something'
+}
+# without [TEXT NEW]...: a copy of the script with some of its rules taken out, to see that a case here depends on them.
 without() {
   local text
   text=$(< release/rattle-run)
-  [[ $text == *"$1"* ]] || { wrong "rattle-run doesn't have: $1"; return; }
-  printf '%s\n' "${text/"$1"/"$2"}" > release/lax
+  while [ $# != 0 ]; do
+    [[ $text == *"$1"* ]] || { wrong "rattle-run doesn't have: $1"; return; }
+    text=${text/"$1"/"$2"}
+    shift 2
+  done
+  printf '%s\n' "$text" > release/lax
   chmod +x release/lax
 }
 finish() {
@@ -167,11 +184,13 @@ state=$(echo "$kept"/*/state)
 [ -d "$state" ] || { wrong "not one folder: $state"; exit 1; }
 
 # Whatever the step reads has to be in the key, or a text of the program, which the step and AnTT compare: the edits show that
-# for each kind. These stand before the system's own, and note which files and which whole folders rattle-run asks for.
+# for each kind. These stand before the system's own, and note which files and which whole folders rattle-run asks for. It asks
+# with `stat -c` only whether a folder above them moved, which covers nothing in there.
 mkdir lists
 cat > lists/find << 'END'
 #!/bin/bash
 command=${0##*/} given=()
+[ "$command $1" != 'stat -c' ] || exec /usr/bin/stat "$@"
 for it in "$@"; do
   [[ $command != find || $it != -[^L]* ]] || break
   [ ! -e "$it" ] || given+=("$it")
@@ -244,7 +263,7 @@ if [ -n "$all" ]; then
   for it in library/core.contracts library/std.contracts.below logic.checked/libraries; do
     grep -qF "\"$(realpath libraries/own)/$it\"" calls || wrong "strace should have seen the step read $it"
   done
-  without '"$rattle" "$release")' '"$rattle" "$release/logic.hashes" "$of_library"/*.{rti,rtc,contracts})'
+  without '"$rattle" "$release")' '"$rattle" "$release/logic.hashes" "$release/library"/*.{rti,rtc,contracts})'
   echo planted > planted
   printf '#!/bin/bash\ncat "%s" "/interface 0/x" "/interface x" /interfaces > /dev/null 2>&1\nexec "$@"\n' "$PWD/planted" > asks
   chmod +x asks
@@ -329,8 +348,13 @@ echo '== with -O3, which the step for the theorem never gets'
   [ "$(< clean3.took) $(< kept.took) $(< kept.made)" = 'no yes 0' ] || wrong 'with -O3 it should take the files of a run without'
   ! grep -qe '^-O' words || wrong 'the step for the theorem got an option for the optimizer'
 }
-AFTER='touch libraries/own/library/new' unchanged 'the release has another file meanwhile' yes
+AFTER='touch libraries/own/library/new' changed 'the release has another file meanwhile' yes
 rm libraries/own/library/new
+run kept
+state=$(ls -td "$kept"/*/state | head -n 1)
+AFTER='mv libraries aside && mv aside libraries' changed 'a folder above the release moves away and comes back' yes
+AFTER='touch libraries/new' one 'a folder above the release has another file' yes
+rm libraries/new
 other_file() { cp -L --remove-destination "$(realpath "$1")" "$1"; }
 other_file libraries/own/library/core.contracts
 one "with another file of the library" no
@@ -472,6 +496,32 @@ again
 passes 'the program with the library as links'
 to_other="ln -sfn '$PWD'/other_std/std.{rti,rtc,contracts,contracts.below}" to_own="ln -sfn '$PWD'/own_std/*"
 eval "$to_other libraries/other/library"
+
+echo '== the compiler or its library changes during a run that took files'
+runs_on=('tools_same() {' $'tools_same() {\n    return 0')
+warm() {
+  run kept
+  state=$(ls -td "$kept"/*/state | head -n 1)
+}
+warm
+echo '== the release has another file before the last step'
+LATER='touch libraries/own/library/new' run kept
+[ "$(< kept.status) $(< kept.rest)" = "1 $changes" ] && [ ! -e kept ] || { wrong 'it should end with that error alone'; cat kept.said; }
+rm libraries/own/library/new
+warm
+PUT="$to_other $own/library" changed 'the library is another one from then on' yes
+rm -f clean kept
+run clean --disk-cache=off
+one 'the next run, with that library' no
+eval "$to_own $own/library"
+warm
+PUT="$to_other $own/library" BACK="$to_own $own/library" changed 'the library is another one while the step reads' yes
+warm
+without "${runs_on[@]}"
+sum > before
+PUT="$to_other $own/library" BACK="$to_own $own/library" script=release/lax run kept
+[ "$(< kept.status) $(< kept.took)" = '0 yes' ] || { wrong 'without that rule it should say that all is proved'; cat kept.said; }
+sum | cmp -s - before && wrong 'without that rule it should have kept these files'
 again
 printf '\npub fn eight() -> u32 ensures { result ≡ 8 } {\n    std::net::Ipv4Addr::from_bits(7).to_bits()\n}\n' >> programs/$source
 rm -f clean kept
@@ -492,7 +542,7 @@ for back in true "$move_back"; do
   keeps_nothing
   eval "$move_back"
 done
-without 'release=$(realpath "$build/release")' 'release=$build/release'
+without 'release=$(realpath "$build/release")' 'release=$build/release' "${runs_on[@]}"
 script=release/lax during 'the same without its real path, and the link stays' "$move_there" true
 cmp -s clean.rest swapped.rest && wrong 'it should have gone by the library to which the link moved'
 eval "$move_back"
@@ -501,10 +551,25 @@ ls -d "$kept"/*/state || wrong 'it should have kept the files of the other libra
 echo '== and AnTT tells these files from those of the own library'
 script=release/lax run kept
 same yes
-during 'links within the release move, and come back' "$to_other" "$to_own"
-cmp -s clean.rest swapped.rest && wrong 'it should have passed with the other library'
-keeps_nothing
-one 'and after it' no
+# Each of these brings in the library with which the program passes, and puts the own one back. Without the rule, the first run
+# keeps the files of the other library under the key of the own one, and the next run takes them.
+mkdir others
+cp -R libraries/other others/own
+for it in links folders targets; do
+  rule=('&& now=$(above "${tools[@]}")' '&& now=$above_before') took=yes
+  case $it in
+    links) put=$to_other back=$to_own rule=("${runs_on[@]}") took=no ;; # new links have another key
+    folders) put='mv libraries aside && mv others libraries' back='mv libraries others && mv aside libraries' ;;
+    targets) put='mv own_std aside && cp -R other_std own_std' back='mv own_std gone.$RANDOM && mv aside own_std' ;;
+  esac
+  during "the library is another one, and comes back: $it" "$put" "$back"
+  [ "$(< swapped.rest)" = "$changes" ] || { wrong 'it should end with that error'; head -c 3000 swapped.said; }
+  keeps_nothing
+  without "${rule[@]}"
+  script=release/lax during 'the same without that rule' "$put" "$back"
+  ls -d "$kept"/*/state || wrong 'without that rule it should have kept the files of the other library'
+  one 'and after it, AnTT tells these files from those of the own library' $took
+done
 again
 run clean --disk-cache=off
 run kept
@@ -572,6 +637,33 @@ wait
 for it in 1 2 3 4; do cmp clean "side$it" && cmp clean.rest "side$it.rest" || wrong "run $it of four differs"; done
 one 'after them' yes
 [ "$(ls "${state%/state}")" = $'made-by-rattle-run\nstate' ] || wrong "something else was left: $(ls "${state%/state}")"
+# Two programs of one name, in two folders. Each has a key of its own, so that neither takes or replaces the other's files.
+mkdir -p pair/{1,2}
+cp -R programs/low pair/1
+cp -R programs/low pair/2
+sed -i 's/x + 1/1 + x/' pair/2/low/src/main.rt
+two() {
+  for it in 1 2; do program=pair/$it/low run "pair$it" & done
+  wait
+  for it in 1 2; do
+    cmp "clean$it" "pair$it" && cmp "clean$it.rest" "pair$it.rest" || wrong "run $it of two differs"
+    echo "took files: $(< "pair$it.took"), made: $(< "pair$it.made")"
+  done > two
+  cat two
+}
+for it in 1 2; do program=pair/$it/low run "clean$it" --disk-cache=off; done
+rm -rf "${kept:?}"
+two
+[ "$(find "$kept" -mindepth 2 -maxdepth 2 -name state | wc -l)" = 2 ] || wrong 'two programs should have two keys'
+two
+[ "$(uniq two)" = 'took files: yes, made: 0' ] || wrong 'each should take all of its own files'
+without '"$(realpath "$program")" "${only' '"${only'
+rm -rf "${kept:?}"
+script=release/lax two
+[ "$(find "$kept" -mindepth 2 -maxdepth 2 -name state | wc -l)" = 1 ] || wrong 'without the path of the program both should have one key'
+rm -rf "${kept:?}"
+run kept
+state=$(echo "$kept"/*/state)
 
 echo '== other runs of the same text'
 one 'with the cache asked for' yes --disk-cache=on
@@ -618,13 +710,20 @@ release/rattle-run --only grow --explain programs/low 2> said > /dev/null
 
 echo 'pub fn one() -> u8 { 1 }' > parts.rt
 printf 'mod parts;\nfn main() -> u8 { parts::one() }\n' > several.rt
+cp parts.rt type.rt
+printf 'mod r#type;\nfn main() -> u8 { r#type::one() }\n' > raw.rt
+echo text > text
+printf 'const TEXT: &str = include_str!("text");\nfn main() -> u8 { 1 }\n' > reads.rt
 printf 'fn main() -> u8 { 1 }\n' > single.rt
-for it in several single; do
-  rm -rf "${kept:?}"
-  for _ in 1 2; do release/rattle-run --output "$it" $it.rt 2> said || { wrong "$it"; cat said; }; done
-  echo "$it: $(grep -c "$takes" said || true)"
+for script in release/rattle-run release/lax; do
+  without "grep -qwE 'mod|include_str|include_bytes'" "grep -Eq '(^|[^[:alnum:]_])mod[[:space:]]+[[:alnum:]_]+[[:space:]]*;'"
+  for it in several raw reads single; do
+    rm -rf "${kept:?}"
+    for _ in 1 2; do $script --output "$it" $it.rt 2> said || { wrong "$it"; cat said; }; done
+    echo "$it: $(grep -c "$takes" said || true)"
+  done
 done > took
-echo '== programs of one file and of two'
+echo '== programs of one file and of more, and without the rule for these'
 cat took
-[ "$(< took)" = $'several: 0\nsingle: 1' ] || wrong "a program of one file: $(< took)"
+[ "$(paste -sd' ' took)" = 'several: 0 raw: 0 reads: 0 single: 1 several: 0 raw: 1 reads: 1 single: 1' ] || wrong 'programs of one file'
 finish
