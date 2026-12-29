@@ -63,9 +63,9 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             longer, so without this they are about their own lines
   --disk-cache=on           have a dev build of several crates take each one that hasn't changed from the
                             user's cache, ~/.cache/rattled/crates, and keep there what it makes. It
-                            then compiles each crate by itself, as the single steps do, so the first
-                            build takes longer, and the program is a little larger. With off, and
-                            with auto, the default, a build reads and writes nothing there
+                            makes one program as usual, reusing code where it can. The first build
+                            takes longer to write these files. With off, and with auto, the default,
+                            a build reads and writes nothing there
   --tests                   keep the crate's tests, for the harness to call, and read ForTests.antt
   --if-io-tests INTERFACE   only write an empty file, unless one of the interfaces so given has a
                             test with `io` clauses. This is for those tests' harness. A build with
@@ -724,6 +724,11 @@ impl<'a> Arguments<'a> {
                     let name = word.split_once("=").map_or(word, |it| it.0);
                     if !matches!(name, "--crate-name" | "--output" | "--threads" | "--disk-cache") {
                         kept.push(word);
+                        // The value of a kept option can itself look like an option we would skip.
+                        if word.starts_with("--") && !word.contains("=") && !takes_no_value(word)
+                            && let Some(&value) = words.next() {
+                            kept.push(value);
+                        }
                     }
                 }
             }
