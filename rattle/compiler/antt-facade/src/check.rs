@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
+// A process can hold what its checks load.
 
 //! Runs antt on a project.
 
 mod filed;
 pub(crate) mod hashed;
+pub(crate) mod held;
 mod in_place;
 mod renames;
 
@@ -16,6 +18,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Once;
+use std::thread::JoinHandle;
 
 use antt_elab::artifact::Stated;
 use antt_elab::artifact::sha256;
@@ -50,6 +53,7 @@ use crate::axioms::as_held;
 use crate::check::filed::Filed;
 use crate::check::renames::renamed_constructors;
 use crate::compute::bytes_of;
+use crate::floors::Floors;
 use crate::handles::Handles;
 use crate::interface::Interface;
 use crate::interface::Part;
@@ -105,13 +109,21 @@ impl Leaves {
 /// A check that exports a library, or checks a folder whole, assumes that its interfaces are from one
 /// build. Any other makes sure of that, so only its result stands alone.
 pub fn check(project: Project, cache: &str, threads: usize) -> Report {
-    let cache = PathBuf::from(cache);
-    report_of(move |stack| run(project, cache, threads, stack))
+    match held::check((project, PathBuf::from(cache), threads)) {
+        Ok(report) => report,
+        Err((project, cache, threads)) => report_of(move |stack| run(project, cache, threads, stack)),
+    }
 }
 
 pub(crate) fn report_of(
     work: impl FnOnce(StackBudget) -> Result<Accepted, Vec<Error>> + Send + 'static,
 ) -> Report {
+    prepare_process();
+    crate::stacks::end_parsers();
+    crate::stacks::watched(move |stack| Report(work(stack)))
+}
+
+fn prepare_process() {
     // antt unwinds when it reaches a limit, which the usual hook would report as a panic.
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {
@@ -120,9 +132,6 @@ pub(crate) fn report_of(
         // antt touches its large tables sparsely, and with huge pages each touch would take 2 MiB.
         antt_process_sys::no_huge_pages();
     });
-
-    crate::stacks::end_parsers();
-    crate::stacks::watched(move |stack| Report(work(stack)))
 }
 
 /// Has antt's kernel hold some of the folders' modules, which it finds as a check would.
@@ -156,100 +165,202 @@ pub(crate) fn load(
 }
 
 fn run(
-    mut project: Project,
+    project: Project,
     cache: PathBuf,
     threads: usize,
     stack: StackBudget,
 ) -> Result<Accepted, Vec<Error>> {
-    let fail = |message: String| vec![Error::without_location(message)];
+    Run::new(project, cache, threads, stack)?.to_the_end(|_| {})
+}
 
-    if let Some(problem) = project.problems.first() {
-        return Err(fail(problem.clone()));
-    }
-    if let Some(name) = project.held_back.keys().find(|it| !project.has_library(it)) {
-        return Err(fail(format!("no library `{name}` to hold back")));
-    }
-    if cache.join(FAULT).exists() {
-        let cache = cache.display();
-        return Err(fail(format!("antt had a fault of its own in an earlier check; remove {cache}")));
-    }
-    if let Some(name) = project.find_shadowing_folder() {
-        return Err(fail(format!("a library can't be named `{name}`")));
-    }
-    project.share_roots();
-    if let Some((file, name)) = project.find_shadowing_file() {
-        let message = format!("`{name}` begins a library's path, so a module can't have that name");
-        return Err(vec![Error::in_file(file, 0..0, &message)]);
-    }
-    let mut refused = in_place::modules_in_place(&project.libraries);
-    refused.extend(renamed_constructors(&project.libraries, stack));
-    if !refused.is_empty() {
-        return Err(refused);
+/// Why an attempt isn't the last one.
+#[derive(Clone, Copy, PartialEq)]
+enum After {
+    /// Its errors may read otherwise than those of whole modules.
+    ErrorsInLayers,
+    /// It had few mounts, which only its messages could show.
+    ErrorsWithFewMounts,
+    /// An author can force another attempt, in which a definition comes out differently. So one that could take
+    /// an earlier attempt's files may give errors, but what it accepts is checked once more, in a new folder.
+    AcceptedOverFiles,
+}
+
+/// A check of a project, which may take several attempts.
+struct Run {
+    project: Project,
+    cache: PathBuf,
+    /// The attempt's own.
+    folder: PathBuf,
+    threads: usize,
+    stack: StackBudget,
+    filed: Result<Filed, String>,
+    undivided: usize,
+    floors: Floors,
+    interfaces: Vec<(Arc<Interface>, bool)>,
+    looking_for_damage: Vec<JoinHandle<()>>,
+    has_looked: bool,
+    attempts: Vec<Option<After>>,
+    tells_what_came: bool,
+}
+
+fn fail(message: String) -> Vec<Error> {
+    vec![Error::without_location(message)]
+}
+
+impl Run {
+    fn new(
+        mut project: Project,
+        cache: PathBuf,
+        threads: usize,
+        stack: StackBudget,
+    ) -> Result<Run, Vec<Error>> {
+        if let Some(problem) = project.problems.first() {
+            return Err(fail(problem.clone()));
+        }
+        if let Some(name) = project.held_back.keys().find(|it| !project.has_library(it)) {
+            return Err(fail(format!("no library `{name}` to hold back")));
+        }
+        if cache.join(FAULT).exists() {
+            let cache = cache.display();
+            return Err(fail(format!("antt had a fault of its own in an earlier check; remove {cache}")));
+        }
+        if let Some(name) = project.find_shadowing_folder() {
+            return Err(fail(format!("a library can't be named `{name}`")));
+        }
+        project.share_roots();
+        if let Some((file, name)) = project.find_shadowing_file() {
+            let message = format!("`{name}` begins a library's path, so a module can't have that name");
+            return Err(vec![Error::in_file(file, 0..0, &message)]);
+        }
+        let mut refused = in_place::modules_in_place(&project.libraries);
+        refused.extend(renamed_constructors(&project.libraries, stack));
+        if !refused.is_empty() {
+            return Err(refused);
+        }
+
+        let filed = Filed::needed_by(&project, &cache);
+        project.stand_in_tables = add_stand_ins(&mut project.libraries, &project.homes);
+
+        // antt wouldn't miss a lost definition that nothing cites, such as a description's check.
+        let undivided = definition_count(&project.libraries);
+        let floors = project.divide_by_floor(threads);
+        project.divide_large_modules(threads);
+        let interfaces = std::mem::take(&mut project.interfaces);
+        let looking_for_damage = std::mem::take(&mut project.looking_for_damage);
+
+        let leaves_nothing = matches!(Leaves::of(&project), Leaves::Nothing);
+        project.has_few_mounts = leaves_nothing && project.libraries.iter().all(Library::has_no_text);
+        Ok(Run {
+            project,
+            folder: cache.clone(),
+            cache,
+            threads,
+            stack,
+            filed,
+            undivided,
+            floors,
+            interfaces,
+            looking_for_damage,
+            has_looked: true,
+            attempts: vec![None],
+            tells_what_came: false,
+        })
     }
 
-    let filed = Filed::needed_by(&project, &cache);
-    project.stand_in_tables = add_stand_ins(&mut project.libraries, &project.homes);
+    /// Each attempt is shown to `look`.
+    fn to_the_end(mut self, mut look: impl FnMut(&mut Attempt)) -> Result<Accepted, Vec<Error>> {
+        loop {
+            let ended = self.begin().and_then(|begun| self.end(begun));
+            self.intact()?;
+            let mut attempt = ended?;
+            look(&mut attempt);
+            match self.after(&attempt) {
+                Some(after) => self.prepare(after, attempt)?,
+                None => return finish(self, attempt),
+            }
+        }
+    }
 
-    // antt wouldn't miss a lost definition that nothing cites, such as a description's check.
-    let undivided = definition_count(&project.libraries);
-    let floors = project.divide_by_floor(threads);
-    project.divide_large_modules(threads);
-    let interfaces = std::mem::take(&mut project.interfaces);
-    let looking_for_damage = std::mem::take(&mut project.looking_for_damage);
-
-    let leaves_nothing = matches!(Leaves::of(&project), Leaves::Nothing);
-    project.has_few_mounts = leaves_nothing && project.libraries.iter().all(Library::has_no_text);
-    let (attempts, folder) = (std::cell::Cell::new(0), std::cell::RefCell::new(cache.clone()));
-    let begin = |project: &mut Project| {
-        attempts.set(attempts.get() + 1);
-        if definition_count(&project.libraries) != undivided {
+    /// Takes the project's libraries, until [`Run::prepare`] puts them back.
+    fn begin(&mut self) -> Result<Begun, Vec<Error>> {
+        if definition_count(&self.project.libraries) != self.undivided {
             return Err(fail("a definition was lost in dividing its module".to_string()));
         }
-        let below = interfaces.iter().map(|(it, _)| it.clone());
-        let options = options(project, below, &Leaves::of(project), folder.borrow().clone(), threads, stack);
-        let attempt = Attempt::new(project, options).map_err(fail)?;
+        let below = self.interfaces.iter().map(|(it, _)| it.clone());
+        let (leaves, folder) = (Leaves::of(&self.project), self.folder.clone());
+        let options = options(&self.project, below, &leaves, folder, self.threads, self.stack);
+        let options = CheckOptions { tells_what_came: self.tells_what_came, ..options };
+        Begun::new(&mut self.project, options).map_err(fail)
+    }
+
+    fn end(&self, begun: Begun) -> Result<Attempt, Vec<Error>> {
+        let Begun { mut attempt, roots, mut resolver, options } = begun;
+        let checked = check_modules(&roots, &mut resolver, options);
+        drop(resolver);
+        attempt.checked = FreedAside(Some(checked.map_err(|it| fail(it.to_string()))?));
+        self.noted(attempt)
+    }
+
+    /// A fault of antt's own stays with the cache.
+    fn noted(&self, attempt: Attempt) -> Result<Attempt, Vec<Error>> {
         if attempt.has_fault() {
-            let cannot = |error| fail(format!("can't use {}: {error}", cache.display()));
-            std::fs::write(cache.join(FAULT), []).map_err(cannot)?;
+            let cannot = |error| fail(format!("can't use {}: {error}", self.cache.display()));
+            std::fs::write(self.cache.join(FAULT), []).map_err(cannot)?;
         }
         Ok(attempt)
-    };
-    let attempt = begin(&mut project).and_then(|first| {
-        if first.has_fault() || !first.errors_show_layers(&project.handles) {
-            return Ok(first);
-        }
-        project.libraries = first.into_libraries().map_err(fail)?;
-        project.rejoin_layers(threads);
-        begin(&mut project)
-    });
+    }
 
+    /// Waits for whoever looks for damage.
+    fn intact(&mut self) -> Result<(), Vec<Error>> {
+        let looked = self.looking_for_damage.drain(..).map(|it| it.join().is_ok());
+        self.has_looked &= looked.fold(true, |all, it| all && it);
+        match !self.has_looked || self.interfaces.iter().any(|(it, _)| it.was_found_damaged()) {
+            true => Err(fail(DAMAGED.to_string())),
+            false => self.project.hashed.intact().map_err(fail),
+        }
+    }
+
+    /// Whether another attempt is due.
+    fn after(&self, attempt: &Attempt) -> Option<After> {
+        if attempt.has_fault() || self.attempts.contains(&Some(After::AcceptedOverFiles)) {
+            return None;
+        }
+        if self.attempts.len() == 1 && attempt.errors_show_layers(&self.project.handles) {
+            return Some(After::ErrorsInLayers);
+        }
+        if attempt.has_failed() {
+            return self.project.has_few_mounts.then_some(After::ErrorsWithFewMounts);
+        }
+        (self.attempts.len() > 1).then_some(After::AcceptedOverFiles)
+    }
+
+    fn prepare(&mut self, after: After, attempt: Attempt) -> Result<(), Vec<Error>> {
+        self.project.libraries = attempt.into_libraries().map_err(fail)?;
+        self.goes_on(after)
+    }
+
+    /// The project has its libraries as before the last attempt.
+    fn goes_on(&mut self, after: After) -> Result<(), Vec<Error>> {
+        self.attempts.push(Some(after));
+        match after {
+            After::ErrorsInLayers => self.project.rejoin_layers(self.threads),
+            After::ErrorsWithFewMounts => self.project.has_few_mounts = false,
+            After::AcceptedOverFiles => {
+                let cannot = |error| fail(format!("can't use {}: {error}", self.cache.display()));
+                self.folder = new_folder_in(&self.cache).map_err(cannot)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
+    let Run { mut project, cache, stack, filed, floors, interfaces, .. } = run;
     let hashed = project.hashed.clone();
-    let has_looked = looking_for_damage.into_iter().all(|it| it.join().is_ok());
-    let intact = || match !has_looked || interfaces.iter().any(|(it, _)| it.was_found_damaged()) {
+    let intact = || match interfaces.iter().any(|(it, _)| it.was_found_damaged()) {
         true => Err(fail(DAMAGED.to_string())),
         false => hashed.intact().map_err(fail),
     };
-    intact()?;
-    let mut attempt = attempt?;
-
-    if project.has_few_mounts && attempt.has_failed() && !attempt.has_fault() {
-        project.libraries = attempt.into_libraries().map_err(fail)?;
-        project.has_few_mounts = false;
-        let again = begin(&mut project);
-        intact()?;
-        attempt = again?;
-    }
-
-    // An author can force another attempt, in which a definition comes out differently. So one that could take
-    // an earlier attempt's files may give errors, but what it accepts is checked once more, in a new folder.
-    if attempts.get() > 1 && !attempt.has_failed() && !attempt.has_fault() {
-        project.libraries = attempt.into_libraries().map_err(fail)?;
-        let cannot = |error| fail(format!("can't use {}: {error}", cache.display()));
-        folder.replace(new_folder_in(&cache).map_err(cannot)?);
-        let again = begin(&mut project);
-        intact()?;
-        attempt = again?;
-    }
 
     let (leaves, homes) = (attempt.leaves, project.exported_homes());
     let (modules, names, mut held) = (attempt.modules, attempt.names, attempt.checked);
@@ -432,7 +543,12 @@ struct FreedAside<T: Send + 'static>(Option<T>);
 
 impl<T: Send + 'static> Drop for FreedAside<T> {
     fn drop(&mut self) {
-        let held = self.0.take();
+        let Some(held) = self.0.take() else {
+            return;
+        };
+        if held::ends_soon() {
+            return std::mem::forget(held);
+        }
         let free = move || antt_terms::try_with_large_stack(move |_| drop(held));
         _ = std::thread::Builder::new().spawn(free);
     }
@@ -590,13 +706,22 @@ struct Attempt {
     leaves: Leaves,
     modules: BTreeMap<String, Origin>,
     names: Paths,
+    /// Nothing until it has ended.
     checked: FreedAside<LibraryChecked>,
     libraries: Libraries,
 }
 
-impl Attempt {
+/// All that antt needs for an attempt.
+struct Begun {
+    attempt: Attempt,
+    roots: Vec<String>,
+    resolver: WithPlugins<'static>,
+    options: CheckOptions,
+}
+
+impl Begun {
     /// It takes the project's libraries.
-    fn new(project: &mut Project, options: CheckOptions) -> Result<Attempt, String> {
+    fn new(project: &mut Project, options: CheckOptions) -> Result<Begun, String> {
         let (leaves, modules) = (Leaves::of(project), own_modules(&project.libraries));
         let roots = Vec::from_iter(modules.keys().chain(&project.whole).cloned());
         let names = Paths::of(project.libraries.iter().map(|it| &it.name));
@@ -609,17 +734,13 @@ impl Attempt {
             project.libraries.push(last);
         }
 
-        let (libraries, mut resolver) = resolver(project)?;
-        let checked = check_modules(&roots, &mut resolver, options).map_err(|it| it.to_string())?;
-        Ok(Attempt {
-            leaves,
-            modules,
-            names,
-            checked: FreedAside(Some(checked)),
-            libraries,
-        })
+        let (libraries, resolver) = resolver(project)?;
+        let attempt = Attempt { leaves, modules, names, checked: FreedAside(None), libraries };
+        Ok(Begun { attempt, roots, resolver, options })
     }
+}
 
+impl Attempt {
     /// Whether they may read otherwise than those of whole modules. An error in a layer names its module's other
     /// items by their paths, two pieces' errors come in another order, and a module that stopped says nothing.
     fn errors_show_layers(&self, handles: &Handles) -> bool {

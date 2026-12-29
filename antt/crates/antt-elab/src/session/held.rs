@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a host can ask for plain names of variables.
+// Changed by the Rattled project: a host can ask for plain names of variables, and for what a check loaded.
 
 //! One session for many texts of one module. What the module imports is judged and loaded once. Each text is made APART, with a hand of the kernel whose items never settle
 //! ([`Globals::hand_apart`]) and a part of the table that is never set aside, so no text sees another. The session waits on a thread of its own.
@@ -149,6 +149,7 @@ fn loads_by(opts: &CheckOptions) -> Option<Vec<u8>> {
         passes,
         axioms,
         by_statement,
+        tells_what_came: false,
     } = opts
     else {
         return None;
