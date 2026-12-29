@@ -48,6 +48,8 @@ needs_flag link {core,app}.object
 rm app.build
 refuses "isn't a positive number" build --unproved --threads= "core=$core" app=app.rt,core
 refuses 'unknown option `--thread`' build --unproved --thread=1 "core=$core" app=app.rt,core
+refuses '`--unproved` takes no value' build --unproved=yes "core=$core" app=app.rt,core
+refuses '`--watch` takes no value' build --unproved --watch=no "core=$core" app=app.rt,core
 echo 'fn main() -> u8 { if env!("NAME") == "a=b" { 7 } else { 1 } }' > named.rt
 step build app --unproved --threads=1 --env=app/NAME=a=b "core=$core" app=named.rt,core
 ./app.build || [[ $? == 7 ]]

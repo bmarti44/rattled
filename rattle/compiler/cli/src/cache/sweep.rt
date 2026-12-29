@@ -1,0 +1,161 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Takes away what no build will use, so that the cache doesn't grow for ever.
+//!
+//! Other builds may use the cache at the same time. A crate's list goes first, so they find either all of its files, or
+//! that it has none. A build that loses a file which it had found starts again without the cache.
+
+use super::list::{self, NO_STEM, STEM_BYTES};
+use std::digits;
+use std::fs::{self, File};
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::time::UNIX_EPOCH;
+
+const DAY: u64 = 24 * 60 * 60;
+
+/// A crate's folder goes once no build has used it for this long.
+const SECONDS_KEPT: u64 = 14 * DAY;
+
+/// The folders that were unused for longest go while all have more bytes than this.
+const MOST_BYTES: u64 = 5 << 30;
+
+/// The name of a crate's folder.
+const FOLDER_NAME_BYTES: usize = 32;
+
+/// The seconds since 1970, or 0 if the system doesn't tell.
+#[unconfined]
+fn now() -> u64 {
+    match UNIX_EPOCH.try_elapsed() {
+        Ok(time) => time.as_secs(),
+        Err(_) => 0,
+    }
+}
+
+/// Whether the file was written a day ago, or longer, or isn't there.
+#[unconfined]
+pub(super) fn is_a_day_old(path: &str) -> bool {
+    match written_at(path) {
+        Some(time) => now().saturating_sub(time) >= DAY,
+        None => true,
+    }
+}
+
+#[unconfined]
+fn written_at(path: &str) -> Option<u64> {
+    let found = fs::symlink_metadata(path).ok()?;
+    u64::try_from(found.mtime()).ok()
+}
+
+/// Notes that a list was used.
+#[unconfined]
+pub(super) fn touch(path: &str) -> io::Result<()> {
+    match UNIX_EPOCH.checked_add(UNIX_EPOCH.try_elapsed()?) {
+        Some(now) => File::open(path)?.set_modified(now),
+        None => Ok(()),
+    }
+}
+
+#[derive(Drop)]
+struct Folder {
+    path: String,
+    used: u64,
+    bytes: u64,
+}
+
+/// What it can't look at or remove stays, for the next time, and so does all that no build has made.
+#[unconfined]
+pub(super) fn sweep(folder: &str) {
+    let (now, mut kept, mut bytes) = (now(), Vec::new(), 0u64);
+    for name in names_in(folder) {
+        let path = format!("{folder}/{name}");
+        if !is_folder_of_a_crate(&name, &path) {
+            continue;
+        }
+        let found = look_at(path, now);
+        if now.saturating_sub(found.used) >= SECONDS_KEPT {
+            remove(&found.path);
+        } else {
+            bytes = bytes.saturating_add(found.bytes);
+            kept.push(found);
+        }
+    }
+
+    kept.sort_unstable_by_key(|it| it.used);
+    for it in &kept {
+        if bytes <= MOST_BYTES {
+            break;
+        }
+        remove(&it.path);
+        bytes = bytes.saturating_sub(it.bytes);
+    }
+}
+
+/// A link isn't one, so nothing that lies elsewhere goes.
+#[unconfined]
+fn is_folder_of_a_crate(name: &str, path: &str) -> bool {
+    name.len() == FOLDER_NAME_BYTES
+        && digits::read_hex(name.as_bytes()).is_some()
+        && matches!(fs::symlink_metadata(path), Ok(found) if found.is_dir())
+}
+
+/// A folder without a list is as old as itself. Files that no list names, as after a build that was killed, go once they
+/// are a day old.
+#[unconfined]
+fn look_at(path: String, now: u64) -> Folder {
+    let names = names_in(&path);
+    let used = written_at(&format!("{path}/list")).or_else(|| written_at(&path)).unwrap_or(now);
+    let stems = stems_at(&path);
+
+    let mut bytes = 0u64;
+    for name in &names {
+        let file = format!("{path}/{name}");
+        let Ok(found) = fs::symlink_metadata(&file) else {
+            continue;
+        };
+        if !is_named(name, &stems) && is_a_day_old(&file) {
+            let _ = fs::remove_file(&file);
+        } else {
+            bytes = bytes.saturating_add(found.size());
+        }
+    }
+    Folder { path, used, bytes }
+}
+
+#[unconfined]
+fn stems_at(folder: &str) -> (String, String) {
+    let file = fs::read(&format!("{folder}/list")).unwrap_or(Vec::new());
+    let (stem, replaced) = list::stems_in(&file).unwrap_or((NO_STEM, NO_STEM));
+    (String::from(stem), String::from(replaced))
+}
+
+fn is_named(name: &str, stems: &(String, String)) -> bool {
+    let start = name.split_at_checked(STEM_BYTES).map_or("", |it| it.0);
+    name == "list" || start == stems.0 || start == stems.1
+}
+
+#[unconfined]
+fn remove(folder: &str) {
+    let _ = fs::remove_file(&format!("{folder}/list"));
+    for name in names_in(folder) {
+        let _ = fs::remove_file(&format!("{folder}/{name}"));
+    }
+    let _ = fs::remove_dir(folder);
+}
+
+#[unconfined]
+fn names_in(folder: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let Ok(entries) = fs::read_dir(folder) else {
+        return names;
+    };
+    for entry in entries {
+        if let Ok(entry) = entry
+            && let Ok(name) = entry.file_name().into_string()
+        {
+            names.push(name);
+        }
+    }
+    names
+}

@@ -1,10 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: nothing about what `-O3` declined where a target has no optimizing generator.
+// Changed by the Rattled project: nothing about what `-O3` declined where a target has no optimizing generator, and a build
+// with a cache on the disk keeps the lines.
 
 //! Tells what an optimizer gave up on.
 
 use backend::{Built, GivenUp, Retry};
+use base::Name;
+use cli::cache::Note;
 use cli::{disk, messages};
 use fallback::{Fallback, describe_all};
 
@@ -28,10 +31,15 @@ pub fn of_build(built: &Built, wants_notes: bool) -> Result<(), String> {
 #[unconfined]
 pub fn of_retries(retries: &[Retry]) -> Result<(), String> {
     for retry in retries {
-        let cause = messages::build_error(&retry.error, "main");
-        disk::note(&format!("{}: {cause}", loss(retry.without)))?;
+        disk::note(&line_of(retry))?;
     }
     Ok(())
+}
+
+#[never_panics]
+fn line_of(retry: &Retry) -> String {
+    let cause = messages::build_error(&retry.error, "main");
+    format!("{}: {cause}", loss(retry.without))
 }
 
 #[never_panics]
@@ -42,6 +50,30 @@ pub fn of_functions(fallbacks: &[Fallback], wants_notes: bool) -> Result<(), Str
     }
     for line in &describe_all(fallbacks) {
         disk::note(line)?;
+    }
+    Ok(())
+}
+
+/// All that the two above can print, for [`print()`].
+#[never_panics]
+pub fn lines_of(retries: &[Retry], fallbacks: &[Fallback]) -> Vec<Note> {
+    let mut lines = Vec::new();
+    for retry in retries {
+        lines.push((false, Name::from_string(line_of(retry))));
+    }
+    for line in describe_all(fallbacks) {
+        lines.push((true, Name::from_string(line)));
+    }
+    lines
+}
+
+#[never_panics]
+#[unconfined]
+pub fn print(lines: &[Note], wants_notes: bool) -> Result<(), String> {
+    for (is_asked, line) in lines {
+        if wants_notes || !*is_asked {
+            disk::note(line.as_str())?;
+        }
     }
     Ok(())
 }

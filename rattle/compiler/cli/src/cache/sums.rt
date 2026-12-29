@@ -1,0 +1,80 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The sums that tell what has changed.
+
+use std::fs::Metadata;
+use std::hash::{DefaultHasher, Hasher};
+use std::os::unix::fs::MetadataExt;
+
+/// The key of every sum. Each home has its own, so a sum that was made with another one is wrong here.
+#[derive(Clone, Copy)]
+pub struct Keys {
+    first: u64,
+    second: u64,
+}
+
+impl Keys {
+    /// For a build that keeps nothing.
+    pub(super) const NONE: Keys = Keys { first: 0, second: 0 };
+
+    pub(super) fn from_bytes(bytes: &[u8]) -> Option<Keys> {
+        let (first, rest) = bytes.split_first_chunk::<8>()?;
+        let (second, _) = rest.split_first_chunk::<8>()?;
+        Some(Keys {
+            first: u64::from_le_bytes(*first),
+            second: u64::from_le_bytes(*second),
+        })
+    }
+
+    pub(super) fn start(self) -> Sum {
+        Sum {
+            hasher: DefaultHasher::new_with_keys(self.first, self.second),
+        }
+    }
+
+    /// The sum of what these files or texts hold.
+    pub fn sum_of(self, parts: &[&[u8]]) -> u64 {
+        let mut sum = self.start();
+        for part in parts {
+            sum.add(part);
+        }
+        sum.finish()
+    }
+
+    /// Tells a file from any other that is put in its place, and from each copy of it.
+    pub(super) fn mark_of(self, file: &Metadata) -> u64 {
+        let mut sum = self.start();
+        sum.add_file(file);
+        sum.finish()
+    }
+}
+
+#[derive(Drop)]
+pub(super) struct Sum {
+    hasher: DefaultHasher,
+}
+
+impl Sum {
+    /// The length goes first, so two lists of texts have the same sum only if they have the same texts.
+    pub(super) fn add(&mut self, bytes: &[u8]) {
+        self.hasher.write_u64(bytes.len() as u64);
+        self.hasher.write(bytes);
+    }
+
+    pub(super) fn add_number(&mut self, number: u64) {
+        self.hasher.write_u64(number);
+    }
+
+    /// Any change of the file, and of its name, sets its `ctime`, and no program can set that back.
+    pub(super) fn add_file(&mut self, file: &Metadata) {
+        self.hasher.write_u64(file.size());
+        self.hasher.write_u64(file.ino());
+        self.hasher.write_i64(file.ctime());
+        self.hasher.write_i64(file.ctime_nsec());
+    }
+
+    pub(super) fn finish(&self) -> u64 {
+        self.hasher.finish()
+    }
+}
