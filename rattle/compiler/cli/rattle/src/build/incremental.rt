@@ -112,10 +112,7 @@ pub fn run(
             }
         }
         Next::Watching(mut watch) => {
-            let turns = Turns::new();
-            while !watch.look_or_pause(&turns) {
-                saver.go_on();
-            }
+            watch.wait_for_change(&Turns::new(), Some(&mut saver));
         }
         _ => {}
     }
@@ -316,7 +313,7 @@ impl Build {
             }
         }
         if arguments.watches {
-            return Ok(self.wait_for_change(arguments, listed, pool, memory));
+            return Ok(self.wait_for_change(listed, pool, memory));
         }
 
         let line = Arc::new(Mutex::new(None));
@@ -352,7 +349,6 @@ impl Build {
     #[unconfined]
     fn wait_for_change(
         &mut self,
-        arguments: &Arguments<'_>,
         listed: &[Crate<'_>],
         pool: &Pool,
         memory: &Memory,
@@ -367,12 +363,10 @@ impl Build {
             if memory.is_over() {
                 let mut found = Found::new();
                 for it in listed {
-                    let Some(Some(kept)) = self.crates.get(it.position) else {
+                    let Some(Some(kept)) = self.crates.get_mut(it.position) else {
                         return Next::Build;
                     };
-                    if !kept.watch_after(it, arguments, pool, &mut found) {
-                        return Next::Build;
-                    }
+                    kept.watch_after(it, pool, &mut found);
                 }
                 if self.has_changed(listed, &alone, pool) {
                     return Next::Build;

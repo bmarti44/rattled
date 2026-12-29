@@ -16,18 +16,40 @@ use crate::config;
 use crate::memory::Memory;
 use backend::Generator;
 use cli::arguments::Arguments;
-use cli::cache::{self, Looks, Note};
+use cli::cache::{self, Answer, Note};
 use cli::disk;
 use cli::header::Kind;
 use driver::{Scratches, Session};
 use engine::Mode;
+use files::Files;
 use limits::CompilationConfig;
 use link_versions::Versions;
 use mir_library::StoredBodies;
 use object::Object;
 use pool::Pool;
+use std::io;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+/// A failed load may name files that never became modules. Even a read error is an answer
+/// to watch, though it could never be used to reuse a crate from the cache.
+#[derive(Drop)]
+struct LastLoad {
+    noted: Mutex<Vec<(String, Answer)>>,
+}
+
+impl Files for LastLoad {
+    ghost files = { λ _ _. None };
+
+    ghost is_complete = { λ _. ⊥ };
+
+    #[unconfined]
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        let (answer, result) = cache::look_at(path);
+        self.noted.lock().push((String::from(path), answer));
+        result
+    }
+}
 
 /// An error leaves no object, so that the next build reports it again.
 #[derive(Drop)]
@@ -165,8 +187,8 @@ impl Kept {
     /// after this, while it still has the sources of the build that gave the last answer.
     #[never_panics]
     #[unconfined]
-    pub fn watch_after(&self, listed: &Crate<'_>, arguments: &Arguments<'_>, pool: &Pool, found: &mut Found) -> bool {
-        match &self.origin {
+    pub fn watch_after(&mut self, listed: &Crate<'_>, pool: &Pool, found: &mut Found) {
+        match &mut self.origin {
             Origin::Built(files) => {
                 for extension in ["rti", "rtc", "rto", "rts", "rtg"] {
                     let path = format!("{}.{extension}", files.stem);
@@ -184,20 +206,15 @@ impl Kept {
                     }
                 }
             }
-            Origin::Source(_) => {
-                // A load error can leave no modules at all. Repeat just the load to find the missing files.
-                let looks = Looks::quiet();
-                let mut source = jobs::new_session(Mode::Incremental, listed, arguments.limits, arguments.effort());
-                let _ = source.load(&looks, listed.path, pool);
-                let Some(paths) = looks.take() else {
-                    return false;
-                };
-                for (path, _) in paths {
-                    found.note(path.as_str(), cache::look_at(path.as_str()).0);
+            Origin::Source(session) => {
+                // Use this session. It remembers the modules that only a macro expansion named.
+                let files = LastLoad { noted: Mutex::new(Vec::new()) };
+                let _ = session.load(&files, listed.path, pool);
+                for (path, answer) in files.noted.into_inner() {
+                    found.note(&path, answer);
                 }
             }
         }
-        true
     }
 
     #[never_panics]
