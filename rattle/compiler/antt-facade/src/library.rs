@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a file knows whether it is from `lemmas/`.
+// Changed by the Rattled project: a file knows whether it is from `lemmas/`, and a library gives all its files.
 
 //! The libraries that antt gets from memory, each as a plug-in.
 
@@ -276,6 +276,10 @@ impl Files {
             .entry(suffix.to_string())
             .or_default()
             .push(File { text, location_id, is_lemma });
+    }
+
+    pub(crate) fn all(&self) -> impl Iterator<Item = &File> {
+        self.0.values().flatten()
     }
 
     /// Returns the modules that have two files, like `A.antt` and `A/Lib.antt`.

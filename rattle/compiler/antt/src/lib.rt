@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what positions.rt and product.rt have more, antt's own names and
-// its build, how antt may end, kept definitions, and that a cache can be emptied.
+// its build, how antt may end, kept definitions, that a cache can be emptied, and files that don't parse.
 
 //! The proof checker antt, as a library.
 //!
@@ -49,7 +49,9 @@ pub use positions::{
     Use, arguments, arguments_by_last_part, binders, dotted_names_before, operator_parts,
 };
 pub use product::{Factor, Product, binds_elsewhere, is_just_triples, model_binds_elsewhere};
-pub use project::{File, Interface, LargeModule, Later, Project, StoredInterface, moved_by_split};
+pub use project::{
+    File, Interface, LargeModule, Later, Project, StoredInterface, misread, moved_by_split,
+};
 pub use send::{Kept, Sending};
 pub use snippet::Snippet;
 pub use term::{Fields, Subterms, SubtermsMut, Term};
