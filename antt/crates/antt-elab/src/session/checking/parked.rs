@@ -53,7 +53,7 @@ pub enum Served {
 /// The state of such a check ([`Road::Parked`]).
 pub(in crate::session) struct Parked {
     pub(in crate::session) held: ToLoad,
-    next: std::cell::RefCell<Box<dyn FnMut() -> Job>>,
+    next: std::cell::RefCell<std::pin::Pin<Box<dyn Future<Output = Job>>>>,
     job: std::cell::OnceCell<(Vec<String>, CheckOptions)>,
     refused: std::cell::OnceCell<String>,
 }
@@ -84,19 +84,19 @@ impl Parked {
 ///
 /// # Errors
 /// As [`check_modules`].
-pub fn check_after_loading(
+pub async fn check_after_loading(
     held: ToLoad,
     resolve: &mut WithPlugins<'static>,
     opts: CheckOptions,
-    next: Box<dyn FnMut() -> Job>,
+    next: impl Future<Output = Job> + 'static,
 ) -> Result<Served, SessionRefused> {
     let parked = Parked {
         held,
-        next: std::cell::RefCell::new(next),
+        next: std::cell::RefCell::new(Box::pin(next)),
         job: Default::default(),
         refused: Default::default(),
     };
-    let checked = check_modules_on(&[], resolve, opts, Road::Parked(&parked));
+    let checked = check_until_done(&[], resolve, opts, Road::Parked(&parked)).await;
     if let Some(why) = parked.refused.get() {
         return Ok(Served::OnItsOwn(why.clone()));
     }
@@ -192,14 +192,16 @@ fn differ(held: &CheckOptions, job: &CheckOptions) -> Option<&'static str> {
 
 impl<'a> Checking<'a, '_> {
     /// All that the host named comes in. Then it is asked, and the check goes on with what it says.
-    pub(super) fn parks(&mut self, graph: &mut DepGraph, parked: &'a Parked) -> Goes<()> {
+    pub(super) async fn parks(&mut self, graph: &mut DepGraph, parked: &'a Parked) -> Goes<()> {
         self.holds(graph, &parked.held)?;
         if let Some(what) = self.what_is_left(graph).or_else(|| graph.what_is_left()) {
             return Err(self.is_not_served(format!(
                 "something of a program was there before a job: {what}"
             )));
         }
-        let job = (parked.next.borrow_mut())();
+        // This is the one place where the host may take the check back before it ends.
+        // Leave no borrow of the slot active while the host has it.
+        let job = std::future::poll_fn(|cx| parked.next.borrow_mut().as_mut().poll(cx)).await;
         self.takes(graph, parked, job)
     }
 

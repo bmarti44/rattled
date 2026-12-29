@@ -270,7 +270,7 @@ fn main() {
             compare(checks(), 2);
             antt_facade::watch(&as_text(in_temp("logic")));
             antt_facade::hold(&mut Project::default());
-            let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), true, STACK);
+            let end = serve(compares);
             assert!(!end.has_run() && end.said().contains("only once"), "{}", end.said());
         }
         IN_LAYERS => {
@@ -346,7 +346,7 @@ fn main() {
         }
         "an input in place of the result" => {
             begin(checks(), 1);
-            let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), true, STACK);
+            let end = serve(compares);
             assert!(!end.has_run());
             if cfg!(target_os = "linux") {
                 assert!(end.said().contains("an old result is in the way"), "{}", end.said());
@@ -360,7 +360,7 @@ fn main() {
         }
         "a step in another folder" => {
             begin(checks(), 1);
-            let end = antt_facade::serve(step, compares_none, has_more, has_room, &as_text(in_temp("made")), true, STACK);
+            let end = serve(compares_none);
             let why = if cfg!(target_os = "linux") {
                 "a folder that isn't its own"
             } else {
@@ -371,7 +371,7 @@ fn main() {
         }
         "is killed" => {
             begin(checks(), 1);
-            antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), true, STACK);
+            serve(compares);
         }
         "the process is killed" => is_killed(),
         _ => panic!("no such case"),
@@ -519,7 +519,7 @@ fn at(step: usize) -> (&'static Check, &'static Answer, usize, usize) {
     (&checks[nth], &fresh[nth], step / checks.len(), rounds * checks.len())
 }
 
-extern "C" fn step() {
+fn step() {
     if LEFT_BEHIND.swap(true, Ordering::Relaxed) {
         return antt_facade::tell(false, "an earlier step left something behind");
     }
@@ -559,7 +559,7 @@ fn misbehaves() {
     }
 }
 
-extern "C" fn compares() -> bool {
+fn compares() -> bool {
     static FROM_HELD: AtomicUsize = AtomicUsize::new(0);
     let done = DONE.fetch_add(1, Ordering::Relaxed);
     let (check, fresh, round, _) = at(done);
@@ -579,11 +579,11 @@ extern "C" fn compares() -> bool {
     true
 }
 
-extern "C" fn compares_none() -> bool {
+fn compares_none() -> bool {
     false
 }
 
-extern "C" fn has_room() -> bool {
+fn has_room() -> bool {
     if DONE.load(Ordering::Relaxed) == CHANGES_AFTER {
         if is_now("an old result in the way") {
             // The host removed the theorem but couldn't remove a list beside it.
@@ -602,7 +602,7 @@ extern "C" fn has_room() -> bool {
     }
 }
 
-extern "C" fn has_more() -> bool {
+fn has_more() -> bool {
     let done = DONE.load(Ordering::Relaxed);
     // A copy that is there already mustn't have looked for it.
     std::fs::write(in_temp("job"), done.to_string()).unwrap();
@@ -635,10 +635,36 @@ fn remembers_its_size(done: usize) {
     }
 }
 
+/// The same calls as the compiler, in particular on the same threads.
+fn serve(answer: fn() -> bool) -> antt_facade::Stepped {
+    antt_facade::before_serving();
+    let run = move || {
+        let output = as_text(in_temp("made"));
+        let mut room = true;
+        loop {
+            if antt_facade::serve(&output, true, room) {
+                let thread = std::thread::Builder::new().stack_size(STACK).spawn(|| {
+                    step();
+                    antt_facade::end_step();
+                });
+                antt_facade::serve_copy(thread.is_ok());
+                panic!("a copy returned");
+            }
+            if !antt_facade::last().has_run() || !answer() || !has_more() {
+                break;
+            }
+            room = has_room();
+        }
+        antt_facade::stop_serving();
+        antt_facade::last()
+    };
+    std::thread::Builder::new().stack_size((1 << 30) + STACK).spawn(run).unwrap().join().unwrap()
+}
+
 fn compare(checks: Vec<Check>, rounds: usize) {
     let all = checks.len() * rounds;
     begin(checks, rounds);
-    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), true, STACK);
+    let end = serve(compares);
     if cfg!(not(target_os = "linux")) {
         assert!(!end.has_run());
         println!("no session here: {}", end.said());
@@ -651,7 +677,7 @@ fn compare(checks: Vec<Check>, rounds: usize) {
 
 /// The steps end after so many, for this reason.
 fn refused(why: &str, after: usize) {
-    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), true, STACK);
+    let end = serve(compares);
     println!("no answer: {}", end.said());
     assert!(!end.has_run());
     if cfg!(target_os = "linux") {

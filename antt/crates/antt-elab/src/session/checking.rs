@@ -8,6 +8,16 @@ use super::*;
 
 pub(super) mod parked;
 
+/// Only a check that asks for a job can suspend. All other calls must finish in one turn.
+pub(super) fn now<T>(work: impl Future<Output = T>) -> T {
+    use std::task::{Context, Poll, Waker};
+
+    match std::pin::pin!(work).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(done) => done,
+        Poll::Pending => unreachable!("a check with no job to ask for stopped to ask for one"),
+    }
+}
+
 /// Elaborate every module of `graph` ONCE — or load it from its checked artifact when
 /// [`CheckOptions::cache`] holds a valid one (`crate::artifact`) — dependencies before
 /// dependents, into the one session (`globals`/`table`, which already hold the prelude): the
@@ -19,7 +29,7 @@ pub(super) mod parked;
 /// prefix; a module that stopped is not importable and its importers are told at their import,
 /// one with rejected declarations is.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn elaborate_graph(
+pub(super) async fn elaborate_graph(
     graph: &mut DepGraph,
     scope_globals: &mut GlobalTable,
     globals: Globals,
@@ -234,7 +244,7 @@ pub(super) fn elaborate_graph(
         it.lay_out_what_is_to_come(graph);
     }
     loop {
-        while it.a_turn(graph) != Err(Stop::TheLoop) {}
+        while it.a_turn(graph).await != Err(Stop::TheLoop) {}
         if !it.hands_over(graph) {
             return it.ends(graph);
         }
@@ -814,12 +824,12 @@ impl walks::Turn {
 
 impl<'a> Checking<'a, '_> {
     /// A module's task goes on as far as it can without waiting.
-    fn a_turn(&mut self, graph: &mut DepGraph) -> Goes<()> {
+    async fn a_turn(&mut self, graph: &mut DepGraph) -> Goes<()> {
         use task::Ask;
         self.has_lost_none(graph)?;
         self.ends_the_last_turn(graph)?;
         if self.next >= graph.order.len() {
-            return self.at_the_end_of_the_order(graph);
+            return self.at_the_end_of_the_order(graph).await;
         }
         let (oi, mut step) = self.chooses(graph)?;
         if step.is_none() {
@@ -1028,7 +1038,7 @@ impl<'a> Checking<'a, '_> {
     }
 
     /// The roots that wait are settled, and the entry file's text is read. Either may bring more modules.
-    fn at_the_end_of_the_order(&mut self, graph: &mut DepGraph) -> Goes<()> {
+    async fn at_the_end_of_the_order(&mut self, graph: &mut DepGraph) -> Goes<()> {
         _ = self.nothing_else_can_be_done(graph)?;
         self.out_of_order |= graph.is_put_in_its_last_order();
         // ---- the end of the order: the roots that wait are settled
@@ -1037,7 +1047,7 @@ impl<'a> Checking<'a, '_> {
             return Err(self.give_up(graph, k, crate::artifact::Refused::NothingAdmitted(why)));
         }
         if let Road::Parked(parked) = self.road {
-            return self.parks(graph, parked);
+            return self.parks(graph, parked).await;
         }
         if let Some((mut front, unread)) = graph.front.take_if(|_| self.start_over.is_none()) {
             self.note_what_rests_on_a_hole();
