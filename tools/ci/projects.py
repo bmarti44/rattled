@@ -234,6 +234,26 @@ def drop_damaged(cache):
                 file.unlink()
 
 
+def asked_twice(work, before, upstream):
+    """Upstream's compiler builds some projects whole and then without what is known of them."""
+    build_library("upstream", work, upstream)
+    library = set(files(work / "cache"))
+    names = ("fkodom/rattlings", "BChrisUCC/Rattlesnake", "RattleSolana/boros", "hvckfy/Rattle-Fang", "sujayakar/popcorn", "by77er/jm-map")
+    for project in sorted((it for it in listed() if it["repository"] in names), key=lambda it: names.index(it["repository"])):
+        kept, seen = before["projects"][project["repository"]], {}
+        assert kept["commit"] == project["commit"] and not kept["whole"]
+        for way, known in ("known", {*kept["BUILT"]}), ("whole", set()):
+            fetch(project, work / "project")
+            begun = time.monotonic()
+            seen[way] = build(work / "project" / project.get("folder", "."), upstream, work, f"{project['repository'].replace('/', '-')}-{way}", known)
+            print("TIMED", project["repository"], way, round(time.monotonic() - begun), "s,", count(seen[way]), flush=True)
+            for file in set(files(work / "cache")) - library:
+                file.unlink()
+        both = seen["known"] | {label: {"status": "BUILT"} for label in kept["BUILT"]}
+        other = {label for label in both.keys() | seen["whole"].keys() if both.get(label, {}).get("status") != seen["whole"].get(label, {}).get("status")}
+        print("SAME" if not other else "OTHER", project["repository"], [(label, both.get(label, {}).get("status"), seen["whole"].get(label, {}).get("status")) for label in sorted(other)][:20], flush=True)
+
+
 def build_group(group, groups, work, upstream, ours, fresh=False):
     started, checkouts = time.monotonic(), {"upstream": Path(upstream), "ours": Path(ours)}
     before, now = kept_results(), made_from(checkouts["upstream"])
@@ -246,6 +266,7 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
         again = dict.fromkeys(again, "asked for")
     # The library comes first, so that no project's time goes into it. The others find it in the cache.
     drop_damaged(work / "cache")
+    return asked_twice(work, before, checkouts["upstream"])
     for side, checkout in checkouts.items():
         if side == "upstream" and not any(again.values()):
             continue
