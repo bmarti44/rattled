@@ -15,7 +15,7 @@ from Rattle.runtime.specs.Calls use RoutineCode, answered, is_answered
 from Rattle.runtime.specs.Kernel use Calls, CallsNamed
 from Rattle.runtime.specs.Vdso use CallCode
 from RattleLemmas.Text use codes
-from RattleLinux.Proofs use Vectored, vectored_row
+from RattleLinux.Proofs use Vectored, message_row, vectored_row
 from RattleLinux.Vectored use at_cursor, at_offset, with_flags
 from native.List use get_elem?
 from std.Bool use Bool, false, false≢true, true
@@ -44,6 +44,11 @@ list-is-answered (true, at_offset) = refl
 list-is-answered (false, at_offset) = refl
 list-is-answered (true, with_flags) = refl
 list-is-answered (false, with_flags) = refl
+
+pub message-is-answered : (fills : Bool) → is_answered (codes (message_row fills).name) ≡ true
+unfolding answered
+message-is-answered true = refl
+message-is-answered false = refl
 
 pub exit-is-answered : is_answered (codes "exit_group") ≡ true
 unfolding answered

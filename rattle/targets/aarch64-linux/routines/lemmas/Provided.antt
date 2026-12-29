@@ -10,9 +10,9 @@
 from LinuxCalls.Table use Row, rows
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌<◌
 from Prim.Native.String use String
-from Rattle.arm64_linux_routines.specs.Built use HasRoutines, Own, list_bits
+from Rattle.arm64_linux_routines.specs.Built use HasRoutines, Own, list_bits, message_bits
 from Rattle.arm64_linux_routines.specs.Lemmas.Answering use
-    Gives, as-is, asks-linux, both, exit-is-answered, list-is-answered, past, row-is-answered, there
+    Gives, as-is, asks-linux, both, exit-is-answered, list-is-answered, message-is-answered, past, row-is-answered, there
 from Rattle.arm64_theory.specs.Chip use HasWord
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, and_word, has_words, no_words, then
 from Rattle.assembler.specs.Assembler use Contains, Fragment, HasFragment, Label, WithLabel
@@ -40,7 +40,7 @@ from RattleCallTable.Abi.Sysno use Sysno
 from RattleFunction.Processor use Image
 from RattleIntegers.Integer use pos, ℤ
 from RattleLemmas.Text use codes
-from RattleLinux.Proofs use Vectored, call_table, vectored_row
+from RattleLinux.Proofs use Vectored, call_table, message_row, vectored_row
 from RattleLinux.SystemCalls use Entry, same_name
 from RattleLinux.Vectored use at_cursor, at_offset, with_flags
 from native.Bool use ltb, ltb-eq-true_iff
@@ -203,6 +203,24 @@ list-is-inside (false, at_offset) = refl
 list-is-inside (true, with_flags) = refl
 list-is-inside (false, with_flags) = refl
 
+-- The messages have a header in place of the list.
+abbrev message_entry : Bool → Entry
+message_entry fills = let r = message_row fills in (r.name, r.call)
+
+abbrev message_asked : Bool → Text × ℕ × ℕ
+message_asked fills = let r = message_row fills in (codes r.name, r.number, message_bits)
+
+message-in-table : (fills : Bool)
+    → routine_for (get_or allowed (index_in allowed (message_entry fills).0) (message_entry fills)) ≡ message_asked fills
+unfolding call_table
+message-in-table true = refl
+message-in-table false = refl
+
+message-is-inside : (fills : Bool) → ltb (index_in allowed (message_entry fills).0) (length allowed) ≡ true
+unfolding call_table
+message-is-inside true = refl
+message-is-inside false = refl
+
 abbrev exit_entry : Entry
 exit_entry = ("exit_group", Sysno.exit_group)
 
@@ -258,6 +276,11 @@ mod _ {interface : Interface} {linked : Linked} {runtime : Object} {wanted : ℕ
       provided (index_in allowed (list_entry it).0) (list_entry it) (list_asked it)
         ((ltb-eq-true_iff _ _).0 (list-is-inside it)) (list-in-table it)
 
+  message-provided : (fills : Bool) → HasIfWanted wanted runtime.definitions (message_asked fills)
+  message-provided fills =
+      provided (index_in allowed (message_entry fills).0) (message_entry fills) (message_asked fills)
+        ((ltb-eq-true_iff _ _).0 (message-is-inside fills)) (message-in-table fills)
+
   exit-provided : HasIfWanted wanted runtime.definitions (codes "exit_group", 231, 0)
   exit-provided =
       provided (index_in allowed "exit_group") exit_entry (codes "exit_group", 231, 0)
@@ -278,6 +301,9 @@ mod _ {interface : Interface} {linked : Linked} {runtime : Object} {wanted : ℕ
         at-name r.name (asks-linux (asked_of r) (row-is-answered n r found) (has (row-provided n r found is)));
     list_calls = λ it is.
         at-name (list_entry it).0 (asks-linux (list_asked it) (list-is-answered it) (has (list-provided it is)));
+    message_calls = λ fills is.
+        at-name (message_entry fills).0
+          (asks-linux (message_asked fills) (message-is-answered fills) (has (message-provided fills is)));
     exit_group = λ is.
         at-name "exit_group" (asks-linux (codes "exit_group", 231, 0) exit-is-answered (has (exit-provided is)));
     report = λ is. at-name "report" (there own-report (has (is_runtime.report is)));
