@@ -9,7 +9,8 @@ use crate::apart::{self, Said};
 use base::Name;
 use files::{Disk, Files};
 use std::fs;
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::sync::Mutex;
 
@@ -47,14 +48,14 @@ pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
     // A path can point elsewhere by the time we open it, and back again before the next
     // look. Take the mark of the very file whose bytes go into the build.
     let (mark, changed, found) = match fs::File::open(path) {
-        Ok(mut file) => {
+        Ok(file) => {
             let (mark, changed, size) = match file.metadata() {
                 Ok(info) => (
                     Keys::NONE.mark_of(&info), u64::try_from(info.ctime()).unwrap_or(0), info.len(),
                 ),
                 Err(_) => (TROUBLE, 0, 0),
             };
-            (mark, changed, read_open(&mut file, size))
+            (mark, changed, read_open(&file, size))
         }
         Err(error) => (in_place_of_a_sum(&error), 0, Err(error)),
     };
@@ -72,25 +73,13 @@ pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
 
 /// The file is freshly opened, so no seek is needed. The size is only a hint.
 #[unconfined]
-fn read_open(file: &mut fs::File, size: u64) -> io::Result<Vec<u8>> {
+fn read_open(file: &fs::File, size: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let size = usize::try_from(size).map_err(|_| io::Error::from(ErrorKind::OutOfMemory))?;
     bytes.try_reserve(size).map_err(|_| io::Error::from(ErrorKind::OutOfMemory))?;
-    let mut part = [0u8; 8192];
-    loop {
-        match file.read(&mut part) {
-            Ok(0) => return Ok(bytes),
-            Ok(count) => {
-                let Some(more) = part.get(..count) else {
-                    return Err(ErrorKind::InvalidData.into());
-                };
-                bytes.try_reserve(count).map_err(|_| io::Error::from(ErrorKind::OutOfMemory))?;
-                bytes.extend_from_slice(more);
-            }
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
-    }
+    io::read_to_end(file.as_raw_fd().cast_unsigned(), &mut bytes)
+        .map_err(|error| io::Error::from_raw_os_error(i32::from(error.0)))?;
+    Ok(bytes)
 }
 
 /// The first two parts of an [`Answer`].
