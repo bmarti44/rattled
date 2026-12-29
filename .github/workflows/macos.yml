@@ -29,6 +29,10 @@ on:
       from_nothing:
         type: boolean
         default: true
+      version:
+        description: Of the release, whose part for Macs this packs then
+        type: string
+        default: ""
   schedule:
     - cron: "7 5 * * 3" # each week, since GitHub's Macs get new versions of macOS
 
@@ -369,6 +373,43 @@ jobs:
         env:
           SHA256: ${{ needs.library.outputs.sha256 }}
         run: shasum -a 256 --check <<< "$SHA256  rattle/build/rattle.dylib"
+
+  # A Mac's part of a release, which no other machine can make: AnTT's programs, and the library that the compiler there
+  # writes. release.yml goes on only when all jobs of this workflow have passed.
+  pack-macos:
+    needs: library
+    if: inputs.version
+    strategy:
+      matrix:
+        machine: [1, 2]
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: library
+          path: rattle/build
+
+      # `tested` is the compiler that built itself there. Its library was made once, so each of these two makes it again.
+      - name: Make the Mac's part of the release
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
+          mkdir "$RUNNER_TEMP/tested" && mv rattle/build/rattle{,.dylib} "$RUNNER_TEMP/tested"
+          rattle/targets/aarch64-macos/tests/whole.sh library
+          for file in rattle rattle.dylib; do cmp "$RUNNER_TEMP/tested/$file" "rattle/build/$file"; done
+          tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: for-macos-${{ matrix.machine }}
+          path: ${{ runner.temp }}/release
+          retention-days: 3
 
   itself:
     needs: library
