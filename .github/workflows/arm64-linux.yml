@@ -221,7 +221,8 @@ jobs:
           if-no-files-found: error
 
   all-verdicts:
-    needs: verdicts
+    if: ${{ !cancelled() && needs.compiler.result == 'success' }}
+    needs: [compiler, verdicts]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -233,7 +234,13 @@ jobs:
           pattern: answers-aarch64-linux-*
           path: answers
           merge-multiple: true
-      - run: rattle/targets/verdicts.py --all aarch64-linux answers/*.tsv
+      - name: Check all the answers and require every part to have passed
+        env:
+          PARTS: ${{ needs.verdicts.result }}
+        run: |
+          shopt -s nullglob
+          rattle/targets/verdicts.py --all aarch64-linux answers/*.tsv
+          test "$PARTS" = success
 
   itself:
     needs: compiler

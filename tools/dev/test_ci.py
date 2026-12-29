@@ -1250,6 +1250,19 @@ esac
                 done = subprocess.run(["bash", "-eo", "pipefail", "-c", step], cwd=folder, env=env, capture_output=True)
                 self.assertEqual(done.returncode == 0, passes, (data, checksum))
 
+    def test_the_answers_are_read_even_when_a_part_failed(self):
+        for workflow, before, parts in (
+            ("arm64-linux", "compiler", "verdicts"),
+            ("macos", "compiler", "verdicts"),
+            ("macos", "library", "tests"),
+        ):
+            text = (CI.parents[1] / f".github/workflows/{workflow}.yml").read_text(encoding="utf-8")
+            job = text.partition(f"\n  all-{parts}:\n")[2].partition("\n\n")[0]
+            self.assertIn(f"    needs: [{before}, {parts}]\n", job)
+            self.assertIn("    if: ${{ !cancelled() && needs." + before + ".result == 'success' }}\n", job)
+            self.assertIn("PARTS: ${{ needs." + parts + ".result }}", job)
+            self.assertLess(job.index("--all "), job.index('test "$PARTS" = success'))
+
     def test_no_code_of_a_branch_decides_what_is_published_or_checked(self):
         workflows = CI.parents[1] / ".github/workflows"
         publish = (workflows / "compiler.yml").read_text(encoding="utf-8").partition("\n  publish:\n")[2]
