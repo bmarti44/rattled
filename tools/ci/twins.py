@@ -78,12 +78,12 @@ def alike(kept, files):
 
 
 def sample(found, commit, count, built):
-    """If every program picked has identical variants, trade the last for one that can show a swap."""
+    """If the shared step left each one's variants identical, check them all and add one that can show a swap."""
     picks = chosen(found, commit, count)
     if picks and all(alike(built, files_of(label, found[label])) for label in picks):
         for other in chosen(found, commit, len(found)):
             if other not in picks and not alike(built, files_of(other, found[other])):
-                picks[-1] = other
+                picks.append(other)
                 break
     return {label: found[label] for label in picks}
 
