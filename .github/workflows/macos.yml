@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: macos-${{ github.workflow }}-${{ github.ref }} # a release calls ARM64's workflow too, whose group has these names
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # each run there ends, and does for those before it
 
 defaults:
   run:

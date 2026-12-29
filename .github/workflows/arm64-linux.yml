@@ -5,7 +5,7 @@
 # it build itself, which has to give the same bytes, and all tests that run programs, with the expected results of
 # x86-64. Tests with threads run a second time as a compiler with ordered loads builds them. AnTT's own tests run there too.
 # And the x86-64 machines ask for a verdict on every proved program, built for ARM64 Linux.
-# It takes about three hours, so it is started by hand, and by each release.
+# It takes about three hours, so nothing waits for it: `./dev merge` starts it on main, and each release has one.
 
 name: ARM64 Linux
 
@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }} # called by a release, it has that one's name
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # each run there ends, and does for those before it
 
 defaults:
   run:

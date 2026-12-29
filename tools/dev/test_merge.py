@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -21,9 +22,9 @@ JUDGE = "Judge: yes, Astra, it only adds a rule"
 PASSED = [("check", "success"), ("all tests", "success")]
 
 
-def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(INTENT,), checks=PASSED):
+def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(INTENT,), checks=PASSED, waiting=()):
     jobs = {name for name, how in checks if how == "success"}
-    return " ".join(refusals(contains_main, files, taken_back, comments, jobs, checks))
+    return " ".join(refusals(contains_main, files, taken_back, comments, jobs, waiting, checks))
 
 
 class Refusals(unittest.TestCase):
@@ -127,6 +128,37 @@ class Refusals(unittest.TestCase):
             self.assertIn("all tests", refused(checks=few, files=["docs/x.md", file]))
         self.assertEqual(refused(checks=[*few, *PASSED], files=[code]), "")
 
+    def test_main_waits_for_a_red_run_and_not_for_ever(self):
+        now = datetime(2026, 12, 29, 12, tzinfo=timezone.utc)
+
+        def said(how, hours, has_new_code):
+            last = {"id": 41, "conclusion": how, "created_at": f"{now - timedelta(hours=hours):%Y-%m-%dT%H:%M:%SZ}"}
+            return merge.waits_for(merge.AFTER[0], last, has_new_code, now)
+
+        for how in ("failure", "timed_out", "startup_failure"):
+            for has_new_code in (False, True):
+                number, why = said(how, 1, has_new_code)
+                self.assertEqual(number, "41")
+                self.assertIn("macos.yml isn't green on main, in run 41", why)
+        self.assertEqual(said("success", 23, True), (None, None))
+        self.assertEqual(said("success", 100, False), (None, None))
+        number, why = said("success", 25, True)
+        self.assertIsNone(number)
+        self.assertIn("more than a day ago", why)
+        self.assertIn("no run of macos.yml", merge.waits_for(merge.AFTER[0], None, None, now)[1])
+
+    def test_only_what_mends_a_red_run_goes_in(self):
+        red, late = ("41", "it is red"), (None, "it is late")
+        self.assertIn("it is red", refused(waiting=[red]))
+        self.assertIn("it is red", refused(waiting=[red], comments=[INTENT, JUDGE, "Mends: 4"]))
+        self.assertIn("it is red", refused(waiting=[red], comments=[INTENT, JUDGE, "Mends: 410"]))
+        self.assertIn("it is red", refused(waiting=[red], comments=[INTENT, JUDGE, "It Mends: 41"]))
+        self.assertIn("it mends run 41", refused(waiting=[red], comments=[INTENT, "Mends: 41"]), "nobody judged it")
+        self.assertEqual(refused(waiting=[red], comments=[INTENT, JUDGE, "Mends: 41"]), "")
+        self.assertEqual(refused(waiting=[red, ("42", "so is this")], comments=[INTENT, JUDGE, "Mends: 41"]), "so is this")
+        self.assertEqual(refused(waiting=[red, ("42", "so is this")], comments=[INTENT, JUDGE, "Mends: 41 42"]), "")
+        self.assertIn("it is late", refused(waiting=[late], comments=[INTENT, JUDGE, "Mends: None"]))
+
 
 class MovingMain(unittest.TestCase):
     def setUp(self):
@@ -136,9 +168,16 @@ class MovingMain(unittest.TestCase):
         self.git("init", "--quiet", "--bare", str(self.remote), at=scratch.name)
         self.git("init", "--quiet", str(self.clone), at=scratch.name)
         self.git("remote", "add", "origin", str(self.remote))
-        patch = mock.patch.object(merge.pinned, "ROOT", self.clone)
-        patch.start()
-        self.addCleanup(patch.stop)
+        run = merge.run
+
+        def only_git(*command):
+            """A test of this class that forgets its own answers for GitHub must not start anything there."""
+            self.assertEqual(command[0], "git", f"a test would really run {' '.join(command)}")
+            return run(*command)
+
+        for patch in (mock.patch.object(merge.pinned, "ROOT", self.clone), mock.patch.object(merge, "run", only_git)):
+            patch.start()
+            self.addCleanup(patch.stop)
         (self.clone / "tools/dev").mkdir(parents=True)
         (self.clone / "tools/dev/merge.py").write_text("import os\nraise SystemExit(int(os.environ['SAYS']))\n")
         self.git("add", ".")
@@ -170,7 +209,7 @@ class MovingMain(unittest.TestCase):
             self.assertEqual(merge.main("work"), 0)
         self.assertEqual(self.branches(), {"main": self.second})
 
-    def judge(self, commit, checks=PASSED, comments=(INTENT,), run_of=merge.OURS):
+    def judge(self, commit, checks=PASSED, comments=(INTENT,), run_of=merge.OURS, after=()):
         """What it asks a person for, and what it compares with when it checks the rules. Each answer has its own page."""
         run, said = merge.run, io.StringIO()
         github = {"comments": [[{"author_association": "OWNER", "body": body}] for body in comments]}
@@ -178,9 +217,14 @@ class MovingMain(unittest.TestCase):
         github["check-runs"] = [{"check_runs": [job]} for job in jobs]
         github["runs"] = [{"workflow_runs": [{"id": 7, "path": path, "event": event}]} for path, event in run_of]
         github["jobs"] = [{"jobs": [job]} for job in jobs]
+        for name in ("macos.yml", "arm64-linux.yml"):
+            github[name] = [{"workflow_runs": [one]} for one in after]
 
         def without_github(*command):
-            return run(*command) if command[0] == "git" else json.dumps(github[command[-1].split("/")[-1].split("?")[0]])
+            if command[0] == "git":
+                return run(*command)
+            path = command[-1].partition("?")[0].split("/")
+            return json.dumps(github[path[-2] if "workflows" in path else path[-1]])
 
         rules = mock.Mock(return_value=0)
         with mock.patch.multiple(merge, run=without_github, check=mock.Mock(main=rules)), contextlib.redirect_stdout(said):
@@ -224,6 +268,74 @@ class MovingMain(unittest.TestCase):
         self.assertEqual(self.judge(self.third)[0], "")
         for run_of in ((".github/workflows/other.yml", push),), ((check, "pull_request"), (tests, "pull_request")), ():
             self.assertIn("GitHub's check", self.judge(self.third, run_of=run_of)[0])
+
+    def native(self, number, commit, how="success", event="workflow_dispatch", attempt=1):
+        return {
+            "id": number,
+            "head_sha": commit,
+            "conclusion": how,
+            "event": event,
+            "run_attempt": attempt,
+            "created_at": f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
+        }
+
+    def test_code_waits_for_the_runs_on_main(self):
+        (self.clone / "antt").mkdir()
+        (self.clone / "antt/x.rs").write_text("new")
+        self.git("add", ".")
+        code = self.commit("code")
+        text = self.commit("no file")
+        self.git("reset", "--quiet", "--hard", self.third)
+        green, red = self.native(5, self.third), self.native(6, self.third, "failure")
+        judged = {"comments": [INTENT, JUDGE]}
+        self.assertEqual(self.judge(code, **judged, after=[green])[0], "")
+        self.assertIn("macos.yml isn't green on main, in run 6", self.judge(code, **judged, after=[red, green])[0])
+        self.assertIn("arm64-linux.yml isn't green on main", self.judge(code, **judged, after=[red, green])[0])
+        self.assertEqual(self.judge(code, comments=[INTENT, JUDGE, "Mends: 6"], after=[red])[0], "")
+        self.assertEqual(self.judge(code, **judged, after=[self.native(7, self.third), red])[0], "", "started again, it is green")
+        for hides in (
+            self.native(8, self.first),  # an older commit says nothing of the newest
+            self.native(8, code),  # nor does one that isn't in main
+            self.native(8, self.third, "cancelled"),
+            self.native(8, self.third, event="push"),
+            self.native(8, self.third, None),  # it is still going
+        ):
+            self.assertIn("in run 6", self.judge(code, **judged, after=[hides, red])[0])
+        for again in (None, "cancelled", "failure"):
+            after = [self.native(6, self.third, again, attempt=2), self.native(5, self.first)]
+            self.assertIn("in run 6", self.judge(code, **judged, after=after)[0], f"started again: {again}")
+        self.assertEqual(self.judge(code, **judged, after=[self.native(6, self.third, attempt=2)])[0], "", "it is green now")
+        self.assertIn("no run of macos.yml", self.judge(code, **judged)[0])
+        long_ago = {"created_at": "2026-01-02T03:04:05Z"}
+        self.assertEqual(self.judge(code, **judged, after=[green | long_ago])[0], "", "nothing went in since")
+        self.git("reset", "--quiet", "--hard", code)
+        self.assertEqual(self.judge(text, after=[self.native(6, code, "failure")])[0], "", "it brings no code")
+
+    def test_a_merge_of_code_starts_the_runs(self):
+        run, asked, said = merge.run, [], io.StringIO()
+
+        def without_github(*command):
+            if command[0] == "git":
+                return run(*command)
+            asked.append(command)
+            if len(asked) == 3:
+                raise SystemExit("FAIL GitHub is away")
+
+        fake = mock.patch.object(merge, "run", without_github)
+        with mock.patch.dict(os.environ, SAYS="0"), fake, contextlib.redirect_stdout(said):
+            merge.main("work")
+            self.assertEqual(asked, [])
+            for file in ("antt/x.rs", merge.AFTER[0]):
+                (self.clone / file).parent.mkdir(parents=True, exist_ok=True)
+                (self.clone / file).write_text("new")
+                self.git("add", ".")
+                self.git("reset", "--quiet", "--soft", self.git("rev-parse", "origin/main"))
+                self.git("push", "--quiet", "origin", f"{self.commit(file)}:refs/heads/work")
+                self.assertEqual(merge.main("work"), 0)
+                self.git("fetch", "--quiet", "origin")
+        self.assertEqual([it[3] for it in asked], ["macos.yml", "arm64-linux.yml"] * 2)
+        self.assertTrue(all(it[-2:] == ("--ref", "main") for it in asked))
+        self.assertIn(f"Run it by hand: {' '.join(asked[2])}", said.getvalue())
 
     def test_a_reader_follows_links(self):
         (self.clone / "file").write_text("text\nof it")

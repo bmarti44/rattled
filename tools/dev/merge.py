@@ -6,7 +6,8 @@ carry the account's private address.
 Someone other than its author reads the change against INTENT.md, and comments on the commit:
 
     Intent: yes, goal 2
-    Judge: yes, Astra, REASON      only if it changes what judges changes, or takes a promise back
+    Judge: yes, Astra, REASON      only if it changes what judges changes, takes a promise back or mends a run
+    Mends: RUN                     only if a run of AFTER is red on main, and this is what mends it
 
 The last such line counts, so a later no stops it.
 """
@@ -17,6 +18,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import check
@@ -30,6 +32,11 @@ TESTED = ("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/test
 # What a commit has to pass are jobs of these runs, which take the workflow's file from that commit. A check's name shows
 # nothing, since any job that may write checks can give any commit one of any name.
 OURS = ((".github/workflows/check.yml", "push"), (".github/workflows/tests.yml", "workflow_dispatch"))
+# These run programs on Macs and on ARM64 Linux, for hours. So nobody waits for them: they start on main when a change to
+# TESTED or to one of them has gone in. While the last one there is red, no change to TESTED follows but what mends it, and
+# none at all if no green one began for a day.
+AFTER = (".github/workflows/macos.yml", ".github/workflows/arm64-linux.yml")
+DAY = timedelta(days=1)
 # What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
 # processors mean, how the compiler is built, how it asks for proofs and runs tests, what a verdict assumes, and what agents
 # are told to do. The front end isn't here, though a verdict takes its word for what the source says: nearly every change of
@@ -62,6 +69,41 @@ def passed(commit):
     return {job["name"] for jobs in ours for page in pages(jobs) for job in page["jobs"] if job["conclusion"] == "success"}
 
 
+def last_ended(workflow, main):
+    """The run of a workflow on main's newest commit that has one which ended by itself, and the last if it has more. One that
+    was started again counts even while it goes or if it was cancelled then, or that would hide that it was red."""
+    age = {commit: number for number, commit in enumerate(run("git", "rev-list", main).split())}
+    ended = [
+        one
+        for page in pages(f"repos/{REPOSITORY}/actions/workflows/{Path(workflow).name}/runs")
+        for one in page["workflow_runs"]
+        if one["head_sha"] in age
+        and one["event"] in ("workflow_dispatch", "schedule")
+        and (one["run_attempt"] > 1 or one["conclusion"] not in (None, "cancelled", "skipped"))
+    ]
+    return min(ended, key=lambda one: (age[one["head_sha"]], -one["id"]), default=None)
+
+
+def start(workflow):
+    return ("gh", "workflow", "run", Path(workflow).name, "--repo", REPOSITORY, "--ref", "main")
+
+
+def waits_for(workflow, last, has_new_code, now):
+    """The red run that main waits for, if it is one, and why main waits. Both are None if it doesn't. `last` is from
+    last_ended, and `has_new_code` says whether TESTED or AFTER changed between that run's
+    commit and main."""
+    name = Path(workflow).name
+    if last is None:
+        return None, f"no run of {name} has ended on main. Start one: {' '.join(start(workflow))}"
+    red = str(last["id"])
+    if last["conclusion"] != "success":
+        return red, f"{name} isn't green on main, in run {red}. Only what mends that goes in, with a comment 'Mends: {red}'"
+    if has_new_code and now - datetime.fromisoformat(last["created_at"].replace("Z", "+00:00")) > DAY:
+        since = f"code went in since the last green {name} on main, which began more than a day ago"
+        return None, f"{since}. Start one: {' '.join(start(workflow))}"
+    return None, None
+
+
 def content(commit, file):
     """What a reader of the file would see, so it follows links. It is empty if the file isn't there."""
     command = ["git", "cat-file", "--batch", "--follow-symlinks"]
@@ -80,15 +122,17 @@ def cited(commit):
     return {re.split("[.-]", path)[-1] for path in done.stdout.split()}
 
 
-def refusals(contains_main, files, taken_back, comments, jobs, checks):
-    """Why the commit can't go in, if anything. `jobs` has the names of those of ours that it has passed, and `checks` the name
-    and GitHub's conclusion of each check."""
-    said = dict(re.findall(r"^(Intent|Judge): (.*)$", "\n".join(comments), re.MULTILINE))
+def refusals(contains_main, files, taken_back, comments, jobs, waiting, checks):
+    """Why the commit can't go in, if anything. `jobs` has the names of those of ours that it has passed, `waiting` what
+    waits_for said of each of AFTER, and `checks` the name and GitHub's conclusion of each check."""
+    said = dict(re.findall(r"^(Intent|Judge|Mends): (.*)$", "\n".join(comments), re.MULTILINE))
     if not contains_main:
         yield "it doesn't contain the newest main. Rebase it"
     if not re.match(r"yes, goals? \d", said.get("Intent", "")):
         yield "the last word on its intent isn't 'Intent: yes, goal N', in a comment on the commit"
     judges = [*(file for file in files if JUDGES.match(file) or JUDGES.match(promises.home(file))), *taken_back]
+    mended = {number for number, _ in waiting if number and number in said.get("Mends", "").split()}
+    judges += [f"it mends run {number}" for number in sorted(mended)]
     if judges and not re.match(r"yes, \w[^,]*, \S", said.get("Judge", "")):
         yield "the last judge's word isn't 'Judge: yes, WHO, REASON'. It has to be, because this changes:"
         yield from (f"  {each}" for each in judges[:20])
@@ -98,6 +142,7 @@ def refusals(contains_main, files, taken_back, comments, jobs, checks):
         yield "it hasn't passed GitHub's check, which begins when you push the branch"
     if any(file.startswith(TESTED) for file in files) and "all tests" not in jobs:
         yield "it hasn't passed all tests on GitHub. Run ./dev test"
+    yield from (why for number, why in waiting if why and number not in mended)
     # A job is skipped if it has nothing to do for a change, or if one failed that it needs.
     yield from (f"on GitHub, {name} says {how or 'nothing yet'}" for name, how in checks if how not in ("success", "skipped"))
 
@@ -130,7 +175,13 @@ def judge(commit, change):
     comments = [c["body"] for page in pages(f"{about}/comments") for c in page if c["author_association"] == "OWNER"]
     # As pairs, since jobs of two workflows can share a name.
     checks = [(c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
-    found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, passed(commit), checks))
+    waiting = []
+    for workflow in AFTER if any(file.startswith(TESTED) for file in files) else ():
+        last = last_ended(workflow, main)
+        has_new_code = last and run("git", "diff", "--name-only", last["head_sha"], main, "--", *TESTED, *AFTER)
+        waiting.append(waits_for(workflow, last, has_new_code, datetime.now(timezone.utc)))
+    about_it = (sorted(files), list(dict.fromkeys(taken_back)), comments, passed(commit), waiting, checks)
+    found = list(refusals(contains_main, *about_it))
     if found:
         print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
     return not found and check.main(root=change, tests=False, since=main) == 0
@@ -153,6 +204,14 @@ def main(branch):
                 subprocess.run(["git", "worktree", "remove", "--force", str(folder)], cwd=pinned.ROOT, capture_output=True)
     move_main(branch, commit, judged_by)
     print(f"PASS merge of {branch}, at {commit[:9]}")
+    if run("git", "diff", "--name-only", judged_by, commit, "--", *TESTED, *AFTER):
+        # One that runs there goes on, and GitHub lets only the last of those that wait begin, which does for all before it.
+        for workflow in AFTER:
+            try:
+                run(*start(workflow))
+                print(f"Started {Path(workflow).name} on main. The next change waits if it is red")
+            except SystemExit as failed:
+                print(f"{failed}\nmain has moved, but this didn't start. Run it by hand: {' '.join(start(workflow))}")
     return 0
 
 
