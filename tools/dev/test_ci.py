@@ -1406,6 +1406,16 @@ esac
 
             edit("antt/crates/antt/src/main.rs")
             image, antt = inputs("image"), inputs("antt")
+            compiler = inputs("")
+            for name in ("rattle/rattle-run", "rattle/verdict.sh"):
+                edit(name)
+                self.assertEqual(inputs(""), compiler, name)
+                self.assertEqual(inputs("image"), image, name)
+                self.assertEqual(inputs("antt"), antt, name)
+            for name in ("rattle/compiler/rattle-run", "rattle/verdictXsh", "rattle/compiler/cli/rattle/src/lib.rt"):
+                edit(name)
+                self.assertNotEqual(inputs(""), compiler, name)
+                compiler = inputs("")
             for name in ("rattle/compiler/antt-facade/src/check.rs", "rattle/bootstrap/steps.sh"):
                 edit(name)
                 self.assertEqual(inputs("antt"), antt)
@@ -1443,6 +1453,9 @@ esac
 
             for part in ("lib", "port"):
                 link = parent / part
+                edit(f"rattle/antt/{part}")
+                refused(f"/{part}")
+                link.unlink()
                 link.symlink_to(f"../../antt/{part}")
                 edit(f"other/{part}/not-yet")
                 refused(f"/{part}")
