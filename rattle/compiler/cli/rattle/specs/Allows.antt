@@ -1,7 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, a line for `main`,
--- `--version`, a cache on the disk, a session's limit of memory, and a theorem step that runs again.
+-- `--version`, a cache on the disk for separate and joined builds, a session's limit of memory, and a theorem
+-- step that runs again.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -51,6 +52,7 @@ allowances = [
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "unlinkat" ]),
   ("build::cached::impl-Rounds-a::has_lost_files",
       calls_named [ "close", "fstat", "newfstatat", "openat", "statx" ]),
+  ("build::cached::impl-Rounds-a::join", unrestricted),
   ("build::cached::impl-Rounds-a::link", unrestricted),
   ("build::cached::impl-Rounds-a::run", unrestricted),
   ("build::cached::impl-Rounds-a::save", unrestricted),
@@ -120,6 +122,13 @@ allowances = [
   ("build::package::impl-Package::new", unrestricted),
   ("build::package::impl-Source::compile", unrestricted),
   ("build::package::impl-Source::keep", unrestricted),
+  ("build::replay::impl-Part::interfaces", calls_named [ "close", "fstat", "openat", "read" ]),
+  ("build::replay::impl-Part::keep",
+      calls_named [ "close", "fstat", "mkdirat", "newfstatat", "openat", "read", "renameat2",
+        "statx", "unlinkat", "write" ]),
+  ("build::replay::impl-Part::new", unrestricted),
+  ("build::replay::impl-Part::read", calls_named [ "close", "fstat", "openat", "read" ]),
+  ("build::replay::specialize", unrestricted),
   ("build::round::findings",
       calls_named [ "clock_gettime", "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
   ("build::round::impl-Round-a::take", unrestricted),
