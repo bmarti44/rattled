@@ -1,9 +1,21 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the tests can use the crates `lent` and `pairs`, and an error test can
-# name its edition, and nothing proves the crates in unproved/.
+# name its edition, and nothing proves the crates in unproved/. Both systems test the calls on their file descriptors.
 
 load("//tests:defs.bzl", "errors_test")
+
+# Each system must reject a close outside an unsafe block and refuse the other system's module.
+_DESCRIPTORS = {
+    "operations/descriptors.rt": select({
+        "//targets:runs_on_macos": "operations/no_linux.stderr",
+        "//conditions:default": "operations/descriptors.stderr",
+    }),
+    "operations/macos_descriptors.rt": select({
+        "//targets:runs_on_macos": "operations/macos_descriptors.stderr",
+        "//conditions:default": "operations/no_macos.stderr",
+    }),
+}
 
 [
     errors_test(
@@ -11,7 +23,7 @@ load("//tests:defs.bzl", "errors_test")
         size = "small",
         src = src,
         crate_edition = "2021" if "edition_2021/" in src else "",
-        expected = src.rpartition(".")[0] + ".stderr",
+        expected = _DESCRIPTORS.get(src, src.rpartition(".")[0] + ".stderr"),
         proved = not src.startswith("unproved/"),
         deps = [
             "//library/core",

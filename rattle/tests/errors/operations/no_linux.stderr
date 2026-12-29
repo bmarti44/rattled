@@ -1,0 +1,7 @@
+error: nothing named `linux` is in scope
+ --> descriptors.rt:4:14
+  |
+4 | use std::os::linux;
+  |              ^^^^^
+
+found 1 error

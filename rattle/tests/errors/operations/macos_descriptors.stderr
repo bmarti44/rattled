@@ -1,0 +1,7 @@
+error: this needs an `unsafe` block
+ --> macos_descriptors.rt:7:5
+  |
+7 |     macos::close(1);
+  |     ^^^^^^^^^^^^^^^
+
+found 1 error
