@@ -113,13 +113,9 @@ for key in file options processor system "starts programs"; do
 done
 of_target() { sed -nE "s/^$1: ?//p" "$about"; }
 
-# The checker is built in our own module, which chooses its Rust compiler.
 cd "$rattled"
 nightly=--@rules_rust//rust/toolchain/channel=nightly
-"${checker[@]}" build "${options[@]}" "$nightly" @antt_src//:antt-core || refuse "antt-core doesn't build"
-core=$("${checker[@]}" info "${options[@]}" execution_root)/$("${checker[@]}" cquery "${options[@]}" "$nightly" \
-  --output=files @antt_src//:antt-core)
-"${checker[@]}" shutdown
+of_checker=("${options[@]}" "$nightly")
 
 # Another module's own rules and versions count, but not which Rattled it names.
 if [ "$module" = "$here" ]; then
@@ -250,6 +246,16 @@ fi
 allowed=$(printf 'Prim.Axiom.ac\nPrim.Axiom.lem\n' | sort -u - "$listed.names" | paste -sd,)
 inputs=("${rests_on[@]:1}")
 [ ! -s "$listed" ] || inputs+=("$listed")
+# The checker is built in our own module, which chooses its Rust compiler. All that can be refused without it already is. A
+# second try helps if a download failed, and the program's proofs would be lost with it.
+"${bazel[@]}" shutdown
+cd "$rattled"
+"${checker[@]}" build "${of_checker[@]}" @antt_src//:antt-core ||
+  "${checker[@]}" build "${of_checker[@]}" @antt_src//:antt-core || refuse "antt-core doesn't build"
+core=$("${checker[@]}" info "${of_checker[@]}" execution_root)/$("${checker[@]}" cquery "${of_checker[@]}" \
+  --output=files @antt_src//:antt-core)
+"${checker[@]}" shutdown
+
 cd "$root"
 # A large proof is divided into pieces, and then one of those has the theorem. A wrong name would be refused.
 theorem=$(grep -rahoE "Program\.piece'[0-9]+\.theorem" "${rests_on[-1]}" | sort -u || true)

@@ -25,15 +25,14 @@ threaded=tests/programs/counter
 gives_in_order $threaded
 [ "$(uname -m)" != aarch64 ] || [ $ran = 200 ]
 
-# The answer before the proofs only picks a compiler. With a wrong one, the last step refuses the program, or the verdict
-# is by the theorem for threads, which holds of one thread too.
+# The answer before the proofs only picks a compiler. With a wrong one, the verdict is by the theorem for threads, which holds of
+# one thread too, or the last step refuses the program. target.sh has that, since the usual compiler has proved the library there.
 sed -i 's/if grep -q " starts a thread, /if ! grep -q " starts a thread, /' verdict.sh
 git commit -q -m "The answer turned round" verdict.sh
-package=$threaded refused "a proof of it fails" "starts a thread, which a verdict by this compiler doesn't allow"
-gives_in_order tests/programs/hello
-[ $ran = 0 ]
+gives_in_order tests/prover/axioms/small
+[ "$(uname -m)" != aarch64 ] || [ $ran = 10 ]
 git reset -q --hard HEAD~
 
 mv build/rattle.ordered "$work"
 package=$threaded refused "it can start a thread, which takes the compiler build/rattle.ordered, and there is none" ""
-echo "passed"
+echo "passed after $SECONDS s"

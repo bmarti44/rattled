@@ -13,6 +13,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
             "common.sh",
             "ordered.sh",
             "target.sh",
+            "small.patch",
             "//:bootstrapped",
         ],
         tags = [
