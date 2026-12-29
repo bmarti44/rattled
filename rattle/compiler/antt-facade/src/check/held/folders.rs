@@ -23,8 +23,9 @@ const OWNER: &str = ".rattled-session";
 const LIST: &str = ".rattled-files";
 
 /// A folder of this process alone, beside its output. It holds one for each step, and the files of the last one that passed.
-#[derive(Clone)]
 pub(super) struct Folders {
+    owner: u32,
+    relative_to: Option<PathBuf>,
     own: PathBuf,
     output: PathBuf,
     writes_output: bool,
@@ -42,21 +43,26 @@ fn beside(output: &Path, more: &str) -> PathBuf {
 impl Folders {
     /// Only the output the host cleared for this step can receive the result.
     pub(super) fn matches(&self, output: &str, writes_output: bool) -> bool {
-        self.output.as_os_str() == std::ffi::OsStr::new(output) && self.writes_output == writes_output
+        self.output.as_os_str() == std::ffi::OsStr::new(output)
+            && self.writes_output == writes_output
+            && self.relative_to.as_ref().is_none_or(|base| std::env::current_dir().is_ok_and(|here| here == *base))
     }
 
     /// Nobody can guess its name, and nobody else may enter. If the name is taken, that is an error.
     pub(super) fn beside(output: &str, writes_output: bool) -> Result<Folders> {
         let output = PathBuf::from(output);
+        let relative_to = output.is_relative().then(std::env::current_dir).transpose()?;
         remove_those_of_ended_processes(&output);
         let process = std::process::id();
         let own = beside(&output, &format!(".session-{process}-{:016x}", RandomState::new().hash_one(process)));
+        // Cleanup must still find this folder if the host changes its working directory.
+        let own = if let Some(base) = &relative_to { base.join(own) } else { own };
         DirBuilder::new().mode(0o700).create(&own)?;
         let name = own.file_name().ok_or(ErrorKind::InvalidInput)?;
         std::fs::write(own.join(OWNER), name.as_encoded_bytes()).inspect_err(|_| {
             _ = std::fs::remove_dir(&own);
         })?;
-        Ok(Folders { kept: own.join("kept"), own, output, writes_output })
+        Ok(Folders { owner: process, relative_to, kept: own.join("kept"), own, output, writes_output })
     }
 
     /// For what antt may write while it loads.
@@ -130,9 +136,13 @@ impl Folders {
         }
         Ok(())
     }
+}
 
-    pub(super) fn remove(self) {
-        _ = std::fs::remove_dir_all(self.own);
+impl Drop for Folders {
+    fn drop(&mut self) {
+        if std::process::id() == self.owner {
+            _ = std::fs::remove_dir_all(&self.own);
+        }
     }
 }
 
@@ -323,7 +333,9 @@ mod tests {
         fs::remove_file(cache.join("source")).unwrap();
         folders.clear().unwrap();
         assert!(!cache.exists());
-        folders.remove();
+        let private = folders.own.clone();
+        drop(folders);
+        assert!(!private.exists());
         fs::remove_dir_all(&root).unwrap();
     }
 }

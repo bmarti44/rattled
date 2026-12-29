@@ -204,7 +204,7 @@ const PARTIAL: &str = "a cache that lacks the imported folder";
 const TRANSITIVE: &str = "a checked module over a changed import";
 const CHILD: &str = "from Prim.Native.Nat use ℕ\nabbrev pub number : ℕ\nnumber = 1\n";
 const PARENT: &str = "pub mod Child\nfrom Logic.Child use number\nfrom Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = number\n";
-const CASES: [&str; 22] = [
+const CASES: [&str; 24] = [
     "the first alone",
     IN_LAYERS,
     "a second",
@@ -225,6 +225,8 @@ const CASES: [&str; 22] = [
     "an input in place of the result",
     "a step in another folder",
     "a different output",
+    "a different working directory",
+    "no room at the start",
     "no longer writing the output",
     "the process is killed",
 ];
@@ -371,7 +373,15 @@ fn main() {
             assert!(!end.has_run());
             assert!(end.said().contains(why), "{}", end.said());
         }
-        "a different output" | "no longer writing the output" => {
+        "no room at the start" => {
+            begin(checks(), 1);
+            let end = serve(compares);
+            assert!(!end.has_run());
+            assert_eq!(end.said(), "an old result is in the way");
+            assert_eq!(DONE.load(Ordering::Relaxed), 0);
+            assert!(left_beside().is_empty());
+        }
+        "a different output" | "no longer writing the output" | "a different working directory" => {
             begin(checks(), 1);
             refused("the output name or whether to write it changed", 1);
             assert!(!in_temp("elsewhere").exists());
@@ -646,8 +656,13 @@ fn remembers_its_size(done: usize) {
 fn serve(answer: fn() -> bool) -> antt_facade::Stepped {
     antt_facade::before_serving();
     let run = move || {
-        let output = as_text(in_temp("made"));
-        let mut room = true;
+        let output = if is_now("a different working directory") {
+            std::env::set_current_dir(in_temp("")).unwrap();
+            String::from("made")
+        } else {
+            as_text(in_temp("made"))
+        };
+        let mut room = !is_now("no room at the start");
         loop {
             let again = DONE.load(Ordering::Relaxed) != 0;
             let name = if again && is_now("a different output") { as_text(in_temp("elsewhere")) } else { output.clone() };
@@ -664,6 +679,10 @@ fn serve(answer: fn() -> bool) -> antt_facade::Stepped {
                 break;
             }
             room = has_room();
+            if is_now("a different working directory") {
+                std::fs::create_dir(in_temp("new")).unwrap();
+                std::env::set_current_dir(in_temp("new")).unwrap();
+            }
         }
         let last = antt_facade::last();
         if !last.has_run() {

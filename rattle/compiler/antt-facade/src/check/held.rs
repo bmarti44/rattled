@@ -219,6 +219,8 @@ pub fn serve(output: &str, writes_output: bool, room: bool) -> bool {
         Err(why) => {
             // No caller can start another step after losing the checker.
             STARTED.store(true, Ordering::Release);
+            // A refusal before the first step has not yet taken the staged interfaces.
+            drop(lock(&HELD).take());
             stop_serving();
             Stepped::not_run(why)
         }
@@ -255,8 +257,8 @@ pub fn end_step() {
 
 /// In the parent after the last step, even if the host failed to write an answer.
 pub fn stop_serving() {
-    if !ends_soon() && let Some(steps) = SESSION.take() {
-        steps.folders.remove();
+    if !ends_soon() {
+        drop(SESSION.take());
     }
 }
 
@@ -404,7 +406,7 @@ impl Steps {
             .map_err(|why| format!("can't read the step's answer: {why}"))
             .and_then(|it| {
                 let said = Said::read(&it);
-                if said.is_some() && !ended_well {
+                if said.as_ref().is_some_and(|it| it.stepped.has_run) && !ended_well {
                     return Err("the copy that gave the last answer didn't end as it should".to_string());
                 }
                 self.checked_step(said, first_look, &copy.folder)
