@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a file also says whether its code lacks checks.
+// Changed by the Rattled project: a file also says whether its code lacks checks, and an object can take what the files of
+// its crate's interfaces record.
 
 //! Checks that each object of an unproved link was compiled against the others' current interfaces.
 //!
@@ -116,6 +117,11 @@ impl Versions {
 
     pub fn checksums(&self) -> Vec<u64> {
         self.used.as_slice().iter().map(|it| it.1).collect()
+    }
+
+    /// Takes what another file of the same crate records of it.
+    pub fn add_own(&mut self, other: &Versions) {
+        append(&mut self.own, &other.own);
     }
 
     /// Takes what a dependency's file records.

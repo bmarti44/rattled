@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, a line for `main`,
--- `--version`, sources that are specialized one by one, and a theorem step that runs again.
+-- `--version`, a cache on the disk, and a theorem step that runs again.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -31,7 +31,17 @@ allowances = [
   ("bodies::with_whole", calls_named [ "close", "fstat", "openat", "read" ]),
   ("bodies::write_export", calls_named [ "close", "openat", "write" ]),
   ("build::build", unrestricted),
+  ("build::build_afresh", unrestricted),
   ("build::build_listed", unrestricted),
+  ("build::cached::build", unrestricted),
+  ("build::cached::build_over", unrestricted),
+  ("build::cached::impl-Rounds-a::compile", unrestricted),
+  ("build::cached::impl-Rounds-a::link", unrestricted),
+  ("build::cached::impl-Rounds-a::run", unrestricted),
+  ("build::cached::lend", unrestricted),
+  ("build::cached::look_at", unrestricted),
+  ("build::cached::make", unrestricted),
+  ("build::cached::note_second_run", calls_named [ "unlinkat", "write" ]),
   ("build::crates::Crate::impl-Drop::drop", fallible_allocations),
   ("build::crates::impl-Interfaces::open", calls_named [ "close", "fstat", "openat", "read" ]),
   ("build::executable::impl-Executable::clean_up",
@@ -53,7 +63,6 @@ allowances = [
   ("build::impl-Build::add_in_turn", unrestricted),
   ("build::impl-Build::prepare", unrestricted),
   ("build::impl-Build::shelve_and_read", unrestricted),
-  ("build::impl-Source::specialize", unrestricted),
   ("build::incremental::answer", calls_named [ "write" ]),
   ("build::incremental::impl-Build", unrestricted),
   ("build::incremental::impl-Build::forget_patched", allocations),
@@ -89,6 +98,10 @@ allowances = [
   ("build::lend_together", unrestricted),
   ("build::link", unrestricted),
   ("build::note_unproved", calls_named [ "write" ]),
+  ("build::package::impl-Made::new", unrestricted),
+  ("build::package::impl-Package::new", unrestricted),
+  ("build::package::impl-Source::compile", unrestricted),
+  ("build::package::impl-Source::keep", unrestricted),
   ("build::round::findings",
       calls_named [ "clock_gettime", "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
   ("build::round::impl-Round-a::take", unrestricted),
@@ -120,8 +133,6 @@ allowances = [
   ("build::sources::impl-Watched::new", calls_named [ "newfstatat", "statx" ]),
   ("build::sources::long_ago", calls_named [ "clock_gettime" ]),
   ("build::specialize", unrestricted),
-  ("build::specialize_each", unrestricted),
-  ("build::specialize_together", unrestricted),
   ("build::specialized::impl-Specialized::specialize", unrestricted),
   ("build::specialized::impl-Specialized::try_to_specialize", unrestricted),
   ("build::specialized::worded", calls_named [ "write" ]),

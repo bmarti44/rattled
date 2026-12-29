@@ -11,6 +11,8 @@ core=$(realpath -s "$(dirname "$0")/../../library/core/core")
 mkdir -p "$1"
 cd "$1"
 for kind in rti rtc rtg rts; do cp "$core.$kind" "core.$kind"; done
+unset XDG_CACHE_HOME XDG_STATE_HOME
+export HOME=$PWD
 
 # steps NAME DEPENDENCIES BELOW: writes a crate's files, given those that it names and all that are below it.
 steps() {
@@ -91,14 +93,15 @@ build bare mid=mid.rt,core,low bare=bare.rt,low
 build bare_on --disk-cache=on mid=mid.rt,core,low bare=bare.rt,low
 cmp bare bare_on
 
-# No code uses these functions, and only the backend refuses them. Both have to name the same one.
+# No code uses these functions, and only the backend refuses them. Both have to name the same one, but only the single
+# step fails. A build goes on with all crates together, where nobody needs them.
 for name in first second; do
     echo "pub fn $name(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }" >> low.rt
 done
 if steps low core core 2> refused; then echo 'the single step took it'; exit 1; fi
 grep -qE '^error: `low::(first|second)` ' refused || { cat refused; exit 1; }
-program=(--crate-name app core=core.rti low=low.rt,core mid=mid.rt,core,low app=app.rt,core,low,mid)
-if "$rattle" build --unproved --disk-cache=on --output fresh "${program[@]}" 2> errors; then echo 'the build took it'; exit 1; fi
-diff refused errors
+build with_them --disk-cache=on mid=mid.rt,core,low
+grep -qF "after this error: $(head -n 1 refused | sed 's/^error: //')" errors || { cat refused errors; exit 1; }
 build without_them mid=mid.rt,core,low
-answers without_them
+cmp with_them without_them
+answers with_them
