@@ -191,14 +191,14 @@ ln several/middle.rt middle.partial
 for it in several/crates also_low; do
   refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --unproved --output "$it" several
 done
-refuses "middle isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output middle several
+refuses "middle.partial isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output middle several
 if ! cmp listed several/crates || ! cmp also_low several/low/lib.rt || ! cmp middle.partial several/middle.rt; then
   fails "it wrote over a source"
 fi
 rm also_low middle.partial
 for suffix in axioms left_out; do
   ln several/middle.rt "middle.$suffix"
-  refuses "middle isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output middle several
+  refuses "middle.$suffix isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output middle several
   cmp "middle.$suffix" several/middle.rt || fails "a watch removed a source beside the output"
   rm "middle.$suffix"
 done

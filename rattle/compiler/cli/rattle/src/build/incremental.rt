@@ -268,8 +268,14 @@ impl Build {
             // Nobody needs an answer about a text that is gone, and an error is one too. This look also finds what was saved
             // together with the file that began this build.
             if arguments.watches && self.has_changed(listed, pool, pool) {
+                if memory.is_over() {
+                    return Next::Build;
+                }
                 if std::mem::replace(&mut was_late, true) {
                     rest(began);
+                    if memory.is_over() {
+                        return Next::Build;
+                    }
                     self.has_changed(listed, pool, pool);
                 }
                 *answered = None;

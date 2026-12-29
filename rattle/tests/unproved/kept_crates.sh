@@ -516,6 +516,36 @@ END
     }
     outer 1 1 ''
     given=(core=core.rti outer=outer.rti,core)
+    # No source asks for outer yet. The objects and exports are ordinary files, but an attempt to
+    # open either interface would wait for a writer that never comes.
+    title='a helper under memory pressure with a crate that supplies only code'
+    sources
+    mv outer.rti outer.saved-types
+    mv outer.rtc outer.saved-layouts
+    mkfifo outer.rti outer.rtc
+    mkdir -p code-only
+    HOME=$PWD/code-only python3 - "$rattle" "${given[@]}" $(words) <<'END'
+import os, select, subprocess, sys
+
+_, compiler, *crates = sys.argv
+for cache in ("off", "on", "auto"):
+    command = [compiler, "build", "--unproved", "--watch", "--threads=1", "--disk-cache=" + cache,
+               "--session-memory=1", "--crate-name", "app", "--output", "only-code", *crates]
+    child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
+    try:
+        if not select.select([child.stdout], [], [], 60)[0] or child.stdout.readline() != b"ok\n":
+            raise SystemExit(f"no answer with unused interfaces and disk cache {cache}")
+        if not os.access("only-code", os.X_OK):
+            raise SystemExit(f"no executable with disk cache {cache}")
+    finally:
+        if child.poll() is None:
+            os.killpg(child.pid, 9)
+        child.wait()
+END
+    mv -f outer.saved-types outer.rti
+    mv -f outer.saved-layouts outer.rtc
+    rm -f only-code
+
     at[app.names]=core,outer,low,mid,up
     title='a crate that is given as built'; check 1 app low mid up
     steps
