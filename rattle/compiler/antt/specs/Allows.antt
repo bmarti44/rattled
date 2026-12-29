@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `build`, `built_in_names`, `empty_cache`, how much memory the process holds, and the
--- comparison of errors.
+-- Changed by the Rattled project: `build`, `built_in_names`, `empty_cache`, how much memory the process holds, what
+-- tells of files that don't parse, and the comparison of errors.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -47,6 +47,7 @@ allowances = [
   ("product::Product::impl-Drop::drop", fallible_allocations),
   ("project::File::impl-Drop::drop", fallible_allocations),
   ("project::Interface::impl-Drop::drop", fallible_allocations),
+  ("project::errors_of", unrestricted),
   ("project::impl-Drop-for-LargeModule::drop", unrestricted),
   ("project::impl-Drop-for-Project::drop", unrestricted),
   ("project::impl-Drop-for-Source::drop", unrestricted),
@@ -63,6 +64,7 @@ allowances = [
   ("project::impl-Project::follow_earlier_split", allocations),
   ("project::impl-Project::import", allocations),
   ("project::impl-Project::withhold", allocations),
+  ("project::misread", unrestricted),
   ("project::moved_by_split", unrestricted),
   ("project::raw_files", unrestricted),
   ("quarter_of_memory", unrestricted),

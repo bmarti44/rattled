@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and refuses a
 // value that a tactic chooses in `specs/` and a name with two meanings, but not in `lemmas/`.
-// An error's words depend on whether the compiler wrote what is at fault.
+// An error's words depend on whether the compiler wrote what is at fault. `misread` is new.
 
 //! The result of a check.
 
@@ -27,9 +27,11 @@ use crate::explain::explain;
 use crate::explain::explain_hole;
 use crate::handles::Handles;
 use crate::library::File;
+use crate::library::Files;
 use crate::outline::Names;
 use crate::pieces::without_pieces;
 use crate::project::JOINER;
+use crate::stacks::on_large_stack;
 
 /// The location id of an error that isn't in a file, a snippet or a definition.
 pub const NO_LOCATION: u32 = u32::MAX;
@@ -144,6 +146,24 @@ impl Error {
             message,
         }
     }
+}
+
+/// Accepts files that antt can parse, and reports each other one as [`crate::check`] would. This takes no time
+/// beside a check, so a host can ask first. A file that may have imported syntax is accepted too, since only a
+/// check knows how to read that.
+pub fn misread(files: &Files) -> Report {
+    let mut errors = Vec::new();
+    for file in files.all().filter(|it| !it.text.contains("syntax")) {
+        let text = file.text.clone();
+        let found = on_large_stack(move |stack| antt_elab::parse_file(&text, stack).err());
+        let found = found.map(ElabError::from);
+        // Whether a check has the stack for it is for the check to say.
+        if let Some(error) = found.filter(|it| it.kind != ElabErrorKind::ResourceLimit) {
+            let range = error.span.start..error.span.end;
+            errors.push(Error::in_file(file.location_id, range, &explain(&error, true)));
+        }
+    }
+    Report(if errors.is_empty() { Ok(Accepted::default()) } else { Err(errors) })
 }
 
 /// antt's names of the libraries. An author knows a library by its path.

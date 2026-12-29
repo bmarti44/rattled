@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and gives
-// each error once, and a large module takes what an earlier check kept.
+// each error once, a large module takes what an earlier check kept, and files can be parsed alone.
 
 //! What one check takes and gives.
 
@@ -786,17 +786,7 @@ impl Project {
             return Ok(report);
         }
 
-        let mut errors = Vec::new();
-        for index in 0..facade::error_count(&report) {
-            let error = facade::error_at(&report, index);
-            let id = facade::location_id(&error);
-            let error = read_error(&error, locations.find(id).or(large_locations.find(id)));
-            // A clause's text is sent twice, for its contract and for what has to agree with that.
-            if !errors.contains(&error) {
-                errors.push(error);
-            }
-        }
-        Err(errors)
+        Err(errors_of(&report, &locations, &large_locations))
     }
 
     /// The same, but it also checks that its interfaces are from one build. So it may export nothing.
@@ -878,6 +868,34 @@ pub fn moved_by_split(files: &[File], module: &str) -> BTreeSet<Name>
         }
     }
     names
+}
+
+/// Gives the errors of the files that antt can't parse, as a check would. That is quick, so a step can say them
+/// before it makes any proofs. A file that may have imported syntax passes, since only a check can read that.
+pub fn misread(files: &[File]) -> Vec<Error>
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    let mut locations = Locations::new(0);
+    let report = facade::misread(&raw_files(&mut locations, files));
+    errors_of(&report, &locations, &Locations::new(FIRST_LARGE_ID))
+}
+
+fn errors_of(report: &facade::Report, locations: &Locations, large: &Locations) -> Vec<Error>
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    let mut errors = Vec::new();
+    for index in 0..facade::error_count(report) {
+        let error = facade::error_at(report, index);
+        let id = facade::location_id(&error);
+        let error = read_error(&error, locations.find(id).or(large.find(id)));
+        // A clause's text is sent twice, for its contract and for what has to agree with that.
+        if !errors.contains(&error) {
+            errors.push(error);
+        }
+    }
+    errors
 }
 
 fn raw_files(locations: &mut Locations, files: &[File]) -> facade::Files

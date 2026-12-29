@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: files that don't parse are reported without a check.
 
 //! Steps that share one check of a folder.
 
@@ -62,6 +63,55 @@ impl Build {
         project.export(&path);
         self.check(project, library)
     }
+}
+
+#[test]
+fn a_file_that_does_not_parse_has_the_same_error_without_a_check() {
+    let texts = [
+        ("abbrev pub T : Type 1\nT = Type 0\n", true, true),
+        ("abbrev pub T : Type 1\nnonsense\nT = Type 0\n", false, false),
+        ("pub T : Type 1\nT = (Type 0\n", false, false),
+        // It parses, and only a check finds what is wrong.
+        ("pub T : Type 1\nT = Nothing\n", true, false),
+    ];
+    for (number, (text, parses, accepted)) in texts.into_iter().enumerate() {
+        let files = || {
+            let mut files = Files::default();
+            files.add("Lib.antt", "pub mod Lists\n", 2);
+            files.add("Lists.antt", "pub mod Sorted\n", 3);
+            files.add("Lists/Sorted.antt", text, 4);
+            files
+        };
+        let read = antt_facade::misread(&files());
+        assert_eq!(read.is_accepted(), parses, "{text}");
+
+        let (mut project, mut path) = (Project::default(), Path::default());
+        path.push("Host");
+        project.add_files(&path, files());
+        let checked = Build::new(&format!("misread-{number}")).check(project, "cache");
+        assert_eq!(checked.is_ok(), accepted, "{text}");
+        if parses {
+            if let Err(error) = checked {
+                assert!(error.message().contains("Nothing"), "{error:?}");
+            }
+            continue;
+        }
+        let checked = checked.unwrap_err();
+        assert_eq!((read.error_count(), read.error(0)), (1, checked));
+        assert_eq!((read.error(0).location_id(), read.error(0).has_range()), (4, true));
+    }
+
+    // Each file is read, also after one that doesn't parse.
+    let mut files = Files::default();
+    files.add("Lib.antt", "nonsense\n", 3);
+    files.add("Lists/Sorted.antt", "nonsense\n", 4);
+    let read = antt_facade::misread(&files);
+    assert_eq!([0, 1].map(|index| read.error(index).location_id()), [3, 4]);
+
+    // Another module's syntax may be in this one, so only a check can tell.
+    let mut files = Files::default();
+    files.add("Lib.antt", "from Host.code use syntax ⟦◌⟧\nnonsense\n", 3);
+    assert!(antt_facade::misread(&files).is_accepted());
 }
 
 #[test]
