@@ -143,7 +143,6 @@ logic_test(
         ]
     ],
     program = "variants.sh",
-    shard_count = 10,
     tags = [
         "cpu:4",
         "resources:memory:17000",

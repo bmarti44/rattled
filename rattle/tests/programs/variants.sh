@@ -1272,43 +1272,32 @@ in_copy() {
     touch "$work/passed"
 }
 
-# Each `check_…` function is for one program. Those that prove a crate of the library again take longest, so they come first.
-# Bazel runs this as several parts side by side, and each takes its share of the list.
-programs=$(compgen -A function check_ | sed 's/^check_//')
-groups=$(wc -w <<< "$programs")
-((groups == 73)) || { echo "there are $groups groups and not 73; correct the number if you add or remove one"; exit 1; }
-programs=$(for program in $programs; do
-    [[ "$(declare -f check_$program) " =~ \ (core|std|alloc)[\ \;$'\n'] ]] && echo "1 $program" || echo "2 $program"
-done | sort -s -k 1,1 | cut -d ' ' -f 2)
-case ${VARIANTS:-} in
-    '') ;;
-    */*) programs=$(awk -v part="${VARIANTS%/*}" -v parts="${VARIANTS#*/}" 'NR % parts == part % parts' <<< "$programs") ;; # 2/3
-    *) programs=$VARIANTS ;;
-esac
-programs=$(awk -v part="${TEST_SHARD_INDEX:-0}" -v parts="${TEST_TOTAL_SHARDS:-1}" '(NR - 1) % parts == part' <<< "$programs")
-
-# In one part, one runs for each 4 processors and 8 GB of free memory, but at least 4 do.
-# Most steps for a program take 3 GB, and one for `core` or `std` 7 to 9. Four of those at once need swap: all of it took
-# 31 GB at most.
-free=$(awk '/^MemAvailable:/ { print int($2 / 1000000) }' /proc/meminfo)
-at_once=$(($(nproc) / 4))
-((at_once <= free / 8)) || at_once=$((free / 8))
-((at_once >= 4)) || at_once=4
-# The parts share the machine.
-((${TEST_TOTAL_SHARDS:-1} == 1)) || at_once=2
-for program in $programs; do
-    while (($(jobs -r | wc -l) >= at_once)); do wait -n || true; done
-    in_copy $program > "$work/$program.log" 2>&1 &
+# The trial: the library from nothing without and with records, and then the same groups over each.
+top=$work
+for kind in plain kept; do
+    out=$top/$kind times=$top/$kind.times
+    mkdir "$out"
+    if [[ $kind == kept ]]; then export TRIAL_KEEPS_RECORDS=1; else unset TRIAL_KEEPS_RECORDS; fi
+    for crate in $(below std) std; do build_crate $crate || echo "FAILED: $kind $crate"; done
+    echo "== the library, $kind"; cat "$times"
+    du -sm "$out"/*.cache
 done
-wait
-
-status=0
-for program in $programs; do
-    cat "$work/$program.log"
-    [[ -e $work/$program/passed ]] || { echo "FAILED: $program"; status=1; }
+for file in "$top"/plain/*; do
+    [[ -d $file ]] && continue
+    cmp "$file" "$top/kept/${file##*/}" && echo "same bytes: ${file##*/}"
 done
-# Bazel refuses a part that doesn't say that it is one.
-[[ -z ${TEST_SHARD_STATUS_FILE:-} ]] || touch "$TEST_SHARD_STATUS_FILE"
-grep ^TIME "$times" | awk '$2 > 5'
-du -shL "$out"/{core,std}.{contracts,theorem}.cache
+for kind in plain kept; do
+    # Only the library is made in another way. What an edit does is as today.
+    unset TRIAL_KEEPS_RECORDS
+    times=$top/$kind.groups
+    for group in options integers strings streams guard; do
+        work=$top out=$top/$kind here=$top/programs
+        in_copy $group > "$top/$group.log" 2>&1 &
+        wait $! || true
+        echo "== $group, $kind"; cat "$top/$group.log"
+        [[ -e $top/$group/passed ]] || echo "FAILED: $group, $kind"
+        rm -rf "${top:?}/$group"
+    done
+    echo "== steps, $kind"; cat "$times"
+done
 exit 1
