@@ -1,7 +1,9 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the folder that a release has, the flag `antt`, and what the system and a target add to the logic.
+# Changed by the Rattled project: the folder that a release has, the flag `antt`, what the system and a target add to the logic,
+# and whether a test program's variants share a step for their verdict.
 
+load(":choice.bzl", "choice")
 load(":limits.bzl", "LIMITS", "limit")
 load(":logic.bzl", "hashes_instead", "logic")
 load(":proofs.bzl", "checked_logic")
@@ -14,6 +16,14 @@ label_flag(
     name = "rattle",
     build_setting_default = "//:bootstrapped",
     tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+# With `--define=twins=together`, one step checks a test program and makes the executables of its variants too. Only our own
+# full run asks for that. ../verdict.sh never does, so there each executable has a verdict's step of its own.
+choice(
+    name = "twins",
+    values = ["apart", "together"],
     visibility = ["//visibility:public"],
 )
 

@@ -1,7 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
-# on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/.
+# on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/, and
+# one step can make the executables of a test program's variants.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -303,16 +304,28 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
         theorems = depset([linked], transitive = [dep.theorems for dep in deps], order = "postorder"),
     )
 
-def prove_and_compile(ctx, proof, options, bodies, other_inputs = [], other_outputs = []):
+def _hint_words(bodies):
+    return [word for file in bodies for word in ["--bodies", file.path]]
+
+def prove_and_compile(ctx, proof, options, bodies, other_inputs = [], other_outputs = [], own = [], twins = []):
     """Checks `main`'s contract of the whole program, and compiles the proved MIR. `bodies` only guide the optimizer.
+
+    `own` has the options that only say how this executable is built. Each of `twins` has another such list, in `words`, with
+    its own `bodies` and the File of its `executable`, which the same step then makes too.
 
     Returns the executable's File, and the depset that ../verdict.sh needs: `NAME.verdict.settings`, and
     `NAME.verdict.rests_on`, which names the compiler and then each folder of checked files that the proof rests on, and
     all that it names.
     """
     theorems = proof.theorems.to_list()
-    hints = [word for file in bodies for word in ["--bodies", file.path]]
-    executable, cache = _run_step(ctx, "verdict", options + _processor(ctx) + hints + [file.path for file in theorems], bodies + theorems + other_inputs, other_outputs)
+    words, inputs = own + options + _processor(ctx) + _hint_words(bodies) + [file.path for file in theorems], bodies + theorems + other_inputs
+    if twins:
+        # All that decides what is proved comes before the first `--each`. The step's `--output` is the first executable's.
+        words = options + _processor(ctx) + [file.path for file in theorems] + ["--each"] + own + _hint_words(bodies)
+        for twin in twins:
+            words += ["--each", "--output", twin.executable.path] + twin.words + _hint_words(twin.bodies)
+        inputs = depset(inputs + [file for twin in twins for file in twin.bodies]).to_list()
+    executable, cache = _run_step(ctx, "verdict", words, inputs, other_outputs + [twin.executable for twin in twins])
 
     # The verdict's logic has all that the crates' logics have.
     logic = logic_for(ctx, "verdict").checked
