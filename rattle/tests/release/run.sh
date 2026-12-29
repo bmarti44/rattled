@@ -132,6 +132,73 @@ refuses "several/crates names no crate" rattle-run --unproved several
 echo "low=src/lib.rt" > several/crates
 refuses "there is no file several/src/lib.rt" rattle-run --unproved several
 
+# With --watch it builds after each edit, and says so in one line. After a mistake there is no program. No other run may
+# write over a session's, by whatever path.
+printf 'low=low/lib.rt\nmiddle=middle.rt,low\nas_named=src/main.rt,low,middle' > several/crates
+saves() { echo "pub fn one() -> u8 { $1 }" > saved && mv saved several/low/lib.rt; }
+# session OPTION...: starts one, whose program is `built`.
+session() {
+  : > answers
+  # Without a terminal, bash has what it starts in the background ignore an interrupt. For `env`, a word with `=` ends the options.
+  env -u XDG_STATE_HOME --default-signal=INT XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" \
+    --unproved --watch --output built "$@" several > answers 2> said &
+  session=$!
+}
+# answers NUMBER TEXT: its answer with this number comes, and is this one.
+answers() {
+  local it
+  for ((it = 0; it < 1200; it++)); do
+    [ "$(wc -l < answers)" -lt "$1" ] || break
+    sleep 0.05
+  done
+  [ "$(sed -n "$1p" answers)" = "$2" ] || { cp answers out && cp said err && fails "--watch: its answer $1 isn't '$2'"; }
+}
+# ends SIGNAL STATUS: it ends so, and leaves no file but its program.
+ends() {
+  local status=0 it
+  kill -s "$1" "$session"
+  for ((it = 0; it < 200; it++)); do
+    kill -0 "$session" 2> /dev/null || compgen -G ".rattle-run.built.*" > /dev/null || break
+    sleep 0.05
+  done
+  if [ "$it" = 200 ]; then kill -9 "$session" || true; fi
+  wait "$session" || status=$?
+  if [ $status != "$2" ] || [ "$it" = 200 ]; then cp answers out && cp said err && fails "--watch: it ends with $status"; fi
+}
+saves 3
+session
+answers 1 "built, not proved"
+runs 7 "" "" ./built
+saves '""'
+answers 2 failed
+if [ -e built ] || ! grep -q "several/low/lib.rt:1" said; then fails "--watch: there is a program after a mistake, or no error"; fi
+ln -s . here
+for it in "--watch --output built several" "--watch --output here/built several" "--output ./built hello.rt"; do
+  # shellcheck disable=SC2086 # several words
+  refuses "is a session with --watch that writes" timeout 60 rattle-run --unproved $it
+done
+saves 4
+answers 3 "built, not proved"
+runs 9 "" "" ./built
+ends INT 130
+runs 9 "" "" ./built
+[ "$(wc -l < answers)" = 3 ] || fails "--watch: it answers more than once"
+session --disk-cache=off --session-memory 1
+answers 1 "built, not proved"
+grep -q "a new process makes each build, from nothing, since the disk cache is off" said || fails "--watch: it takes no option"
+ends TERM 143
+# What a killed one leaves is in nobody's way.
+echo > ".rattle-run.built.$session"
+rattle-run --unproved --output built hello.rt 2> err > out || fails "after a session that was killed"
+runs 0 hello "" ./built
+for it in "several" "--output built -O3 several" "--output built several argument" "--output built --only low several"; do
+  # shellcheck disable=SC2086 # several words
+  refuses "error: --" timeout 60 rattle-run --unproved --watch $it
+done
+refuses "--watch can't prove yet" timeout 60 rattle-run --watch --output built hello.rt
+refuses "--session-memory needs --watch" rattle-run --unproved --session-memory 1 hello.rt
+refuses "usage: rattle-run" timeout 60 rattle-run --unproved --watch --output built --session-memory
+
 # A proved program says nothing itself when it ends so.
 cat > deep.rt << 'END'
 fn descend(above: &u8) -> u8 {
