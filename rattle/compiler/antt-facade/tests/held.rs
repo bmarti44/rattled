@@ -56,7 +56,12 @@ fn as_text(path: PathBuf) -> String {
 fn folder(name: &str, text: &str) -> Project {
     let mut project = Project::default();
     project.add_folder(name, &as_text(in_temp("logic")));
-    project.hold_folder(name, "Lib.antt", format!("{text}\0").as_bytes());
+    if is_now(TRANSITIVE) {
+        let child = std::fs::read_to_string(in_temp("logic/Child.antt")).unwrap();
+        project.hold_folder(name, "Child.antt Lib.antt", format!("{child}\0{text}\0").as_bytes());
+    } else {
+        project.hold_folder(name, "Lib.antt", format!("{text}\0").as_bytes());
+    }
     project
 }
 
@@ -68,11 +73,18 @@ fn write_logic(text: &str) {
 /// Checks the folder into its cache, as the compiler's logic step does.
 fn check_folder(text: &str) {
     write_logic(text);
+    if is_now(TRANSITIVE) {
+        std::fs::write(in_temp("logic/Child.antt"), CHILD).unwrap();
+    }
     let name = if is_now(PARTIAL) { "Other" } else { "Logic" };
     let mut project = folder(name, text);
     project.check_whole(name);
     let report = antt_facade::check(project, &as_text(in_temp("checked")), 2);
     assert!(report.is_accepted(), "{:?}", report.error(0));
+    if is_now(TRANSITIVE) {
+        // The import has a new text but the same meaning. The module above can still have its old file.
+        std::fs::write(in_temp("logic/Child.antt"), format!("-- a new line\n{CHILD}")).unwrap();
+    }
 }
 
 /// What a check has from below.
@@ -189,7 +201,10 @@ mine = small
 
 const UNPREPARED: &str = "a folder without a cache";
 const PARTIAL: &str = "a cache that lacks the imported folder";
-const CASES: [&str; 19] = [
+const TRANSITIVE: &str = "a checked module over a changed import";
+const CHILD: &str = "from Prim.Native.Nat use ℕ\nabbrev pub number : ℕ\nnumber = 1\n";
+const PARENT: &str = "from Logic.Child use number\nfrom Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = number\n";
+const CASES: [&str; 20] = [
     "the first alone",
     IN_LAYERS,
     "a second",
@@ -198,6 +213,7 @@ const CASES: [&str; 19] = [
     "a folder",
     UNPREPARED,
     PARTIAL,
+    TRANSITIVE,
     "an axiom below",
     "many",
     "the library changes between two steps",
@@ -262,6 +278,13 @@ fn main() {
             compare(vec![plain(), broken, plain()], 2);
         }
         "a folder" | PARTIAL => compare(checks_of_a_folder(), 2),
+        TRANSITIVE => {
+            let mut checks = checks_of_a_folder();
+            for check in &mut checks {
+                check.logic = Some(PARENT);
+            }
+            compare(checks, 2);
+        }
         UNPREPARED => {
             let mut checks = checks_of_a_folder();
             for check in &mut checks {

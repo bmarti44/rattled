@@ -446,17 +446,23 @@ impl<'a> Checking<'a, '_> {
     )]
     pub(super) fn what_came(&self, graph: &DepGraph) -> ToLoad {
         let plugins = self.resolve.plugins();
-        let is_lower = |k: &usize| {
-            let module = &graph.mods[*k];
+        let mut lower = vec![false; graph.mods.len()];
+        // Dependencies come first. Asking for a module also asks for its imports, even if
+        // a change to an import was small enough for the module's own file to stay good.
+        for &k in &graph.order {
+            let module = &graph.mods[k];
             let name = &*module.text.name;
             // A lower step can have checked only part of a folder. The rest, including
             // files written to this job's own cache, still belong to the next job.
             // A part in an interface has no file of its own.
-            (module.is_part() || module.lies_below())
+            lower[k] = (module.is_part() || module.lies_below())
                 && !module.was_parsed
                 && module.written_at.get().is_none()
                 && (plugins.of_module(name).is_none() || plugins.lack(name))
-        };
+                && module.edges.iter().all(|(_, _, to)| to.is_ok())
+                && graph.imports(k).all(|i| lower[i]);
+        }
+        let is_lower = |k: &usize| lower[*k];
         let name = |k: usize| graph.mods[k].text.name.clone();
         let by_need = self.table.by_need();
         let (opened, items) = by_need.all_that_came();
