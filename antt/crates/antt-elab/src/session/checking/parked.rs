@@ -85,7 +85,8 @@ impl Parked {
 /// `opts` and `resolve` have to be those of an empty program ([`self`]). Take the resolver by value so
 /// dropping the check at the question drops the texts it cached too. A job that asks for
 /// an already loaded module as a root, needs to hear its progress or must carry
-/// its declarations into a new interface runs on its own.
+/// its declarations into a new interface runs on its own. The lower steps and
+/// the texts and import paths of loaded modules must still be the same.
 ///
 /// # Errors
 /// As [`check_modules`].
@@ -242,6 +243,83 @@ fn only_the_output_cache_can_move() {
     assert_eq!(differ(&held, &changed), Some("lower steps"));
     job.cache = None;
     assert_eq!(differ(&held, &job), Some("use of a cache"));
+}
+
+#[test]
+fn a_loaded_import_must_still_have_the_same_text() {
+    use crate::session::{Below, Cache, MemoryModules, check_modules};
+
+    antt_terms::with_large_stack(|stack| {
+        let dir = std::env::temp_dir().join(format!("antt-resume-{}", std::process::id()));
+        std::fs::create_dir(&dir).expect("new temporary folder");
+        let cache = |name: &str| Cache {
+            dir: dir.join(name),
+            threads: 0,
+        };
+        let options = |name: &str| CheckOptions {
+            session_wanted: false,
+            cache: Some(cache(name)),
+            ..CheckOptions::on(stack)
+        };
+        let resolver = |lower: &str| {
+            let texts = [
+                ("Lib".to_string(), lower.to_string()),
+                (
+                    "Main".to_string(),
+                    "from Lib use T\npub mine : Type 1\nmine = T\n".to_string(),
+                ),
+            ];
+            let modules = MemoryModules(texts.into_iter().collect());
+            WithPlugins::new(Box::new(modules), Default::default()).expect("no plug-ins")
+        };
+        let lower = "pub T : Type 1\nT = Type 0\n";
+        let checked = check_modules(&["Lib".into()], &mut resolver(lower), options("below"))
+            .expect("checked");
+        assert!(checked.accepted());
+        let over = |name: &str| CheckOptions {
+            cache_below: vec![Below {
+                dir: cache("below").dir,
+                modules: ["Lib".into()].into(),
+                under: vec![],
+                archive: None,
+            }],
+            ..options(name)
+        };
+        let ask = |src: &str, name: &str| {
+            let job = Job {
+                roots: vec!["Main".into()],
+                options: over(name),
+                resolver: resolver(src),
+            };
+            let hint = ToLoad {
+                modules: vec!["Lib".into()],
+                ..Default::default()
+            };
+            now(check_after_loading(
+                hint,
+                resolver(lower),
+                over("loaded"),
+                std::future::ready(job),
+            ))
+            .expect("checked")
+        };
+        match ask(lower, "same") {
+            Served::Checked(it) => assert!(it.accepted()),
+            Served::OnItsOwn(why) => panic!("{why}"),
+        }
+        let changed = "pub U : Type 1\nU = Type 0\n";
+        assert!(
+            !check_modules(&["Main".into()], &mut resolver(changed), over("cold"))
+                .expect("checked")
+                .accepted()
+        );
+        let answer = ask(changed, "changed");
+        std::fs::remove_dir_all(dir).expect("clean up");
+        match answer {
+            Served::OnItsOwn(why) => assert!(why.contains("Lib"), "{why}"),
+            Served::Checked(it) => panic!("used the old text, accepted: {}", it.accepted()),
+        }
+    });
 }
 
 impl<'a> Checking<'a, '_> {
@@ -549,14 +627,24 @@ impl<'a> Checking<'a, '_> {
     }
 
     /// From here on the check is the job's.
-    fn takes(&mut self, graph: &mut DepGraph, parked: &'a Parked, job: Job) -> Goes<()> {
+    fn takes(&mut self, graph: &mut DepGraph, parked: &'a Parked, mut job: Job) -> Goes<()> {
         let held = self.opts;
         let as_written = |it: &Resolve<'_>| !matches!(it.project(), Some((_, None)));
         let before = as_written(self.resolve);
-        self.resolve.is_replaced_by(job.resolver);
-        if let Some(kept) = self.resolve.kept() {
+        if let Some(kept) = job.resolver.kept() {
             kept.keeps_texts(true);
         }
+        // An import already in the index will not ask the new resolver a second time.
+        // Do this while the old mount table is still at hand.
+        for module in &graph.mods {
+            if !module.still_available(self.resolve, &mut job.resolver) {
+                return Err(self.is_not_served(format!(
+                    "the job has another source for {}",
+                    module.text.name
+                )));
+            }
+        }
+        self.resolve.is_replaced_by(job.resolver);
         if as_written(self.resolve) != before {
             return Err(self.is_not_served("the job names its roots in another way".into()));
         }
@@ -657,6 +745,37 @@ impl<'a> Checking<'a, '_> {
             self.lay_out_what_is_to_come(graph);
         }
         Err(Stop::TheTurn)
+    }
+}
+
+impl DepModule {
+    fn still_available(&self, before: &mut Resolve<'_>, after: &mut Resolve<'_>) -> bool {
+        let old = &self.text;
+        let name = &old.name;
+        // A part has no text. Its interface is compared by sum in takes.
+        // A new text would take precedence over the part in a fresh check.
+        if self.is_part() {
+            return after.plugins().lack(name) && after.read(name).is_err();
+        }
+        let Ok(new) = after.read(name) else {
+            return false;
+        };
+        // Only plain files and parts are candidates for loading ahead.
+        if old.plugin.is_some()
+            || new.plugin.is_some()
+            || old.name != new.name
+            || old.path != new.path
+            || old.library != new.library
+            || old.src != new.src
+        {
+            return false;
+        }
+        let (was, now) = (before.mounts(name), after.mounts(name));
+        was.top == now.top
+            && was.children == now.children
+            && was.of == now.of
+            && before.may_begin_with(name) == after.may_begin_with(name)
+            && before.children_given(name) == after.children_given(name)
     }
 }
 
