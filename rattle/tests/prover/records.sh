@@ -5,11 +5,6 @@
 # Counts the functions whose proofs one process makes again after each edit. Each theorem has to be the one that
 # a process of its own makes from the same files.
 source "$(dirname "$0")/steps.sh"
-library=core
-
-proving_step() {
-  step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
-}
 
 made=$(dirname "$0")/../made/core # what the build makes of core
 
