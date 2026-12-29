@@ -262,7 +262,7 @@ grep -q "a new process makes each build, from nothing, since the disk cache is o
 ends TERM 143
 # A reader that takes only one line must not free a live session's program for another build.
 mkfifo replies
-timeout 90 head -n 1 < replies > answers &
+timeout 90 head -n 1 replies > answers &
 reader=$!
 reply_file=replies session --disk-cache=off
 answers 1 "built, not proved"
