@@ -60,7 +60,7 @@ programs() (
     export MACOSX_DEPLOYMENT_TARGET=15.0
   fi
   musl=$(triple "$1") build_antt --package antt-core
-  cp "build/cargo/$(triple "$1")/release"/{antt,antt-core} "$3"
+  cp "build/cargo/antt/target/$(triple "$1")/release"/{antt,antt-core} "$3"
 )
 
 # library FOLDER: has the compiler in this folder make the library, and puts it there. It is in rattle/build too.

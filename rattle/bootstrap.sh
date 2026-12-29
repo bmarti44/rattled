@@ -52,7 +52,25 @@ export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
 # Each of its thousands of processes fills fresh memory, which is faster in huge pages, where the system gives them unasked.
 export ANTT_HUGE_PAGES=1
 
+# begin_image: the optimized image takes longest and needs little of the stages, so Cargo builds it beside them.
+begin_image() {
+  fetch_crates
+  lay_out_image
+  set -m # a process group of its own, so that it can be ended as a whole
+  prepare_image &
+  beside=(-$!)
+  set +m
+}
+beside=() tries_seed=
+ended() {
+  [ ${#beside[@]} = 0 ] || kill -- "${beside[@]}" 2> /dev/null || true
+  [ ! "$tries_seed" ] || echo "error: the seed didn't build stage 1. It may be too old for these sources. Look for a newer one" \
+    "in rattle/bootstrap/seed on main, or start from nothing, with ./bootstrap.sh and no option." >&2
+}
+trap ended EXIT
+
 echo "Stage 0"
+[ ! "$given" ] || begin_image
 # Optimizing antt at link time takes longer than it saves in stage 1. With a compiler given, antt has next to nothing to do,
 # so what counts is only how soon it is built.
 build_antt --config profile.release.lto=false --config profile.release.codegen-units=16 ${given:+--config profile.release.opt-level=0}
@@ -64,40 +82,35 @@ if [ ! "$given" ]; then
   given=build/stage1/by-antt
   compile_with_antt $given
   sha256sum $given
+  begin_image # not before, since antt's many processes need the memory
 fi
-too_old() {
-  echo "error: the seed didn't build stage 1. It may be too old for these sources. Look for a newer one in" \
-    "rattle/bootstrap/seed on main, or start from nothing, with ./bootstrap.sh and no option." >&2
-}
-[ ! "$seed" ] || trap too_old EXIT # and not `|| too_old`, with which a step would go on after an error inside it
+tries_seed=$seed # and not `|| ended` behind these two, with which a step would go on after an error inside it
 compile "$given" build/stage1 compiler/cli/bootstrap
 link "$given" build/stage1 bootstrap
-trap - EXIT
+tries_seed=
 sha256sum build/stage1/bootstrap # what a seed is
 
 echo "Stage 2"
 compile_with_prover build/stage1/bootstrap build/stage2
-build_image quick
-link build/stage1/bootstrap build/stage2 rattle --image $quick_image
-# This takes 10 minutes, nearly all of them on one thread. The stages prove nothing, so they run with the other image meanwhile.
-set -m # a process group of its own, so that it can be ended as a whole
-build_image &
-optimized=$!
+build_stub
+link build/stage1/bootstrap build/stage2 rattle --image $stub
+set -m
+build_image & # Cargo has it wait for prepare_image
+beside+=(-$!)
 set +m
-trap 'kill -- -$optimized 2> /dev/null || true' EXIT
 
 echo "Stage 3"
 optimize build/stage2/rattle build/stage3
-link build/stage2/rattle build/stage3 rattle --image $quick_image
+link build/stage2/rattle build/stage3 rattle --image $stub
 
 echo "Stage 4"
 optimize build/stage3/rattle build/stage4 -O3 --profile compiler/cli/rattle/profile.txt
-link build/stage3/rattle build/stage4 rattle --image $quick_image
+link build/stage3/rattle build/stage4 rattle --image $stub
 
 echo "Stage 5"
 optimize build/stage4/rattle build/stage5 -O3 --profile compiler/cli/rattle/profile.txt
 echo "== the last two with the optimized image"
-wait $optimized
+for job in "${beside[@]}"; do wait "${job#-}"; done
 trap - EXIT
 link build/stage3/rattle build/stage4 rattle --image $image
 link build/stage4/rattle build/stage5 rattle --image $image

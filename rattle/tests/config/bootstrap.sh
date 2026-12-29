@@ -11,7 +11,12 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work"/{bootstrap,build/stage5}
 cp bootstrap.sh "$work"
 cp bootstrap/seed.sh "$work/bootstrap"
-echo 'build_antt() { exit 7; }' > "$work/bootstrap/steps.sh"
+cat > "$work/bootstrap/steps.sh" << 'END'
+fetch_crates() { :; }
+lay_out_image() { :; }
+prepare_image() { :; }
+build_antt() { exit 7; }
+END
 cp /bin/true "$work/compiler"
 cp /bin/true "$work/build/stage5/rattle"
 touch "$work"/{text,build/rattle}
@@ -69,7 +74,14 @@ ends 2 --seed compiler
 cat > bootstrap/steps.sh << 'END'
 build_antt() { :; }
 generate_sources() { :; }
-compile() { false; echo "went on" >&2; }
+fetch_crates() { :; }
+lay_out_image() { :; }
+prepare_image() { echo $BASHPID > beside; sleep 100; }
+compile() {
+  until [ -s beside ]; do sleep 0.1; done
+  false
+  echo "went on" >&2
+}
 link() { echo "went on" >&2; }
 END
 mkdir bootstrap/mounts
@@ -80,3 +92,5 @@ grep -qF 'too old for these sources' said
 lacks 'went on'
 ends 1 compiler
 lacks 'too old'
+for ((tries = 0; tries < 50; tries++)); do kill -0 "$(cat beside)" 2> /dev/null || break; sleep 0.1; done
+[ $tries -lt 50 ] || { echo "what ran beside the stages goes on after the build has ended" >&2; exit 1; }

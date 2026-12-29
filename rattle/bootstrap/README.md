@@ -1,6 +1,6 @@
 # Bootstrapping
 
-<!-- Changed by the Rattled project: how to build in a container, huge pages, and the seed. -->
+<!-- Changed by the Rattled project: how to build in a container, huge pages, the seed, and the image. -->
 
 The Rattle compiler is written in Rattle, so something else has to compile it first. We use AnTT for this, which means that you can build the whole toolchain from source without a prebuilt Rattle binary. See [building from source](../README.md#building-from-source) for the commands.
 
@@ -18,6 +18,8 @@ The Rattle compiler is written in Rattle, so something else has to compile it fi
 | 5 | Stage 4 | Another O3 build, which must match stage 4 byte for byte |
 
 For stage 1, AnTT runs a small Rattle compiler that is itself written in AnTT. [The reference front end](../reference/README.md) lowers source to MIR, and a simple backend in `backend/` turns that MIR into an executable. This backend is verified against [the same theorem](../compiler/backend/refinement/README.md) as the main compiler, and AnTT checks its proof directly. That theorem assumes that the reference's MIR never faults, which we don't prove. The compiler that comes out then compiles itself once, which makes stage 2 faster, and no theorem covers the result of that.
+
+AnTT is linked into the full compiler as an *image*, which takes Cargo and LLVM about 10 minutes, mostly on one thread. So Cargo builds it beside the stages, and it goes only into the results of stages 4 and 5. Until then no compiler has to prove anything, and each has a stub that says so and ends the process.
 
 A build that breaks off starts from the beginning the next time, except for what Cargo has built. If `build/stage1/by-antt` is there, AnTT's part is done. To go on from there with the same sources, copy that file to another folder and give the copy to `./bootstrap.sh`.
 
@@ -39,7 +41,7 @@ echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
 
 ## In a container
 
-The scripts run as many tasks at once as `nproc` and `/proc/meminfo` leave room for. Those usually show the whole machine, and not a container's limits. So set `JOBS` there, as in `JOBS=4 ./bootstrap.sh`: at most the container's processors, and one for each 4 GiB of its memory, which has to be at least 8 GiB. Every stage and Cargo keep to it, but for some small steps of a stage. While Cargo builds the optimized image beside stages 3 to 5, there can be twice as many tasks. A task that runs antt may take up to 8 threads.
+The scripts run as many tasks at once as `nproc` and `/proc/meminfo` leave room for. Those usually show the whole machine, and not a container's limits. So set `JOBS` there, as in `JOBS=4 ./bootstrap.sh`: at most the container's processors, and one for each 4 GiB of its memory, which has to be at least 8 GiB, or 12 GiB for a build from the seed or a given compiler. Every stage and Cargo keep to it, but for some small steps of a stage. While Cargo builds the optimized image beside the stages, there can be twice as many tasks. A task that runs antt may take up to 8 threads.
 
 ## Rechecking proofs
 
