@@ -550,7 +550,7 @@ END
     # cache lookup can ask for a second writer, and the next look must notice the replacement.
     title='one writer for a built object or export in a session'
     HOME=$PWD/code-only python3 - "$rattle" "${given[@]}" $(words) <<'END'
-import os, select, subprocess, sys
+import glob, os, select, shutil, subprocess, sys
 
 _, compiler, *crates = sys.argv
 
@@ -593,8 +593,20 @@ def session(path, mode, way="--watch"):
             if select.select([child.stdout], [], [], 0.3)[0]:
                 raise SystemExit("the writer left and the session answered again")
         if way == "--incremental":
-            child.stdin.close()
-            if child.wait(timeout=60) != 0 or child.stdout.read():
+            if not mode:
+                # At the default memory limit, only the pipe caused the switch. The
+                # next request can use the cache once the file is regular again.
+                lists = os.path.expanduser("~/.cache/rattled/crates/*/list")
+                if glob.glob(lists):
+                    raise SystemExit("auto saved a crate while reading a pipe")
+                shutil.copyfile("saved", "regular")
+                os.replace("regular", path)
+                child.stdin.write(b"\n")
+                expect(b"ok\n")
+                if not glob.glob(lists):
+                    raise SystemExit("auto failed to cache a later build with regular files")
+            out, _ = child.communicate(timeout=60)
+            if child.returncode != 0 or out:
                 raise SystemExit("the session failed or answered again on EOF")
             return
         open("empty-file", "wb").close()
@@ -604,7 +616,7 @@ def session(path, mode, way="--watch"):
         os.replace("valid-file", path)
         expect(b"ok\n")
     finally:
-        if child is not None:
+        if child is not None and child.poll() is None:
             try:
                 os.killpg(child.pid, 9)
             except ProcessLookupError:
@@ -622,6 +634,8 @@ for cache in ("off", "on"):
             session("outer.rtg", ["--disk-cache=on", *memory])
         for path in ("outer.rts", "outer.rtg"):
             session(path, ["--disk-cache=" + cache, *memory], "--incremental")
+os.mkdir("auto-only")
+os.environ["HOME"] = os.path.abspath("auto-only")
 session("outer.rtg", [], "--incremental")
 END
     rm -f only-code
