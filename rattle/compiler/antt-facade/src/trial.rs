@@ -51,6 +51,8 @@ pub(crate) struct Plan {
     pub(crate) most_pieces: usize,
     /// `apart WORD...`: the definitions whose names have all these words get pieces of their own
     pub(crate) apart: Vec<String>,
+    /// `direct`: private modules import the pieces that they cite, and not the modules that pass those on
+    pub(crate) direct: bool,
     /// `one`: only that function's proof is asked for
     pub(crate) one: bool,
     jobs: Vec<Job>,
@@ -96,6 +98,7 @@ pub(crate) fn plan() -> Plan {
             ("parts", _) => plan.lists_parts = true,
             ("apart", words) => plan.apart = words.to_vec(),
             ("one", _) => plan.one = true,
+            ("direct", _) => plan.direct = true,
             ("pieces", [count]) => plan.most_pieces = count.parse().expect("a number"),
             ("threads", [count]) => plan.threads = count.parse().expect("a number"),
             ("job", [name, keeps, swaps @ ..]) => plan.jobs.push(Job {

@@ -15,7 +15,54 @@ defaults:
     shell: bash
 
 jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Let rustc look at it
+        run: |
+          mkdir /tmp/image
+          cp rattle/bootstrap/image/{Cargo.toml,*.rs} antt/Cargo.lock /tmp/image
+          ln -s "$PWD/antt" /tmp/image/antt
+          ln -s "$PWD/rattle/compiler/antt-facade" /tmp/image/facade
+          cd antt
+          rustup toolchain install > /dev/null
+          cargo check --keep-going --lib --manifest-path /tmp/image/Cargo.toml
+
+  compiler:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 8
+
+      - name: Build the compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/get-compiler . trial
+          echo "dev build of stage 3; the image with AnTT is optimized, as in a release" > rattle/build/kind
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: |
+            rattle/build/rattle
+            rattle/build/kind
+          if-no-files-found: error
+
   measure:
+    needs: compiler
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -42,7 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tools/ci/make-room 8
-          gh run download 52438092691 --repo "$GITHUB_REPOSITORY" --name compiler --dir rattle/build
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name compiler --dir rattle/build
           chmod +x rattle/build/rattle
           mkdir old
           cd old

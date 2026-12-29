@@ -23,12 +23,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import unchanged as u
 
 s = u.s
-APART = [("apart", "added", "low")]
+APART = [("apart", "added", "low"), ("direct", "")]
 ROUNDS = {"small": 7, "large": 5}
 
 
 def lines_about_the_parent(said):
-    return [it for it in said.splitlines() if it.startswith(("parent", "apart:", "one:", "antt: parent"))]
+    return [it for it in said.splitlines() if it.startswith(("parent", "apart:", "direct:", "one:", "antt: parent"))]
+
+
+DIRECT = [("direct", "")]
+
+
+def compared(name, words, source, text, warm, what):
+    """The other two kinds of check, over a parent that holds the library."""
+    print(f" - {what}", flush=True)
+    for case in ("nothing", "body", "body of 20 lines"):
+        edit = u.CASES[case]
+        source.write_text(text.replace(*edit, 1) if edit else text)
+        if edit and edit[0] not in text:
+            continue
+        for threads in (4, 1):
+            for mode in ("answer", "whole"):
+                rounds = [u.in_a_copy(f"{name}-below", words, threads, mode, warm, "job")[0] for _ in range(3)]
+                if not u.verdict("job").startswith("accepted"):
+                    sys.exit(f"{case} has to pass: {u.verdict('job')[:500]}")
+                u.table(f"{case}: {mode}, {threads} threads", rounds)
 
 
 def program(name, text):
@@ -42,6 +61,29 @@ def program(name, text):
     folder, warm = s.WORK / "run", s.WORK / "warm"
     # What a parent of a whole check loads: the library alone, as in the earlier trials.
     s.step(s.NEW, words, 4, [("report", str(s.PLACE / f"{name}-first")), ("record", str(s.PLACE / f"{name}-below.loaded"))])
+    # As it is today, for comparison on this machine.
+    s.step(s.NEW, words, 4)
+    for it in (text.replace(u.BODY, "        x + 3\n"), text):
+        source.write_text(it)
+        s.step(s.NEW, words, 4, start=folder)
+    u.alone = lambda mode: [("answer", "alone")] if mode == "answer" else []
+    u.on_its_own(words, 4, "answer", folder, "ready")
+    s.shutil.rmtree(warm, ignore_errors=True)
+    s.run(["cp", "-a", folder, warm])
+    compared(name, words, source, text, warm, "today")
+
+    source.write_text(text)
+    s.step(s.NEW, words, 4, DIRECT)
+    for it in (text.replace(u.BODY, "        x + 3\n"), text):
+        source.write_text(it)
+        s.step(s.NEW, words, 4, DIRECT, start=folder)
+    u.alone = lambda mode: [*DIRECT, *([("answer", "alone")] if mode == "answer" else [])]
+    u.on_its_own(words, 4, "answer", folder, "ready")
+    s.shutil.rmtree(warm, ignore_errors=True)
+    s.run(["cp", "-a", folder, warm])
+    compared(name, words, source, text, warm, "pieces imported directly")
+
+    source.write_text(text)
     s.step(s.NEW, words, 4, APART)
     for it in (text.replace(u.BODY, "        x + 3\n"), text):
         source.write_text(it)
@@ -93,12 +135,6 @@ def program(name, text):
                 u.profile(f"{name}-{kind}", words, 1, "one", "body", warm)
         if case == "body":
             u.profile(f"{name}-all", words, 4, "one", "body", warm)
-            plain, u.alone = u.alone, lambda mode: [*APART, *([("answer", "alone")] if mode == "answer" else [])]
-            for threads in (4, 1):
-                for mode in ("answer", "whole"):
-                    rounds = [u.in_a_copy(f"{name}-below", words, threads, mode, warm, "job")[0] for _ in range(3)]
-                    u.table(f"for comparison: {mode}, the library held, {threads} threads", rounds)
-            u.alone = plain
     return same
 
 

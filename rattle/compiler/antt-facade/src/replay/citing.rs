@@ -392,13 +392,18 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
         if *module == self.module.path {
             self.module.below.get(item)
         } else {
-            self.module.imports.get(module)
+            let direct = &self.module.direct;
+            let piece = (!direct.is_empty()).then(|| direct.get(&(module.clone(), item.to_string())));
+            piece.flatten().or_else(|| self.module.imports.get(module))
         }
     }
 
     /// The `{3}` of an item that its module exports by `pub from M {3} use item`.
     pub(super) fn exported_at(&mut self, module: &Path, item: &Name) -> Passes {
-        let Some(import) = self.module.imports.get(module) else {
+        if *module == self.module.path {
+            return Passes::default();
+        }
+        let Some(import) = self.import_of(module, &item.to_string()) else {
             return Passes::default();
         };
         let rows = self.filling.named(import, item);

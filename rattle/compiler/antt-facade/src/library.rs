@@ -217,7 +217,7 @@ impl Plugin for Library {
         };
         let pieces = all.keys().filter(|it| **it != self.name);
         let children = Child::among(pieces.map(String::as_str), name).into_iter();
-        Some(children.map(|it| Child::new(it.name, is_set_apart(&self.name))).collect())
+        Some(children.map(|it| Child::new(it.name, is_set_apart(&self.name) || crate::trial::plan().direct)).collect())
     }
 
     fn fill<'t>(

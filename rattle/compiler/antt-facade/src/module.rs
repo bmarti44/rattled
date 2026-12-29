@@ -224,6 +224,9 @@ pub struct Module {
     pub(crate) definitions: Vec<Definition>,
     /// Whether one of the parts that it was built from was repeated or missing.
     pub(crate) has_wrong_parts: bool,
+    /// TRIAL. Of cited items of other libraries: the piece that declares it. And the libraries that it needn't import then.
+    pub(crate) direct: BTreeMap<(Path, String), String>,
+    pub(crate) not_imported: BTreeSet<Path>,
     pub(crate) nodes: Shared<Term>,
     pub(crate) citations: Shared<Citation>,
 }
@@ -457,6 +460,8 @@ impl Module {
             authors_imports: Arc::default(),
             definitions: Vec::new(),
             has_wrong_parts: false,
+            direct: BTreeMap::new(),
+            not_imported: BTreeSet::new(),
             nodes: Shared::default(),
             citations: Shared::default(),
         }
@@ -561,7 +566,9 @@ impl Module {
             })
         };
         uses.extend(self.passed_on.iter().filter_map(pass_on));
-        let imports = BTreeSet::from_iter(self.imports.values().chain(self.below.values()));
+        let whole = self.imports.iter().filter(|(path, _)| !self.not_imported.contains(*path));
+        let pieces = self.below.values().chain(self.direct.values());
+        let imports = BTreeSet::from_iter(whole.map(|(_, name)| name).chain(pieces));
 
         let sums = self.definitions.iter().map(Definition::sum_of_terms);
 
