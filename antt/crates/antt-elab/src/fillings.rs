@@ -597,6 +597,7 @@ impl Runs<'_, '_> {
             item_encoder: Default::default(),
             session_wanted: true,
             by_statement: true,
+            tells_what_came: false,
             keeps_records: |_, _| true,
             keeps_files: |_| true,
             shows_goals: |_, _| false,
