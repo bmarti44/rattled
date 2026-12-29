@@ -1,0 +1,173 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the Linux message header and its proof are shared by processors.
+
+-- On 64-bit Linux, a message points to a list of buffers and may name a peer.
+-- The header is 56 bytes. Its address length and flags are 32-bit fields.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌^◌, ◌≤◌
+from RattleBufferLists.Listed use
+    Extras, is_valid_list, list_transfer, listed, may_be_listed, word_from
+from RattleBufferLists.Stored use LiesAt, bind_found, has_number, is_public, is_shared
+from RattleDenotation.Platform use Buffer
+from RattleFunction.Agreement use Encodes
+from RattleFunction.Operations use IsShared
+from RattleLanguage.Bytes use
+    Bytes, Range, end_of, from_offset, range, read_digits, read_provenance
+from RattleLanguage.Options use all, only_if
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Value use Pointer, Provenance
+from RattleLemmas.Digits use of_digits
+from RattleLinux.Messages use Header, header_at, header_in
+from RattleLinux.Proofs use message_row
+from RattleLinux.Vectored use pointer_in
+from RattleMemory.Memory use Memory
+from RattleThreads.Kernel use Transfer, bytes_in
+from RattleThreads.Stubs use IsStored
+from native.Bool use eqb, ltb
+from native.List use get_or
+from std.Bool use Bool, cond, true, ◌&&◌, ◌||◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some, some-injective
+from std.Path use refl, subst, ◌∙◌, ◌≡◌
+
+-- ## A message's header
+
+unfoldable pub half_from : (bytes : ℕ → ℕ) (start : ℕ) → ℕ
+half_from bytes start = of_digits 256 (bytes_in bytes start 4)
+
+pub record Fields : Type 0 where
+  pub address : Range
+  pub list : ℕ
+  pub count : ℕ
+  pub control : Range
+
+abbrev pub fields_at : (bytes : ℕ → ℕ) (start : ℕ) → Fields
+fields_at bytes start = record {
+  address = range (word_from bytes start) (half_from bytes (start + 8));
+  list = word_from bytes (start + 16);
+  count = word_from bytes (start + 24);
+  control = range (word_from bytes (start + 32)) (word_from bytes (start + 40));
+}
+
+mod _ (fills : Bool) (word : ℕ → ℕ) where
+  abbrev pub message_extras : (is_null : Bool) (address : Range) → Extras
+  message_extras is_null address =
+      let size = range (word 1 + 8) 4 in
+      record {
+        name = (message_row fills).name;
+        hidden = 0;
+        options =
+            word 2 % 2 ^ 32 ∷ cond is_null [ 0, 0 ] [ 1, cond fills 1 address.size ]
+            ++ 0 ∷ 0 ∷ cond fills [ 1, 1 ] [];
+        header = [ range (word 1) 56 ];
+        sent = cond is_null [] [ cond fills size address ];
+        filled =
+            cond is_null [] [ address, size ] ++ [ range (word 1 + 40) 8, range (word 1 + 48) 4 ];
+      }
+
+  -- The words that `readv` would have.
+  abbrev pub as_listed : Fields → (index : ℕ) → ℕ
+  as_listed it index = get_or [ word 0, it.list ] index it.count
+
+  abbrev pub is_valid_header : Fields → (bytes : ℕ → ℕ) → Bool
+  is_valid_header it bytes =
+      (eqb (end_of it.control) 0 && (eqb it.address.start 0 || ltb 0 it.address.size))
+      && all (may_be_listed true (range (word 1) 56))
+          (cond fills (listed bytes it.count it.list) [])
+
+  abbrev pub find_by_fields : Fields → (bytes : ℕ → ℕ) → Option Transfer
+  find_by_fields it bytes =
+      only_if (is_valid_header it bytes && is_valid_list fills (as_listed it) bytes) (
+        list_transfer fills (message_extras (eqb it.address.start 0) it.address) (as_listed it)
+          bytes)
+
+  abbrev pub find_message : (bytes : ℕ → ℕ) → Option Transfer
+  find_message bytes = find_by_fields (fields_at bytes (word 1)) bytes
+
+-- ## The fields in memory agree with the header in MIR.
+
+abbrev pub range_of : Buffer → Range
+range_of it = range it.start.address it.size
+
+abbrev pub fields_of : Header → (address : Buffer) → Fields
+fields_of it address = record {
+  address = range_of address;
+  list = it.list.address;
+  count = it.count;
+  control = range 0 0;
+}
+
+mod _ (Describes : Provenance → Type 0) (memory : Memory) (actual : ℕ → ℕ) where
+  pub has_pointer : (bytes : Bytes) (start : ℕ) (it : Pointer)
+      → LiesAt Describes memory actual bytes start 8
+      → pointer_in bytes ≡ some it
+      → (word_from actual start ≡ it.address) × IsShared memory it
+  unfolding word_from
+  has_pointer bytes start it stored found =
+      let (address, has_address, same) = bind_found (read_digits 8 bytes) _ found in
+      let own : Pointer = record { address = address; provenance = read_provenance 8 bytes } in
+      subst (λ (p : Pointer). (word_from actual start ≡ p.address) × IsShared memory p)
+        (some-injective own it same)
+        (has_number Describes memory actual 8 bytes start address stored has_address,
+          is_shared Describes memory own
+            (is_public Describes memory actual bytes _ (stored 0 start omega omega)))
+
+  pub record HasHeader (start : ℕ) (it : Header) : Type 0 where
+    pub address : Buffer
+    pub has_fields : fields_at actual start ≡ fields_of it address
+    pub has_address : it.address ≡ cond (eqb address.start.address 0) none (some address)
+    pub is_valid : eqb address.start.address 0 || ltb 0 address.size ≡ true
+    pub shares_address : IsShared memory address.start
+    pub shares_list : IsShared memory it.list
+
+  pub has_header : (start : Pointer) (bytes : Bytes) (it : Header)
+      → IsStored (Encodes Describes memory) actual (header_at start) bytes
+      → header_in bytes ≡ some it
+      → HasHeader start.address it
+  unfolding word_from half_from
+  has_header start bytes it stored found =
+      let (peer, has_peer, second) = bind_found (pointer_in bytes) _ found in
+      let (size, has_size, third) = bind_found (read_digits 4 (from_offset 8 bytes)) _ second in
+      let (list, has_list, fourth) = bind_found (pointer_in (from_offset 16 bytes)) _ third in
+      let (count, has_count, fifth) = bind_found (read_digits 8 (from_offset 24 bytes)) _ fourth in
+      let (control, has_control, sixth) =
+        bind_found (read_digits 8 (from_offset 32 bytes)) _ fifth in
+      let (room, has_room, checked) = bind_found (read_digits 8 (from_offset 40 bytes)) _ sixth in
+      let (is_valid, same) =
+        only_if_found (eqb (control + room) 0 && (eqb peer.address 0 || ltb 0 size)) _ checked in
+      let lies : (offset width : ℕ)
+          → offset + width ≤ 56
+          → LiesAt Describes memory actual (from_offset offset bytes) (start.address + offset)
+              width =
+        λ offset _ inside i address less place.
+          let is_there : start.address + (offset + i) ≡ address = omega only place in
+          subst (λ at. Encodes Describes memory (bytes (offset + i)) (actual at)) is_there
+            (stored (offset + i) (omega only (less, inside))) in
+      let number = λ (offset width n : ℕ) (inside : offset + width ≤ 56).
+        has_number Describes memory actual width (from_offset offset bytes) (start.address + offset)
+          n (lies offset width inside) in
+      let is_peer =
+        has_pointer bytes start.address peer
+          (λ i _ less place.
+            subst (λ at. Encodes Describes memory (bytes i) (actual at)) place
+              (stored i (omega only less)))
+          has_peer in
+      let is_list =
+        has_pointer (from_offset 16 bytes) (start.address + 16) list (lies 16 8 omega) has_list in
+      let has_none : (control ≡ 0) × (room ≡ 0) = grind_qf only is_valid in
+      subst (HasHeader start.address) same (record {
+        address = record { start = peer; size = size };
+        has_fields = λ i. record {
+          address = range (is_peer.0 i) (number 8 4 size omega has_size i);
+          list = is_list.0 i;
+          count = number 24 8 count omega has_count i;
+          control =
+              range ((number 32 8 control omega has_control ∙ has_none.0) i)
+                ((number 40 8 room omega has_room ∙ has_none.1) i);
+        };
+        has_address = refl;
+        is_valid = grind_qf only is_valid;
+        shares_address = is_peer.1;
+        shares_list = is_list.1;
+      })
