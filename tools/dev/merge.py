@@ -31,11 +31,16 @@ REPOSITORY = "bmarti44/rattled"
 TESTED = ("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/tests.yml")
 # What a commit has to pass are jobs of these runs, which take the workflow's file from that commit. A check's name shows
 # nothing, since any job that may write checks can give any commit one of any name.
-OURS = ((".github/workflows/check.yml", "push"), (".github/workflows/tests.yml", "workflow_dispatch"))
-# These run programs on Macs and on ARM64 Linux, for hours. So nobody waits for them: they start on main when a change to
-# TESTED or to one of them has gone in. While the last one there is red, no change to TESTED follows but what mends it, and
-# none at all if no green one began for a day.
-AFTER = (".github/workflows/macos.yml", ".github/workflows/arm64-linux.yml")
+TESTS = ".github/workflows/tests.yml"
+OURS = ((".github/workflows/check.yml", "push"), (TESTS, "workflow_dispatch"))
+# A run of all tests does first what finds most faults, and this job says that it passed. A merge waits no longer than that.
+# The run goes on with the rest until its last job is green, and since main moves to that very commit, it does so for main.
+FIRST, ALL = "before a merge", "all tests"
+# These two run programs on Macs and on ARM64 Linux, for hours. So nobody waits for them: they start on main when a change to
+# TESTED or to one of them has gone in. While the last run of AFTER there is red, no change to TESTED follows but what mends
+# it, and none at all if no green one began for a day.
+NATIVE = (".github/workflows/macos.yml", ".github/workflows/arm64-linux.yml")
+AFTER = (TESTS, *NATIVE)
 DAY = timedelta(days=1)
 # What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
 # processors mean, how the compiler is built, how it asks for proofs and runs tests, what a verdict assumes, and what agents
@@ -62,26 +67,45 @@ def pages(path, only=""):
     return json.loads(run("gh", "api", "--paginate", "--slurp", f"{path}?per_page=100{only}"))
 
 
+def jobs_of(one):
+    """The jobs of a run, as its last attempt has them."""
+    return [job for page in pages(f"repos/{REPOSITORY}/actions/runs/{one['id']}/jobs") for job in page["jobs"]]
+
+
+@functools.cache
+def runs_of(commit):
+    return [one for page in pages(f"repos/{REPOSITORY}/actions/runs", f"&head_sha={commit}") for one in page["workflow_runs"]]
+
+
 def passed(commit):
-    """The names of the jobs that a commit has passed in our own workflows."""
-    runs = [one for page in pages(f"repos/{REPOSITORY}/actions/runs", f"&head_sha={commit}") for one in page["workflow_runs"]]
-    ours = [f"repos/{REPOSITORY}/actions/runs/{one['id']}/jobs" for one in runs if (one["path"], one["event"]) in OURS]
-    return {job["name"] for jobs in ours for page in pages(jobs) for job in page["jobs"] if job["conclusion"] == "success"}
+    """The names of the jobs that a commit has passed in our own workflows, and the numbers of those that may end later."""
+    names, later = set(), set()
+    for one in runs_of(commit):
+        if (one["path"], one["event"]) in OURS:
+            jobs = jobs_of(one)
+            green = {job["name"] for job in jobs if job["conclusion"] == "success"}
+            names |= green
+            if FIRST in green and one["run_attempt"] == 1:  # A job that was red has no conclusion once it starts again.
+                later |= {job["id"] for job in jobs if job["conclusion"] is None}
+    return names, later
 
 
 def last_ended(workflow, main):
     """The run of a workflow on main's newest commit that has one which ended by itself, and the last if it has more. One that
     was started again counts even while it goes or if it was cancelled then, or that would hide that it was red."""
-    age = {commit: number for number, commit in enumerate(run("git", "rev-list", main).split())}
-    ended = [
-        one
-        for page in pages(f"repos/{REPOSITORY}/actions/workflows/{Path(workflow).name}/runs")
-        for one in page["workflow_runs"]
-        if one["head_sha"] in age
-        and one["event"] in ("workflow_dispatch", "schedule")
-        and (one["run_attempt"] > 1 or one["conclusion"] not in (None, "cancelled", "skipped"))
-    ]
-    return min(ended, key=lambda one: (age[one["head_sha"]], -one["id"]), default=None)
+    for commit in run("git", "rev-list", "--max-count=300", main).split():
+        for one in sorted(runs_of(commit), key=lambda one: -one["id"]):
+            if one["path"] == workflow and one["event"] in ("workflow_dispatch", "schedule"):
+                how = one["conclusion"]
+                if workflow == TESTS:
+                    jobs = {job["name"]: job["conclusion"] for job in jobs_of(one)}
+                    if how != "cancelled":
+                        how = jobs.get(ALL)  # A run of a few tests is green too, but it skips this job.
+                    if jobs.get(FIRST) == "success" and {*jobs.values()} - {None, "success", "skipped"}:
+                        how = "failure"  # Its commit went in, and the rest was red or cancelled, or is already red.
+                if how != "skipped" and (one["run_attempt"] > 1 or how not in (None, "cancelled")):
+                    return one | {"conclusion": how}
+    return None
 
 
 def start(workflow):
@@ -140,8 +164,8 @@ def refusals(contains_main, files, taken_back, comments, jobs, waiting, checks):
             yield f"  and {len(judges) - 20} more"
     if "check" not in jobs:
         yield "it hasn't passed GitHub's check, which begins when you push the branch"
-    if any(file.startswith(TESTED) for file in files) and "all tests" not in jobs:
-        yield "it hasn't passed all tests on GitHub. Run ./dev test"
+    if any(file.startswith(TESTED) for file in files) and not jobs & {FIRST, ALL}:
+        yield f"it hasn't passed '{FIRST}' on GitHub. Run ./dev test"
     yield from (why for number, why in waiting if why and number not in mended)
     # A job is skipped if it has nothing to do for a change, or if one failed that it needs.
     yield from (f"on GitHub, {name} says {how or 'nothing yet'}" for name, how in checks if how not in ("success", "skipped"))
@@ -174,13 +198,21 @@ def judge(commit, change):
     # Only the owner's account and its agents can speak for a change.
     comments = [c["body"] for page in pages(f"{about}/comments") for c in page if c["author_association"] == "OWNER"]
     # As pairs, since jobs of two workflows can share a name.
-    checks = [(c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
+    checks = [(c["id"], c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
+    names, later = passed(commit)  # after the checks, so that it knows each of them
     waiting = []
     for workflow in AFTER if any(file.startswith(TESTED) for file in files) else ():
         last = last_ended(workflow, main)
         has_new_code = last and run("git", "diff", "--name-only", last["head_sha"], main, "--", *TESTED, *AFTER)
         waiting.append(waits_for(workflow, last, has_new_code, datetime.now(timezone.utc)))
-    about_it = (sorted(files), list(dict.fromkeys(taken_back)), comments, passed(commit), waiting, checks)
+    about_it = (
+        sorted(files),
+        list(dict.fromkeys(taken_back)),
+        comments,
+        names,
+        waiting,
+        [how for number, *how in checks if number not in later],
+    )
     found = list(refusals(contains_main, *about_it))
     if found:
         print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
@@ -206,7 +238,7 @@ def main(branch):
     print(f"PASS merge of {branch}, at {commit[:9]}")
     if run("git", "diff", "--name-only", judged_by, commit, "--", *TESTED, *AFTER):
         # One that runs there goes on, and GitHub lets only the last of those that wait begin, which does for all before it.
-        for workflow in AFTER:
+        for workflow in NATIVE:
             try:
                 run(*start(workflow))
                 print(f"Started {Path(workflow).name} on main. The next change waits if it is red")
