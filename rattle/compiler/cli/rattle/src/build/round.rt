@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a build refuses crates that lack the checks of the others, looks for what
 // is below a crate only if it has code of its own, finds that as a fresh build does, collects its notes, and leaves it to
-// its caller when to look at the files.
+// its caller when to look at the files. It yields when a session has reached its memory limit.
 
 //! Brings every crate of an incremental build up to date: interfaces in waves, and then all the objects at once.
 
@@ -12,6 +12,7 @@ use super::jobs::{self, Below};
 use super::kept::{Kept, Step, Turn};
 use super::sources::Finding;
 use super::specialized::{Export, Specialized};
+use crate::memory::Memory;
 use cli::arguments::{Arguments, has_name};
 use cli::cache::Note;
 use cli::{disk, steps};
@@ -95,8 +96,14 @@ pub fn run(
     noted: &mut Vec<Note>,
     arguments: &Arguments<'_>,
     pool: &Pool,
+    memory: &Memory,
 ) -> Result<Vec<Arc<Object>>, String> {
-    if update(&*listed, crates, bases, offered, pool)? {
+    let specialized = update(&*listed, crates, bases, offered, pool)?;
+    // A turn that stopped for lack of space mustn't start another build of the whole program.
+    if memory.is_over() {
+        return Err(String::from("error: this session holds too much memory"));
+    }
+    if specialized {
         objects_of(arguments, crates)
     } else {
         fresh::objects(listed, crates, noted, arguments, pool)

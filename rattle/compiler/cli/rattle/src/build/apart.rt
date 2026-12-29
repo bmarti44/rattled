@@ -156,6 +156,10 @@ impl Session {
         }
         let mut earlier = std::mem::replace(self, Self::new());
         self.reasons = std::mem::replace(&mut earlier.reasons, Vec::new());
+        // If the process can't start, or ends early, keep waiting on all the earlier inputs.
+        let mut found = Found::new();
+        earlier.watch.add_to(&mut found);
+        self.watch.take(found, true);
         self.build(arguments, starter, Wish::Build, None)?;
         if !earlier.has_said(&self.last) {
             self.answer(arguments)?;
