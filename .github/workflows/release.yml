@@ -65,6 +65,9 @@ jobs:
           retention-days: 3
 
   macos:
+    permissions:
+      actions: read # that workflow asks for it, though it takes nothing from earlier runs in a release
+      contents: read
     uses: ./.github/workflows/macos.yml
 
   # What only a Mac can make: AnTT's programs, and the library that the compiler there writes.
