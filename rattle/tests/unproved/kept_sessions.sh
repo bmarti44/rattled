@@ -1077,6 +1077,10 @@ gone() {
     title='a module in a file again'
     rm -r part; at[low.path]=part.rt; edit; reached
 
+    # The first answer and the next write through the mapping have to fit in one file-clock interval.
+    # The next case puts the long build back and stops it before that write.
+    title='a short build between writes through one mapping'
+    at[low.more]=; edit low.rt; built
     alike=0
     for ((turn = 1; turn <= 5 && alike == 0; turn++)); do
         title="a text of the same size and times, turn $turn"

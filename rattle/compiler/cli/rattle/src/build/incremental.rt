@@ -258,6 +258,7 @@ impl Build {
 
         let mut was_late = false;
         'builds: loop {
+            let began = if was_late { milliseconds() } else { 0 };
             self.saver.stop();
             let has_program = answered.is_some();
             let outcome = self.make(arguments, listed, pool, has_program);
@@ -268,7 +269,7 @@ impl Build {
             // together with the file that began this build.
             if arguments.watches && self.has_changed(listed, pool, pool) {
                 if std::mem::replace(&mut was_late, true) {
-                    rest();
+                    rest(began);
                     self.has_changed(listed, pool, pool);
                 }
                 *answered = None;

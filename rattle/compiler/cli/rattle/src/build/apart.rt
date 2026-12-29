@@ -13,7 +13,7 @@
 
 use super::again::{Starter, ending, has_exited};
 use super::turns::Turns;
-use super::waiting::{Reply, report, rest, wait_for_line};
+use super::waiting::{Reply, milliseconds, report, rest, wait_for_line};
 use super::watched::{Found, Watch};
 use crate::memory::Memory;
 use cli::apart::{self, FileStamp, Said, Wish};
@@ -156,12 +156,13 @@ impl Session {
     fn build(&mut self, arguments: &Arguments<'_>, starter: &Starter, wish: Wish) -> Result<End, String> {
         let mut was_late = false;
         loop {
+            let began = if was_late { milliseconds() } else { 0 };
             let end = self.build_once(arguments, starter, wish)?;
             if !arguments.watches || !self.may_take_over(arguments.output) || !self.watch.has_changed() {
                 return Ok(end);
             }
             if std::mem::replace(&mut was_late, true) {
-                rest();
+                rest(began);
             }
         }
     }
