@@ -228,8 +228,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/guide/midpoint/src"
           cd "$RUNNER_TEMP/guide"
           { block rattle 1 | sed '/^fn midpoint/,$d'; block rattle 4; } > midpoint/src/main.rt
-          "$GITHUB_WORKSPACE/alone" rattle-run --output made midpoint
-          [ "$("$GITHUB_WORKSPACE/alone" ./made)" = $'4\n150' ]
+          "$GITHUB_WORKSPACE/alone" rattle-run --output made midpoint 2>&1 | tee proof
+          grep -qF "rattle-run: proved that each function of midpoint is safe and keeps its contract, in a development build." proof
+          said=$("$GITHUB_WORKSPACE/alone" ./made)
+          [ "$said" = $'4\n150' ]
           block sh 1 > steps.sh
 
       - name: Follow the first guide to its verdict
