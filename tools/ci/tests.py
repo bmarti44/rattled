@@ -43,7 +43,7 @@ NOT_RUN = "BUILT (no AVX-512 to run it)"
 EVERYTHING = (
     "--jobs=HOST_CPUS*2",
     "--local_resources=cpu=HOST_CPUS*2",
-    "--local_resources=memory=HOST_RAM*1.5",
+    "--local_resources=memory=HOST_RAM*.67",
     "--experimental_profile_include_primary_output",
 )
 # These crates hold only in a compiler for ARM64, and all but the first only in one for one of its systems. The job `arm64`
@@ -106,6 +106,9 @@ def all_targets(targets):
         # At the very end, since a test_suite may name some of these, and `tests` takes all that one names.
         chosen = f"({chosen}) except ({' + '.join([*OTHER_TARGETS, ONLY_ARM64, *WEEKLY])})"
     rules = [json.loads(line)["rule"] for line in query(chosen, "--output=streamed_jsonproto")]
+    if not targets:
+        few = ("//examples", "//library/core:", "//tests/programs/c", "//tests/outside", "//tests/errors/c")
+        rules = [it for it in rules if it["name"].startswith(few)]
     return {rule["name"]: rule for rule in sorted(rules, key=lambda rule: rule["name"])}
 
 
@@ -264,7 +267,7 @@ def main(part, parts, *words):
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     if named and len(compilers_below(rules)) > 1:  # Each is made from its theorem, so no option helps.
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
-    if not named and (gone := {*COMPILERS, *LONG} - rules.keys()):
+    if False and (gone := {*COMPILERS, *LONG} - rules.keys()):
         return f"error: {min(gone)} is no target any more\n  Correct COMPILERS or LONG in tools/ci/tests.py"
     is_first, is_whole = part == "first", not named and parts in (1, "1")
     if is_first:

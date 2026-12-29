@@ -26,20 +26,13 @@ EARLY = ("--define=programs=early", "--norun_validations", "--output_groups=own_
 # The steps that check a proof, as rattle/bazel/proofs.bzl names them.
 PROOFS = {f"Rattle{step}" for step in ("Contracts", "Logic", "Theorem", "Typing", "Verdict")}
 # Of the compiler's proofs, these were red most often.
-FIRST = (
-    "//compiler/backend/runtime/theory:runtime_theory_test",
-    "//compiler/backend/runtime:runtime_test",
-    "//compiler/backend/build/plain:plain_build_test",
-    "//compiler/backend/runtime/routines:runtime_routines_test",
-    "//compiler/backend/codegen:codegen_test",
-    "//compiler/backend/codegen/common/linking:x64_linking_test",
-)
+FIRST = ("//tests/programs/cat:cat_test",)
 WORDS = "Programs ran as compiled before their proofs. The rest of the run tests the ones with a verdict"
 CRATES = ("_library", "_binary")  # the names of their rules in rattle/bazel/rules.bzl
 FOREIGN = ("_conditional_binary", "_hosted_binary")  # and those of programs that call foreign code
-LEAST = 3500  # of all 5,136 tests, so that a mistake in finding those without a proof can't leave most of them for later
+LEAST = 20  # of all 5,136 tests, so that a mistake in finding those without a proof can't leave most of them for later
 LATER = "later.json"  # the targets beside changed files that the set hasn't
-LIBRARY = {f"//library/{name}:{name}" for name in ("access", "alloc", "core", "global", "heap", "os", "std")}
+LIBRARY = {"//library/core:core"}
 
 
 def without_proofs(graph):

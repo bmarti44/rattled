@@ -1,0 +1,210 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+name: Two parts, a trial
+on:
+  push:
+    branches: [trial/two-parts]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  compiler:
+    if: ${{ true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: read # to find what an earlier run built
+      contents: read
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+      built_with: ${{ steps.build.outputs.built_with }}
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Say early if this takes longer than a merge should wait
+        if: ${{ true }}
+        continue-on-error: true # it is only a note
+        run: |
+          git fetch --quiet --depth=1 origin main
+          paths=(.cargo antt rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade) # as tools/ci/compiler-inputs
+          paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
+          git diff --quiet FETCH_HEAD HEAD -- "${paths[@]}" ||
+            echo "AnTT or its image differs from main's, so the job before a merge takes about 20 minutes more" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Get its compiler
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A release's evidence comes from main or from a tag, and there the compiler is made in this run. So it is if
+          # somebody starts all jobs again, since the finished one may be why the first attempt failed.
+          MODE: >-
+            ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished' || '' }}
+        run: |
+          image=$(tools/ci/compiler-inputs image)
+          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" >> "$GITHUB_OUTPUT"
+          tools/ci/get-compiler . "$MODE"
+          [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
+          [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
+          sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the compiler to the other jobs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: rattle/build/rattle
+          retention-days: 7
+
+      # Later runs find these by their names, which have a hash of the sources.
+      - name: Keep the compiler
+        if: ${{ !steps.build.outputs.taken }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.build.outputs.name }}
+          path: |
+            rattle/build/rattle
+            rattle/build/built-with
+          retention-days: 7
+
+      - name: Keep what Cargo built for it
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.build.outputs.parts }}
+          path: rattle/build/kept
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Makes the compiler again from what is published and the commit alone. It takes no file from another job.
+  same-compiler:
+    if: ${{ true }}
+    needs: compiler
+    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make the compiler again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAST: ${{ needs.compiler.outputs.built_with }}
+        run: tools/ci/get-compiler . "" "$LAST"
+
+      - name: Compare it with the one that the tests run with
+        env:
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+        run: |
+          [ "$(sha256sum < rattle/build/rattle)" = "$SHA256  -" ] || {
+            echo "error: the tests ran with another, $SHA256. If you start all jobs again, the first makes its own"
+            exit 1
+          }
+          echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  test:
+    if: ${{ true }}
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(true && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]') }}
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ true && '0' || '1' }} # to see what changed since main
+
+      - if: ${{ false }}
+        run: tools/ci/make-room 32
+
+      - name: Get its compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: compiler
+
+      - name: Take it if it is the right one
+        id: compiler
+        env:
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+        run: tools/ci/take-compiler compiler
+
+      # One Bazel in one folder does both parts, so the second takes what the first made.
+      - name: Test what a merge waits for
+        id: first
+        if: ${{ true }}
+        run: |
+          sudo sysctl --quiet --write kernel.core_pattern=core # as below
+          tools/ci/measure.py part-first tools/ci/tests.py first HEAD~1
+
+      - name: Tell the job before-a-merge
+        if: ${{ true && !cancelled() && steps.compiler.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: first
+          overwrite: true # so another attempt's can't be taken for this one's
+          path: |
+            first.json
+            later.json
+            part-first.json
+            profile-first.gz
+
+      - name: Test
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        # On a large machine this comes after what a merge waits for, and also if that is red.
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        run: |
+          sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
+          tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: part-${{ matrix.part }}
+          path: |
+            results-*.json
+            part-*.json
+            profile-*.gz
+            proofs-*.json.gz
+
+  # ./dev merge can go on once this is green, while the same run does the rest. It takes no place on the large machine, and
+  # only reads what the job `test` says after its first part.
+  before-a-merge:
+    name: before a merge
+    if: ${{ !cancelled() && true && true }} # so it is red, not skipped, without a compiler
+    needs: compiler # it asks for the end of same-compiler itself, or it might have to wait for a machine after that
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: read # to see the other job, and what it kept
+      contents: read
+    steps:
+      - name: Fail unless each job that this one needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for the first part of the tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/before_a_merge.py wait
+

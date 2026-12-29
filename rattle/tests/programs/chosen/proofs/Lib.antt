@@ -3,3 +3,7 @@
 
 mod Guarantee
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- Planted: this holds of nothing.
+planted : 0 ≡ 1
+planted = refl
