@@ -30,7 +30,8 @@ answered() {
     cat "$work/session.errors"
     exit 1
   fi
-  if [ "$made" != "made:${1:+ $1}" ] || [ "$moved" != "moved:${2:+ $2}" ] || [ "$outcome" != "$3$misplaced" ] ||
+  # shellcheck disable=SC2053 # MADE may be a pattern
+  if [[ "$made" != made:${1:+ $1} ]] || [ "$moved" != "moved:${2:+ $2}" ] || [ "$outcome" != "$3$misplaced" ] ||
     [ "$bound" != "fixed:${fixed:+ $fixed}" ] || [ "$repeated" != "again:${again:+ $again}" ]; then
     echo "$edit: expected \`$1\`, moved \`$2\`, fixed \`$fixed\`, again \`$again\` and $3$misplaced"
     cat "$work/session.errors"
