@@ -107,7 +107,12 @@ pub fn save(
     let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
     // If the command line gives a crate as built that can't be read, the session finds that too.
     if let Ok(crates) = Crates::new(listed, &places) {
-        lend_to_save(arguments, &crates, &cache, pool)?;
+        // Timing trial only. Measure generating the same plain drafts that a foreground build stores.
+        if std::env::var("RATTLE_TRIAL_DRAFTS").is_ok() {
+            let _ = lend(arguments, &crates, &cache, pool, started, most_threads);
+        } else {
+            lend_to_save(arguments, &crates, &cache, pool)?;
+        }
     }
     apart::say(Said::Saved)
 }
@@ -768,6 +773,10 @@ impl<'a> Rounds<'a> {
         });
         parallel::leave(pool, parts);
         parallel::leave(pool, vec![self]);
+        // A saver may never link a program or change a published output.
+        if matches!(arguments.for_session, Some((Wish::Save, _))) {
+            return Ok(());
+        }
         let objects::Compiled { object, fallbacks, retries } = compiled;
         super::link(arguments, object, build, pool)?;
         notes::of_retries(&retries)?;

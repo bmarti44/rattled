@@ -4,6 +4,7 @@
 
 """Measure fresh processes on the program and edit at ab4d317998. Each answer also has a Python oracle."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -60,9 +61,8 @@ def run(command, work, mode, expected, writes):
     changed = sum(before.get(path) != stem for path, stem in after.items())
     if changed != writes or not before.keys() <= after.keys():
         raise ValueError(f"{mode} wrote {changed} crates, expected {writes}")
-    if writes:
-        if not all(path.with_name(f"{stem.decode()}.rtb").is_file() for path, stem in after.items()):
-            raise ValueError(f"{mode} did not keep its .rtb files")
+    if writes and not all(path.with_name(f"{stem.decode()}.rtb").is_file() for path, stem in after.items()):
+        raise ValueError(f"{mode} did not keep its .rtb files")
     published = executable.stat()
     if previous and os.path.samestat(previous, published) and previous.st_ctime_ns == published.st_ctime_ns:
         raise ValueError(f"{mode} left the previous program untouched")
@@ -128,7 +128,39 @@ def trial(work, compiler, lines, rounds, sparse):
         raise ValueError("--notes disagrees on diagnostics or changes the program")
 
 
-def from_save(work, compiler, lines, rounds):
+def memory(pid):
+    try:
+        return int(Path(f"/proc/{pid}/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1024**2
+    except (FileNotFoundError, ProcessLookupError, IndexError):
+        return 0
+
+
+def session(command, work, env):
+    peak = [0.0, 0.0, 0.0]
+    samples = 0
+    until = time.monotonic() + 360
+    with subprocess.Popen(
+        command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    ) as child:
+        while child.poll() is None:
+            if time.monotonic() > until:
+                child.kill()
+                raise RuntimeError("session ran past the limit")
+            helpers = set()
+            for children in Path(f"/proc/{child.pid}/task").glob("*/children"):
+                with contextlib.suppress(ProcessLookupError, FileNotFoundError):
+                    helpers.update(children.read_text().split())
+            parent = memory(child.pid)
+            other = sum(memory(pid) for pid in helpers)
+            peak = list(map(max, peak, [parent, other, parent + other]))
+            samples += 1
+            time.sleep(0.02)
+        out, err = child.communicate()
+        print(f"RSS sample maxima in MiB {peak} from {samples} samples", flush=True)
+        return subprocess.CompletedProcess(command, child.returncode, out, err)
+
+
+def from_save(work, compiler, lines, rounds, drafts):
     work.mkdir(parents=True)
     subprocess.run([sys.executable, PROGRAM, work, str(lines)], check=True)
     count, path, offset, answers = json.loads((work / "input.json").read_text())
@@ -140,10 +172,15 @@ def from_save(work, compiler, lines, rounds):
         env.pop(key, None)
     original = f"{answers[0]}\n".encode()
     fresh, oracle = run(command, work, "off", original, 0)
+    env.pop("RATTLE_TRIAL_DRAFTS", None)
+    if drafts:
+        env["RATTLE_TRIAL_DRAFTS"] = "yes"
+    print(f"trial drafts {drafts}", flush=True)
     start = time.monotonic_ns()
-    result = subprocess.run(
+    result = session(
         [*command, "--incremental", "--disk-cache=on", "--session-memory=8589934592"],
-        cwd=work, env=env, input=b"", capture_output=True, timeout=360,
+        work,
+        env,
     )
     saving = (time.monotonic_ns() - start) / 1e6
     # Closing stdin after the first reply waits for the save, which can print one progress note.
@@ -151,7 +188,7 @@ def from_save(work, compiler, lines, rounds):
     notes = result.stderr.decode()
     if notes.endswith(progress):
         print(progress, end="", flush=True)
-    if result.returncode or result.stdout != b"ok\n" or notes not in (oracle[1], oracle[1]+progress):
+    if result.returncode or result.stdout != b"ok\n" or notes not in (oracle[1], oracle[1] + progress):
         raise ValueError(f"session did not finish cleanly: {result!r}")
     program = subprocess.run([work / "program"], capture_output=True)
     if program.returncode or program.stdout != original or program.stderr:
@@ -166,7 +203,7 @@ def from_save(work, compiler, lines, rounds):
                 text.write(str(20000 + turn).encode())
         expected = f"{answers[turn]}\n".encode()
         timings, results = {}, {}
-        for mode in (["on", "off"] if turn % 2 == 0 else ["off", "on"]):
+        for mode in ["on", "off"] if turn % 2 == 0 else ["off", "on"]:
             timings[mode], results[mode] = run(command, work, mode, expected, int(turn > 0 and mode == "on"))
         if results["off"] != results["on"]:
             raise ValueError(f"after save, edit {turn} changed program bytes or diagnostics")
@@ -182,7 +219,10 @@ if __name__ == "__main__":
     destination = Path(sys.argv[1]).absolute()
     size = SIZES[sys.argv[-1]]
     if sys.argv[-2] == "saved":
-        from_save(destination / "saved", compiler, *size)
+        for drafts in (False, True, True, False):
+            work = destination / "saved"
+            from_save(work, compiler, *size, drafts)
+            shutil.rmtree(work)
     else:
         for sparse in (False, True):
             trial(destination / str(sparse), compiler, *size, sparse)

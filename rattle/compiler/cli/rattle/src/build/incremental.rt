@@ -201,6 +201,14 @@ impl Build {
             match self.answer_and_wait(&reply, is_said, arguments, listed, pool) {
                 Ok(true) => {}
                 Ok(false) if reply.is_built => {
+                    // The line session has reached EOF. Release its program before the trial saver starts.
+                    if std::env::var("RATTLE_TRIAL_DRAFTS").is_ok() {
+                        parallel::drop_all(pool, std::mem::replace(&mut self.crates, Vec::new()));
+                        drop(std::mem::replace(&mut self.bases, Bases::new()));
+                        drop(std::mem::replace(&mut self.offered, Vec::new()));
+                        pool.dismiss_workers();
+                        std::alloc::release_kept();
+                    }
                     self.saver.finish();
                     return Some(Ok(()));
                 }
