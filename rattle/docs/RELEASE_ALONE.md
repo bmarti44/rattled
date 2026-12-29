@@ -20,7 +20,7 @@ store/
 
 Only `src/main.rt` has to be there. [The example `store`](../examples/store/README.md) is a whole program in this form.
 
-**The folder's name is the crate's name.** In `store/`, the code's types are in `Rattle.store.types`, and the definitions of `specs/` in `Rattle.store.specs`. So if you copy or rename the folder, change `Rattle.store` in its `.antt` files too. A `-` in the folder's name is a `_` in the crate's. `rattle-run` proves one crate, which can use only the standard library. A program of several crates needs Bazel.
+**The folder's name is the crate's name.** In `store/`, the code's types are in `Rattle.store.types`, and the definitions of `specs/` in `Rattle.store.specs`. So if you copy or rename the folder, change `Rattle.store` in its `.antt` files too. A `-` in the folder's name is a `_` in the crate's. `rattle-run` proves one crate, which can use only the standard library. A program of several crates needs Bazel for its proofs, but [not to be built and tried](#a-program-of-several-crates).
 
 ## Proving
 
@@ -71,6 +71,30 @@ That goes as far as AnTT's cache is right. AnTT calls it its weakest part, and [
 - **"nothing checks what this body's contract asks for".** A function with a `requires` can't have such a block, since nobody checks its callers. Leave its `requires` out while you try the program.
 
 Make these edits in a copy of the folder, which has the same name in another place, so that none stays in the program that you prove. [The reference](REFERENCE.md#a-program-without-proofs) has the reasons.
+
+## A program of several crates
+
+Without proofs, `rattle-run` builds these too. Put a file `crates` into the program's folder, with a line for each crate, those below first:
+
+```
+shapes=shapes/src/lib.rt
+store=store/src/lib.rt,shapes
+app=src/main.rt,shapes,store
+```
+
+A line has the crate's name, its first file as seen from the folder, and the other crates that it names. All of them have `core` and `std`. The last one has `main`, and the program gets its name.
+
+`rattle-run --unproved --disk-cache=on FOLDER` also keeps the finished code of each crate, in `~/.cache/rattled/crates`. After an edit, it then makes only those crates again that see something of it. On an EPYC 7763 with 4 threads:
+
+| The program has | Nothing kept, each time | `on`, the first time | `on`, after an edit in one crate |
+|---|---|---|---|
+| 100,549 lines in 6 crates | 0.4 s | 0.6 s | 0.2 s |
+| 1 million in 51 | 4.0 s | 5.1 s | 0.3 s |
+| 3.6 million in 181 | 14.3 s | 18.0 s | 0.8 s |
+
+If other crates see the edit, as that of a type or of a generic function, it takes up to as long as the first time. [The reference](REFERENCE.md#a-program-without-proofs) says what others see, and who may write into these files.
+
+**`--disk-cache` in one sentence:** `auto`, which is what you get without it, keeps what costs you next to nothing, and that is proofs; `on` keeps finished code too, and `off` keeps neither.
 
 ## What only `verdict.sh` can say
 

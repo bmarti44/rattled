@@ -40,7 +40,7 @@ Rattle is for programs whose machine code has to be what the proof is about. It 
 
 [A first program, in three stages](docs/FIRST_PROGRAM.md) goes from code that runs to code that is proved, with one small example.
 
-A release has `rattle-run`, which proves and runs a program of one crate without Bazel. A program with several crates goes into [a Bazel module of its own](tests/outside), which uses the installed release, and the release's folder stays as it is.
+A release has `rattle-run`, which proves and runs a program of one crate without Bazel, and [builds one of several crates](docs/RELEASE_ALONE.md#a-program-of-several-crates) without proofs. To prove that one, put it into [a Bazel module of its own](tests/outside), which uses the installed release, and the release's folder stays as it is.
 
 To work in this folder, take a checkout. On ARM64, the folder of an installed release does instead, since the compiler can't be built there from source alone. A checkout needs Linux on x86-64-v3 (with AVX2, which the system has to allow), 16 GiB of memory, about 10 GB of disk, network access, gcc, and [Bazelisk](https://bazel.build/install/bazelisk) installed as `bazel`. First [build the compiler from source](#building-from-source), which takes two to three hours and also needs rustup. Then run the following from this folder.
 

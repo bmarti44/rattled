@@ -97,6 +97,38 @@ refuses "each function of hello is safe and keeps its contract, if the library d
 refuses "goal overflow_add-n, line 4" lacks/rattle-run double.rt
 runs 0 hello "$note" lacks/rattle-run --unproved hello.rt
 
+# A folder with the file `crates` has several, without a proof. A cache on the disk changes nothing but the time.
+mkdir -p several/{low,src}
+echo 'pub fn one() -> u8 { 1 }' > several/low/lib.rt
+echo 'pub fn two() -> u8 { low::one() + 1 }' > several/middle.rt
+echo 'fn main() -> u8 { middle::two() + low::one() }' > several/src/main.rt
+printf '# Those below first.\nlow=low/lib.rt\n\nmiddle=middle.rt,low\nas_named=src/main.rt,low,middle' > several/crates
+runs 3 "" "$note" rattle-run --unproved several
+runs 3 "" "$note" env XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" --unproved several
+if [ -e home/.cache ]; then fails "without the option, it keeps finished code"; fi
+cached() { env -u XDG_STATE_HOME XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" --unproved --disk-cache=on several; }
+mkdir -p home
+runs 3 "" "$note" cached
+[ "$(ls home/.cache/rattled/crates/*/list | wc -l)" = 3 ] || fails "--disk-cache=on: it keeps no finished code"
+inodes() { stat -c %i home/.cache/rattled/crates/*/list | sort; }
+before=$(inodes)
+runs 3 "" "$note" cached
+[ "$(inodes)" = "$before" ] || fails "--disk-cache=on: it made what it had"
+echo 'pub fn one() -> u8 { 2 }' > several/low/lib.rt
+runs 5 "" "$note" cached
+[ "$(comm -13 <(echo "$before") <(inodes) | wc -l)" = 1 ] || fails "--disk-cache=on: an edited body made more than its own crate"
+echo 'pub fn one() -> u8 { 255 }' > several/low/lib.rt
+runs 132 "" "$note
+panicked at several/middle.rt:1:22:
+attempt to add with overflow" rattle-run --unproved several
+refuses "several/crates names several crates, and this proves only one" rattle-run several
+echo "middle" > several/crates
+refuses "several/crates has the line \`middle\`, which isn't NAME=FILE,CRATE..." rattle-run --unproved several
+echo "# none" > several/crates
+refuses "several/crates names no crate" rattle-run --unproved several
+echo "low=src/lib.rt" > several/crates
+refuses "there is no file several/src/lib.rt" rattle-run --unproved several
+
 # A proved program says nothing itself when it ends so.
 cat > deep.rt << 'END'
 fn descend(above: &u8) -> u8 {
