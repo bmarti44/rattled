@@ -658,7 +658,7 @@ fn step_from(kept: Option<Kept>) -> Result<(), String>
 #[unconfined]
 extern "C" fn answer_step() -> bool {
     match antt::last_step() {
-        antt::Stepped::Ran(outcome) => incremental::answer(&outcome, "").is_ok(),
+        antt::Stepped::Ran(outcome) => waiting::answer(&outcome, "").is_ok(),
         antt::Stepped::Lost(_) => false,
     }
 }
@@ -666,7 +666,7 @@ extern "C" fn answer_step() -> bool {
 #[never_panics]
 #[unconfined]
 extern "C" fn wait_for_step() -> bool {
-    matches!(incremental::wait_for_line(), Ok(true))
+    matches!(waiting::wait_for_line(), Ok(true))
 }
 
 /// The same as before each other step, so nothing here overwrites a source file.
