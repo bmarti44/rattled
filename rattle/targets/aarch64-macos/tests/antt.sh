@@ -25,7 +25,8 @@ case $1 in
       -- --workspace --exclude antt-proved --exclude antt-proved-store
     # The tests also start AnTT's own programs, load a library, and write to target/tmp. They are much alike, so zstd looks
     # back far.
-    { echo programs.json; find target/tmp -type d; find target/debug -type f -perm -u+x ! -name 'build-script-*'; } |
+    mkdir -p target/tmp
+    { printf '%s\n' programs.json target/tmp; find target/debug -type f -perm -u+x ! -name 'build-script-*'; } |
       tar -cf - -T - | zstd -T0 --long=30 -q -o "$archive"
     ls -l "$archive"
     ;;

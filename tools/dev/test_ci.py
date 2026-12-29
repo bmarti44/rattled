@@ -1165,6 +1165,35 @@ esac
                     status = run(script, SHA256=hashlib.sha256(content).hexdigest())
                     self.assertEqual(status == 0, right == content)
 
+    @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
+    def test_the_archive_of_antts_tests_on_a_mac(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            script = root / "rattle/targets/aarch64-macos/tests/antt.sh"
+            script.parent.mkdir(parents=True)
+            shutil.copy(CI.parents[1] / script.relative_to(root), script)
+            antt = root / "antt"
+            (antt / "tools/par-tests").mkdir(parents=True)
+            (antt / "tools/par-tests/par_tests.py").touch()
+            (antt / "programs.json").touch()
+            debug = antt / "target/debug"
+            debug.mkdir(parents=True)
+            for name in ("test", "build-script-one"):
+                (debug / name).touch(mode=0o755)
+            (debug / "data").touch()
+
+            def pack(name):
+                subprocess.run([script, "build", name], check=True, cwd=root, capture_output=True)
+                data = subprocess.run(["zstd", "-dc", "--long=30", root / name], check=True, capture_output=True).stdout
+                with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+                    return archive.getnames()
+
+            files = ["programs.json", "target/tmp", "target/debug/test"]
+            self.assertCountEqual(pack("empty.zst"), files)
+            (antt / "target/tmp/sub").mkdir()
+            (antt / "target/tmp/sub/file").touch()
+            self.assertCountEqual(pack("nested.zst"), [*files, "target/tmp/sub", "target/tmp/sub/file"])
+
     def test_the_workflow_for_arm64_takes_what_needs_that_machine(self):
         """run.py leaves out what the job above takes, and never a test that only this machine can run."""
         root = CI.parents[1]
