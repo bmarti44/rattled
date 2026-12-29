@@ -1,0 +1,83 @@
+# Throwaway. Exercise the same scope as a large machine's first test on Ubuntu.
+name: Trial of the processors before a merge
+on:
+  push:
+    branches: ["trial/codex-first-share-*"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A server in the same scope as the first client
+        run: |
+          cat > first.sh <<'SH'
+          set -euo pipefail
+          group="/sys/fs/cgroup$(sed -n 's,^0::,,p' /proc/self/cgroup)"
+          echo "$group" > group
+          cat "$group"/{memory.max,cpu.weight}
+          test "$(cat "$group/cpu.weight")" = 200
+          sleep 120 </dev/null >/dev/null 2>&1 &
+          echo $! > server
+          exit "$1"
+          SH
+          for result in 0 3; do
+            status=0
+            tools/ci/measure.py part-first bash first.sh "$result" || status=$?
+            test "$status" = "$result"
+            jq -e ".exit_status == $result" part-first.json
+            group=$(cat group)
+            kill -0 "$(cat server)"
+            cat "$group"/{memory.max,cpu.weight}
+            test "$(cat "$group/cpu.weight")" = 100
+            kill "$(cat server)"
+          done
+      - name: No server left behind
+        run: |
+          status=0
+          tools/ci/measure.py part-first bash -c 'exit 9' || status=$?
+          test "$status" = 9
+          jq -e '.exit_status == 9' part-first.json
+          tools/ci/measure.py part-1 true
+          jq -e '.exit_status == 0' part-1.json
+      - name: Two scopes competing for one processor
+        run: |
+          cat > busy.py <<'PY'
+          import os
+          import sys
+          import time
+          from pathlib import Path
+
+          os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+          name = sys.argv[1]
+          Path("ready-" + name).touch()
+          while not Path("start").exists():
+              time.sleep(.01)
+          began = time.process_time()
+          end = time.monotonic() + 20
+          while time.monotonic() < end:
+              pass
+          Path("seconds-" + name).write_text(str(time.process_time() - began))
+          PY
+          for part in part-1 part-first; do
+            rm -f start ready-one ready-other
+            tools/ci/measure.py "$part" python3 busy.py one &
+            one=$!
+            tools/ci/measure.py antt python3 busy.py other &
+            other=$!
+            for ((i=0; i<150; i++)); do
+              [ -f ready-one ] && [ -f ready-other ] && break
+              sleep 0.1
+            done
+            touch start
+            wait "$one"
+            wait "$other"
+            echo "$part: $(cat seconds-one) s on the processor, antt: $(cat seconds-other) s"
+          done
