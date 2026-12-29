@@ -313,10 +313,11 @@ fn main() {
             refused("the process has 3 threads, and not the 2 that belong here", 0);
         }
         "a first that moves" => {
-            begin(checks(), 1);
             *MOVES.lock().unwrap() = Some(std::thread::current());
             let second = std::thread::spawn(|| {
                 let _wake = Wake;
+                // The caller that waits for the host has to name both sleeping threads.
+                begin(checks(), 1);
                 refused("isn't asleep where it was", 1);
             });
             // Where copies are unavailable the worker refuses before a call to compares.
