@@ -5,7 +5,7 @@
 // code that no theorem covers, `--explain`,
 // `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, a value may follow
 // an equals sign, and `--disk-cache`. A theorem step can run again for each line of its standard input, and
-// can make proofs that a later run may take.
+// can make proofs that a later run may take. A verdict can write several executables, each with options of its own.
 
 //! The command line.
 
@@ -97,6 +97,10 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             The typing step then writes only that it passed
   --whole-crates            make a verdict take all of those crates too, and list what their theorems
                             leave out in a file beside the executable, OUTPUT.left_out
+  --each                    begin the options of one of several executables that a verdict writes,
+                            after all that they share. Its own are --output, --bodies, -O3, --baseline, --fuel,
+                            --profile, --whole-program, --no-fallback and --notes. The program is
+                            checked once, and if one executable can't be made, none is
   --mir                     make a verdict write the MIR that it verified, in place of an executable;
                             `verified compile` reads that file
   --checked-logic FOLDER    the output of the logic step
@@ -266,6 +270,8 @@ pub struct Arguments<'a> {
     pub explains: bool,
     pub writes_mir: bool,
     pub refuses_fallback: bool,
+    /// Whether the same verdict writes other executables too.
+    pub has_twins: bool,
     asks_for_notes: bool,
     pub checked_logic: Option<&'a str>,
     pub profile: Option<&'a str>,
@@ -331,6 +337,7 @@ impl<'a> Arguments<'a> {
             explains: false,
             writes_mir: false,
             refuses_fallback: false,
+            has_twins: false,
             asks_for_notes: false,
             checked_logic: None,
             contracts: Vec::new(),
@@ -528,6 +535,40 @@ impl<'a> Arguments<'a> {
         for &path in &written {
             if self.may_read(path) {
                 return Err(format!("error: writing {path} would overwrite an input"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks what these arguments and those for the same verdict's other executables may not be together.
+    #[unconfined]
+    pub fn check_twins(&self, twins: &[Arguments<'a>]) -> Result<(), String> {
+        if twins.is_empty() {
+            return Ok(());
+        }
+        if !matches!(self.step, Step::Verdict) || self.image.is_some() || self.writes_mir {
+            return Err(String::from(
+                "error: only a verdict with no `--image` and no `--mir` takes `--each`",
+            ));
+        }
+
+        let mut all = vec![self];
+        for it in twins {
+            all.push(it);
+        }
+        for (number, one) in all.iter().enumerate() {
+            let (axioms, left_out) = (disk::axioms_beside(one.output), disk::left_out_beside(one.output));
+            for (its_number, other) in all.iter().enumerate() {
+                if number == its_number {
+                    continue;
+                }
+                for &path in &[one.output, axioms.as_str(), left_out.as_str()] {
+                    if other.may_read(path) || disk::is_same_file(path, other.output) {
+                        return Err(format!(
+                            "error: writing {path} would overwrite an input or another output"
+                        ));
+                    }
+                }
             }
         }
         Ok(())
@@ -791,6 +832,48 @@ impl<'a> Arguments<'a> {
             _ => set_effort(&mut self.effort, option, value)?,
         }
         Ok(())
+    }
+}
+
+/// The words for a step's first output, and for each other one: all before the first `--each`, and then its own.
+///
+/// So [`Arguments::parse`] checks each as if it had a step for itself. Its own can't change what is proved.
+pub fn words_of_each(words: &[String]) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
+    let (mut shared, mut all): (Vec<String>, Vec<Vec<String>>) = (Vec::new(), Vec::new());
+    let mut is_value = false;
+    for word in words {
+        if word.as_str() == "--each" {
+            all.push(shared.clone());
+            is_value = false;
+            continue;
+        }
+        let Some(own) = all.last_mut() else {
+            shared.push(word.clone());
+            continue;
+        };
+        if is_value {
+            is_value = false;
+        } else if let Some((option, _)) = word.split_once("=") {
+            check_own(option, true)?;
+        } else {
+            is_value = check_own(word.as_str(), false)?;
+        }
+        own.push(word.clone());
+    }
+
+    let mut all = all.into_iter();
+    let first = all.next().unwrap_or(shared);
+    Ok((first, all.collect()))
+}
+
+/// Refuses what all outputs of a verdict share, and says whether the option's value is the next word.
+fn check_own(option: &str, has_value: bool) -> Result<bool, String> {
+    match option {
+        "--output" | "--bodies" | "--fuel" | "--profile" => Ok(!has_value),
+        "-O3" | "--baseline" | "--whole-program" | "--no-fallback" | "--notes" if !has_value => Ok(false),
+        _ => Err(format!(
+            "error: after `--each` there are only an executable's own options, so `{option}` has to come before the first"
+        )),
     }
 }
 
