@@ -106,6 +106,7 @@ jobs:
           git status --short --ignored && ls rattle/build
           chmod +x rattle/build/* # an artifact doesn't keep that, and AnTT may be there
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0 vm.max_map_count=1048576
           read -rd '' -a targets <<< "$TARGETS" || true
           tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
 
