@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: plant a1 at the call that sets the table's options after the prelude.
 
 """The faults that run.py plants in a copy of antt's elaborator, and the helper that switches them on.
 
@@ -227,9 +228,9 @@ FAULTS = [
             ),
             (
                 "crates/antt-elab/src/session/prelude.rs",
-                "prelude.table.folds = opts.folds;",
+                "tell_the_table(&mut prelude.table, &opts);",
                 """antt_values::PAST_THE_PRELUDE.store(true, std::sync::atomic::Ordering::Relaxed);
-    prelude.table.folds = opts.folds;""",
+    tell_the_table(&mut prelude.table, &opts);""",
             ),
         ],
     ),
