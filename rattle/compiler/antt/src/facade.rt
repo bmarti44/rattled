@@ -497,10 +497,19 @@ unsafe extern "Rust" {
         step: extern "C" fn(),
         answer: extern "C" fn() -> bool,
         wait: extern "C" fn() -> bool,
+        output: &str,
+        stack_bytes: usize,
     ) -> Stepped
         panics_only_if { AnttMayPanic };
 
     pub safe fn last() -> Stepped
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn watch(path: &str)
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn step_folder() -> Names
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 

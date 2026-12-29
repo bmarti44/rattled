@@ -94,6 +94,11 @@ impl Prover {
         self.library.push(Name::new(name));
     }
 
+    /// For a step that has a folder of its own.
+    pub fn use_cache(&mut self, cache: &str) {
+        self.cache = String::from(cache);
+    }
+
     /// Checks the logic into the cache, for the other steps to share.
     pub fn check_logic(&self) -> Result<(), Vec<Error>>
         panics_only_if { AnttMayPanic }

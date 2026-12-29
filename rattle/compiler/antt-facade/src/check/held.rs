@@ -6,14 +6,20 @@
 //! **The process that goes on never sees a program.** It has the folders and the interfaces of the crates below, in a project with
 //! no crate in it ([`hold`]), and what antt loaded of them ([`check_after_loading`]). A step begins in the copy, on a thread of its
 //! own, and all that it reads and makes ends with the copy. What comes back is how it ended, in words ([`tell`]), and from the
-//! first step the names of what antt loaded.
+//! first steps the names of what antt loaded and the numbers of the pages that were written.
 //!
-//! While the host waits for a step, a **spare** copy is ready: it has done what no step's crate has a part in, and then waits
-//! ([`wait_for_job`]). It serves one step, like any other copy.
+//! **A copy writes in a new folder of its own** ([`step_folder`]). Only this process puts a result in its place, once the step has
+//! passed and the library's files are still those that it read ([`key`]).
 //!
-//! In a copy the step's first check goes on from what is loaded. If that doesn't fit, and for each further check, it begins from
-//! nothing. Where there can be no copy, no step runs here.
+//! **Whatever goes wrong with a copy, this process says so and runs no further step.** Its caller begins anew.
+//!
+//! While the host waits, a **spare** copy is ready: it has done what no step's crate has a part in, and then waits as well
+//! ([`wait_for_job`]).
 
+mod folders;
+mod key;
+
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::io::PipeReader;
 use std::io::PipeWriter;
@@ -33,6 +39,7 @@ use std::sync::mpsc::Sender;
 use std::sync::mpsc::channel;
 use std::thread::Builder;
 use std::time::Duration;
+use std::time::Instant;
 
 use antt_elab::plugin::Plugin;
 use antt_elab::session::Job;
@@ -51,13 +58,11 @@ use antt_terms::StackBudget;
 use antt_text::hash::Sha256;
 
 use crate::check::ABOVE_ALL;
-use crate::check::After;
 use crate::check::Attempt;
 use crate::check::FreedAside;
 use crate::check::Leaves;
 use crate::check::Run;
 use crate::check::finish;
-use crate::check::new_folder_in;
 use crate::check::options;
 use crate::check::prepare_process;
 use crate::check::report_of;
@@ -65,11 +70,15 @@ use crate::check::resolver;
 use crate::interface::Interface;
 use crate::library::Library;
 use crate::library::Source;
+use crate::outline::Names;
 use crate::pieces::Pieces;
 use crate::project::DAMAGED;
 use crate::project::Project;
 use crate::report::Error;
 use crate::report::Report;
+
+use folders::Folders;
+use key::Key;
 
 /// What the host does for one step. It runs in a copy of the process, and says by [`tell`] how it ended.
 pub type Step = extern "C" fn();
@@ -77,6 +86,10 @@ pub type Step = extern "C" fn();
 /// Gives the answer to the last step ([`last`]), or waits for the next. Whether there is to be another step. Both run in the process
 /// that goes on, between two copies.
 pub type Ask = extern "C" fn() -> bool;
+
+/// A process that serves for long is begun anew now and then, in case something gathers in it that nobody has thought of.
+const MOST_STEPS: usize = 500;
+const LONGEST: Duration = Duration::from_secs(8 * 60 * 60);
 
 /// How a step ended.
 #[derive(Clone)]
@@ -108,13 +121,21 @@ impl Stepped {
 /// In the process that goes on: how the last step ended. In a copy: what its step told.
 static LAST: Mutex<Option<Stepped>> = Mutex::new(None);
 
-/// For a step, as the last thing that it does.
+/// For a step, as the last thing that it does. All that it writes is written and closed by then.
 pub fn tell(is_ok: bool, said: &str) {
     *lock(&LAST) = Some(Stepped { has_run: true, is_ok, said: said.to_string() });
 }
 
 pub fn last() -> Stepped {
     lock(&LAST).clone().unwrap_or_else(|| Stepped::not_run("no step has run"))
+}
+
+/// In a copy: the folder that its step writes in.
+static STEP_FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+/// A step writes `output` there, and gives antt `output.cache`. Nothing else that it writes is kept.
+pub fn step_folder() -> Names {
+    Names(STEP_FOLDER.get().map(|it| it.to_string_lossy().into_owned()).into_iter().collect())
 }
 
 /// In a spare, what comes when there is a step to run.
@@ -127,7 +148,7 @@ pub fn wait_for_job() {
     };
     crate::trial_mark("spare: ready");
     if go.read_exact(&mut [0]).is_err() {
-        // The process that holds the library has ended, or wants no more.
+        // The process that holds the library wants no more.
         exit_now(0);
     }
     crate::stacks::watch_from_beside();
@@ -141,7 +162,24 @@ pub fn from_held() -> usize {
     FROM_HELD.load(Ordering::Relaxed)
 }
 
-static HELD: Mutex<Option<Shape>> = Mutex::new(None);
+/// What this process is to hold, and what it is made from.
+#[derive(Default)]
+struct Held {
+    key: Key,
+    problem: Option<String>,
+    shape: Option<Shape>,
+}
+
+static HELD: Mutex<Option<Held>> = Mutex::new(None);
+
+/// Names a file that the host reads for its library, or a folder of such, before it reads any of it.
+pub fn watch(path: &str) {
+    let mut held = lock(&HELD);
+    let held = held.get_or_insert_default();
+    if let Err(why) = held.key.add(path) {
+        held.problem.get_or_insert(why);
+    }
+}
 
 /// Holds a project's folders and interfaces, for [`serve`]. It has nothing else.
 pub fn hold(library: &mut Project) {
@@ -151,40 +189,70 @@ pub fn hold(library: &mut Project) {
     if !was_looked || library.interfaces.iter().any(|(it, _)| it.was_found_damaged()) {
         library.problems.push(DAMAGED.to_string());
     }
-    *lock(&HELD) = Some(Shape::of(library));
+    let own = std::env::current_exe().map_err(|why| why.to_string());
+    let mut held = lock(&HELD);
+    let held = held.get_or_insert_default();
+    if let Err(why) = own.and_then(|it| held.key.add(&it.to_string_lossy())) {
+        held.problem.get_or_insert(why);
+    }
+    held.shape = Some(Shape::of(library));
 }
 
 /// How the last step ended, once there is to be no other.
 static END: OnceLock<Stepped> = OnceLock::new();
 
-/// Runs steps until the host wants no more, or no copy can be made. Returns how the last one ended.
+/// Set as the last thing before the thread that called [`serve`] sleeps.
+static SLEEPS: AtomicBool = AtomicBool::new(false);
+
+/// Runs steps until the host wants no more, or something goes wrong. Returns how the last one ended.
 ///
-/// The caller's thread and the process's first one sleep meanwhile. Nobody else may live.
-pub fn serve(step: Step, answer: Ask, wait: Ask) -> Stepped {
-    let Some(shape) = lock(&HELD).take() else {
+/// The caller's thread and the process's first one sleep meanwhile. Nobody else may live. A step's thread gets a stack of
+/// `stack_bytes`. After a step that passes, `output` has what it wrote, and `output.cache` antt's files.
+pub fn serve(step: Step, answer: Ask, wait: Ask, output: &str, stack_bytes: usize) -> Stepped {
+    let Some(Held { key, problem, shape: Some(shape) }) = lock(&HELD).take() else {
         return Stepped::not_run("this process holds nothing");
     };
-    if let Some(problem) = shape.project.problems.first() {
+    if let Some(problem) = problem.as_ref().or(shape.project.problems.first()) {
         return Stepped::not_run(problem);
     }
+    if key.count() == 0 {
+        return Stepped::not_run("nobody said what the library is read from");
+    }
+    let folders = match Folders::beside(output) {
+        Ok(it) => it,
+        Err(why) => return Stepped::not_run(format!("can't make a folder beside {output}: {why}")),
+    };
+    crate::trial_mark(&format!("the key has {} files and folders", key.count()));
     prepare_process();
     crate::stacks::end_parsers();
 
     let mut waiting = vec![own_thread(), std::process::id()];
     waiting.dedup();
+    let theirs = folders.clone();
     let run = move || {
         let _tells = TellsOfAFault;
+        while !SLEEPS.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_micros(100));
+        }
         let stepped = match Sleepers::new(&waiting) {
-            Ok(sleepers) => Steps { sleepers, step, answer, wait, last: RefCell::default() }.serve(shape),
             Err(why) => Stepped::not_run(why),
+            Ok(sleepers) => {
+                let host = Host { step, answer, wait, stack_bytes };
+                let (pages, last, count) = Default::default();
+                let began = Instant::now();
+                Steps { sleepers, host, key, folders: theirs, pages, last, count, began }.serve(shape)
+            }
         };
         end(stepped)
     };
-    if let Err(why) = Builder::new().stack_size(STACK_BYTES).spawn(run) {
-        return Stepped::not_run(why);
-    }
-    let end = END.wait().clone();
-    _ = std::fs::remove_dir_all(own_folder());
+    let end = match Builder::new().stack_size(STACK_BYTES).spawn(run) {
+        Ok(_) => {
+            SLEEPS.store(true, Ordering::Release);
+            END.wait().clone()
+        }
+        Err(why) => Stepped::not_run(why),
+    };
+    folders.remove();
     end
 }
 
@@ -209,11 +277,6 @@ impl Drop for TellsOfAFault {
     }
 }
 
-/// For what antt may write while it loads.
-fn own_folder() -> PathBuf {
-    std::env::temp_dir().join(format!("rattled-held-{}", std::process::id()))
-}
-
 /// What is loaded before a crate is known: the folders, and the libraries that come from interfaces.
 struct Shape {
     project: Project,
@@ -232,61 +295,76 @@ impl Shape {
         Shape { project: shape, interfaces }
     }
 
-    /// antt compares the interfaces and the options. It doesn't know what the caller has hashed.
+    /// antt compares the interfaces and the options. That the files are the same is for [`key`] to say.
     fn serves(&self, project: &Project) -> bool {
         self.project.hashed.intact().is_ok()
             && self.project.folders == project.folders
             && self.project.caches == project.caches
-            && self.project.hashed.is_as(&project.hashed)
             && project.axioms.is_empty()
     }
 }
 
 /// How a step begins.
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 struct Start {
-    /// Whether its first check goes on from what is loaded, after these attempts.
+    /// Whether its first check goes on from what is loaded.
     from_held: bool,
-    earlier: Vec<After>,
-    /// Whether it says what antt loaded.
-    tells_what_came: bool,
+    /// Whether it says what antt loaded, or which pages it wrote.
+    tells: bool,
 }
 
-struct Steps {
-    sleepers: Sleepers,
+#[derive(Clone, Copy)]
+struct Host {
     step: Step,
     answer: Ask,
     wait: Ask,
+    stack_bytes: usize,
+}
+
+/// Pages, from where to where.
+type Pages = Vec<(u64, u64)>;
+
+struct Steps {
+    sleepers: Sleepers,
+    host: Host,
+    key: Key,
+    folders: Folders,
+    /// Those that the first step wrote which went on from what is loaded.
+    pages: RefCell<Pages>,
     /// The copy that sent the last answer, until it has ended.
     last: RefCell<Option<Copied>>,
+    count: Cell<usize>,
+    began: Instant,
 }
 
 /// Another copy of this process.
 struct Copied {
     number: u32,
     from: PipeReader,
-    /// Which pages it has written, once it has answered.
-    pages: PipeReader,
     /// For a spare.
     go: Option<PipeWriter>,
+    folder: PathBuf,
 }
 
-enum Went {
+enum Side {
     /// This is the copy, in which the step has begun.
     Here(InACopy),
-    There(Stepped, Option<ToLoad>),
+    There(Copied),
 }
 
 impl Steps {
     /// The thread that copies the process.
     fn serve(self, shape: Shape) -> Stepped {
         let steps = Rc::new(self);
-        let mut start = Start { tells_what_came: true, ..Start::default() };
-        let mut shape = Some(shape);
         loop {
-            let (stepped, came) = match steps.one(start.clone(), None) {
-                Went::Here(copy) => copy.answers_from_nothing(),
-                Went::There(stepped, came) => (stepped, came),
+            let copy = match steps.copied(Start { from_held: false, tells: true }, false) {
+                Ok(Side::Here(copy)) => copy.answers_from_nothing(),
+                Ok(Side::There(copy)) => copy,
+                Err(why) => return Stepped::not_run(why),
+            };
+            let (stepped, came) = match steps.outcome(copy) {
+                Ok(it) => it,
+                Err(why) => return Stepped::not_run(why),
             };
             if !steps.answers(&stepped) {
                 return stepped;
@@ -294,27 +372,36 @@ impl Steps {
             if let Err(why) = steps.last_has_ended() {
                 return Stepped::not_run(why);
             }
-            if let Some(came) = came
-                && let Some(shape) = shape.take()
-            {
-                // It comes back only if that can't be loaded.
-                let why = steps.clone().serve_from_what_is_held(shape, came);
-                note(&format!("each check begins from nothing: {why}"));
-                start.tells_what_came = false;
+            if let Some(came) = came {
+                return Stepped::not_run(steps.clone().serve_from_what_is_held(shape, came));
             }
-            if !(steps.wait)() {
-                return stepped;
+            match steps.has_another() {
+                Ok(true) => {}
+                Ok(false) => return stepped,
+                Err(why) => return Stepped::not_run(why),
             }
         }
     }
 
     fn answers(&self, stepped: &Stepped) -> bool {
         *lock(&LAST) = Some(stepped.clone());
-        stepped.has_run && (self.answer)()
+        (self.host.answer)()
     }
 
+    fn has_another(&self) -> Result<bool, String> {
+        crate::trial_mark("between two steps");
+        if !(self.host.wait)() {
+            return Ok(false);
+        }
+        if self.count.get() >= MOST_STEPS || self.began.elapsed() > LONGEST {
+            return Err("this process has served for long enough; start another one".to_string());
+        }
+        Ok(true)
+    }
+
+    /// It returns only if something goes wrong.
     fn serve_from_what_is_held(self: Rc<Self>, mut shape: Shape, came: ToLoad) -> String {
-        let folder = match new_folder_in(&own_folder()) {
+        let folder = match self.folders.for_loading() {
             Ok(it) => it,
             Err(why) => return why.to_string(),
         };
@@ -350,150 +437,118 @@ impl Steps {
     /// Returns in a copy. Here it answers each step, and waits for the next.
     fn next_copy(&self) -> InACopy {
         let mut stepped = last();
-        let start = Start { from_held: true, ..Start::default() };
-        let mut pages = Vec::new();
         loop {
-            let spare = match crate::trial_is_set("TRIAL_NO_SPARE") {
-                true => None,
-                false => match self.copied(&start, Some(&pages)) {
-                    Ok(Side::Here(copy)) => return copy,
-                    Ok(Side::There(spare)) => Some(spare),
-                    Err(why) => end(Stepped::not_run(cannot_copy(&why))),
-                },
+            let start = Start { from_held: true, tells: self.pages.borrow().is_empty() };
+            let spare = match self.copied(start, true) {
+                Ok(Side::Here(copy)) => return copy,
+                Ok(Side::There(spare)) => spare,
+                Err(why) => end(Stepped::not_run(why)),
             };
-            if let Err(why) = self.last_has_ended() {
-                end(Stepped::not_run(why));
-            }
-            crate::trial_mark("between two steps");
-            if !(self.wait)() {
+            let outcome = self.last_has_ended().and_then(|()| self.has_another()).and_then(|it| match it {
                 // (without its word, the spare ends)
-                break;
-            }
-            match self.one(start.clone(), spare) {
-                Went::Here(copy) => return copy,
-                Went::There(it, _) => stepped = it,
-            }
+                false => end(stepped.clone()),
+                true => spare.begins(),
+            });
+            stepped = match outcome.and_then(|spare| self.outcome(spare)) {
+                Ok((stepped, _)) => stepped,
+                Err(why) => end(Stepped::not_run(why)),
+            };
             if !self.answers(&stepped) {
-                break;
-            }
-            if !crate::trial_is_set("TRIAL_NO_PAGES") {
-                pages = self.pages_of_the_last();
+                end(stepped);
             }
         }
-        end(stepped)
     }
 
-    /// What the copy wrote that answered last. It says so after its answer, so nobody waits for that.
-    fn pages_of_the_last(&self) -> Vec<(u64, u64)> {
-        let mut last = self.last.borrow_mut();
-        let Some(Copied { number, pages, .. }) = &mut *last else {
-            return Vec::new();
-        };
-        // It is a hint, and may be missing.
-        let bytes = read_all(pages, *number, STUCK_AFTER).unwrap_or_default();
-        let numbers = Vec::from_iter(bytes.as_chunks().0.iter().map(|it| u64::from_le_bytes(*it)));
-        numbers.as_chunks().0.iter().map(|&[from, to]| (from, to)).collect()
-    }
-
-    /// The answer went out before the copy ended. If it doesn't end well, nothing more is believed here.
+    /// The answer went out while the copy was ending.
     fn last_has_ended(&self) -> Result<(), String> {
-        let Some(Copied { number, .. }) = self.last.take() else {
+        let Some(Copied { number, folder, .. }) = self.last.take() else {
             return Ok(());
         };
-        // (its pipes are closed here, so it waits for no reader)
-        match wait_for(number) {
+        let ended_well = wait_for(number);
+        _ = std::fs::remove_dir_all(folder);
+        match ended_well {
             true => Ok(()),
-            false => Err("the copy that gave the last answer had a fault after it; check again".to_string()),
+            false => Err("the copy that gave the last answer didn't end as it should".to_string()),
         }
     }
 
-    /// Runs one step, if need be once more from another start.
-    fn one(&self, mut start: Start, mut spare: Option<Copied>) -> Went {
-        loop {
-            crate::trial_mark("asked for");
-            let spare = spare.take().and_then(|it| match it.go.as_ref().map(|mut go| go.write_all(&[1])) {
-                Some(Ok(())) => Some(it),
-                // It ended while it waited.
-                _ => {
-                    wait_for(it.number);
-                    None
-                }
-            });
-            let copied = spare.map_or_else(|| self.copied(&start, None), |it| Ok(Side::There(it)));
-            let mut copy = match copied {
-                Err(why) => return Went::There(Stepped::not_run(cannot_copy(&why)), None),
-                Ok(Side::Here(copy)) => return Went::Here(copy),
-                Ok(Side::There(it)) => it,
-            };
-            let bytes = read_all(&mut copy.from, copy.number, STUCK_AFTER);
-            crate::trial_mark("the copy's answer is here");
-            let said = bytes.ok().and_then(|it| Said::read(&it));
-            let said = match said {
-                Some(Said::Ended(..)) => {
-                    *self.last.borrow_mut() = Some(copy);
-                    said
-                }
-                said => {
-                    let ended_well = wait_for(copy.number);
-                    said.filter(|_| ended_well)
-                }
-            };
-            let why = match said {
-                Some(Said::Ended(stepped, was_from_held, came)) => {
-                    FROM_HELD.fetch_add(usize::from(was_from_held), Ordering::Relaxed);
-                    return Went::There(stepped, came);
-                }
-                Some(Said::Again(after)) if start.earlier.len() < 3 => {
-                    start.earlier.push(after);
-                    continue;
-                }
-                Some(Said::OnItsOwn(why)) => why,
-                _ => "its copy of the process that holds the library broke off".to_string(),
-            };
-            if !start.from_held {
-                return Went::There(Stepped::not_run(why), None);
-            }
-            note(&format!("this step begins again from nothing: {why}"));
-            start = Start::default();
-        }
-    }
-
-    /// A spare one makes these pages its own.
-    fn copied(&self, start: &Start, spare: Option<&[(u64, u64)]>) -> std::io::Result<Side> {
-        let ((from, to), (pages, to_pages)) = (std::io::pipe()?, std::io::pipe()?);
-        let (go, to_go) = spare.map(|_| std::io::pipe()).transpose()?.unzip();
-        let Some(number) = self.sleepers.copy()? else {
-            // (as long as it had an end of its own to write to, a spare wouldn't see that nobody else has one)
-            drop((from, pages, to_go, self.last.take()));
-            *lock(&GO) = go;
-            if let Some(pages) = spare {
-                crate::trial_mark("spare: begins");
-                let given = makes_own(pages);
-                crate::trial_mark(&format!("spare: has {} KiB in {} places", given >> 10, pages.len()));
-            }
-            return Ok(Side::Here(InACopy::begin(self.step, start.clone(), to, to_pages)));
+    /// Waits for what a copy says. If its step has passed, puts the result in its place.
+    ///
+    /// The host answers after this. By then the copy has written and closed all of its files and has nothing left to do but to end.
+    fn outcome(&self, mut copy: Copied) -> Result<(Stepped, Option<ToLoad>), String> {
+        let first_look = self.clear().and_then(|()| self.key.look());
+        crate::trial_mark("looked at the library, beside the copy");
+        let bytes = read_all(&mut copy.from, copy.number, STUCK_AFTER);
+        crate::trial_mark("the copy's answer is here");
+        let Some(said) = bytes.ok().and_then(|it| Said::read(&it)) else {
+            _ = wait_for(copy.number);
+            return Err("the copy of the process that ran this step broke off".to_string());
         };
-        Ok(Side::There(Copied { number, from, pages, go: to_go }))
+        let folder = copy.folder.clone();
+        *self.last.borrow_mut() = Some(copy);
+        if !said.stepped.has_run {
+            return Err(said.stepped.said);
+        }
+        first_look?;
+        self.key.look()?;
+        crate::trial_mark("looked at the library again");
+        if said.stepped.is_ok {
+            let cannot = |why| format!("can't put the step's result in its place: {why}");
+            self.folders.put_in_place(&folder).map_err(cannot)?;
+        }
+        crate::trial_mark("the result is in its place");
+        FROM_HELD.fetch_add(usize::from(said.was_from_held), Ordering::Relaxed);
+        if !said.pages.is_empty() {
+            *self.pages.borrow_mut() = said.pages;
+        }
+        Ok((said.stepped, said.came))
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        self.folders.clear().map_err(|why| format!("can't remove the last step's result: {why}"))
+    }
+
+    fn copied(&self, start: Start, is_spare: bool) -> Result<Side, String> {
+        let cannot = |why: std::io::Error| format!("this process can't copy itself: {why}");
+        self.count.set(self.count.get() + 1);
+        let folder = self.folders.for_step(self.count.get()).map_err(cannot)?;
+        let (from, to) = std::io::pipe().map_err(cannot)?;
+        let (go, to_go) = is_spare.then(std::io::pipe).transpose().map_err(cannot)?.unzip();
+        let Some(number) = self.sleepers.copy().map_err(cannot)? else {
+            // (as long as it had an end of its own to write to, a spare wouldn't see that nobody else has one)
+            drop((from, to_go, self.last.take()));
+            *lock(&GO) = go;
+            if is_spare {
+                crate::trial_mark("spare: begins");
+                let given = makes_own(&self.pages.borrow());
+                crate::trial_mark(&format!("spare: has {} KiB of its own", given >> 10));
+            }
+            if self.folders.begin(&folder).is_err() || STEP_FOLDER.set(folder).is_err() {
+                exit_now(1);
+            }
+            crate::trial_mark("copy: has antt's files");
+            return Ok(Side::Here(InACopy::begin(self.host, start, to)));
+        };
+        Ok(Side::There(Copied { number, from, go: to_go, folder }))
     }
 }
 
-fn cannot_copy(why: &std::io::Error) -> String {
-    format!("it can't copy itself: {why}")
-}
-
-fn note(what: &str) {
-    // Nobody is left to tell if this fails.
-    _ = writeln!(std::io::stderr(), "note: {what}");
+impl Copied {
+    /// Tells a spare one that there is a step to run.
+    fn begins(self) -> Result<Copied, String> {
+        crate::trial_mark("asked for");
+        match self.go.as_ref().map(|mut it| it.write_all(&[1])) {
+            Some(Ok(())) => Ok(self),
+            _ => {
+                _ = wait_for(self.number);
+                Err("the copy of the process that waited for this step has ended".to_string())
+            }
+        }
+    }
 }
 
 /// How long a copy may use no processor time.
 const STUCK_AFTER: Duration = Duration::from_secs(30);
-
-enum Side {
-    /// This is the copy, in which the step has begun.
-    Here(InACopy),
-    There(Copied),
-}
 
 /// Whether this process is a copy, which ends without tidying up.
 static ENDS_SOON: AtomicBool = AtomicBool::new(false);
@@ -520,17 +575,16 @@ pub(super) fn check(question: Question) -> Result<Report, Question> {
     let Some(asks) = lock(&ASKS).clone() else {
         return Err(question);
     };
+    let refused = |why: &str| Ok(Report(Err(vec![Error::without_location(why.to_string())])));
     if has_not_waited() {
-        return Ok(Report(Err(vec![Error::without_location(NO_WAIT.to_string())])));
+        return refused(NO_WAIT);
     }
-    let mut question = question;
-    if let Some(it) = std::env::var_os("TRIAL_ANTT_THREADS").and_then(|it| it.to_str()?.parse().ok()) {
-        question.2 = it;
+    if STEP_FOLDER.get().is_none_or(|it| !question.1.starts_with(it)) {
+        return refused("a step gave antt a folder that isn't its own");
     }
     let (answers, answer) = channel();
-    let lost = "the thread that has the library ended";
     asks.send((question, answers)).map_err(|it| it.0.0)?;
-    Ok(answer.recv().unwrap_or_else(|_| Report(Err(vec![Error::without_location(lost.to_string())]))))
+    answer.recv().or_else(|_| refused("the thread that has the library ended"))
 }
 
 fn is_a_crates(project: &Project) -> bool {
@@ -549,36 +603,34 @@ struct InACopy {
 
 /// What the copy sends in the end.
 struct Outcome {
-    /// The second is for the pages.
-    to: Mutex<Option<(PipeWriter, PipeWriter)>>,
+    to: Mutex<Option<PipeWriter>>,
+    start: Start,
     was_from_held: AtomicBool,
     came: Mutex<Option<ToLoad>>,
 }
 
 impl Outcome {
-    /// The process ends here. If something goes wrong, the other one sees no whole message.
-    fn send(&self, said: Said) -> ! {
-        let Some((mut to, mut to_pages)) = lock(&self.to).take() else {
+    /// The process ends here, with this as its last deed. If something goes wrong, the other one sees no whole message.
+    fn send(&self, stepped: Stepped) -> ! {
+        let Some(mut to) = lock(&self.to).take() else {
             // The other thread is about to end the process.
             stay()
         };
-        let is_answer = matches!(said, Said::Ended(..));
-        let was_sent = !has_not_waited() && to.write_all(&said.into_bytes()).is_ok();
-        drop(to);
-        if was_sent && is_answer && !crate::trial_is_set("TRIAL_NO_PAGES") {
-            crate::trial_mark("copy: has answered");
-            let pages = own_pages();
-            let bytes = Vec::from_iter(pages.iter().flat_map(|it| [it.0, it.1]).flat_map(u64::to_le_bytes));
-            // It is only a hint.
-            _ = to_pages.write_all(&bytes);
-            crate::trial_mark("copy: has told its pages");
+        if has_not_waited() {
+            exit_now(1);
         }
+        let was_from_held = self.was_from_held.load(Ordering::Relaxed);
+        let pages = if self.start.tells && was_from_held { own_pages() } else { Vec::new() };
+        let came = lock(&self.came).take();
+        let was_sent = to.write_all(&Said { stepped, was_from_held, came, pages }.into_bytes()).is_ok();
+        // The other one goes on when this closes. Nothing is left to do here but to end.
+        drop(to);
         exit_now(u8::from(!was_sent))
     }
 }
 
 impl InACopy {
-    fn begin(step: Step, start: Start, to: PipeWriter, to_pages: PipeWriter) -> InACopy {
+    fn begin(host: Host, start: Start, to: PipeWriter) -> InACopy {
         crate::trial_mark("copy: begins");
         ENDS_SOON.store(true, Ordering::Relaxed);
         if !has_not_waited() {
@@ -588,22 +640,20 @@ impl InACopy {
         let (asks, questions) = channel();
         *lock(&ASKS) = Some(asks);
         let outcome = Arc::new(Outcome {
-            to: Mutex::new(Some((to, to_pages))),
+            to: Mutex::new(Some(to)),
+            start,
             was_from_held: AtomicBool::new(false),
             came: Mutex::new(None),
         });
         let theirs = outcome.clone();
         let run = move || {
-            step();
+            (host.step)();
             crate::trial_mark("copy: its step has ended");
-            let Some(stepped) = lock(&LAST).take() else {
-                // A step that says nothing counts as one that broke off.
-                exit_now(1)
-            };
-            let came = lock(&theirs.came).take();
-            theirs.send(Said::Ended(stepped, theirs.was_from_held.load(Ordering::Relaxed), came))
+            // A step that says nothing counts as one that broke off.
+            let stepped = lock(&LAST).take().unwrap_or_else(|| exit_now(1));
+            theirs.send(stepped)
         };
-        if Builder::new().spawn(run).is_err() {
+        if Builder::new().stack_size(host.stack_bytes).spawn(run).is_err() {
             exit_now(1);
         }
         InACopy { start, questions, outcome, asker: RefCell::new(None) }
@@ -623,7 +673,7 @@ impl InACopy {
     }
 
     fn answer_from_nothing(&self, (project, cache, threads): Question) -> Report {
-        let tells = self.start.tells_what_came && is_a_crates(&project);
+        let tells = self.start.tells && !self.start.from_held && is_a_crates(&project);
         let outcome = self.outcome.clone();
         report_of(move |stack| {
             let mut run = Run::new(project, cache, threads, stack)?;
@@ -648,7 +698,6 @@ impl InACopy {
         let (project, cache, threads) = question;
         let begun = Run::new(project, cache, threads, stack).and_then(|mut run| {
             crate::trial_mark("facade: a run");
-            self.start.earlier.iter().try_for_each(|it| run.goes_on(*it))?;
             let begun = run.begin()?;
             Ok((run, begun))
         });
@@ -668,18 +717,21 @@ impl InACopy {
     fn ends_first_job<E: ToString>(&self, mut run: Run, mut attempt: Attempt, served: Result<Served, E>) -> ! {
         crate::trial_mark("facade: antt has checked");
         let found = match served {
-            Ok(Served::OnItsOwn(why)) => self.outcome.send(Said::OnItsOwn(why)),
+            Ok(Served::OnItsOwn(why)) => {
+                self.outcome.send(Stepped::not_run(format!("what this process holds can't serve this step: {why}")))
+            }
             Err(refused) => Err(vec![Error::without_location(refused.to_string())]),
             Ok(Served::Checked(checked)) => {
                 attempt.checked = FreedAside(Some(*checked));
                 let ended = run.noted(attempt);
-                match run.intact().and(ended) {
-                    Err(errors) => Err(errors),
-                    Ok(attempt) => match run.after(&attempt) {
-                        Some(after) => self.outcome.send(Said::Again(after)),
-                        None => finish(run, attempt),
-                    },
-                }
+                run.intact().and(ended).and_then(|attempt| match run.after(&attempt) {
+                    // As in any process, a second attempt begins from nothing.
+                    Some(after) => {
+                        run.prepare(after, attempt)?;
+                        run.to_the_end(|_| {})
+                    }
+                    None => finish(run, attempt),
+                })
             }
         };
         self.outcome.was_from_held.store(true, Ordering::Relaxed);
@@ -691,12 +743,12 @@ impl InACopy {
 }
 
 /// What a copy sends: a hash of the rest, and then that.
-enum Said {
-    /// How the step ended, whether it had a check that went on from what is loaded, and what antt loaded.
-    Ended(Stepped, bool, Option<ToLoad>),
-    /// Another attempt is due, in a copy that begins like this one.
-    Again(After),
-    OnItsOwn(String),
+struct Said {
+    stepped: Stepped,
+    /// Whether it had a check that went on from what is loaded.
+    was_from_held: bool,
+    came: Option<ToLoad>,
+    pages: Pages,
 }
 
 const HASH_LENGTH: usize = 32;
@@ -705,54 +757,43 @@ impl Said {
     fn into_bytes(self) -> Vec<u8> {
         let mut bytes = vec![0; HASH_LENGTH];
         let into = &mut bytes;
-        match self {
-            Said::Ended(stepped, was_from_held, came) => {
-                into.extend([0, u8::from(stepped.is_ok), u8::from(was_from_held), u8::from(came.is_some())]);
-                put(into, stepped.said.as_bytes());
-                let came = came.unwrap_or_default();
-                put_all(into, &came.modules);
-                put_all(into, &came.opened);
-                put_all(into, &Vec::from_iter(came.items.iter().map(|it| it.0.clone())));
-                put_all(into, &Vec::from_iter(came.items.iter().map(|it| it.1.clone())));
-                put_all(into, &came.bodies);
-            }
-            Said::Again(after) => into.extend([1, after as u8]),
-            Said::OnItsOwn(why) => {
-                into.push(2);
-                put(into, why.as_bytes());
-            }
-        }
+        let Said { stepped, was_from_held, came, pages } = self;
+        into.extend([stepped.has_run, stepped.is_ok, was_from_held, came.is_some()].map(u8::from));
+        put(into, stepped.said.as_bytes());
+        let came = came.unwrap_or_default();
+        put_all(into, &came.modules);
+        put_all(into, &came.opened);
+        put_all(into, &Vec::from_iter(came.items.iter().map(|it| it.0.clone())));
+        put_all(into, &Vec::from_iter(came.items.iter().map(|it| it.1.clone())));
+        put_all(into, &came.bodies);
+        into.extend(pages.iter().flat_map(|it| [it.0, it.1]).flat_map(u64::to_le_bytes));
         let hash = Sha256::digest(&bytes[HASH_LENGTH..]).0;
         bytes[..HASH_LENGTH].copy_from_slice(&hash);
         bytes
     }
 
     fn read(bytes: &[u8]) -> Option<Said> {
-        let (hash, rest) = bytes.split_at_checked(HASH_LENGTH)?;
+        let (hash, mut rest) = bytes.split_at_checked(HASH_LENGTH)?;
         if Sha256::digest(rest).0 != *hash {
             return None;
         }
-        let (kind, mut rest) = rest.split_first()?;
         let from = &mut rest;
-        let said = match kind {
-            0 => {
-                let [is_ok, was_from_held, has_come] = *from.split_off(..3)?.first_chunk()?;
-                let said = String::from_utf8(take(from)?.to_vec()).ok()?;
-                let (modules, opened) = (take_all(from)?, take_all(from)?);
-                let items = take_all(from)?.into_iter().zip(take_all(from)?).collect();
-                let came = ToLoad { modules, opened, items, bodies: take_all(from)? };
-                let stepped = Stepped { has_run: true, is_ok: is_ok == 1, said };
-                Said::Ended(stepped, was_from_held == 1, (has_come == 1).then_some(came))
-            }
-            1 => {
-                let after = from.split_off_first()?;
-                let all = [After::ErrorsInLayers, After::ErrorsWithFewMounts, After::AcceptedOverFiles];
-                Said::Again(all.into_iter().find(|it| *it as u8 == *after)?)
-            }
-            2 => Said::OnItsOwn(String::from_utf8(take(from)?.to_vec()).ok()?),
-            _ => return None,
+        let [has_run, is_ok, was_from_held, has_come] = from.split_off(..4)?.first_chunk()?.map(|it| it == 1);
+        let said = String::from_utf8(take(from)?.to_vec()).ok()?;
+        let (modules, opened) = (take_all(from)?, take_all(from)?);
+        let items = take_all(from)?.into_iter().zip(take_all(from)?).collect();
+        let came = ToLoad { modules, opened, items, bodies: take_all(from)? };
+        let (pages, []) = rest.as_chunks::<16>() else {
+            return None;
         };
-        rest.is_empty().then_some(said)
+        let number = |it: &[u8]| Some(u64::from_le_bytes(*it.first_chunk()?));
+        let pages = pages.iter().map(|it| Some((number(it)?, number(&it[8..])?)));
+        Some(Said {
+            stepped: Stepped { has_run, is_ok, said },
+            was_from_held,
+            came: has_come.then_some(came),
+            pages: pages.collect::<Option<_>>()?,
+        })
     }
 }
 
@@ -791,7 +832,8 @@ mod tests {
     /// What [`Outcome::send`] writes, and then what [`Said::read`] makes of it after `harm`.
     fn read_after(harm: impl FnOnce(&mut Vec<u8>)) -> Option<Said> {
         let stepped = Stepped { has_run: true, is_ok: true, said: "how it ended".to_string() };
-        let mut bytes = Said::Ended(stepped, true, None).into_bytes();
+        let said = Said { stepped, was_from_held: true, came: None, pages: vec![(4096, 8192)] };
+        let mut bytes = said.into_bytes();
         harm(&mut bytes);
         Said::read(&bytes)
     }
@@ -799,7 +841,9 @@ mod tests {
     #[test]
     fn a_report_is_read_whole_or_not_at_all() {
         let whole = read_after(|_| {});
-        assert!(matches!(whole, Some(Said::Ended(it, true, None)) if it.is_ok && it.said == "how it ended"));
+        assert!(whole.is_some_and(|it| {
+            it.was_from_held && it.came.is_none() && it.pages == [(4096, 8192)] && it.stepped.is_ok && it.stepped.said == "how it ended"
+        }));
         let mut length = 0;
         read_after(|it| length = it.len());
         for at in 0..length {

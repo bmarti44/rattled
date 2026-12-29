@@ -103,7 +103,10 @@ jobs:
           sudo apt-get install -qq -y time linux-tools-common "linux-tools-$(uname -r)" > /dev/null
           sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.perf_event_mlock_kb=65536
           lscpu | grep 'Model name'
-          python3 -I trial/loop.py old rattle small medium 2>&1 | tee said
+          sudo apt-get install -qq -y strace > /dev/null
+          python3 -I trial/wide.py old rattle 2>&1 | tee said || failed=1
+          python3 -I trial/loop.py old rattle small medium 2>&1 | tee -a said
+          [ -z "$failed" ]
 
       - name: Keep what it said
         if: always()

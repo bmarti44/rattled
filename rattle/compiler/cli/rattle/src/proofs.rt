@@ -373,6 +373,27 @@ static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
 fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
+    disk::remove_old_output(arguments.output)?;
+    // What is held isn't read again, so nothing may be read before antt has looked at it.
+    for word in &arguments.logic {
+        antt::watch(name_and_path(word)?.1);
+    }
+    for files in &[
+        &arguments.interfaces,
+        &arguments.codegen_interfaces,
+        &arguments.contracts,
+        &arguments.records,
+    ] {
+        for path in files.iter() {
+            antt::watch(path);
+        }
+    }
+    for &path in &[arguments.logic_hashes, arguments.checked_logic, arguments.image] {
+        if let Some(path) = path {
+            antt::watch(path);
+        }
+    }
+
     let (prover, known) = start(arguments)?;
     let below = read_below(arguments, pool)?;
     let lower = read_contracts(arguments, &known, pool)?;
@@ -395,11 +416,17 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     // A process with other threads makes no copy of itself.
     pool.dismiss_workers();
-    match antt::serve(run_step, answer_step, wait_for_step) {
+    match antt::serve(
+        run_step,
+        answer_step,
+        wait_for_step,
+        arguments.output,
+        limits::WORKER_STACK_BYTES,
+    ) {
         antt::Stepped::Ran(Ok(())) => Ok(()),
         antt::Stepped::Ran(Err(_)) => Err(String::from("error: the last check failed")),
         antt::Stepped::Lost(why) => {
-            Err(format!("error: this process can't go on with `--incremental`: {why}"))
+            Err(format!("error: `--incremental` ends here, with no answer to the last step: {why}"))
         }
     }
 }
@@ -415,7 +442,7 @@ fn step_from(kept: Option<Kept>) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
     let Some(Kept {
-        prover,
+        mut prover,
         known,
         below,
         lower,
@@ -425,20 +452,20 @@ fn step_from(kept: Option<Kept>) -> Result<(), String>
     else {
         return Err(String::from("error: internal: nothing is kept for this step"));
     };
+    let Some(folder) = antt::step_folder() else {
+        return Err(String::from("error: internal: this step has no folder"));
+    };
+    let output = format!("{folder}/output");
+    prover.use_cache(&format!("{output}.cache"));
     let words = crate::words()?;
     let mut arguments = Arguments::parse(&words)?;
+    arguments.output = &output;
     arguments.threads = Some(threads);
     let pool = Pool::new(threads);
     let session = begin_over(&arguments, &below);
 
-    // Nothing above has read a source or changed a file.
+    // Nothing above has read a source.
     antt::wait_for_job();
-    disk::remove_old_output(arguments.output)?;
-    if antt::trial_is_set("TRIAL_OWN_PROJECT") {
-        let begun = prover.begin_library(&lower.contracts, &lower.interfaces, arguments.is_trial);
-        antt::trial_mark("a project of its own");
-        return check_once(&arguments, (&prover, &known), &below, session, Some((lower, begun)), &pool);
-    }
     check_once(&arguments, (&prover, &known), &below, session, Some((lower, begun)), &pool)
 }
 

@@ -52,11 +52,16 @@ impl Sleepers {
     /// If there is another thread, if a named one isn't asleep at its place, or if the system makes no copy.
     pub fn copy(&self) -> std::io::Result<Option<u32>> {
         self.are_alone()?;
+        let own = std::process::id();
         // SAFETY: the process has this thread and the named ones, and nobody can start another meanwhile. This one is inside no
         // lock. Each named one sleeps where it slept when the host named it, which `new` asks to be no place inside a lock, and
         // only this thread can wake it.
         match unsafe { libc::fork() } {
             -1 => Err(std::io::Error::last_os_error()),
+            0 => {
+                ends_with(own);
+                Ok(None)
+            }
             pid => Ok(u32::try_from(pid).ok().filter(|&it| it > 0)),
         }
     }
@@ -89,6 +94,19 @@ impl Sleepers {
             }
         }
         Ok(())
+    }
+}
+
+/// Has the system end this copy when the thread that made it ends, and so with the process `parent`.
+#[cfg(target_os = "linux")]
+fn ends_with(parent: u32) {
+    // SAFETY: neither call touches memory of ours. If the parent has ended before the first took hold, the second shows it.
+    let has_parent = unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == 0
+            && libc::getppid().cast_unsigned() == parent
+    };
+    if !has_parent {
+        crate::exit_now(1);
     }
 }
 
@@ -150,7 +168,7 @@ fn threads() -> std::io::Result<Vec<u32>> {
 ///
 /// # Errors
 ///
-/// If the copy was stuck, or nothing more can be read.
+/// If the copy was stuck, or nothing more can be read. It is ended then.
 #[cfg(target_os = "linux")]
 pub fn read_all(
     from: &mut std::io::PipeReader,
@@ -175,7 +193,10 @@ pub fn read_all(
                 Ok(0) => return Ok(all),
                 Ok(count) => all.extend_from_slice(&some[..count]),
                 Err(why) if why.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(why) => return Err(why),
+                Err(why) => {
+                    end(pid);
+                    return Err(why);
+                }
             }
             since = Instant::now();
             continue;
@@ -184,11 +205,16 @@ pub fn read_all(
         if now.is_none() || now != used {
             (used, since) = (now, Instant::now());
         } else if since.elapsed() >= at_most {
-            // SAFETY: the copy is a child that nobody has waited for yet, so the number is still its own.
-            unsafe { libc::kill(pid.cast_signed(), libc::SIGKILL) };
+            end(pid);
             return Err(std::io::ErrorKind::TimedOut.into());
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn end(pid: u32) {
+    // SAFETY: the copy is a child that nobody has waited for yet, so the number is still its own.
+    unsafe { libc::kill(pid.cast_signed(), libc::SIGKILL) };
 }
 
 /// There is no copy to read from ([`Sleepers::copy`]).

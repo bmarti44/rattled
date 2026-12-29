@@ -108,11 +108,7 @@ class Session:
 
 
 WAYS = {
-    "as before": ["TRIAL_NO_SPARE", "TRIAL_NO_PAGES"],
-    "with a spare copy": ["TRIAL_NO_PAGES"],
-    "with a spare copy and its pages": [],
-    "with both, and one thread in antt": ["TRIAL_ANTT_THREADS"],
-    "as before, and one thread in antt": ["TRIAL_NO_SPARE", "TRIAL_NO_PAGES", "TRIAL_ANTT_THREADS"],
+    "the session": [],
 }
 
 
@@ -272,8 +268,7 @@ def main():
     isolation(*programs["proofs"])
     for name in PROGRAMS:
         print(f"== {name}: {len(texts[name].splitlines())} lines", flush=True)
-        ways = list(WAYS) if name == "small" else ["as before", "with a spare copy and its pages"] if name == "medium" else ["with a spare copy and its pages"]
-        for way in ways:
+        for way in WAYS:
             print(f" --- {way}")
             os.environ.update(dict.fromkeys(WAYS[way], "1"))
             for threads in (4, 1):

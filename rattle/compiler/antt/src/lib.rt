@@ -74,15 +74,35 @@ pub enum Stepped {
 /// ended.
 ///
 /// This process keeps what antt loads of the libraries that it was given to hold ([`Project::hold`]), and each step's first check
-/// goes on from that. All else that a step does ends with its copy. The three run on another thread than the caller's.
+/// goes on from that. All else that a step does ends with its copy, but for what it writes in its folder ([`step_folder`]): if it
+/// passes, that comes to `output` and `output.cache`. It runs on a thread with a stack of `stack_bytes`.
+///
+/// If a file has changed that [`watch`] was told of, or anything goes wrong with a copy, there is no answer and no further step.
 pub fn serve(
     step: extern "C" fn(),
     answer: extern "C" fn() -> bool,
     wait: extern "C" fn() -> bool,
+    output: &str,
+    stack_bytes: usize,
 ) -> Stepped
     panics_only_if { AnttMayPanic }
 {
-    stepped(&facade::serve(step, answer, wait))
+    stepped(&facade::serve(step, answer, wait, output, stack_bytes))
+}
+
+/// Names a file, or a folder of them, that this process reads for what it is to hold. Call it before reading any.
+pub fn watch(path: &str)
+    panics_only_if { AnttMayPanic }
+{
+    facade::watch(path)
+}
+
+/// Where a step writes `output`, and gives antt `output.cache`.
+pub fn step_folder() -> Option<String>
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    positions::strings(&facade::step_folder()).pop()
 }
 
 /// How the last step ended, for `answer`.
@@ -93,7 +113,7 @@ pub fn last_step() -> Stepped
     stepped(&facade::last())
 }
 
-/// A step calls this before it reads anything of its crate, or changes a file. The copy that it runs in may have been made before
+/// A step calls this before it reads anything of its crate. The copy that it runs in may have been made before
 /// there was something to do, and then waits here.
 pub fn wait_for_job()
     panics_only_if { AnttMayPanic }

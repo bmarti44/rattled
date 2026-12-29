@@ -506,6 +506,9 @@ impl<'a> Arguments<'a> {
         if self.is_incremental && !matches!(self.step, Step::Build | Step::Theorem) {
             return Err(String::from("error: no step but `build` and `theorem` takes `--incremental`"));
         }
+        if self.is_incremental && matches!(self.step, Step::Theorem) && self.tests == Tests::Kept {
+            return Err(String::from("error: `theorem` takes `--incremental` or `--tests`, and not both"));
+        }
         Ok(())
     }
 
