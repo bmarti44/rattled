@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Build an edited compiler on a Mac. Its programs run here, and the proofs still run on Linux."""
 
+import contextlib
 import os
 import platform
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -80,6 +82,24 @@ def step(command, cwd, env):
     return None
 
 
+@contextlib.contextmanager
+def workspace():
+    """Remove even read-only Bazel outputs without changing the files to which they link."""
+    with tempfile.TemporaryDirectory() as folder:
+        scratch = resolved(Path(folder))
+        try:
+            yield scratch
+        finally:
+            # On Python 3.9, TemporaryDirectory can chmod the target of a link it can't unlink.
+            # Give the owner write access to the enclosing directories first. Leave all links alone.
+            for parent, folders, _ in os.walk(scratch, followlinks=False):
+                for name in folders:
+                    child = Path(parent, name)
+                    mode = child.lstat().st_mode
+                    if stat.S_ISDIR(mode) and mode & 0o700 != 0o700:
+                        child.chmod(mode | 0o700)
+
+
 def check(tree):
     """Only ./dev check --mac-compiler asks for this. It runs code of the checkout, so only use it on a trusted change."""
     if sys.platform != "darwin" or platform.machine() != "arm64":
@@ -87,14 +107,13 @@ def check(tree):
     failures = []
     try:
         seed = tree.root / "rattle/build/rattle"
-        if seed.is_symlink():
+        if seed.is_symlink() and seed.exists():
             seed = resolved(seed)
         library = seed.with_name("rattle.dylib")
         if not seed.is_file() or not os.access(seed, os.X_OK) or not library.is_file():
             return ["--mac-compiler needs an executable rattle/build/rattle and its rattle.dylib beside it"]
         # whole.sh installs the new pair, and the tests of programs edit the build rules. Both act only on the copy.
-        with tempfile.TemporaryDirectory() as scratch:
-            scratch = resolved(Path(scratch))
+        with workspace() as scratch:
             folder = scratch / "checkout"
             build = folder / "rattle/build"
             whole = folder / "rattle/targets/aarch64-macos/tests/whole.sh"

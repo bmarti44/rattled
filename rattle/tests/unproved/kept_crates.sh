@@ -2,6 +2,8 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
+# On a Mac, as in the native test job, put Homebrew Bash and GNU coreutils first on PATH.
+
 # Checks a dev build with `--disk-cache=on`, which takes each crate that hasn't changed from the user's cache. After each
 # edit it has to give the program, the messages and the files that a build with an empty cache gives. What it prints and
 # what its program does have to be those of a build without a cache. Each case says how often the build may run, and which

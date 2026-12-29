@@ -101,6 +101,9 @@ class Compiler(unittest.TestCase):
 
     def test_all_steps_use_the_same_temporary_output_base(self):
         bases = []
+        original = self.home / "read-only"
+        original.write_bytes(b"outside")
+        original.chmod(0o444)
 
         def run(command, *, env, **_):
             wrapper = Path(shutil.which("bazelisk", path=env["PATH"]))
@@ -118,6 +121,7 @@ class Compiler(unittest.TestCase):
                 package.mkdir(parents=True)
                 (package / "data").write_bytes(b"read only")
                 (package / "data").chmod(0o444)
+                (package / "link").symlink_to(original)
                 package.chmod(0o555)
                 package.parent.chmod(0o555)
             if command[-1] == "1/1":
@@ -143,6 +147,8 @@ class Compiler(unittest.TestCase):
         self.assertEqual(bases, [bases[0]] * 5 + [bases[-1]] * 5)
         self.assertNotEqual(bases[0], bases[-1])
         self.assertTrue(self.host.exists())
+        self.assertEqual(original.stat().st_mode & 0o777, 0o444)
+        self.assertEqual(original.read_bytes(), b"outside")
 
     def test_a_missing_bazelisk(self):
         with mock.patch.dict(os.environ, {}, clear=True):
@@ -215,6 +221,8 @@ class Compiler(unittest.TestCase):
         self.assertIn("out of the copy", self.invoke(self.fail)[0])
         (self.seed / "rattle.dylib").unlink()
         self.assertIn("rattle.dylib", self.invoke(self.fail)[0])
+        (self.seed / "rattle").unlink()
+        self.assertIn("needs an executable", self.invoke(self.fail)[0])
 
     def test_only_on_request_and_after_the_rules(self):
         with (
