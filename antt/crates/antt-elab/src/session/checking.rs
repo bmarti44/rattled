@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a list's names are put together only where one is needed.
 
 //! The checking loop. It keeps the import graph and the order, chooses the module whose turn comes, and does those steps of a module's task ([`super::task`]) that need the graph or the cache.
 
@@ -453,7 +454,7 @@ impl Meant {
     }
 }
 
-/// For each of `items`, which come by module, those of `parts` that have it, by their places, with what they state of it.
+/// For each of `items`, which come by module, those of `parts` that have it, by their places, with what they state of it. An item is a module and what follows that in the item's name.
 fn stated_in<'a, T>(
     parts: &'a [&crate::carried::shelf::Index<'_>],
     items: &'a [(&str, &str)],
@@ -462,15 +463,14 @@ fn stated_in<'a, T>(
     items.chunk_by(|a, b| a.0 == b.0).flat_map(move |items| {
         let of = items[0].0;
         // (a name under two modules begins with both and a dot)
-        let lie_under =
-            (items.iter()).all(|it| crate::scope::ModuleExports::seen_whole_from(of, it.1));
+        let lie_under = (items.iter()).all(|it| it.1.is_empty() || it.1.starts_with('.'));
         let may_have = (parts.iter().enumerate())
             .filter(|(_, it)| !lie_under || one_holds_the_other(it.module, of));
         let mut near = Vec::from_iter(may_have.map(|(at, it)| (at, it, 0)));
         (items.iter()).map(move |it| {
             let state =
                 |(at, part, near): &mut (usize, &&crate::carried::shelf::Index<'_>, usize)| {
-                    Some((*at, part.states(it.1, near)?))
+                    Some((*at, part.states_listed(it.0, it.1, near)?))
                 };
             of_those(&mut near.iter_mut().filter_map(state))
         })
@@ -482,6 +482,30 @@ fn first_to_state(
     items: &[(&str, &str)],
 ) -> Vec<Option<antt_text::hash::Digest>> {
     stated_in(parts, items, |those| Some(those.next()?.1)).collect()
+}
+
+/// An item's name in a list, which has the item's module beside it.
+enum Named<'a> {
+    Whole(String),
+    /// What follows the module's name.
+    Behind(&'a str),
+}
+
+impl Named<'_> {
+    /// The two parts that [`stated_in`] takes. (A name that does not begin with the module's goes under none.)
+    fn behind<'b>(&'b self, of: &'b str) -> (&'b str, &'b str) {
+        match self {
+            Named::Whole(name) => name.strip_prefix(of).map_or(("", name), |rest| (of, rest)),
+            Named::Behind(rest) => (of, rest),
+        }
+    }
+
+    fn whole(self, of: &str) -> String {
+        match self {
+            Named::Whole(name) => name,
+            Named::Behind(rest) => [of, rest].concat(),
+        }
+    }
 }
 
 /// A part's list, looked up in `large` ahead of its turn.
@@ -524,9 +548,10 @@ impl ListAhead {
         use crate::carried::shelf::Index;
         let index = Index::of(&part.0, &part.1);
         let own = (index.items("")).take_while(|_| index.names() <= Meant::LARGE);
-        let own = own.map(|(name, whole)| (None, index.module, name, whole));
+        let behind = |name: String| std::borrow::Cow::from(name[index.module.len()..].to_string());
+        let own = own.map(|(name, whole)| (None, index.module, behind(name), whole));
         let list = (index.list().enumerate())
-            .map(|(at, (of, rest, whole))| (Some(at), of, [of, rest].concat(), whole));
+            .map(|(at, (of, rest, whole))| (Some(at), of, std::borrow::Cow::from(rest), whole));
         let list = Vec::from_iter(own.chain(list));
         let items = Vec::from_iter(list.iter().map(|it| (it.1, &*it.2)));
         let parts = Vec::from_iter(large.iter().map(|it| Index::of(&it.0, &it.1)));
@@ -538,7 +563,7 @@ impl ListAhead {
             stated_in(&Vec::from_iter(&parts), &items, alone).collect::<Option<_>>()?;
         drop((items, parts));
         let (mut all, mut names, mut last) = (Vec::new(), String::new(), "");
-        for ((listed, of, name, whole), found) in list.into_iter().zip(found) {
+        for ((listed, of, rest, whole), found) in list.into_iter().zip(found) {
             let alike = listed.zip(found.filter(|it| it.1 == whole));
             match (alike, all.last_mut()) {
                 (Some((_, it)), Some(LookedUp::Alike(run, by))) if *by == it.0 && last == of => {
@@ -546,14 +571,15 @@ impl ListAhead {
                 }
                 (Some((at, it)), _) => all.push(LookedUp::Alike(at..at + 1, it.0)),
                 (None, _) => {
+                    let start = names.len();
+                    names.extend([of, &*rest]);
                     all.push(LookedUp::One {
                         listed,
-                        name: names.len()..names.len() + name.len(),
+                        name: start..names.len(),
                         whole,
-                        sum: below::summed(&name),
+                        sum: below::summed(&names[start..]),
                         found,
                     });
-                    names += &name;
                 }
             }
             last = of;
@@ -5543,19 +5569,24 @@ impl<'a> Checking<'a, '_> {
                     (stated.iter().flat_map(|it| &it.own))
                         .map(|(name, it)| (name.clone(), it.whole)),
                 )
-                .map(|(name, whole)| (None, (module.as_str(), name, whole)));
+                .map(|(name, whole)| (None, (module.as_str(), Named::Whole(name), whole)));
             let others = (index.iter().flat_map(Index::list))
-                .map(|(of, rest, whole)| (of, [of, rest].concat(), whole))
+                .map(|(of, rest, whole)| (of, Named::Behind(rest), whole))
                 .chain(
                     (stated.iter().flat_map(|it| &it.beneath))
-                        .map(|it| (&*it.0, it.1.clone(), it.2)),
+                        .map(|it| (&*it.0, Named::Whole(it.1.clone()), it.2)),
                 );
             let all = Vec::from_iter(own.chain(others.map(|it| (here(it.0), it))));
-            let items = Vec::from_iter(all.iter().map(|it| (it.1.0, &*it.1.1)));
+            let items = Vec::from_iter(all.iter().map(|it| it.1.1.behind(it.1.0)));
             let lie = first_to_state(&Vec::from_iter(earlier.iter().chain(&large)), &items);
+            let has_any = !all.is_empty();
             for ((j, (of, name, whole)), lies) in all.into_iter().zip(lie) {
-                hold(j, (of, name.into(), whole), lies, None);
+                // (nothing is asked of it: a large part states it alike, and its module is not here)
+                if lies != Some(whole) || j.flatten().is_some() {
+                    hold(j, (of, name.whole(of).into(), whole), lies, None);
+                }
             }
+            listed |= has_any;
         }
         new.large.extend(part.filter(|_| large.is_some()).cloned());
         let lost = (rests_on.iter().filter(|_| listed))

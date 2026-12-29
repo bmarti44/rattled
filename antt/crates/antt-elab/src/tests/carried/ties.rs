@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a list's names are put together only where one is needed.
 
 //! Each tie of an item, where no other tie would refuse first.
 
@@ -766,6 +767,59 @@ fn a_run_of_a_list_is_left_out_only_where_nothing_is_asked_of_it() {
             .filter(|it| it.0.is_some() || it.3 != Some(it.2));
         assert_eq!(asked, Vec::from_iter(wanted), "{counts} {is_here}");
     }
+}
+
+/// An entry has its module and what follows that in its name. A look-up by the two finds what one by the whole name finds.
+#[test]
+fn an_entry_of_a_list_is_found_as_its_whole_name_is() {
+    let room = Room::new("tie-names");
+    let of = |more: &str| format!("{HEAD}{more}");
+    let aa = vec![
+        ("Aa.Lo", of("\npub record b : Type 0 where\n  pub c : N\n")),
+        (
+            "Aa.Lob",
+            of("\nabbrev pub c : N\nc = z\n\nabbrev pub d : N\nd = c\n"),
+        ),
+        (
+            "Aa.Up",
+            "abbrev pub w : Aa.Lo.N\nw = Aa.Lo.z\n\nabbrev pub v : Aa.Lob.N\nv = Aa.Lob.c\n".into(),
+        ),
+    ];
+    STATEMENTS_ALONE.set(true);
+    SHOWS.set(Some("Aa"));
+    step(&room, "Aa", &["Aa.Up"], vec![("Aa", aa)], &[]);
+    STATEMENTS_ALONE.set(false);
+    SHOWS.set(None);
+    let parts = ["Aa.Lo", "Aa.Lob"].map(|module| {
+        let bytes =
+            std::fs::read(room.0.join(format!("Aa/carried/{module}.oantt"))).expect("carried");
+        crate::carried::as_one(vec![(bytes.into(), 0)]).expect("a part")
+    });
+    let mut found = 0;
+    for part in &parts {
+        let index = crate::carried::shelf::Index::of(&part.0, &part.1);
+        for name in [
+            "Aa.Lo.b.c",
+            "Aa.Lo.b",
+            "Aa.Lo.N",
+            "Aa.Lob.c",
+            "Aa.Lob.d",
+            "Aa.Lob.N",
+            "Aa.Lob",
+            "Aa.Lo.c",
+            "Aa.Lo",
+            "Aa",
+        ] {
+            let whole = index.states(name, &mut 0);
+            found += usize::from(whole.is_some());
+            // (also where it is cut within a name, as no list has it)
+            for (at, _) in name.char_indices().chain([(name.len(), ' ')]) {
+                let (of, rest) = name.split_at(at);
+                assert_eq!(index.states_listed(of, rest, &mut 0), whole, "{of} {rest}");
+            }
+        }
+    }
+    assert!(found >= 6, "{found}");
 }
 
 /// Hands take the shares of files too, each after the files and parts that it needs. One that is refused with items in the kernel reads as on one thread.
