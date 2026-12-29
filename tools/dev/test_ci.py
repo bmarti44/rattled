@@ -1375,9 +1375,8 @@ esac
         }
         conditions = {name: [condition.partition(" #")[0] for condition in found] for name, found in conditions.items()}
         self.assertEqual(conditions, {name: [others.get(name, "${{ !inputs.targets }}")] for name in jobs})
-        # A compiler or an AnTT from other sources would make every test worthless, so the job that a merge waits for compares
-        # both before it looks at the tests, and it isn't started only after them. It never shares a machine with them, since
-        # they run what an earlier run made.
+        # Neither independent build may run anything from an earlier run before it compares the bytes.
+        # A merge waits for both comparisons, even when the test results are already there.
         same = jobs["same-compiler"]
         self.assertIn("    name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}\n", same)
         self.assertRegex(same, r"\n    needs: compiler( #|\n)")
@@ -1388,16 +1387,32 @@ esac
             [
                 "Fail unless each job that this one needs has passed",
                 "Get the commit",
-                "Make the compiler and AnTT again",
+                "Make the compiler again",
                 "Compare the compiler with the one that the tests run with",
-                "Compare AnTT with the one that the tests run with",
-                "Keep the AnTT that this run built",
                 "Wait for the first part of the tests",
             ],
         )
         found = [condition for step in steps.values() for condition in re.findall(r"^        if: (.*?)(?: #|$)", step, re.M)]
-        antt = "needs.compiler.outputs.antt"
-        self.assertEqual(found, ["${{ " + it + " }}" for it in (antt, f"!{antt}", "inputs.machine")])
+        self.assertEqual(found, ["${{ inputs.machine }}"])
+        self.assertIn("run: tools/ci/before_a_merge.py wait", steps["Wait for the first part of the tests"])
+        independent, loading, _ = jobs["macos-std"].partition("      - name: Get its compiler\n")
+        self.assertTrue(loading)
+        self.assertIn("\n    needs: compiler\n", independent)
+        self.assertIn("\n    runs-on: ubuntu-24.04 #", independent)
+        self.assertNotRegex(independent, "download-artifact|continue-on-error|sudo|use-antt|take-compiler|earlier.py")
+        self.assertEqual(
+            re.findall(r"^      - name: (.*)$", independent, re.M),
+            [
+                "Get the commit",
+                "Make AnTT again",
+                "Keep the AnTT that this run built",
+                "Compare AnTT with the one that the tests run with",
+            ],
+        )
+        self.assertEqual(re.findall(r"^        if: (.*?)(?: #|$)", independent, re.M), ["${{ !needs.compiler.outputs.antt }}"])
+        self.assertIn(
+            "      - name: Keep the AnTT that this run built\n        if: ${{ !needs.compiler.outputs.antt }}", independent
+        )
         checks = []
         for name in ("same-compiler", "all-tests"):
             first = jobs[name].partition("    steps:\n")[2].partition("\n\n")[0]
@@ -1440,10 +1455,10 @@ esac
         first = "github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished'"
         self.assertEqual(mode, "${{ " + first + " || '' }}")
         self.assertIn('[ "$(sha256sum < "$RUNNER_TEMP/again/rattle/build/rattle")" = "$SHA256  -" ] ||', same)
-        # So it is with AnTT, which this job builds from its sources whether the others took one or not.
+        # AnTT's independent job builds from source whether the others took one or not.
         self.assertIn('if [ "$MODE" ] && tools/ci/earlier.py "antt-$image" rattle/build antt; then\n', jobs["compiler"])
-        self.assertIn("bazelisk build --noshow_progress @antt_src//:antt\n", same)
-        self.assertIn('/antt)" = "$SHA256  -" ] ||', same)
+        self.assertIn("bazelisk build --noshow_progress @antt_src//:antt\n", independent)
+        self.assertIn('elif [ "$made" = "$SHA256  -" ]; then', independent)
         self.assertNotIn("take-compiler", same)
         self.assertNotIn("use-antt", same)
         # Whoever gets the compiler of the first job checks it before the next step, and nobody unpacks it anywhere else.
@@ -1473,7 +1488,8 @@ esac
     def test_both_rebuilds_have_to_pass_and_match_the_tests(self):
         workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         job = workflow.partition("\n  same-compiler:\n")[2].partition("\n  test:\n")[0]
-        _, build, compiler, antt = [
+        job += workflow.partition("\n  macos-std:\n")[2].partition("      - name: Get its compiler\n")[0]
+        _, build, compiler, make_antt, antt = [
             textwrap.dedent(script) for script in re.findall(r"        run: \|\n((?:          .*\n)+)", job)
         ]
         self.assertIn("          LAST: ${{ needs.compiler.outputs.built_with }}\n", job)
@@ -1506,13 +1522,17 @@ esac
                 done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env=env | options, capture_output=True)
                 return done.returncode
 
-            for bazel, cargo in (("1", "0"), ("0", "1"), ("0", "0")):
+            for bazel, cargo in (("1", "0"), ("0", "1"), ("1", "1"), ("0", "0")):
                 env["RUNNER_TEMP"] = str(root / (bazel + cargo))
-                self.assertEqual(run(build, BAZEL=bazel, CARGO=cargo), int(bazel) + int(cargo))
+                self.assertEqual(run(build, CARGO=cargo), int(cargo))
+                self.assertEqual(run(make_antt, BAZEL=bazel), int(bazel))
             for script, right in ((compiler, b"r"), (antt, b"a")):
                 for content in (right, b"x"):
                     status = run(script, SHA256=hashlib.sha256(content).hexdigest())
                     self.assertEqual(status == 0, right == content)
+            self.assertEqual(run(antt, SHA256=""), 0)
+            (root / "rattle/bazel-bin/external/+antt_src+antt_src/antt").unlink()
+            self.assertNotEqual(run(antt, SHA256=""), 0)
 
     @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
     def test_the_archive_of_antts_tests_on_a_mac(self):
