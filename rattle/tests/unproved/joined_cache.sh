@@ -82,6 +82,31 @@ title='all files deleted'
 rm -rf kept/.cache
 compare 'app low mid up'
 
+# Keep all source text fixed. Only the value of a compiler option changes what the inline body returns.
+title='a value with a second equals sign in an option'
+at[low.more]='#[inline] pub fn adjustment() -> u8 { if env!("MODE") == "a=b" { 2 } else { 7 } }'
+at[app.private]='low::adjustment()'
+options=(--env low/MODE=a=b)
+compare 'app low mid up'
+cp with first_mode
+title='the same option and value, different threads and notes'
+threads=1 options=(--notes --env low/MODE=a=b)
+compare ''
+cmp first_mode with || fail 'requesting notes changed the program'
+title='a new value of the same length'
+threads=4 options=(--env low/MODE=a=c)
+compare 'app low mid up'
+[[ $(does with) != "$(does first_mode)" ]] || fail 'the new value made no difference'
+title='the first value in one word'
+options=(--env=low/MODE=a=b)
+compare 'app low mid up'
+cmp first_mode with || fail 'the spelling of the option changed the program'
+title='the first spelling and value again'
+options=(--env low/MODE=a=b)
+compare ''
+cmp first_mode with || fail 'the earlier code no longer fits'
+at[low.more]= at[app.private]=1 options=(--notes)
+
 # Compare an earlier caller's payload with the one a build of these same sources would write now.
 # Running both in the same cache location keeps the checksums comparable.
 payload() {
