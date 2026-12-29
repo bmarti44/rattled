@@ -69,42 +69,11 @@ jobs:
       actions: read # that workflow asks for it, though it takes nothing from earlier runs in a release
       contents: read
     uses: ./.github/workflows/macos.yml
-
-  # What only a Mac can make: AnTT's programs, and the library that the compiler there writes.
-  pack-macos:
-    needs: macos
-    strategy:
-      matrix:
-        machine: [1, 2]
-    runs-on: macos-15
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: library
-          path: rattle/build
-
-      # `tested` is the compiler that built itself there. Its library was made once, so each of these two makes it again.
-      - name: Make the Mac's part of the release
-        run: |
-          export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
-          mkdir "$RUNNER_TEMP/tested" && mv rattle/build/rattle{,.dylib} "$RUNNER_TEMP/tested"
-          rattle/targets/aarch64-macos/tests/whole.sh library
-          for file in rattle rattle.dylib; do cmp "$RUNNER_TEMP/tested/$file" "rattle/build/$file"; done
-          tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: for-macos-${{ matrix.machine }}
-          path: ${{ runner.temp }}/release
-          retention-days: 3
+    with:
+      version: ${{ inputs.version }}
 
   pack-arm64:
-    needs: [pack, pack-macos]
+    needs: [pack, macos]
     strategy:
       matrix:
         machine: [1, 2]
