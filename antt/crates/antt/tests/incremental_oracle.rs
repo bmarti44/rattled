@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the threads of a test share one list of its edits, and a library is asked once for its usual order.
 
 //! The incremental-checking oracle (cached versus fresh): whatever `antt check` reuses from its
 //! cache after an EDIT — today a whole module's checked artifact (docs/packaging.md §4.3a), later
@@ -122,6 +123,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 // ------------------------------------------------------------------------------- plumbing
 
@@ -773,7 +775,7 @@ struct ModuleFile {
     /// its text as copied, put back after every scenario
     original: String,
     /// kept by the method of the same name
-    resolutions: std::sync::OnceLock<Vec<Resolution>>,
+    resolutions: OnceLock<Vec<Resolution>>,
 }
 
 impl ModuleFile {
@@ -985,22 +987,32 @@ impl Ws {
         snap
     }
 
+    /// Each library that the tree checks, with its modules, their usual order and their imports: asked of a run that writes nothing.
+    fn usual_order(&self) -> Vec<(usize, LibraryChecked)> {
+        (self.project.check_order().into_iter())
+            .filter(|k| self.libs.contains(k))
+            .map(|k| {
+                let usual = antt_elab::session::check_library(&self.project, k, self.opts(None));
+                let name = &self.project.libraries[k].name;
+                (k, usual.unwrap_or_else(|e| panic!("library {name}: {e}")))
+            })
+            .collect()
+    }
+
     /// Checks each library as [`Ws::run_dir`] does, with its modules named to the session in another order ([`Named`]). The session walks the named modules
     /// depth first, imports before importers, so this is another order that the imports allow. Returns the run, and of the pairs of modules that
     /// declare something: how many changed order, and how many there are. (It is written for trees of one checked library: in a second library's session
     /// both runs would load the first's files, which [`compare`] takes for a fault of its caller's.)
-    fn run_dir_named(&self, cache: &Path, how: Named) -> (RunSnap, usize, usize) {
+    /// `usual`: what [`Ws::usual_order`] gave.
+    fn run_dir_named(
+        &self,
+        cache: &Path,
+        how: Named,
+        usual: &[(usize, LibraryChecked)],
+    ) -> (RunSnap, usize, usize) {
         let (mut snap, mut swapped, mut pairs) = (RunSnap::new(), 0, 0);
-        for k in self
-            .project
-            .check_order()
-            .into_iter()
-            .filter(|k| self.libs.contains(k))
-        {
+        for &(k, ref usual) in usual {
             let name = &self.project.libraries[k].name;
-            // (which modules the library has, their usual order and their imports: asked of a run that writes nothing)
-            let usual = antt_elab::session::check_library(&self.project, k, self.opts(None))
-                .unwrap_or_else(|e| panic!("library {name}: {e}"));
             let own: Vec<&str> = (usual.modules.iter())
                 .filter(|m| m.library.is_none())
                 .map(|m| m.name.as_str())
@@ -1120,7 +1132,7 @@ impl Ws {
                         key: key.clone(),
                         own: m.own,
                         original: read(p),
-                        resolutions: std::sync::OnceLock::new(),
+                        resolutions: OnceLock::new(),
                     },
                 );
                 continue;
@@ -1273,6 +1285,40 @@ impl Ws {
             out.extend(candidates(kind, &p, file, rng, &resolutions));
         }
         out
+    }
+
+    /// [`Ws::every_edit`] of each of the kinds, each drawn from its own scenario's numbers. The threads of a test each have a copy of the tree: the first
+    /// that asks makes these for `all`, with the files' paths from its copy, and each thread gets them with the paths in its own.
+    fn every_edit_once(
+        &self,
+        all: &OnceLock<Vec<Vec<Edit>>>,
+        tree: &Tree,
+        seed: u64,
+        kinds: &[Kind],
+    ) -> Vec<Vec<Edit>> {
+        let made = all.get_or_init(|| {
+            let mut made = Vec::new();
+            for &kind in kinds {
+                let mut rng = Rng::for_scenario(seed, &[tree.label, kind.name(), "every"]);
+                let mut edits = self.every_edit(kind, &mut rng, None);
+                for edit in &mut edits {
+                    let from_here = edit.file.strip_prefix(&self.scratch);
+                    edit.file = from_here.expect("a file of this copy").to_path_buf();
+                }
+                made.push(edits);
+            }
+            made
+        });
+        let mut own = made.clone();
+        for edit in own.iter_mut().flatten() {
+            edit.file = self.scratch.join(&edit.file);
+            assert!(
+                self.files.contains_key(&edit.file),
+                "{}: not in this copy",
+                edit.file.display()
+            );
+        }
+        own
     }
 
     /// Work out [`ModuleFile::resolutions`] for each file of the libraries that the tree checks, on ANTT_ORACLE_THREADS threads (default 16).
@@ -4909,17 +4955,17 @@ fn every_edit_of(tree: &'static Tree, test: &'static str) {
 fn every_edit_of_these(tree: &'static Tree, test: &'static str, singles: Vec<Kind>) {
     let seed = env_usize("ANTT_ORACLE_SEED", 1) as u64;
     let threads = env_usize("ANTT_ORACLE_THREADS", 16).max(1);
+    let all = Arc::new(OnceLock::new());
     let workers: Vec<_> = (0..threads)
         .map(|shard| {
-            let singles = singles.clone();
+            let (singles, all) = (singles.clone(), all.clone());
             std::thread::spawn(move || {
                 antt_terms::with_large_stack(move |stack| {
                     let purpose = format!("every edit, thread {} of {threads}", shard + 1);
                     let mut b = Bench::new(tree, purpose, seed, 1, stack);
                     let mut serial = 0;
-                    for &kind in &singles {
-                        let mut rng = Rng::for_scenario(seed, &[tree.label, kind.name(), "every"]);
-                        let edits = b.ws.every_edit(kind, &mut rng, None);
+                    let all = b.ws.every_edit_once(&all, tree, seed, &singles);
+                    for (&kind, edits) in singles.iter().zip(all) {
                         let file = std::env::var("ANTT_ORACLE_FILE").unwrap_or_default();
                         for (i, edit) in edits.into_iter().enumerate() {
                             if !edit.file.ends_with(&file) {
@@ -4991,10 +5037,11 @@ fn the_order_in_which_modules_are_loaded_moves_nothing() {
                     };
                     let usual = ws.run_dir(Some(&cache("usual")));
                     let usual_files = files(&cache("usual"));
+                    let order = ws.usual_order();
                     let (mut said, mut wrong) = (Vec::new(), Vec::new());
                     for how in [Named::Backward, Named::LatestFirst] {
                         let dir = cache(&format!("{how:?}"));
-                        let (other, swapped, pairs) = ws.run_dir_named(&dir, how);
+                        let (other, swapped, pairs) = ws.run_dir_named(&dir, how, &order);
                         let tag = format!("{} {how:?}: ", tree.label);
                         wrong.extend(compare(&tag, &usual, &other, false).messages);
                         let other_files = files(&dir);
@@ -5189,8 +5236,10 @@ fn incremental_oracle_edits_behind_a_broken_proof() {
     const TEST: &str = "incremental_oracle_edits_behind_a_broken_proof";
     let seed = env_usize("ANTT_ORACLE_SEED", 1) as u64;
     let threads = env_usize("ANTT_ORACLE_THREADS", 16).max(1);
+    let all = Arc::new(OnceLock::new());
     let workers: Vec<_> = (0..threads)
         .map(|shard| {
+            let all = all.clone();
             std::thread::spawn(move || {
                 antt_terms::with_large_stack(move |stack| {
                     let purpose = format!(
@@ -5199,8 +5248,7 @@ fn incremental_oracle_edits_behind_a_broken_proof() {
                     );
                     let mut b = Bench::new(&INCR, purpose, seed, 1, stack);
                     let broken = Kind::BodyRetyped;
-                    let mut rng = Rng::for_scenario(seed, &[INCR.label, broken.name(), "every"]);
-                    let edits = b.ws.every_edit(broken, &mut rng, None);
+                    let edits = b.ws.every_edit_once(&all, &INCR, seed, &[broken]).remove(0);
                     let then = [
                         (Kind::Comment, true),
                         (Kind::Comment, false),
