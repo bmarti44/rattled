@@ -37,7 +37,7 @@ use backend::Generator;
 use base::ItemId;
 use cli::apart::Wish;
 use cli::arguments::{Arguments, DiskCache, Level};
-use cli::cache::{self, Looks};
+use cli::cache::Looks;
 use cli::exports::Export;
 use cli::{disk, messages, steps, stored};
 use crates::Crate;
@@ -118,9 +118,8 @@ fn build_afresh(
     let mut listed = crates::parse(&arguments.inputs, arguments)?;
     if arguments.is_heard() {
         for it in listed.iter_mut() {
-            match it.built() {
-                Some(stem) => cache::tell_of(stem),
-                None => it.looks = Some(&looks),
+            if it.built().is_none() {
+                it.looks = Some(&looks);
             }
         }
     }
