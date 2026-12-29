@@ -584,7 +584,11 @@ class Report:
         checked = "accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
         order = "note: the program loads in order, so that it may start threads"
         plain = "note: the baseline generator compiled this program, and no optimization ran"
-        settings = order in lines if ordered else plain in lines and not any(line.startswith(order) for line in lines)
+        # Only ARM64 Linux uses acquire loads. The Mac's ordered compiler uses barriers.
+        if target == "aarch64-linux":
+            order += ", and it needs a processor with FEAT_LRCPC2"
+        notes = [line for line in lines if line.startswith("note:")]
+        expected = [order, plain] if ordered else [plain]
         return (
             lines[:1] == [f"VERDICT for {label}"]
             and not any(line.startswith("NO VERDICT") for line in lines)
@@ -595,7 +599,10 @@ class Report:
             and field("executable: ").endswith(f"/{name}, SHA-256 {digest}")
             and field("proof: ") == checked
             and field("axioms: ") == "none"
-            and settings
+            and sorted(notes) == sorted(expected)
+            and not any(line.startswith("left out:") for line in lines)
+            and field("covered: ")
+            == "at least what the program reaches of each crate. The rest may have no proof, and no list says so."
         )
 
     def row_4(self, row):

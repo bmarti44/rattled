@@ -72,7 +72,9 @@ executable: /somewhere/counter, SHA-256 {COUNTER}
 proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all
   100 items of the files that it rests on. That it says what the source does is the compiler's word.
 axioms: none
+covered: at least what the program reaches of each crate. The rest may have no proof, and no list says so.
 note: the program loads in order, so that it may start threads
+note: the baseline generator compiled this program, and no optimization ran
 """
     return {"counter": "the program", "output": page, "status": "200\n"}
 
@@ -90,6 +92,7 @@ executable: /somewhere/midpoint, SHA-256 {MIDPOINT}
 proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all
   100 items of the files that it rests on. That it says what the source does is the compiler's word.
 axioms: none
+covered: at least what the program reaches of each crate. The rest may have no proof, and no list says so.
 note: the baseline generator compiled this program, and no optimization ran
 """
     return {"made": "the guide's program", "statement": page, "source": GUIDE + "\n"}
@@ -511,6 +514,10 @@ class Ready(unittest.TestCase):
             ("output", "axioms: none", "axioms: something"),
             ("output", "axioms: none", "axioms: none\naxioms: something"),
             ("output", "loads in order", "might load in order"),
+            ("output", "start threads", "start threads, and it needs a processor with FEAT_LRCPC2"),
+            ("output", "baseline generator", "optimizing generator"),
+            ("output", "covered: ", "left out: "),
+            ("output", "axioms: none", "axioms: none\nnote: this is no verdict"),
             ("counter", "program", "other one"),
             ("status", "200", "0"),
         ]:
@@ -554,6 +561,8 @@ class Ready(unittest.TestCase):
             ("statement", "both kernels", "one kernel"),
             ("statement", "axioms: none", "axioms: something"),
             ("statement", "baseline generator", "optimizing generator"),
+            ("statement", "axioms: none", "axioms: none\nleft out: some functions"),
+            ("statement", "axioms: none", "axioms: none\nnote: this verdict is for smaller limits"),
             ("source", GUIDE, "invalid"),
             ("source", GUIDE, COMMIT),
             ("made", "program", "other one"),
