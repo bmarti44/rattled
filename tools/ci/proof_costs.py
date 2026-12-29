@@ -35,7 +35,7 @@ from pathlib import Path
 EVERY, MOST_SECONDS = 2, 900
 FIRST = "proofs-first.json.gz"
 # Callers read contracts, so whether these stay the same decides the most. They come first.
-WANTED = ("contracts", "below", "layouts", "records", "typing", "rti", "rtc", "theorem", "linked-theorem")
+WANTED = ("contracts", "below", "layouts", "records", "typing", "rti", "rtc", "theorem", "linked-theorem", "verdict")
 HEADER = re.compile(rb"rattle [0-9a-f]+ ([a-z-]+)\n(.{8})", re.DOTALL)  # and how long the versions are that follow
 
 
