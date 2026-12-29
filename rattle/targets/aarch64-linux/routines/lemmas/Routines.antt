@@ -8,7 +8,7 @@
 -- a call ask of ARM64 Linux (`Serving`), and the routine of each row of the table.
 
 from Arm64.State use Registers
-from LinuxCalls.Table use ListRow, Row, list_rows, rows
+from LinuxCalls.Table use HeaderRow, ListRow, Row, list_rows, message_rows, rows
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌<◌, ◌^◌
 from Prim.Native.String use String
 from Rattle.arm64_linux_routines.specs.Built use IsBuilt, RowCode, call_address, is_named, list_bits, message_bits
@@ -34,7 +34,8 @@ from Rattle.linux_kernel.specs.Lemmas.Passing use asks-with, holding, passed, sa
 from Rattle.linux_kernel.specs.Map use is_among, mapped
 from Rattle.linux_kernel.specs.Rows use bits_of, meant_by, number_of
 from Rattle.linux_kernel.specs.Services use argument
-from Rattle.linux_kernel.specs.Transfers use entry_of, find_header, find_listed, list_calls, options_from, transfer_asked
+from Rattle.linux_kernel.specs.Transfers use
+    entry_of, find_header, find_listed, list_calls, message_calls, options_from, transfer_asked
 from Rattle.linux_routines.specs.Lemmas.Futexes use IsExit, does_exit, does_wait, does_wake, still_exits, which_exit
 from Rattle.linux_routines.specs.Lemmas.Simple use passed_words, runs_system_call
 from Rattle.runtime_routines.specs.Lemmas.Asking use on_result
@@ -118,12 +119,23 @@ mod _ (name : String) where
         | inr later ↦ which-list-call rest later
       ]
 
+  which-message-call : (calls : List Bool) → any (λ fills. same_name (message_row fills).name name) calls ≡ true
+      → IsNamed name
+  which-message-call [] never = absurd (false≢true never)
+  which-message-call (first ∷ rest) is =
+      elim (one-true (same_name (message_row first).name name)
+        (any (λ fills. same_name (message_row fills).name name) rest) is) [
+        | inl here ↦ subst IsNamed (is-it (message_row first).name here) (IsNamed.is_a_message first)
+        | inr later ↦ which-message-call rest later
+      ]
+
   which-name : is_named name ≡ true → IsNamed name
   which-name is =
       let is_own = same_name name "report" || same_name name "exit_group" in
       let is_row = any (λ (row : Row). same_name row.name name) rows in
       let is_list = any (λ (it : ListRow). same_name it.0.name name) list_rows in
-      elim (one-true (is_own || is_row) is_list is) [
+      let is_message = any (λ (it : HeaderRow). same_name it.0.name name) message_rows in
+      elim (one-true (is_own || is_row) (is_list || is_message) is) [
         | inl others ↦ elim (one-true is_own is_row others) [
           | inl own ↦
               elim (one-true (same_name name "report") (same_name name "exit_group") own) [
@@ -136,7 +148,10 @@ mod _ (name : String) where
               let (n, r, found, same) = which-row rows row in
               subst IsNamed same (IsNamed.is_a_row n r found)
         ]
-        | inr list ↦ which-list-call list_calls list
+        | inr listed ↦ elim (one-true is_list is_message listed) [
+            | inl list ↦ which-list-call list_calls list
+            | inr header ↦ which-message-call message_calls header
+          ]
       ]
 
 abbrev is_another : Row → Bool

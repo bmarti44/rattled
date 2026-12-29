@@ -20,7 +20,7 @@
 --
 -- It was written from the sources of Linux 6.18. What macOS's process says in the same way is as in `os/macos/process`.
 
-from LinuxCalls.Table use Form, HeaderRow, ListRow, Row, flags_of, list_rows, rows, status_of, status_size
+from LinuxCalls.Table use Form, HeaderRow, ListRow, Row, flags_of, list_rows, message_rows, rows, status_of, status_size
 from MacosProcess.Calls use
     Reading, bytes_at, filled_in, list_reading, may_be_listed, nothing_read, read_all, reading_listed, received_fit, typed,
     written
@@ -300,13 +300,6 @@ message_reading fills s bytes =
     let field = λ (offset size : ℕ). load size (wrap (reg s 1 + offset)) bytes in
     reading_message fills (reg s 0) (reg s 1) (reg s 2 % 2 ^ 32)
       (field 0 8) (field 8 4) (field 16 8) (field 24 8) (field 32 8) (field 40 8) bytes
-
--- The ARM64 numbers in Linux 6.18, include/uapi/asm-generic/unistd.h. Only recvmsg fills the buffers.
-abbrev pub message_rows : List HeaderRow
-message_rows = [
-  (record { name = "recvmsg"; number = 212; form = Form.plain }, true),
-  (record { name = "sendmsg"; number = 211; form = Form.plain }, false)
-]
 
 abbrev pub header_row : (number : ℕ) → Option HeaderRow
 header_row number = find (λ (it : HeaderRow). eqb it.0.number number) message_rows

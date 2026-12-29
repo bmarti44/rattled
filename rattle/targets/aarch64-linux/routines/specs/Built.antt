@@ -4,7 +4,7 @@
 -- What the proofs about the routines take of a program for ARM64 Linux that is linked with the runtime. Nothing here is
 -- trusted: the proof of a build gives it.
 
-from LinuxCalls.Table use ListRow, Row, list_rows, rows
+from LinuxCalls.Table use HeaderRow, ListRow, Row, list_rows, message_rows, rows
 from Prim.Native.Nat use ℕ, ◌%◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
@@ -64,7 +64,8 @@ message_bits = 5
 abbrev pub is_named : (name : String) → Bool
 is_named name =
     same_name name "report" || same_name name "exit_group" || any (λ (row : Row). same_name row.name name) rows
-    || any (λ (it : ListRow). same_name it.0.name name) list_rows
+    || (any (λ (it : ListRow). same_name it.0.name name) list_rows
+        || any (λ (it : HeaderRow). same_name it.0.name name) message_rows)
 
 -- Where the linker puts the routine for a call.
 abbrev pub call_address : Interface → Linked → (name : String) → ℕ

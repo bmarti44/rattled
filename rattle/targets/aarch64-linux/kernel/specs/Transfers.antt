@@ -9,7 +9,7 @@
 
 from Arm64.Execute use Bytes
 from Arm64.State use Registers
-from LinuxCalls.Table use ListRow, Row, list_rows, rows
+from LinuxCalls.Table use HeaderRow, ListRow, Row, list_rows, message_rows, rows
 from MacosProcess.Calls use typed
 from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path, show_all
@@ -27,7 +27,7 @@ from RattleLinux.Translation use keeps_apart
 from RattleLinux.Vectored use Position, at_cursor, at_offset, options_in, with_flags
 from RattleThreads.Kernel use Transfer, sent_from
 from native.Bool use eqb
-from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌∷◌
 from std.Option use Option, none, some
 
@@ -93,8 +93,11 @@ find_listed it word bytes = elim (options_in it.0 it.1 (options_from it.1 word))
 ]
 
 -- A message carries the list in its header. The third register has flags whose upper half Linux ignores.
+abbrev pub message_calls : List Bool
+message_calls = map (λ (it : HeaderRow). it.1) message_rows
+
 abbrev pub message_for : (wanted : ℕ) → Option Bool
-message_for wanted = find (λ fills. eqb (message_row fills).number wanted) [ true, false ]
+message_for wanted = find (λ fills. eqb (message_row fills).number wanted) message_calls
 
 abbrev pub find_header : (fills : Bool) (word bytes : ℕ → ℕ) → Option Transfer
 find_header fills word bytes =
