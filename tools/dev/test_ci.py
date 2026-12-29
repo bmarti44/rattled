@@ -848,6 +848,27 @@ class Scripts(unittest.TestCase):
         self.assertIn(projects.TWICE, found)
         self.assertEqual(found["bazelisk test"]["status"], "KILLED TWICE")
 
+    def test_a_killed_step_can_pass_on_the_serial_retry(self):
+        def bazel(folder, log, *words, **options):
+            if "query" in words:
+                return mock.Mock(stdout="x_test rule //a:b\n", returncode=0)
+            self.assertEqual(words.count("--jobs=1"), 1)
+            if not Path(log.name).stat().st_size:
+                print("failed: (Killed)", file=log, flush=True)
+                return mock.Mock(returncode=1)
+            event = {"id": {"testSummary": {"label": "//a:b"}}, "testSummary": {"overallStatus": "PASSED"}}
+            Path(folder, "events.json").write_text(json.dumps(event) + "\n")
+            return mock.Mock(returncode=0)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(projects.subprocess, "run"):
+            Path(work, "results").mkdir()
+            with mock.patch.object(projects, "bazel", side_effect=bazel) as called:
+                found = projects.build(work, Path(work), Path(work), "x", serial=True)
+        self.assertEqual(called.call_count, 3)
+        self.assertEqual(found["//a:b"]["status"], "PASSED")
+        self.assertIn(projects.TWICE, found)
+        self.assertNotIn("bazelisk test", found)
+
     def test_the_serial_projects_count_in_the_script_identity(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, USE_BAZEL_VERSION="9"):
             tree = Path(folder)
