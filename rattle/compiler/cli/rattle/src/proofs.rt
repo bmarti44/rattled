@@ -533,6 +533,9 @@ struct Kept {
 /// Dropping the project can call AnTT. Keep it separate from the compiler's own data.
 static KEPT: Mutex<Option<(Kept, antt::Project)>> = Mutex::new(None);
 
+/// Either callback can end a session. If it failed, say why, and whether an answer never reached the caller.
+static STREAM_ERROR: Mutex<Option<(String, bool)>> = Mutex::new(None);
+
 #[unconfined]
 fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
@@ -582,14 +585,23 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     // A process with other threads makes no copy of itself.
     pool.dismiss_workers();
-    match antt::serve(
+    let last = antt::serve(
         run_step,
         answer_step,
         wait_for_step,
         make_room,
         arguments.output,
+        !arguments.is_trial || arguments.explains,
         limits::WORKER_STACK_BYTES,
-    ) {
+    );
+    if let Some((why, unsaid)) = STREAM_ERROR.lock().take() {
+        let failure = Err(why);
+        if unsaid {
+            clear_failed(arguments, &failure)?;
+        }
+        return failure;
+    }
+    match last {
         antt::Stepped::Ran(Ok(())) => Ok(()),
         antt::Stepped::Ran(Err(_)) => Err(String::from("error: the last check failed")),
         antt::Stepped::Lost(why) => {
@@ -627,6 +639,13 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
     let mut arguments = Arguments::parse(&words)?;
     arguments.output = &output;
     arguments.threads = Some(threads);
+    // A source, include or spec can change without any write to the contracts that record it.
+    if arguments.contracts.len() != lower.made_from.len() {
+        return Err(String::from("error: internal: a step has other contracts than its library"));
+    }
+    for (path, inputs) in arguments.contracts.iter().zip(&lower.made_from) {
+        inputs.check(path, &arguments)?;
+    }
     let pool = Pool::new(threads);
     let session = begin_over(&arguments, &below);
 
@@ -648,7 +667,7 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
     let outcome = repeat(first, &arguments, &mut records, &pool);
     note_repeated(&records)?;
     outcome?;
-    if !arguments.is_trial && std::fs::metadata(&output).is_err() {
+    if (!arguments.is_trial || arguments.explains) && std::fs::metadata(&output).is_err() {
         return Err(String::from("error: internal: this step passed and wrote no theorem"));
     }
     Ok(())
@@ -657,7 +676,13 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
 #[unconfined]
 extern "C" fn answer_step() -> bool {
     match antt::last_step() {
-        antt::Stepped::Ran(outcome) => waiting::answer(&outcome, "").is_ok(),
+        antt::Stepped::Ran(outcome) => match waiting::answer(&outcome, "") {
+            Ok(()) => true,
+            Err(error) => {
+                *STREAM_ERROR.lock() = Some((format!("error: can't use a standard stream: {error}"), outcome.is_ok()));
+                false
+            }
+        },
         antt::Stepped::Lost(_) => false,
     }
 }
@@ -665,7 +690,13 @@ extern "C" fn answer_step() -> bool {
 #[never_panics]
 #[unconfined]
 extern "C" fn wait_for_step() -> bool {
-    matches!(waiting::wait_for_line(), Ok(true))
+    match waiting::wait_for_line() {
+        Ok(more) => more,
+        Err(error) => {
+            *STREAM_ERROR.lock() = Some((format!("error: can't use a standard stream: {error}"), false));
+            false
+        }
+    }
 }
 
 /// The same as before each other step, so nothing here overwrites a source file.
@@ -745,7 +776,7 @@ fn check_once(
             "error: give the crate's own contracts or its specs, and not both; `--explain` takes the specs",
         ));
     }
-    inputs.add_own_interfaces(arguments, below, pool)?;
+    inputs.add_own_interfaces(arguments, pool)?;
 
     let selection = Selection {
         only: &arguments.only,
