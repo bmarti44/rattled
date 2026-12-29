@@ -192,7 +192,7 @@ signal.signal(signal.SIGINT, signal.SIG_DFL)
 os.execv(sys.argv[1], sys.argv[1:])' "$(command -v rattle-run)" \
     --unproved --watch --output built "$@" several > answers 2> said &
   session=$!
-  trap 'kill -KILL "$session" 2> /dev/null || true; wait "$session" || true' EXIT
+  trap 'kill -KILL -- "-$session" 2> /dev/null || kill -KILL "$session" 2> /dev/null || true; wait "$session" || true' EXIT
 }
 # answers NUMBER TEXT: its answer with this number comes, and is this one.
 answers() {
@@ -211,7 +211,7 @@ ends() {
     kill -0 "$session" 2> /dev/null || compgen -G ".rattle-run.built.*" > /dev/null || break
     sleep 0.05
   done
-  if [ "$it" = 200 ]; then kill -9 "$session" || true; fi
+  if [ "$it" = 200 ]; then kill -KILL -- "-$session" || true; fi
   wait "$session" || status=$?
   trap - EXIT
   if [ $status != "$2" ] || [ "$it" = 200 ]; then cp answers out && cp said err && fails "--watch: it ends with $status"; fi
@@ -221,6 +221,10 @@ session
 answers 1 "built, not proved"
 runs 7 "" "" ./built
 refuses "is a session with --watch that writes" rattle-run --output ./built hello.rt
+if [[ Built -ef built ]]; then
+  refuses "is a session with --watch that writes" rattle-run --output Built hello.rt
+  refuses "is a session with --watch that writes" rattle-run --output BUILT.PARTIAL hello.rt
+fi
 refuses "is a session with --watch that writes" rattle-run --output built.partial hello.rt
 refuses "is a session with --watch that writes" rattle-run --output built.axioms hello.rt
 refuses "is a session with --watch that writes" rattle-run --output built.left_out hello.rt
