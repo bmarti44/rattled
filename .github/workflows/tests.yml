@@ -9,9 +9,9 @@
 #
 # With everything, the tests may run with a compiler that an earlier run finished. Its SHA-256 goes to each job, and the
 # job same-compiler makes the compiler again and compares. The last job needs that one. So it is with AnTT as Bazel builds
-# it, and the job same-antt, which saves each job that needs AnTT about five minutes.
+# it, which saves each job that needs AnTT about five minutes.
 #
-# With `machine`, all but those two, the proofs of ARM64 and macOS and the last job runs side by side on one large
+# With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
 # machine of our own. It has a runner with that label for each of these four jobs. tools/ci/own-machine
 # sets it up, anew for each run.
 
@@ -220,51 +220,66 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Makes the compiler again from what is published and the commit alone. It takes no file from another job.
+  # Makes the compiler and AnTT again from what is published and the commit alone. It takes no file from another job, and never
+  # runs beside the tests, which run what an earlier run made and may become root on their machine.
+  #
+  # On a large machine's run it is what a merge waits for: it then reads what the job `test` says after its first part.
+  # ./dev merge goes on once it is green, while the same run does the rest. One job does all this, since GitHub gives a run
+  # only so many machines at once, and one that only waited would hold a place that another needs.
   same-compiler:
-    if: ${{ !inputs.targets }}
-    needs: compiler
-    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
-    timeout-minutes: 90
+    name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}
+    if: ${{ !cancelled() && !inputs.targets }} # so it is red, not skipped, without a compiler
+    needs: compiler # it asks for the end of the tests' first part itself, or it might have to wait for a machine then
+    runs-on: ubuntu-24.04 # also if there is a machine
+    timeout-minutes: 120
+    permissions:
+      actions: read # to see the job `test`, and what it kept
+      contents: read
     steps:
+      - name: Fail unless each job that this one needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Start to make AnTT again
+        working-directory: rattle
+        run: |
+          { status=0; bazelisk build --noshow_progress @antt_src//:antt || status=$?; echo $status > "$RUNNER_TEMP/status"; } \
+            &> "$RUNNER_TEMP/antt.log" &
+
+      # In a checkout of its own, since Cargo's build writes into AnTT's folder, which Bazel reads.
       - name: Make the compiler again
         env:
           GH_TOKEN: ${{ github.token }}
           LAST: ${{ needs.compiler.outputs.built_with }}
-        run: tools/ci/get-compiler . "" "$LAST"
+        run: |
+          git worktree add --quiet --detach "$RUNNER_TEMP/again"
+          tools/ci/get-compiler "$RUNNER_TEMP/again" "" "$LAST"
 
       - name: Compare it with the one that the tests run with
         env:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
         run: |
-          [ "$(sha256sum < rattle/build/rattle)" = "$SHA256  -" ] || {
+          [ "$(sha256sum < "$RUNNER_TEMP/again/rattle/build/rattle")" = "$SHA256  -" ] || {
             echo "error: the tests ran with another, $SHA256. If you start all jobs again, the first makes its own"
             exit 1
           }
           echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # On a machine of its own, since it takes ten minutes and a merge waits for same-compiler.
-  same-antt:
-    if: ${{ !inputs.targets }}
-    needs: compiler
-    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
-    timeout-minutes: 90
-    steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Wait for AnTT
+        run: |
+          until [ -s "$RUNNER_TEMP/status" ]; do sleep 5; done
+          cat "$RUNNER_TEMP/antt.log"
+          exit "$(< "$RUNNER_TEMP/status")"
 
-      - name: Make AnTT again
-        working-directory: rattle
-        run: bazelisk build --noshow_progress @antt_src//:antt
-
-      - name: Compare it with the one that the tests run with
+      - name: Compare AnTT with the one that the tests run with
         if: ${{ needs.compiler.outputs.antt }} # without one, each job builds its own
         env:
           SHA256: ${{ needs.compiler.outputs.antt }}
@@ -282,6 +297,12 @@ jobs:
           name: ${{ needs.compiler.outputs.antt_name }}
           path: rattle/bazel-bin/external/+antt_src+antt_src/antt
           retention-days: 7
+
+      - name: Wait for the first part of the tests
+        if: ${{ inputs.machine }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/before_a_merge.py wait
 
   test:
     if: ${{ !inputs.targets }}
@@ -323,7 +344,7 @@ jobs:
           sudo sysctl --quiet --write kernel.core_pattern=core # as below
           tools/ci/measure.py part-first tools/ci/tests.py first origin/main
 
-      - name: Tell the job before-a-merge
+      - name: Tell the job `before a merge`
         if: ${{ inputs.machine && !cancelled() && steps.compiler.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -355,35 +376,6 @@ jobs:
             part-*.json
             profile-*.gz
             proofs-*.json.gz
-
-  # ./dev merge can go on once this is green, while the same run does the rest. It takes no place on the large machine, and
-  # only reads what the job `test` says after its first part.
-  before-a-merge:
-    name: before a merge
-    if: ${{ !cancelled() && !inputs.targets && inputs.machine }} # so it is red, not skipped, without a compiler
-    needs: compiler # it asks for the end of same-compiler and same-antt itself, or it might have to wait for a machine then
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    permissions:
-      actions: read # to see the other job, and what it kept
-      contents: read
-    steps:
-      - name: Fail unless each job that this one needs has passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
-
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Wait for the first part of the tests
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/before_a_merge.py wait
 
   antt:
     if: ${{ !inputs.targets }}
@@ -626,7 +618,7 @@ jobs:
   all-tests:
     name: all tests
     if: ${{ !cancelled() && !inputs.targets }} # so a whole run that failed is red, and only a small one skips this
-    needs: [compiler, same-compiler, same-antt, test, antt, model, macos-std, arm64]
+    needs: [compiler, same-compiler, test, antt, model, macos-std, arm64]
     runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
     timeout-minutes: 90
     steps:
