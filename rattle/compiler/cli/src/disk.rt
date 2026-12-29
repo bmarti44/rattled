@@ -314,18 +314,6 @@ pub fn write_object(
     outcome
 }
 
-/// The same, for a process that makes more of them.
-#[unconfined]
-pub fn write_object_and_go_on(
-    path: &str,
-    versions: Versions,
-    limits: CompilationConfig,
-    object: &Object,
-    pool: &Pool,
-) -> Result<(), String> {
-    write_chunks(path, &chunks_of(path, versions, limits, object, pool)?)
-}
-
 fn chunks_of(
     path: &str,
     versions: Versions,

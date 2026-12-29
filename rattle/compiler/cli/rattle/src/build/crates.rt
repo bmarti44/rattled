@@ -34,8 +34,7 @@ pub struct Crate<'a> {
     pub is_library: bool,
     /// Whether some source depends on it.
     pub is_wanted: bool,
-    /// Only for a source of a build with a cache on the disk, which compiles each by itself. Other sources share an object,
-    /// and `given` and `partners` say what each may leave to the others.
+    /// The record for a source of a build with a cache on the disk, including when it is taken from there.
     pub package: Option<&'a Package>,
     /// The dependencies that all of those sources have too.
     pub given: Vec<&'a str>,
@@ -119,19 +118,6 @@ impl Interfaces {
         code.add_dependency(&self.recorded.1);
     }
 
-    /// What an object records of the interfaces that it was compiled against.
-    #[never_panics]
-    pub fn used_by_an_object(all: &[Interfaces]) -> Versions {
-        let mut used = Versions::none();
-        for it in all {
-            used.add_dependency(&it.recorded.0);
-        }
-        for it in all {
-            used.add_dependency(&it.recorded.1);
-        }
-        used
-    }
-
     /// It skips a crate that has published none.
     #[never_panics]
     pub fn of_each<'a>(
@@ -176,27 +162,7 @@ pub fn parse<'a>(
     Ok(crates)
 }
 
-/// Has each source compiled by itself, so that none leaves anything to the others. The order of what each depends on then
-/// follows from that alone: what is built comes first, since crates share the load of that.
-#[never_panics]
-pub fn separate(crates: &mut [Crate<'_>]) {
-    let built = crates.iter().filter(|it| it.built().is_some()).count();
-    for it in crates.iter_mut().skip(built) {
-        it.given = Vec::new();
-        it.partners = Vec::new();
-
-        let mut named = Vec::new();
-        for (&name, &position) in it.dependencies.iter().zip(it.below.iter()) {
-            named.push((position >= built, name, position));
-        }
-        named.sort_unstable();
-        it.dependencies = named.iter().map(|it| it.1).collect();
-        it.below = named.iter().map(|it| it.2).collect();
-    }
-}
-
-/// Why some source can't be compiled by itself, if one can't. The interface of one that can leaves out what `core` and
-/// `std` have, so the crates above it have to name those too.
+/// This cache is for user code. Keep the original restriction that dependents also name the library crates.
 #[never_panics]
 pub fn reason_to_share(crates: &[Crate<'_>]) -> Option<String> {
     for it in crates.iter().filter(|it| it.built().is_none()) {
