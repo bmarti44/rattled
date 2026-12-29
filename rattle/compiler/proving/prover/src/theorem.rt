@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
 // clauses.rt, dangling.rt and unmet.rt are new, and names are refused that look like others, in a closure or for
-// a library's. A caller can keep records from one check to the next.
+// a library's. A caller can keep records from one check to the next, and begin with a project that it has.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -171,6 +171,20 @@ struct StatedCrate {
 }
 
 impl Prover {
+    /// The project of any theorem step over these crates, before it has anything of its own crate. So the contracts mustn't
+    /// have that crate's.
+    pub fn begin_library(
+        &self,
+        below: &[Contracts],
+        interfaces: &Interfaces,
+        is_trial: bool,
+    ) -> Project
+        panics_only_if { AnttMayPanic }
+    {
+        let step = if is_trial { Step::Trial } else { Step::Theorem("") };
+        self.project_over(below, interfaces, step)
+    }
+
     /// Proves a crate's MIR, given the contracts of every crate below it. Unless its own are among
     /// them, this checks those too, with `specs`.
     ///
@@ -178,6 +192,7 @@ impl Prover {
     /// proofs of all the layers. A trial gives neither.
     ///
     /// `records` are from this process's last check of the same crate, or new.
+    /// `begun` is what `begin_library` gives for these contracts and interfaces, if the caller has it.
     pub fn check_theorem(
         &self,
         source: &Crate<'_>,
@@ -190,6 +205,7 @@ impl Prover {
         proofs: Vec<File>,
         selection: Selection<'_>,
         type_depth: u32,
+        begun: Option<Project>,
         records: &mut Records,
         pool: &Pool,
     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
@@ -216,7 +232,7 @@ impl Prover {
         )?;
         let moved = move_linked_types(whole, all.headers.definitions.items(), &all.known)?;
         let proved = self.prove_stated(
-            source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth,
+            source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth, begun,
             records, pool,
         );
         records.end_check(proved.is_ok());
@@ -241,6 +257,7 @@ impl Prover {
         authored: Authored,
         selection: Selection<'_>,
         type_depth: u32,
+        begun: Option<Project>,
         records: &mut Records,
         pool: &Pool,
     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
@@ -350,8 +367,12 @@ impl Prover {
         } else {
             Step::Theorem(krate)
         };
+        let over = match begun {
+            Some(it) => it,
+            None => self.project_over(contracts, interfaces, step),
+        };
         let (mut project, mut hiding) = begin_project(
-            self.project_over(contracts, interfaces, step),
+            over,
             &headers,
             contracts,
             krate,
