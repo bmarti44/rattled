@@ -338,7 +338,7 @@ class OnGithub(unittest.TestCase):
         end = ["error: the deepest stack is over 4194304 bytes"]
         for length in (55, 500):
             lines = top + [f"  {length - i} callee" for i in range(length)] + end
-            self.log.write_text("\n".join(["test header", *lines]) + "\n", encoding="utf-8")
+            self.log.write_text("\n".join(["test header", top[0], "  1 earlier", *lines]) + "\n", encoding="utf-8")
             output = {"name": "test.log", "uri": self.log.as_uri()}
             failed = {
                 "id": {"testResult": {"label": "//a:y_test"}},
@@ -348,6 +348,8 @@ class OnGithub(unittest.TestCase):
             saved = found["//a:y_test"]["log"]
             self.assertEqual(saved[-1:], end)
             self.assertIn(top[1], self.shown(found))
+            self.assertIn(end[0], self.shown(found))
+            self.assertNotIn("  1 earlier", saved)
             if length == 55:
                 self.assertEqual(saved, lines)
             else:
