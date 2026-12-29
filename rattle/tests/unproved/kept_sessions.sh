@@ -1522,7 +1522,8 @@ flushed() {
     title='the last look before a signal'
     sources
     mv part.rt saved-part
-    mkfifo part.rt
+    # This dev build reads core.rts. Even an unused pipe at the baseline name must not stop it.
+    mkfifo part.rt core.rto
     python3 - "$rattle" "$(helper_name)" "${given[@]}" $(words) << 'END'
 import os, select, subprocess, sys, time
 
@@ -1544,7 +1545,7 @@ finally:
     child.kill()
     child.wait()
 END
-    rm part.rt
+    rm part.rt core.rto
     mv saved-part part.rt
 }
 
