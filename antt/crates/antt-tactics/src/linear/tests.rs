@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a sum suggested by a caller is checked against this call.
 
 use super::*;
 
@@ -328,4 +329,128 @@ fn any_number_of_steps_serves() {
             assert!(less.is_none() || less == whole, "{all:?}");
         }
     }
+}
+
+// Deliberately return the same key for all questions. Each proof must stand on the actual rows.
+fn one_key(_: &[u8]) -> [u8; 32] {
+    [0; 32]
+}
+
+#[test]
+fn suggestions_are_checked_on_the_current_question() {
+    let first = suggestions::Suggestions::read(None, one_key).unwrap();
+    let question = rows(">= -4 1:0; >= 3 -1:0");
+    let ask = |all: &[Constraint]| suggestions::decide(all, vars(all), 10_000);
+    let (Answer::Refuted(it), _) = first.during(|| ask(&question)) else {
+        panic!()
+    };
+    size(&question, &it);
+    assert_eq!(first.counts(), [0, 0, 0, 1]);
+    let bytes = first.written();
+    let second = suggestions::Suggestions::read(Some(&bytes), one_key).unwrap();
+    let (Answer::Refuted(it), spent) = second.during(|| ask(&question)) else {
+        panic!()
+    };
+    size(&question, &it);
+    assert!(spent.steps > 0);
+    assert_eq!(second.counts(), [1, 0, 0, 1]);
+    assert_eq!(bytes, second.written());
+    let changed = rows(">= -3 1:0; >= 3 -1:0");
+    let (Answer::Values(point), _) = second.during(|| ask(&changed)) else {
+        panic!()
+    };
+    assert!(changed.iter().all(|row| holds(row, &point)));
+    assert_eq!(second.counts(), [1, 1, 0, 1]);
+    // The caller's file goes away with the call, including in other threads.
+    second.during(|| first.during(|| ask(&question)));
+    second.during(|| std::thread::scope(|s| s.spawn(|| ask(&question)).join().unwrap()));
+    ask(&question);
+    assert_eq!(second.counts(), [1, 1, 0, 1]);
+}
+
+#[test]
+fn suggestions_accept_neither_an_invalid_sum_nor_overflow() {
+    let read = |proof: &str| {
+        let text = format!("rattled arithmetic 1\n{} {proof}\n", "00".repeat(32));
+        suggestions::Suggestions::read(Some(text.as_bytes()), one_key)
+    };
+    for bad in [
+        "", "0", "+1", "1 -1", "1 1", "2 1", "257", "-32768", "1 ", "1.0",
+    ] {
+        assert!(read(bad).is_err(), "{bad}");
+    }
+    for (proof, text) in [
+        ("1", ">= -3 1:0"),
+        ("-1", ">= 2"),
+        ("2", ">= 2"),
+        ("1 2", ">= 170141183460469231731687303715884105727; >= 1"),
+        ("-1", "= -170141183460469231731687303715884105728 1:0"),
+        (
+            "1 2",
+            ">= -1 170141183460469231731687303715884105727:0; >= 0 1:0",
+        ),
+    ] {
+        let file = read(proof).unwrap();
+        let all = rows(text);
+        let (Answer::Values(point), _) =
+            file.during(|| suggestions::decide(&all, vars(&all), 100_000))
+        else {
+            panic!("{proof} on {text}");
+        };
+        assert!(all.iter().all(|row| holds(row, &point)));
+        assert_eq!(file.counts(), [0, 1, 0, 0]);
+    }
+    let file = read("-1 2").unwrap();
+    let all = rows("= -1 1:0; >= -2 1:0");
+    let (Answer::Refuted(it), _) = file.during(|| suggestions::decide(&all, 1, 1000)) else {
+        panic!()
+    };
+    size(&all, &it);
+    assert_eq!(file.counts(), [1, 0, 0, 1]);
+}
+
+#[test]
+fn suggestions_do_not_override_the_budget_or_its_result() {
+    let saved = suggestions::Suggestions::read(None, one_key).unwrap();
+    let all = rows(">= -4 1:0; >= 3 -1:0");
+    saved.during(|| suggestions::decide(&all, 1, 1000));
+    let loaded = suggestions::Suggestions::read(Some(&saved.written()), one_key).unwrap();
+    let expected = decide(&all, 1, 0);
+    let answer = loaded.during(|| suggestions::decide(&all, 1, 0));
+    assert_eq!(
+        std::mem::discriminant(&answer.0),
+        std::mem::discriminant(&expected.0)
+    );
+    assert_eq!(answer.1.steps, expected.1.steps);
+    assert_eq!(loaded.counts()[..3], [0, 0, 1]);
+}
+
+#[test]
+fn suggestions_on_many_questions_agree_with_an_independent_check() {
+    let mut random = Random(976);
+    let mut used = 0;
+    for _ in 0..1000 {
+        let all = random.system(None);
+        let ask = || suggestions::decide(&all, vars(&all), 100_000);
+        let save = suggestions::Suggestions::read(None, one_key).unwrap();
+        let (Answer::Refuted(_), _) = save.during(ask) else {
+            continue;
+        };
+        let offered = suggestions::Suggestions::read(Some(&save.written()), one_key).unwrap();
+        let (Answer::Refuted(it), _) = offered.during(ask) else {
+            panic!()
+        };
+        size(&all, &it);
+        used += offered.counts()[0];
+        let other = random.system(None);
+        let (answer, _) = offered.during(|| suggestions::decide(&other, vars(&other), 100_000));
+        match answer {
+            Answer::Refuted(it) => {
+                size(&other, &it);
+            }
+            Answer::Values(point) => assert!(other.iter().all(|row| holds(row, &point))),
+            Answer::Stopped => {}
+        }
+    }
+    assert!(used > 50, "{used}");
 }

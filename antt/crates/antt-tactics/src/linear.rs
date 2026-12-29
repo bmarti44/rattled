@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an experiment with short proofs of a clash.
 
 //! The decision procedure: linear equations and inequalities with whole coefficients, over unknowns from 0 up.
 
@@ -8,6 +9,7 @@ mod lattice;
 mod narrow;
 mod reduce;
 mod simplex;
+pub(crate) mod suggestions;
 mod tableau;
 
 use crate::int::Int;

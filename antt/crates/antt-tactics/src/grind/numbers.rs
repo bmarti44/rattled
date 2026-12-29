@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call may get a suggestion for a proof in arithmetic.
 
 //! Linear arithmetic over the classes of numbers, the cases of `-`, `min`, `max`, division and `≢`, and the values.
 //!
@@ -15,7 +16,8 @@ use super::told::Count;
 use super::trail::{Lists, Marks, Number, Once, Row as ByTerm, Stack, Table, Undo, undone};
 use super::{Search, Stop, Try};
 use crate::int::Int;
-use crate::linear::{Answer, Constraint, Refutation, decide};
+use crate::linear::suggestions::decide;
+use crate::linear::{Answer, Constraint, Refutation};
 use crate::omega::kit::K;
 use crate::omega::write::{Asked, Ex, Exs, Node, Plan, Says};
 use antt_values::{Map, Name, Set, Tm, Val, View};

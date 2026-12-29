@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the rank of a variable among the values of a refusal is public.
+// Changed by the Rattled project: the rank of a variable among the values of a refusal is public,
+// and a caller can suggest a proof of a clash in arithmetic.
 
 //! antt's own tactics. They get what a plug-in's tactic gets: `tests/calls.rs` compiles these files as a crate of its own,
 //! so all that they name of the rest is public.
@@ -35,6 +36,7 @@ macro_rules! by_spelling {
 by_spelling!(assumption(), cc(), grind(ground), grw(), hlevel());
 by_spelling!(omega(), reify(), rw(back), search(), simp());
 
+pub use linear::suggestions::Suggestions;
 pub use {grind::OPTIONS as OF_GRIND, grind::VARIABLE, search::OPTIONS as OF_SEARCH};
 
 /// The prelude's lemmas that tactics name by themselves, beside the theorems of arithmetic.
