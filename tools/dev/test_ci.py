@@ -688,9 +688,9 @@ esac
         workflows = {file.name: file.read_text(encoding="utf-8") for file in (root / ".github/workflows").glob("*.yml")}
         self.assertEqual([name for name, text in workflows.items() if "kept_proofs" in text], ["tests.yml"])
         steps = [step for step in workflows["tests.yml"].split("\n\n") if "kept_proofs" in step]
-        self.assertEqual(
-            [re.search(r" if: (.*)", step)[1] for step in steps], ["inputs.targets", "${{ always() && inputs.targets }}"]
-        )
+        trial = workflows["tests.yml"].partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
+        self.assertEqual([step in trial for step in steps], [True, True])
+        self.assertIn("    if: ${{ inputs.targets }}\n", trial.partition("    steps:\n")[0])
         # Neither do these, even with that folder there. pack-checked.sh makes a release's own.
         for file, mode in (
             ("rattle/verdict.sh", "off"),
@@ -714,16 +714,22 @@ esac
         words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
-        self.assertEqual({*needed}, jobs.keys() - {"all-tests"})
+        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial"})
+        # A run has either the trial or all the others.
+        conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}
+        self.assertEqual(conditions, {name: ["${{ !inputs.targets }}"] for name in jobs} | {"trial": ["${{ inputs.targets }}"]})
+        # The run of all tests may take a trial's compiler, also of one whose tests fail or still run.
+        steps = re.findall(r"^      - name: (.*)$", jobs["trial"], re.MULTILINE)
+        self.assertLess(steps.index("Keep this commit's compiler"), steps.index("Test"))
+        self.assertIn("          tools/ci/get-compiler . trial\n", jobs["trial"])
         # GitHub skips a job if one that it needs failed, was cancelled or was skipped, unless its condition says otherwise.
-        self.assertEqual(re.findall(r"^    if: (.*)$", jobs["all-tests"], re.MULTILINE), ["${{ !inputs.targets }}"])
         same = jobs["same-compiler"]
         self.assertNotRegex(same, "download-artifact|continue-on-error|inputs.machine")
         self.assertIn('run: tools/ci/get-compiler . "" "$LAST"\n', same)
         # The first job takes a finished one only on a branch, and not again if somebody starts all jobs again.
         mode = " ".join(jobs["compiler"].partition(" MODE: >-\n")[2].partition("\n        run:")[0].split())
         first = "github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished'"
-        self.assertEqual(mode, "${{ inputs.targets && 'trial' || " + first + " || '' }}")
+        self.assertEqual(mode, "${{ " + first + " || '' }}")
         self.assertIn('[ "$(sha256sum < rattle/build/rattle)" = "$SHA256  -" ] ||', same)
         # Whoever gets the compiler of the first job checks it before the next step, and nobody unpacks it anywhere else.
         for name, job in jobs.items():
@@ -734,7 +740,7 @@ esac
                     self.assertTrue(following.endswith("        run: tools/ci/take-compiler compiler"), name)
                     self.assertIn("SHA256: ${{ needs.compiler.outputs.sha256 }}\n", following)
         users = {name for name, job in jobs.items() if "take-compiler" in job}
-        self.assertEqual(users, {name for name, job in jobs.items() if "tests.py" in job or "bazelisk" in job})
+        self.assertEqual(users, {name for name, job in jobs.items() if "tests.py" in job or "bazelisk" in job} - {"trial"})
         run = "\n".join(re.sub(r"(^|\s)#.*", "", jobs[name]) for name in needed)
         for targets in tests.OTHER_TARGETS:
             self.assertIn(targets, run)  # the whole folder, so that no later test in it is forgotten
