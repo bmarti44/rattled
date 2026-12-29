@@ -421,6 +421,7 @@ jobs:
           path: |
             results-*.json
             ran-*.json
+            profile-*.gz
 
   # Each test ran in one part. It also writes how long each took, for the file that divides them.
   all-tests:
