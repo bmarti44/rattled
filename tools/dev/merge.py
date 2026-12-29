@@ -96,6 +96,11 @@ def last_ended(workflow, main):
     for commit in run("git", "rev-list", "--max-count=300", main).split():
         for one in sorted(runs_of(commit), key=lambda one: -one["id"]):
             if one["path"] == workflow and one["event"] in ("workflow_dispatch", "schedule"):
+                # The full Linux run follows its commit into main. The native runs have to run on main itself.
+                if workflow in NATIVE and (
+                    one.get("head_branch") != "main" or (one.get("head_repository") or {}).get("full_name") != REPOSITORY
+                ):
+                    continue
                 how = one["conclusion"]
                 if workflow == TESTS:
                     jobs = {job["name"]: job["conclusion"] for job in jobs_of(one)}
