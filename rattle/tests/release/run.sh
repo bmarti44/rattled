@@ -209,6 +209,15 @@ refuses "same isn't an ordinary file, or has the name of a source" rattle-run --
 for it in release/rattle-run release/build/rattle release/build/release/new release/build/release/library/new; do
   refuses "choose an output outside the installed compiler and library" rattle-run --output "$it" hello.rt
 done
+# In a checkout the compiler can have another name and a library of its own beside it.
+mkdir -p checkout/build other/bin
+cp release/rattle-run checkout
+touch other/bin/compiler
+echo kept > other/bin/rattle.dylib
+ln -s "$PWD/other/bin/compiler" checkout/build/rattle
+ln -s "$PWD/release/build/release" checkout/build/release
+refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output other/bin/rattle.dylib hello.rt
+[ "$(cat other/bin/rattle.dylib)" = kept ] || failed=1
 grep -q println hello.rt || failed=1
 [ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
 rattle-run --output -named hello.rt
