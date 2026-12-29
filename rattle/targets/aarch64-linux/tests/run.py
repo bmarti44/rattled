@@ -12,7 +12,7 @@ run.py --all GROUP,... RAN...    reads the second file of every part of these gr
 GROUP is one of these:
   programs    each test that runs a program, those of the compiler's own crates and of the tools too
   others      the other tests of FOLDERS, which run the compiler or prove something, and all that need this machine.
-              What proves the compiler isn't here.
+              The compiler's own errors_test cases run here too. What proves the compiler isn't here.
   variants    the longest of those others, alone. Each part takes some of its programs
 
 For all but a few programs this script turns off verdicts in the rules of this checkout. That saves days of proofs and lets
@@ -117,6 +117,11 @@ def runs_program(rule):
 def only_here(rule):
     """No other machine can run it. tests.py leaves those to this."""
     return any("cpu:aarch64" in it for it in value(rule, "target_compatible_with"))
+
+
+def in_others(rule):
+    """Check the compiler's own diagnostics too, such as the errors of its borrow checker."""
+    return not runs_program(rule) and (rule["name"].startswith(FOLDERS) or rule["ruleClass"] == "_errors_test" or only_here(rule))
 
 
 def may_have_threads(rule):
@@ -392,11 +397,7 @@ def main(group, which_part):
         without_verdicts()
         rules = {label: rule for label, rule in rules.items() if runs_program(rule)}
     else:
-        rules = {
-            label: rule
-            for label, rule in rules.items()
-            if not runs_program(rule) and (label.startswith(FOLDERS) or only_here(rule))
-        }
+        rules = {label: rule for label, rule in rules.items() if in_others(rule)}
         long = rules.pop(LONG)
     options = []
     if group == "variants":

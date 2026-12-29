@@ -47,6 +47,15 @@ class Parts(unittest.TestCase):
     def test_a_whole_run(self):
         self.assertEqual(self.wrong(lambda parts: None), [])
 
+    def test_each_error_test_belongs_to_others_even_outside_the_folders(self):
+        compiler = {"name": "//compiler/borrowck/tests:borrow_test", "ruleClass": "_errors_test", "attribute": []}
+        self.assertTrue(runner.in_others(compiler))
+        self.assertFalse(runner.runs_program(compiler))
+        self.assertFalse(runner.in_others(compiler | {"ruleClass": "_theorem_test"}))
+        library = compiler | {"name": "//library/std/tests:example"}
+        self.assertTrue(runner.in_others(library | {"ruleClass": "_theorem_test"}))
+        self.assertFalse(runner.in_others(library | {"ruleClass": "_run_test"}))
+
     def test_a_test_that_is_lost_or_there_twice(self):
         self.assertEqual(self.wrong(lambda parts: parts[1]["once"].clear()), ["//b:y is in 0 parts"])
         self.assertEqual(self.wrong(lambda parts: parts[1]["once"].append("//a:x")), ["//a:x is in 2 parts"])
