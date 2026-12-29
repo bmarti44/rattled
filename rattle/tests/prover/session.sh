@@ -7,6 +7,11 @@
 source "$(dirname "$0")/steps.sh"
 
 made=$(dirname "$0")/../made/core # what the build makes of core
+if [ "${private_core:-}" = yes ]; then
+  # One test replaces core.contracts.below with a pipe between attempts. Leave the build's files alone.
+  cp -RL "$made"/. "$work/"
+  made=$work
+fi
 
 app=$work/app.rt
 theorem=(theorem --crate-name app --proved --library-crates core --threads 1 "${logic[@]}"
