@@ -788,6 +788,14 @@ mod tests {
 
     #[test]
     fn an_interface_contributes_modules_to_load_before_the_next_job() {
+        struct Scratch(PathBuf);
+
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
         let add = |project: &mut Project, name: &str, text: &str| {
             let mut path = crate::Path::default();
             path.push(name);
@@ -798,6 +806,8 @@ mod tests {
         };
         let root = std::env::temp_dir().join(format!("antt-what-came-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
+        let scratch = Scratch(root);
+        let root = &scratch.0;
         let mut project = Project::default();
         add(&mut project, "Below", "from Prim.Native.Nat use ℕ\npub limit : ℕ\nlimit = 2\n");
         let below = crate::check(project, root.join("below").to_str().unwrap(), 1);
@@ -812,10 +822,9 @@ mod tests {
             run.to_the_end(|attempt| {
                 let checked = attempt.checked.0.as_ref().unwrap();
                 let modules = &checked.came.as_ref().unwrap().modules;
-                assert!(modules.iter().any(|it| it.starts_with("Below")), "{modules:?}");
+                assert!(modules.iter().any(|it| crate::pieces::without_pieces(it) == "Below"), "{modules:?}");
             })
         });
-        std::fs::remove_dir_all(root).unwrap();
         assert!(report.is_accepted(), "{:?}", report.error(0));
     }
 
