@@ -109,7 +109,8 @@ class Variants(unittest.TestCase):
     def chosen(self, variants):
         functions = "".join(f"check_{name}() {{ :; }}\n" for name in self.names)
         command = ["bash", "-euo", "pipefail", "-c", f"{functions}{self.divides}\necho $programs"]
-        return subprocess.run(command, env=os.environ | {"VARIANTS": variants}, check=True, capture_output=True, text=True).stdout.split()
+        ran = subprocess.run(command, env=os.environ | {"VARIANTS": variants}, check=True, stdout=subprocess.PIPE, text=True)
+        return ran.stdout.split()
 
     def test_each_program_is_in_one_part(self):
         self.assertGreater(len(self.names), 50)
