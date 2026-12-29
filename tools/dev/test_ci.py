@@ -37,6 +37,83 @@ import tests  # noqa: E402
 
 
 class Scripts(unittest.TestCase):
+    def test_an_early_image_counts_only_with_the_fresh_sources(self):
+        script = (CI / "get-compiler").read_text()
+        both = script[script.index("begin_comparison() {") : script.index("# stage NUMBER BUILDER")]
+        stand_ins = r"""
+            set -euo pipefail
+            mkdir -p build/{kept,stage2} bootstrap/mounts
+            echo old > build/kept/antt
+            echo exit 0 > bootstrap/mounts/generate.sh
+            chmod +x bootstrap/mounts/generate.sh
+            workspace=build/work image=build/result musl=target
+            same() { [ "$case" = warm ]; }
+            : "${BASHPID:=$}"
+            renice() { :; }
+            install() {
+                if [ "$1" = -D ]; then shift; fi
+                mkdir -p "$(dirname "$2")"
+                cp "$1" "$2"
+            }
+            rustup() { :; }
+            cargo() { :; }
+            lay_out_image() { :; }
+            cargo_builds_antt() {
+                mkdir -p build/cargo/release
+                echo fresh > build/cargo/release/antt
+                if [ "$case" = broken ]; then return 31; fi
+            }
+            generate_sources() {
+                mkdir -p build/compiler
+                if [ -s build/cargo/release/antt ]; then
+                    echo verified > build/compiler/file
+                else
+                    if [ "$case" = refused ]; then return 32; fi
+                    if [ "$case" = changed ]; then
+                        echo other > build/compiler/file
+                    else
+                        echo verified > build/compiler/file
+                    fi
+                fi
+            }
+            compile_with_prover() {
+                cat build/compiler/file > build/stage2/input
+                if [ "$case" = partial ] && [ ! -e build/cargo/release/antt ]; then
+                    touch build/stage2/partial
+                    return 33
+                fi
+            }
+            build_image() {
+                echo 'Compiling antt-facade '
+                mkdir -p "$CARGO_TARGET_DIR/$musl/release"
+                echo early > "$CARGO_TARGET_DIR/$musl/release/image"
+                if [ "$case" = failed ]; then return 34; fi
+            }
+            make_image() { echo ordinary > "$image"; }
+        """
+        for case in ("same", "changed", "refused", "partial", "failed", "broken", "warm", "release", "trial", "finished"):
+            mode = case if case in ("release", "trial", "finished") else "compare"
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "antt").mkdir()
+                (root / "rattle").mkdir()
+                build = root / "rattle/build"
+                done = subprocess.run(
+                    ["bash", "-c", textwrap.dedent(stand_ins) + both],
+                    cwd=root / "rattle",
+                    env=dict(os.environ, case=case, mode=mode),
+                    capture_output=True,
+                    timeout=15,
+                )
+                self.assertEqual(done.returncode, 31 if case == "broken" else 0, done.stderr)
+                if case == "broken":
+                    self.assertFalse((build / "result").exists())
+                    continue
+                self.assertEqual((build / "result").read_text().strip(), "early" if case == "same" else "ordinary")
+                self.assertEqual((build / "stage2/input").read_text(), "verified\n")
+                self.assertFalse((build / "stage2/partial").exists())
+                self.assertFalse(list(build.glob("compare.*")))
+
     def test_an_interrupt_stops_the_image_and_the_busy_stage(self):
         boot = (CI.parents[1] / "rattle/bootstrap.sh").read_text(encoding="utf-8")
         together = boot[
@@ -1539,7 +1616,7 @@ esac
         self.assertLess(jobs["trial"].index(clean), jobs["trial"].index('tools/ci/tests.py 1 1 "${targets[@]}"'))
         # GitHub skips a job if one that it needs failed, was cancelled or was skipped, unless its condition says otherwise.
         self.assertNotRegex(same, "download-artifact|continue-on-error|sudo")
-        self.assertIn('          tools/ci/get-compiler "$RUNNER_TEMP/again" "" "$LAST"\n', same)
+        self.assertIn('          tools/ci/get-compiler "$RUNNER_TEMP/again" compare "$LAST"\n', same)
         # The first job takes a finished one only on a branch, and not again if somebody starts all jobs again.
         mode = " ".join(jobs["compiler"].partition(" MODE: >-\n")[2].partition("\n        run:")[0].split())
         first = "github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished'"
