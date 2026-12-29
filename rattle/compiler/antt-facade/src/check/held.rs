@@ -115,9 +115,17 @@ impl Stepped {
 /// In the process that goes on: how the last step ended. In a copy: what its step told.
 static LAST: Mutex<Option<Stepped>> = Mutex::new(None);
 
+/// Once a copy has lost its checker or asked it to use another folder, even the host's
+/// report cannot turn that into an answer. A refusal of a proof leaves the checker usable.
+fn record(last: &mut Option<Stepped>, step: Stepped) {
+    if last.as_ref().is_none_or(Stepped::has_run) {
+        *last = Some(step);
+    }
+}
+
 /// For a step, as the last thing that it does. All that it writes is written and closed by then.
 pub fn tell(is_ok: bool, said: &str) {
-    *lock(&LAST) = Some(Stepped { has_run: true, is_ok, said: said.to_string() });
+    record(&mut lock(&LAST), Stepped { has_run: true, is_ok, said: said.to_string() });
 }
 
 pub fn last() -> Stepped {
@@ -509,13 +517,19 @@ pub(super) fn check(question: Question) -> Result<Report, Question> {
     let Some(asks) = lock(&ASKS).clone() else {
         return Err(question);
     };
-    let refused = |why: &str| Ok(Report(Err(vec![Error::without_location(why.to_string())])));
+    let refused = |why: &str| {
+        record(&mut lock(&LAST), Stepped::not_run(why));
+        Ok(Report(Err(vec![Error::without_location(why.to_string())])))
+    };
     if STEP_FOLDER.get().is_none_or(|it| !question.1.starts_with(it)) {
         return refused("a step gave antt a folder that isn't its own");
     }
     let (answers, answer) = channel();
-    asks.send((question, answers)).map_err(|it| it.0.0)?;
-    answer.recv().or_else(|_| refused("the thread that has the library ended"))
+    let ended = "the thread that has the library ended";
+    if asks.send((question, answers)).is_err() {
+        return refused(ended);
+    }
+    answer.recv().or_else(|_| refused(ended))
 }
 
 fn is_a_crates(project: &Project) -> bool {
@@ -736,6 +750,21 @@ fn lock<T>(it: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn losing_the_checker_cannot_give_an_answer() {
+        for is_ok in [false, true] {
+            let answer = Stepped { has_run: true, is_ok, said: "proof".to_string() };
+            let mut last = None;
+            record(&mut last, answer.clone());
+            assert!(last.as_ref().unwrap().has_run());
+            record(&mut last, Stepped::not_run("lost"));
+            record(&mut last, answer);
+            let ended = last.unwrap();
+            assert!(!ended.has_run());
+            assert_eq!(ended.said(), "lost");
+        }
+    }
 
     /// What [`Outcome::send`] writes, and then what [`Said::read`] makes of it after `harm`.
     fn read_after(harm: impl FnOnce(&mut Vec<u8>)) -> Option<Said> {
