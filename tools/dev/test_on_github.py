@@ -37,6 +37,9 @@ def rule(kind, *tags):
     return {"ruleClass": kind, "attribute": [{"name": "name", "stringValue": "x"}, {"name": "tags", "stringListValue": [*tags]}]}
 
 
+IN_MEMORY = mock.Mock(options=("--sandbox_base=/a",), said=lambda *_: ["how full it was"])
+
+
 class OnGithub(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -90,8 +93,13 @@ class OnGithub(unittest.TestCase):
                 self.command = command
                 return mock.Mock(returncode=0)
 
-            with mock.patch.multiple(upstream, **known), mock.patch.object(upstream.subprocess, "run", bazel):
+            with (
+                mock.patch.multiple(upstream, **known),
+                mock.patch.object(upstream.subprocess, "run", bazel),
+                mock.patch.object(upstream.sandboxes, "Sandboxes", return_value=IN_MEMORY) as memory,
+            ):
                 red = upstream.main(1, parts)
+            self.assertEqual((memory.called, IN_MEMORY.options[0] in self.command), (parts == 1, parts == 1))
             asked = Path("targets").read_text().split()
             self.assertEqual(asked, [*rules] if parts == 1 else ["//a:x_test"])
             self.assertEqual({*upstream.EVERYTHING} <= {*self.command}, parts == 1)
@@ -103,6 +111,37 @@ class OnGithub(unittest.TestCase):
                 Path("results-1-of-1.json").unlink()
         self.main("//a:x_test")
         self.assertTrue({*upstream.EVERYTHING}.isdisjoint(self.ran.call_args[0][0]))  # a trial's machine is small
+
+    def test_the_sandboxes_in_memory(self):
+        ran, folder = [], mock.MagicMock()
+        folder.is_mount.side_effect = [False, True]
+        room = {"f_blocks": 100, "f_bavail": 60, "f_files": 1000, "f_favail": 900, "f_ffree": 900}
+        self.events.write_text("fine")
+        with (
+            mock.patch.object(upstream.sandboxes.subprocess, "run", lambda command, check: ran.append(command)),
+            mock.patch.object(upstream.sandboxes.os, "statvfs", lambda _: mock.Mock(**room)),
+            mock.patch.object(upstream.sandboxes, "EVERY", 60),
+        ):
+            memory = upstream.sandboxes.Sandboxes(folder)
+            self.assertEqual([command[:2] for command in ran], [["sudo", "mkdir"], ["sudo", "mount"]])
+            self.assertIn(f"size={upstream.sandboxes.GIB}g,", ran[1][5])
+            self.assertEqual([option.split("=")[-1] for option in memory.options], [str(folder), "0"])  # no old one stays there
+            memory.look()
+            room.update(f_bavail=90)
+            memory.look()  # what counts is the fullest moment
+            [line] = memory.said(1, self.events)
+            self.assertIn("took 40% of 64 GiB at most, and 100 files", line)
+            self.events.write_text(f"cp: {upstream.sandboxes.FULL}")
+            self.assertIn("was full", memory.said(1, self.events)[0])
+            self.assertEqual(memory.said(0, self.events), [line])
+            self.events.write_text("fine")
+            again = upstream.sandboxes.Sandboxes(folder)  # the second Bazel of the job
+            self.assertEqual(len(ran), 2)
+            for full in ({"f_bavail": 1}, {"f_bavail": 90, "f_favail": 1}):
+                again.most = 0
+                room.update(full)
+                again.look()
+                self.assertIn("was full", again.said(1, self.events)[0])
 
     def test_when_bazel_dies(self):
         words = "Bazel ended with exit status {} and left {} targets without a result. The log has its last words"
@@ -458,12 +497,14 @@ class BeforeAMerge(unittest.TestCase):
             mock.patch.multiple(upstream, **known),
             mock.patch.object(first, "choose", choose),
             mock.patch.object(upstream.subprocess, "run", bazel),
+            mock.patch.object(upstream.sandboxes, "Sandboxes", return_value=IN_MEMORY),
         ):
             self.assertFalse(upstream.main("first", "main"))
             self.assertFalse(upstream.main("1", "1"))
         early, whole = commands
         self.assertEqual({*first.EARLY, *upstream.EVERYTHING} - {*early}, set())
         self.assertLessEqual({*upstream.EVERYTHING}, {*whole})
+        self.assertTrue(all(IN_MEMORY.options[0] in command for command in commands))
         self.assertEqual([word for word in whole if word in first.EARLY or word.startswith("--define")], [])
         self.assertEqual([*json.loads(Path("first.json").read_text())], ["//b:y_test"])
         # The last job counts the whole run's results alone, so what comes first can't stand for a target that is missing.

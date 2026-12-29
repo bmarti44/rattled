@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import proof_costs
+import sandboxes
 
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 # About how long a test takes with what it needs built, by Bazel's time limit for it.
@@ -292,8 +293,9 @@ def main(part, parts, *words):
         command.append("--//bazel:antt=//:build/antt")
     if named and part != "rest" and (RATTLE / "build/checked").exists():  # as kept_proofs.py makes it
         command.append("--define=checked=keep")
-    if is_first or is_whole:
-        command += [*EVERYTHING, *how]
+    memory = sandboxes.Sandboxes() if is_first or is_whole else None
+    if memory:
+        command += [*EVERYTHING, *memory.options, *how]
     command += options
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     watch = None if named else proof_costs.Watch(RATTLE)
@@ -302,6 +304,8 @@ def main(part, parts, *words):
     Path("first.json" if is_first else f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = before_a_merge.said(found, json.loads(Path(before_a_merge.LATER).read_text())) if is_first else report(found)
     lines[0] += "".join(f", with {option}" for option in options)
+    if memory:
+        lines[1:1] = memory.said(ended, events)
     print("\n".join(lines[:60]))
     if lines[60:]:
         print(f"AND {len(lines[60:])} MORE: the run's page names them")
