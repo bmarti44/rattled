@@ -548,33 +548,36 @@ END
 
     # The pipe stays there after the sole writer has left. Neither a look for edits nor a
     # cache lookup can ask for a second writer, and the next look must notice the replacement.
-    title='one writer for a built object or export in a watch'
+    title='one writer for a built object or export in a session'
     HOME=$PWD/code-only python3 - "$rattle" "${given[@]}" $(words) <<'END'
 import os, select, subprocess, sys
 
 _, compiler, *crates = sys.argv
 
-def watch(path, mode):
-    command = [compiler, "build", "--unproved", "--watch", "--threads=1",
+def session(path, mode, way="--watch"):
+    command = [compiler, "build", "--unproved", way, "--threads=1",
                *mode, "--crate-name", "app", "--output", "only-code", *crates]
     os.rename(path, "saved")
     writer = child = None
     try:
         os.mkfifo(path)
         # A failed open also needs a stable answer. Some test users can read the pipe anyway.
-        os.chmod(path, 0)
+        if way == "--watch":
+            os.chmod(path, 0)
         refused = not os.access(path, os.R_OK)
-        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  bufsize=0, start_new_session=True)
 
         def expect(answer):
             if not select.select([child.stdout], [], [], 60)[0] or child.stdout.readline() != answer:
-                raise SystemExit(f"expected {answer!r} for {path} with {mode}")
+                raise SystemExit(f"expected {answer!r} for {path} with {way} and {mode}")
             if os.access("only-code", os.X_OK) != (answer == b"ok\n"):
                 raise SystemExit("the answer disagrees with the program left behind")
 
         if refused:
             expect(b"failed\n")
+            if select.select([child.stdout], [], [], 0.3)[0]:
+                raise SystemExit("the unreadable pipe triggered a second answer")
         os.chmod(path, 0o600)
         # Give the reader time to inspect the descriptor before the write changes its times.
         writer = subprocess.Popen(["sh", "-c", 'exec 3>"$1"; sleep 0.1; exec cat saved >&3', "send", path])
@@ -582,6 +585,11 @@ def watch(path, mode):
         if writer.returncode != 0:
             raise SystemExit(f"could not send {path} with {mode}")
         expect(b"ok\n")
+        if way == "--incremental":
+            child.stdin.close()
+            if child.wait(timeout=60) != 0 or child.stdout.read():
+                raise SystemExit("the session failed or answered twice for a single line")
+            return
         open("empty-file", "wb").close()
         os.replace("empty-file", path)
         expect(b"failed\n")
@@ -603,9 +611,11 @@ def watch(path, mode):
 
 for cache in ("off", "on"):
     for memory in ([], ["--session-memory=1"]):
-        watch("outer.rts", ["--disk-cache=" + cache, *memory])
+        session("outer.rts", ["--disk-cache=" + cache, *memory])
         if cache == "on":
-            watch("outer.rtg", ["--disk-cache=on", *memory])
+            session("outer.rtg", ["--disk-cache=on", *memory])
+    for path in ("outer.rts", "outer.rtg"):
+        session(path, ["--disk-cache=" + cache, "--session-memory=1"], "--incremental")
 END
     rm -f only-code
 

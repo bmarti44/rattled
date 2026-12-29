@@ -39,7 +39,7 @@ pub struct Crate<'a> {
     pub package: Option<&'a Package>,
     /// What the cache saw of a crate that the command line gave as built.
     pub expected: Option<Expected>,
-    /// Whether the waiting session must hear what was read of that crate.
+    /// Whether to read each file once and tell the waiting session what it contained.
     pub heard: bool,
     /// What its source is read with, if a cache keeps where that was looked for, or if a session has to hear of it.
     pub looks: Option<&'a Looks>,

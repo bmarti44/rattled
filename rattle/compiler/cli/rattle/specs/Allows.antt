@@ -166,6 +166,7 @@ allowances = [
   ("build::specialized::impl-Specialized::try_to_specialize", unrestricted),
   ("build::stamp::Stamp::impl-Clone::clone", no_more),
   ("build::stamp::Stamp::impl-PartialEq::eq", no_more),
+  ("build::stream_in", calls_named [ "newfstatat", "statx" ]),
   ("build::waiting::answer", calls_named [ "write" ]),
   ("build::waiting::impl-Reply::print", calls_named [ "write" ]),
   ("build::waiting::milliseconds", calls_named [ "clock_gettime" ]),
