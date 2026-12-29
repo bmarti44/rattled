@@ -929,6 +929,16 @@ esac
         steps = re.findall(r"^      - name: (.*)$", jobs["trial"], re.MULTILINE)
         self.assertLess(steps.index("Keep this commit's compiler"), steps.index("Test"))
         self.assertIn("          tools/ci/get-compiler . trial\n", jobs["trial"])
+        self.assertNotRegex(jobs["trial"].partition("    steps:\n")[0], "name:|needs:")  # `all tests` is another job's name
+        keeps = [
+            re.search(r"      - name: Keep (?:this commit's|the) compiler\n.*?\n\n", jobs[name], re.DOTALL)[0]
+            for name in ("trial", "compiler")
+        ]
+        self.assertEqual(*(keep.partition("        with:\n")[2] for keep in keeps))
+        self.assertNotIn(" if: ", keeps[0])
+        # Bazel finds nothing else of what the compiler's build left.
+        clean = "git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt -e '/rattle/build/checked*'\n"
+        self.assertLess(jobs["trial"].index(clean), jobs["trial"].index('tools/ci/tests.py 1 1 "${targets[@]}"'))
         # GitHub skips a job if one that it needs failed, was cancelled or was skipped, unless its condition says otherwise.
         same = jobs["same-compiler"]
         self.assertNotRegex(same, "download-artifact|continue-on-error|inputs.machine")
