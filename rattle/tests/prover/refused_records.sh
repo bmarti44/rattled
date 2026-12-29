@@ -141,6 +141,7 @@ misses new:sure 'names `sure`, and no function of that name has a proof that lea
 misses new:alone 'names `alone`, and no function of that name has a proof that leaves the places of its panics open'
 misses kept:low 'needs `--incremental`'
 misses missed:low 'needs `--incremental`'
-misses sure 'takes `new:NAME`, `kept:NAME` or `missed:NAME`'
+misses shown:sure 'needs `--incremental`'
+misses sure 'takes `new:NAME`, `kept:NAME`, `missed:NAME` or `shown:NAME`'
 
 ends

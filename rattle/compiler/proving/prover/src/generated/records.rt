@@ -6,7 +6,7 @@
 //! A function whose key is as it was gets the definitions that antt had of it, and antt checks them as it
 //! checks new ones. The claims of its goals and the hidden parts of its future are among them. The crate's
 //! code, its contracts, its final statement and what a closure promises are made anew in each check.
-//! Nothing checks yet whether the final statement reaches a definition that is kept.
+//! No statement that a later step reads may mention what is kept (`Project::hold_back`).
 //!
 //! If only the places of a function's panics have changed, `NAME-placed` is made anew, and the rest is kept. antt
 //! may refuse a proof that leaves the places open. Then the check runs again, with a proof about just these.
@@ -50,6 +50,8 @@ pub struct Records {
     misplaced: (BTreeSet<String>, BTreeSet<String>),
     /// The functions whose keys leave out the statics, for a test.
     missed: BTreeSet<String>,
+    /// For a test: those of which the crate's theorem shows what counts as kept in it.
+    withheld: BTreeSet<String>,
     /// The bodies of the first that the check at hand has.
     misplaced_bodies: BTreeSet<ItemId>,
     /// Which of these words the last check has met, and all functions so far that such a word can be about.
@@ -186,6 +188,10 @@ pub struct Fresh {
     fixed: Vec<String>,
     /// Those whose proofs leave places open that their panics have.
     placed: Vec<String>,
+    /// The definitions of this check that the crate's theorem may mention. See [`shows_future`].
+    shown: Vec<String>,
+    /// The functions of which a test wants that they count as kept.
+    withheld: Vec<String>,
     /// Where antt reports a fault of each goal's proof, with the item, and whether that proof is open.
     locations: Vec<(Location, String, bool)>,
     /// Where each `prove!` is written. A function that has one is always made anew.
@@ -252,6 +258,8 @@ impl Fresh {
             made: Vec::new(),
             fixed: Vec::new(),
             placed: Vec::new(),
+            shown: Vec::new(),
+            withheld: Vec::new(),
             locations: Vec::new(),
             claims: Vec::new(),
             may_mislead: false,
@@ -268,6 +276,16 @@ impl Fresh {
         for it in claims {
             self.claims.push(Location::new(file, *it));
         }
+    }
+
+    #[never_panics]
+    pub fn note_shown(&mut self, name: &str) {
+        self.shown.push(String::from(name));
+    }
+
+    #[never_panics]
+    pub fn note_withheld(&mut self, name: String) {
+        self.withheld.push(name);
     }
 
     /// `maker` is the item's number, by which its ids are noted.
@@ -356,6 +374,7 @@ impl Records {
             fixed_bodies: BTreeSet::new(),
             misplaced: (BTreeSet::new(), BTreeSet::new()),
             missed: BTreeSet::new(),
+            withheld: BTreeSet::new(),
             misplaced_bodies: BTreeSet::new(),
             met: BTreeSet::new(),
             placed: BTreeSet::new(),
@@ -409,10 +428,12 @@ impl Records {
     /// Has the proofs of a function say wrong places, by `new:NAME` or `kept:NAME`. No such proof can pass, so
     /// a test sees what antt refuses, and what becomes of it. Once the records lie in files, a test can change
     /// one there, and `kept:NAME` goes. With `missed:NAME`, that function's key says nothing of the statics that it
-    /// reads, so a kept proof may no longer be true of them.
+    /// reads, so a kept proof may no longer be true of them. With `shown:NAME`, what the crate's theorem shows of that
+    /// function counts as kept, so a check that has a kept proof has to refuse it.
     #[never_panics]
     pub fn misplace(&mut self, word: &str) -> Result<(), String> {
-        if (word.starts_with("kept:") || word.starts_with("missed:")) && !self.are_kept {
+        let is_new = !matches!(word.split_once(":"), Some(("kept" | "missed" | "shown", _)));
+        if !is_new && !self.are_kept {
             return Err(format!("error: `--misplace {word}` needs `--incremental`: one check alone keeps no proof"));
         }
         let (new, kept) = &mut self.misplaced;
@@ -420,9 +441,10 @@ impl Records {
             Some(("new", name)) => new.insert(String::from(name)),
             Some(("kept", name)) => kept.insert(String::from(name)),
             Some(("missed", name)) => self.missed.insert(String::from(name)),
+            Some(("shown", name)) => self.withheld.insert(String::from(name)),
             _ => {
                 return Err(format!(
-                    "error: `--misplace` takes `new:NAME`, `kept:NAME` or `missed:NAME`, and not `{word}`"
+                    "error: `--misplace` takes `new:NAME`, `kept:NAME`, `missed:NAME` or `shown:NAME`, and not `{word}`"
                 ));
             }
         };
@@ -433,7 +455,8 @@ impl Records {
     /// It is `None` without any.
     #[never_panics]
     pub fn told_misplaced(&self) -> Option<String> {
-        if self.misplaced.0.is_empty() && self.misplaced.1.is_empty() && self.missed.is_empty() {
+        let (new, kept) = &self.misplaced;
+        if new.is_empty() && kept.is_empty() && self.missed.is_empty() && self.withheld.is_empty() {
             return None;
         }
         let mut said = String::from("--misplace changed");
@@ -466,12 +489,35 @@ impl Records {
                 ));
             }
         }
+        for name in &self.withheld {
+            if !self.met.contains(&format!("shown:{name}")) {
+                return Err(format!(
+                    "error: `--misplace` names `{name}`, and the crate's theorem shows nothing of a function of \
+                     that name"
+                ));
+            }
+        }
         Ok(())
     }
 
     #[never_panics]
     pub(super) fn is_misplaced(&self, body: ItemId) -> bool {
         self.misplaced_bodies.contains(&body)
+    }
+
+    /// Whether the check at hand has a proof from an earlier one.
+    #[never_panics]
+    pub(crate) fn has_taken(&self) -> bool {
+        matches!(&self.fresh, Some(it) if !it.taken.is_empty())
+    }
+
+    /// What of the check at hand its statements may mention, though it stands with the proofs.
+    #[never_panics]
+    pub(crate) fn shown(&self) -> &[String] {
+        match &self.fresh {
+            Some(it) => it.shown.as_slice(),
+            None => &[],
+        }
     }
 
     /// Says which files are in `specs/`. They come before all that is generated.
@@ -494,6 +540,18 @@ impl Records {
         let Some(fresh) = &self.fresh else {
             return false;
         };
+        // Then the next attempt has nothing from an earlier check. If a kind of definition always led there, each
+        // check would run twice, so the tests compare the names of `again`.
+        if let [Error::Antt(error)] = errors
+            && let Some(name) = error.held_back()
+        {
+            self.again.push(String::from(name));
+            self.items = BTreeMap::new();
+            self.shared = BTreeMap::new();
+            self.has_to_repeat = true;
+            return true;
+        }
+
         let (mut blamed, mut are_authors) = (BTreeSet::new(), true);
         for error in errors {
             let place = place_of(error);
@@ -586,6 +644,8 @@ impl Records {
             made: _,
             fixed: _,
             placed: _,
+            shown: _,
+            withheld: _,
             locations: _,
             claims: _,
             may_mislead: _,
@@ -730,6 +790,9 @@ impl Records {
             }
             self.placed.insert(name);
         }
+        for name in std::mem::replace(&mut fresh.withheld, Vec::new()) {
+            self.met.insert(format!("shown:{name}"));
+        }
         if self.are_kept {
             fresh.add_ids();
         }
@@ -765,6 +828,15 @@ impl<'r> View<'r> {
         match self.records.keys.get(position) {
             Some(Some((name, _))) => self.records.misplaced.1.contains(name),
             _ => false,
+        }
+    }
+
+    /// The name of this item, if a test wants what the crate's theorem shows of it to count as kept.
+    #[never_panics]
+    pub fn withheld(self, position: usize) -> Option<String> {
+        match self.records.keys.get(position) {
+            Some(Some((name, _))) if self.records.withheld.contains(name) => Some(name.clone()),
+            _ => None,
         }
     }
 
@@ -817,6 +889,16 @@ fn place_of(error: &Error) -> Option<Location> {
 #[never_panics]
 fn begins_at(place: Location, function: Location) -> bool {
     place.file() == function.file() && place.span().start() == function.span().start()
+}
+
+/// Whether the crate's theorem shows what the future of this `async fn` hides. It does if that has levels of its
+/// own, since a verdict's instances have to agree with it.
+#[never_panics]
+pub(super) fn shows_future(plan: &Plan<'_>, function: ItemId) -> bool {
+    match plan.items().find_child(function, "future") {
+        Some(ty) => plan.level_count(ty.id()) != 0,
+        None => false,
+    }
 }
 
 /// What is kept of a new proof but for its definitions, which `Libraries` adds. It is `None` if the proof
