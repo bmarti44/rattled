@@ -111,5 +111,19 @@ class Twins(unittest.TestCase):
         self.assertEqual(sorted(len(found[it]) for it in first), [1, 1, 1, 2, 2, 2])
 
 
+class FullRun(unittest.TestCase):
+    def test_a_run_with_shared_steps_compares_some(self):
+        root = Path(__file__).resolve().parents[2]
+        jobs = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        job = jobs.partition("\n  test:\n")[2].partition("\n  before-a-merge:\n")[0]
+        self.assertIn("--define=twins=together", tests.EVERYTHING)
+        ran, compared = job.index('tools/ci/tests.py "$PART"'), job.index("tools/ci/twins.py ")
+        self.assertLess(ran, compared)
+        # Only a large machine gets `EVERYTHING`, and a failed comparison has to fail the job.
+        step = job[job.rindex("- name:", 0, compared) : compared]
+        self.assertIn("if: ${{ inputs.machine }}\n", step)
+        self.assertNotIn("continue-on-error", step)
+
+
 if __name__ == "__main__":
     unittest.main()

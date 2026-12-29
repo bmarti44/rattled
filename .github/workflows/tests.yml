@@ -345,6 +345,11 @@ jobs:
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
           tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS"
 
+      # No contract says which executable a shared step wrote where, so this makes them all again with a step for each.
+      - name: Compare shared verdict steps with separate ones
+        if: ${{ inputs.machine }}
+        run: tools/ci/twins.py all
+
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
