@@ -232,6 +232,24 @@ fn only_the_pieces_that_have_what_a_module_cites_are_imported() {
     assert!((1..=4).contains(&pieces_named(&file)), "{}", pieces_named(&file));
 }
 
+/// Even a generated module without a snippet imports the whole module when it is exported.
+#[test]
+fn an_exported_module_imports_no_private_piece() {
+    let mut generated = Module::default();
+    generated.take_level();
+    generated.define("first", natural(), own("n7"), false, NO_LOCATION);
+    let mut project = project_of(large(|_| None));
+    project.add_module(&path(&["Generated"]), generated);
+    project.export(&path(&["Generated"]));
+    check(project, "whole-import").unwrap();
+
+    let cache = std::env::temp_dir().join(format!("antt-facade-{}-whole-import", std::process::id()));
+    let file = std::fs::read(cache.join("Generated.oantt")).unwrap();
+    let file = String::from_utf8_lossy(&file);
+    let imports = file.lines().find(|it| it.starts_with("--@ imports-written ")).unwrap();
+    assert_eq!(imports, "--@ imports-written Own");
+}
+
 /// Its library may see no piece then.
 #[test]
 fn an_author_names_no_piece_in_a_generated_module_either() {
@@ -263,8 +281,14 @@ fn an_item_that_moved_to_another_piece_is_found_and_checked_there() {
         }
         module
     };
-    over_large(large(|_| None), None, "moved").unwrap();
-    over_large(grown(None), None, "moved").unwrap();
+    fn piece_of_seven(file: &str) -> &str {
+        let pieces = file.split("Own-'.piece'").skip(1);
+        let mut names = pieces.filter_map(|it| it.split_once('.'));
+        names.find_map(|(piece, item)| item.starts_with("n7").then_some(piece)).unwrap()
+    }
+    let first = over_large(large(|_| None), None, "moved").unwrap();
+    let second = over_large(grown(None), None, "moved").unwrap();
+    assert_ne!(piece_of_seven(&first), piece_of_seven(&second));
     let error = over_large(grown(Some(Term::Universe(0))), None, "moved").unwrap_err();
     assert_eq!(error.location_id(), FILE, "{error:?}");
     over_large(large(|_| None), None, "moved").unwrap();
