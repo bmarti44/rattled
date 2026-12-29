@@ -56,11 +56,11 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             what has changed; it prints `ok` or `failed` after each build. A theorem
                             step does the same, and first names the functions whose proofs it made
   --watch                   the same, but each time that one of its files changes
-  --disk-cache=on           have a dev build compile each crate by itself, as the single steps do. Its
-                            code then follows from the crate and from what is below it, so a later
-                            build could take it from the disk; so far none does. Without this (auto,
-                            the default, and off) a build compiles its crates together, which is
-                            faster and leaves out what `main` doesn't reach
+  --disk-cache=on           have a dev build of several crates take each one that hasn't changed from the
+                            user's cache, ~/.cache/rattled/crates, and keep there what it makes. It
+                            then compiles each crate by itself, as the single steps do, so the first
+                            build takes longer, and the program is a little larger. With off, and
+                            with auto, the default, a build reads and writes nothing there
   --tests                   keep the crate's tests, for the harness to call, and read ForTests.antt
   --if-io-tests INTERFACE   only write an empty file, unless one of the interfaces so given has a
                             test with `io` clauses; this is for those tests' harness
@@ -209,7 +209,7 @@ pub enum Step {
 /// Whether finished code is kept on the disk for later builds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DiskCache {
-    /// Not by a build from nothing, since the files would take it longer.
+    /// Not by a new process, since that would take its first build longer.
     Auto,
     On,
     Off,
@@ -236,6 +236,8 @@ pub struct Arguments<'a> {
     without_debug_assertions: Vec<&'a str>,
     editions: Vec<(&'a str, u16)>,
     pub output: &'a str,
+    /// All options, as they were written, each before its value.
+    options: Vec<&'a str>,
     pub inputs: Vec<&'a str>,
     pub interfaces: Vec<&'a str>,
     pub codegen_interfaces: Vec<&'a str>,
@@ -299,6 +301,7 @@ impl<'a> Arguments<'a> {
             without_debug_assertions: Vec::new(),
             editions: Vec::new(),
             output: "",
+            options: Vec::new(),
             inputs: Vec::new(),
             interfaces: Vec::new(),
             codegen_interfaces: Vec::new(),
@@ -348,6 +351,9 @@ impl<'a> Arguments<'a> {
 
         let mut allows_unproved = false;
         while let Some(word) = words.next() {
+            if word.starts_with("-") {
+                arguments.options.push(word.as_str());
+            }
             if word.starts_with("-O") || word.as_str() == "--baseline" {
                 arguments.set_level(word.as_str())?;
             } else if !word.starts_with("--") {
@@ -390,6 +396,7 @@ impl<'a> Arguments<'a> {
             } else if let Some((option, value)) = word.split_once("=") {
                 arguments.set(option, value)?;
             } else if let Some(value) = words.next() {
+                arguments.options.push(value.as_str());
                 arguments.set(word.as_str(), value.as_str())?;
             } else {
                 return Err(format!("error: `{word}` needs a value"));
@@ -626,6 +633,25 @@ impl<'a> Arguments<'a> {
         self.disk_cache.unwrap_or(DiskCache::Auto)
     }
 
+    /// Those that the code of a build's crates may follow from, as they were written. The number of threads changes no byte
+    /// of it.
+    pub fn options_for_code(&self) -> Vec<&'a str> {
+        let (mut kept, mut words) = (Vec::new(), self.options.iter());
+        while let Some(&word) = words.next() {
+            match word {
+                "--notes" | "--incremental" | "--watch" => {}
+                "--crate-name" | "--output" | "--threads" | "--disk-cache" => drop(words.next()),
+                _ => {
+                    let name = word.split_once("=").map_or(word, |it| it.0);
+                    if !matches!(name, "--crate-name" | "--output" | "--threads" | "--disk-cache") {
+                        kept.push(word);
+                    }
+                }
+            }
+        }
+        kept
+    }
+
     /// Whether to tell of each function that a pass gave up on. A default build doesn't, and nor
     /// does the library's, which every user's first build runs.
     pub fn wants_notes(&self) -> bool {
@@ -747,6 +773,9 @@ impl<'a> Arguments<'a> {
             "--threads" => self.threads = Some(parse_count(value)?),
             "--disk-cache" => self.disk_cache = Some(parse_disk_cache(value)?),
             "--seed" => self.seed = Some(parse_amount(value)?),
+            "--unproved" | "--unchecked" | "--proved" | "--incremental" | "--watch" | "--untracked" | "--tests"
+            | "--sliced" | "--whole-crates" | "--mir" | "--whole-program" | "--notes" | "--trial" | "--no-callees"
+            | "--explain" | "--no-fallback" => return Err(format!("error: `{option}` takes no value")),
             _ => set_effort(&mut self.effort, option, value)?,
         }
         Ok(())

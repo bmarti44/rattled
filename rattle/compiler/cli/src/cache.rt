@@ -1,0 +1,378 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A cache on the disk, of the files that a dev build makes of each crate.
+//!
+//! Each crate has a folder, whose name is a sum of the words that its files follow from, such as its options and the names
+//! of the crates below it. In there are the four files that the single steps would write, and a list. The list has the
+//! sums of all that they were made from: each path where the crate's source was looked for, and what each crate below it
+//! shows to others. A later build that finds the same sums takes the files.
+//!
+//! Every sum has a key, which is in the user's home, outside of the cache. A list also tells its files by their inodes and
+//! their `ctime`. So a list from another home is of no use here, and nor is a copy. That is against accidents, and not
+//! against someone who can write the user's files, since they can read the key too.
+//!
+//! Nothing here fails a build. One that finds no place for a cache, or that can't write to it, goes on without.
+
+mod home;
+mod list;
+mod looks;
+mod sums;
+mod sweep;
+
+pub use list::{List, Note};
+pub use looks::Looks;
+pub use sums::Keys;
+
+use crate::disk;
+use crate::source_hash::SOURCE_HASH;
+use home::Home;
+use limits::CompilationConfig;
+use link_versions::Versions;
+use list::NO_STEM;
+use object::Object;
+use pool::Pool;
+use std::digits;
+use std::fs::{self, DirBuilder};
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::DirBuilderExt;
+use std::sync::Mutex;
+use sums::Sum;
+
+/// The files that show a crate to others: its two interfaces, and what it exports.
+const SHOWING: [&str; 3] = ["rti", "rtc", "rtg"];
+
+/// Those, and its object.
+const ALL: [&str; 4] = ["rti", "rtc", "rtg", "rts"];
+
+#[derive(Drop)]
+pub struct Cache {
+    /// It is `None` if there is no place for one. Then every crate is made anew, and nothing is written.
+    home: Option<Home>,
+    keys: Keys,
+    /// The sum of what tells this compiler from any other.
+    compiler: u64,
+    /// The name of all files that this build writes, without their extensions.
+    stem: String,
+    progress: Mutex<Progress>,
+}
+
+#[derive(Drop)]
+struct Progress {
+    /// Why this build writes nothing more.
+    failure: Option<String>,
+    has_new_folder: bool,
+}
+
+/// The files that an earlier build has made of a crate.
+#[derive(Drop)]
+pub struct Found {
+    /// The path of its interface. The others lie beside it.
+    pub interface: String,
+    pub list: List,
+}
+
+/// A crate that the command line gives as built.
+#[derive(Drop)]
+pub struct Given {
+    path: String,
+    marks: Vec<u64>,
+    /// As in a [`List`].
+    pub shown: u64,
+}
+
+impl Cache {
+    /// Also says why there is no place for one, if there is none.
+    #[unconfined]
+    pub fn open() -> (Self, Option<String>) {
+        match try_to_open() {
+            Ok(cache) => (cache, None),
+            Err(reason) => (Cache::new(None, 0, String::new()), Some(reason)),
+        }
+    }
+
+    fn new(home: Option<Home>, compiler: u64, stem: String) -> Self {
+        Cache {
+            keys: home.as_ref().map_or(Keys::NONE, |it| it.keys),
+            home,
+            compiler,
+            stem,
+            progress: Mutex::new(Progress {
+                failure: None,
+                has_new_folder: false,
+            }),
+        }
+    }
+
+    /// For reading a crate's source, if this build makes its files.
+    pub fn looks(&self) -> Looks {
+        Looks::new(self.keys)
+    }
+
+    /// The folder of a crate, given lists of all the words that its files follow from.
+    pub fn folder_of(&self, words: &[Vec<&str>]) -> String {
+        let all = self.home.as_ref().map_or("", |it| it.folder.as_str());
+        let (first, second) = (self.sum_of_words(1, words), self.sum_of_words(2, words));
+        format!("{all}/{first:016x}{second:016x}")
+    }
+
+    fn sum_of_words(&self, number: u64, words: &[Vec<&str>]) -> u64 {
+        let mut sum = self.keys.start();
+        sum.add_number(number);
+        sum.add_number(self.compiler);
+        for list in words {
+            sum.add_number(list.len() as u64);
+            for word in list {
+                sum.add(word.as_bytes());
+            }
+        }
+        sum.finish()
+    }
+
+    /// What an earlier build has left of a crate, if all of that is still there and the crate has the same source. The
+    /// caller has to see whether the crates below it show the same too.
+    #[unconfined]
+    pub fn find(&self, folder: &str, pool: &Pool) -> Option<Found> {
+        let start = self.start_of_list(folder)?;
+        let path = format!("{folder}/list");
+        let file = fs::read(&path).ok()?;
+        let (list, marks) = list::from_bytes(&file, start)?;
+        let files = format!("{folder}/{}", list::stems_in(&file)?.0);
+        if self.marks_at(&files, &ALL)? != marks {
+            return None;
+        }
+
+        let looks_same = pool.map(&list.looks, |look| looks::is_same(self.keys, look));
+        if !looks_same.iter().all(|it| *it) {
+            return None;
+        }
+        if sweep::is_a_day_old(&path) {
+            let _ = sweep::touch(&path);
+        }
+        let interface = format!("{files}.rti");
+        Some(Found { interface, list })
+    }
+
+    /// It has the folder's name and the mark of the key, so that a list is of no use in another folder or home.
+    fn start_of_list(&self, folder: &str) -> Option<Sum> {
+        let name = folder.rsplit_once('/').map_or(folder, |it| it.1);
+        let mut sum = self.keys.start();
+        sum.add_number(self.home.as_ref()?.mark);
+        sum.add(name.as_bytes());
+        Some(sum)
+    }
+
+    #[unconfined]
+    fn marks_at(&self, path: &str, extensions: &[&str]) -> Option<Vec<u64>> {
+        let mut marks = Vec::new();
+        for extension in extensions {
+            let file = fs::metadata(&format!("{path}.{extension}")).ok()?;
+            marks.push(self.keys.mark_of(&file));
+        }
+        Some(marks)
+    }
+
+    /// Sums what a crate shows that the command line gives as built. The path has no extension.
+    #[unconfined]
+    pub fn look_at(&self, path: &str) -> Result<Given, String> {
+        let (marks, mut files) = (self.marks_at(path, &SHOWING), Vec::new());
+        for extension in SHOWING {
+            files.push(disk::read(&format!("{path}.{extension}"))?);
+        }
+        let Some(marks) = marks else {
+            return Err(format!("error: the files at {path} come and go"));
+        };
+        let files: Vec<&[u8]> = files.iter().map(|it| it.as_slice()).collect();
+        Ok(Given {
+            path: String::from(path),
+            marks,
+            shown: self.keys.sum_of(&files),
+        })
+    }
+
+    /// Whether the crate's files are still those that were summed.
+    #[unconfined]
+    pub fn is_unchanged(&self, given: &Given) -> bool {
+        self.marks_at(&given.path, &SHOWING).as_ref() == Some(&given.marks)
+    }
+
+    /// Makes the folder of a crate that this build is about to write.
+    #[unconfined]
+    pub fn begin(&self, folder: &str) {
+        if !self.is_open() {
+            return;
+        }
+        match DirBuilder::new().mode(0o700).create(folder) {
+            Ok(()) => {
+                let mut progress = self.progress.lock();
+                progress.has_new_folder = true;
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => self.close(disk::cannot("make", folder, &error)),
+        }
+    }
+
+    /// Whether this build still writes.
+    pub fn is_open(&self) -> bool {
+        self.home.is_some() && self.progress.lock().failure.is_none()
+    }
+
+    fn close(&self, error: String) {
+        let mut progress = self.progress.lock();
+        if progress.failure.is_none() {
+            progress.failure = Some(error);
+        }
+    }
+
+    /// The first error of writing. Since then this build has written nothing.
+    pub fn failure(&self) -> Option<String> {
+        self.progress.lock().failure.clone()
+    }
+
+    #[unconfined]
+    pub fn write(&self, folder: &str, extension: &str, bytes: &[u8]) {
+        if self.is_open()
+            && let Err(error) = disk::write(&self.path_of(folder, extension), bytes)
+        {
+            self.close(error);
+        }
+    }
+
+    #[unconfined]
+    pub fn write_object(
+        &self,
+        folder: &str,
+        versions: Versions,
+        limits: CompilationConfig,
+        object: &Object,
+        pool: &Pool,
+    ) {
+        let path = self.path_of(folder, "rts");
+        if self.is_open()
+            && let Err(error) = disk::write_object_and_go_on(&path, versions, limits, object, pool)
+        {
+            self.close(error);
+        }
+    }
+
+    fn path_of(&self, folder: &str, extension: &str) -> String {
+        format!("{folder}/{}.{extension}", self.stem)
+    }
+
+    /// Names the files of a crate, once this build has tried to write all four. There is no list if they don't fit to what
+    /// is there by now. Files that no list names would only fill the disk, so then they go.
+    #[unconfined]
+    pub fn keep(&self, folder: &str, list: Option<List>) {
+        let outcome = match list {
+            Some(list) if self.is_open() => self.try_to_keep(folder, list),
+            _ => Ok(false),
+        };
+        let is_kept = matches!(outcome, Ok(true));
+        if let Err(error) = outcome {
+            self.close(error);
+        }
+        if !is_kept && self.home.is_some() {
+            remove_files(folder, &self.stem);
+        }
+    }
+
+    /// Another build may have found the files of the old list, so they stay until the next time. Those that it replaced
+    /// go. This gives false if a file is missing.
+    #[unconfined]
+    fn try_to_keep(&self, folder: &str, list: List) -> Result<bool, String> {
+        let (Some(start), Some(marks)) = (
+            self.start_of_list(folder),
+            self.marks_at(&format!("{folder}/{}", self.stem), &ALL),
+        ) else {
+            return Ok(false);
+        };
+        let path = format!("{folder}/list");
+        let old = fs::read(&path).unwrap_or(Vec::new());
+        let (replaced, unused) = list::stems_in(&old).unwrap_or((NO_STEM, NO_STEM));
+
+        let bytes = list::to_bytes(list, (self.stem.as_str(), replaced), marks, start);
+        let partial = self.path_of(folder, "list");
+        let mut outcome = disk::write(&partial, &bytes);
+        if outcome.is_ok() {
+            outcome = fs::rename(&partial, &path).map_err(|error| disk::cannot("write", &path, &error));
+        }
+        if let Err(error) = outcome {
+            let _ = fs::remove_file(&partial);
+            return Err(error);
+        }
+        if unused != NO_STEM {
+            remove_files(folder, unused);
+        }
+        Ok(true)
+    }
+
+    /// The next build makes this crate anew.
+    #[unconfined]
+    pub fn forget(&self, folder: &str) {
+        if self.home.is_some() {
+            let _ = fs::remove_file(&format!("{folder}/list"));
+        }
+    }
+
+    /// Takes away what no build will use, if this one has added a crate, or else once a day.
+    #[unconfined]
+    pub fn clean(&self) {
+        let Some(home) = &self.home else {
+            return;
+        };
+        let last = format!("{}/cleaned", home.folder);
+        if self.progress.lock().has_new_folder || sweep::is_a_day_old(&last) {
+            sweep::sweep(&home.folder);
+            // An empty write might leave the file's time as it is.
+            let _ = fs::write(&last, b"\n");
+        }
+    }
+}
+
+/// Removes the four files of a crate with this name.
+#[unconfined]
+fn remove_files(folder: &str, stem: &str) {
+    for extension in ALL {
+        let _ = fs::remove_file(&format!("{folder}/{stem}.{extension}"));
+    }
+}
+
+/// The path without links and dots, if there is such a file.
+#[unconfined]
+pub fn real_path(path: &str) -> Option<String> {
+    fs::canonicalize(path).ok()?.into_os_string().into_string().ok()
+}
+
+#[unconfined]
+fn try_to_open() -> Result<Cache, String> {
+    let (mut name, mut stem) = ([0; 8], Vec::new());
+    if let Err(error) = io::fill_random(&mut name) {
+        return Err(format!("the system gives no random bytes: {error}"));
+    }
+    digits::push_hex(&mut stem, &name);
+    let Ok(stem) = String::from_utf8(stem) else {
+        return Err(String::from("a random name isn't UTF-8"));
+    };
+    let home = home::find(&stem)?;
+    let compiler = compiler_in(home.keys)?;
+    Ok(Cache::new(Some(home), compiler, stem))
+}
+
+/// The program's file tells two builds of the same source apart, such as an optimized one and one for a test.
+#[unconfined]
+fn compiler_in(keys: Keys) -> Result<u64, String> {
+    let program = match std::env::current_exe() {
+        Ok(path) => fs::metadata(&path),
+        Err(error) => Err(error),
+    };
+    match program {
+        Ok(file) => {
+            let mut sum = keys.start();
+            sum.add(SOURCE_HASH);
+            sum.add(runtime::TARGET.as_bytes());
+            sum.add_file(&file);
+            Ok(sum.finish())
+        }
+        Err(error) => Err(format!("the compiler can't look at its own file: {error}")),
+    }
+}

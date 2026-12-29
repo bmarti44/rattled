@@ -1,0 +1,90 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a crate's source was read from.
+
+use super::list::Look;
+use super::sums::Keys;
+use base::Name;
+use files::{Disk, Files};
+use std::io::{self, ErrorKind};
+use std::sync::Mutex;
+
+/// The disk, which notes each answer that it gives.
+#[derive(Drop)]
+pub struct Looks {
+    keys: Keys,
+    /// It is `None` after an answer that says nothing for a later build.
+    noted: Mutex<Option<Vec<Look>>>,
+}
+
+impl Looks {
+    pub(super) fn new(keys: Keys) -> Self {
+        Looks {
+            keys,
+            noted: Mutex::new(Some(Vec::new())),
+        }
+    }
+
+    pub fn keys(&self) -> Keys {
+        self.keys
+    }
+
+    /// Each path once, in order. It gives nothing if a later build can't tell whether the same source is there, as when
+    /// a file changed between two looks.
+    pub fn take(&self) -> Option<Vec<Look>> {
+        let mut looks = std::mem::replace(&mut *self.noted.lock(), None)?;
+        looks.sort_unstable();
+        looks.dedup();
+
+        let mut last = "";
+        for (path, _) in &looks {
+            if path.as_str() == last {
+                return None;
+            }
+            last = path.as_str();
+        }
+        Some(looks)
+    }
+
+    fn note(&self, path: &str, answer: Option<Option<u64>>) {
+        let mut noted = self.noted.lock();
+        match answer {
+            Some(sum) => {
+                if let Some(looks) = &mut *noted {
+                    looks.push((Name::new(path), sum));
+                }
+            }
+            None => *noted = None,
+        }
+    }
+}
+
+impl Files for Looks {
+    ghost files = { λ _ _. None };
+
+    ghost is_complete = { λ _. ⊥ };
+
+    #[unconfined]
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        let answer = Disk.read(path);
+        self.note(path, sum_in(self.keys, &answer));
+        answer
+    }
+}
+
+/// Whether the disk still gives the answer that was noted.
+#[unconfined]
+pub(super) fn is_same(keys: Keys, look: &Look) -> bool {
+    let (path, sum) = look;
+    sum_in(keys, &Disk.read(path.as_str())) == Some(*sum)
+}
+
+/// The sum of a file, if there is one. Any other error may have gone by the next time.
+fn sum_in(keys: Keys, answer: &io::Result<Vec<u8>>) -> Option<Option<u64>> {
+    match answer {
+        Ok(text) => Some(Some(keys.sum_of(&[text.as_slice()]))),
+        Err(error) if error.kind() == ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    }
+}

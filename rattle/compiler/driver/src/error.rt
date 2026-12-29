@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: constants that read a static with a cell, `?Sized` parameters
 // that are passed on, where a variable was pinned before a write, a `--` that only looks like the
-// start of a comment, and what a trait's own bounds claim.
+// start of a comment, what a trait's own bounds claim, and which errors may lie outside of a source.
 
 //! What can be wrong with a crate.
 
@@ -197,6 +197,25 @@ impl Error {
                 | Error::Elaborate(elaborate::Error::Internal(_), _)
                 | Error::Internal(_)
         )
+    }
+
+    /// Whether the crate's source may be right, since the compiler has a bug, or what the crates below gave is damaged or
+    /// out of date.
+    pub fn may_lie_elsewhere(&self) -> bool {
+        self.is_internal()
+            || matches!(
+                self,
+                Error::Resolve(
+                    resolve::Error::DamagedInterface
+                        | resolve::Error::DanglingMention
+                        | resolve::Error::OtherCore
+                        | resolve::Error::OtherStd
+                        | resolve::Error::StaleInterface
+                ) | Error::Lower(lower::Error::InvalidUpcast | lower::Error::MisplacedOpening)
+                    | Error::Computing(Stop::Ended(interpreter::Outcome::Faulted(_)), _)
+                    | Error::Undeclared(_)
+                    | Error::LostTest
+            )
     }
 
     /// Whether a larger limit may avoid it.

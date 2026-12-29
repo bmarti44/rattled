@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error tells whether a source is at fault, which doesn't matter here.
 
 //! What an incremental build leaves of a crate for the next one.
 
@@ -221,7 +222,7 @@ impl Kept {
     #[unconfined]
     fn export(&mut self, pool: &Pool) -> Result<Interfaces, String> {
         match &mut self.origin {
-            Origin::Source(session) => jobs::export(session, pool),
+            Origin::Source(session) => jobs::export(session, pool).map_err(|failure| failure.text()),
             Origin::Built(files) => Interfaces::open(&files.stem),
         }
     }
@@ -274,14 +275,14 @@ fn take_bodies(
     pool: &Pool,
 ) -> Result<Option<Arc<Object>>, String> {
     let outcome = session.bodies_again(&mut specialized.by_batch, pool);
-    specialized.take_edit(jobs::worded(session, outcome)?);
+    specialized.take_edit(jobs::worded(session, outcome).map_err(|failure| failure.text())?);
     Ok(specialized.object())
 }
 
 #[never_panics]
 fn object_of(session: &mut Session, pool: &Pool) -> Result<Object, String> {
     let outcome = session.object(pool);
-    jobs::worded(session, outcome)
+    jobs::worded(session, outcome).map_err(|failure| failure.text())
 }
 
 #[derive(Drop)]

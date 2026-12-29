@@ -114,6 +114,14 @@ pub fn both_interfaces(
     }
 }
 
+/// What the files of a crate's two interfaces record of it.
+pub fn versions_of(interface: &Interface, layouts: &Arc<Unit>) -> (Versions, Versions) {
+    let (mut of_types, mut of_layouts) = (Versions::none(), Versions::none());
+    of_types.add_interface(interface);
+    add_layouts(&mut of_layouts, interface, layouts);
+    (of_types, of_layouts)
+}
+
 fn add_layouts(versions: &mut Versions, interface: &Interface, layouts: &Arc<Unit>) {
     let part = driver::without_signatures(interface, layouts);
     versions.add_codegen_interface(interface.krate(), &part);

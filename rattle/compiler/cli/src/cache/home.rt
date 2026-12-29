@@ -1,0 +1,187 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Where the cache is, and the key that belongs to the user's home.
+
+use super::sums::Keys;
+use std::digits;
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::{self, ErrorKind, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+
+const KEY_BYTES: usize = 16;
+
+/// Its digits, and the end of the line.
+const KEY_FILE_BYTES: usize = 33;
+
+#[derive(Drop)]
+pub(super) struct Home {
+    /// Each crate has a folder in this one.
+    pub(super) folder: String,
+    pub(super) keys: Keys,
+    /// Tells the key's file from a copy of it.
+    pub(super) mark: u64,
+}
+
+/// Finds the cache of this user, and makes its folders if they are missing. The name is one that nothing else has. An
+/// error says why there is no cache.
+#[unconfined]
+pub(super) fn find(name: &str) -> Result<Home, String> {
+    let folder = format!("{}/rattled/crates", whole_path("XDG_CACHE_HOME", ".cache")?);
+    let states = format!("{}/rattled", whole_path("XDG_STATE_HOME", ".local/state")?);
+    make_folder(&folder)?;
+    make_folder(&states)?;
+
+    let user = own_id(&format!("{folder}/{name}.new"))?;
+    check_owner(&folder, user)?;
+    check_owner(&states, user)?;
+
+    let path = format!("{states}/here");
+    if matches!(fs::symlink_metadata(&path), Err(error) if error.kind() == ErrorKind::NotFound) {
+        write_key(&path, name).map_err(|error| cannot("write", &path, &error))?;
+    }
+    match read_key(&path, user) {
+        Some((keys, mark)) => Ok(Home { folder, keys, mark }),
+        None => Err(format!("{path} isn't a key that only this user can read; remove it to get a new one")),
+    }
+}
+
+/// A variable counts only if it is a whole path, so nothing is written below the current folder.
+fn whole_path(variable: &str, below_home: &str) -> Result<String, String> {
+    if let Ok(path) = std::env::var(variable)
+        && path.starts_with("/")
+    {
+        return Ok(path);
+    }
+    match std::env::var("HOME") {
+        Ok(home) if home.starts_with("/") => Ok(format!("{home}/{below_home}")),
+        _ => Err(format!("neither {variable} nor HOME is a whole path")),
+    }
+}
+
+/// Each folder that it makes is for this user alone. As root it makes none in another user's folder, as `sudo` would
+/// have it do, since that user couldn't write there any more.
+#[unconfined]
+fn make_folder(path: &str) -> Result<(), String> {
+    let (mut missing, mut above) = (Vec::new(), path);
+    loop {
+        match fs::metadata(above) {
+            Ok(_) => break,
+            Err(error) if error.kind() == ErrorKind::NotFound && above.len() > 1 => {
+                missing.push(above);
+                above = folder_of(above);
+            }
+            Err(error) => return Err(cannot("look at", above, &error)),
+        }
+    }
+
+    let mut parent = above;
+    while let Some(next) = missing.pop() {
+        match DirBuilder::new().mode(0o700).create(next) {
+            Ok(()) => {
+                if user_of(next)? == 0 && user_of(parent)? != 0 {
+                    let _ = fs::remove_dir(next);
+                    return Err(format!("this is root, and {parent} belongs to another user"));
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(cannot("make", next, &error)),
+        }
+        parent = next;
+    }
+    Ok(())
+}
+
+fn folder_of(path: &str) -> &str {
+    match path.rsplit_once('/') {
+        Some(("", _)) | None => "/",
+        Some((folder, _)) => folder,
+    }
+}
+
+#[unconfined]
+fn user_of(path: &str) -> Result<u32, String> {
+    match fs::metadata(path) {
+        Ok(found) => Ok(found.uid()),
+        Err(error) => Err(cannot("look at", path, &error)),
+    }
+}
+
+#[unconfined]
+fn check_owner(folder: &str, user: u32) -> Result<(), String> {
+    if user_of(folder)? == user {
+        return Ok(());
+    }
+    Err(format!("{folder} belongs to another user"))
+}
+
+/// Whoever makes a file owns it, so this makes one and looks.
+#[unconfined]
+fn own_id(path: &str) -> Result<u32, String> {
+    let found = match create(path) {
+        Ok(file) => file.metadata(),
+        Err(error) => return Err(cannot("write", path, &error)),
+    };
+    let _ = fs::remove_file(path);
+    match found {
+        Ok(found) => Ok(found.uid()),
+        Err(error) => Err(cannot("look at", path, &error)),
+    }
+}
+
+#[unconfined]
+fn create(path: &str) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+}
+
+/// The file gets its last name only once it is whole. If another build has made one by then, that one counts.
+#[unconfined]
+fn write_key(path: &str, name: &str) -> io::Result<()> {
+    let (mut key, mut text) = ([0; KEY_BYTES], Vec::new());
+    io::fill_random(&mut key)?;
+    digits::push_hex(&mut text, &key);
+    text.push(b'\n');
+
+    let partial = format!("{path}.{name}");
+    let outcome = write_and_link(&partial, path, &text);
+    let _ = fs::remove_file(&partial);
+    outcome
+}
+
+#[unconfined]
+fn write_and_link(partial: &str, path: &str, text: &[u8]) -> io::Result<()> {
+    let mut file = create(partial)?;
+    file.write_all(text)?;
+    drop(file);
+    match fs::hard_link(partial, path) {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Gives nothing for a link, for another user's file, and for one that others can read.
+#[unconfined]
+fn read_key(path: &str, user: u32) -> Option<(Keys, u64)> {
+    let found = fs::symlink_metadata(path).ok()?;
+    if !found.is_file() || found.uid() != user || found.mode() & 0o077 != 0 {
+        return None;
+    }
+    let text = fs::read(path).ok()?;
+    if text.len() != KEY_FILE_BYTES {
+        return None;
+    }
+    let (last, digits) = text.split_last()?;
+    if *last != b'\n' {
+        return None;
+    }
+    let keys = Keys::from_bytes(&digits::read_hex(digits)?)?;
+    Some((keys, keys.mark_of(&found)))
+}
+
+fn cannot(verb: &str, path: &str, error: &io::Error) -> String {
+    format!("it can't {verb} {path}: {error}")
+}
