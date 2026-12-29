@@ -232,6 +232,24 @@ fn only_the_pieces_that_have_what_a_module_cites_are_imported() {
     assert!((1..=4).contains(&pieces_named(&file)), "{}", pieces_named(&file));
 }
 
+#[test]
+fn verdicts_keep_the_name_that_the_kernels_read() {
+    let mut program = Module::default();
+    program.take_level();
+    for index in 0..COUNT {
+        program.define(&format!("n{index}"), natural(), Term::Number(index.into()), false, index);
+    }
+    program.define("theorem", natural(), Term::Number(1), false, NO_LOCATION);
+    let mut project = Project::default();
+    project.add_module(&path(&["Program"]), program);
+    check(project, "verdict").unwrap();
+    let cache = std::env::temp_dir().join(format!("antt-facade-{}-verdict", std::process::id()));
+    let file = std::fs::read(cache.join("Program.oantt")).unwrap();
+    let names = String::from_utf8_lossy(&file);
+    assert!(names.contains("Program.piece'"));
+    assert!(!names.contains("Program-'.piece'"));
+}
+
 /// Even a generated module without a snippet imports the whole module when it is exported.
 #[test]
 fn an_exported_module_imports_no_private_piece() {

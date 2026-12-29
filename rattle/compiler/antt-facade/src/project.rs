@@ -375,7 +375,10 @@ impl Project {
 
     /// Returns the bounds that a later check may need.
     pub(crate) fn divide(&mut self, threads: usize) -> Floors {
-        let kept = self.names_in_interfaces();
+        let mut kept = self.names_in_interfaces();
+        // A verdict has no later interface, but the independent kernels read its theorem
+        // by name. Keep Program.theorem and Program.piece'N.theorem as verdict.sh expects.
+        kept.insert("Program".to_string());
         let floors = self.divide_by_floor(threads, &kept);
         self.divide_large_modules(threads, &kept);
         floors
