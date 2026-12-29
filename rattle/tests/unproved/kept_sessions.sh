@@ -422,7 +422,7 @@ meanwhile() {
 # answer or just after it. In either case the session must let go before we send another request.
 idle_limit() {
     [[ -d /proc/self/task ]] || return 0
-    local way number before first=$rattle
+    local way number before first=$rattle found
     title='how much the small program needs'
     begin --incremental --disk-cache=off
     built
@@ -437,26 +437,35 @@ idle_limit() {
         begin "$way" --disk-cache=off --session-memory="$number"
         built
         started 0
+        before=$(does with)
+        if [[ $way == --watch ]]; then chmod 644 after-limit; fi
         cp app.rt longer
         { printf '\n//'; head -c "$number" /dev/zero | tr '\0' ' '; echo; } >> longer
         mv longer app.rt
-        if [[ $way == --incremental ]]; then printf '\npart of the next request' >&"$input"; fi
-        built
-        until_it has_said 'this session has reached its limit'
-        [[ $(answer 0.3) == none ]] || fail 'it answered without a request'
-        awk -v limit="$number" '/^VmRSS:/ { held = $2 * 1024 }
-            END { exit !(held > 0 && held < limit) }' "/proc/$server/status" || fail 'it kept too much while idle'
-        before=$(does with)
-        if [[ $way == --watch ]]; then
-            # If the first process after the transfer cannot start, the next edit still counts.
-            chmod 644 after-limit
-            put low.txt 8
-            [[ $(answer 20) == failed ]] || fail 'it said nothing when the first process could not start'
+        if [[ $way == --incremental ]]; then
+            printf '\npart of the next request' >&"$input"
+            built
+        else
+            # The first helper cannot start, even if the large edit itself needed one.
+            # When the sampler is late, the session finishes that edit on its own.
+            found=$(answer 60)
+            if [[ $found == ok ]]; then
+                [[ $(does with) == "$before" ]] || fail 'the comment changed the program'
+                says_now > /dev/null
+                until_it has_said 'this session has reached its limit'
+                put low.txt 8
+                found=$(answer 20)
+            fi
+            [[ $found == failed ]] || fail 'it said nothing when the first process could not start'
             says_once "error: the compiler can't start itself again"
             says_now > /dev/null
             [[ $(answer 0.5) == none && ! -e with ]] || fail 'it repeated the failure or left an old program'
             chmod 755 after-limit
         fi
+        until_it has_said 'this session has reached its limit'
+        [[ $(answer 0.3) == none ]] || fail 'it answered without a request'
+        awk -v limit="$number" '/^VmRSS:/ { held = $2 * 1024 }
+            END { exit !(held > 0 && held < limit) }' "/proc/$server/status" || fail 'it kept too much while idle'
         put low.txt 9
         if [[ $way == --incremental ]]; then echo >&"$input"; fi
         built

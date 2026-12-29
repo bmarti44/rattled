@@ -172,7 +172,7 @@ fn update<'a>(
 
     loop {
         memory.before_work()?;
-        let wave = round.next_wave(crates, bases);
+        let wave = round.next_wave(crates, bases, memory);
         if wave.is_empty() {
             break;
         }
@@ -201,7 +201,7 @@ impl<'a> Round<'a> {
     /// date. Its dependents come later in the list, so they don't wait for it.
     #[never_panics]
     #[unconfined]
-    fn next_wave(&mut self, crates: &mut Vec<Option<Kept>>, bases: &mut Bases) -> Vec<Turn<'a>> {
+    fn next_wave(&mut self, crates: &mut Vec<Option<Kept>>, bases: &mut Bases, memory: &Memory) -> Vec<Turn<'a>> {
         let mut turns = Vec::new();
         for listed in std::mem::replace(&mut self.waiting, Vec::new()) {
             let all = published_at(&listed.below, &self.published);
@@ -214,6 +214,11 @@ impl<'a> Round<'a> {
                 drop(all);
                 self.finish(listed, kept);
             } else {
+                // A previous set of dependencies in this very wave can have filled the
+                // session. Return the turns already taken so each crate goes back in place.
+                if memory.is_over() {
+                    break;
+                }
                 let below = below(listed, &all, bases);
                 add_turn(listed, Step::Interfaces(below), crates, &mut turns);
             }

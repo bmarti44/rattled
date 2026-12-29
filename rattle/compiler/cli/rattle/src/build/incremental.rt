@@ -56,6 +56,7 @@ pub fn run(
         executable: Executable::new(arguments.output),
         noted: Vec::new(),
         edited: Vec::new(),
+        has_answered: false,
         saver: Saver::new(arguments, &starter, reason.clone())?,
         turns: Turns::new(),
     };
@@ -91,6 +92,11 @@ pub fn run(
         next => next,
     };
     cleaned?;
+    // An edit can put the session over the limit while it is still building. If the next
+    // process cannot even start, keep watching the files that led to the last answer.
+    if arguments.watches && build.has_answered && answered.is_none() && matches!(next, Next::Build) {
+        answered = Some(apart::Session::after_edit(build.last_watch(listed, pool)));
+    }
     // A request already answered may still have a save due. It needs no compiled code.
     let mut saver = build.let_go(pool);
     disk::note(&farewell(arguments, memory, &reason))?;
@@ -179,6 +185,7 @@ struct Build {
     noted: Vec<Note>,
     /// The files that were edited last, which are likely to be again: each one's crate and position.
     edited: Vec<(usize, usize)>,
+    has_answered: bool,
     saver: Saver,
     turns: Turns,
 }
@@ -338,6 +345,7 @@ impl Build {
             }
         }
         if arguments.watches {
+            self.has_answered = true;
             return Ok(self.wait_for_change(listed, pool, memory));
         }
 
@@ -386,18 +394,10 @@ impl Build {
                 return Next::Build;
             }
             if memory.is_over() {
-                let mut found = Found::new();
-                for it in listed {
-                    let Some(Some(kept)) = self.crates.get_mut(it.position) else {
-                        return Next::Build;
-                    };
-                    kept.watch_after(it, pool, &mut found);
-                }
+                let watch = self.last_watch(listed, pool);
                 if self.has_changed(listed, &alone, pool) {
                     return Next::Build;
                 }
-                let mut watch = Watch::new();
-                watch.take(found, true);
                 return if watch.is_empty() { Next::Build } else { Next::Watching(watch) };
             }
             self.saver.go_on();
@@ -407,6 +407,20 @@ impl Build {
                 return Next::Build;
             }
         }
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn last_watch(&mut self, listed: &[Crate<'_>], pool: &Pool) -> Watch {
+        let mut found = Found::new();
+        for it in listed {
+            if let Some(Some(kept)) = self.crates.get_mut(it.position) {
+                kept.watch_after(it, pool, &mut found);
+            }
+        }
+        let mut watch = Watch::new();
+        watch.take(found, true);
+        watch
     }
 
     /// Looks at all files with the first pool, and reads what has changed with the other one.
