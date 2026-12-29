@@ -83,17 +83,23 @@ link build/stage1/bootstrap build/stage2 rattle --image $quick_image
 # Each has its own process group. Even when one compiler is busy we can stop both builds.
 stages='' optimized='' interrupted=''
 stop_builds() {
-  trap - EXIT INT TERM
-  local pid groups=()
+  trap '' INT TERM
+  trap - EXIT
+  local pid groups=() waiting=()
   for pid in "$stages" "$optimized"; do
     if [ -n "$pid" ] && kill -- "-$pid" 2> /dev/null; then groups+=("$pid"); fi
   done
-  # A child may be finishing its own cleanup after its group leader has already ended.
-  for pid in "${groups[@]}"; do
-    for _ in {1..50}; do
-      kill -0 -- "-$pid" 2> /dev/null || continue 2
-      sleep 0.1
+  # A child may be finishing its own cleanup after its group leader has already ended. Give both groups five seconds.
+  for _ in {1..50}; do
+    waiting=()
+    for pid in "${groups[@]}"; do
+      if kill -0 -- "-$pid" 2> /dev/null; then waiting+=("$pid"); fi
     done
+    if [ "${#waiting[@]}" = 0 ]; then break; fi
+    groups=("${waiting[@]}")
+    sleep 0.1
+  done
+  for pid in "${waiting[@]}"; do
     kill -KILL -- "-$pid" 2> /dev/null || true
   done
   wait || true
@@ -105,6 +111,7 @@ trap 'interrupted=143' TERM
 set -m
 (set +m; build_image) &
 optimized=$!
+if [ -n "$interrupted" ]; then exit "$interrupted"; fi
 (
   set +m
   echo "Stage 3"
