@@ -1,9 +1,13 @@
+calculator: of 10 crates
 calculator-whole: true
 calculator-apart: true
+ledger: of 10 crates
 ledger-whole: true
 ledger-apart: true
+pipeline: of 10 crates
 pipeline-whole: true
 pipeline-apart: true
+routes: of 10 crates
 routes-whole: true
 routes-apart: true
 returns-0-whole: true
