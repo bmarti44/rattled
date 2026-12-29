@@ -1,0 +1,101 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: taken from incremental.rt, since there are two kinds of session now.
+
+//! When a session builds again, and what it answers.
+
+use crate::notes;
+use cli::arguments::Arguments;
+use cli::disk;
+use limits::{WATCH_LONGEST_LOOK_MILLISECONDS, WATCH_PAUSE_MILLISECONDS, WATCH_PAUSE_PER_LOOK};
+use std::io::{self, Read, Write};
+use std::thread;
+use std::time::{Duration, UNIX_EPOCH};
+
+/// Unlike `Instant::now`, this can't abort. But the time of day may jump.
+#[never_panics]
+#[unconfined]
+pub fn milliseconds() -> u64 {
+    match UNIX_EPOCH.try_elapsed() {
+        Ok(time) => u64::try_from(time.as_millis()).unwrap_or(0),
+        Err(_) => 0,
+    }
+}
+
+#[never_panics]
+pub fn pause_after(look: u64) -> u64 {
+    let counted = look.min(WATCH_LONGEST_LOOK_MILLISECONDS);
+    let pause = counted.saturating_mul(WATCH_PAUSE_PER_LOOK);
+    pause.max(WATCH_PAUSE_MILLISECONDS)
+}
+
+/// For when two builds in a row were too late. Otherwise a session would do nothing but build while something writes a file
+/// all the time.
+#[never_panics]
+#[unconfined]
+pub fn rest() {
+    let _ = thread::try_sleep(Duration::from_millis(WATCH_PAUSE_MILLISECONDS));
+}
+
+#[never_panics]
+#[unconfined]
+pub fn report(error: &str) -> io::Result<()> {
+    io::stderr().write_all(format!("{error}\n").as_bytes())
+}
+
+/// What a session says of one build.
+#[derive(Drop)]
+pub struct Reply {
+    pub is_built: bool,
+    /// What comes before the answer: notes and errors, with their line breaks.
+    pub words: Vec<u8>,
+}
+
+impl Reply {
+    #[never_panics]
+    #[unconfined]
+    pub fn print(&self, arguments: &Arguments<'_>) -> io::Result<()> {
+        if let Some(line) = notes::about_target(arguments) {
+            io::stderr().write_all(disk::note_of(line).as_bytes())?;
+        }
+        io::stderr().write_all(&self.words)?;
+        say(self.is_built)
+    }
+
+    #[never_panics]
+    pub fn is_like(&self, other: &Reply) -> bool {
+        self.is_built == other.is_built && self.words == other.words
+    }
+}
+
+/// Prints the errors, if there are any, and then the answer. A theorem may add a note on that line.
+#[never_panics]
+#[unconfined]
+pub fn answer(outcome: &Result<(), String>, beside: &str) -> io::Result<()> {
+    if let Err(errors) = outcome {
+        report(errors)?;
+    }
+    let word = if outcome.is_ok() { "ok" } else { "failed" };
+    io::stdout().write_all(format!("{word}{beside}\n").as_bytes())
+}
+
+/// The answer alone. The errors of a build that failed come before this.
+#[never_panics]
+#[unconfined]
+fn say(is_built: bool) -> io::Result<()> {
+    let word = if is_built { "ok\n" } else { "failed\n" };
+    io::stdout().write_all(word.as_bytes())
+}
+
+/// Gives `false` once the input has ended.
+#[never_panics]
+#[unconfined]
+pub fn wait_for_line() -> io::Result<bool> {
+    let mut byte = [0u8];
+    while byte[0] != b'\n' {
+        if io::stdin().read(&mut byte)? == 0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
