@@ -260,12 +260,12 @@ fn main() {
         }
         "a step in another folder" => {
             begin(checks(), 1);
-            let end = antt_facade::serve(step, compares_none, has_more, &as_text(in_temp("made")), STACK);
+            let end = antt_facade::serve(step, compares_none, has_more, has_room, &as_text(in_temp("made")), STACK);
             assert!(end.said().contains("a folder that isn't its own"), "{}", end.said());
         }
         "is killed" => {
             begin(checks(), 1);
-            antt_facade::serve(step, compares, has_more, &as_text(in_temp("made")), STACK);
+            antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
         }
         "the process is killed" => is_killed(),
         _ => panic!("no such case"),
@@ -466,6 +466,10 @@ extern "C" fn compares_none() -> bool {
     false
 }
 
+extern "C" fn has_room() -> bool {
+    true
+}
+
 extern "C" fn has_more() -> bool {
     let done = DONE.load(Ordering::Relaxed);
     // A copy that is there already mustn't have looked for it.
@@ -497,7 +501,7 @@ fn remembers_its_size(done: usize) {
 fn compare(checks: Vec<Check>, rounds: usize) {
     let all = checks.len() * rounds;
     begin(checks, rounds);
-    let end = antt_facade::serve(step, compares, has_more, &as_text(in_temp("made")), STACK);
+    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
     if cfg!(not(target_os = "linux")) {
         assert!(!end.has_run());
         println!("no session here: {}", end.said());
@@ -510,7 +514,7 @@ fn compare(checks: Vec<Check>, rounds: usize) {
 
 /// The steps end after so many, for this reason.
 fn refused(why: &str, after: usize) {
-    let end = antt_facade::serve(step, compares, has_more, &as_text(in_temp("made")), STACK);
+    let end = antt_facade::serve(step, compares, has_more, has_room, &as_text(in_temp("made")), STACK);
     println!("no answer: {}", end.said());
     assert!(!end.has_run());
     if cfg!(target_os = "linux") {

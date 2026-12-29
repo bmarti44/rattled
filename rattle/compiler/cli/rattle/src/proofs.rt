@@ -423,6 +423,7 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         run_step,
         answer_step,
         wait_for_step,
+        make_room,
         arguments.output,
         limits::WORKER_STACK_BYTES,
     ) {
@@ -488,6 +489,22 @@ extern "C" fn answer_step() -> bool {
 #[unconfined]
 extern "C" fn wait_for_step() -> bool {
     matches!(incremental::wait_for_line(), Ok(true))
+}
+
+/// The same as before each other step, so nothing here overwrites a source file.
+#[unconfined]
+extern "C" fn make_room() -> bool {
+    let removed = match crate::words() {
+        Ok(words) => Arguments::parse(&words).and_then(|it| disk::remove_old_output(it.output)),
+        Err(message) => Err(message),
+    };
+    match removed {
+        Ok(()) => true,
+        Err(message) => {
+            _ = cli::finish(Err(message));
+            false
+        }
+    }
 }
 
 /// Reads the sources.

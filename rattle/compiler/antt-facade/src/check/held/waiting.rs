@@ -66,6 +66,10 @@ impl Waiting {
             self.folders.clone().remove();
             exit_now(0);
         }
+        crate::trial_mark("a question came");
+        if !(self.host.make_room)() {
+            self.refuses("an old result is in the way");
+        }
         crate::trial_mark("asked for");
         let Some(folder) = STEP_FOLDER.get() else {
             self.refuses("it has no folder");

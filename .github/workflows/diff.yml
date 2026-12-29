@@ -9,7 +9,7 @@ on:
         description: The programs, with blanks between them
         default: "small proofs large"
       what:
-        description: tests (guards and a dev compiler), or gate (a compiler built as for a release)
+        description: tests (guards and a dev compiler), places, or gate (a compiler built as for a release)
         default: tests
       compiler:
         description: For the gate, an earlier run that has built the compiler
@@ -188,19 +188,6 @@ jobs:
           zstd -dc --long=27 packed.tar.zst | tar -x
           rm packed.tar.zst
 
-      - name: See the test of the result's place fail, with the compiler of d8bebbf7cc
-        if: inputs.what == 'waits' && matrix.place == 1
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download 52417785774 --repo "$GITHUB_REPOSITORY" --name compiler --dir before/build
-          chmod +x before/build/rattle
-          sha256sum before/build/rattle
-          if python3 -I trial/waits.py old before small places > red 2>&1; then cat red; echo "::error::it passes"; exit 1; fi
-          cat red
-          grep -q 'THE NEXT PROCESS TOOK THE RESULT AWAY' red
-          rm -rf before
-
       - name: Measure
         if: steps.processor.outputs.measures
         env:
@@ -212,6 +199,49 @@ jobs:
           else
             python3 -I trial/loop.py old rattle small medium large 2>&1
           fi
+
+  # What stands in a result's place is the same question for any compiler, so this one is a dev build.
+  places:
+    needs: check
+    if: inputs.what == 'places'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 8
+
+      - name: Get the compiler without the mend, and the library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52417785774 --repo "$GITHUB_REPOSITORY" --name compiler --dir before/build
+          chmod +x before/build/rattle
+          sha256sum before/build/rattle
+          mkdir old
+          cd old
+          gh run download 52323454721 --repo "$GITHUB_REPOSITORY" --name packed-with-frames
+          zstd -dc --long=27 packed.tar.zst | tar -x
+          rm packed.tar.zst
+
+      - name: The test fails without the mend, and for this reason
+        run: |
+          if python3 -I trial/waits.py old before small places > red 2>&1; then cat red; echo "::error::it passes"; exit 1; fi
+          cat red
+          grep -q 'THE NEXT PROCESS TOOK THE RESULT AWAY' red
+
+      - name: Build the compiler
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+
+      - name: The test passes with the mend
+        if: always()
+        run: python3 -I trial/waits.py old rattle small places 2>&1
 
   # The same compiler for macOS, all but its library, as in macos.yml.
   mac-compiler:

@@ -21,5 +21,8 @@ pub fn mark(what: &str) {
         let at = now.map_or(0.0, |it| it.as_secs_f64());
         let line = format!("phase\t{what}\t{at:.4}\t{faults}\t{own}\t{systems}\n");
         _ = std::io::Write::write_all(&mut std::io::stderr(), line.as_bytes());
+        if std::env::var("TRIAL_STOPS_AT").is_ok_and(|it| it == what) {
+            std::thread::sleep(std::time::Duration::from_secs(600));
+        }
     }
 }

@@ -497,6 +497,7 @@ unsafe extern "Rust" {
         step: extern "C" fn(),
         answer: extern "C" fn() -> bool,
         wait: extern "C" fn() -> bool,
+        make_room: extern "C" fn() -> bool,
         output: &str,
         stack_bytes: usize,
     ) -> Stepped

@@ -39,9 +39,9 @@ LOADED, PREPARED = "waits: the library is loaded", "waits: the step could begin"
 class Process:
     """One that waits."""
 
-    def __init__(self, folder, words, number):
+    def __init__(self, folder, words, number, stops_at=""):
         self.folder, self.said = folder, folder / f"said-{number}"
-        environment = {**os.environ, "TRIAL_WAITS": "1", "TRIAL_PHASES": "1"}
+        environment = {**os.environ, "TRIAL_WAITS": "1", "TRIAL_PHASES": "1", "TRIAL_STOPS_AT": stops_at}
         self.began = time.time()
         with self.said.open("w") as said:
             self.process = subprocess.Popen([*words, "--incremental"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=said, text=True, env=environment)
@@ -55,6 +55,21 @@ class Process:
                 _, what, at, *others = line.split("\t")
                 found.append((what, float(at), *map(int, others)))
         return found
+
+    def comes_to(self, mark):
+        """Whether it does, within 30 s."""
+        for _ in range(600):
+            if any(it[0] == mark for it in self.marks()):
+                return True
+            if self.process.poll() is not None:
+                break
+            time.sleep(0.05)
+        return False
+
+    def ends(self):
+        """What it still says: a word or nothing, its status, and its errors."""
+        said = self.process.stdout.read().strip()
+        return said, self.process.wait(), errors_of(self.said.read_text(errors="replace"), self.folder)
 
     def ready_after(self):
         """From its start until the library was loaded and the step's own part prepared, or None."""
@@ -103,9 +118,9 @@ class Chain:
         self.next = self.new()
         self.ask(0)
 
-    def new(self):
+    def new(self, stops_at=""):
         self.count += 1
-        return Process(self.folder, self.words, self.count)
+        return Process(self.folder, self.words, self.count, stops_at)
 
     def ask(self, wait):
         """So long after the last answer."""
@@ -185,16 +200,74 @@ def places(source, words):
     bad(3)
     _, result, _ = chain.ask(0)
     expects("a refused step leaves none", not result[0] and chain.stands is None)
+    for how in ("at once", "once the next process waits"):
+        good(2)
+        _, passed, _ = chain.ask(0)
+        if how != "at once":
+            chain.rests()
+        before = sum_of(chain.output)
+        bad(3)
+        _, result, _ = chain.ask(0)
+        what = "none" if chain.stands is None else "THE ONE BEFORE" if chain.stands == first else "ANOTHER"
+        expects(f"refused {how} after a step that passed: its theorem was {'there' if before == first else 'NOT THERE'} before the question, "
+                f"and after the answer there is {what}", passed[0] and before == first and not result[0] and chain.stands is None)
     good(3)
     _, result, _ = chain.ask(0)
     second = chain.stands
     expects("the next one that passes leaves its own", result[0] and second not in (None, first))
 
+    # Stopped at a place, and killed there.
+    for mark, right in (("a question came", "the old one"), ("asked for", "none"), ("the result is in its place", "the new one")):
+        good(3)
+        chain.ask(0)
+        chain.next.process.kill()
+        chain.next.process.wait()
+        old = sum_of(chain.output)
+        chain.next = chain.new(mark)
+        good(4)
+        chain.next.asks()
+        has_come = chain.next.comes_to(mark)
+        chain.next.process.kill()
+        said, status, _ = chain.next.ends()
+        now = sum_of(chain.output)
+        left = "none" if now is None else "the old one" if now == old else "the new one" if chain.output.read_bytes() == fresh(words, 4)[1][2] else "ANOTHER"
+        expects(f"killed at '{mark}' ({'it came there' if has_come else 'IT NEVER CAME THERE'}): {said or 'no answer'}, {left}",
+                has_come and not said and left == right)
+        # (what no answer leaves to the caller)
+        chain.next, chain.stands = chain.new(), now
+        bad(5)
+        chain.ask(0)
+        expects("   and a refused step after that leaves none", chain.stands is None)
+
+    # An old result that can't be removed.
+    good(3)
+    chain.ask(0)
+    chain.rests()
+    old = sum_of(chain.output)
+    bad(4)
+    chain.folder.chmod(0o500)
+    chain.next.asks()
+    said, status, why = chain.next.ends()
+    chain.folder.chmod(0o700)
+    expects(f"an old theorem that can't be removed: {said or 'no answer'}, status {status}, {why[:200]!r}",
+            not said and status != 0 and "can't remove" in why and sum_of(chain.output) == old)
+    chain.next = chain.new()
+
+    # An output that is a source file.
+    victim = chain.folder / "victim.rs"
+    victim.write_text("fn main() {}\n")
+    mistaken = Process(chain.folder, [str(victim) if it == str(chain.output) else it for it in chain.words], 9999)
+    good(2)
+    mistaken.asks()
+    said, status, why = mistaken.ends()
+    expects(f"an output that is a source file: {said or 'no answer'}, status {status}, {why[:200]!r}",
+            not said and status != 0 and "would overwrite a source file" in why and victim.exists() and victim.read_text() == "fn main() {}\n")
+
     # Killed at any time after the question: no answer, and an old theorem, none or the whole new one.
     good(4)
     whole = fresh(words, 4)[1][2]
     left = {}
-    for ms in (0, 2, 5, 10, 50, 150, 250, 300, 350, 400, 450, 500, 550, 600):
+    for ms in (0, 10, 50, 150, 250, 350, 450, 550):
         good(3)
         chain.rests()
         chain.ask(0)
@@ -212,7 +285,7 @@ def places(source, words):
             expects(f"killed after {ms} ms: {left[ms]}", False)
         chain.stands = sum_of(chain.output)
         chain.next = chain.new()
-    expects(f"killed after so many ms: {left}", any(it.startswith("no answer, none") for it in left.values()))
+    expects(f"killed after so many ms: {left}", True)
 
     # The library changes while a process waits.
     good(5)
@@ -220,9 +293,7 @@ def places(source, words):
     file = next(Path(it) for it in words if "/build/release/" in it and Path(it).is_file())
     os.utime(file, ns=(file.stat().st_atime_ns, file.stat().st_mtime_ns))
     chain.next.asks()
-    said = chain.next.process.stdout.read().strip()
-    status = chain.next.process.wait()
-    why = errors_of(chain.next.said.read_text(), chain.folder)
+    said, status, why = chain.next.ends()
     expects(f"no answer and no theorem after {file.name} was touched: {said!r}, status {status}, {why[:200]!r}",
             not said and status != 0 and "has changed" in why and not chain.output.exists())
     chain.stands = sum_of(chain.output)

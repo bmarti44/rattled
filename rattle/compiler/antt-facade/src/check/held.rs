@@ -213,8 +213,8 @@ static SLEEPS: AtomicBool = AtomicBool::new(false);
 /// Runs steps until the host wants no more, or something goes wrong. Returns how the last one ended.
 ///
 /// The caller's thread and the process's first one sleep meanwhile. Nobody else may live. A step's thread gets a stack of
-/// `stack_bytes`. After a step that passes, `output` has what it wrote, and `output.cache` antt's files.
-pub fn serve(step: Step, answer: Ask, wait: Ask, output: &str, stack_bytes: usize) -> Stepped {
+/// `stack_bytes`. `make_room` removes the old output, or says why it can't. After a step that passes, `output` has what it wrote, and `output.cache` antt's files.
+pub fn serve(step: Step, answer: Ask, wait: Ask, make_room: Ask, output: &str, stack_bytes: usize) -> Stepped {
     let Some(Held { key, problem, shape: Some(shape) }) = lock(&HELD).take() else {
         return Stepped::not_run("this process holds nothing");
     };
@@ -232,7 +232,7 @@ pub fn serve(step: Step, answer: Ask, wait: Ask, output: &str, stack_bytes: usiz
     prepare_process();
     crate::stacks::end_parsers();
     if crate::trial_is_set("TRIAL_WAITS") {
-        let host = Host { step, answer, wait, stack_bytes };
+        let host = Host { step, answer, wait, make_room, stack_bytes };
         return waiting::serve(shape, Waiting::new(key, folders, host, output));
     }
 
@@ -247,7 +247,7 @@ pub fn serve(step: Step, answer: Ask, wait: Ask, output: &str, stack_bytes: usiz
         let stepped = match Sleepers::new(&waiting) {
             Err(why) => Stepped::not_run(why),
             Ok(sleepers) => {
-                let host = Host { step, answer, wait, stack_bytes };
+                let host = Host { step, answer, wait, make_room, stack_bytes };
                 let (pages, last, count) = Default::default();
                 let began = Instant::now();
                 Steps { sleepers, host, key, folders: theirs, pages, last, count, began }.serve(shape)
@@ -328,6 +328,7 @@ struct Host {
     step: Step,
     answer: Ask,
     wait: Ask,
+    make_room: Ask,
     stack_bytes: usize,
 }
 
