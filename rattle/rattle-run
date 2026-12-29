@@ -128,7 +128,7 @@ if [ -f "$program/crates" ]; then
   keep_source "$program/crates"
   while read -r line || [ -n "$line" ]; do
     [[ -n $line && $line != \#* ]] || continue
-    if [[ ! $line =~ ^[[:alpha:]_][[:alnum:]_]*=[^,=]+(,[[:alnum:]_]+)*$ ]]; then
+    if [[ ! $line =~ ^[[:alpha:]_][[:alnum:]_]*=[^,]+(,[[:alnum:]_]+)*$ ]]; then
       echo "error: $program/crates has the line \`$line\`, which isn't NAME=FILE,CRATE..." >&2
       exit 2
     fi
