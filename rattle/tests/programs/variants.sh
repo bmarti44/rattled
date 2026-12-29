@@ -110,12 +110,15 @@ antt_files() {
     [[ ! -d $here/$1 ]] || find "$here/$1" -name '*.antt' -printf "$2 %P=%p\n" | sort
 }
 
+times=$work/times
 # step STEP FOLDER ARGUMENT...
 step() {
     local output=$out/${2##*/}.$1
     [[ ! -L $output ]] || own "$output" || return
-    "$RATTLE" $1 --library-crates $standard \
-        --crate-name ${2##*/} --threads 8 --output "$output" ${unproved[$2]:-} "${@:3}"
+    local began=$EPOCHREALTIME status=0
+    /usr/bin/time -a -o "$times" -f "TIME %e %U %S %M %x $1 $output" "$RATTLE" $1 --library-crates $standard \
+        --crate-name ${2##*/} --threads 8 --output "$output" ${unproved[$2]:-} "${@:3}" || status=$?
+    return $status
 }
 
 # own OUTPUT: a step that makes one of the library's outputs again gets a place of its own for it, with a copy of what
@@ -1306,4 +1309,6 @@ for program in $programs; do
 done
 # Bazel refuses a part that doesn't say that it is one.
 [[ -z ${TEST_SHARD_STATUS_FILE:-} ]] || touch "$TEST_SHARD_STATUS_FILE"
-exit $status
+grep ^TIME "$times" | awk '$2 > 5'
+du -shL "$out"/{core,std}.{contracts,theorem}.cache
+exit 1

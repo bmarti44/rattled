@@ -475,7 +475,7 @@ fn options(
         Leaves::Nothing if has_files => |name, was_checked| was_checked || is_piece(name),
         Leaves::Cache => |_, was_checked| was_checked,
         _ if dir.read_dir().is_ok_and(|mut it| it.next().is_some()) => |_, was_checked| was_checked,
-        _ => |_, _| false,
+        _ => |_, _| true,
     };
 
     let stand_ins = project.stand_in_tables.iter();
