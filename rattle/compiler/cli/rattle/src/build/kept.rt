@@ -195,19 +195,21 @@ impl Kept {
                     found.note(&path, cache::look_at(&path).0);
                 }
             }
-            Origin::Source(session) if session.has_every_file() && self.sources.outcome().is_ok() => {
+            Origin::Source(session)
+                if session.has_every_file()
+                    && self.sources.outcome().is_ok()
+                    && !session.modules().iter().any(|module| module.may_include_files()) =>
+            {
                 for module in session.modules() {
                     found.note(module.path(), cache::look_at(module.path()).0);
-                    for path in module.included_paths() {
-                        found.note(path, cache::look_at(path).0);
-                    }
                     for path in module.rival_paths() {
                         found.note(&path, cache::look_at(&path).0);
                     }
                 }
             }
             Origin::Source(session) => {
-                // Use this session. It remembers the modules that only a macro expansion named.
+                // Keep the modules that only a macro expansion named. Read includes again,
+                // since a module lists only those that succeeded.
                 let files = LastLoad { noted: Mutex::new(Vec::new()) };
                 let _ = session.load(&files, listed.path, pool);
                 for (path, answer) in files.noted.into_inner() {
