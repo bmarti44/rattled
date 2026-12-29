@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: antt's executable is the same wherever it is built, the compiler has no checks,
-# $JOBS holds in every stage, and what a build asks for each crate or step is found once.
+# $JOBS holds in every stage, what a build asks for each crate or step is found once, and one process writes both interfaces.
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
@@ -182,9 +182,12 @@ source_step() {
   local dependency options=()
   for dependency in $(dependencies "$3"); do
     dependency=$2/$(name "$dependency")
-    options+=(--interface "$dependency.interface" --codegen-interface "$dependency.codegen-interface")
+    options+=(--interface "$dependency.interface" --codegen-interface "$dependency.rtc")
   done
-  [ "$4" != object ] || options+=(--baseline)
+  case $4 in
+    object) options+=(--baseline) ;;
+    interface) options+=(--codegen-output "$2/$(name "$3").rtc") ;; # in one process, which decodes those below only once
+  esac
   step "$@" "${options[@]}" "$(root "$3")"
 }
 
@@ -196,9 +199,7 @@ compile() {
     echo "  $(name "$crate")"
     source_step "$1" "$2" "$crate" "${4:-object}" &
     jobs+=($!)
-    source_step "$1" "$2" "$crate" interface &
-    source_step "$1" "$2" "$crate" codegen-interface
-    wait $!
+    source_step "$1" "$2" "$crate" interface
   done
   for job in "${jobs[@]}"; do wait "$job"; done
 }
