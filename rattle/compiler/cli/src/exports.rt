@@ -45,7 +45,7 @@ fn read_whole(path: &str, limits: CompilationConfig) -> Result<(Versions, Stored
 /// An export of which at most the directory has been read.
 #[derive(Drop)]
 pub struct Export {
-    /// Just a crate's name, if this process holds the file.
+    /// Just a crate's name, if this process made the file.
     path: String,
     held: Option<Arc<Vec<u8>>>,
     limits: CompilationConfig,
@@ -100,11 +100,29 @@ impl Export {
         }
     }
 
+    /// Keep using the same bytes that the cache or the waiting session saw.
+    #[unconfined]
+    pub fn held(path: &str, file: Vec<u8>, limits: CompilationConfig) -> Result<(Versions, Self), String> {
+        let held = Arc::new(file);
+        let (versions, listed) = match read_directory(Location::Held(&held), path, limits) {
+            Some((versions, listed)) => (versions, Some(listed)),
+            None => (disk::with_limits::<StoredBodies>(path, held.to_vec(), Kind::Bodies, limits)?.0, None),
+        };
+        let export = Export {
+            path: String::from(path),
+            held: Some(held),
+            limits,
+            versions: versions.copy(),
+            listed,
+        };
+        Ok((versions, export))
+    }
+
     pub fn versions(&self) -> &Versions {
         &self.versions
     }
 
-    /// The whole file, if this process has made it.
+    /// The whole file, if this process holds it.
     pub fn bytes(&self) -> &[u8] {
         match &self.held {
             Some(file) => file.as_slice(),
