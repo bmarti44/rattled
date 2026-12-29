@@ -41,10 +41,10 @@ grep -E 'arithmetic proofs used [1-9][0-9]*, refused 0,' said
 cmp after/out/checked after/out/fresh
 [ ! -e after/out/next.proofs ]
 
-# Also try the two options together and compare with the fresh build of the same edit.
+# Also try the two options together. Use the very same copy and paths for the fresh and the checked build.
 cp after/out/fresh fresh
 cp after/incoming/next.proofs incoming.proofs
-"${run[@]}" --suggested-proofs incoming.proofs --save-proofs next.proofs --output second systems 2> said ||
+"${run[@]}" --suggested-proofs incoming.proofs --save-proofs next.proofs --output second "$PWD/after/systems" 2> said ||
   { cat said; exit 1; }
 grep -E 'arithmetic proofs used [1-9][0-9]*, refused 0,' said
 cmp second fresh
