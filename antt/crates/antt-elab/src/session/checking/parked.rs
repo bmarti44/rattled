@@ -1,0 +1,720 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A check that loads the lower steps' modules first, and only then asks what it is to check. For a host that forks in between:
+//! the parent never gets an answer, and each child goes on with a job of its own, as if it had loaded all of that itself.
+//!
+//! **Until then nothing of a program is here.** The host begins it with a project and with options that name none, no root,
+//! and an empty cache directory that nobody else uses. So what somebody forgets to make anew for a job is empty, and not another
+//! program's. Three things hold a job to that:
+//! - [`Checking::what_is_left`] and its like go through every field, by patterns without `..`. A new field doesn't compile
+//!   until it is in one of three groups: the lower steps' (it stays), empty (looked at before the host is asked), or the
+//!   job's (made anew in [`Checking::takes`]).
+//! - [`differ`] does the same for the options. What isn't the job's own has to be equal.
+//! - The prelude's questions about the job's project and its lower steps are asked again, by the function that a check begins
+//!   with ([`super::super::prelude::asked`]). So a module of the job's that has the name of one that is loaded is noticed there.
+//!
+//! In doubt the job is not served ([`Served::OnItsOwn`]), and the host has it checked in a process of its own.
+//!
+//! What a check says must not go by what else its session holds (docs/packaging.md). A child holds more than its program reaches.
+
+use super::*;
+use crate::plugin::WithPlugins;
+use antt_terms::globals::ItemRef;
+
+/// What is to be loaded before a job is known, by its names. It is a hint: what is missing is loaded when a job wants it. An item
+/// that no module has is passed over, and for a module that nobody has no job is served.
+#[derive(Clone, Debug, Default)]
+pub struct ToLoad {
+    pub modules: Vec<String>,
+    /// those of them that are opened
+    pub opened: Vec<String>,
+    /// their kernel items, each with its module
+    pub items: Vec<(String, String)>,
+    /// and the definitions among those whose bodies come too
+    pub bodies: Vec<String>,
+}
+
+/// What a host wants checked, once it has been asked.
+pub struct Job {
+    /// by their whole names
+    pub roots: Vec<String>,
+    pub options: CheckOptions,
+    pub resolver: WithPlugins<'static>,
+}
+
+/// What became of a job.
+pub enum Served {
+    Checked(Box<LibraryChecked>),
+    /// It has to be checked in a process of its own, for this reason. That says nothing of what it is.
+    OnItsOwn(String),
+}
+
+/// The state of such a check ([`Road::Parked`]).
+pub(in crate::session) struct Parked {
+    pub(in crate::session) held: ToLoad,
+    next: std::cell::RefCell<Box<dyn FnMut() -> Job>>,
+    job: std::cell::OnceCell<(Vec<String>, CheckOptions)>,
+    refused: std::cell::OnceCell<String>,
+}
+
+impl Parked {
+    /// The roots and options from here on. A check that has asked goes by nothing else.
+    pub(in crate::session) fn job(&self) -> Option<(&[String], &CheckOptions)> {
+        self.job.get().map(|(roots, options)| (&roots[..], options))
+    }
+
+    /// No attempt is made again, since that would begin with what the host gave at first.
+    pub(in crate::session) fn starts_over(
+        &self,
+        module: &str,
+        why: &crate::artifact::Refused,
+    ) -> SessionRefused {
+        let why = match why {
+            crate::artifact::Refused::NothingAdmitted(why) if module.is_empty() => why.clone(),
+            why => format!("the check would start over, for module {module}: {why:?}"),
+        };
+        _ = self.refused.set(why.clone());
+        SessionRefused::NotApart(why)
+    }
+}
+
+/// Loads `held`, and then checks what `next` says. If anything speaks against keeping what is loaded, `next` is never asked.
+/// `opts` and `resolve` have to be those of an empty program ([`self`]).
+///
+/// # Errors
+/// As [`check_modules`].
+pub fn check_after_loading(
+    held: ToLoad,
+    resolve: &mut WithPlugins<'static>,
+    opts: CheckOptions,
+    next: Box<dyn FnMut() -> Job>,
+) -> Result<Served, SessionRefused> {
+    let parked = Parked {
+        held,
+        next: std::cell::RefCell::new(next),
+        job: Default::default(),
+        refused: Default::default(),
+    };
+    let checked = check_modules_on(&[], resolve, opts, Road::Parked(&parked));
+    if let Some(why) = parked.refused.get() {
+        return Ok(Served::OnItsOwn(why.clone()));
+    }
+    let checked = checked?;
+    Ok(match parked.job() {
+        Some(_) => Served::Checked(Box::new(checked)),
+        None => Served::OnItsOwn("the lower steps' modules could not be loaded".into()),
+    })
+}
+
+/// The first option in which a job differs from what the lower steps' modules were loaded under, if it isn't one of a job's own.
+fn differ(held: &CheckOptions, job: &CheckOptions) -> Option<&'static str> {
+    let CheckOptions {
+        // ---- a job's own: whoever asks one of these asks the options in hand
+        cache: _,
+        passes: _,
+        keeps_records: _,
+        keeps_files: _,
+        shows_goals: _,
+        lists_tactics: _,
+        progress: _,
+        places: _,
+        tells_what_came: _,
+        folds: _,
+        heads: _,
+        read_by_others: _,
+        no_advice: _,
+        // (what it shows is the job's; that it writes an interface is settled as the check begins)
+        carry,
+        // (compared by their sums, see `takes`)
+        cache_below,
+        // ---- and these have to be equal
+        limits,
+        natives,
+        axioms,
+        interfaces,
+        // (always antt's own, but in its tests of the encoder, which hold nothing)
+        item_encoder: _,
+        by_statement,
+        allow_holes,
+        kernel,
+        // ---- what only an editor or a host that keeps the session asks for: nobody may
+        record_info,
+        for_a_report,
+        implicits_shown,
+        parts_of_the_goal,
+        whole_types,
+        types_within,
+        computed_types,
+        normal_form_of,
+        session_wanted,
+    } = job;
+    let interface = |it: &Option<Own>| it.as_ref().map(|own| (own.interface, own.hands_back));
+    let taken = |it: &crate::interface::Taken| format!("{it:?}");
+    let is_asked = *record_info
+        || *for_a_report
+        || *implicits_shown
+        || !parts_of_the_goal.is_empty()
+        || whole_types.is_some()
+        || types_within.is_some()
+        || *computed_types
+        || normal_form_of.is_some()
+        || *session_wanted;
+    let all = [
+        (
+            "limits",
+            format!("{limits:?}") != format!("{:?}", held.limits),
+        ),
+        (
+            "native extensions",
+            files::added_natives(*natives) != files::added_natives(held.natives),
+        ),
+        ("accepted axioms", *axioms != held.axioms),
+        (
+            "way to take interfaces",
+            taken(interfaces) != taken(&held.interfaces),
+        ),
+        ("order of loading", *by_statement != held.by_statement),
+        ("leave to have holes", *allow_holes != held.allow_holes),
+        (
+            "kernel",
+            kernel.map(|it| it.name) != held.kernel.map(|it| it.name),
+        ),
+        ("output", interface(carry) != interface(&held.carry)),
+        (
+            "number of lower steps",
+            cache_below.len() != held.cache_below.len(),
+        ),
+        ("wish to be told more", is_asked),
+    ];
+    all.into_iter().find(|it| it.1).map(|it| it.0)
+}
+
+impl<'a> Checking<'a, '_> {
+    /// All that the host named comes in. Then it is asked, and the check goes on with what it says.
+    pub(super) fn parks(&mut self, graph: &mut DepGraph, parked: &'a Parked) -> Goes<()> {
+        self.holds(graph, &parked.held)?;
+        if let Some(what) = self.what_is_left(graph).or_else(|| graph.what_is_left()) {
+            return Err(self.is_not_served(format!(
+                "something of a program was there before a job: {what}"
+            )));
+        }
+        let job = (parked.next.borrow_mut())();
+        self.takes(graph, parked, job)
+    }
+
+    fn is_not_served(&mut self, why: String) -> Stop {
+        self.start_over = Some((
+            String::new(),
+            crate::artifact::Refused::NothingAdmitted(why),
+        ));
+        Stop::TheLoop
+    }
+
+    fn holds(&mut self, graph: &mut DepGraph, held: &ToLoad) -> Goes<()> {
+        let Some(&last) = graph.order.last() else {
+            return Ok(());
+        };
+        // (nothing imports these modules here, so nobody else hands them to the loader)
+        self.open_what_it_reaches(graph, last, Opens::OF_ALL)?;
+        let place = |it: &String| graph.index.get(it).copied();
+        let opened = Vec::from_iter(held.opened.iter().filter_map(place));
+        self.enter_by_need(graph, last, Vec::new(), opened.into_iter())?;
+        let items = {
+            let by_need = self.table.by_need();
+            let known = held
+                .items
+                .iter()
+                .filter(|(module, _)| graph.index.contains_key(module));
+            Vec::from_iter(known.filter_map(|(module, name)| by_need.item(module, name)))
+        };
+        self.enter_by_need(graph, last, items, std::iter::empty())?;
+        if let Some(loader) = &mut self.loader {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "this only preloads bodies of the lower steps before the host gives us a job. No module is being elaborated or recorded yet"
+            )]
+            let named = held.bodies.iter().filter_map(|it| self.globals.lookup(it));
+            let bodies = Vec::from_iter(named.filter(|d| loader.withholds(*d)));
+            let index = self.row_index.get_mut();
+            let rows = Some((&mut *self.scope_globals, index, &mut self.opened_late));
+            let its = (&[][..], &bodies[..]);
+            let came = loader.open_under(&mut self.globals, &mut self.table, its, rows);
+            self.take_what_was_opened_late(graph);
+            if let Err((module, why)) = came {
+                return Err(self.refused_by_need(graph, module, why));
+            }
+        }
+        Ok(())
+    }
+
+    /// Of what is empty as long as nothing but whole files of lower steps has come: the first that isn't.
+    fn what_is_left(&self, graph: &DepGraph) -> Option<&'static str> {
+        let Checking {
+            // ---- the lower steps': the session, and how far the loop has come
+            scope_globals: _,
+            globals: _,
+            table: _,
+            prim: _,
+            builtins: _,
+            prim_exports: _,
+            row_index: _,
+            homes: _,
+            rests_on_holes: _,
+            turn_before: _,
+            turn_began: _,
+            looked_at_for_holes: _,
+            loaded_texts: _,
+            done: _,
+            artifact_hash: _,
+            unopened: _,
+            export_hash: _,
+            taken: _,
+            in_turn: _,
+            to_come: _,
+            dropped: _,
+            runs_before: _,
+            by_need_over_parts: _,
+            meant: _,
+            all_enters: _,
+            opens_late: _,
+            only_holds: _,
+            importers_to_come: _,
+            left_with_items: _,
+            reports_of_unopened: _,
+            views: _,
+            opened_late: _,
+            unfolded_above: _,
+            cache_debug: _,
+            edges_moved: _,
+            hands: _,
+            had_in_hand: _,
+            keeps_the_loader_till: _,
+            held_to: _,
+            some_are_held_late: _,
+            all_is_opened: _,
+            out_of_order: _,
+            there_before: _,
+            next: _,
+            in_hand: _,
+            amiss: _,
+            amiss_upto: _,
+            readings: _,
+            lists_owed: _,
+            told: _,
+            told_begun: _,
+            spent: _,
+            texts: _,
+            fault: _,
+            // ---- the job's, for `takes`
+            pool: _,
+            resolve: _,
+            opts: _,
+            all_opts: _,
+            for_walks: _,
+            artifacts: _,
+            road: _,
+            threads: _,
+            walks: _,
+            recording: _,
+            home: _,
+            ranks: _,
+            room_for_files: _,
+            opened_at_once: _,
+            the_entrys: _,
+            // ---- empty
+            for_all,
+            entry,
+            modules,
+            reach_a_hole,
+            may_rest_on_a_hole,
+            unwritten,
+            put_at_its_place,
+            left_as_it_lay,
+            looked_at_when_written,
+            left_for_other_limits,
+            packs_unwritten,
+            pack_saver,
+            packs_saved,
+            signatures,
+            stale,
+            no_file,
+            again,
+            start_over,
+            came_upon,
+            loader,
+            rack,
+            tasks,
+            to_resume,
+            wait_for_files,
+            begins,
+            put_untold,
+            is_made,
+            unwound,
+            left_meanwhile,
+            unforeseen,
+            put_off,
+            out_of_sight,
+            entry_paths,
+            entry_limit,
+            entry_unused,
+        } = self;
+        let is_whole = |m: &ModuleReport| {
+            m.stopped.is_none()
+                && !m.file_written
+                && !m.origin.wrote_its_file()
+                && m.caught.is_empty()
+        };
+        let all = [
+            ("a text apart", for_all.is_none()),
+            (
+                "an entry",
+                entry.is_none()
+                    && entry_paths.is_none()
+                    && entry_limit.is_none()
+                    && entry_unused.is_empty(),
+            ),
+            (
+                "a module that is no lower step's whole file",
+                modules.iter().all(is_whole),
+            ),
+            (
+                "a hole",
+                reach_a_hole.is_empty() && may_rest_on_a_hole.is_empty(),
+            ),
+            (
+                "a file that was written",
+                unwritten.is_empty()
+                    && put_at_its_place.is_empty()
+                    && left_as_it_lay.is_empty()
+                    && looked_at_when_written.is_empty()
+                    && put_untold.is_empty(),
+            ),
+            (
+                "a record of declarations",
+                packs_unwritten.is_none()
+                    && pack_saver.not_read_back.is_empty()
+                    && packs_saved.lock().is_ok_and(|it| it.is_empty()),
+            ),
+            (
+                "a module for other limits",
+                left_for_other_limits.is_empty(),
+            ),
+            ("a signature", signatures.is_empty()),
+            (
+                "a module to elaborate",
+                ![stale, no_file, again, is_made]
+                    .into_iter()
+                    .flatten()
+                    .any(|it| *it)
+                    && *unforeseen == 0,
+            ),
+            (
+                "a reason to start over",
+                start_over.is_none() && came_upon.is_none(),
+            ),
+            (
+                "a load that was refused",
+                loader
+                    .as_ref()
+                    .is_some_and(crate::by_need::Loader::is_at_rest),
+            ),
+            (
+                "a task",
+                rack.is_none()
+                    && tasks.is_empty()
+                    && to_resume.is_empty()
+                    && wait_for_files.is_empty()
+                    && begins.is_none()
+                    && unwound.is_empty()
+                    && left_meanwhile.is_empty()
+                    && put_off.is_empty()
+                    && out_of_sight.is_empty(),
+            ),
+            (
+                "a lower step's file that could not be read",
+                crate::session::checks::all_was_read(&self.table, &graph.below).is_ok(),
+            ),
+        ];
+        all.into_iter().find(|it| !it.1).map(|it| it.0)
+    }
+
+    /// What has come of the modules that this check doesn't have to make, which are the lower steps'.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "read when the loop is over, for a hint to a later check: no answer goes by it"
+    )]
+    pub(super) fn what_came(&self, graph: &DepGraph) -> ToLoad {
+        let plugins = self.resolve.plugins();
+        let is_lower = |k: &usize| {
+            let name = &*graph.mods[*k].text.name;
+            plugins.of_module(name).is_none() || plugins.lack(name)
+        };
+        let name = |k: usize| graph.mods[k].text.name.clone();
+        let by_need = self.table.by_need();
+        let (opened, items) = by_need.all_that_came();
+        let items = items.into_iter().filter(|it| is_lower(&it.0));
+        let globals = &*self.globals;
+        let given = globals.item_refs().filter(|it| {
+            let ItemRef::Def(d) = it else { return false };
+            let is_given = self.loader.as_ref().is_some_and(|it| !it.withholds(*d));
+            is_given
+                && self
+                    .table
+                    .whose(*it)
+                    .flatten()
+                    .is_some_and(|k| is_lower(&k))
+        });
+        ToLoad {
+            modules: (graph.order.iter().filter(|k| is_lower(k)))
+                .map(|k| name(*k))
+                .collect(),
+            opened: opened.into_iter().filter(is_lower).map(name).collect(),
+            items: items.map(|it| (name(it.0), by_need.name(it))).collect(),
+            bodies: given
+                .map(|it| crate::artifact::item_name(globals, it).to_string())
+                .collect(),
+        }
+    }
+
+    /// From here on the check is the job's.
+    fn takes(&mut self, graph: &mut DepGraph, parked: &'a Parked, job: Job) -> Goes<()> {
+        let held = self.opts;
+        let as_written = |it: &Resolve<'_>| !matches!(it.project(), Some((_, None)));
+        let before = as_written(self.resolve);
+        self.resolve.is_replaced_by(job.resolver);
+        if let Some(kept) = self.resolve.kept() {
+            kept.keeps_texts(true);
+        }
+        if as_written(self.resolve) != before {
+            return Err(self.is_not_served("the job names its roots in another way".into()));
+        }
+        let (options, met) = match prelude::asked((&job.options, None), self.resolve) {
+            Ok(it) => it,
+            Err(PreludeError::Refused(why)) => return Err(self.is_not_served(why.to_string())),
+            Err(PreludeError::Bug(e) | PreludeError::Project(e)) => {
+                return Err(self.is_not_served(e.message.to_string()));
+            }
+        };
+        let sums = |it: Option<&crate::interface::Met>| {
+            it.map(|it| {
+                (
+                    it.files.clone(),
+                    it.linked,
+                    it.lists_texts,
+                    it.by_texts.clone(),
+                )
+            })
+        };
+        let other = differ(held, &options).or_else(|| {
+            (sums(met.as_ref()) != sums(self.table.interfaces())).then_some("lower steps")
+        });
+        if let Some(what) = other {
+            return Err(
+                self.is_not_served(format!("the job has another {what} than what is loaded"))
+            );
+        }
+        _ = parked.job.set((job.roots, options));
+        let (roots, opts) = parked.job().expect("just set");
+
+        // ---- each of these is as at the beginning of a check (`elaborate_graph`, `DepGraph::lies_over`)
+        self.opts = opts;
+        self.all_opts = [opts; 2];
+        self.for_walks = std::sync::Arc::new(opts.clone());
+        self.artifacts = opts.cache.as_ref();
+        self.road = Road::Alone;
+        self.recording = import_recorder_for(opts).is_enabled();
+        self.home = own_library(self.resolve).map(str::to_string);
+        prelude::tell_the_table(&mut self.table, opts);
+        graph.asks_anew_what_is_passed_on(self.resolve, opts);
+        graph.tree.lines_above_the_mounted(self.resolve);
+        graph.not_at_hand = self.resolve.plugins().absent().iter().cloned().collect();
+        if !self.ranks.go_on_over(graph, self.resolve) {
+            return Err(
+                self.is_not_served("a loaded module has another rank in the job's project".into())
+            );
+        }
+        self.threads = self.road.places(opts);
+        self.walks = self.threads.is_some();
+        let workers = walks::Employed::at(self.threads.clone(), opts.limits.stack);
+        let pool = walks::Pool::new(workers, self.resolve.plugins());
+        if self.walks {
+            graph.for_turns = Some(fetched::ForTurns::begin(graph, pool.workers()));
+            if let Some(loader) = &mut self.loader {
+                loader.ahead = Some(fetched::for_loads(pool.workers()));
+                loader.has_hands = true;
+            }
+        }
+        drop(self.pool.exchange(pool));
+
+        // ---- and its modules come as those of roots that waited do
+        // (a root that names nothing is refused by its own name)
+        let whole = |it: &String| match before {
+            true => (self.resolve.resolve(None, it)).unwrap_or_else(|_| it.clone()),
+            false => it.clone(),
+        };
+        let whole = Vec::from_iter(roots.iter().map(whole));
+        let late = [whole.clone(), Vec::new(), Vec::new()];
+        graph.take_in_late(&late, self.resolve, self.artifacts);
+        if let Some(own) = &opts.carry {
+            let places = whole.iter().filter_map(|it| graph.index.get(it).copied());
+            graph.take_what_is_shown((own, places.collect()), self.resolve, self.artifacts);
+        }
+        graph.asked_for = whole.into_iter().collect();
+        graph.is_laid_out();
+        (self.room_for_files, self.opened_at_once) = room_for(graph, self.opens_late);
+        self.make_room_for_late_modules(graph, None)?;
+        if self.walks {
+            self.lay_out_what_is_to_come(graph);
+        }
+        Err(Stop::TheTurn)
+    }
+}
+
+impl DepGraph {
+    /// As [`Checking::what_is_left`].
+    fn what_is_left(&self) -> Option<&'static str> {
+        let DepGraph {
+            // ---- the lower steps'
+            allow_holes: _,
+            kernel: _,
+            added_natives: _,
+            budget: _,
+            mods,
+            heads: _,
+            heads_of: _,
+            index: _,
+            stated: _,
+            outside: _,
+            nodes: _,
+            looks_up_late: _,
+            sets_wait: _,
+            settled_anew: _,
+            back_to_entry: _,
+            order: _,
+            place: _,
+            in_order: _,
+            with_markers: _,
+            done: _,
+            artifact_hash: _,
+            ranks: _,
+            over_parts: _,
+            leave_unopened: _,
+            session_wanted: _,
+            lists_were_held: _,
+            over_a_part: _,
+            has_second_places: _,
+            goes_by_the_record: _,
+            plain_below: _,
+            unopened: _,
+            met_for_opening: _,
+            views: _,
+            sets_to_come: _,
+            reach_pieces: _,
+            shown: _,
+            lists_gone: _,
+            links: _,
+            by_number: _,
+            export_hash: _,
+            rests_on_holes: _,
+            told: _,
+            loader: _,
+            admitted_upto: _,
+            laid_out_from: _,
+            order_made_anew: _,
+            some_waited: _,
+            kept_whole: _,
+            below: _,
+            // ---- the job's, for `Checking::takes`
+            tree: _,
+            passes: _,
+            not_at_hand: _,
+            asked_for,
+            shown_above,
+            shown_through,
+            for_visits,
+            workers,
+            for_turns,
+            // ---- empty
+            entry_begins,
+            entry_begins_by_lines: _,
+            entry_edges,
+            entry_written: _,
+            lost_beneath,
+            dropped,
+            mentions,
+            entry,
+            lost_files,
+            named,
+            passed_over,
+            front,
+            rests_as_said,
+            refused_late,
+            heads_written,
+            heads_for_an_interface,
+            sums,
+            stopped_by_its_text,
+            left_for_other_limits,
+            reach_a_hole,
+            may_rest_on_a_hole,
+            again,
+            parked,
+            asker,
+        } = self;
+        let is_lower = |m: &DepModule| {
+            !m.was_parsed
+                && m.written_at.get().is_none()
+                && m.edges.iter().all(|(_, _, to)| to.is_ok())
+        };
+        let shows_none =
+            |it: &std::collections::BTreeMap<String, Vec<String>>| it.values().all(Vec::is_empty);
+        let all = [
+            (
+                "a module that was elaborated, or an import that failed",
+                mods.iter().all(is_lower),
+            ),
+            ("a root", asked_for.is_empty()),
+            (
+                "something to show",
+                shown_above.as_ref().is_ok_and(|it| it.is_empty()) && shows_none(shown_through),
+            ),
+            (
+                "a thread",
+                for_visits.is_none() && workers.is_none() && for_turns.is_none(),
+            ),
+            (
+                "an entry of the graph",
+                entry.is_none() && entry_begins.is_empty() && entry_edges.is_empty(),
+            ),
+            (
+                "a module that is lost",
+                lost_beneath.is_empty() && lost_files.is_empty() && dropped.is_empty(),
+            ),
+            (
+                "a mention",
+                mentions.is_empty() && parked.is_empty() && asker.is_none() && again.is_none(),
+            ),
+            ("a named text", named.is_none()),
+            (
+                "a file that was passed over",
+                passed_over.is_empty() && refused_late.is_empty(),
+            ),
+            (
+                "a record of what stood",
+                front.is_none() && rests_as_said.is_empty() && sums.borrow().is_empty(),
+            ),
+            (
+                "a file that the graph wrote",
+                heads_written.borrow().is_empty() && heads_for_an_interface.borrow().is_empty(),
+            ),
+            ("a text that was refused", stopped_by_its_text.is_empty()),
+            (
+                "a hole in the graph",
+                left_for_other_limits.is_empty()
+                    && reach_a_hole.is_empty()
+                    && may_rest_on_a_hole.is_empty(),
+            ),
+        ];
+        all.into_iter().find(|it| !it.1).map(|it| it.0)
+    }
+}

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, `--version`, its maps
-// have fixed seeds, and a proof has no more threads than there are processors.
+// have fixed seeds, and a proof has no more threads than there are processors. Its copies read the same arguments.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -66,10 +66,7 @@ fn start() -> ExitCode
 fn run() -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    let Ok(words) = std::env::try_args() else {
-        return Err(String::from("error: can't read the arguments as UTF-8"));
-    };
-    let words: Vec<String> = words.skip(1).collect();
+    let words = words()?;
     if asks_for(&words, "--help") {
         return print(&format!("{USAGE}\n"));
     }
@@ -156,6 +153,14 @@ fn run() -> Result<(), String>
         | Step::Link => { cli::compile(&arguments, &pool) }
         Step::TestList => testing::list(&arguments, &pool),
     }
+}
+
+/// A copy that runs a theorem step needs the same arguments.
+fn words() -> Result<Vec<String>, String> {
+    let Ok(words) = std::env::try_args() else {
+        return Err(String::from("error: can't read the arguments as UTF-8"));
+    };
+    Ok(words.skip(1).collect())
 }
 
 /// A later word may be an option's value.

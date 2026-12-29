@@ -1,9 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the tests `authors_files`, `clauses`, `lookalikes`, `records`, `refused_records`,
+# Changed by the Rattled project: the tests `authors_files`, `clauses`, `library_held`, `lookalikes`, `records`, `refused_records`,
 # `statements_anew` and `unmet`, and what `refusals` reads.
 # The logic comes as the build checked it. Only advice_test makes core's contracts for itself.
-
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -39,6 +38,7 @@ _CORE = ["//tests/made:core"]
         ("imports", "medium", []),
         ("inherited", "medium", []),
         ("large", "medium", []),
+        ("library_held", "large", _CORE),
         ("linking", "large", ["//tests/language/linked/low:low_files"]),
         ("lookalikes", "large", _CORE),
         ("owed", "large", ["//bazel:hash_library.sh"]),
