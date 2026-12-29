@@ -12,7 +12,7 @@ defaults:
 jobs:
   whole:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,20 +30,31 @@ jobs:
         run: src/trial/whole.sh whole
       - name: Where its time went
         run: python3 -I src/trial/analyze.py out/whole
-      - name: The same, with a core of its own for the image's last step
-        run: src/trial/whole.sh pinned PIN
+      - name: The same, with a core of its own for each of the image's two long steps
+        run: src/trial/whole.sh pinned "" antt_elab image
       - name: Where its time went
         run: python3 -I src/trial/analyze.py out/pinned
+      - name: The same with 16 units in each of the image's crates, which changes its bytes
+        run: src/trial/whole.sh units 16 image
+      - name: Where its time went
+        run: python3 -I src/trial/analyze.py out/units
       - name: The build from the seed as it is
         run: src/trial/old.sh
       - name: Are the results the same?
         run: |
           grep -m1 'model name' /proc/cpuinfo
-          sha256sum {src,whole}/rattle/build/rattle whole/rattle/build/stageA/rattle
-          for it in src whole; do
-            [ "$(sha256sum < $it/rattle/build/rattle)" = "35278ca5fde417998777f47b6a749cff9175b9f19cf213330632cc0403b538c9  -" ] && echo "$it: THE SAME COMPILER as from nothing"
+          cp src/rattle/build/rattle compilers/old
+          sha256sum compilers/* whole/rattle/build/stageA/rattle
+          for it in old whole pinned; do
+            [ "$(sha256sum < compilers/$it)" = "35278ca5fde417998777f47b6a749cff9175b9f19cf213330632cc0403b538c9  -" ] || { echo "$it: ANOTHER COMPILER"; bad=yes; }
           done
-          cmp src/rattle/build/stage2/antt.shims whole/rattle/build/stageF/antt.shims && cmp src/rattle/build/stage2/rattle.imports whole/rattle/build/stageF/rattle.imports && echo "the image's two files are the same"
+          cmp src/rattle/build/stage2/antt.shims whole/rattle/build/stageF/antt.shims
+          cmp src/rattle/build/stage2/rattle.imports whole/rattle/build/stageF/rattle.imports
+          echo "the image's two files are the same"
+          [ -z "${bad:-}" ]
+      - name: Is AnTT as fast in an image with 16 units?
+        if: always()
+        run: src/trial/speed.sh pinned units
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

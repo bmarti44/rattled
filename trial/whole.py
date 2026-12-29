@@ -17,22 +17,28 @@ HERE = Path.cwd()
 WAITS = """#!/bin/bash
 # The last step of the image reads two files that the compiler of stage A writes.
 here=%s
-if [[ " $* " == *" --crate-name image "* ]]; then
-  until [ -e $here/build/ready ]; do sleep 0.1; done
-  if [ -e $here/build/pin ]; then
-    : > $here/build/alone
-    status=0
-    taskset -c "$(cat /sys/devices/system/cpu/cpu0/topology/thread_siblings_list)" $here/bootstrap/for-musl.sh "$@" || status=$?
-    rm $here/build/alone
-    exit $status
-  fi
+crate=
+for ((i = 1; i < $#; i++)); do [ "${!i}" != --crate-name ] || { next=$((i + 1)); crate=${!next}; break; }; done
+echo "$EPOCHREALTIME begins $crate" >> $here/build/image-steps
+[ "$crate" != image ] || until [ -e $here/build/ready ]; do sleep 0.1; done
+[ "$crate" != image ] || echo "$EPOCHREALTIME ready $crate" >> $here/build/image-steps
+status=0
+if [ "$crate" ] && grep -qsx "$crate" $here/build/pin; then
+  # Its own core, both threads of it. The scheduler moves all else away while build/alone is there.
+  : > $here/build/alone
+  taskset -c "$(cat /sys/devices/system/cpu/cpu0/topology/thread_siblings_list)" $here/bootstrap/for-musl.sh "$@" || status=$?
+  rm $here/build/alone
+else
+  $here/bootstrap/for-musl.sh "$@" || status=$?
 fi
-exec $here/bootstrap/for-musl.sh "$@"
+echo "$EPOCHREALTIME ends $crate" >> $here/build/image-steps
+exit $status
 """
 IMAGE = """lay_out_image
 rm -f $workspace/{antt.shims,rattle.imports}
 env -i -C ../antt PATH="$PATH" HOME="$HOME" RUSTFLAGS="$RUSTFLAGS" RUSTC_WRAPPER="$PWD/build/waits.sh" \
   cargo rustc --profile release --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
+  ${UNITS:+--config "profile.release.codegen-units=$UNITS"} \
   --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1
 require_same_crates $workspace/Cargo.lock"""
 # Two Cargos can't share a folder, so this one has its own.

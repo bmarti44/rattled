@@ -262,20 +262,34 @@ def processors():
 
 
 def move(pid, processors):
-    """This process and all below it."""
+    """This process and all below it, with all their threads."""
     try:
-        os.sched_setaffinity(pid, processors)
-        for child in Path(f"/proc/{pid}/task/{pid}/children").read_text().split():
-            move(int(child), processors)
-    except (OSError, ProcessLookupError):
+        for thread in os.listdir(f"/proc/{pid}/task"):
+            os.sched_setaffinity(int(thread), processors)
+            for child in Path(f"/proc/{pid}/task/{thread}/children").read_text().split():
+                move(int(child), processors)
+    except OSError:
         pass
+
+
+def next_end(here):
+    """Waits until a step ends, or until the steps may run elsewhere."""
+    if not PIN.exists():
+        return os.wait4(-1, 0)[:2]
+    while True:
+        pid, status = os.wait4(-1, os.WNOHANG)[:2]
+        if pid:
+            return pid, status
+        if processors() != here:
+            return 0, 0
+        time.sleep(0.01)
 
 
 def start(task):
     LOGS.mkdir(parents=True, exist_ok=True)
     argv, log = task.make(), str(LOGS / task.title.replace(" ", "-"))
     # The image's last step is one thread that all else waits for, so the many small steps make room for it.
-    if task.slots:
+    if task.slots or task.title == "antt" and PIN.exists():
         argv = ["nice", "-n", "10", *argv]
     actions = [(os.POSIX_SPAWN_OPEN, 1, log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644), (os.POSIX_SPAWN_DUP2, 1, 2)]
     return os.posix_spawnp(argv[0], argv, os.environ, file_actions=actions, setpgroup=0)
@@ -308,7 +322,7 @@ def run():
         if here != (here := processors()):
             print(f"  {(time.time() - began) / 60:.2f} min: the steps run on {sorted(here)}", flush=True)
             for pid, task in running.items():
-                if task.slots:
+                if task.title != "image":
                     move(pid, here)
         while ready and (ready[0][3].slots == 0 or used < min(JOBS, len(here))):
             task = heapq.heappop(ready)[3]
@@ -321,7 +335,9 @@ def run():
             if task.slots and here != EVERY:
                 move(pid, here)
             used += task.slots
-        pid, status = os.wait4(-1, 0)[:2]
+        pid, status = next_end(here)
+        if not pid:
+            continue
         task = running.pop(pid)
         used -= task.slots
         if status:
