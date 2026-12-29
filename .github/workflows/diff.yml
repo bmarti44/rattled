@@ -195,7 +195,7 @@ jobs:
         run: |
           lscpu | grep 'Model name'
           if [ "$WHAT" = waits ]; then
-            python3 -I trial/waits.py old rattle small medium 2>&1 | tee said
+            python3 -I trial/waits.py old rattle small medium large 2>&1 | tee said
           else
             python3 -I trial/loop.py old rattle small medium large 2>&1
           fi

@@ -431,6 +431,59 @@ def edits(name, source, words, threads, at_begin, is_busy):
         it.wait()
 
 
+def split(said):
+    """Seconds of the phases that make the proofs, and of antt, of the last step that this text tells of."""
+    at = {}
+    for line in said.splitlines():
+        if line.startswith("phase\t"):
+            _, what, when, *_ = line.split("\t")
+            at[what] = float(when)
+    before = {"select, read_all": "plan", "generate": "begin_project: the library handed over", "checked and assembled": "cite, layers"}
+    return [at[what] - at[last] for what, last in before.items()]
+
+
+def contracts(name, source, words, threads):
+    """An edit of a lower function's contract, which its caller still meets. Then a body edit."""
+    text = source.read_text()
+    low = "fn low(x: usize) -> usize\n        requires { x < 100 }"
+    assert text.count(low) == 1 and text.count(BODY) == 1
+    os.environ["TRIAL_PHASES"] = "1"
+    chain = Chain(words, threads, False)
+    session = Session(words, threads) if IS_LINUX else None
+    for what, new in (("a contract", lambda it: text.replace(low, low.replace("100", str(100 + it)))),
+                      ("a body", lambda it: text.replace(BODY, f"        x + {it + 1}\n"))):
+        rows = {"waiting": [], "copy": [], "fresh": []}
+        for it in range(1, 4):
+            source.write_text(new(it))
+            chain.rests()
+            seconds, result, said = chain.ask(0)
+            rows["waiting"].append([seconds, *split(said)])
+            chain.rests()
+            folder = new_folder("fresh")
+            its_words, output = words_in(folder, words, threads)
+            began = time.perf_counter()
+            done = subprocess.run(its_words, capture_output=True, text=True, errors="replace", check=False)
+            rows["fresh"].append([time.perf_counter() - began, *split(done.stderr)])
+            answer = done.returncode == 0, errors_of(done.stderr, folder), output.read_bytes() if done.returncode == 0 else b""
+            compare(f"{what} {it}", result, answer)
+            if session:
+                session.at_rest()
+                seconds, result, said = session.ask()
+                rows["copy"].append([seconds, *split(said)])
+                compare(f"a copy, {what} {it}", result, answer)
+            if not answer[0]:
+                told(f"{what} DOESN'T PASS")
+        for form, all_ in rows.items():
+            for it in all_:
+                print(f"   {what}, {form}: {it[0]:.2f} s; read_all {it[1]:.2f}, generate {it[2]:.2f}, antt {it[3]:.2f}", flush=True)
+    source.write_text(text)
+    chain.rests()
+    chain.end()
+    if session:
+        session.end()
+    del os.environ["TRIAL_PHASES"]
+
+
 def main():
     inner["PLACE"].mkdir(exist_ok=True)
     inner["shutil"].rmtree(WORK, ignore_errors=True)
@@ -442,6 +495,10 @@ def main():
         programs[name] = (source, inner["commands"](source))
     if inner["OLD"] != scope["NEW"]:
         inner["adopt"](programs[PROGRAMS[0]][1])
+    if "large" in programs:
+        os.environ["TRIAL_LOAD_THREADS"] = "1"
+        print(f"== large, {min(4, os.cpu_count())} threads, what its phases take", flush=True)
+        contracts("large", *programs.pop("large"), min(4, os.cpu_count()))
     for name, (source, words) in programs.items():
         # threads of the step, threads for loading, starts when the step begins, others work too
         most = min(4, os.cpu_count())
