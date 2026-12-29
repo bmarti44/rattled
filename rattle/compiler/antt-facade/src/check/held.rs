@@ -461,7 +461,7 @@ impl Steps {
     ///
     /// The host answers after this. By then the copy has written and closed all of its files and has nothing left to do but to end.
     fn outcome(&self, mut copy: Copied) -> Result<(Stepped, Option<ToLoad>), String> {
-        let first_look = self.clear().and_then(|()| self.key.look());
+        let first_look = self.key.look();
         let bytes = read_all(&mut copy.from, copy.number, STUCK_AFTER);
         let folder = copy.folder.clone();
         *self.last.borrow_mut() = Some(copy);
@@ -500,6 +500,7 @@ impl Steps {
     /// `from_held` is whether the step's first check goes on from what is loaded.
     fn copied(&self, from_held: bool) -> Result<Side, String> {
         let cannot = |why: std::io::Error| format!("this process can't copy itself: {why}");
+        self.clear()?;
         self.count.set(self.count.get() + 1);
         let folder = self.folders.for_step(self.count.get()).map_err(cannot)?;
         let (from, to) = std::io::pipe().map_err(cannot)?;
