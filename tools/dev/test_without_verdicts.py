@@ -34,7 +34,9 @@ CHANGED = {
 def changed_lines(before, after):
     """The function and the new text of each line that differs. No line may come or go."""
     function = ""
-    for old, new in zip(before.splitlines(), after.splitlines(), strict=True):
+    before, after = before.splitlines(), after.splitlines()
+    assert len(before) == len(after)
+    for old, new in zip(before, after):
         if old.startswith("def "):
             function = old[4 : old.index("(")]
         if old != new:
@@ -43,11 +45,15 @@ def changed_lines(before, after):
 
 class WithoutVerdicts(unittest.TestCase):
     def setUp(self):
-        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
         for file in CHANGED:
             (self.folder / file).parent.mkdir()
             shutil.copyfile(RATTLE / file, self.folder / file)
-        self.enterContext(mock.patch.object(runner, "RATTLE", self.folder))
+        patch = mock.patch.object(runner, "RATTLE", self.folder)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_only_the_lines_that_are_meant(self):
         runner.without_verdicts()
