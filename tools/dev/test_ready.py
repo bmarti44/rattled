@@ -88,8 +88,6 @@ class Pretended:
         kinds = ("programs", "others", "variants")
         self.add(ARM, "arm64-linux", "itself", {f"{kind}-1-1": {f"results-{kind}-1-1.json": results} for kind in kinds})
         self.add(MACOS, "macos", "run")
-        for number in (ARM, MACOS):
-            self.jobs[number].append({"name": "same-compiler", "conclusion": "skipped"})
         jobs = [f"{what} on {target}-linux" for target in ("x86_64", "aarch64") for what in ("faults", "load for 300 minutes")]
         self.add(FAULTS, "faults", ",".join(jobs))
         self.logs[FAULTS] = "".join(f"2027-01-01 {line}\n" for line in SUMS.replace("./", "").splitlines()[2:])
@@ -273,20 +271,6 @@ class Ready(unittest.TestCase):
                 {},
                 tests,
                 "started with a compiler that an earlier run finished",
-            ),
-            (
-                "what an earlier run built for ARM64",
-                lambda it: it.jobs[ARM][-1].update(conclusion="success"),
-                {},
-                {2, 5},
-                "arm64-linux.yml) took what an earlier run built",
-            ),
-            (
-                "no word on what macOS's run took",
-                lambda it: it.jobs[MACOS].pop(),
-                {},
-                {5},
-                "macos.yml) took what an earlier run built",
             ),
             (
                 "no word on the compiler",

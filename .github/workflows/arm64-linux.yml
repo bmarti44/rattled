@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       from_nothing:
-        description: Take nothing that an earlier run built, as what tools/ci/ready.py judges has to
+        description: Take nothing that an earlier run built, as in a release
         type: boolean
         default: false
   workflow_call:
@@ -32,8 +32,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Called by a release, it has that one's name. One that ready.py is to judge doesn't wait for one that a merge started, nor is
-  # it replaced by the next of those.
+  # Called by a release, it has that one's name. One from nothing doesn't wait for one that a merge started, nor is it replaced
+  # by the next of those.
   group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.from_nothing }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # each run there ends, and does for those before it
 

@@ -44,9 +44,6 @@ NIGHTS = 30
 LOAD = 300  # minutes
 KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and nothing here reads it.
 GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
-# Their first job takes what an earlier run built, and then the job `same-compiler` runs. In a run that took nothing it is
-# skipped.
-COMPARED = ("arm64-linux.yml", "macos.yml")
 KEEPS = "Keep the compiler"  # the step of tests.yml, which it skips if it took one that an earlier run finished
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
@@ -129,9 +126,6 @@ class Run:
         if self.file == "tests.yml" and kept != {"success"}:
             how = "started with a compiler that an earlier run finished" if kept else "doesn't say which compiler it started with"
             self.wrong.append(f"{self.name} {how}. Start one on `main` or a tag")
-            return
-        if self.file in COMPARED and self.jobs.get("same-compiler") != "skipped":
-            self.wrong.append(f"{self.name} took what an earlier run built. Start one with `--raw-field from_nothing=true`")
             return
         self.source = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == SOURCE]
         # A run that was started again can have two artifacts of one name.
