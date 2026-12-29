@@ -59,7 +59,11 @@ class Parts(unittest.TestCase):
         self.assertEqual(found, ["part 1/2 of `programs` repeated other tests with ordered loads"])
 
     def test_the_division(self):
-        weights = {f"//{folder}:{name}": 1 for folder in "abcdefgh" for name in "xy"} | {"//a:slow": 50, "//h:slow": 40}
+        def took(seconds):
+            return (seconds, seconds / 4, False)
+
+        weights = {f"//{folder}:{name}": took(1) for folder in "abcdefgh" for name in "xy"}
+        weights |= {"//a:slow": took(50), "//h:slow": took(40)}
         for parts in range(1, 12):
             found = runner.divide(weights, parts)
             self.assertEqual(len(found), parts)
@@ -71,8 +75,15 @@ class Parts(unittest.TestCase):
         self.assertIn("//a:slow", first)
         self.assertIn("//h:slow", second)
         # Two slow ones of the same folder.
-        first, second = runner.divide(weights | {"//a:slower": 60}, 2)
+        first, second = runner.divide(weights | {"//a:slower": took(60)}, 2)
         self.assertEqual(sorted(("//a:slow" in part) + ("//a:slower" in part) for part in (first, second)), [1, 1])
+
+    def test_how_long_a_part_lasts(self):
+        self.assertEqual(runner.lasts([]), 0)
+        self.assertEqual(runner.lasts([(8, 2, False), (4, 1, False)]), 3)
+        # One that can't be cut has room beside it, unless it takes the whole machine.
+        self.assertEqual(runner.lasts([(10, 10, False), (20, 5, False)]), 10)
+        self.assertEqual(runner.lasts([(10, 10, True), (20, 5, False)]), 15)
 
 
 if __name__ == "__main__":

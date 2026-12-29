@@ -220,41 +220,45 @@ def why_not(label, reason, found):
 
 
 def seconds(rules):
-    """How long each test takes on one of four processors, or four times as long if it needs all of them."""
+    """How many seconds all runs of each test take, how many if they run side by side, and whether nothing else can then."""
     lines = (line.split() for line in SECONDS.read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
     measured = {label: float(number) for number, label in lines}
     found = {}
     for label, rule in rules.items():
-        tags = value(rule, "tags")
-        takes = 4 if "exclusive" in tags else max([1, *(min(4, int(tag[4:])) for tag in tags if re.fullmatch(r"cpu:\d+", tag))])
         # For a new one it is a guess by its time limit, and what took under five seconds isn't in the file.
         guess = {"short": 2}.get(limit := value(rule, "timeout") or "short", 5 * WEIGHT[limit])
+        alone = any(tag == "exclusive" or re.fullmatch(r"cpu:([4-9]|\d\d+)", tag) for tag in value(rule, "tags"))
         took = measured.get(label, guess)
-        if took > 1500 and not runs_program(rule):  # one run, so most of it has nothing left beside it
-            takes = 4
-        found[label] = takes * took + BUILD
+        side_by_side = runs_program(rule) and FEWER.get(label) != 1
+        found[label] = (took + BUILD, took / 4 if side_by_side else took, alone)
     return found
 
 
+def lasts(tests):
+    """About how long these take on four processors."""
+    beside = [(took, least) for took, least, alone in tests if not alone]
+    return sum(took for took, _, alone in tests if alone) + max(
+        sum(took for took, _ in beside) / 4, max((least for _, least in beside), default=0)
+    )
+
+
 def divide(weights, parts):
-    """The labels of each part.
+    """The labels of each part, from what `seconds` says of each test.
 
     The tests of a folder stay together, since they share what they are built from. Only one that takes a third of a part or
-    more goes by itself. The heavy folders go first, each to the part that has least. The light ones fill the parts up in the
+    more goes by itself. The heavy folders go first, each to where it ends first. The light ones fill the parts up in the
     order of names.
     """
-    share, folders = sum(weights.values()) / parts, {}
+    share, folders = lasts(weights.values()) / parts, {}
     for label in sorted(weights):
-        folders.setdefault(label if weights[label] > share / 3 else label.split(":")[0], []).append(label)
-    takes = {folder: sum(weights[label] for label in labels) for folder, labels in folders.items()}
+        folders.setdefault(label if lasts([weights[label]]) > share / 3 else label.split(":")[0], []).append(label)
+    takes = {folder: lasts([weights[label] for label in labels]) for folder, labels in folders.items()}
     heavy = sorted((folder for folder in folders if takes[folder] > share / 20), key=lambda it: (-takes[it], it))
-    chosen, filled = [[] for _ in range(parts)], [0] * parts
+    chosen = [[] for _ in range(parts)]
     for folder in [*heavy, *(it for it in folders if it not in heavy)]:
-        part = filled.index(min(filled))
-        if folder not in heavy:
-            part = next((it for it in range(parts) if filled[it] < share), part)
-        chosen[part] += folders[folder]
-        filled[part] += takes[folder]
+        ends = [lasts([weights[label] for label in [*labels, *folders[folder]]]) for labels in chosen]
+        fits = [it for it in range(parts) if ends[it] <= share] if folder not in heavy else []
+        chosen[fits[0] if fits else ends.index(min(ends))] += folders[folder]
     return chosen
 
 
