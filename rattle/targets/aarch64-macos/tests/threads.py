@@ -7,8 +7,9 @@
     threads.py build FOLDER    on Linux, with those compilers for macOS as build/rattle and build/rattle.ordered
     threads.py run FOLDER      on one of GitHub's Macs
 
-The programs are those of the tests in threads.txt, and start/ in its ways with threads. They have no verdict, since a build
-with one would refuse any that starts a thread. The first part changes the rules in this checkout for that.
+The programs are those of the tests in threads.txt, and start/ in its ways with threads. A verdict for a program that starts a
+thread needs the compiler with ordered loads. To run the same tests with both compilers, the first part turns off verdicts in
+this checkout.
 
 `in_order` counts what a thread sees in a wrong order. With ordered loads that has to be nothing. With plain ones it has to
 see something, or that nothing would be worth nothing. On GitHub's Macs, all virtual M1s, only plain messages ever come in a
