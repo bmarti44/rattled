@@ -1,0 +1,62 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A message comes from one of the two routines, and uses the low halves of the descriptor and flags.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
+from Rattle.linux_kernel.specs.Map use is_among, mapped
+from Rattle.linux_kernel.specs.Transfers use find_header, message_for
+from Rattle.runtime.specs.Kernel use same
+from RattleBufferLists.Listed use is_valid_list
+from RattleBufferLists.Messages use as_listed, fields_at, find_message, is_valid_header
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLinux.Proofs use message_flags, message_row
+from RattleThreads.Kernel use Transfer
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+pub which-message : (wanted : ℕ) {fills : Bool} → message_for wanted ≡ some fills → wanted ≡ (message_row fills).number
+which-message wanted {fills} = go _ _ refl refl
+  where
+    its : (it : Bool) → eqb (message_row it).number wanted ≡ true → some it ≡ some fills
+        → wanted ≡ (message_row fills).number
+    its it is equal =
+        sym ((eqb-eq-true_iff _ _).0 is) ∙ ap (λ own. (message_row own).number) (some-injective it fills equal)
+    go : (a b : Bool) → eqb 47 wanted ≡ a → eqb 46 wanted ≡ b
+        → cond a (some true) (cond b (some false) none) ≡ some fills
+        → wanted ≡ (message_row fills).number
+    go true _ is _ = its true is
+    go false true _ is = its false is
+    go false false _ _ = λ never. absurd (none-ne-some fills never)
+
+pub message-is-mapped : (fills : Bool) → is_among (message_row fills).number mapped ≡ true
+unfolding same
+message-is-mapped true = refl
+message-is-mapped false = refl
+
+pub header-found : (fills : Bool) (word bytes : ℕ → ℕ) (it : Transfer)
+    → find_header fills word bytes ≡ some it
+    → (message_flags fills (word 2 % 2 ^ 32) ≡ true) × (find_message fills word bytes ≡ some it)
+header-found fills word bytes it = by-test (message_flags fills (word 2 % 2 ^ 32))
+  where
+    by-test : (test : Bool) → cond test (find_message fills word bytes) none ≡ some it
+        → (test ≡ true) × (find_message fills word bytes ≡ some it)
+    by-test true found = (refl, found)
+    by-test false never = absurd (none-ne-some it never)
+
+pub message-name : (fills : Bool) (word bytes : ℕ → ℕ) (it : Transfer)
+    → find_header fills word bytes ≡ some it
+    → (message_row fills).name ≡ it.name
+message-name fills word bytes it found =
+    let fields = fields_at bytes (word 1) in
+    let checks = is_valid_header fills word fields bytes && is_valid_list fills (as_listed fills word fields) bytes in
+    ap (λ (t : Transfer). t.name) (only_if_found checks _ (header-found fills word bytes it found).1).1
+
+pub same-message : (fills : Bool) (word other : ℕ → ℕ)
+    → word 0 % 2 ^ 32 ≡ other 0 % 2 ^ 32
+    → word 1 ≡ other 1
+    → word 2 % 2 ^ 32 ≡ other 2 % 2 ^ 32
+    → find_header fills word ≡ find_header fills other
+same-message fills word other descriptor header flags = fun_ext λ bytes. rw (descriptor, header, flags)
