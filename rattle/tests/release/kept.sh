@@ -564,7 +564,14 @@ warm() {
 warm
 echo '== the release has another file before the last step'
 LATER='touch libraries/own/library/new' run kept
-[ "$(< kept.status) $(< kept.rest)" = "1 $changes" ] && [ ! -e kept ] || { wrong 'it should end with that error alone'; cat kept.said; }
+# Only here the compiler has already generated the program before the runner notices the change.
+last=$changes
+case $(uname -m) in
+  aarch64|arm64) last="note: the baseline generator compiled this program, and no optimization ran
+$changes" ;;
+esac
+[ "$(< kept.took) $(< kept.status) $(< kept.rest)" = "yes 1 $last" ] && [ ! -e kept ] ||
+  { wrong 'it should report the last change after taking proofs'; cat kept.said; }
 rm libraries/own/library/new
 warm
 PUT="$to_other $own/library" changed 'the library is another one from then on' yes
