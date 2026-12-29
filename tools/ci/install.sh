@@ -130,7 +130,7 @@ rename() {
 }
 
 install_it() {
-  local name=rattled-$version-$this kind=zst size='350 MB, and 4 GB' sum system command
+  local name=rattled-$version-$this kind=zst size='400 MB, and 4 GB' sum system command
   case $this in
     x86_64-linux) sum=$x86_64 ;;
     aarch64-linux) sum=$aarch64 ;;
