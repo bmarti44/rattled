@@ -1,0 +1,52 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# A trial, to be thrown away: the last job of arm64-linux.yml has to be red for each of these.
+name: "Trial: the last job is red"
+on:
+  push:
+    branches: [trial/arm64-red]
+permissions:
+  actions: read
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  TESTS: targets/aarch64-linux/tests
+jobs:
+  all-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [nothing, lost, twice, count]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ran-arm64-*
+          path: parts
+          merge-multiple: true
+          run-id: 52426234648
+          github-token: ${{ github.token }}
+      - run: |
+          python3 - ${{ matrix.what }} <<'END'
+          import json, sys
+          name = "parts/ran-programs-3.json"
+          it = json.load(open(name))
+          if sys.argv[1] == "lost":
+              print("lost", it["once"].pop())
+          if sys.argv[1] == "twice":
+              other = json.load(open("parts/ran-programs-4.json"))["once"][0]
+              it["once"].append(other)
+              print("twice", other)
+          if sys.argv[1] == "count":
+              label = max(it["threads"])
+              it["threads"][label] -= 1
+              print("count", label)
+          json.dump(it, open(name, "w"))
+          END
+      - run: python3 -B "rattle/$TESTS/run.py" --all programs,others,variants parts/ran-*.json | tee -a "$GITHUB_STEP_SUMMARY"
