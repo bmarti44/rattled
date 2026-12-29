@@ -28,6 +28,7 @@ use crate::module::Module;
 use crate::module::Sum;
 use crate::pieces::Pieces;
 use crate::pieces::layers::is_set_apart;
+use crate::pieces::layers::layers_of;
 use crate::replay::replay;
 use crate::report::NO_LOCATION;
 
@@ -73,6 +74,13 @@ impl Library {
         library.sees = self.sees.clone();
         library.divide(pieces);
         library
+    }
+
+    /// Returns the library of a private module's pieces. This one only passes their items on.
+    pub(crate) fn set_apart(&mut self, (pieces, rest): (Pieces, Pieces)) -> Library {
+        let apart = self.beside(layers_of(&self.name), pieces);
+        self.divide(rest);
+        apart
     }
 
     pub(crate) fn divide(&mut self, pieces: Pieces) {
