@@ -242,16 +242,20 @@ def why_not(label, reason, found):
     return None
 
 
+def measured():
+    """How many seconds each test took by the list, and none if there is no list."""
+    lines = SECONDS.read_text(encoding="utf-8").splitlines() if SECONDS.exists() else []
+    return {label: float(number) for number, label in (line.split() for line in lines if not line.startswith("#"))}
+
+
 def seconds(rules, together):
     """How many seconds all runs of each test take, how many if they run side by side, and whether nothing else can then."""
-    lines = (line.split() for line in SECONDS.read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
-    measured = {label: float(number) for number, label in lines}
-    found = {}
+    known, found = measured(), {}
     for label, rule in rules.items():
         # For a new one it is a guess by its time limit, and what took under five seconds isn't in the file.
         guess = {"short": 2}.get(limit := value(rule, "timeout") or "short", 5 * WEIGHT[limit])
         alone = any(tag == "exclusive" or re.fullmatch(r"cpu:([4-9]|\d\d+)", tag) for tag in value(rule, "tags"))
-        took = measured.get(label, guess)
+        took = known.get(label, guess)
         if part := next((tag for tag in value(rule, "tags") if tag.startswith(PART)), None):
             took *= float(part.removeprefix(PART))
         side_by_side = runs_program(rule) and FEWER.get(label) != 1
@@ -328,6 +332,8 @@ def check_all(groups, *files):
     Path("seconds.txt").write_text(head + lines, encoding="utf-8")
     wrong = [*wrong_with(parts, groups.split(","))]
     print("".join(f"error: {it}\n" for it in wrong), end="")
+    for label in sorted({label for it in parts for label in it.get("without_test", [])}):
+        print(f"note: seconds.txt has {label}, which is no test any more. Take the new one from this run")
     ran = [len({label for it in parts for label in it[kind]}) for kind in ("once", "threads", "refused")]
     print("{} tests ran, {} of them start threads, and {} can't pass".format(*ran))
     sys.exit(bool(wrong))
@@ -342,6 +348,7 @@ def main(group, which_part):
         take("whole.ordered", "rattle.ordered")  # whole.sh calls it so too
     rules = [json.loads(line)["rule"] for line in query(f"kind('_test rule$', {ALL})", "--output=streamed_jsonproto")]
     rules = {rule["name"]: rule for rule in rules}
+    without_test = sorted(measured().keys() - rules.keys())
     listed, folders = missing()
     never = {label for label in rules if label.startswith(folders) or listed.get(label, "").startswith(NEVER)}
     if lost := {label for label in never if only_here(rules[label])}:
@@ -406,7 +413,7 @@ def main(group, which_part):
             found[label] = refused[label] | {"status": wrong}
 
     Path(f"results-{group}-{part}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
-    ran |= {"refused": bad, "never": sorted(never.intersection(chosen)), "seconds": SPENT}
+    ran |= {"refused": bad, "never": sorted(never.intersection(chosen)), "seconds": SPENT, "without_test": without_test}
     Path(f"ran-{group}-{part}.json").write_text(json.dumps(ran, indent=1), encoding="utf-8")
     lines = report(found)
     if ON_MACOS:

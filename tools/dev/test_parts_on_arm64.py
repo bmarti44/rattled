@@ -4,10 +4,15 @@
 """How the tests on ARM64 are divided between machines, and what notices a test that no machine ran."""
 
 import copy
+import json
 import os
 import re
 import subprocess
 import unittest
+from contextlib import chdir, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from test_without_verdicts import RATTLE, runner
@@ -61,6 +66,17 @@ class Parts(unittest.TestCase):
         self.assertEqual(found, [f"{SLOW} ran 0 times, not 1"])
         found = self.wrong(lambda parts: parts[0]["ordered"].pop("//a:x"))
         self.assertEqual(found, ["part 1/2 of `programs` repeated other tests with ordered loads"])
+
+    def test_a_name_in_the_list_of_times_that_no_test_has(self):
+        parts = copy.deepcopy(GOOD)
+        parts[1]["without_test"] = parts[2]["without_test"] = ["//old:x"]
+        with TemporaryDirectory() as folder, chdir(folder), redirect_stdout(StringIO()) as out:
+            for number, it in enumerate(parts):
+                Path(f"{number}.json").write_text(json.dumps(it), encoding="utf-8")
+            with self.assertRaises(SystemExit) as ended:
+                runner.check_all("programs,others,variants", *(f"{number}.json" for number in range(len(parts))))
+        self.assertFalse(ended.exception.code)  # it is no error
+        self.assertEqual(out.getvalue().count("note: seconds.txt has //old:x,"), 1)
 
     def test_the_division(self):
         def took(seconds):
