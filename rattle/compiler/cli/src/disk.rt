@@ -459,7 +459,7 @@ fn write_whole(path: &str, bytes: &Rope, asks_session: bool) -> Result<(), Strin
     let mut outcome = write_rope(&mut file, bytes).map_err(|error| cannot("write", path, &error));
     if asks_session && outcome.is_ok() {
         outcome = file.metadata()
-            .and_then(|it| apart::say(Said::Ready(apart::Staged::of(number, &it))))
+            .and_then(|it| apart::say(Said::Ready(number, apart::FileStamp::of(&it))))
             .map_err(|error| cannot("name", path, &error));
         if outcome.is_ok() {
             return Ok(());

@@ -92,7 +92,17 @@ pub fn run(
 
     // The process is about to exit, so freeing this would only waste time.
     std::mem::forget(build);
-    outcome.and(cleaned)
+    with_cleanup(outcome, cleaned)
+}
+
+/// The session must report both the error in a build and any trouble taking the old program away.
+#[never_panics]
+fn with_cleanup(outcome: Result<(), String>, cleaned: Result<(), String>) -> Result<(), String> {
+    match (outcome, cleaned) {
+        (Err(first), Err(second)) => Err(format!("{first}\n{second}")),
+        (Ok(()), result) => result,
+        (result, Ok(())) => result,
+    }
 }
 
 /// What a session says once when it lets go of the program. `reason` is as in [`run`].
@@ -175,6 +185,7 @@ impl Build {
         });
         noted?;
         if let Some(build) = &mut warm {
+            build.executable.published = session.published;
             // Files may have changed since this process read them.
             round::look(listed, &mut build.crates, pool);
         }
@@ -218,7 +229,7 @@ impl Build {
             }
             was_late = false;
             let outcome = if has_program && outcome.is_err() {
-                self.executable.set_aside().and(outcome)
+                with_cleanup(outcome, self.executable.set_aside())
             } else {
                 outcome
             };
