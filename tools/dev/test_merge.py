@@ -281,6 +281,7 @@ class MovingMain(unittest.TestCase):
         """One run of each of these workflows, all with the same number. The one of all tests ends as its last job does."""
         now = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
         one = {"head_sha": commit, "conclusion": how, "event": event, "run_attempt": attempt, "created_at": now}
+        one.update(head_branch="main", head_repository={"full_name": merge.REPOSITORY})
         jobs = [(merge.ALL, how)] if jobs is None else jobs
         jobs = [{"id": number * 10 + at, "name": name, "conclusion": ends} for at, (name, ends) in enumerate(jobs)]
         return [{"id": number, "path": path, "jobs": jobs if path == merge.TESTS else [], **one} for path in paths]
@@ -321,6 +322,16 @@ class MovingMain(unittest.TestCase):
         self.assertIn("no run of macos.yml", self.judge(code, **judged)[0])
         self.git("reset", "--quiet", "--hard", code)
         self.assertEqual(self.judge(text, after=self.after(6, code, "failure"))[0], "", "it brings no code")
+
+    def test_native_runs_must_be_on_our_main_but_all_tests_can_go_in_with_the_commit(self):
+        code, _ = self.code()
+        red = self.after(6, self.third, "failure", paths=merge.NATIVE)
+        for other in ({"head_branch": "topic"}, {"head_repository": {"full_name": "other/rattled"}}, {"head_repository": None}):
+            later = [one | other for one in self.after(7, self.third, paths=merge.NATIVE)]
+            tests = [one | {"head_branch": "topic"} for one in self.after(5, self.third, paths=[merge.TESTS])]
+            said = self.judge(code, comments=[INTENT, JUDGE], after=[*tests, *red, *later])[0]
+            self.assertEqual(said.count("in run 6"), len(merge.NATIVE))
+            self.assertNotIn("no run of tests.yml", said)
 
     def test_a_run_of_a_few_tests_says_nothing_of_main(self):
         code, _ = self.code()

@@ -53,6 +53,11 @@ KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
 FRESH = "Check that the release took nothing from earlier runs"  # in the two workflows that a release calls
 OFFLINE = {"Prove and run programs, with no network", "Prove and run the first guide's program, with no network"}
+VERDICT = "Follow the first guide to its verdict"
+TRIALS = {
+    f"try ({system})": OFFLINE | ({VERDICT} if system.startswith("ubuntu-24.04") else set())
+    for system in ("ubuntu-22.04", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "macos-26")
+}
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
 LATER = {
@@ -113,7 +118,7 @@ class Run:
         said = self.said = github.get(f"actions/runs/{number}")
         self.file, self.attempt = PurePosixPath(said["path"].partition("@")[0]).name, said["run_attempt"]
         self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
-        self.wrong, self.archives, self.offline = [], {}, set()
+        self.wrong, self.archives, self.offline, self.fresh = [], {}, set(), set()
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
         if said["event"] not in ("workflow_dispatch", "push", "schedule") or said["head_repository"]["full_name"] != REPOSITORY:
@@ -136,9 +141,9 @@ class Run:
         self.offline = {
             job["name"]
             for job in jobs
-            if job["name"].startswith("try ")
+            if job["name"] in TRIALS
             and job["conclusion"] == "success"
-            and OFFLINE.issubset(step["name"] for step in job.get("steps", ()) if step["conclusion"] == "success")
+            and TRIALS[job["name"]].issubset(step["name"] for step in job.get("steps", ()) if step["conclusion"] == "success")
         }
         self.gate = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == GATE]
         kept = {step["name"]: step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] in KEEPS}
@@ -210,6 +215,7 @@ class Report:
             kept = {"run": run.said, "jobs": run.jobs, "compilers": sorted(run.compilers), "archives": archives}
             if run.file == "release.yml":
                 kept["offline"] = sorted(run.offline)
+                kept["fresh"] = sorted(run.fresh)
             (run.folder / "run.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
         # Those that nobody gave are named, so that none can be left out in silence.
         self.others = [it for it in github.all(f"actions/runs?head_sha={commit}", "workflow_runs") if it["id"] not in numbers]
@@ -294,11 +300,21 @@ class Report:
         here = {job.removeprefix(called) for job, how in run.jobs.items() if job.startswith(called) and how == "success"}
         compiler = called + "compiler"
         green &= row.needs(compiler in run.fresh, f"{run.name} lacks a fresh build in `{compiler}`")
-        for tests in ("all-tests", antt):
-            has = any(job.partition(" (")[0] == tests for job in here)
-            green &= row.needs(has, f"{run.name} lacks the job `{called}{tests}`")
+        there = {job for job, how in jobs.items() if how == "success"}
+        mac = workflow == merge.NATIVE[0]
+        both = ["compiler", "all-tests", "all-verdicts", "itself"]
+        if mac:
+            both += ["antt", "antt-changed", "run-threads (macos-15)", "run-threads (macos-26)"]
+        parts = {f"{antt} ({part})" for part in range(1, 4 if mac else 5)}
+        for where, prefix, passed in ((run.name, called, here), (name, "", there)):
+            for job in both:
+                green &= row.needs(job in passed, f"{where} lacks the job `{prefix}{job}`")
+            # A Mac on main may skip AnTT's program tests together if they haven't changed.
+            if mac and not prefix and jobs.get("antt-build") == "skipped" and not parts & passed:
+                continue
+            missing = ", ".join(sorted(parts - passed))
+            green &= row.needs(not missing, f"{where} lacks the job `{prefix}{antt}` in full: {missing}")
         if green and same:
-            there = {job for job, how in jobs.items() if how == "success"}
             once = f", and only in the first {', '.join(sorted(here - there))}" if here - there else ""
             row.facts.append(f"{len(here & there)} jobs of {file} passed both in {run.name} and in {name}{once}")
 
@@ -363,7 +379,7 @@ class Report:
         if not run:
             return None
         wanted, targets = self.packed(row, run)
-        for trial in ("try (macos-15)", "try (macos-26)"):
+        for trial in TRIALS:
             row.needs(trial in run.offline, f"{run.name} lacks the proofs with the installed library in `{trial}`")
         if not row.needs(self.version, "No version was given, so no draft's files were compared"):
             return run
@@ -448,7 +464,7 @@ class Report:
         run = self.released(row)
         if run:
             tried = {name for name in run.jobs if name.startswith("try ")}
-            if row.needs(tried and tried == run.offline, f"{run.name} didn't try its files on every system"):
+            if row.needs(tried == run.offline == TRIALS.keys(), f"{run.name} didn't try its files on every system"):
                 row.facts.append(
                     f"{len(tried)} systems installed the files and proved and ran programs offline: {', '.join(sorted(tried))}"
                 )
