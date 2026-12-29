@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: each theorem is made once, for all verdicts over it.
 
 # A verdict refuses a theorem that was proved over an older spec of a crate below it.
 source "$(dirname "$0")/../steps.sh"
@@ -42,7 +43,7 @@ $2-returns = λ known. $4 $5
 END
 }
 
-# share CRATE SOURCE SPECS DEPENDENCY...
+# share CRATE SOURCE SPECS DEPENDENCY..., whose theorem goes to both folders, and only the one in sliced/ with --sliced
 share() {
   local source=("$work/$1.rt") below=() name
   echo "$2" > "$work/$1.rt"
@@ -52,8 +53,11 @@ share() {
   done
   step interface "$1" "${source[@]}"
   proving_step contracts "$1" "${source[@]}" "${below[@]}" $3
-  proving_step theorem "$1" "${source[@]}" "${below[@]}" --contracts "$work/$1.contracts" \
-    --antt "Lib.antt=$work/proofs.antt" $sliced
+  below+=(--contracts "$work/$1.contracts" --antt "Lib.antt=$work/proofs.antt")
+  proving_step theorem "$1" "${source[@]}" "${below[@]}"
+  mv "$work/$1.theorem" "$work/whole/"
+  proving_step theorem "$1" "${source[@]}" "${below[@]}" --sliced
+  mv "$work/$1.theorem" "$work/sliced/"
 }
 
 # own CRATE LIMIT DEPENDENCY...
@@ -64,6 +68,14 @@ own() {
   answer "$1" small "$1" is_small omega
   share "$1" "$prelude pub fn small() -> u8 ensures { specs.Small result } { 7 }" \
     "--antt Lib.antt=$work/specs.antt" "${@:3}"
+}
+
+# own_twice CRATE DEPENDENCY..., first over the spec that a verdict has to refuse. Its theorems are called `other`.
+own_twice() {
+  local folder
+  own "$1" 99 "${@:2}"
+  for folder in whole sliced; do mv "$work/$folder/$1.theorem" "$work/$folder/other.theorem"; done
+  own "$1" 9 "${@:2}"
 }
 
 # prove_app CALL DEPENDENCY...
@@ -77,56 +89,59 @@ fn main() -> u8 ensures { result ≤ 9 } { $foreign $1 }" > "$work/app.rt"
   proving_step theorem app "$work/app.rt" "${below[@]}" --antt "Lib.antt=$work/proofs.antt"
 }
 
-# told MESSAGE CRATE..., where no message means that antt accepts. A conditional verdict then misses its image.
+# told MESSAGE THEOREM..., where no message means that antt accepts. A conditional verdict then misses its image.
 told() {
-  local theorems=() options=() name message=$1
-  for name in "${@:2}" app; do theorems+=("$work/$name.theorem"); done
+  local theorems options=() folder name message=$1
   if [[ -n $foreign ]]; then
     options=(--image "$work/no image" --axiom app)
     message=${1:-no image}
   fi
-  if proving_step verdict app "${options[@]}" "${theorems[@]}" 2> "$work/errors"; then
-    [[ -z $message ]] && return
-  elif [[ -n $message ]] && grep -qF -- "$message" "$work/errors"; then
-    return
-  fi
-  echo "$kind $sliced $foreign, over ${*:2}: expected: $message"
-  cat "$work/errors"
-  exit 1
+  for folder in whole sliced; do
+    theorems=()
+    for name in "${@:2}"; do theorems+=("$work/$folder/$name.theorem"); done
+    if proving_step verdict app "${options[@]}" "${theorems[@]}" "$work/app.theorem" 2> "$work/errors"; then
+      [[ -z $message ]] && continue
+    elif [[ -n $message ]] && grep -qF -- "$message" "$work/errors"; then
+      continue
+    fi
+    echo "$kind $folder $foreign, over ${*:2}: expected: $message"
+    cat "$work/errors"
+    exit 1
+  done
 }
 
 step logic lib "${logic[@]}"
+mkdir "$work/whole" "$work/sliced"
 # A foreign function needs a library that has this type.
 standard='#[lang = "prelude"] pub mod prelude {} #[lang = "option"] pub enum Option<T> { None, Some(T) }'
 tactic='pub from native.List use lengths as default_tactic'
+calls=('' 'let _any = htonl(1);')
 
 for kind in abbrev abstract; do
-  for sliced in '' --sliced; do
-    for foreign in '' 'let _any = htonl(1);'; do
-      own lib 9
-      answer app main lib at_most_9 known.small.ensures.value
-      prove_app 'lib::small()' lib
-      told '' lib
-      own lib 99
-      told 'one build' lib
+  own_twice lib
+  answer app main lib at_most_9 known.small.ensures.value
+  for foreign in "${calls[@]}"; do
+    prove_app 'lib::small()' lib
+    told '' lib
+    told 'one build' other
+  done
 
-      echo "$tactic" > "$work/proofs.antt"
-      share lib "$standard" ''
-      own low 9 lib
-      answer app main low at_most_9 known.small.ensures.value
-      prove_app 'low::small()' lib low
-      told '' lib low
-      own low 99 lib
-      told 'one build' lib low
+  echo "$tactic" > "$work/proofs.antt"
+  share lib "$standard" ''
+  own_twice low lib
+  answer app main low at_most_9 known.small.ensures.value
+  for foreign in "${calls[@]}"; do
+    prove_app 'low::small()' lib low
+    told '' lib low
+    told 'one build' lib other
+  done
 
-      own low 9 lib
-      answer high small low at_most_9 known.small.ensures.value
-      share high 'pub fn small() -> u8 ensures { result ≤ 9 } { low::small() }' '' lib low
-      echo "$tactic" > "$work/proofs.antt"
-      prove_app 'high::small()' lib high
-      told '' lib low high
-      own low 99 lib
-      told 'one build' lib low high
-    done
+  answer high small low at_most_9 known.small.ensures.value
+  share high 'pub fn small() -> u8 ensures { result ≤ 9 } { low::small() }' '' lib low
+  echo "$tactic" > "$work/proofs.antt"
+  for foreign in "${calls[@]}"; do
+    prove_app 'high::small()' lib high
+    told '' lib low high
+    told 'one build' lib other high
   done
 done
