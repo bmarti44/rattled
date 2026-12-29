@@ -3,89 +3,57 @@
 
 //! A dev build that takes what hasn't changed from a cache on the disk.
 //!
-//! It compiles each source by itself, as the single steps do. So a crate's files follow from its source and from what the
-//! crates below it show. `cli::cache` keeps them, and finds those whose source is still the same. Whether they fit may
-//! depend on crates below that have to be made anew, so the build goes in rounds: each one makes the crates that certainly
-//! have to be made, and shows what that means for the ones above them.
+//! A source's MIR follows from its files and the interfaces below it. Each round checks what fits and makes
+//! whatever is missing, until the next round has nothing to do. Specialize the joined program in command order,
+//! just as without a cache. Even a private body can be inlined then, so reusing machine code takes a stronger
+//! check than reusing MIR. See `replay`.
 //!
-//! The files may be to blame for an error. So after any but a mistake in a source, try again without them. Make each
-//! crate by itself as before, so that a damaged file can't change the program's bytes. Only if that fails even from
-//! source do the crates share an object, as a function that nothing uses may be impossible to compile by itself.
+//! On any error that may be due to these files, try again without them. A mistake in the source needs no retry.
 
-use super::crates::{self, Crate};
+use super::crates::Crate;
 use super::jobs::{Compiled, Failure};
-use super::package::{Made, Package, Source};
+use super::package::Package;
+use super::replay::{self, Part};
 use super::schedule::{STEPS_PER_CRATE, Schedule};
 use crate::{config, notes};
 use backend::Generator;
 use cli::arguments::Arguments;
-use cli::cache::{Cache, Given, Note};
+use cli::cache::{Cache, Given};
 use cli::exports::Export;
 use cli::{disk, steps, stored};
 use limits::CRATES_PER_OPENING_THREAD;
 use link_versions::Versions;
-use object::Object;
 use objects::Policy;
 use pool::{Pool, Started};
 use std::collections::{BTreeMap, HashSet};
 
-/// Each source has to be one that can be compiled by itself. The pool may grow to `most_threads`.
+/// The pool may grow to `most_threads`.
 #[never_panics]
 #[unconfined]
 pub fn build(
     arguments: &Arguments<'_>,
-    mut listed: Vec<Crate<'_>>,
+    listed: Vec<Crate<'_>>,
     pool: &Pool,
     started: &Started,
     most_threads: usize,
 ) -> Result<(), String> {
-    crates::separate(&mut listed);
-
     let (cache, reason) = Cache::open();
     if let Some(reason) = reason {
         disk::note(&format!("this build has no disk cache, since {reason}"))?;
+        return super::lend_together(arguments, &listed, pool, started, most_threads);
     }
     pool.grow(most_threads.min(listed.len() / CRATES_PER_OPENING_THREAD), started);
     let options = arguments.options_for_code();
-    let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
+    let places = pool.map(&listed, |it| look_at(it, &listed, &options, &cache, pool));
 
-    let (error, took_files) = match build_over(arguments, listed, &places, &cache, pool, started, most_threads) {
+    let error = match build_over(arguments, listed, &places, &cache, pool, started, most_threads) {
         Ok(()) => return Ok(()),
-        Err((Failure::Mistake(error), _)) => return Err(error),
-        Err((Failure::Other(error), took_files)) => (error, took_files),
+        Err(Failure::Mistake(error)) => return Err(error),
+        Err(Failure::Other(error)) => error,
     };
-    let mut separate_error = None;
-    let outcome = if took_files {
-        match from_sources(arguments, pool, started, most_threads) {
-            Ok(()) => Ok(()),
-            Err(Failure::Mistake(error)) => Err(error),
-            Err(Failure::Other(error)) => {
-                separate_error = Some(error);
-                super::build_afresh(arguments, pool, started, most_threads)
-            }
-        }
-    } else {
-        super::build_afresh(arguments, pool, started, most_threads)
-    };
-    let noted = note_retries(&outcome, &error, separate_error.as_deref(), &places, &cache);
+    let outcome = super::build_afresh(arguments, pool, started, most_threads);
+    let noted = note_retries(&outcome, &error, &places, &cache);
     outcome.and(noted)
-}
-
-/// Compile the crates separately again. Nothing comes from the failed attempt, and this one publishes no files.
-#[never_panics]
-#[unconfined]
-fn from_sources(
-    arguments: &Arguments<'_>,
-    pool: &Pool,
-    started: &Started,
-    most_threads: usize,
-) -> Result<(), Failure> {
-    let mut listed = crates::parse(&arguments.inputs, arguments)?;
-    crates::separate(&mut listed);
-    let cache = Cache::empty();
-    let options = arguments.options_for_code();
-    let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
-    build_over(arguments, listed, &places, &cache, pool, started, most_threads).map_err(|it| it.0)
 }
 
 /// What is known of a crate before the first round.
@@ -102,37 +70,26 @@ fn look_at(
     it: &Crate<'_>,
     listed: &[Crate<'_>],
     options: &[&str],
-    arguments: &Arguments<'_>,
     cache: &Cache,
     pool: &Pool,
 ) -> Result<Place, String> {
     if let Some(stem) = it.built() {
         return Ok(Place::Given(cache.look_at(stem)?));
     }
-    Ok(Place::Source(Package::new(it, listed, options, arguments.limits, cache, pool)))
+    Ok(Place::Source(Package::new(it, listed, options, cache, pool)))
 }
 
-/// Unless all runs ended in the same error, no later build takes the files.
+/// Unless both runs ended in the same error, no later build takes the files.
 #[never_panics]
 #[unconfined]
 fn note_retries(
     outcome: &Result<(), String>,
     error: &str,
-    separate_error: Option<&str>,
     places: &[Result<Place, String>],
     cache: &Cache,
 ) -> Result<(), String> {
-    let same = matches!(outcome, Err(again) if again.as_str() == error)
-        && !matches!(separate_error, Some(again) if again != error);
-    let how = if separate_error.is_some() {
-        "three times, the last two without the disk cache and the last with all crates together"
-    } else if same {
-        "twice, the second time without the disk cache"
-    } else {
-        "a second time, without the disk cache"
-    };
-    if same {
-        return disk::note(&format!("this build ran {how}, with the same error"));
+    if matches!(outcome, Err(again) if again.as_str() == error) {
+        return disk::note("this build ran twice, the second time without the disk cache, with the same error");
     }
     for place in places {
         if let Ok(Place::Source(package)) = place {
@@ -141,7 +98,7 @@ fn note_retries(
     }
     let first = error.lines().next().unwrap_or(error);
     let first = first.strip_prefix("error: ").unwrap_or(first);
-    disk::note(&format!("this build ran {how}, after this error: {first}"))
+    disk::note(&format!("this build ran a second time, without the disk cache, after this error: {first}"))
 }
 
 /// The crates of a build, and what is there of them.
@@ -155,7 +112,6 @@ struct Crates<'a> {
     shown: Vec<Option<u64>>,
 }
 
-/// A failure also says whether the build took a crate from the cache. If it took none, it already tried each source.
 #[never_panics]
 #[unconfined]
 fn build_over<'a>(
@@ -166,7 +122,7 @@ fn build_over<'a>(
     pool: &Pool,
     started: &Started,
     most_threads: usize,
-) -> Result<(), (Failure, bool)> {
+) -> Result<(), Failure> {
     let (mut built, mut given, mut shown) = (Vec::new(), Vec::new(), Vec::new());
     let mut crates = Vec::new();
     for (mut it, place) in listed.into_iter().zip(places) {
@@ -181,7 +137,7 @@ fn build_over<'a>(
                 built.push(package.found.as_ref().map(|found| it.built_at(&found.interface)));
                 shown.push(None);
             }
-            Err(error) => return Err((Failure::Other(error.clone()), false)),
+            Err(error) => return Err(Failure::Other(error.clone())),
         }
         crates.push(it);
     }
@@ -204,7 +160,7 @@ fn lend(
     pool: &Pool,
     started: &Started,
     most_threads: usize,
-) -> Result<(), (Failure, bool)> {
+) -> Result<(), Failure> {
     make(arguments, &*crates, cache, pool, &*started, most_threads)
 }
 
@@ -217,29 +173,28 @@ fn make<'a>(
     pool: &Pool,
     started: &'a Started,
     most_threads: usize,
-) -> Result<(), (Failure, bool)> {
+) -> Result<(), Failure> {
     let Generator::Quick(policy) = config::of(arguments).generator() else {
-        return Err((Failure::Other(String::from("error: internal: only a dev build has a disk cache")), false));
+        return Err(Failure::Other(String::from("error: internal: only a dev build has a disk cache")));
     };
     let mut schedule = Schedule::new(arguments.limits, arguments.effort(), arguments.level());
     schedule.let_grow(started, pool.threads(), most_threads);
 
     let mut rounds = Rounds::new(crates);
     schedule = rounds.run(schedule, pool);
-    let took_files = crates.listed.iter().any(|it| {
-        it.package.is_some() && rounds.fate_of(it.position) == Fate::Fits
-    });
     if let Some(failure) = rounds.take_failure() {
-        return Err((failure, took_files));
+        return Err(failure);
     }
     schedule.leave(pool);
-    // However little source was compiled, the link may read much code.
+    // Even if little was parsed, the joined build may have to specialize many reachable functions.
+    if crates.listed.iter().any(|it| it.package.is_some() && rounds.fate_of(it.position) == Fate::Fits) {
+        pool.grow(most_threads, started);
+    }
     pool.set_brief(false);
-
-    let outcome = rounds.link(arguments, policy, cache, pool);
-    // Each crate publishes its files as soon as it has its object. Another crate or the link may still fail.
+    let outcome = rounds.join(arguments, policy, cache, pool);
+    // A link can fail after the files were published.
     cache.clean();
-    outcome.map_err(|error| (Failure::Other(error), took_files))
+    outcome.map_err(|error| Failure::Other(error))
 }
 
 /// What is known of whether a crate's files fit.
@@ -254,7 +209,7 @@ enum Fate {
     Fails,
 }
 
-/// What was read of a crate whose files fit, but for its interfaces.
+/// Code from a crate the command line gives as built.
 #[derive(Drop)]
 struct Code {
     versions: Versions,
@@ -271,7 +226,8 @@ struct Rounds<'a> {
     /// The crates whose interfaces were read from files.
     opened: HashSet<usize>,
     read: BTreeMap<usize, Code>,
-    made: BTreeMap<usize, Made>,
+    /// Each source in the program, whether made or read.
+    parts: BTreeMap<usize, Part>,
     errors: BTreeMap<usize, Failure>,
 }
 
@@ -288,7 +244,7 @@ impl<'a> Rounds<'a> {
             shown: crates.shown.clone(),
             opened: HashSet::new(),
             read: BTreeMap::new(),
-            made: BTreeMap::new(),
+            parts: BTreeMap::new(),
             errors: BTreeMap::new(),
         }
     }
@@ -392,7 +348,7 @@ impl<'a> Rounds<'a> {
         is_known.then_some(package.below.len() == found.list.below.len())
     }
 
-    /// Has the schedule read the files that fit. Only a crate that is made needs the interfaces of those that it names.
+    /// Open the given files as for an uncached build. A cached source's interfaces are only needed to compile a caller.
     #[never_panics]
     fn add_files(&mut self, fitting: &HashSet<usize>, to_make: &[usize], schedule: &mut Schedule<'a>) {
         let (mut named, crates) = (HashSet::new(), self.crates);
@@ -408,9 +364,14 @@ impl<'a> Rounds<'a> {
             if self.fate_of(it.position) != Fate::Fits {
                 continue;
             }
-            if named.contains(&it.position) && self.opened.insert(it.position) {
+            // The joined build checks the versions of every built interface a source names, just as without a cache.
+            let checks = it.package.is_none()
+                && matches!(crates.listed.get(it.position), Some(original) if original.is_wanted);
+            if (checks || named.contains(&it.position)) && self.opened.insert(it.position) {
                 if let Some(code) = self.read.remove(&it.position) {
                     schedule.add_with_code(it, Compiled::Built(code.versions, code.object, code.export));
+                } else if let Some(part) = self.parts.remove(&it.position) {
+                    schedule.add_with_code(it, Compiled::ToJoin(part));
                 } else {
                     schedule.add(it);
                 }
@@ -426,9 +387,11 @@ impl<'a> Rounds<'a> {
         self.errors.extend(errors);
         for (position, outcome) in finished {
             match outcome {
-                Ok(Compiled::ToKeep(made)) => {
-                    self.settle(position, Fate::IsMade, Some(made.shown));
-                    drop(self.made.insert(position, made));
+                Ok(Compiled::ToJoin(part)) => {
+                    if self.fate_of(position) == Fate::IsMade {
+                        self.settle(position, Fate::IsMade, Some(part.shown));
+                    }
+                    drop(self.parts.insert(position, part));
                 }
                 Ok(Compiled::Built(versions, object, export)) => {
                     let code = Code {
@@ -443,7 +406,7 @@ impl<'a> Rounds<'a> {
             }
         }
         for &at in to_make {
-            if !self.made.contains_key(&at) {
+            if !self.parts.contains_key(&at) {
                 self.settle(at, Fate::Fails, None);
             }
         }
@@ -463,98 +426,80 @@ impl<'a> Rounds<'a> {
         None
     }
 
-    /// The crates that were made, but for their last step.
-    #[never_panics]
-    fn sources(&self) -> Vec<Source<'_>> {
-        let mut sources = Vec::new();
-        for it in &self.crates.listed {
-            let (Some(package), Some(made)) = (it.package, self.made.get(&it.position)) else {
-                continue;
-            };
-            let (mut exports, mut below) = (Vec::new(), Vec::new());
-            for &at in &package.below {
-                exports.extend(self.export_of(at));
-                below.extend(self.shown.get(at).copied().flatten());
-            }
-            sources.push(Source {
-                position: it.position,
-                name: it.name,
-                package,
-                made,
-                versions: made.versions_over(&exports),
-                exports,
-                below,
-                given: &self.crates.given,
-            });
-        }
-        sources
-    }
-
-    #[never_panics]
-    fn export_of(&self, position: usize) -> Option<&Export> {
-        match self.made.get(&position) {
-            Some(made) => Some(&made.export),
-            None => self.read.get(&position)?.export.as_ref(),
-        }
-    }
-
-    /// Makes the objects that are missing, and the program from all of them.
+    /// Reassemble the exact sequence that `Build::keep` would have seen. Specialization starts at today's roots.
     #[never_panics]
     #[unconfined]
-    fn link(
+    fn join(
         mut self,
         arguments: &Arguments<'_>,
         policy: Policy,
         cache: &Cache,
         pool: &Pool,
     ) -> Result<(), String> {
-        let (mut objects, crates) = (self.compile(arguments, policy, cache, pool)?, self.crates);
-        let (mut inputs, mut lines) = (Vec::new(), Vec::new());
-        for it in &crates.listed {
-            if let Some((object, mut its_own)) = objects.remove(&it.position) {
-                inputs.push(stored::Input::Loaded(object));
-                lines.append(&mut its_own);
-            } else if let Some(code) = self.read.remove(&it.position) {
-                inputs.push(code.object);
-                if let Some(found) = it.package.and_then(|package| package.found.as_ref()) {
-                    lines.extend(found.list.notes.iter().cloned());
-                }
+        let mut build = super::Build::new();
+        for it in &self.crates.listed {
+            if it.package.is_none() {
+                let Some(code) = self.read.remove(&it.position) else {
+                    return Err(format!("error: internal: no object for `{}`", it.name));
+                };
+                build.keep(Compiled::Built(code.versions, code.object, code.export));
             }
         }
-        parallel::leave(pool, vec![self]);
-        steps::link_inputs(arguments, inputs, pool)?;
+        steps::check_versions(arguments, &build.versions)?;
+        if !self.crates.given.iter().all(|given| cache.is_unchanged(given)) {
+            return Err(String::from("error: a built crate changed during the build"));
+        }
 
-        notes::print(&lines, arguments.wants_notes())?;
+        let mut inputs = self.crates.shown.clone();
+        for it in &self.crates.listed {
+            if let Some(package) = it.package && let Some(input) = inputs.get_mut(it.position) {
+                let earlier = if self.fate_of(it.position) == Fate::Fits {
+                    package.found.as_ref().map(|it| &it.list)
+                } else {
+                    None
+                };
+                *input = package.looks.source(&package.folder, earlier);
+            }
+        }
+        let mut parts = Vec::new();
+        for it in &self.crates.listed {
+            if let Some(package) = it.package {
+                let Some(mut part) = self.parts.remove(&it.position) else {
+                    return Err(format!("error: internal: no bodies for `{}`", it.name));
+                };
+                // The earlier code of a caller could include any part of a dependency's body, even its private code.
+                let stamp = replay::stamp(package, it.position, &inputs);
+                build.keep(part.take());
+                parts.push((package, part, stamp));
+            }
+        }
+        // A failed link may retry. Wait until it succeeds before printing any of the optimizer's notes.
+        let compiled = replay::specialize(arguments, &build, &mut parts, cache, policy, pool)?;
+        for ((item, bodies), wanted) in parts.iter_mut().zip(build.bodies.iter_mut()).zip(build.wanted.iter_mut()) {
+            item.1.restore(bodies, wanted);
+        }
+        let (shown, given) = (&self.shown, &self.crates.given);
+        let _ = pool.map(&parts, |item| {
+            let (package, part, _) = item;
+            if !part.is_new() {
+                return;
+            }
+            let mut below = Vec::new();
+            for &at in &package.below {
+                below.extend(shown.get(at).copied().flatten());
+            }
+            part.keep(package, below, given, cache);
+        });
+        parallel::leave(pool, parts);
+        parallel::leave(pool, vec![self]);
+        let objects::Compiled { object, fallbacks, retries } = compiled;
+        super::link(arguments, object, build, pool)?;
+        notes::of_retries(&retries)?;
+        notes::of_functions(&fallbacks, arguments.wants_notes())?;
         if let Some(error) = cache.failure() {
             let error = error.strip_prefix("error: ").unwrap_or(&error);
             disk::note(&format!("this build keeps no more on the disk, since it {error}"))?;
         }
         super::note_unproved()
-    }
-
-    /// The versions show it if a crate's files don't fit after all.
-    #[never_panics]
-    #[unconfined]
-    fn compile(
-        &self,
-        arguments: &Arguments<'_>,
-        policy: Policy,
-        cache: &Cache,
-        pool: &Pool,
-    ) -> Result<BTreeMap<usize, (Object, Vec<Note>)>, String> {
-        let (sources, mut versions) = (self.sources(), Vec::new());
-        for code in self.read.values() {
-            versions.push(code.versions.copy());
-        }
-        for source in &sources {
-            versions.push(source.versions.copy());
-        }
-        steps::check_versions(arguments, &versions)?;
-
-        let (mut objects, outcomes) = (BTreeMap::new(), pool.map(&sources, |it| it.compile(policy, cache, pool)));
-        for (source, outcome) in sources.iter().zip(outcomes) {
-            drop(objects.insert(source.position, outcome?));
-        }
-        Ok(objects)
     }
 }

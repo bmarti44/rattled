@@ -4,9 +4,9 @@
 //! A cache on the disk, of the files that a dev build makes of each crate.
 //!
 //! Each crate has a folder, whose name is a sum of the words that its files follow from, such as its options and the names
-//! of the crates below it. In there are the four files that the single steps would write, and a list. The list has the
-//! sums of all that they were made from: each path where the crate's source was looked for, and what each crate below it
-//! shows to others. A later build that finds the same sums takes the files.
+//! of the crates below it. A list names its interfaces and the MIR for a joined build, including any plain code
+//! that may be usable again. The list has the sums of every source file read and of each interface below. A later
+//! build that finds the same sums checks the actual bytes before decoding them.
 //!
 //! Every sum has a key, which is in the user's home, outside of the cache. A list also tells its files by their inodes and
 //! their `ctime`. So a list from another home is of no use here, and nor is a copy. That is against accidents, and not
@@ -27,11 +27,11 @@ pub use sums::Keys;
 use crate::disk;
 use crate::source_hash::SOURCE_HASH;
 use home::Home;
-use limits::CompilationConfig;
 use link_versions::Versions;
 use list::NO_STEM;
-use object::Object;
+use mir_library::Layouts;
 use pool::Pool;
+use resolve::Interface;
 use std::digits;
 use std::fs::{self, DirBuilder};
 use std::io::{self, ErrorKind};
@@ -42,8 +42,8 @@ use sums::Sum;
 /// The files that show a crate to others: its two interfaces, and what it exports.
 const SHOWING: [&str; 3] = ["rti", "rtc", "rtg"];
 
-/// Those, and its object.
-const ALL: [&str; 4] = ["rti", "rtc", "rtg", "rts"];
+/// What a source leaves for a later joined build.
+const ALL: [&str; 3] = ["rti", "rtc", "rtb"];
 
 #[derive(Drop)]
 pub struct Cache {
@@ -92,8 +92,8 @@ impl Cache {
         }
     }
 
-    /// Builds each crate from source without reading or writing the cache.
-    pub fn empty() -> Self {
+    /// Builds from source without reading or writing the cache.
+    fn empty() -> Self {
         Cache::new(None, 0, String::new())
     }
 
@@ -245,28 +245,11 @@ impl Cache {
         }
     }
 
-    #[unconfined]
-    pub fn write_object(
-        &self,
-        folder: &str,
-        versions: Versions,
-        limits: CompilationConfig,
-        object: &Object,
-        pool: &Pool,
-    ) {
-        let path = self.path_of(folder, "rts");
-        if self.is_open()
-            && let Err(error) = disk::write_object_and_go_on(&path, versions, limits, object, pool)
-        {
-            self.close(error);
-        }
-    }
-
     fn path_of(&self, folder: &str, extension: &str) -> String {
         format!("{folder}/{}.{extension}", self.stem)
     }
 
-    /// Names the files of a crate, once this build has tried to write all four. There is no list if they don't fit to what
+    /// Names the files of a crate, once this build has tried to write them all. There is no list if they don't fit to what
     /// is there by now. Files that no list names would only fill the disk, so then they go.
     #[unconfined]
     pub fn keep(&self, folder: &str, list: Option<List>) {
@@ -343,12 +326,27 @@ impl Cache {
     }
 }
 
-/// Removes the four files of a crate with this name.
+/// Removes the files of a crate with this name.
 #[unconfined]
 fn remove_files(folder: &str, stem: &str) {
     for extension in ALL {
         let _ = fs::remove_file(&format!("{folder}/{stem}.{extension}"));
     }
+}
+
+/// Check the exact bytes that will be decoded. An interface can change between lookup and use.
+#[unconfined]
+pub fn interfaces(
+    stem: &str,
+    keys: Keys,
+    shown: u64,
+) -> Result<((Versions, Interface), (Versions, Layouts)), String> {
+    let (types, layouts) = (format!("{stem}.rti"), format!("{stem}.rtc"));
+    let (first, second) = (disk::read(&types)?, disk::read(&layouts)?);
+    if keys.sum_of(&[first.as_slice(), second.as_slice()]) != shown {
+        return Err(format!("error: the interfaces at {stem} no longer match their list"));
+    }
+    Ok((disk::interface_in(&types, first)?, disk::layouts_in(&layouts, second)?))
 }
 
 /// The path without links and dots, if there is such a file.
