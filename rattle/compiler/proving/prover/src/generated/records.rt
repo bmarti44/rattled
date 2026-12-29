@@ -44,8 +44,9 @@ pub struct Records {
     again: Vec<String>,
     /// How many of these already had another attempt, in case the next one can't start.
     repeated: usize,
-    /// The functions whose proofs can't leave the places open, each with its key's meaning if it has a key.
-    refused: BTreeMap<String, Option<u64>>,
+    /// The functions whose proofs can't leave the places open, with each key's meaning if it has one,
+    /// and whether the refused proof had places that a test could change.
+    refused: BTreeMap<String, (Option<u64>, bool)>,
     /// The bodies of those that the check at hand has.
     fixed_bodies: BTreeSet<ItemId>,
     /// For a test: the functions whose places are to be wrong in a new proof, and in a kept one.
@@ -908,7 +909,7 @@ impl Records {
             if !is_taken {
                 let key = self.keys.iter().flatten().find(|it| it.0 == *name);
                 let meaning = key.map(|it| it.1.meaning);
-                self.refused.insert(name.clone(), meaning);
+                self.refused.insert(name.clone(), (meaning, self.placed.contains(name)));
             }
             if !self.again.contains(name) {
                 self.again.push(name.clone());
@@ -1064,9 +1065,9 @@ impl Records {
                 }
             }
         }
-        // A fixed proof can't leave its places open again. Carry that fact over only for a function
-        // still here with the meaning whose open proof was refused. set_fresh adds those now open.
-        let placed = std::mem::replace(&mut self.placed, BTreeSet::new());
+        // A fixed proof can't leave its places open again. Remember them for the same function
+        // with the same meaning, even if an intervening edit removed it. set_fresh adds those now open.
+        self.placed = BTreeSet::new();
         if self.refused.is_empty() && self.misplaced.0.is_empty() {
             return;
         }
@@ -1075,13 +1076,10 @@ impl Records {
                 continue;
             };
             let key = self.keys.get(position).and_then(|it| it.as_ref());
-            let is_refused = match self.refused.get(&name) {
-                Some(Some(meaning)) => key.map(|it| it.1.meaning) == Some(*meaning),
-                Some(None) => true,
-                None => false,
-            };
-            if is_refused {
-                if placed.contains(&name) {
+            if let Some((meaning, had_places)) = self.refused.get(&name)
+                && (meaning.is_none() || key.map(|it| it.1.meaning) == *meaning)
+            {
+                if *had_places {
                     self.placed.insert(name.clone());
                 }
                 for (body, _) in &it.bodies {

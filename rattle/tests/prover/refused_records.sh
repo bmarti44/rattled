@@ -196,6 +196,9 @@ absent() {
 head -2 "$app" > "$work/low.rt"
 mv "$work/low.rt" "$app"
 absent 'removing sure but keeping low'
+again=''
+misplaced=', and --misplace changed nothing'
+edited 'restoring sure with its fixed proof' ' { x }' $' { x }\npub fn sure(x: u8) -> u8 { x + 3 }' 'sure'
 cp "$made/core.interface" "$work/which.interface"
 absent 'removing the last IO test'
 
