@@ -144,6 +144,32 @@ def with_ended(ours, rust):
     return (rust, rust) if same else (ours, rust)
 
 
+def drops_before_guard(source, ours, rust):
+    """RT11 also shows when take_while refuses the clone and Fuse drops the original before its Guard.
+
+    In support.rt the guard says 6 when borrowed, 4 when dropped. Only the order of the last two drops may differ.
+    """
+    repeat = re.search(
+        r"let mut x = std::iter::repeat_n\(loud\((\d)\),[2-9]\)\.take_while\(\{\|v\| "
+        r"\{ +key\((\d+), &v\) == (\d) \} \}\)\.fuse\(\);",
+        source,
+    )
+    if not repeat or repeat[1] == repeat[3] or "Guard(x).next();" not in source:
+        return False
+    value, call, _ = repeat.groups()
+    # The repeated value is the first one made. Its first clone has number 1001. Both have to be dropped exactly here.
+    cloned = f"\n6\nclone #1\ncall {call} {value}#1001\ndrop #1001\n"
+    end = "false: bool\nNone: Option<Loud>\n0 live\n"
+    before, seen, after = ours.partition(cloned)
+    return (
+        before.startswith(f"returned 0\nnew {value}#1\n")
+        and "\ndrop #1\n" not in before
+        and bool(seen)
+        and after == "drop #1\n4\n" + end
+        and rust == before + cloned + "4\ndrop #1\n" + end
+    )
+
+
 BACKWARD_SPLIT = r"\.split_inclusive\(\|c:char\|asked\((\d+),c\).*\.(?:rev|next_back)\(\)"
 
 
@@ -566,6 +592,8 @@ def kind_of(reason):
 
 def explain(source, first, second):
     """The standing rows of known problems that explain all of the difference between two outputs, or nothing."""
+    if "RT11" in STANDING and drops_before_guard(source, first, second):
+        return "RT11"
     closures = set(re.findall(r"\b(?:key|called)\((\d+),", source))
     # The operators of `support.rt` log calls too, but the same ones on both sides.
     ours, rust = (set(re.findall(r"^call (\d+)", text, re.MULTILINE)) for text in (first, second))
