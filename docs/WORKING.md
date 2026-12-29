@@ -19,6 +19,7 @@
 |---|---|
 | `./dev setup` | Is this machine ready? It installs pinned tools in the user's own folder, on a Mac or Linux, without sudo, and runs one small test. |
 | `./dev check [PATH]` | Is my change right so far? That is formatting, the repository's rules, and the tests of the AnTT crates that it touches. |
+| `./dev check --mac-compiler [PATH]` | On an Apple Silicon Mac, can an edited compiler still build and run its test programs? This adds a [native build](#checking-the-compiler-on-a-mac). PATH limits the AnTT crates as above. |
 | `./dev test [TARGET]` | Does the compiler of my last commit still do everything right? GitHub builds it, and tests or builds `TARGET`, such as `//tests/language/...`, or everything. With `--norun_validations` before the targets, it leaves out the proofs that no proved program or library among them rests on, such as those of a program's own tests, and so is faster. It refuses if there are uncommitted changes. |
 | `./dev diff [TARGET]` | What did my compiler change really do? GitHub builds `TARGET`, by default `//library/std`, with the compiler of the last commit and with `main`'s. It lists the functions whose intermediate code (MIR) differs, and shows the first difference. It doesn't see what comes after MIR, such as optimizations. |
 | `./dev review FILE [ID]` | What does Astra say about it? It reads the repository and nothing else. [More below](#review-at-the-end-of-each-phase). |
@@ -26,6 +27,14 @@
 | `./dev learn` | What goes wrong for agents again and again, and did the fixes work? |
 
 A pass says what was checked, such as `PASS the rules and the tests of antt-bytes, at 9a5abaf16`, and then what the change touches and wasn't tested. A failure prints the first real error, the exact command to run again and where the full log is, in 40 lines at most.
+
+### Checking the compiler on a Mac
+
+Only use `--mac-compiler` on a trusted checkout and a trusted edit. It runs code from both. After `./dev setup`, have Xcode and Bazelisk on the machine, and install the tools that the tests use with `brew install bash coreutils findutils gawk gnu-sed grep`. Put a working Mac compiler from a release or the `library` artifact of a trusted macOS run in `rattle/build`. Make `rattle` executable and keep its `rattle.dylib` beside it.
+
+`./dev check --mac-compiler rattle/compiler` makes a temporary copy of the sources, including uncommitted edits and new files that Git sees. There the compiler builds a new one and Cargo builds its matching library. The new pair runs the program tests under `//compiler/` once, with the same rules as the `programs` jobs on a Mac. The tests listed as [refused](../rattle/targets/aarch64-macos/tests/missing.txt) have to fail as listed. Tests marked `never run here` stay out. The copy goes away even on failure.
+
+As in the native jobs, these programs are built without verdicts. `./dev test` on GitHub still has to check the proofs and the tests that run no program.
 
 ### Seeing what the code does
 

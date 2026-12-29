@@ -11,6 +11,7 @@ run.py --all GROUP,... RAN...    reads the second file of every part of these gr
 
 GROUP is one of these:
   programs    each test that runs a program, those of the compiler's own crates and of the tools too
+  compiler    only the programs of the compiler's tests, in the disposable copy of ./dev check --mac-compiler
   others      the other tests of FOLDERS, which run the compiler or prove something, and all that need this machine.
               The compiler's own errors_test cases run here too. What proves the compiler isn't here.
   variants    the longest of those others, alone. Each part takes some of its programs
@@ -152,10 +153,12 @@ def without_verdicts():
     change("tests/defs.bzl", silent, silent.replace(" if", ' if kwargs.get("axioms") else None if', 1))
 
 
-def get_gnu():
+def get_gnu(install=True):
     """Installs GNU's tools on a Mac. Bazel gets the PATH of its steps, so that nothing it builds can use them."""
-    if run(["brew", "install", "--quiet", *GNU]).returncode:
+    if install and run(["brew", "install", "--quiet", *GNU]).returncode:
         sys.exit("error: Homebrew gave us no GNU tools, which the tests' scripts need\n  Try again")
+    if not install and any(not (HOMEBREW / "opt" / name).is_dir() for name in GNU):
+        sys.exit(f"error: the tests need Homebrew's {' '.join(GNU)}")
     path = re.search(r"--action_env=PATH=(\S+)", (RATTLE / ".bazelrc").read_text(encoding="utf-8"))[1]
     own = Path(mkdtemp())
     (own / "bazelisk").symlink_to(which("bazelisk"))
@@ -379,8 +382,10 @@ def check_all(groups, *files):
 
 def main(group, which_part):
     part, parts = map(int, which_part.split("/"))
+    if group == "compiler" and (not ON_MACOS or which_part != "1/1"):
+        sys.exit("error: use compiler 1/1 on a Mac")
     if ON_MACOS:
-        get_gnu()
+        get_gnu(install=group != "compiler")
     else:
         take("whole")
         take("whole.ordered", "rattle.ordered")  # whole.sh calls it so too
@@ -393,14 +398,17 @@ def main(group, which_part):
     rules = {label: rule for label, rule in rules.items() if not label.startswith(folders)}
     if gone := (listed.keys() | FEWER.keys()) - rules.keys():
         sys.exit(f"error: {MISSING.relative_to(RATTLE)} or FEWER names {min(gone)}, which is no test")
-    if group == "programs":
+    if group in ("programs", "compiler"):
         without_verdicts()
         rules = {label: rule for label, rule in rules.items() if runs_program(rule)}
     else:
         rules = {label: rule for label, rule in rules.items() if in_others(rule)}
         long = rules.pop(LONG)
     options = []
-    if group == "variants":
+    if group == "compiler":
+        rules = {label: rule for label, rule in rules.items() if label.startswith("//compiler/")}
+        chosen, options = sorted(rules), ["--nocache_test_results"]
+    elif group == "variants":
         rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which_part}", "--test_output=all"]
     elif SECONDS.exists():
         # The other group proves the library in most of its parts.
@@ -413,6 +421,8 @@ def main(group, which_part):
         get_gdb()
 
     expected = [label for label in chosen if label not in listed]
+    if group == "compiler" and not expected:
+        sys.exit("error: no tests of the edited compiler would run")
     print(f"== {len(expected)} tests", flush=True)
     proofs = [label for label in expected if rules[label]["ruleClass"] in PROOFS]
     rest = [label for label in expected if label not in proofs]
@@ -440,7 +450,7 @@ def main(group, which_part):
 
     bad = [label for label in chosen if label in listed and not listed[label].startswith(NEVER)]
     print(f"== {len(bad)} tests that can't pass", flush=True)
-    refused = test(bad, "--norun_validations")
+    refused = test(bad, "--norun_validations", *(["--nocache_test_results"] if group == "compiler" else []))
     verified = []
     for label in bad:
         if wrong := why_not(label, listed[label], refused):
@@ -451,6 +461,15 @@ def main(group, which_part):
     Path(f"results-{group}-{part}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     ran |= {"refused": verified, "never": sorted(never.intersection(chosen)), "seconds": SPENT}
     Path(f"ran-{group}-{part}.json").write_text(json.dumps(ran, indent=1), encoding="utf-8")
+    if group == "compiler":
+        trouble = [*wrong_with([ran], [group])]
+        for label in expected:
+            result = found.get(label, {})
+            runs = result.get("runs")
+            if result.get("status") != "PASSED" or type(runs) is not int or runs < 1:
+                trouble.append(f"{label} has no passing run")
+        if trouble:
+            sys.exit("\n".join(trouble))
     lines = report(found)
     if ON_MACOS:
         lines.append("Each ran once")

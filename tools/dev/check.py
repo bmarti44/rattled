@@ -348,7 +348,7 @@ def not_run(tree, touched):
     return parts + (["the test programs of the crate antt"] if "--bins" in touched.get("antt", []) else [])
 
 
-def main(path=None, root=pinned.ROOT, tests=True, since="origin/main"):
+def main(path=None, root=pinned.ROOT, tests=True, since="origin/main", mac=False):
     if pinned.missing():
         print(f"FAIL check: {', '.join(pinned.missing())} isn't installed\n  Try: ./dev setup")
         return 1
@@ -364,19 +364,29 @@ def main(path=None, root=pinned.ROOT, tests=True, since="origin/main"):
         failures = {name: found for name, found in pool.map(lambda rule: (rule.__name__, rule(tree)), RULES) if found}
     if not failures and (found := test_crates(tree, touched)):
         failures["crates"] = found
+    if not failures and tests and mac:
+        import mac_compiler
+
+        if found := mac_compiler.check(tree):
+            failures["Mac compiler"] = found
     if failures:
         # Not in the tree that is checked, where a stranger's link could lead the log to any file.
         log = pinned.state() / f"check-{tree.root.name}.log"
         log.write_text("\n\n".join(f"== {name}\n" + "\n".join(found) for name, found in failures.items()), encoding="utf-8")
         print(f"FAIL {', '.join(failures)}")
         print("\n".join("\n".join(next(iter(failures.values()))).splitlines()[:30]))
-        print(f"  Again: ./dev check{f' {path}' if path else ''}\n  All of it: {log}")
+        option = " --mac-compiler" if mac else ""
+        print(f"  Again: ./dev check{option}{f' {path}' if path else ''}\n  All of it: {log}")
         return 1
     names = [f"{name} ({' '.join(options)})" if options else name for name, options in touched.items()]
     checked = "the rules" + (f" and the tests of {', '.join(names)}" if names else "")
+    if tests and mac:
+        checked += " and the program tests of the edited Mac compiler"
     commit = tree.git("rev-parse", "--short", "HEAD").strip()
     print(f"PASS {checked}, at {commit}{' with uncommitted changes' if tree.git('status', '--porcelain') else ''}")
     if tests and (parts := not_run(tree, touched)):
+        if mac and "rattle/compiler" in parts:
+            parts[parts.index("rattle/compiler")] += " (proofs and tests that run no program)"
         print(f"  Not tested: {', '.join(parts)}. ./dev test runs those tests on GitHub")
     return 0
 
