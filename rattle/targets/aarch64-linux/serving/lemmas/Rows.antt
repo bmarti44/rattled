@@ -4,8 +4,8 @@
 -- None of the runtime's own calls is one of the world's: no row of the table takes it.
 
 from Arm64.State use reg
-from LinuxCalls.Table use ListRow, Row, rows
-from LinuxProcess.Process use Own, Process, Reports, call_in, call_of, list_row
+from LinuxCalls.Table use HeaderRow, ListRow, Row, rows
+from LinuxProcess.Process use Own, Process, Reports, call_in, call_of, header_row, list_row
 from LinuxProcess.Proofs.Listed use only-rows
 from LinuxProcess.Proofs.Stack use probe_has_no_row
 from MacosProcess.Calls use Reading, list_reading, options_of
@@ -39,9 +39,12 @@ no-row (row ∷ rest) number p none_has found is_found =
     by-test true _ _ never _ = false≢true (sym never)
     by-test false _ later others is = later others is
 
--- A number that neither table has.
+-- A number that none of the tables has.
+abbrev with_headers : Option HeaderRow → (number : ℕ) → Bool
+with_headers own number = is_some own || any (λ (row : Row). eqb row.number number) rows
+
 abbrev pub is_there : (own : Option ListRow) (number : ℕ) → Bool
-is_there own number = is_some own || any (λ (row : Row). eqb row.number number) rows
+is_there own number = is_some own || with_headers (header_row number) number
 
 abbrev pub is_a_call : (number : ℕ) → Bool
 is_a_call number = is_there (list_row number) number
@@ -50,10 +53,14 @@ pub no-call : (number : ℕ) (p : Process) → is_a_call number ≡ false
     → (found : Row × Reading) → call_of number p.registers p.bytes ≡ some found → ⊥
 no-call number p none_has found is_found = go (list_row number) refl
   where
+    next : list_row number ≡ none → (own : Option HeaderRow) → header_row number ≡ own
+        → with_headers own number ≡ false → ⊥
+    next no_list none no_header absent =
+        no-row rows number p absent found (sym (only-rows no_list no_header p.registers p.bytes) ∙ is_found)
+    next _ (some _) _ never = false≢true (sym never)
     go : (own : Option ListRow) → list_row number ≡ own → ⊥
     go none no_list =
-        no-row rows number p (ap (λ own. is_there own number) (sym no_list) ∙ none_has) found
-          (sym (only-rows no_list p.registers p.bytes) ∙ is_found)
+        next no_list (header_row number) refl (ap (λ own. is_there own number) (sym no_list) ∙ none_has)
     go (some _) has_list = false≢true (sym none_has ∙ ap (λ own. is_there own number) has_list)
 
 -- A panic's message has the number of `pwritev2`, in the form that MIR keeps for it.
@@ -79,7 +86,7 @@ a-probe : (p : Process)
 a-probe p is_three above found is =
     let isn't_null : eqb (reg p.registers 1) 0 ≡ false = (eqb-eq-false_iff _ _).1 (λ null. omega (null, above)) in
     none-ne-some found
-      (sym (only-rows {number = 135} refl p.registers p.bytes ∙ probe_has_no_row p.registers p.bytes is_three isn't_null) ∙ is)
+      (sym (only-rows {number = 135} refl refl p.registers p.bytes ∙ probe_has_no_row p.registers p.bytes is_three isn't_null) ∙ is)
 
 -- A call that has a row is none of them. `rt_sigprocmask` has one too, whose first argument isn't a probe's.
 pub own-has-no-row : {p after : Process} {number : ℕ} → Own p number after
