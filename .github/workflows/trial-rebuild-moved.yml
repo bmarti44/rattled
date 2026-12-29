@@ -1,10 +1,10 @@
 # TRIAL. How long the theorem step takes after an edit, today and then, on one machine (trial/table.py).
 
-name: Trial of a moved line in a new process
+name: Trial of what step 3 costs a program without places
 
 on:
   push:
-    branches: [trial/rebuild-moved]
+    branches: [trial/rebuild-plain]
 
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        size: [small, medium, large]
+        size: [large]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -56,11 +56,11 @@ jobs:
       - name: Measure
         env:
           SIZE: ${{ matrix.size }}
-        run: python3 -I -u trial/table.py /mnt/r out "$SIZE" moved | tee said
+        run: python3 -I -u trial/table.py /mnt/r out "$SIZE" moved-plain | tee said
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rebuild-moved-${{ matrix.size }}
+          name: rebuild-plain-${{ matrix.size }}
           path: |
             out
             said

@@ -119,7 +119,7 @@ def program():
         text += "fn main() {\n    let chosen = std::env::args().count();\n" + CALL + calls + "}\n"
     # The attribute of a crate comes behind its `//!` lines.
     head = re.match(r"((?://.*\n|\n)*)", text)[1] if SIZE == "small" else ""
-    if FORM == "plain":
+    if FORM in ("plain", "moved-plain"):
         text = re.sub(r"^( *).*// plain: (.*)$", r"\1\2", text, flags=re.MULTILINE)
         text = text.replace("fn main() {\n    let chosen", "#[unconfined]\nfn main() {\n    let chosen")
         return text + ADDED
@@ -266,8 +266,11 @@ def moved(real, steps, source, text):
     """Seconds of a new process after an edit, over the files that it kept: with each place in its proof, and with open ones."""
     here = "        x + 1\n"
     rows = {**EDITS, "one line in the last function": (here, "        // One more line.\n" + here)}
+    if FORM == "moved-plain":
+        first = text[:text.index("\n") + 1]
+        rows["one line at the top"] = (first, "// One more line.\n" + first)
     names = {"today's form": "0-today", "open places": "1-then"}
-    for threads in (4, 1):
+    for threads in (4,) if FORM == "moved-plain" else (4, 1):
         source.write_text(text)
         own = {way: placed(steps[name], fresh(f"moved-{threads}-{name}"), threads) for way, name in names.items()}
         times = collections.defaultdict(list)
@@ -289,7 +292,7 @@ def moved(real, steps, source, text):
             changed = text.replace(before, after, 1) if before else text
             if before and changed == text:
                 sys.exit(f"no edit: {row}")
-            for turn in range({"small": 20, "medium": 12, "large": 6}[SIZE] if threads == 4 else 4):
+            for turn in range({"small": 20, "medium": 12, "large": 10}[SIZE] if threads == 4 else 4):
                 source.write_text(changed if turn % 2 == 0 else text)
                 step(row)
             source.write_text(text)
@@ -504,7 +507,7 @@ exec {rattle}/build/rattle "$@"
         said(copy / "rattle-run", "--output", folder / "made", source, env={**os.environ, "ARGUMENTS": str(folder)})
         said(copy / "rattle-run", "--unproved", "--output", folder / "made", unproved, env={**os.environ, "ARGUMENTS": str(folder)})
         steps[name] = {it: (folder / it).read_text().split("\0")[:-1] for it in ("theorem", "build")}
-    if FORM == "moved":
+    if FORM in ("moved", "moved-plain"):
         moved({name: BASE / name / "rattle/build/rattle" for name in variants}, {name: it["theorem"] for name, it in steps.items()}, source, source.read_text())
         return
     if FORM == "ways":
