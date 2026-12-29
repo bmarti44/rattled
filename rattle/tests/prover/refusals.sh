@@ -431,7 +431,7 @@ shared='infixl 65 ◌∘◌ ◌∘◌∘◌\nabbrev pub ◌∘◌ : ℕ → ℕ 
 in_specs "${shared}(1 ∘ 2) ∘ 3"
 in_specs "${shared}◌∘◌∘◌ 1 2 3"
 fails in_specs "${shared}1 ∘ 2 ∘ 3"
-grep -F '`◌∘◌∘◌`' "$work/errors" | grep -qF '`◌∘◌`'
+grep -F '`◌∘◌∘◌`' "$work/errors" | grep -F '`◌∘◌`' > /dev/null
 limit='from Prim.Native.Nat use zero, suc\nabbrev pub limit : ℕ\nlimit = 3\nabbrev pub at : ℕ → ℕ → ℕ\nat zero _ = limit\n'
 in_specs "${limit}at (suc _) other = other"
 fails in_specs "${limit}at (suc _) limit = limit"

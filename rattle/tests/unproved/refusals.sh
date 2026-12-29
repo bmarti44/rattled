@@ -90,7 +90,8 @@ refuses 'and `--for-session`' build --unproved --for-session=save:x "core=$core"
 refuses 'no session gives `load:x`' build --unproved --watch --for-session=load:x "core=$core" app=app.rt,core
 
 # The usage is no error, if it is asked for.
-"$rattle" --help 2> errors | grep -q '^usage'
+"$rattle" --help > help 2> errors
+grep -q '^usage' help
 [[ ! -s errors ]]
 
 # A release has a file beside the compiler that names it. On a Mac this one is a script that starts it elsewhere, so there

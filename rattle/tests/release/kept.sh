@@ -337,7 +337,7 @@ again
 mkdir full
 cat > full/cp << 'END'
 #!/bin/bash
-/bin/cp "$@" && find "${!#}" -name '*.oantt' | sed -n '1p' | xargs truncate -s 100
+/bin/cp "$@" && find "${!#}" -name '*.oantt' -exec truncate -s 100 {} \; -quit
 echo "cp: No space left on device" >&2
 exit 1
 END
@@ -375,7 +375,8 @@ one 'after a pause of more than two weeks' yes
 all_there "$kept"
 [ ! -e "$kept/${name//a/c}" ] || wrong 'an old folder of its own is still there'
 [ -d "$state" ] || wrong 'it deleted the files that it had just taken'
-sum | cmp -s - before && wrong 'it kept nothing'
+sum > after
+cmp -s after before && wrong 'it kept nothing'
 
 echo '== with -O3, which the step for the theorem never gets'
 [ "$(uname -m)" != x86_64 ] || {
@@ -476,7 +477,8 @@ sum | cmp - before || wrong 'it kept something'
 again
 without '[ "$(sum_of "${sources[@]}")" != "$before" ]' false
 AFTER='sed -i "s/x + 3/3 + x/" programs/low/src/main.rt' script=release/lax run kept
-sum | cmp -s - before && wrong 'without the comparison of the texts, it should have kept these files'
+sum > after
+cmp -s after before && wrong 'without the comparison of the texts, it should have kept these files'
 again
 one 'the text is back' yes
 
@@ -589,7 +591,8 @@ PUT="$to_other $own/library" BACK="$to_own $own/library" script=release/lax run 
 # The compiler's last step refuses this theorem by itself, since it read another library. But by then its files are kept.
 [ "$(< kept.status) $(< kept.took)" = '1 yes' ] && grep -q 'low.theorem is out of date, since .*/library/std' kept.said && [ ! -e kept ] ||
   { wrong 'without that rule the last step should refuse the theorem'; cat kept.said; }
-sum | cmp -s - before && wrong 'without that rule it should have kept these files'
+sum > after
+cmp -s after before && wrong 'without that rule it should have kept these files'
 again
 printf '\npub fn eight() -> u32 ensures { result ≡ 8 } {\n    std::net::Ipv4Addr::from_bits(7).to_bits()\n}\n' >> programs/$source
 rm -f clean kept
