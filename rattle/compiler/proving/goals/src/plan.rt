@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is here can be hashed.
+// Changed by the Rattled project: what is here can be hashed, and the lists over closed items share one walk.
 
 //! A crate's functions, each with its uses and its rank.
 
@@ -302,13 +302,17 @@ impl<'a> Plan<'a> {
         unstated: &'a BTreeSet<ItemId>,
     ) -> Result<Self, &'a Item> {
         let items = closed.get();
+        let summarized = Summarized::new(closed, summaries, unstated)?;
+        let definitions = crate::linked::find_all(items);
+        // Five lists use the same closed items. Get them once for this plan, in their usual order.
+        let all = closed.all();
         Ok(Plan {
             krate,
             type_depth,
             items,
             closed,
             summaries,
-            summarized: Summarized::new(closed, summaries, unstated)?,
+            summarized,
             unstated,
             declared: BTreeMap::new(),
             read_only: BTreeMap::new(),
@@ -327,17 +331,17 @@ impl<'a> Plan<'a> {
             in_invariants: BTreeSet::new(),
             in_specs: BTreeSet::new(),
             default_items: BTreeSet::new(),
-            definitions: crate::linked::find_all(items),
+            definitions,
             added: Vec::new(),
             functions: BTreeMap::new(),
             own_opaque: BTreeMap::new(),
-            markers: markers::find_all(closed, krate),
-            fields_with_levels: levels::find_fields_with_levels(closed),
-            modeled: models::find_all(closed),
-            with_facts: crate::facts::find_all(closed, summaries),
+            markers: markers::find_all(&all, krate),
+            fields_with_levels: levels::find_fields_with_levels(&all),
+            modeled: models::find_all(items, &all),
+            with_facts: crate::facts::find_all(&all, summaries),
             pointer_methods: pointer_methods::find_all(closed),
             held: BTreeMap::new(),
-            recursive_types: recursive_types::find_all(closed, summaries),
+            recursive_types: recursive_types::find_all(&all, summaries),
             inherited: BTreeMap::new(),
             system_calls: system_calls::find_declarations(items),
         })
