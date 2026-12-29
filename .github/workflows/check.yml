@@ -62,6 +62,7 @@ jobs:
           git diff --quiet origin/main...HEAD -- dev tools .github ROADMAP.md docs/READY.md docs/known-problems.csv \
             .claude/settings.json rattle/compiler/typeck/src/checker/methods/extras.rt \
             rattle/bootstrap.sh rattle/bootstrap rattle/bazel rattle/targets rattle/library rattle/tests/programs \
-            rattle/tests/random rattle/tests/verdict rattle/verdict.sh 'rattle/**BUILD.bazel' 'rattle/**.bzl' \
+            rattle/tests/random rattle/tests/verdict rattle/verdict.sh rattle/rattle-run rattle/tests/release/kept.sh \
+            'rattle/**BUILD.bazel' 'rattle/**.bzl' \
             'rattle/.bazel*' 'rattle/MODULE.bazel*' 'rattle/tests/*ran_out.txt' \
             'antt/*.rs' 'antt/*Cargo.toml' rattle/compiler/antt-facade || tools/dev/run_tests.py
