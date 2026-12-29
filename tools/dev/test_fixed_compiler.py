@@ -87,10 +87,28 @@ class FixedCompiler(unittest.TestCase):
                 ", //library/core:core.tests (io-unproved x-unproved)",
                 "  CHANGED SINCE THAT COMMIT, AND NO THEOREM CHECKED THERE: compiler/b compiler/proving",
                 "  NOT RUN in this trial — //a:x_test //a:y",
-                "  IT LACKS YOUR CHANGE to how proofs are made, so nothing here has tried that",
+                "  IT LACKS YOUR CHANGE to how proofs are made",
                 "  IT LACKS YOUR EDIT of compiler/a compiler/proving, so nothing here was compiled or proved with that",
             ],
         )
+
+    def test_standalone_logic_and_an_unchecked_rust_syntax_crate(self):
+        rattle, built = self.folder / "rattle", self.folder / "bin"
+        crate = "compiler/proving/proof-terms/tests/examples/bounds/chains"
+        for name in ("build/rattle", "logic/assembly/BUILD.bazel", f"{crate}/BUILD.bazel"):
+            (rattle / name).parent.mkdir(parents=True, exist_ok=True)
+            (rattle / name).write_bytes(b"x")
+        output = built / "logic/assembly/assembly.checked"
+        output.mkdir(parents=True)
+        (output / "Assembly.oantt").write_bytes(b"checked")
+        label = "//logic/assembly:assembly"
+        changed = ["rattle/logic/assembly/A.antt", f"rattle/{crate}/src/lib.rs", "rattle/compiler/antt-facade/src/check.rs"]
+        with mock.patch.object(fixed_compiler, "RATTLE", rattle):
+            lines = fixed_compiler.report("c0ffee", built, changed, [], False, {label: "_library"}, {label: {"status": "BUILT"}})
+        self.assertIn(f"  CHANGED SINCE THAT COMMIT, AND NO THEOREM CHECKED THERE: {crate}", lines)
+        self.assertIn(f"  Libraries checked by standalone AnTT — {label}", lines)
+        self.assertIn("  IT LACKS YOUR CHANGE to the logic embedded in the compiler", lines)
+        self.assertNotIn("nothing here has tried", "\n".join(lines))
 
     def test_contract_reuse_can_leave_a_new_theorem(self):
         rattle, built = self.folder / "rattle", self.folder / "bin"
