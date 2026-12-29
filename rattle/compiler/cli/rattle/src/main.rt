@@ -200,6 +200,7 @@ fn run() -> Result<(), String>
 }
 
 /// A copy that runs a theorem step needs the same arguments.
+#[never_panics]
 fn words() -> Result<Vec<String>, String> {
     let Ok(words) = std::env::try_args() else {
         return Err(String::from("error: can't read the arguments as UTF-8"));
