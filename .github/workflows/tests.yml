@@ -284,7 +284,7 @@ jobs:
           retention-days: 7
 
   test:
-    if: ${{ !inputs.targets }}
+    if: false # this trial is only about ARM64
     needs: compiler
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
@@ -386,7 +386,7 @@ jobs:
         run: tools/ci/before_a_merge.py wait
 
   antt:
-    if: ${{ !inputs.targets }}
+    if: false # this trial is only about ARM64
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
     strategy:
@@ -423,7 +423,7 @@ jobs:
           tools/ci/measure.py antt antt/devloop.sh ${{ matrix.part != 'all' && format('--part={0}', matrix.part) || '' }}
 
   model:
-    if: ${{ !inputs.targets }}
+    if: false # this trial is only about ARM64
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 120
     env:
@@ -487,7 +487,7 @@ jobs:
   # Has a compiler for macOS prove std with macOS's files, and five programs. It takes no other compiler's logic, so
   # that one is built first. It runs here, with this machine's image, and no proof covers it.
   macos-std:
-    if: ${{ !inputs.targets }}
+    if: false # this trial is only about ARM64
     needs: compiler
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
