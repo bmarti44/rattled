@@ -1,0 +1,44 @@
+# TRIAL. The proofs of each crate that a branch changes. A wildcard passes over them.
+
+name: Trial of the proofs of the changed crates
+
+on:
+  push:
+    branches: [trial/prove-stack]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        targets:
+          - //compiler/proving/prover:prover_test //compiler/cli:cli_test //compiler/cli/rattle:rattle_crate_test
+          - //compiler/proving/proof-terms:proof_terms_test
+          - //compiler/proving/goals:goals_test //compiler/proving/statements:statements_test //compiler/antt:antt_test
+          - //compiler/antt-facade:linking_test //compiler/antt-facade:cache_test //tests/unproved/...
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 8
+      - name: Build the compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Prove
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          cd rattle
+          bazelisk test --noshow_progress --keep_going --test_output=errors $TARGETS
