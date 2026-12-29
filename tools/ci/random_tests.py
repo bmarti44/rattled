@@ -450,9 +450,20 @@ class Compilers:
             refusable += [self.rust(name, others) for name, others in needs.items()]
         if program.rust_first:
             refusable.append(refusable.pop(0))
+
+        # Only the generated crates lose lines. Once Rust accepts support.rs it has the same inputs on each retry.
+        support = self.rust("support", needs["support"]) if topic != PLAIN else None
+
+        def refusals():
+            for command in refusable.copy():
+                if why := step(command, folder):
+                    yield why
+                elif command == support:
+                    refusable.remove(command)
+
         while True:
             program.write(folder)
-            reports = filter(None, (step(command, folder) for command in refusable))
+            reports = refusals()
             report = next(reports, "")
             if not report:
                 break
