@@ -112,6 +112,14 @@ class FixedCompiler(unittest.TestCase):
         self.assertTrue(lines[-2].endswith("//library:core.tests (trial-unproved)"))
         self.assertNotIn("//library:core (", lines[-2])
 
+    def test_another_call_with_a_computed_name_does_not_hide_the_module_list(self):
+        build = self.folder / "BUILD.bazel"
+        build.write_text('c(name = which, unproved = other)\nc(name = "first", unproved = ["writer"])\nc(name = "second")\n')
+        with mock.patch.object(fixed_compiler, "RATTLE", self.folder):
+            self.assertEqual(fixed_compiler.left_out_of("//:first"), ["writer"])
+            self.assertEqual(fixed_compiler.left_out_of("//:second"), [])
+            self.assertEqual(fixed_compiler.left_out_of("//:other"), ["module list unknown"])
+
     def test_builds_alone_and_standalone_checks_are_not_theorems(self):
         built = self.folder / "bin"
         rattle = self.folder / "rattle"
@@ -142,10 +150,11 @@ class FixedCompiler(unittest.TestCase):
         """What Bazel is asked to do, and what tests.py says."""
         ran, said = mock.Mock(return_value=mock.Mock(returncode=0)), io.StringIO()
         rules = {label: {"ruleClass": kind, "attribute": []} for label, kind in RULES.items()}
-        patches = {"all_targets": lambda _: {label: rules[label] for label in named}, "features": set, "query": lambda _: []}
+        patches = {"all_targets": lambda names: {label: rules[label] for label in names}, "features": set, "query": lambda _: []}
         bazel, here = mock.patch.object(upstream.subprocess, "run", ran), mock.patch.dict(os.environ, variables)
         with mock.patch.multiple(upstream, **patches), bazel, here, contextlib.redirect_stdout(said):
             error = upstream.main(1, 1, *named)
+        self.command = ran.call_args.args[0] if ran.called else []
         return Path("targets").read_text().split() if ran.called else error, said.getvalue()
 
     def test_what_would_only_try_mains_compiler_is_left_out(self):
@@ -153,9 +162,15 @@ class FixedCompiler(unittest.TestCase):
         mode = "--define=checked=take"
         self.assertIn("needs a record", self.run_of("//compiler/a", mode, CHECKED_BY="c0ffee")[0])
         self.assertIn("default output groups", self.run_of("//compiler/a", "--output_groups=code", CHECKED_BY="c0ffee")[0])
+        self.assertIn("default output groups", self.run_of("//compiler/a", "--output_groups", CHECKED_BY="c0ffee")[0])
+        override = "--//bazel:rattle=//:other"
+        self.assertIn("selects the compiler", self.run_of("//compiler/a", override, CHECKED_BY="c0ffee")[0])
+        self.assertEqual(self.run_of("//compiler/a", override)[0], ["//compiler/a"])
+        self.assertEqual(self.command[-1], override)
         self.assertEqual(self.run_of(*RULES)[0], [*RULES])
         self.assertFalse(Path(fixed_compiler.LEFT_OUT).exists())
-        self.assertEqual(self.run_of(*RULES, CHECKED_BY="c0ffee")[0], [*RULES][:3])
+        self.assertEqual(self.run_of(*RULES, "--config=mine", CHECKED_BY="c0ffee")[0], [*RULES][:3])
+        self.assertEqual(self.command[-2:], ["--config=mine", "--//bazel:rattle=//:bootstrapped"])
         self.assertEqual(json.loads(Path(fixed_compiler.NAMED).read_text()), {label: RULES[label] for label in [*RULES][:3]})
         self.assertEqual(Path(fixed_compiler.LEFT_OUT).read_text().split(), [*RULES][3:])
         self.assertIn("none of these targets", self.run_of("//tests/errors:x_test", CHECKED_BY="c0ffee")[0])

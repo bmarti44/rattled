@@ -70,7 +70,8 @@ def get():
             (RATTLE / "build").mkdir(parents=True, exist_ok=True)
             shutil.copy(main / "rattle/build/rattle", RATTLE / "build/rattle")
         finally:
-            said_by("git", "worktree", "remove", "--force", main)
+            # A cleanup failure mustn't hide which compiler couldn't be built or downloaded.
+            subprocess.run(["git", "worktree", "remove", "--force", main], cwd=ROOT, check=sys.exc_info()[0] is None)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"checked_by={commit}\n")
 
@@ -102,18 +103,18 @@ def left_out_of(label):
     """The modules that a crate's theorem leaves out, as its BUILD.bazel says, which reads as Python does."""
     folder, _, name = label[2:].partition(":")
     build = RATTLE / folder / "BUILD.bazel"
+    fallback = []
     for call in ast.walk(ast.parse(build.read_text(encoding="utf-8"))):
         if isinstance(call, ast.Call):
             words = {word.arg: word.value for word in call.keywords}
             keys = ("unproved", "unproved_tests") if name.endswith(".tests") else ("unproved",)
-            if not any(key in words for key in keys):
-                continue
             try:
                 if ast.literal_eval(words["name"]) == name.removesuffix(".tests"):
                     return [module for key in keys if key in words for module in ast.literal_eval(words[key])]
             except (KeyError, TypeError, ValueError):
-                return ["module list unknown"]
-    return []
+                if any(key in words for key in keys):
+                    fallback = ["module list unknown"]
+    return fallback
 
 
 def changed_since(commit):
@@ -201,7 +202,11 @@ if __name__ == "__main__":
         changed = changed_since(sys.argv[2])
         left_out = Path(LEFT_OUT).read_text(encoding="utf-8").split() if Path(LEFT_OUT).exists() else []
         results = [json.loads(file.read_text(encoding="utf-8")) for file in Path().glob("results-*.json")]
-        failed = not results or any(it["status"] not in ("PASSED", "BUILT") for found in results for it in found.values())
+        failed = (
+            not results
+            or not all(results)
+            or any(it["status"] not in ("PASSED", "BUILT") for found in results for it in found.values())
+        )
         named = json.loads(Path(NAMED).read_text(encoding="utf-8")) if Path(NAMED).exists() else {}
         statuses = {label: result for found in results for label, result in found.items()}
         lines = report(sys.argv[2], (RATTLE / "bazel-bin").resolve(), changed, left_out, failed, named, statuses)

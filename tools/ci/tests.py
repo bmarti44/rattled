@@ -285,8 +285,10 @@ def main(part, parts, *words):
     # Only `keep` records which proofs came from another run. The author's report needs that record.
     if os.environ.get("CHECKED_BY") and "--define=checked=take" in options:
         return "error: --checked-by=main needs a record of reused proofs. Use --define=checked=keep or --define=checked=off"
-    if os.environ.get("CHECKED_BY") and any(word.startswith("--output_groups=") for word in options):
+    if os.environ.get("CHECKED_BY") and any(word.partition("=")[0] == "--output_groups" for word in options):
         return "error: --checked-by=main needs the default output groups. Try without --output_groups"
+    if os.environ.get("CHECKED_BY") and any(word.partition("=")[0] == "--//bazel:rattle" for word in options):
+        return "error: --checked-by=main selects the compiler. Try without --//bazel:rattle"
     rules, processor = all_targets(named), features()
     if os.environ.get("CHECKED_BY"):
         left_out = [label for label, rule in rules.items() if rule["ruleClass"] not in fixed_compiler.KINDS]
@@ -335,6 +337,9 @@ def main(part, parts, *words):
         if memory:
             command += memory.options
     command += options
+    if os.environ.get("CHECKED_BY"):
+        # Pin the tool after the author's options, even if a Bazel config also selects a compiler.
+        command.append("--//bazel:rattle=//:bootstrapped")
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     watch = None if named else proof_costs.Watch(RATTLE)
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
