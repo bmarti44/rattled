@@ -275,7 +275,7 @@ impl Cache {
     /// Names the files of a crate, once this build has tried to write them all. There is no list if they don't fit to what
     /// is there by now. Files that no list names would only fill the disk, so then they go.
     #[unconfined]
-    pub fn keep(&self, folder: &str, list: Option<List>) {
+    pub fn keep(&self, folder: &str, list: Option<List>) -> bool {
         let outcome = match list {
             Some(list) if self.is_open() => self.try_to_keep(folder, list),
             _ => Ok(false),
@@ -290,6 +290,7 @@ impl Cache {
         } else if self.home.is_some() {
             remove_files(folder, &self.stem);
         }
+        is_kept
     }
 
     /// Another build may have found the files of the old list, so they stay until the next time. Those that it replaced
