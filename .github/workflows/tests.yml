@@ -309,7 +309,7 @@ jobs:
   # only reads what the job `test` says after its first part.
   before-a-merge:
     name: before a merge
-    if: ${{ !inputs.targets && inputs.machine }}
+    if: ${{ !cancelled() && !inputs.targets && inputs.machine }} # so it is red, not skipped, without a compiler
     needs: compiler
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -317,6 +317,13 @@ jobs:
       actions: read # to see the other job, and what it kept
       contents: read
     steps:
+      - name: Fail unless each job that this one needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -564,11 +571,18 @@ jobs:
 
   all-tests:
     name: all tests
-    if: ${{ !inputs.targets }}
-    needs: [compiler, same-compiler, test, antt, model, macos-std, arm64] # and it is skipped if one of them fails
+    if: ${{ !cancelled() && !inputs.targets }} # so a whole run that failed is red, and only a small one skips this
+    needs: [compiler, same-compiler, test, antt, model, macos-std, arm64]
     runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
     timeout-minutes: 90
     steps:
+      - name: Fail unless each job that this one needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
