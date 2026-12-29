@@ -72,6 +72,10 @@ PART=""
 PARTS=3
 CRATE=""
 for arg in "$@"; do
+  if [[ $arg == --part=* && -n $PART ]]; then
+    echo "devloop.sh: give --part only once" >&2
+    exit 2
+  fi
   case "$arg" in
     --landing) LANDING=1 ;;
     --kernel) KERNEL=1 ;;
@@ -157,8 +161,17 @@ end_with_children() {
   for child in $children; do end_with_children "$child"; done
 }
 end_lanes() {
-  local pid name
+  local pid name attempt pending
   for pid in "${LANE_PID[@]}"; do end_with_children "$pid"; done
+  # Give the lanes a moment to flush their logs, even when a child ignores the signal.
+  for ((attempt=0; attempt<10; attempt++)); do
+    pending=""
+    for pid in "${LANE_PID[@]}"; do
+      if kill -0 "$pid" 2>/dev/null; then pending=1; fi
+    done
+    [[ -n $pending ]] || break
+    sleep 0.1
+  done
   # A foreground error can precede the join. Include diagnostics already written by these checks.
   for name in sources tests; do
     if [[ -n "${LANE_PID[$name]:-}" && -s "$ISOLATED/lane-$name.out" ]]; then
@@ -170,6 +183,8 @@ end_lanes() {
 # shellcheck source=/dev/null
 source tools/workspace/own-workspace.sh
 trap 'end_lanes; leave_own_workspace' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 own_workspace
 
 # Cargo can write to the tree here. Finish before the first reader starts.
