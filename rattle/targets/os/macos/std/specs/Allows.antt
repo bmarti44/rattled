@@ -617,6 +617,7 @@ allowances = [
   ("os::fd::owned::impl-Drop-for-OwnedFd", calls_named [ "close" ]),
   ("os::fd::owned::impl-OwnedFd::copy_of", calls_named [ "fcntl_dupfd_cloexec" ]),
   ("os::fd::owned::impl-OwnedFd::try_clone", calls_named [ "fcntl_dupfd_cloexec" ]),
+  ("os::macos::numbers::DLL_SUFFIX", no_more),
   ("os::unix::net", allocations),
   ("os::unix::net::impl-Debug-for-UnixDatagram", calls_named [ "getpeername", "getsockname" ]),
   ("os::unix::net::impl-Debug-for-UnixListener", calls_named [ "getpeername", "getsockname" ]),

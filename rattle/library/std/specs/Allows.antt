@@ -597,6 +597,7 @@ allowances = [
   ("os::linux::named::readlink", calls_named [ "readlinkat" ]),
   ("os::linux::named::rmdir", calls_named [ "unlinkat" ]),
   ("os::linux::named::symlink", calls_named [ "symlinkat" ]),
+  ("os::linux::numbers::DLL_SUFFIX", no_more),
   ("os::linux::vectored::read_vectored_with", unrestricted),
   ("os::linux::vectored::write_vectored_with", unrestricted),
   ("os::linux::vectored::write_with_options", unrestricted),

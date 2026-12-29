@@ -198,6 +198,8 @@ def main():
     entries = text.count("calls_named [")
     text, count = re.subn(r'  \("([^"]+)", calls_named \[([^\]]*)\]\),\n', entry, text)
     assert count == entries
+    # Both systems give the loader's suffix as a string literal.
+    text = text.replace('"os::linux::numbers::DLL_SUFFIX"', '"os::macos::numbers::DLL_SUFFIX"')
     # macOS's `thread::parallelism` has only the function with a line of its own.
     text = re.sub(r'  \("(?:os::linux::|thread::parallelism").*\n', "", text)
     more = '  ("os::macos::named", no_more),\n'
