@@ -104,6 +104,24 @@ def fresh(name):
 
 
 def program():
+    if FORM == "moved-plain":
+        # Confined, so no panic says where it is, and both compilers make the same proofs.
+        text = "// A program with no places.\n"
+        for module in range(25):
+            text += f"mod part_{module} {{\n" + "".join(f"""    pub fn step_{number}(x: usize, y: usize) -> usize
+        ensures {{ result ≤ x }}
+    {{
+        let half = x / 2;
+        let less = if half < y {{ half }} else {{ half / 3 }};
+        let last = if less < {number + 10} {{ less }} else {{ less - {number + 10} }};
+        if last > y {{
+            last / 2
+        }} else {{
+            last
+        }}
+    }}
+""" for number in range(40)) + "}\n"
+        return text + "fn main() {\n    added::high(1);\n}\n" + ADDED
     names = sorted(it.stem for it in SPEED.glob("*.rs"))
     if SIZE == "empty":
         return "#![dialect(Rust)]\nfn main() {}\n"
