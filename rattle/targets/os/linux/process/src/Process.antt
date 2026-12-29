@@ -32,7 +32,7 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<�
 from RattleBehavior.Behavior use Ledger, Snapshot, Status
 from RattleBehavior.Budget use Resource, bytes_for
 from RattleCallTable.Linux.External.Signature use Extent
-from RattleDenotation.Platform use Buffer, Event, Exchange, SystemRequest
+from RattleDenotation.Platform use Buffer, Event, Exchange, Footprint, SystemRequest
 from RattleLanguage.Bytes use Range, range
 from RattleLanguage.Options use find
 from RattleLanguage.Syntax use i64
@@ -268,22 +268,28 @@ list_row number = find (λ (it : ListRow). eqb it.0.number number) list_rows
 abbrev pointer : ℕ → Pointer
 pointer address = record { address = address; provenance = no_provenance }
 
-abbrev range_of : Buffer → Range
+abbrev pub range_of : Buffer → Range
 range_of it = range it.start.address it.size
+
+abbrev pub message_parts : (fills is_null : Bool) (header flags peer size : ℕ) → Footprint
+message_parts fills is_null header flags peer size =
+    let address : Buffer = record { start = pointer peer; size = size } in
+    besides_list (pointer header) fills flags (cond is_null none (some address))
+
+abbrev pub with_message : (header : ℕ) → Bytes → Footprint → Reading → Reading
+with_message header bytes more own = record own {
+  sent = own.sent ++ map (λ (it : Buffer). bytes_at it.size it.start.address bytes) more.sent;
+  reads = range header 56 ∷ own.reads ++ map range_of more.sent;
+  fills = own.fills ++ map range_of more.filled;
+}
 
 abbrev pub reading_message :
     (fills : Bool) (descriptor header flags peer size start count control room : ℕ) → Bytes → Option Reading
 reading_message fills descriptor header flags peer size start count control room bytes =
-    let address : Buffer = record { start = pointer peer; size = size } in
-    let more = besides_list (pointer header) fills flags (cond (eqb peer 0) none (some address)) in
-    let contents = λ (it : Buffer). bytes_at it.size it.start.address bytes in
+    let more = message_parts fills (eqb peer 0) header flags peer size in
     cond (message_flags fills flags && eqb (control + room) 0 && (eqb peer 0 || ltb 0 size)) (
       elim (reading_listed fills descriptor start count more.arguments bytes) [
-        | some own ↦ cond (all own.fills (may_be_listed true (range header 56))) (some (record own {
-            sent = own.sent ++ map contents more.sent;
-            reads = range header 56 ∷ own.reads ++ map range_of more.sent;
-            fills = own.fills ++ map range_of more.filled;
-          })) none
+        | some own ↦ cond (all own.fills (may_be_listed true (range header 56))) (some (with_message header bytes more own)) none
         | none ↦ none
       ]) none
 
