@@ -1,0 +1,90 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Proves the logic and the library with each compiler that a push to main has made the workflow Compiler publish, and keeps
+# the proofs for a week. Whoever next tries an edit with `./dev test --checked-by=main` takes them. Without this, the first
+# to do so after each new compiler makes them, and waits for that.
+#
+# Nothing waits for this. It is a workflow of its own, since Compiler does one push after the other, and would begin the next
+# only once this had ended. If it is red, trials make the proofs themselves, as before.
+#
+# It takes no proof that an earlier run kept, since a branch of ours could have forged one.
+#
+# GitHub starts such a workflow only from main, so before it was there, only its steps could be tried.
+
+name: Library proofs
+
+on:
+  workflow_run:
+    workflows: [Compiler]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # which also fails if a command before a pipe does
+
+jobs:
+  prove:
+    # GitHub says these of the run of Compiler, and no code of a branch can. Started by hand, that builds any commit.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: See that it is on main
+        run: git merge-base --is-ancestor HEAD origin/main
+
+      - run: tools/ci/make-room 32
+
+      - name: Get its compiler, which is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/get-compiler .
+          [ ! -e rattle/build/built-with ] || { echo "::error::None is published for this commit"; exit 1; }
+
+      - name: Prove the logic and the library
+        run: |
+          mkdir rattle/build/checked # this has each step recorded, and with nothing in it, each is made
+          echo '{}' > rattle/build/checked-makers.json
+          crates=(rattle/library/*/BUILD.bazel)
+          crates=("${crates[@]%/*}")
+          # What a release records too: a program also needs the logic for Linux, and the proofs of the library's own tests.
+          tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${crates[@]/#rattle/\/}" //tests/programs/cat:cat_test
+
+      - name: Pack them
+        id: proofs
+        run: tools/ci/kept_proofs.py pack
+
+      - name: Keep them for trials
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.proofs.outputs.name }}
+          path: rattle/build/checked-proofs
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Keep the measurements
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: part-1
+          path: |
+            results-*.json
+            part-*.json
+            profile-*.gz
+          if-no-files-found: ignore

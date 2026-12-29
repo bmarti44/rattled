@@ -956,7 +956,8 @@ esac
     def test_only_trials_take_kept_proofs(self):
         root = CI.parents[1]
         workflows = {file.name: file.read_text(encoding="utf-8") for file in (root / ".github/workflows").glob("*.yml")}
-        self.assertEqual([name for name, text in workflows.items() if "kept_proofs" in text], ["tests.yml"])
+        getting = [name for name, text in workflows.items() if "kept_proofs.py get" in text]
+        self.assertEqual(getting, ["tests.yml"])
         steps = [step for step in workflows["tests.yml"].split("\n\n") if "kept_proofs" in step]
         trial = workflows["tests.yml"].partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
         self.assertEqual([step in trial for step in steps], [True, True])
@@ -968,6 +969,28 @@ esac
             ("rattle/bootstrap/pack-checked.sh", "record"),
         ):
             self.assertEqual(re.findall(r"--define checked=(\w+)", (root / file).read_text(encoding="utf-8")), [mode], file)
+
+    def test_what_main_proves_for_trials_holds_up_nothing_and_has_no_code_of_a_branch(self):
+        workflows = {file.name: file.read_text(encoding="utf-8") for file in (CI.parents[1] / ".github/workflows").glob("*.yml")}
+        packing = sorted(name for name, text in workflows.items() if "kept_proofs.py pack" in text)
+        self.assertEqual(packing, ["library-proofs.yml", "tests.yml"])
+        text = workflows["library-proofs.yml"]
+        starts = text.partition("\non:\n")[2].partition("\npermissions:\n")[0]
+        self.assertEqual(" ".join(starts.split()), "workflow_run: workflows: [Compiler] types: [completed] branches: [main]")
+        self.assertIn("\nname: Compiler\n", workflows["compiler.yml"])
+        self.assertIn("\npermissions:\n  contents: read\n\n", text)
+        # Compiler builds any commit if it is started by hand, but by a push only main's.
+        condition = text.partition("\n    if: >-\n")[2].partition("\n    runs-on:")[0]
+        conditions = [
+            "github.event.workflow_run.conclusion == 'success'",
+            "github.event.workflow_run.event == 'push'",
+            "github.event.workflow_run.head_repository.full_name == github.repository",
+        ]
+        self.assertEqual(" ".join(condition.split()), " && ".join(conditions))
+        steps = text.partition("    steps:\n")[2].split("\n\n")
+        self.assertIn("run: git merge-base --is-ancestor HEAD origin/main", steps[1])  # before any code of the commit
+        self.assertNotIn("earlier.py", text)
+        self.assertNotIn("get-compiler . ", text)  # with another word it might take what a trial built
 
     def test_a_job_takes_what_the_parts_leave_to_other_targets(self):
         jobs = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
