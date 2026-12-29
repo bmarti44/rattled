@@ -52,6 +52,11 @@ impl Folders {
     pub(super) fn beside(output: &str, writes_output: bool) -> Result<Folders> {
         let output = PathBuf::from(output);
         let relative_to = output.is_relative().then(std::env::current_dir).transpose()?;
+        // A step receives the absolute folder name as a string. A replacement
+        // character would name a different cache from the one the host checks.
+        if relative_to.as_ref().is_some_and(|base| base.to_str().is_none()) {
+            return Err(Error::other("the working directory is not UTF-8. Give an absolute output name"));
+        }
         remove_those_of_ended_processes(&output);
         let process = std::process::id();
         let own = beside(&output, &format!(".session-{process}-{:016x}", RandomState::new().hash_one(process)));
