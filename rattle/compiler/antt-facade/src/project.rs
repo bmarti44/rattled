@@ -428,22 +428,19 @@ impl Project {
         let mut layered = Vec::from_iter(self.libraries.iter().map(|_| None));
         threads::for_each(self.libraries.iter_mut().zip(&mut layered), threads, |(library, layered)| {
             let is_private = !self.exports.contains(&library.name);
-            // bytes_of looks up a computed item under its original name. A split by level
-            // would give it the name of its piece, even in a small private module.
-            if self.computed.iter().any(|(own, _)| *own == library.name) {
-                return;
-            }
+            let is_computed = self.computed.iter().any(|(own, _)| *own == library.name);
             let Source::Module(module) = &mut library.source else {
                 return;
             };
             if let Some(lines) = pass_on_directly(module, &self.homes) {
                 library.divide(lines);
             } else if !is_private
+                && !is_computed
                 && let Some((layers, rest)) = in_layers(&library.name, module, threads)
             {
                 *layered = Some(library.beside(layers_of(&library.name), layers));
                 library.divide(rest);
-            } else if is_private && !kept.contains(&library.name) {
+            } else if is_private && !is_computed && !kept.contains(&library.name) {
                 *layered = Pieces::private_by_level(&library.name, module, threads).map(|it| library.set_apart(it));
             } else if let Some(pieces) = Pieces::by_level(&library.name, module, is_private, threads) {
                 library.divide(pieces);

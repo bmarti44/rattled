@@ -441,9 +441,25 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     }
 
     let items = KernelItems::of(&checked.globals);
-    let computed = wanted
-        .iter()
-        .map(|(module, item)| bytes_of(items, &format!("{module}.{item}")));
+    // Even a small module can need pieces for different universe bounds. Keep
+    // those bounds, and ask for the definition under its actual name.
+    let computed = wanted.iter().map(|(module, item)| {
+        let direct = format!("{module}.{item}");
+        if checked.globals.lookup(&direct).is_some() {
+            return bytes_of(items, &direct);
+        }
+        let mut names = checked
+            .modules
+            .iter()
+            .filter(|it| without_pieces(&it.name) == *module)
+            .map(|it| format!("{}.{item}", it.name))
+            .filter(|name| checked.globals.lookup(name).is_some());
+        let name = names.next()?;
+        if names.next().is_some() {
+            return None;
+        }
+        bytes_of(items, &name)
+    });
     let computed = computed.map(Option::unwrap_or_default).collect();
     let described = described.iter().map(|(library, item)| {
         let pieces = checked.modules.iter().filter(|it| without_pieces(&it.name) == *library);
