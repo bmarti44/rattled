@@ -1,33 +1,43 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a build refuses crates that lack the checks of the others, a dev build can take what
-// hasn't changed from a cache on the disk, and the theorem step answers as an incremental build does.
+// hasn't changed from a cache on the disk, a session can have a process of its own build or fill that cache, and the theorem
+// step answers as an incremental build does.
 
 //! A whole program's build in one process. It checks no proof, so it gives no verdict.
 //!
 //! Each crate is parsed and resolved once, and its interfaces reach its dependents in memory. Only
 //! those have to be made in order.
 
+mod again;
+mod apart;
 mod cached;
 mod crates;
 mod executable;
 mod fresh;
-pub(crate) mod incremental;
+mod incremental;
 mod jobs;
 mod kept;
 mod package;
 mod replay;
 mod round;
+mod saving;
 mod schedule;
 mod sources;
 mod specialized;
 mod stamp;
+mod turns;
+pub(crate) mod waiting;
+mod watched;
 mod whole;
 
+use crate::memory::Memory;
 use crate::{bodies, config};
 use backend::Generator;
 use base::ItemId;
+use cli::apart::Wish;
 use cli::arguments::{Arguments, DiskCache, Level};
+use cli::cache::{self, Looks};
 use cli::exports::Export;
 use cli::{disk, messages, steps, stored};
 use crates::Crate;
@@ -40,10 +50,12 @@ use objects::{Afterward, Policy, Shelved};
 use pool::{Pool, Started};
 use schedule::{STEPS_PER_CRATE, Schedule};
 
+const UNPROVED: &str = "this build checks no proof, so no theorem covers it";
+
 /// A build that defines this many symbols gives its memory back side by side, however short its source is.
 const DEFINITIONS_OF_A_BRIEF_BUILD: usize = 1024;
 
-/// The pool may grow to `most_threads`.
+/// The pool may grow to `most_threads`. Only a session asks for its memory.
 #[never_panics]
 #[unconfined]
 pub fn build(
@@ -51,25 +63,37 @@ pub fn build(
     pool: &Pool,
     started: &Started,
     most_threads: usize,
+    memory: &Memory,
 ) -> Result<(), String> {
     let listed = crates::parse(&arguments.inputs, arguments)?;
+    if arguments.is_incremental {
+        let reason = reason_for_no_cache(arguments, &listed);
+        return incremental::run(arguments, &listed, pool, memory, reason);
+    }
     if arguments.disk_cache() == DiskCache::On {
-        match reason_for_no_cache(arguments, &listed) {
-            Some(reason) => disk::note(&format!("this build uses no disk cache, since {reason}"))?,
+        let reason = reason_for_no_cache(arguments, &listed);
+        if let Some((Wish::Save, _)) = arguments.for_session {
+            // If nobody hears what it says, the session has ended.
+            if reason.is_none() {
+                let _ = cached::save(arguments, listed, pool, started, most_threads);
+            }
+            return Ok(());
+        }
+        match reason {
             None => return cached::build(arguments, listed, pool, started, most_threads),
+            // A session has said that already.
+            Some(_) if arguments.for_session.is_some() => {}
+            Some(reason) => disk::note(&format!("this build uses no disk cache, since {reason}"))?,
         }
     }
-    if arguments.is_incremental {
-        return incremental::run(arguments, &listed, pool);
+    if arguments.is_heard() {
+        return build_afresh(arguments, pool, started, most_threads);
     }
     lend_together(arguments, &listed, pool, started, most_threads)
 }
 
 #[never_panics]
 fn reason_for_no_cache(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Option<String> {
-    if arguments.is_incremental {
-        return Some(String::from("`--incremental` and `--watch` have none yet"));
-    }
     if !matches!(arguments.level(), Level::Dev) {
         return Some(String::from("only a dev build has one"));
     }
@@ -80,6 +104,7 @@ fn reason_for_no_cache(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Optio
 }
 
 /// Rebuilds from the original inputs after a failed attempt with the disk cache.
+/// If a session waits for the next edit, it hears of all that this reads.
 #[never_panics]
 #[unconfined]
 fn build_afresh(
@@ -88,7 +113,16 @@ fn build_afresh(
     started: &Started,
     most_threads: usize,
 ) -> Result<(), String> {
-    let listed = crates::parse(&arguments.inputs, arguments)?;
+    let looks = Looks::heard();
+    let mut listed = crates::parse(&arguments.inputs, arguments)?;
+    if arguments.is_heard() {
+        for it in listed.iter_mut() {
+            match it.built() {
+                Some(stem) => cache::tell_of(stem),
+                None => it.looks = Some(&looks),
+            }
+        }
+    }
     lend_together(arguments, &listed, pool, started, most_threads)
 }
 
@@ -203,7 +237,7 @@ fn joined(objects: &[Object]) -> Object {
 #[never_panics]
 #[unconfined]
 fn note_unproved() -> Result<(), String> {
-    disk::note("this build checks no proof, so no theorem covers it")
+    disk::note(UNPROVED)
 }
 
 #[derive(Drop)]
@@ -324,7 +358,7 @@ impl Build {
                 self.wanted.push(wanted);
             }
             // Only `cached` asks for one.
-            Compiled::ToJoin(_) => {}
+            Compiled::ToJoin(_) | Compiled::InterfaceOnly => {}
             Compiled::Built(versions, object, export) => {
                 self.versions.push(versions);
                 self.objects.push(object);

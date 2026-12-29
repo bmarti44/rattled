@@ -240,7 +240,11 @@ pub fn link_inputs(
         |error| link_error(arguments, &error),
     )?;
 
-    let outcome = disk::write_executable(arguments.output, &program);
+    let outcome = if arguments.for_session.is_some() {
+        disk::write_executable_for_session(arguments.output, &program)
+    } else {
+        disk::write_executable(arguments.output, &program)
+    };
     parallel::leave(pool, program.into_runs());
     outcome
 }

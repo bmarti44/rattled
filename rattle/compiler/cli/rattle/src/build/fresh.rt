@@ -1,15 +1,17 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a build refuses crates that lack the checks of the others.
+// Changed by the Rattled project: a build refuses crates that lack the checks of the others, and notes wait until the build
+// has come to its end.
 
 //! Specializes a session's program as a fresh build does, which leaves out some code that nothing uses.
 //! So an error there mustn't fail the session either.
 
 use super::crates::Crate;
 use super::kept::Kept;
-use crate::{bodies, config};
+use crate::{bodies, config, notes};
 use backend::Generator;
 use cli::arguments::Arguments;
+use cli::cache::Note;
 use cli::exports::Export;
 use cli::{messages, steps};
 use object::Object;
@@ -18,11 +20,13 @@ use pool::Pool;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+/// It adds what there is to say to `noted`.
 #[never_panics]
 #[unconfined]
 pub fn objects(
     listed: &[Crate<'_>],
     crates: &[Option<Kept>],
+    noted: &mut Vec<Note>,
     arguments: &Arguments<'_>,
     pool: &Pool,
 ) -> Result<Vec<Arc<Object>>, String> {
@@ -62,7 +66,10 @@ pub fn objects(
         Afterward::GoesOn,
         pool,
     ) {
-        Ok(compiled) => objects.push(Arc::new(bodies::noted(compiled, arguments.wants_notes())?)),
+        Ok(compiled) => {
+            noted.append(&mut notes::of_code(&compiled, arguments.wants_notes()));
+            objects.push(Arc::new(compiled.object));
+        }
         Err(error) => return Err(format!("error: {}", messages::build_error(&error, "main"))),
     }
     Ok(objects)
