@@ -195,7 +195,7 @@ keep_installation() {
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
 # leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
 # also claims the output, or a session could start between its check and the last rename.
-claims='' work='' probe=''
+claims='' work='' probe='' staging=''
 clean_up() {
   local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
@@ -212,17 +212,17 @@ clean_up() {
 
 # The compiler uses the full path, even though this script checks the basename in a private folder.
 staging_name() {
-  local number=0 full limit LC_ALL=C
+  local number=0 limit LC_ALL=C
   while [[ -e $output.$number.partial || -L $output.$number.partial ]]; do
     number=$((number + 1))
   done
-  full=$output.$number.partial
+  staging=$output.$number.partial
   limit=$(getconf PATH_MAX "$parent" 2> /dev/null) || limit=''
-  if [[ $limit =~ ^[1-9][0-9]*$ && ${#full} -ge $limit ]]; then
-    echo "error: --watch needs room for $full beside its output" >&2
+  if [[ $limit =~ ^[1-9][0-9]*$ && ${#staging} -ge $limit ]]; then
+    echo "error: --watch needs room for $staging beside its output" >&2
     exit 2
   fi
-  probe=${full##*/}
+  probe=${staging##*/}
 }
 
 claim() {
@@ -268,7 +268,7 @@ if [ -n "$output" ]; then
     if [ -n "$probe" ]; then
       first=${claims##*/}/$probe
       if ! (set -C; : > "$first"); then
-        echo "error: --watch needs room for $parent/$probe beside its output" >&2
+        echo "error: --watch needs room for $staging beside its output" >&2
         exit 2
       fi
       rm -f -- "$first"
