@@ -1278,6 +1278,7 @@ free=$(awk '/^MemAvailable:/ { print int($2 / 1000000) }' /proc/meminfo)
 at_once=$(($(nproc) / 4))
 ((at_once <= free / 8)) || at_once=$((free / 8))
 ((at_once >= 4)) || at_once=4
+((${TEST_TOTAL_SHARDS:-1} == 1)) || at_once=2 # since the parts share the machine
 # With VARIANTS=2/3 it takes the second of three parts, so that several machines can share the work, and with a name just that
 # program. The longest start first. The seconds are from an ARM64 machine with 4 processors. They only divide and order, and a
 # program without a number counts as one of 100.
@@ -1287,7 +1288,16 @@ seconds="cells 2190 digits_std 1700 digits_core 1500 integers 1330 streams 1200 
 hello 410 writers 340 text 320 noting 310 counter 280 digits_word 280 set 240 vec 240 separate 230 linux 220 keyed 190
 tied 180 allocator 170 families 160"
 programs=$(compgen -A function check_ | sed 's/^check_//')
+count=$(wc -w <<< "$programs")
+((count == 75)) || { echo "there are $count programs and not 75; correct the number if you add or remove one"; exit 1; }
 wanted=${VARIANTS:-1/1}
+# Bazel runs this as several parts side by side, and each of those takes its share of what $VARIANTS says.
+shard=${TEST_SHARD_INDEX:-0} shards=${TEST_TOTAL_SHARDS:-1}
+if [[ $wanted == */* ]]; then
+    wanted=$(((${wanted%/*} - 1) * shards + shard + 1))/$((${wanted#*/} * shards))
+elif ((shard)); then
+    wanted= # The first part takes a single program.
+fi
 case $wanted in
     */*)
         programs=$(
@@ -1314,4 +1324,6 @@ for program in $programs; do
     cat "$work/$program.log"
     [[ -e $work/$program/passed ]] || { echo "FAILED: $program"; status=1; }
 done
+# Bazel refuses a part that doesn't say that it is one.
+[[ -z ${TEST_SHARD_STATUS_FILE:-} ]] || touch "$TEST_SHARD_STATUS_FILE"
 exit $status
