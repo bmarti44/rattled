@@ -122,6 +122,11 @@ def users(labels):
     return {compiler: labels & set(query(f"rdeps(//..., {compiler})")) for compiler in COMPILERS}
 
 
+def compilers_below(labels):
+    """The whole compilers that these need, by one query of only what lies below them."""
+    return query(f"set({' '.join(COMPILERS)}) intersect deps(set({' '.join(labels)}))")
+
+
 def apart(needed, parts):
     """The sets of labels that are a part of their own. A single part has all, on one large machine."""
     return [*needed.values(), *({test} for test in LONG)] if parts > 1 else []
@@ -251,8 +256,7 @@ def main(part, parts, *words):
     options, named = ([word for word in words if word.startswith("--") is wanted] for wanted in (True, False))
     rules, processor = all_targets(named), features()
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
-    needed = users(rules.keys())
-    if named and sum(map(bool, needed.values())) > 1:  # Each is made from its theorem, so no option helps.
+    if named and len(compilers_below(rules)) > 1:  # Each is made from its theorem, so no option helps.
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     if not named and (gone := {*COMPILERS, *LONG} - rules.keys()):
         return f"error: {min(gone)} is no target any more\n  Correct COMPILERS or LONG in tools/ci/tests.py"
@@ -262,6 +266,7 @@ def main(part, parts, *words):
 
         chosen, how = before_a_merge.choose(rules, parts), before_a_merge.EARLY
     else:
+        needed = {} if named or is_whole else users(rules.keys())  # these queries go over all targets
         chosen, how = rules if named else part_of(weights, apart(needed, int(parts)), int(part), int(parts)), COMPARED
     targets = {label: hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():

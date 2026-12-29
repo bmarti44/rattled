@@ -125,12 +125,18 @@ class OnGithub(unittest.TestCase):
 
     def test_one_machine_proves_no_two_compilers(self):
         tests, group = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS], ["//compiler:verdicts"]
-        for named, needed in ((tests, [[test] for test in tests]), (group, [group] * 3)):
+        for named, below in ((tests, upstream.COMPILERS), (group, upstream.COMPILERS[1:]), (tests[:1], upstream.COMPILERS[:1])):
             rules = {label: rule("_verdict_test") for label in named}
             for options in ([], ["--norun_validations"]):
-                query = mock.Mock(side_effect=needed)
-                with mock.patch.multiple(upstream, all_targets=lambda named, rules=rules: rules, features=set, query=query):
-                    self.assertIn("no room", upstream.main(1, 1, *options, *named))
+                known = {"all_targets": lambda named, rules=rules: rules, "features": mock.Mock(return_value=set())}
+                query = mock.Mock(return_value=[*below])
+                with mock.patch.multiple(upstream, **known, query=query, hoped=mock.Mock(side_effect=InterruptedError)):
+                    if len(below) > 1:
+                        self.assertIn("no room", upstream.main(1, 1, *options, *named))
+                    else:
+                        self.assertRaises(InterruptedError, upstream.main, 1, 1, *options, *named)
+                query.assert_called_once()  # of what lies below the named ones, and not of all targets
+                self.assertTrue(query.call_args[0][0].endswith(f" intersect deps(set({' '.join(named)}))"))
         with mock.patch.object(upstream, "query", side_effect=[["//not:asked_for"], tests, []]):
             self.assertEqual([*upstream.users({*tests[:2]}).values()], [set(), {*tests[:2]}, set()])
 
