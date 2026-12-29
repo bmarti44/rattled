@@ -68,7 +68,23 @@ class Scripts(unittest.TestCase):
                 if [ "$case" = slow ] && [ ! -f build/started ]; then return 36; fi
                 mkdir -p build/cargo/release
                 echo fresh > build/cargo/release/antt
-                if [ "$case" = broken ]; then return 31; fi
+                case $case in
+                    broken) return 31;;
+                    interrupt|terminate)
+                        hold checking;;
+                    overlap) [ "$JOBS" = 2 ] && touch build/overlap;;
+                esac
+            }
+            hold() {
+                trap 'touch "build/$1-ended"; exit 1' TERM
+                if [ "$1" = checking ]; then
+                    if [ "$case" = interrupt ]; then kill -INT $$; else kill -TERM $$; fi
+                else
+                    echo 'Compiling antt-facade '
+                fi
+                for _ in {1..200}; do sleep 0.05; done
+                touch build/timeout
+                return 37
             }
             generate_sources() {
                 mkdir -p build/compiler
@@ -93,7 +109,17 @@ class Scripts(unittest.TestCase):
             build_image() {
                 if [ "$case" = slow ]; then sleep 0.2; fi
                 touch build/started
-                echo 'Compiling antt-facade '
+                case $case in
+                    broken|interrupt|terminate) hold image;;
+                    overlap)
+                        echo 'Compiling antt-facade '
+                        for _ in {1..100}; do
+                            [ ! -f build/overlap ] || break
+                            sleep 0.05
+                        done
+                        [ -f build/overlap ] || return 38;;
+                    *) echo 'Compiling antt-facade ';;
+                esac
                 mkdir -p "$CARGO_TARGET_DIR/$musl/release"
                 echo early > "$CARGO_TARGET_DIR/$musl/release/image"
                 if [ "$case" = failed ]; then return 34; fi
@@ -111,6 +137,9 @@ class Scripts(unittest.TestCase):
             "partial",
             "failed",
             "broken",
+            "interrupt",
+            "terminate",
+            "overlap",
             "unavailable",
             "warm",
             "release",
@@ -127,19 +156,27 @@ class Scripts(unittest.TestCase):
                     ["bash", "-c", textwrap.dedent(stand_ins) + prepare + both],
                     cwd=root / "rattle",
                     env=dict(os.environ, case=case, mode=mode),
+                    start_new_session=True,
                     capture_output=True,
                     timeout=15,
                 )
-                expected = {"broken": 31, "unavailable": 35}.get(case, 0)
+                expected = {"broken": 31, "unavailable": 35, "interrupt": 130, "terminate": 143}.get(case, 0)
                 self.assertEqual(done.returncode, expected, done.stderr)
                 self.assertFalse(list(build.glob("compare.*")))
+                self.assertFalse((build / "timeout").exists())
+                if case in ("broken", "interrupt", "terminate"):
+                    self.assertTrue((build / "image-ended").exists(), done.stderr)
+                if case in ("interrupt", "terminate"):
+                    self.assertTrue((build / "checking-ended").exists(), done.stderr)
                 if case not in ("warm", "unavailable"):
                     self.assertEqual((root / "antt/installed").read_text(), "toolchain install\ntarget add target\n")
                     self.assertEqual((build / "built").read_text(), "built\n")
                 if expected:
                     self.assertFalse((build / "result").exists())
                     continue
-                self.assertEqual((build / "result").read_text().strip(), "early" if case in ("same", "slow") else "ordinary")
+                self.assertEqual(
+                    (build / "result").read_text().strip(), "early" if case in ("same", "slow", "overlap") else "ordinary"
+                )
                 self.assertEqual((build / "stage2/input").read_text(), "verified\n")
                 self.assertFalse((build / "stage2/partial").exists())
 
