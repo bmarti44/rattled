@@ -341,8 +341,10 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         }
         return outcome;
     }
+    // A check ends its pool's threads before antt begins. Without new ones, the next would do everything alone.
+    let mut later: Option<Pool> = None;
     loop {
-        let outcome = check(arguments, &mut records, pool);
+        let outcome = check(arguments, &mut records, later.as_ref().unwrap_or(pool));
         let heard = match answer(&outcome, &records) {
             Ok(()) => incremental::wait_for_line(),
             Err(error) => Err(error),
@@ -360,6 +362,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
                 { String::from("error: the last check failed") },
             );
         }
+        later = Some(Pool::new(pool.threads()));
     }
 }
 
@@ -369,8 +372,9 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 fn check(arguments: &Arguments<'_>, records: &mut Records, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
+    let mut later: Option<Pool> = None;
     loop {
-        let outcome = check_once(arguments, records, pool);
+        let outcome = check_once(arguments, records, later.as_ref().unwrap_or(pool));
         if !records.has_to_repeat() {
             return outcome;
         }
@@ -378,6 +382,8 @@ fn check(arguments: &Arguments<'_>, records: &mut Records, pool: &Pool) -> Resul
         if !antt::empty_cache(&cache) {
             return Err(format!("error: can't empty {cache} to check again; remove it"));
         }
+        // The first attempt has ended its pool's threads.
+        later = Some(Pool::new(pool.threads()));
     }
 }
 
