@@ -138,12 +138,15 @@ impl Common {
         let mut hasher = DefaultHasher::new();
         plan.add_common_to(&statics.all, &mut hasher);
         crate::target::are_listed(source).hash(&mut hasher);
+        let mut count = 0usize;
         for it in whole.declarations() {
             if !statics.all.contains(&it.id()) {
+                count = count.saturating_add(1);
                 it.id().hash(&mut hasher);
                 add(&mut hasher, it.item());
             }
         }
+        hasher.write_usize(count);
         declared.hash(&mut hasher);
         mentioned.hash(&mut hasher);
         Common(hasher.finish())

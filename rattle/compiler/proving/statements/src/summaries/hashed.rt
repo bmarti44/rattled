@@ -62,12 +62,15 @@ impl Summaries {
             counted_impls,
             namesakes,
         } = self;
+        let mut count = 0usize;
         for (id, summary) in by_id {
             if !owned.contains(id) {
+                count = count.saturating_add(1);
                 id.hash(hasher);
                 add(hasher, summary);
             }
         }
+        hasher.write_usize(count);
         specs.hash(hasher);
         hasher.write_usize(needed.len());
         for (id, all) in needed {

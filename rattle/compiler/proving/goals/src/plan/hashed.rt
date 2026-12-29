@@ -158,24 +158,33 @@ impl Plan<'_> {
         krate.hash(hasher);
         type_depth.hash(hasher);
         items.limits().hash(hasher);
+        let mut count = 0usize;
         for it in items.all() {
             if !owned.contains(&it.id()) {
+                count = count.saturating_add(1);
                 add(hasher, it);
             }
         }
+        hasher.write_usize(count);
         summaries.add_to(owned, hasher);
         add_ids(hasher, unstated, owned);
+        let mut count = 0usize;
         for (id, entry) in declared {
             if !owned.contains(id) {
+                count = count.saturating_add(1);
                 entry.add_to(hasher);
             }
         }
+        hasher.write_usize(count);
+        let mut count = 0usize;
         for (id, ReadOnly { declared, mir }) in read_only {
             if !owned.contains(id) {
+                count = count.saturating_add(1);
                 declared.add_to(hasher);
                 add(hasher, mir);
             }
         }
+        hasher.write_usize(count);
         add_each(hasher, values, owned);
         add_ids(hasher, with_negative_words, owned);
         add_each(hasher, with_cells, owned);
@@ -206,14 +215,20 @@ impl Plan<'_> {
     /// Adds what the plan says of a static that `add_common_to` has left out.
     pub fn add_owned_to(&self, id: ItemId, hasher: &mut DefaultHasher) {
         id.hash(hasher);
-        if let Some(it) = self.items.find(id) {
+        let found = self.items.find(id);
+        found.is_some().hash(hasher);
+        if let Some(it) = found {
             add(hasher, it);
         }
         self.summaries.add_owned_to(id, hasher);
-        if let Some(it) = self.declared.get(&id) {
+        let found = self.declared.get(&id);
+        found.is_some().hash(hasher);
+        if let Some(it) = found {
             it.add_to(hasher);
         }
-        if let Some(ReadOnly { declared, mir }) = self.read_only.get(&id) {
+        let found = self.read_only.get(&id);
+        found.is_some().hash(hasher);
+        if let Some(ReadOnly { declared, mir }) = found {
             declared.add_to(hasher);
             add(hasher, mir);
         }
