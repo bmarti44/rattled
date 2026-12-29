@@ -56,7 +56,7 @@ pub struct Records {
     withheld: BTreeSet<String>,
     /// The bodies of the first that the check at hand has.
     misplaced_bodies: BTreeSet<ItemId>,
-    /// Which of these words the last check has met, and all functions so far that such a word can be about.
+    /// Which of these words the last check has met, and its functions whose proofs can leave places open.
     met: BTreeSet<String>,
     placed: BTreeSet<String>,
     /// Whether the check at hand has to run again.
@@ -1064,6 +1064,9 @@ impl Records {
                 }
             }
         }
+        // A fixed proof can't leave its places open again. Carry that fact over only for a function
+        // still here with the meaning whose open proof was refused. set_fresh adds those now open.
+        let placed = std::mem::replace(&mut self.placed, BTreeSet::new());
         if self.refused.is_empty() && self.misplaced.0.is_empty() {
             return;
         }
@@ -1078,6 +1081,9 @@ impl Records {
                 None => false,
             };
             if is_refused {
+                if placed.contains(&name) {
+                    self.placed.insert(name.clone());
+                }
                 for (body, _) in &it.bodies {
                     self.fixed_bodies.insert(body.0);
                 }

@@ -173,21 +173,30 @@ echo '#[test] fn runs() always io { ⊤ } {}' > "$work/which.rt"
 "$RATTLE" interface --crate-name which --tests --proved --library-crates core --interface "$made/core.interface" \
   --output "$work/which.interface" "$work/which.rt"
 echo '#![dialect(Rust)]' > "$app"
+echo 'pub fn low(x: u8) -> u8 { x }' >> "$app"
 echo 'pub fn sure(x: u8) -> u8 { x + 3 }' >> "$app"
 fixed='sure'
 again='sure'
 misplaced=', and --misplace changed new:sure'
-begins sure --misplace new:sure
+begins 'low sure' --misplace new:sure
+absent() {
+  local line answer
+  echo >&"${COPROC[1]}"
+  for line in 'made:' 'moved:' 'fixed:' 'again:' 'failed, and --misplace changed nothing'; do
+    read -r -t 300 answer <&"${COPROC[0]}" || { cat "$work/session.errors"; exit 1; }
+    if [ "$answer" != "$line" ]; then
+      echo "expected '$line' after $1, got '$answer'"
+      failed=1
+    fi
+  done
+  no_theorem "$1"
+  tail -c "+$((heard + 1))" "$work/session.errors" | diff - "$work/empty.errors" || failed=1
+  heard=$(stat -c %s "$work/session.errors")
+}
+head -2 "$app" > "$work/low.rt"
+mv "$work/low.rt" "$app"
+absent 'removing sure but keeping low'
 cp "$made/core.interface" "$work/which.interface"
-echo >&"${COPROC[1]}"
-for line in 'made:' 'moved:' 'fixed:' 'again:' 'failed, and --misplace changed nothing'; do
-  read -r -t 300 answer <&"${COPROC[0]}" || { cat "$work/session.errors"; exit 1; }
-  if [ "$answer" != "$line" ]; then
-    echo "expected '$line' after the last IO test was removed, got '$answer'"
-    failed=1
-  fi
-done
-no_theorem 'empty harness'
-tail -c "+$((heard + 1))" "$work/session.errors" | diff - "$work/empty.errors" || failed=1
+absent 'removing the last IO test'
 
 ends
