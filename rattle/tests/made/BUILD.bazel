@@ -11,3 +11,17 @@ made(
     name = "core",
     crates = ["//library/core"],
 )
+
+made(
+    name = "standard",
+    crates = [
+        "//library/access",
+        "//library/alloc",
+        "//library/core",
+        "//library/global",
+        "//library/heap",
+        "//library/os",
+        "//library/std",
+    ],
+    theorems = True,
+)
