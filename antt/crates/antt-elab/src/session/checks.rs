@@ -1847,6 +1847,14 @@ async fn check_modules_once(
     // (nothing below goes by what the check began with, if it got its job later)
     let (roots, opts, road) = match road {
         Road::Parked(parked) if let Some((roots, opts)) = parked.job() => {
+            // The earlier job suggested these modules. Only paths from the new roots keep
+            // their reports in its verdict. The rest go in opened_for_nothing below.
+            let hints = &parked.held.modules;
+            graph.dropped.extend(
+                hints
+                    .iter()
+                    .filter_map(|name| graph.index.get(name).copied()),
+            );
             (roots, opts.clone(), Road::Alone)
         }
         _ => (roots, opts, road),
