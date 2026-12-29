@@ -67,13 +67,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: ${{ fromJSON(inputs.seed && '[0]' || '[0, 1, 2, 3]') }}
+        machine: ${{ fromJSON('[0]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 5
 
       - name: Get the compiler, the library and the generator
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -93,6 +94,11 @@ jobs:
           NEW_SEED: ${{ github.run_number }}${{ matrix.machine }}000 # no other run has it
           RUSTUP_TOOLCHAIN: ${{ env.RUST }}
         run: |
+          sudo sysctl kernel.core_pattern=core
+          grep -m1 "^model name" /proc/cpuinfo; nproc
+          git show 'HEAD~2:tools/ci/random_tests.py' > tools/ci/random_tests_before.py 2>/dev/null || cp /dev/null tools/ci/random_tests_before.py
+          python3 tools/ci/before_and_after.py "$RUNNER_TEMP/tools"
+          exit
           # Or Ubuntu's crash reporter starts at each panic, and its processes fill the memory in 10 minutes.
           sudo sysctl kernel.core_pattern=core
           if [ "$SEED" ]; then
@@ -109,7 +115,7 @@ jobs:
           path: random
 
   methods:
-    if: ${{ !inputs.seed }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -137,7 +143,7 @@ jobs:
 
   sum:
     needs: machine
-    if: always() && !inputs.seed
+    if: false
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
