@@ -59,6 +59,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.commit }}
+          fetch-depth: 0 # to see what changed since the last runs on main
 
       - name: Compute the page
         id: page

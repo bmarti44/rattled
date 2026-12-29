@@ -437,10 +437,9 @@ jobs:
       - if: failure()
         run: '"$CRASHES"'
 
-  # The tests of our own that run a program. A release calls this workflow too, and doesn't wait for them.
+  # The tests of our own that run a program.
   tests:
     needs: library
-    if: github.workflow == 'macOS'
     strategy:
       fail-fast: false
       matrix:
@@ -499,7 +498,6 @@ jobs:
   # AnTT's test programs run if what they test or what runs them isn't as in the last green run on main. That one ran them, or
   # it had the same as one before that did. A Mac's own tools change too, so each week they run in any case.
   antt-changed:
-    if: github.workflow == 'macOS'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
