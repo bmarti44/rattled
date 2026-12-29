@@ -58,6 +58,7 @@ missed() {
 
 # Takes words that the errors have, a crate's source, and what runs it.
 refused() {
+  is_mine || return 0
   if "${3:-prove}" "$2" > "$work/errors" 2>&1; then
     missed "accepted instead of \"$1\"" "$2"
   elif ! grep -qF -- "$1" "$work/errors"; then
@@ -66,11 +67,13 @@ refused() {
 }
 
 accepted() {
+  is_mine || return 0
   prove "$1" > "$work/errors" 2>&1 || missed "refused" "$1"
 }
 
 # For one with an `ensures`, since no proofs come with it.
 stated() {
+  is_mine || return 0
   state "$1" > "$work/errors" 2>&1 || missed "refused" "$1"
 }
 
@@ -250,7 +253,7 @@ refused '`min` is not in scope' 'pub fn f() { fn min() {} let g = |a: u8| requir
 refused '`min` is not in scope' \
   'pub fn f(min: u8) { let g = |a: u8| total_if { min 1 2 ≡ 1 } panics_only_if { min 1 2 ≡ 1 } {}; }'
 refused '`min` is not in scope' 'mod m { pub fn min() {} } pub fn f(min: u8) { fn g() requires { min 1 2 ≡ 1 } {} }'
-grep -qF 'app::m::min' "$work/errors" && missed 'another `min` is blamed' 'mod m'
+if $mine && grep -qF 'app::m::min' "$work/errors"; then missed 'another `min` is blamed' 'mod m'; fi
 refused 'the code here calls `app::Dec` `Dec`; write `types.Dec`' 'pub enum Dec { A } pub fn f() requires { Dec ⊤ → ⊤ } {}'
 refused 'the code here calls `app::Unit` `Unit`; write `types.Unit`' 'pub enum Unit { A } pub fn f() requires { Unit {0} → ⊤ } {}'
 refused 'the code here calls `app::V` `V`; write `types.V`' \
@@ -285,7 +288,7 @@ for program in \
   "mod a { $brought pub fn g() requires { double.five ≡ 5 } {} }
     pub fn double() {} pub fn f() requires { double.five ≡ 5 } {}"; do
   refused 'no module, record or data type' "$program"
-  if grep -qF 'hides an import' "$work/errors"; then
+  if $mine && grep -qF 'hides an import' "$work/errors"; then
     missed 'told of an import that it lacks' "$program"
   fi
 done
@@ -367,14 +370,17 @@ above() {
   state "$1" && step interface app --interface "$made/core.interface" "$work/app.rt" &&
     proving_step contracts top "${below[@]}" --interface "$work/app.interface" --contracts "$work/app.contracts" "$work/top.rt"
 }
-if above "$two" 2> "$work/errors"; then
+if ! is_mine; then
+  : # it is another part's
+elif above "$two" 2> "$work/errors"; then
   missed 'accepted above a refused crate' "$two"
 elif ! grep -qF 'the contracts of `app`, which this crate needs, have an error; build `app` by itself' "$work/errors"; then
   missed 'refused above a refused crate, but not with its name' "$two"
 fi
-above "${two/types.LIMIT/types.window-LIMIT}" 2> "$work/errors" || missed 'refused above a sound crate' "$two"
+! is_mine || above "${two/types.LIMIT/types.window-LIMIT}" 2> "$work/errors" || missed 'refused above a sound crate' "$two"
 
 if ((misses)); then
   echo "$misses programs were not judged as expected"
   exit 1
 fi
+all_cases 159

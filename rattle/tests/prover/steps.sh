@@ -26,3 +26,18 @@ fails() {
   "$@" 2> "$work/errors" || status=$?
   [ $status = 1 ] && ! grep -q "compiler bug." "$work/errors"
 }
+
+# Bazel runs a test with a `shard_count` as so many parts side by side. In each part all cases ask `is_mine` in the same
+# order, and each is some part's. $mine keeps the last answer.
+cases=0
+is_mine() {
+  cases=$((cases + 1)) mine=false
+  ! ((cases % ${TEST_TOTAL_SHARDS:-1} == ${TEST_SHARD_INDEX:-0})) || mine=true
+  $mine
+}
+
+# all_cases NUMBER: each part ends with this, so it is red if a case is lost. Bazel refuses a part that never comes here.
+all_cases() {
+  [ $cases = "$1" ] || { echo "this part has met $cases cases and not $1; correct the number if you add or remove one"; exit 1; }
+  [ -z "${TEST_SHARD_STATUS_FILE:-}" ] || touch "$TEST_SHARD_STATUS_FILE"
+}
