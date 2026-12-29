@@ -50,6 +50,9 @@ refuses "isn't a positive number" build --unproved --threads= "core=$core" app=a
 refuses 'unknown option `--thread`' build --unproved --thread=1 "core=$core" app=app.rt,core
 refuses '`--unproved` takes no value' build --unproved=yes "core=$core" app=app.rt,core
 refuses '`--watch` takes no value' build --unproved --watch=no "core=$core" app=app.rt,core
+refuses '`--keeps-proofs` takes no value' theorem --keeps-proofs=yes app.rt
+refuses '`--baseline` takes no value' build --unproved --baseline=yes "core=$core" app=app.rt,core
+refuses '`--help` takes no value' build --help=yes
 echo 'fn main() -> u8 { if env!("NAME") == "a=b" { 7 } else { 1 } }' > named.rt
 step build app --unproved --threads=1 --env=app/NAME=a=b "core=$core" app=named.rt,core
 ./app.build || [[ $? == 7 ]]

@@ -800,7 +800,8 @@ impl<'a> Arguments<'a> {
             "--threads" => self.threads = Some(parse_count(value)?),
             "--disk-cache" => self.disk_cache = Some(parse_disk_cache(value)?),
             "--seed" => self.seed = Some(parse_amount(value)?),
-            "--unproved" | "--unchecked" | "--proved" | "--incremental" | "--watch" | "--untracked" | "--tests"
+            "--baseline" | "--help" | "--unproved" | "--unchecked" | "--proved" | "--incremental"
+            | "--keeps-proofs" | "--watch" | "--untracked" | "--tests"
             | "--sliced" | "--whole-crates" | "--mir" | "--whole-program" | "--notes" | "--trial" | "--no-callees"
             | "--explain" | "--no-fallback" => return Err(format!("error: `{option}` takes no value")),
             _ => set_effort(&mut self.effort, option, value)?,
