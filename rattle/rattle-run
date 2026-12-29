@@ -131,8 +131,14 @@ if [ -f "$program/crates" ]; then
       echo "error: $program/crates has the line \`$line\`, which isn't NAME=FILE,CRATE..." >&2
       exit 2
     fi
-    of_program+=("${line%%=*}=$program/${line#*=},core,std")
-    root=${line#*=} root=$program/${root%%,*}
+    source=${line#*=} root=$program/${source%%,*}
+    # Each crate sees both libraries, also when its author has named one or both already.
+    uses=''
+    if [[ $source == *,* ]]; then uses=${source#*,}; fi
+    for it in core std; do
+      [[ ,$uses, == *,"$it",* ]] || source=$source,$it
+    done
+    of_program+=("${line%%=*}=$program/$source")
     [ -f "$root" ] || break
     keep_source "$root"
   done < "$program/crates"
