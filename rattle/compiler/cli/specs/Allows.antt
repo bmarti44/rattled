@@ -75,6 +75,7 @@ allowances = [
   ("cache::looks::mark_at", calls_named [ "newfstatat", "statx" ]),
   ("cache::looks::read",
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "write" ]),
+  ("cache::looks::read_open", calls_named [ "read" ]),
   ("cache::real_path", calls_named [ "getcwd", "newfstatat", "readlinkat", "statx" ]),
   ("cache::remove_files", calls_named [ "unlinkat" ]),
   ("cache::sweep::is_a_day_old", calls_named [ "clock_gettime", "newfstatat", "statx" ]),

@@ -9,7 +9,7 @@ use crate::apart::{self, Said};
 use base::Name;
 use files::{Disk, Files};
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::MetadataExt;
 use std::sync::Mutex;
 
@@ -44,13 +44,53 @@ impl Answer {
 /// Looks at a path as a build does. These sums have no key, since only one session compares them.
 #[unconfined]
 pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
-    let (mark, changed) = mark_at(path);
-    let found = Disk.read(path);
+    // A path can point elsewhere by the time we open it, and back again before the next
+    // look. Take the mark of the very file whose bytes go into the build.
+    let (mark, changed, found) = match fs::File::open(path) {
+        Ok(mut file) => {
+            let (mark, changed, size) = match file.metadata() {
+                Ok(info) => (
+                    Keys::NONE.mark_of(&info), u64::try_from(info.ctime()).unwrap_or(0), info.len(),
+                ),
+                Err(_) => (TROUBLE, 0, 0),
+            };
+            (mark, changed, read_open(&mut file, size))
+        }
+        Err(error) => (in_place_of_a_sum(&error), 0, Err(error)),
+    };
+    // The same cases count as absent as in files::Disk.
+    let found = found.map_err(|error| match error.kind() {
+        ErrorKind::IsADirectory | ErrorKind::NotADirectory => ErrorKind::NotFound.into(),
+        _ => error,
+    });
     let text = match &found {
         Ok(text) => Keys::NONE.sum_of(&[text.as_slice()]),
         Err(error) => in_place_of_a_sum(error),
     };
     (Answer { mark, changed, text }, found)
+}
+
+/// The file is freshly opened, so no seek is needed. The size is only a hint.
+#[unconfined]
+fn read_open(file: &mut fs::File, size: u64) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let size = usize::try_from(size).map_err(|_| io::Error::from(ErrorKind::OutOfMemory))?;
+    bytes.try_reserve(size).map_err(|_| io::Error::from(ErrorKind::OutOfMemory))?;
+    let mut part = [0u8; 8192];
+    loop {
+        match file.read(&mut part) {
+            Ok(0) => return Ok(bytes),
+            Ok(count) => {
+                let Some(more) = part.get(..count) else {
+                    return Err(ErrorKind::InvalidData.into());
+                };
+                bytes.try_reserve(count).map_err(|_| io::Error::from(ErrorKind::OutOfMemory))?;
+                bytes.extend_from_slice(more);
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// The first two parts of an [`Answer`].
