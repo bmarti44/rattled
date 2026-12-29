@@ -1067,9 +1067,18 @@ pub(super) fn check_modules_on(
     opts: CheckOptions,
     road: Road<'_>,
 ) -> Result<LibraryChecked, SessionRefused> {
+    checking::now(check_until_done(roots, resolve, opts, road))
+}
+
+pub(super) async fn check_until_done(
+    roots: &[String],
+    resolve: &mut Resolve<'_>,
+    opts: CheckOptions,
+    road: Road<'_>,
+) -> Result<LibraryChecked, SessionRefused> {
     // (a text is asked for in front of the loop, at its visit, behind the loop and in a later attempt: it is read and hashed once)
     let kept = resolve.kept().map(|kept| kept.keeps_texts(true));
-    let checked = in_attempts(roots, resolve, opts, road);
+    let checked = in_attempts(roots, resolve, opts, road).await;
     match checked.as_ref().map(|it| it.globals.seconded()) {
         Ok(Some([n, steps])) => crate::report::say(format_args!(
             "KERNELS agree on {n} checks; the second took {steps} steps"
@@ -1085,14 +1094,14 @@ pub(super) fn check_modules_on(
     checked
 }
 
-fn in_attempts(
+async fn in_attempts(
     roots: &[String],
     resolve: &mut Resolve<'_>,
     opts: CheckOptions,
     road: Road<'_>,
 ) -> Result<LibraryChecked, SessionRefused> {
     let wanted = opts.session_wanted;
-    let first = check_modules_once(roots, resolve, (opts.clone(), wanted), road, None);
+    let first = check_modules_once(roots, resolve, (opts.clone(), wanted), road, None).await;
     let mut given_up = match first? {
         Ok(checked) => return Ok(checked),
         Err(given_up) => given_up,
@@ -1112,7 +1121,9 @@ fn in_attempts(
     };
     // (A check over parts cannot load whole. It goes by need again, with all that a module reaches in by its statements, and passes over each file that is refused even so.)
     let mut again = loop {
-        match check_modules_once(roots, resolve, (opts.clone(), wanted), road, Some(given_up))? {
+        match check_modules_once(roots, resolve, (opts.clone(), wanted), road, Some(given_up))
+            .await?
+        {
             Ok(again) => break again,
             Err(once_more) => given_up = once_more,
         }
@@ -1621,7 +1632,7 @@ pub(super) fn tell_of_the_named(
 type Signatures = (Map<Site, String>, Map<Site, String>);
 
 /// [`check_modules_on`]'s one attempt. `wanted`: [`DepGraph::session_wanted`]. The inner `Err`: it is to start over ([`Elaborated::start_over`]).
-fn check_modules_once(
+async fn check_modules_once(
     roots: &[String],
     resolve: &mut Resolve<'_>,
     (opts, wanted): (CheckOptions, bool),
@@ -1831,7 +1842,8 @@ fn check_modules_once(
         road,
         None,
         &TestFault::default(),
-    );
+    )
+    .await;
     // (nothing below goes by what the check began with, if it got its job later)
     let (roots, opts, road) = match road {
         Road::Parked(parked) if let Some((roots, opts)) = parked.job() => {
@@ -2320,7 +2332,7 @@ fn check_faulted(
         entry_unused,
         start_over,
         ..
-    } = elaborate_graph(
+    } = checking::now(elaborate_graph(
         &mut graph,
         &mut scope_globals,
         globals,
@@ -2336,7 +2348,7 @@ fn check_faulted(
             header: &header,
         }),
         &fault,
-    );
+    ));
     graph.no_two_tie()?;
     was_not_given_up(start_over)?;
     signatures.absorb(module_signatures);

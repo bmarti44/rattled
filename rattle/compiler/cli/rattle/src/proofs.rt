@@ -539,9 +539,6 @@ struct Kept {
 /// Dropping the project can call AnTT. Keep it separate from the compiler's own data.
 static KEPT: Mutex<Option<(Kept, antt::Project)>> = Mutex::new(None);
 
-/// Either callback can end a session. If it failed, say why, and whether an answer never reached the caller.
-static STREAM_ERROR: Mutex<Option<(String, bool)>> = Mutex::new(None);
-
 #[unconfined]
 fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
@@ -591,43 +588,61 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     // A process with other threads makes no copy of itself.
     pool.dismiss_workers();
-    let last = antt::serve(
-        run_step,
-        answer_step,
-        wait_for_step,
-        make_room,
-        arguments.output,
-        !arguments.is_trial || arguments.explains,
-        limits::WORKER_STACK_BYTES,
+    antt::before_serving();
+    let output = String::from(arguments.output);
+    let writes_output = !arguments.is_trial || arguments.explains;
+    // antt used to start this thread itself. Allow its usual 1 GiB of address space for
+    // the checker in addition to the compiler's stack. A step still has a worker's stack.
+    let thread = Builder::new().stack_size((1 << 30) + limits::WORKER_STACK_BYTES).spawn(
+        move ||
+            panics_only_if { AnttMayPanic }
+        {
+            let result = steps(&output, writes_output);
+            antt::stop_serving();
+            result
+        },
     );
-    if let Some((why, unsaid)) = STREAM_ERROR.lock().take() {
-        let failure = Err(why);
-        if unsaid {
-            clear_failed(arguments, &failure)?;
-        }
-        return failure;
+    let Ok(thread) = thread else {
+        return Err(String::from("error: can't start a thread to hold the library"));
+    };
+    let (result, unsaid) = thread.join();
+    if unsaid {
+        clear_failed(arguments, &result)?;
     }
-    match last {
-        antt::Stepped::Ran(Ok(())) => Ok(()),
-        antt::Stepped::Ran(Err(_)) => Err(String::from("error: the last check failed")),
-        antt::Stepped::Lost(why) => {
-            Err(format!("error: `--holds-library` ends here, and gives no further answer: {why}"))
-        }
-    }
+    result
 }
 
-/// In a copy of the process. A foreign call can reach any C callback. Put each call back
-/// into antt on its own stack, so no chain of callbacks can grow the caller's stack.
+/// The second result says whether a theorem was written but its answer never reached the caller.
 #[unconfined]
-extern "C" fn run_step() {
-    let thread = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
-        ||
-            panics_only_if { AnttMayPanic }
-        { antt::tell(&step_from(KEPT.lock().take())) },
-    );
-    // If no thread started, the copy has no answer. The host then ends the session.
-    if let Ok(thread) = thread {
-        thread.join();
+fn steps(output: &str, writes_output: bool) -> (Result<(), String>, bool)
+    panics_only_if { AnttMayPanic }
+{
+    let mut room = true;
+    loop {
+        if antt::serve(output, writes_output, room) {
+            // In the copy only. No foreign call has to call the compiler back.
+            let step = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
+                ||
+                    panics_only_if { AnttMayPanic }
+                { antt::tell(&step_from(KEPT.lock().take())) },
+            );
+            antt::serve_copy(step.is_ok());
+            return (Err(String::from("error: internal: the copy returned")), false);
+        }
+        let outcome = match antt::last_step() {
+            antt::Stepped::Ran(outcome) => outcome,
+            antt::Stepped::Lost(why) => {
+                return (Err(format!("error: `--holds-library` ends here, and gives no further answer: {why}")), false);
+            }
+        };
+        if let Err(error) = waiting::answer(&outcome, "") {
+            return (Err(format!("error: can't use a standard stream: {error}")), outcome.is_ok());
+        }
+        match waiting::wait_for_line() {
+            Ok(true) => room = make_room(),
+            Ok(false) => return (outcome.map_err(|_| String::from("error: the last check failed")), false),
+            Err(error) => return (Err(format!("error: can't use a standard stream: {error}")), false),
+        }
     }
 }
 
@@ -680,44 +695,11 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
     Ok(())
 }
 
-#[unconfined]
-extern "C" fn answer_step() -> bool {
-    let thread = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
-        ||
-            panics_only_if { AnttMayPanic }
-        { antt::last_step() },
-    );
-    let Ok(thread) = thread else {
-        *STREAM_ERROR.lock() = Some((String::from("error: can't start a thread to answer"), true));
-        return false;
-    };
-    match thread.join() {
-        antt::Stepped::Ran(outcome) => match waiting::answer(&outcome, "") {
-            Ok(()) => true,
-            Err(error) => {
-                *STREAM_ERROR.lock() = Some((format!("error: can't use a standard stream: {error}"), outcome.is_ok()));
-                false
-            }
-        },
-        antt::Stepped::Lost(_) => false,
-    }
-}
-
-#[never_panics]
-#[unconfined]
-extern "C" fn wait_for_step() -> bool {
-    match waiting::wait_for_line() {
-        Ok(more) => more,
-        Err(error) => {
-            *STREAM_ERROR.lock() = Some((format!("error: can't use a standard stream: {error}"), false));
-            false
-        }
-    }
-}
-
 /// The same as before each other step, so nothing here overwrites a source file.
 #[unconfined]
-extern "C" fn make_room() -> bool {
+fn make_room() -> bool
+    panics_only_if { AnttMayPanic }
+{
     let removed = match crate::words() {
         Ok(words) => Arguments::parse(&words).and_then(|it| clear_theorem(&it)),
         Err(message) => Err(message),

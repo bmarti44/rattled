@@ -537,15 +537,19 @@ unsafe extern "Rust" {
 
     pub type Stepped;
 
-    pub safe fn serve(
-        step: extern "C" fn(),
-        answer: extern "C" fn() -> bool,
-        wait: extern "C" fn() -> bool,
-        make_room: extern "C" fn() -> bool,
-        output: &str,
-        writes_output: bool,
-        stack_bytes: usize,
-    ) -> Stepped
+    pub safe fn before_serving()
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn serve(output: &str, writes_output: bool, room: bool) -> bool
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn serve_copy(started: bool)
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn end_step()
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn stop_serving()
         panics_only_if { AnttMayPanic };
 
     pub safe fn last() -> Stepped

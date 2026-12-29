@@ -1201,7 +1201,7 @@ impl<'t> Entry<'t> {
             packs_unwritten,
             start_over,
             ..
-        } = elaborate_graph(
+        } = super::checking::now(elaborate_graph(
             &mut graph,
             &mut scope_globals,
             globals,
@@ -1213,7 +1213,7 @@ impl<'t> Entry<'t> {
             super::Road::Alone,
             None,
             &super::TestFault::default(),
-        );
+        ));
         graph.no_two_tie().map_err(OpenError::Refused)?;
         super::checks::was_not_given_up(start_over).map_err(OpenError::Refused)?;
         let rows = (modules.iter()).map(|m| (format!("{}.", m.name), m.decls.as_slice()));

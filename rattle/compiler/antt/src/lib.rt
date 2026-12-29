@@ -84,32 +84,43 @@ pub enum Stepped {
     Lost(String),
 }
 
-/// Runs `step` in a copy of this process, and again as long as `answer` and then `wait` give `true`. Returns how the last one
-/// ended.
-///
-/// This process keeps what antt loads of the libraries that it was given to hold ([`Project::hold`]), and each step's first check
-/// goes on from that. All else that a step does ends with its copy, but for what it writes in its folder ([`step_folder`]): if it
-/// passes, that comes to `output` and `output.cache`. It runs on a thread with a stack of `stack_bytes`.
-///
-/// The caller clears the output first. Before each later step, `make_room` removes the old output. If it can't, there is no answer.
-/// With a folder and no checked files for it, each copy checks its own imports.
-/// A passing step must leave its output unless it is a trial with `writes_output` set to false.
-///
-/// If a file has changed that [`watch`] was told of, or anything goes wrong with a copy, there is no answer and no further step.
-/// A session can wait for requests indefinitely. A process can call this only once.
+/// Call on the thread that will start the host and then wait for it, before the first step.
 #[partial]
-pub fn serve(
-    step: extern "C" fn(),
-    answer: extern "C" fn() -> bool,
-    wait: extern "C" fn() -> bool,
-    make_room: extern "C" fn() -> bool,
-    output: &str,
-    writes_output: bool,
-    stack_bytes: usize,
-) -> Stepped
+pub fn before_serving()
     panics_only_if { AnttMayPanic }
 {
-    stepped(&facade::serve(step, answer, wait, make_room, output, writes_output, stack_bytes))
+    facade::before_serving()
+}
+
+/// One step, on a thread with room for antt's stack. Returns true in a new copy of this process.
+/// In this process it waits for the copy to end. [`last_step`] then gives the answer, or why there is none.
+///
+/// The host makes room at `output` first. If the step passes, its result comes to `output` and `output.cache`.
+/// A passing step must leave its output unless it is a trial with `writes_output` set to false.
+/// The process keeps only what antt loads of the libraries it was given to hold ([`Project::hold`]).
+/// A folder without checked files is checked in each copy. If a file that [`watch`] was told of has
+/// changed, or anything goes wrong with a copy, there is no answer and no further step.
+#[partial]
+pub fn serve(output: &str, writes_output: bool, room: bool) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    facade::serve(output, writes_output, room)
+}
+
+/// Only in the copy. While its step runs on another thread, this one answers its questions.
+#[partial]
+pub fn serve_copy(started: bool)
+    panics_only_if { AnttMayPanic }
+{
+    facade::serve_copy(started)
+}
+
+/// Only in the process that goes on, when the host wants no more steps.
+#[partial]
+pub fn stop_serving()
+    panics_only_if { AnttMayPanic }
+{
+    facade::stop_serving()
 }
 
 /// Names a file, or a folder of them, that this process reads for what it is to hold. Call it before reading any.
@@ -129,7 +140,7 @@ pub fn step_folder() -> Option<String>
     positions::strings(&facade::step_folder()).pop()
 }
 
-/// How the last step ended, for `answer`.
+/// How the last step ended.
 pub fn last_step() -> Stepped
     total_if { bounds-end }
     panics_only_if { AnttMayPanic }
@@ -137,15 +148,16 @@ pub fn last_step() -> Stepped
     stepped(&facade::last())
 }
 
-/// What a step does last.
+/// What a step does last. The process that ran it ends here.
+#[partial]
 pub fn tell(outcome: &Result<(), String>)
-    total_if { bounds-end }
     panics_only_if { AnttMayPanic }
 {
     match outcome {
         Ok(()) => facade::tell(true, ""),
         Err(why) => facade::tell(false, why.as_str()),
     }
+    facade::end_step()
 }
 
 fn stepped(raw: &facade::Stepped) -> Stepped
