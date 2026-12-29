@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a description names no piece.
+// Changed by the Rattled project: a description names no piece, and a private module's are set apart.
 
 //! A generated module that is large enough to be divided, as an author's file sees it.
 
@@ -10,6 +10,7 @@ use antt_facade::Files;
 use antt_facade::Level;
 use antt_facade::Levels;
 use antt_facade::Module;
+use antt_facade::NO_LOCATION;
 use antt_facade::Path;
 use antt_facade::Project;
 use antt_facade::Signature;
@@ -77,7 +78,8 @@ fn check(project: Project, step: &str) -> Result<Vec<u8>, Error> {
 }
 
 fn names_a_piece(interface: &[u8]) -> bool {
-    String::from_utf8_lossy(interface).contains("Own.piece'")
+    let interface = String::from_utf8_lossy(interface);
+    ["Own.piece'", "Own-'.piece'"].iter().any(|it| interface.contains(it))
 }
 
 #[test]
@@ -189,7 +191,131 @@ fn an_author_neither_sees_nor_names_a_piece() {
     assert!(error.message().contains("N3"), "{error:?}");
     assert!(!error.message().contains("piece"), "{error:?}");
 
-    assert_eq!(refusal("from Own.piece'0 use Number").location_id(), FILE);
+    for text in [
+        "from Own.piece'0 use N0",
+        "from Own-'.piece'0 use N0",
+        "from package.Own-'.piece'0 use N0",
+        "use Own-' as own",
+    ] {
+        assert_eq!(refusal(text).location_id(), FILE, "{text}");
+    }
+}
+
+/// `Generated` cites two numbers and may have an author's text. Returns what antt's own file for it says.
+fn over_large(large: Module, text: Option<&str>, step: &str) -> Result<String, Error> {
+    let mut generated = Module::default();
+    generated.take_level();
+    generated.use_module(path(&["Own"]));
+    generated.define("first", natural(), own("n7"), false, FILE);
+    generated.define("second", own("N8"), own("n8"), false, FILE + 1);
+    if let Some(text) = text {
+        generated.define("written", natural(), Term::snippet(text, 0, FILE + 2, "l"), false, FILE + 2);
+    }
+    let mut project = project_of(large);
+    project.add_module(&path(&["Generated"]), generated);
+    check(project, step)?;
+    let cache = std::env::temp_dir().join(format!("antt-facade-{}-{step}", std::process::id()));
+    let file = std::fs::read(cache.join("Generated.oantt")).unwrap();
+    Ok(String::from_utf8_lossy(&file).into_owned())
+}
+
+/// The number of the module's pieces that antt's own file for another one names.
+fn pieces_named(file: &str) -> usize {
+    let after = file.split("Own-'.piece'").skip(1);
+    let numbers = after.map(|it| it.split(|it: char| !it.is_ascii_digit()).next().unwrap());
+    std::collections::BTreeSet::from_iter(numbers).len()
+}
+
+#[test]
+fn only_the_pieces_that_have_what_a_module_cites_are_imported() {
+    let file = over_large(large(|_| None), None, "direct").unwrap();
+    assert!((1..=4).contains(&pieces_named(&file)), "{}", pieces_named(&file));
+}
+
+/// Its library may see no piece then.
+#[test]
+fn an_author_names_no_piece_in_a_generated_module_either() {
+    over_large(large(|_| None), Some("Own.n9 {l}"), "written").unwrap();
+    for text in ["Own.piece'0.n9 {l}", "Own-'.piece'0.n9 {l}", "package.Own-'.piece'0.n9 {l}"] {
+        let error = over_large(large(|_| None), Some(text), "written").unwrap_err();
+        assert_eq!(error.location_id(), FILE + 2, "{text}: {error:?}");
+    }
+}
+
+/// With more definitions, the module has more pieces, and most definitions get another. The checks share a cache.
+#[test]
+fn an_item_that_moved_to_another_piece_is_found_and_checked_there() {
+    let grown = |ty: Option<Term>| {
+        let mut module = Module::default();
+        module.take_level();
+        for index in 0..512 {
+            module.define(&format!("more{index}"), natural(), Term::Number(0), false, index);
+        }
+        for index in 0..COUNT {
+            let is_changed = index == 7 && ty.is_some();
+            let (ty, body) = match &ty {
+                Some(ty) if is_changed => (Term::Universe(1), ty.clone()),
+                _ => (Term::Universe(0), natural()),
+            };
+            let number = if is_changed { natural() } else { Term::Number(index.into()) };
+            module.define(&format!("N{index}"), ty, body, false, index);
+            module.define(&format!("n{index}"), own(&format!("N{index}")), number, false, index);
+        }
+        module
+    };
+    over_large(large(|_| None), None, "moved").unwrap();
+    over_large(grown(None), None, "moved").unwrap();
+    let error = over_large(grown(Some(Term::Universe(0))), None, "moved").unwrap_err();
+    assert_eq!(error.location_id(), FILE, "{error:?}");
+    over_large(large(|_| None), None, "moved").unwrap();
+}
+
+/// A process keeps the citation, which names the module, and the next check divides that otherwise.
+#[test]
+fn a_kept_definition_finds_an_item_that_moved() {
+    let mut first = Module::default();
+    first.take_level();
+    first.define("cites", natural(), own("n7"), false, NO_LOCATION);
+    let kept = first.keep_last();
+    assert!(!kept.is_empty());
+
+    let over = |more: u32, module: Module| {
+        let mut own = large(|_| None);
+        (0..more).for_each(|it| own.define(&format!("more{it}"), natural(), Term::Number(0), false, it));
+        let mut project = project_of(own);
+        project.add_module(&path(&["Generated"]), module);
+        check(project, "kept")
+    };
+    over(0, first).unwrap();
+    let mut again = Module::default();
+    again.take_level();
+    kept.define_in(&mut again, NO_LOCATION);
+    over(512, again).unwrap();
+}
+
+/// Each of the two has its bound, and so its piece. The module takes neither from there.
+#[test]
+fn a_name_that_two_pieces_declare_goes_by_its_type() {
+    let with = |wrong: bool| {
+        let mut module = large(|_| None);
+        for (name, least) in [("A", 0), ("C", 1)] {
+            let mut constructors = Fields::default();
+            constructors.push("only", Term::pi("_", natural(), own(name)));
+            module.set_signature(Signature::above(Level::number(least)));
+            module.define(name, Term::Universe(0), Term::Data(constructors), false, 0);
+        }
+        let mut generated = Module::default();
+        generated.take_level();
+        generated.set_signature(Signature::above(Level::number(1)));
+        let made = |item: &str| Term::apply(own("only"), own(item));
+        generated.define("a", own("A"), made("n1"), false, FILE);
+        generated.define("c", own("C"), made(if wrong { "C" } else { "n1" }), false, FILE + 1);
+        let mut project = project_of(module);
+        project.add_module(&path(&["Generated"]), generated);
+        check(project, "two-homes")
+    };
+    with(false).unwrap();
+    assert_eq!(with(true).unwrap_err().location_id(), FILE + 1);
 }
 
 /// A private module of this size has pieces, and an exported one has layers. The last check takes those from its cache.
