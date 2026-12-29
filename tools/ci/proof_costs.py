@@ -32,7 +32,7 @@ import threading
 import time
 from pathlib import Path
 
-EVERY, MOST_SECONDS = 2, 45
+EVERY, MOST_SECONDS = 2, 900
 FIRST = "proofs-first.json.gz"
 # Callers read contracts, so whether these stay the same decides the most. They come first.
 WANTED = ("contracts", "below", "layouts", "records", "typing", "rti", "rtc", "theorem", "linked-theorem")

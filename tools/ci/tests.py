@@ -284,7 +284,7 @@ def main(part, parts, *words):
     names.write_text("\n".join(targets), encoding="utf-8")
     events.write_bytes(b"")  # Bazel may be killed before it writes any, and an earlier one may have left some
     verb = "test" if "PASSED" in targets.values() else "build"  # since `bazel test` fails if it finds no test to run
-    command = ["bazelisk", verb, "--noshow_progress", f"--target_pattern_file={names}", f"--build_event_json_file={events}"]
+    command = ["bazelisk", verb, "--noshow_progress", "--experimental_ui_max_stdouterr_bytes=-1", f"--target_pattern_file={names}", f"--build_event_json_file={events}"]
     command.append(f"--profile={Path(f'profile-{part}.gz').resolve()}")  # where the time went, for chrome://tracing
     if NOT_RUN in targets.values():
         command.append("--test_tag_filters=-needs_processor")
@@ -296,7 +296,7 @@ def main(part, parts, *words):
         command += [*EVERYTHING, *how]
     command += options
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
-    watch = None if named else proof_costs.Watch(RATTLE)
+    watch = proof_costs.Watch(RATTLE)
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
     Path("first.json" if is_first else f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")

@@ -149,7 +149,7 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
         arguments = [common] + arguments,
         inputs = depset(inputs + [logic.hashes], transitive = [logic.sources]),
         outputs = [output] + other_outputs,
-        env = MALLOC_TUNING,
+        env = MALLOC_TUNING | {"RATTLED_SAYS_WHAT_IT_HANDS_OVER": "1"},
         execution_requirements = reserved,
         mnemonic = "Rattle" + step.title().replace("-", ""),
         progress_message = "Checking the %s of %%{label}" % step,
