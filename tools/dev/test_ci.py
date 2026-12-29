@@ -1441,14 +1441,24 @@ esac
             self.assertEqual(inputs("antt"), antt)
             self.assertEqual(inputs("image"), image)
             self.assertNotEqual(inputs(""), compiler)
+            compiler = inputs("")
+            edit("antt/lib/README.md")
+            self.assertEqual(inputs("antt"), antt)
+            self.assertEqual(inputs("image"), image)
+            self.assertEqual(inputs(""), compiler)
             link.unlink()
             link.symlink_to("../../other/lib")
             edit("other/lib/first.antt")
-            for kind in ("image", "antt"):
+            for kind in ("", "image", "antt"):
                 done = subprocess.run([CI / "compiler-inputs", kind], cwd=folder, capture_output=True)
                 self.assertNotEqual(done.returncode, 0)
                 self.assertFalse(done.stdout)
                 self.assertIn(b"rattle/antt/lib", done.stderr)
+            link.unlink()
+            link.parent.rmdir()
+            link.parent.symlink_to("../other")
+            edit("other/lib/second.antt")
+            self.assertNotEqual(subprocess.run([CI / "compiler-inputs", "antt"], cwd=folder, capture_output=True).returncode, 0)
 
             for args in (["annt"], ["image", "antt"]):
                 done = subprocess.run([CI / "compiler-inputs", *args], cwd=folder, capture_output=True)

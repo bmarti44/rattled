@@ -22,18 +22,21 @@ tools=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
 paths=(.cargo antt x86-model rattle)
 left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/bootstrap/seed$|rattle/(.*/)?tests/|.*\.md$'
-selector=
-if [ "${1:-}" = image ] || [ "${1:-}" = antt ]; then
-  # antt_src.bzl uses the parent of the link's destination to find AnTT. Count the link itself here.
-  # Following it below would also count the library's proofs, which neither Rust build reads.
-  selector=$(git ls-tree HEAD -- rattle/antt/lib)
-  if [ "$selector" ]; then
-    expected=$(printf %s ../../antt/lib | git hash-object --stdin)
-    if [[ $selector != "120000 blob $expected"$'\t'rattle/antt/lib || $(git cat-file -t HEAD:antt/lib) != tree ]]; then
-      echo "error: rattle/antt/lib must point to the library in the AnTT checkout whose sources we count" >&2
-      exit 1
-    fi
+# antt_src.bzl uses the parent of the link's destination to find AnTT. Count the link itself here.
+# Its destination is already under antt. The full key reads the library there, except for documentation.
+# Neither Rust build reads its proofs.
+selector=$(git ls-tree HEAD -- rattle/antt/lib)
+if [ "$selector" ]; then
+  expected=$(printf %s ../../antt/lib | git hash-object --stdin)
+  if [[ $selector != "120000 blob $expected"$'\t'rattle/antt/lib || $(git cat-file -t HEAD:antt/lib) != tree ]]; then
+    echo "error: rattle/antt/lib must point to the library in the AnTT checkout whose sources we count" >&2
+    exit 1
   fi
+elif [[ $(git ls-tree HEAD -- rattle/antt) == "120000 "* ]]; then
+  echo "error: rattle/antt can't be a symbolic link" >&2
+  exit 1
+fi
+if [ "${1:-}" = image ] || [ "${1:-}" = antt ]; then
   paths=(.cargo antt)
   if [ "$1" = image ]; then
     paths+=(rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
@@ -44,6 +47,7 @@ fi
 # antt-elab/build.rs stamps everything under src and prelude, whatever the extension.
 files=$(git -c core.quotePath=false ls-tree -r HEAD -- "${paths[@]}" |
   LEFT_OUT="$left_out" awk -F '\t' '
+    $2 == "rattle/antt/lib" { next }
     $2 ~ /^antt\/(crates|kernels)\/.*\/(src|prelude)\// || $2 !~ ("^(" ENVIRON["LEFT_OUT"] ")")')
 {
   echo "$files"
