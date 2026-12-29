@@ -14,6 +14,9 @@
 # With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
 # machine of our own. It has a runner with that label for each of these four jobs. tools/ci/own-machine
 # sets it up, anew for each run.
+#
+# With `checked_by`, main's published compiler checks the named targets, and the commit's own isn't built. That is a quick
+# answer for an author and no evidence. tools/ci/fixed_compiler.py says what it leaves open.
 
 name: Tests
 
@@ -25,6 +28,9 @@ on:
         default: ""
       machine:
         description: The label of a large machine of our own, if not GitHub's
+        default: ""
+      checked_by:
+        description: main, if main's compiler is to check the proofs of the named targets. That is no evidence
         default: ""
 
 permissions:
@@ -49,6 +55,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.checked_by && '0' || '1' }} # to find main's commit below this one, and what changed since
 
       - if: ${{ !inputs.machine }}
         run: tools/ci/make-room 32
@@ -57,15 +64,22 @@ jobs:
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
+          CHECKED_BY: ${{ inputs.checked_by }}
         run: |
           image=$(tools/ci/compiler-inputs image)
           printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt=antt-$image" >> "$GITHUB_OUTPUT"
-          tools/ci/get-compiler . trial
+          if [ "$CHECKED_BY" = main ]; then
+            tools/ci/fixed_compiler.py get
+            tools/ci/earlier.py "antt-$image" rattle/build || true
+          else
+            tools/ci/get-compiler . trial
+          fi
           [ ! -f rattle/build/antt ] || echo "has_antt=true" >> "$GITHUB_OUTPUT"
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Later runs find these by their names, which have a hash of the sources.
       - name: Keep this commit's compiler
+        if: ${{ !steps.build.outputs.checked_by }} # not main's, which would get this commit's name
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ steps.build.outputs.name }}
@@ -101,6 +115,7 @@ jobs:
       - name: Test
         env:
           TARGETS: ${{ inputs.targets }}
+          CHECKED_BY: ${{ steps.build.outputs.checked_by }}
         run: |
           # What the compiler's build left goes, so that Bazel has the room, and finds a checkout with only these files more.
           git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt -e '/rattle/build/checked*'
@@ -110,12 +125,19 @@ jobs:
           read -rd '' -a targets <<< "$TARGETS" || true
           tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
 
+      - name: Say which theorems main's compiler checked
+        if: ${{ always() && steps.build.outputs.checked_by }}
+        env:
+          CHECKED_BY: ${{ steps.build.outputs.checked_by }}
+        run: tools/ci/fixed_compiler.py report "$CHECKED_BY"
+
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: part-1
           path: |
+            checked-by.txt
             results-*.json
             part-*.json
             profile-*.gz
