@@ -88,8 +88,13 @@ impl Cache {
     pub fn open() -> (Self, Option<String>) {
         match try_to_open() {
             Ok(cache) => (cache, None),
-            Err(reason) => (Cache::new(None, 0, String::new()), Some(reason)),
+            Err(reason) => (Cache::empty(), Some(reason)),
         }
+    }
+
+    /// Builds each crate from source without reading or writing the cache.
+    pub fn empty() -> Self {
+        Cache::new(None, 0, String::new())
     }
 
     fn new(home: Option<Home>, compiler: u64, stem: String) -> Self {

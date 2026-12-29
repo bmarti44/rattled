@@ -146,7 +146,7 @@ all_end() {
 
 # How often a build ran, by what it said.
 runs() {
-    echo $((1 + $(grep -c 'this build ran' "$1.said" || true)))
+    awk '/this build ran/ { extra += /this build ran three times/ ? 2 : 1 } END { print 1 + extra }' "$1.said"
 }
 
 # What a build said, but for that.
@@ -215,10 +215,10 @@ check() {
     diff <(said with) <(said without) || fail 'it says something else than without a cache'
     [[ $(does with) == "$(does without)" ]] || fail "its program gives $(does with), and without a cache $(does without)"
 
-    if [[ $times == 2 ]]; then
-        [[ ! -f with ]] || cmp with without || fail 'the second run gives another program than a build without a cache'
-    elif [[ -f with ]]; then
+    if [[ -f with || -f fresh ]]; then
         cmp with fresh || fail 'it gives another program than with an empty cache'
+    fi
+    if [[ $times == 1 && -f with ]]; then
         [[ -z $(comm -23 <(contents empty) <(contents kept)) ]] || fail 'its files are others than with an empty cache'
     fi
 }
@@ -376,16 +376,19 @@ mistakes() {
         title='a module that nobody may read'; chmod 000 part.rt; at[low.path]=/dev/null; check 1
         title='one that can be read again'; chmod 644 part.rt; at[low.path]=part.rt; check 1
     fi
-    title='no main'; at[app.main]=other; check 2 app
+    title='no main'; at[app.main]=other; check 3 app
     title='main is there again'; at[app.main]=main; check 1 app
 
     # No code uses it, and only the backend refuses it. By itself its crate can't be made, and all together can.
     for crate in low mid up; do
         title="a function in $crate that can't be compiled"
         at[$crate.more]='pub fn large(n: usize) -> u8 { let all = [[1u8; 1 << 40]; 1 << 30]; all[n][n] }'
+        # If a lower crate came from the cache, try from source first. Only the joined build omits the function.
+        if [[ $crate == low ]]; then check 2; else check 3; fi
+        grep -q "this build ran .*$crate::large" with.said || fail "it doesn't say why it ran again"
+        cmp with without || fail 'the joined build gives another program than without a cache'
         check 2
-        grep -q "this build ran a second time.*$crate::large" with.said || fail "it doesn't say why it ran twice"
-        check 2
+        cmp with without || fail 'the joined build gives another program than without a cache'
         title="the function in $crate is gone"; at[$crate.more]=; check 1 app low mid up
     done
 }
@@ -712,12 +715,13 @@ damage() {
             sign "$(list_of low)"
             run kept with --disk-cache=on
             times=$(runs with)
-            if [[ $times == 1 ]]; then
-                cmp with fresh || fail 'a build that saw no damage gives another program'
-            else
+            cmp with fresh || fail 'damage changes the program from what an empty cache gives'
+            [[ $(does with) == "$(does without)" ]] || fail 'it does something else than without a cache'
+            if [[ $times == 2 ]]; then
                 twice=$((twice + 1))
-                cmp with without || fail 'the second run gives another program than a build without a cache'
                 [[ -z $(lists kept) ]] || fail 'the lists of a build that ran twice are still there'
+            elif [[ $times != 1 ]]; then
+                fail "it ran $times times"
             fi
             diff <(said with) <(said without) || fail 'damage shows as something else'
         done
@@ -739,19 +743,25 @@ damage() {
         at[app.private]=$((${at[app.private]} + 1))
         sources
         run kept with --disk-cache=on
+        rm -rf empty
+        mkdir empty
+        run empty fresh --disk-cache=on
         run empty without --disk-cache=off
         [[ $(runs with) == 2 ]] || fail 'it took a file that fits to nothing'
-        cmp with without || fail 'the second run gives another program than a build without a cache'
+        cmp with fresh || fail 'an older file changes the program from what an empty cache gives'
+        [[ $(does with) == "$(does without)" ]] || fail 'it does something else than without a cache'
     done
     title='after the damage'; rm -rf kept/.cache; check 1 app low mid up
 }
 
 # Notes come once, also if the first run had them too.
 notes() {
+    local previous=${at[app.private]}
     title='a note'
     at[low.more]='pub fn deep<T: Copy>(n: u8, it: T) -> u8 { if n == 0 { 0 } else { deep(n - 1, (it, it)) } }
 pub fn dive(n: u8) -> u8 { deep(n, n) }'
-    options=(--notes)
+    # The joined build must reach the function too, so all three builds have its note.
+    at[app.private]='low::dive(1)' options=(--notes)
     sources
     rm -rf kept/.cache
     run kept with --disk-cache=on
@@ -765,8 +775,9 @@ pub fn dive(n: u8) -> u8 { deep(n, n) }'
     run kept with --disk-cache=on
     run kept without --disk-cache=off
     [[ $(runs with) == 2 ]] || fail 'the damage was not seen'
+    diff <(said with) first.said || fail 'on a retry its notes differ from those with an empty cache'
     diff <(said with) <(said without) || fail 'the notes of the first run are there too'
-    options=() at[low.more]=
+    options=() at[low.more]= at[app.private]=$previous
 }
 
 # Several builds of the same crates at once, each to a path of its own.
@@ -784,7 +795,9 @@ at_once() {
         run empty without --disk-cache=off
         for it in 1 2 3 4; do
             [[ $(< with$it.status) == 0 ]] || { cat with$it.said; fail 'one of them failed'; }
-            cmp -s with$it fresh || { [[ $(runs with$it) == 2 ]] && cmp with$it without; } || fail 'one of them gave another program'
+            [[ $(runs with$it) -le 2 ]] || fail 'one of them ran more than twice'
+            cmp with$it fresh || fail 'one of them gave another program'
+            [[ $(does with$it) == "$(does without)" ]] || fail 'one does something else than without a cache'
         done
         check 1 any
         check 1
@@ -807,7 +820,9 @@ emptied() {
         rm -rf $crates/* || true
         all_end
         [[ $(< with.status) == 0 ]] || fail 'it fails'
-        cmp -s with fresh || cmp with without || fail 'it gives another program'
+        [[ $(runs with) -le 2 ]] || fail 'it ran more than twice'
+        cmp with fresh || fail 'it gives another program than with an empty cache'
+        [[ $(does with) == "$(does without)" ]] || fail 'it does something else than without a cache'
         check 1 any
     done
 }
@@ -871,7 +886,7 @@ cleaning() {
     check 2 app low mid up
     [[ $(< with.status) != 0 && $(grep -c 'with the same error' with.said) == 1 ]] || fail 'both links should fail alike'
     [[ ! -e $old ]] || fail 'a failed link leaves more than 5 GiB'
-    check 2
+    check 3
     at[app.main]=main
     check 1 app
 }

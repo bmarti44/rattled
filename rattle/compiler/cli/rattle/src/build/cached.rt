@@ -8,8 +8,9 @@
 //! depend on crates below that have to be made anew, so the build goes in rounds: each one makes the crates that certainly
 //! have to be made, and shows what that means for the ones above them.
 //!
-//! The files may be to blame for an error. So after any but a mistake in a source, the program is made once more without
-//! them. The kind of the error tells which it is, and not its words.
+//! The files may be to blame for an error. So after any but a mistake in a source, try again without them. Make each
+//! crate by itself as before, so that a damaged file can't change the program's bytes. Only if that fails even from
+//! source do the crates share an object, as a function that nothing uses may be impossible to compile by itself.
 
 use super::crates::{self, Crate};
 use super::jobs::{Compiled, Failure};
@@ -48,14 +49,43 @@ pub fn build(
     let options = arguments.options_for_code();
     let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
 
-    let error = match build_over(arguments, listed, &places, &cache, pool, started, most_threads) {
+    let (error, took_files) = match build_over(arguments, listed, &places, &cache, pool, started, most_threads) {
         Ok(()) => return Ok(()),
-        Err(Failure::Mistake(error)) => return Err(error),
-        Err(Failure::Other(error)) => error,
+        Err((Failure::Mistake(error), _)) => return Err(error),
+        Err((Failure::Other(error), took_files)) => (error, took_files),
     };
-    let outcome = super::build_afresh(arguments, pool, started, most_threads);
-    let noted = note_second_run(&outcome, &error, &places, &cache);
+    let mut separate_error = None;
+    let outcome = if took_files {
+        match from_sources(arguments, pool, started, most_threads) {
+            Ok(()) => Ok(()),
+            Err(Failure::Mistake(error)) => Err(error),
+            Err(Failure::Other(error)) => {
+                separate_error = Some(error);
+                super::build_afresh(arguments, pool, started, most_threads)
+            }
+        }
+    } else {
+        super::build_afresh(arguments, pool, started, most_threads)
+    };
+    let noted = note_retries(&outcome, &error, separate_error.as_deref(), &places, &cache);
     outcome.and(noted)
+}
+
+/// Compile the crates separately again. Nothing comes from the failed attempt, and this one publishes no files.
+#[never_panics]
+#[unconfined]
+fn from_sources(
+    arguments: &Arguments<'_>,
+    pool: &Pool,
+    started: &Started,
+    most_threads: usize,
+) -> Result<(), Failure> {
+    let mut listed = crates::parse(&arguments.inputs, arguments)?;
+    crates::separate(&mut listed);
+    let cache = Cache::empty();
+    let options = arguments.options_for_code();
+    let places = pool.map(&listed, |it| look_at(it, &listed, &options, arguments, &cache, pool));
+    build_over(arguments, listed, &places, &cache, pool, started, most_threads).map_err(|it| it.0)
 }
 
 /// What is known of a crate before the first round.
@@ -82,17 +112,27 @@ fn look_at(
     Ok(Place::Source(Package::new(it, listed, options, arguments.limits, cache, pool)))
 }
 
-/// Unless both runs ended in the same error, the files were to blame. Then no later build takes them.
+/// Unless all runs ended in the same error, no later build takes the files.
 #[never_panics]
 #[unconfined]
-fn note_second_run(
+fn note_retries(
     outcome: &Result<(), String>,
     error: &str,
+    separate_error: Option<&str>,
     places: &[Result<Place, String>],
     cache: &Cache,
 ) -> Result<(), String> {
-    if matches!(outcome, Err(again) if again.as_str() == error) {
-        return disk::note("this build ran twice, the second time without the disk cache, with the same error");
+    let same = matches!(outcome, Err(again) if again.as_str() == error)
+        && !matches!(separate_error, Some(again) if again != error);
+    let how = if separate_error.is_some() {
+        "three times, the last two without the disk cache and the last with all crates together"
+    } else if same {
+        "twice, the second time without the disk cache"
+    } else {
+        "a second time, without the disk cache"
+    };
+    if same {
+        return disk::note(&format!("this build ran {how}, with the same error"));
     }
     for place in places {
         if let Ok(Place::Source(package)) = place {
@@ -101,7 +141,7 @@ fn note_second_run(
     }
     let first = error.lines().next().unwrap_or(error);
     let first = first.strip_prefix("error: ").unwrap_or(first);
-    disk::note(&format!("this build ran a second time, without the disk cache, after this error: {first}"))
+    disk::note(&format!("this build ran {how}, after this error: {first}"))
 }
 
 /// The crates of a build, and what is there of them.
@@ -115,6 +155,7 @@ struct Crates<'a> {
     shown: Vec<Option<u64>>,
 }
 
+/// A failure also says whether the build took a crate from the cache. If it took none, it already tried each source.
 #[never_panics]
 #[unconfined]
 fn build_over<'a>(
@@ -125,7 +166,7 @@ fn build_over<'a>(
     pool: &Pool,
     started: &Started,
     most_threads: usize,
-) -> Result<(), Failure> {
+) -> Result<(), (Failure, bool)> {
     let (mut built, mut given, mut shown) = (Vec::new(), Vec::new(), Vec::new());
     let mut crates = Vec::new();
     for (mut it, place) in listed.into_iter().zip(places) {
@@ -140,7 +181,7 @@ fn build_over<'a>(
                 built.push(package.found.as_ref().map(|found| it.built_at(&found.interface)));
                 shown.push(None);
             }
-            Err(error) => return Err(Failure::Other(error.clone())),
+            Err(error) => return Err((Failure::Other(error.clone()), false)),
         }
         crates.push(it);
     }
@@ -163,7 +204,7 @@ fn lend(
     pool: &Pool,
     started: &Started,
     most_threads: usize,
-) -> Result<(), Failure> {
+) -> Result<(), (Failure, bool)> {
     make(arguments, &*crates, cache, pool, &*started, most_threads)
 }
 
@@ -176,17 +217,20 @@ fn make<'a>(
     pool: &Pool,
     started: &'a Started,
     most_threads: usize,
-) -> Result<(), Failure> {
+) -> Result<(), (Failure, bool)> {
     let Generator::Quick(policy) = config::of(arguments).generator() else {
-        return Err(Failure::Other(String::from("error: internal: only a dev build has a disk cache")));
+        return Err((Failure::Other(String::from("error: internal: only a dev build has a disk cache")), false));
     };
     let mut schedule = Schedule::new(arguments.limits, arguments.effort(), arguments.level());
     schedule.let_grow(started, pool.threads(), most_threads);
 
     let mut rounds = Rounds::new(crates);
     schedule = rounds.run(schedule, pool);
+    let took_files = crates.listed.iter().any(|it| {
+        it.package.is_some() && rounds.fate_of(it.position) == Fate::Fits
+    });
     if let Some(failure) = rounds.take_failure() {
-        return Err(failure);
+        return Err((failure, took_files));
     }
     schedule.leave(pool);
     // However little source was compiled, the link may read much code.
@@ -195,7 +239,7 @@ fn make<'a>(
     let outcome = rounds.link(arguments, policy, cache, pool);
     // Each crate publishes its files as soon as it has its object. Another crate or the link may still fail.
     cache.clean();
-    outcome.map_err(|error| Failure::Other(error))
+    outcome.map_err(|error| (Failure::Other(error), took_files))
 }
 
 /// What is known of whether a crate's files fit.
