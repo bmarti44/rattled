@@ -116,7 +116,6 @@ pub async fn check_after_loading(
 fn differ(held: &CheckOptions, job: &CheckOptions) -> Option<&'static str> {
     let CheckOptions {
         // ---- a job's own: whoever asks one of these asks the options in hand
-        cache: _,
         passes: _,
         keeps_records: _,
         keeps_files: _,
@@ -131,7 +130,9 @@ fn differ(held: &CheckOptions, job: &CheckOptions) -> Option<&'static str> {
         no_advice: _,
         // (what it shows is the job's; that it writes an interface is settled as the check begins)
         carry,
-        // (compared by their sums, see `takes`)
+        // The cache the job writes can move. The graph still has the old lookup
+        // order and name filters. Only the interfaces have sums (see `takes`).
+        cache,
         cache_below,
         // ---- and these have to be equal
         limits,
@@ -186,13 +187,61 @@ fn differ(held: &CheckOptions, job: &CheckOptions) -> Option<&'static str> {
             kernel.map(|it| it.name) != held.kernel.map(|it| it.name),
         ),
         ("output", interface(carry) != interface(&held.carry)),
+        ("use of a cache", cache.is_some() != held.cache.is_some()),
         (
             "number of lower steps",
             cache_below.len() != held.cache_below.len(),
         ),
+        (
+            "lower steps",
+            cache_below.iter().zip(&held.cache_below).any(|(a, b)| {
+                a.dir.as_os_str() != b.dir.as_os_str()
+                    || a.modules != b.modules
+                    || a.under != b.under
+                    || a.archive.is_some() != b.archive.is_some()
+            }),
+        ),
         ("wish to be told more", is_asked),
     ];
     all.into_iter().find(|it| it.1).map(|it| it.0)
+}
+
+#[test]
+fn only_the_output_cache_can_move() {
+    use crate::session::{Below, Cache};
+
+    let below = |name: &str| Below {
+        dir: name.into(),
+        modules: ["Lib".into()].into(),
+        under: vec!["Lib.".into()],
+        archive: None,
+    };
+    let held = CheckOptions {
+        session_wanted: false,
+        cache: Some(Cache {
+            dir: "loading".into(),
+            threads: 0,
+        }),
+        cache_below: vec![below("one"), below("two")],
+        ..CheckOptions::on(antt_terms::StackBudget::UNLIMITED)
+    };
+    let mut job = held.clone();
+    job.cache = Some(Cache {
+        dir: "output".into(),
+        threads: 2,
+    });
+    assert_eq!(differ(&held, &job), None);
+    let mut changed = job.clone();
+    changed.cache_below.swap(0, 1);
+    assert_eq!(differ(&held, &changed), Some("lower steps"));
+    let mut changed = job.clone();
+    changed.cache_below[0].modules.clear();
+    assert_eq!(differ(&held, &changed), Some("lower steps"));
+    let mut changed = job.clone();
+    changed.cache_below[0].under.clear();
+    assert_eq!(differ(&held, &changed), Some("lower steps"));
+    job.cache = None;
+    assert_eq!(differ(&held, &job), Some("use of a cache"));
 }
 
 impl<'a> Checking<'a, '_> {
