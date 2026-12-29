@@ -5,8 +5,8 @@
 # Checks what a session does with the cache on the disk. With `--disk-cache=on` it has its crates kept there while nothing is
 # edited, so that the next new process finds them. Past its limit of memory, a new process makes each of its builds. After
 # each edit it has to answer once, with what a new process without a cache says, and with a program that does the same. How
-# many processes it starts is counted, since one too many would hide what a case looks for. The last argument is `within` or
-# `past`.
+# many processes it starts is counted, since one too many would hide what a case looks for. The last argument is `within`,
+# `first` or `past`.
 source "$(dirname "$0")/kept_crates.sh"
 
 starts=0 input= output= server= counter= way=--watch
@@ -226,6 +226,153 @@ says_once() {
 all_kept() {
     title="a new process after $title"
     check 1
+}
+
+# When a process has answered first, a session that waits for a line leaves its program alone until then. Compare the
+# bytes too. On a Mac the name of the program is in it.
+from_disk() {
+    local program_name=with
+    rm -rf empty
+    mkdir empty
+    run empty fresh --disk-cache=on
+    cmp with fresh || fail 'the first program differs from one built with an empty cache'
+    [[ $(runs with) == "$1" ]] || fail "its first build ran $(runs with) times"
+}
+
+first_answer() {
+    local way=--incremental
+    title='fewer than half of the crates have files'
+    rm -rf kept/.cache
+    check 1 app low mid up
+    rm "$(list_of mid)" "$(list_of up)" "$(list_of app)"
+    begin "$way" --disk-cache=on
+    built
+    started 1
+    [[ $(saved) == low ]] || fail "it has already kept '$(saved)'"
+    end
+    [[ $(< with.status) == 0 ]] || fail 'it failed at the end'
+    all_kept
+
+    title='exactly half of the crates have files'
+    rm "$(list_of up)" "$(list_of app)"
+    stems > before
+    begin "$way" --disk-cache=on
+    built
+    started 1
+    from_disk 1
+    stems > after
+    [[ $(written) == 'app up' ]] || fail "it wrote '$(written)' before the first answer"
+    end
+    all_kept
+
+    title='an edit while the session was away'
+    at[app.private]=7
+    stems > before
+    begin "$way" --disk-cache=on
+    built
+    started 1
+    from_disk 1
+    stems > after
+    [[ $(written) == app ]] || fail "it wrote '$(written)' before the first answer"
+    at[app.private]=8; rebuilt
+    started 0
+    end
+    all_kept
+
+    title='a damaged object before the first answer'
+    flip "$(file_of mid rts)" 0
+    sign "$(list_of mid)"
+    begin "$way" --disk-cache=on
+    built
+    started 1
+    from_disk 2
+    end
+    check 1 app low mid up
+
+    title='a mistake in the first text, and the same answer when the session takes over'
+    way=--watch at[mistake]=mid
+    begin "$way" --disk-cache=on
+    built
+    started 1
+    [[ ! -e with ]] || fail 'the mistake left a program'
+    at[mistake]= at[mid.private]=6; rebuilt
+    started 0
+    end TERM
+    check 1 mid
+}
+
+# Hold the session in its first build, however fast the machine is. The process reads the interface once for its sum.
+# With all crates in the cache it needs no interfaces for compilation. The session reads it next. Keep that read open
+# while edits and new processes have the usual file again.
+hold_build() {
+    rm -f reading
+    mv core.rti original.rti
+    mkfifo core.rti again.rti
+    begin --incremental --disk-cache=on "$@"
+    (
+        exec 3> core.rti
+        cat original.rti >&3
+        mv -f again.rti core.rti
+        exec 3>&-
+        exec 3> core.rti
+        mv -f original.rti core.rti
+        touch reading
+        while [[ ! -e go ]]; do sleep 0.01; done
+        if [[ $(< go) == on ]]; then cat core.rti >&3; fi
+    ) &
+    writer=$!
+    until_it test -e reading
+    if [[ ! -e reading ]]; then kill "$writer"; exit 1; fi
+    built
+    started 1
+}
+
+release_build() {
+    echo "$1" > next_step
+    mv next_step go
+    wait "$writer"
+    rm go
+}
+
+meanwhile() {
+    local way=--incremental signal writer limit
+    title='two edits while the session compiles everything'
+    hold_build
+    from_disk 1
+    at[app.private]=2; rebuilt
+    started 1
+    at[low.private]=6; rebuilt
+    started 1
+    release_build on
+    sleep 1
+    [[ $(answer 0.3) == none ]] || fail 'the session answered again'
+    at[app.private]=3; rebuilt
+    started 0
+    end
+    all_kept
+
+    for signal in '' INT KILL; do
+        title="the end during the first build, by ${signal:-the end of input}"
+        hold_build
+        if [[ -d /proc/self/task ]]; then limit=$(awk '/^VmHWM/ { print $2 * 1400 }' /proc/$server/status); fi
+        cp with first
+        end "$signal"
+        release_build stop
+        [[ -n $signal || $(< with.status) == 0 ]] || fail 'the end of input failed'
+        cmp with first || fail 'the program changed at the end'
+        all_kept
+    done
+
+    [[ -d /proc/self/task ]] || return 0
+    title='the session has room for itself, but not for another process too'
+    hold_build --session-memory="$limit"
+    at[app.private]=4; edit
+    echo >&"$input"
+    [[ $(answer 1) == none ]] || fail 'it answered while there was not enough room'
+    started 0
+    release_build on
+    built
+    end
 }
 
 # What a session keeps while nobody edits.
@@ -960,6 +1107,7 @@ many_files() {
 
 case ${!#} in
     within) pauses; in_vain; damaged; said_once; of_no_use; gone; long_program ;;
+    first) first_answer; meanwhile ;;
     past)
         past --watch empty
         past --watch full
@@ -972,7 +1120,7 @@ case ${!#} in
         replaced
         many_files
         ;;
-    *) echo 'the last argument is within or past'; exit 1 ;;
+    *) echo 'the last argument is within, first or past'; exit 1 ;;
 esac
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"
