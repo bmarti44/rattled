@@ -417,10 +417,12 @@ def compare(folder):
         codes = {side[step]["status"] for side, step in steps if step in side}
         unread = "bazelisk query" in {*old, *new}
         whole = targets[0] == targets[1] and targets[0] and unread == ("unread" in project)
-        if result.get("again") == NOT_ALL:
+        unrun = set()
+        if result.get("again") in (NOT_ALL, LACKS):
             # Bazel lists even the tests it was unable to run. A previous pass mustn't hide an incomplete retry.
             tests = set(result["kept"]["PASSED"]) - set(idle)
-            if any(first.get(label, {}).get("status") not in ("PASSED", "FLAKY", *FAILED) for label in tests):
+            unrun = {label for label in tests if first.get(label, {}).get("status") not in ("PASSED", "FLAKY", *FAILED)}
+            if unrun:
                 whole = False
         if NOT_THERE in {*old, *new} or not whole or codes - {*ENDED}:
             kind, only, good = "not finished", [], [set(), set()]
@@ -430,7 +432,7 @@ def compare(folder):
         # Each run has to show these, so a build that broke off isn't enough, nor what was kept if this run built it again.
         asked = {*project.get("mended", []), *project.get("avx512", []), *result.get(UNPATCHED, [])} - {*idle}
         shown = {label for label, target in (first or old).items() if target["status"] in GOOD}
-        hurt = sorted(asked - shown) if kind != "not finished" else []
+        hurt = sorted(asked - shown if kind != "not finished" else asked & unrun)
         # Code of ours that is wrong only now and then looks like this, and so does a test that needs a patch.
         chances = [{label for label in side if side[label]["status"] == "FLAKY"} for side in (first, new)]
         passed = {label for word in GOOD for label in result.get("kept", {}).get(word, [])}
@@ -448,6 +450,7 @@ def compare(folder):
             wrong += [f"    {side}: {it[NOT_THERE]['status']}" for side, it in zip(SIDES, (old, new)) if NOT_THERE in it]
             wrong += [f"    lost, and not in the list: {label}" for label in lost]
             wrong += [f"    not right with upstream's compiler and the patch: {label}" for label in hurt]
+            wrong += [f"    no test result on retry with upstream's compiler: {label}" for label in sorted(unrun - asked)]
             wrong += [f"    passed without running all of its tests: {label}" for label in silent]
             wrong += [
                 f"    without AVX-512, it has to pass and say as often with both compilers that it didn't run: {label}"
@@ -456,7 +459,8 @@ def compare(folder):
             wrong += [
                 f"    failed now and then, {side}: {label}" for side, labels in zip(SIDES, chances) for label in sorted(labels)
             ]
-        ours.update(errors(new) - errors(old))
+        # The kept pass in old may have replaced a failure and its log from this run.
+        ours.update(errors(new) - errors({label: result for label, result in first.items() if label not in idle}))
         twice += [f"{name}: {side}" for side, result in zip(SIDES, (old, new)) if TWICE in result]
         by_chance += [f"{name}: {side}: {label}" for side, labels in zip(SIDES, chances) for label in sorted(labels)]
     kinds["errors that only our compiler gives, with the number of projects"] = [

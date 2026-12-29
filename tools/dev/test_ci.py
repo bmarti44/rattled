@@ -714,6 +714,25 @@ class Scripts(unittest.TestCase):
             self.assertEqual("1 not run: no AVX-512 on that machine\n    x/y: //a:v4" in said.getvalue(), lacks)
             self.assertIn(f"x/y: upstream {'1 of 1' if lacks else '2 of 2'} good", said.getvalue())
 
+    def test_a_retry_of_another_test_in_a_project_that_needs_avx512(self):
+        project = {"repository": "x/y", "commit": "c", "avx512": ["//a:v4"]}
+        kept = {"commit": "c", "runs": ["7"], "BUILT": [], "PASSED": ["//a:v4", "//a:test"], "whole": True, "seconds": [1, 1]}
+        idle = {"//a:v4": {"status": "PASSED", projects.NOT_RUN: 1}}
+        for status in "PASSED", "NO RESULT", "FAILED_TO_BUILD", "FAILED":
+            with (
+                self.subTest(status=status),
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(projects, "HERE", Path(folder)),
+                mock.patch.object(projects, "features", return_value=set()),
+            ):
+                bad = {"status": status, "log": ["error: present with both compilers"]}
+                upstream = {**idle, "//a:test": bad}
+                ours = {**idle, "//a:test": bad if status == "FAILED" else {"status": "PASSED"}}
+                same, said = self.compared(folder, project, kept, upstream, ours)
+                self.assertIs(same, status == "PASSED")
+                self.assertEqual("no test result on retry" in said, status in ("NO RESULT", "FAILED_TO_BUILD"))
+                self.assertNotIn("present with both compilers", said)
+
     def test_which_targets_of_other_projects_are_known(self):
         now = {label: {"status": status} for label, status in (("//a:b", "BUILT"), ("//a:c", "PASSED"), ("//a:d", "BUILT"))}
         cases = [("c", False, False, ["//a:b"]), ("d", False, False, []), ("c", True, False, []), ("c", False, True, [])]
