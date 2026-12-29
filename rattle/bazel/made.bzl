@@ -6,11 +6,22 @@
 A crate `core` has core.interface, core.codegen-interface and core.contracts with the files beside it, as the steps of those
 names write them. With `theorems` it also has core.theorem, core.contracts.records and what antt checked for the contracts and
 the theorem, so that a script can go on from there with an edited crate. The script then waits for the whole proof,
-including the separate type check of a sliced crate.
+including the separate type check of a sliced crate. When the build took a target's sources in place of a crate's
+own, it puts the files it used under instead/CRATE for the script to edit.
 """
 
-load(":proofs.bzl", "ProofInfo")
+load(":proofs.bzl", "ProofInfo", "in_package")
 load(":rules.bzl", "CrateInfo")
+
+_Instead = provider(fields = ["files"])
+
+def _instead_impl(target, ctx):
+    # files_instead lays out a complete crate in the target's package, including its root (instead.bzl).
+    if ctx.rule.file.root.owner.package == target.label.package:
+        return [_Instead(files = [])]
+    return [_Instead(files = ctx.rule.files.srcs + ctx.rule.files.specs + ctx.rule.files.proofs)]
+
+_instead = aspect(implementation = _instead_impl)
 
 def _made_impl(ctx):
     links = []
@@ -29,6 +40,8 @@ def _made_impl(ctx):
         link(name + ".contracts.below", proof.passed_on)
         found = proof.layouts.to_list()
         if ctx.attr.theorems:
+            for file in crate[_Instead].files:
+                link("instead/%s/%s" % (name, in_package(file)), file)
             found += proof.theorems.to_list() + proof.all_records.to_list() + proof.all_caches.to_list()
             if proof.is_sliced:
                 found.append(proof.theorem)
@@ -40,7 +53,7 @@ def _made_impl(ctx):
 made = rule(
     implementation = _made_impl,
     attrs = {
-        "crates": attr.label_list(providers = [CrateInfo, ProofInfo]),
+        "crates": attr.label_list(aspects = [_instead], providers = [CrateInfo, ProofInfo]),
         "theorems": attr.bool(),
     },
 )

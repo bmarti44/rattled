@@ -26,6 +26,17 @@ cp -rL "$(dirname "$0")"/../../library/{access,alloc,arena,bump,core,global,heap
 cp -rL "$(dirname "$0")"/../library/promised "$(dirname "$0")"/../../examples/handout "$here"
 chmod -R u+w "$here"
 
+# The contracts were made with the target's sources. Keep the build file and tests, but replace the whole
+# crate's contents, including any omissions. In particular, ARM64's std gives another value for env::consts::ARCH.
+for folder in "$out"/instead/*; do
+    [[ -d $folder ]] || continue
+    crate=$here/${folder##*/}
+    [[ -f $crate/BUILD.bazel && -f $folder/src/lib.rt ]] || exit 1
+    rm -rf "$crate"/{src,specs,lemmas,proofs}
+    cp -rL "$folder"/* "$crate"
+    chmod -R u+w "$crate"
+done
+
 # A variant that changes a claim has to fail at its proof, and not at the test of what is claimed.
 for test in $(find "$here" -path '*/proofs/Guarantee.antt'); do
     rm "$test"
