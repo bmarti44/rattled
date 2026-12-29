@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""A trial: which steps of the ARM64 jobs have the same command and the same inputs in another job of the same run.
+"""A trial: which target of the ARM64 jobs needs which steps, and which steps are the same in two of them.
 
 Bazel lists each step with a key of its command and with its inputs, and runs none. From that this makes a key for all that a
 step depends on: the key of its command, and for each input its path and, if a step makes it, that step's own key. All lists
@@ -138,26 +138,6 @@ class Graph:
         return found
 
 
-def causes(one, other, path, known):
-    """Where the makings of a file in two graphs begin to differ: at a step's command, or at a file that only one has."""
-    if path in known:
-        return known[path]
-    known[path] = frozenset()
-    here, there = one.maker.get(path), other.maker.get(path)
-    if here is None or there is None:
-        found = frozenset() if here is there else frozenset({f"made in only one of the two: {path}"})
-    else:
-        mine, its = one.inputs(here), other.inputs(there)
-        found = {f"input in only one of the two: {it}" for it in mine ^ its}
-        if here["key"] != there["key"] and not found:
-            found.add(f"command: {here['kind']} {path}")
-        for it in mine & its:
-            if one.of(it) != other.of(it):
-                found |= causes(one, other, it, known)
-        found = frozenset(found)
-    known[path] = found
-    return found
-
 
 def rows():
     """The targets and options of each ARM64 job, as tests.yml has them."""
@@ -169,52 +149,41 @@ def rows():
 
 
 def main():
-    graphs = {}
-    for name, options, targets in (("tests", [], []), *rows()):
-        began = time.monotonic()
+    out = {}
+    for name, options, targets in rows():
         labels = tests.all_targets(targets)
-        query, answer = Path(f"{name}.query").resolve(), Path(f"{name}.pb").resolve()
+        query, answer, graph_file = (Path(f"{name}.{end}").resolve() for end in ("query", "pb", "dot"))
         query.write_text(f"deps(set({' '.join(labels)}))", encoding="utf-8")
-        command = ["bazelisk", "aquery", "--noshow_progress", "--keep_going", "--output=proto", "--include_param_files"]
-        with open(answer, "wb") as file:
-            done = subprocess.run([*command, *options, f"--query_file={query}"], cwd=tests.RATTLE, stdout=file)
-        print(name, len(labels), "targets, exit code", done.returncode, answer.stat().st_size >> 20, "MB", flush=True)
-        graphs[name] = graph = Graph(answer)
-        for action in graph.actions:
-            graph.whole(action)
-        about = f"{len(graph.actions)} steps, {len(graph.unmade)} generated files without a step"
-        print(" ", about, sorted(graph.unmade)[:5], f"{time.monotonic() - began:.0f} s", flush=True)
+        graph_form = ["--output=graph", "--nograph:factored", "--graph:node_limit=-1"]
+        for verb, form, file in (("aquery", ["--output=proto", "--include_param_files"], answer), ("cquery", graph_form, graph_file)):
+            command = ["bazelisk", verb, "--noshow_progress", "--keep_going", *form, *options, f"--query_file={query}"]
+            with open(file, "wb") as opened:
+                done = subprocess.run(command, cwd=tests.RATTLE, stdout=opened)
+            print(name, verb, len(labels), "targets, exit code", done.returncode, flush=True)
+        graph = Graph(answer)
+        timed = [it for it in graph.actions if it["kind"].startswith(("Rattle", "Antt", "TestRunner", "Rust", "Cargo"))]
+        for at, action in enumerate(timed):
+            action["at"] = at
+        near = {}
 
-    out = {"steps": {}, "causes": {}, "words": {}}
-    for name, graph in graphs.items():
-        found = out["steps"][name] = defaultdict(list)
-        for action in graph.actions:
-            if action["kind"].startswith(("Rattle", "Antt", "TestRunner", "Rust", "Cargo")):
-                found[f"{action['kind']} {graph.labels.get(action['target'])}"].append([graph.paths[action["main"]], action["whole"]])
-    for name, graph in graphs.items():
-        for other_name, other in graphs.items():
-            if name == other_name or name == "tests":
-                continue
-            known, found = {}, {}
-            numbered = out["causes"][f"{name} {other_name}"] = {"causes": [], "steps": found}
-            number = {}
-            for action in graph.actions:
-                path = graph.paths[action["main"]]
-                if not action["kind"].startswith(("Rattle", "Antt")) or path not in other.maker:
-                    continue
-                if action["whole"] == other.maker[path]["whole"]:
-                    continue
-                why = causes(graph, other, path, known)
-                direct = {it for it in graph.inputs(action) & other.inputs(other.maker[path]) if graph.of(it) != other.of(it)}
-                found[path] = [sorted(number.setdefault(it, len(number)) for it in why), sorted(direct)[:40]]
-            numbered["causes"] = list(number)
-            for it in number:
-                if it.startswith("command: "):
-                    path = it.split(" ", 2)[2]
-                    mine, its = graph.words(graph.maker[path]), other.words(other.maker[path])
-                    only = [[word[:300] for word in a if word not in set(b)][:20] for a, b in ((mine, its), (its, mine))]
-                    out["words"][f"{name} {other_name} {path}"] = only
-            print(name, "and", other_name, len(found), "steps of the same name differ, by", len(number), "causes", flush=True)
+        def nearest(path):
+            """The timed steps that a file comes from, through steps that take no time."""
+            if path not in near:
+                action = graph.maker.get(path)
+                near[path] = frozenset()
+                if action is not None:
+                    near[path] = frozenset([action["at"]]) if "at" in action else needs(action)
+            return near[path]
+
+        def needs(action):
+            if "needs" not in action:
+                action["needs"] = frozenset().union(*(nearest(path) for path in graph.inputs(action)))
+            return action["needs"]
+
+        edges = set(re.findall(r'"([^" ]+)[^"]*" -> "([^" ]+)[^"]*"', graph_file.read_text(encoding="utf-8")))
+        steps = [[it["kind"], graph.labels.get(it["target"]), graph.paths[it["main"]], graph.whole(it), sorted(needs(it))] for it in timed]
+        out[name] = {"targets": sorted(labels), "steps": steps, "edges": sorted(edges)}
+        print(" ", len(steps), "timed steps,", len(edges), "edges between targets", flush=True)
     with gzip.open("same-steps.json.gz", "wt", encoding="utf-8") as file:
         json.dump(out, file)
 

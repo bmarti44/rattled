@@ -1,7 +1,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 #
-# A trial: counts which steps of the ARM64 jobs another job of the same run does too. It runs none of them.
+# A trial: lists which target of the ARM64 jobs needs which steps. It runs none of them.
 
 name: Same steps, a trial
 
