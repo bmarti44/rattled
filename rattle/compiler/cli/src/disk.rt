@@ -1,8 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: `is_same_file` and `left_out_beside`, the target may need another file
-// than the linker's, but not in place of a joined one, the process may hold a file that it reads in parts, and a session may
-// have ended before its program is there.
+// than the linker's, but not in place of a joined one, the process may hold a file that it reads in parts, and only a
+// session gives its helper's program its last name.
 
 //! Reading inputs and writing outputs.
 
@@ -435,8 +435,7 @@ pub fn write_executable(path: &str, linked: &Rope) -> Result<(), String> {
     write_for_target(path, linked, false)
 }
 
-/// The same for a process that works for a session. If that has ended, someone may have made a newer program since, so then
-/// this one doesn't get its name.
+/// The same for a process that works for a session. Leave it under the partial name, even on success.
 #[unconfined]
 pub fn write_executable_for_session(path: &str, linked: &Rope) -> Result<(), String> {
     write_for_target(path, linked, true)
@@ -456,10 +455,15 @@ pub fn write_joined(path: &str, bytes: &Rope) -> Result<(), String> {
 
 #[unconfined]
 fn write_whole(path: &str, bytes: &Rope, asks_session: bool) -> Result<(), String> {
-    let (mut file, partial) = begin_executable(path)?;
+    let (mut file, partial, number) = begin_numbered(path)?;
     let mut outcome = write_rope(&mut file, bytes).map_err(|error| cannot("write", path, &error));
     if asks_session && outcome.is_ok() {
-        outcome = apart::say(Said::Naming).map_err(|error| cannot("name", path, &error));
+        outcome = file.metadata()
+            .and_then(|it| apart::say(Said::Ready(apart::Staged::of(number, &it))))
+            .map_err(|error| cannot("name", path, &error));
+        if outcome.is_ok() {
+            return Ok(());
+        }
     }
     end_executable(path, file, &partial, outcome)
 }
@@ -468,19 +472,30 @@ fn write_whole(path: &str, bytes: &Rope, asks_session: bool) -> Result<(), Strin
 /// whole, since an executable has no checksum.
 #[unconfined]
 pub fn begin_executable(path: &str) -> Result<(File, String), String> {
+    let (file, partial, _) = begin_numbered(path)?;
+    Ok((file, partial))
+}
+
+#[unconfined]
+fn begin_numbered(path: &str) -> Result<(File, String, u32), String> {
     if fs::metadata(path).is_ok_and(|old| !old.is_file()) {
         return Err(format!("error: {path} isn't a regular file"));
     }
 
     for number in 0..u32::MAX {
-        let partial = format!("{path}.{number}.partial");
+        let partial = numbered_path(path, number);
         match create_executable(&partial) {
-            Ok(file) => return Ok((file, partial)),
+            Ok(file) => return Ok((file, partial, number)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(cannot("create", &partial, &error)),
         }
     }
     Err(format!("error: every name for a partial {path} is taken"))
+}
+
+/// One writer's temporary name, also known to the session that started it.
+pub fn numbered_path(path: &str, number: u32) -> String {
+    format!("{path}.{number}.partial")
 }
 
 #[unconfined]
