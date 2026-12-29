@@ -640,6 +640,78 @@ END
     cmp with without || fail 'it kept the program from the wrong interface'
     rm early later other.rt other.rti other.rtc
 
+    # The saver needs no code of a dependency. The program is already running, so no
+    # version check at link time can catch a temporary replacement of its interfaces.
+    title='a save sees different interfaces after summing a built crate'
+    (
+        mkdir checking
+        cd checking
+        cp ../core.rt? .
+        mkdir home
+        echo '#![allow(unproved_code)] pub const ANSWER: u8 = 1;' > deep.rt
+        library deep core
+        echo '#![allow(unproved_code)] pub const ANSWER: u8 = 2;' > other.rt
+        "$rattle" interface --crate-name deep --interface core.rti --codegen-interface core.rtc \
+            --output other.rti --codegen-output other.rtc other.rt
+        ! cmp -s deep.rti other.rti || exit 1
+        echo '#![allow(unproved_code)] pub fn answer() -> u8 { deep::ANSWER }' > chosen.rt
+        echo '#![allow(unproved_code)] fn main() -> u8 { chosen::answer() }' > app.rt
+        local inputs=(core=core.rti deep=deep.rti,core chosen=chosen.rt,core,deep app=app.rt,core,deep,chosen)
+        local compiler
+        compiler=$("$rattle" build --unproved --incremental --for-session=first:probe --crate-name app --output ignored \
+            "${inputs[@]}" | tr '\0' '\n' | sed -n 's/^compiler //p')
+        # Prime the source lookups. The first look at chosen.rt follows the cache key
+        # for deep. With one worker the next comes after the dependency was opened.
+        HOME=$PWD/home "$rattle" build --unproved --threads 1 --disk-cache=on --crate-name app --output result "${inputs[@]}"
+        [[ $(does result) == 1 && $(lists home | wc -l) -eq 2 ]] || exit 1
+        lists home | while read -r list; do head -c 16 "$list"; done > before
+        mv deep.rti initial.rti
+        mv deep.rtc initial.rtc
+        ln -s initial.rti deep.rti
+        ln -s initial.rtc deep.rtc
+        mv chosen.rt changed.rt
+        echo ' ' >> changed.rt
+        mkfifo chosen.rt later
+        HOME=$PWD/home python3 - "$rattle" "$compiler" "${inputs[@]}" << 'PY' &
+import subprocess, sys
+_, compiler, name, *crates = sys.argv
+command = [compiler, "build", "--unproved", "--incremental", "--threads=1", "--disk-cache=on",
+           "--for-session=save:" + name, "--crate-name", "app", "--output", "ignored", *crates]
+child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+try:
+    status = child.wait(timeout=45)
+    said, errors = child.stdout.read(), child.stderr.read()
+    if status or errors or b"saved" not in said.split(b"\0") or b"closed " in said:
+        raise SystemExit(f"the save did not finish: {status}, {said!r}, {errors!r}")
+finally:
+    child.kill()
+    child.wait()
+PY
+        reader=$!
+        (
+            exec 3> chosen.rt
+            ln -snf other.rti deep.rti
+            ln -snf other.rtc deep.rtc
+            mv -f later chosen.rt
+            cat changed.rt >&3
+            exec 3>&-
+            exec 3> chosen.rt
+            ln -snf initial.rti deep.rti
+            ln -snf initial.rtc deep.rtc
+            mv -f changed.rt chosen.rt
+            cat chosen.rt >&3
+        ) &
+        wait_for_writer "$!" "$reader"
+        wait "$reader"
+        lists home | while read -r list; do head -c 16 "$list"; done > after
+        HOME=$PWD/home "$rattle" build --unproved --disk-cache=on --crate-name app --output result "${inputs[@]}"
+        local status
+        status=$(does result)
+        [[ $status == 1 ]] || { echo "the build over the original files returned $status instead of 1"; exit 1; }
+        cmp -s before after || { echo 'the save published a crate over the temporary interfaces'; exit 1; }
+    )
+    rm -rf checking
+
     given=(core=core.rti) at[app.names]=$names
     title='without them'; check 1
 }
