@@ -609,7 +609,7 @@ for back in true "$move_back"; do
   keeps_nothing
   eval "$move_back"
 done
-without 'release=$(realpath "$build/release")' 'release=$build/release' "${runs_on[@]}"
+without 'release=$(realpath -- "$build/release")' 'release=$build/release' "${runs_on[@]}"
 script=release/lax during 'the same without its real path, and the link stays' "$move_there" true
 cmp -s clean.rest swapped.rest && wrong 'it should have gone by the library to which the link moved'
 eval "$move_back"
@@ -724,7 +724,7 @@ two
 [ "$(find "$kept" -mindepth 2 -maxdepth 2 -name state | wc -l)" = 2 ] || wrong 'two programs should have two keys'
 two
 [ "$(uniq two)" = 'took files: yes, made: 0' ] || wrong 'each should take all of its own files'
-without '"$(realpath "$program")" "${only' '"${only'
+without '"$(realpath -- "$program")" "${only' '"${only'
 rm -rf "${kept:?}"
 script=release/lax two
 [ "$(find "$kept" -mindepth 2 -maxdepth 2 -name state | wc -l)" = 1 ] || wrong 'without the path of the program both should have one key'

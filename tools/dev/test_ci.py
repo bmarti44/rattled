@@ -1759,6 +1759,18 @@ esac
                     hashes.add(subprocess.run(command, cwd=CI, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 6)
 
+    def test_the_release_cache_tests_still_find_each_rule_they_take_out(self):
+        rattle = CI.parents[1] / "rattle"
+        runner = (rattle / "rattle-run").read_text(encoding="utf-8")
+        tests = (rattle / "tests/release/kept.sh").read_text(encoding="utf-8")
+        # The first quoted word of each 'without' call is literal, or comes from one of these two arrays.
+        words = re.findall(r"""^ *(?:without |(?:rule|runs_on)=\()(['"])(.*?)\1""", tests, re.MULTILINE)
+        rules = [word for _, word in words if word not in ("${runs_on[@]}", "${rule[@]}")]
+        self.assertGreaterEqual(len(rules), 10)
+        for word in rules:
+            with self.subTest(word=word):
+                self.assertEqual(runner.count(word), 1)
+
     def test_a_release_that_does_not_work_changes_nothing(self):
         machine = "aarch64-macos" if sys.platform == "darwin" else f"{os.uname().machine}-linux"
         with tempfile.TemporaryDirectory() as folder:
