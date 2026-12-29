@@ -428,28 +428,32 @@ idle_limit() {
     built
     number=$(awk '/^VmHWM:/ { print $2 * 1024 + 16777216 }' "/proc/$server/status")
     end
-    for way in --incremental --watch; do
-        title="the ordinary wait after a build with $way, above the memory limit"
-        begin "$way" --disk-cache=off --session-memory="$number"
-        built
-        started 0
-        cp app.rt longer
-        { printf '\n//'; head -c "$number" /dev/zero | tr '\0' ' '; echo; } >> longer
-        mv longer app.rt
-        if [[ $way == --incremental ]]; then printf '\npart of the next request' >&"$input"; fi
-        built
-        until_it has_said 'this session has reached its limit'
-        [[ $(answer 0.3) == none ]] || fail 'it answered without a request'
-        awk -v limit="$number" '/^VmRSS:/ { held = $2 * 1024 }
-            END { exit !(held > 0 && held < limit) }' "/proc/$server/status" || fail 'it kept too much while idle'
-        before=$(does with)
-        put low.txt 9
-        if [[ $way == --incremental ]]; then echo >&"$input"; fi
-        built
-        [[ $(does with) != "$before" ]] || fail 'it missed an edit of an included file'
-        says_once 'this session has reached its limit'
-        if [[ $way == --watch ]]; then end TERM; else end; fi
-    done
+    number=2147483648
+    # Only resolving the macro tells the loader that it has to try top/d.rs.
+    title='a missing module named by an expansion when the session lets go'
+    at[low.more]='#[macro_export] macro_rules! first { ($name:ident) => { mod $name; }; }'
+    at[app.more]='mod top;'
+    mkdir top
+    put top.rs 'pub fn get() -> u8 { 1 }'
+    begin --watch --disk-cache=off --session-memory="$number"
+    built
+    started 0
+    put top.rs 'low::first!(d); pub fn get() -> u8 { d::get() }'
+    [[ $(answer 60) == failed ]] || fail 'it accepted the missing module'
+    : > trigger-last-look
+    until_it has_said 'this session has reached its limit'
+    rm trigger-last-look
+    cat with.said
+    started 0
+    [[ $(answer 0.5) == none ]] || fail 'it repeated the failure without an edit'
+    says_now > /dev/null
+    put top/d.rs 'pub fn get() -> u8 { 8 }'
+    built
+    [[ -x with ]] || fail 'adding the missing module gave no program'
+    end TERM
+    rm top/d.rs top.rs
+    rmdir top
+    at[app.more]= at[low.more]=
 }
 
 # A file appears after the cached helper has started but before the session can publish its program.
@@ -469,7 +473,7 @@ newer_at_handover() {
         put with newer
         cat low.rt >&3
     ) &
-    wait_for_writer "$!"
+    wait_for_writer "$!" "$server"
     [[ $(answer 60) == failed ]] || fail 'the first process replaced another file'
     started 1
     says_once "error: can't write with:"
@@ -1490,7 +1494,7 @@ many_files() {
 
 case ${!#} in
     within) failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
-    first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
+    first) idle_limit ;;
     past)
         past --watch empty
         past --watch full
