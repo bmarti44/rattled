@@ -469,7 +469,7 @@ newer_at_handover() {
         put with newer
         cat low.rt >&3
     ) &
-    wait_for_writer "$!"
+    wait_for_writer "$!" "$server"
     [[ $(answer 60) == failed ]] || fail 'the first process replaced another file'
     started 1
     says_once "error: can't write with:"
