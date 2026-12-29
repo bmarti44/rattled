@@ -119,7 +119,7 @@ runs 3 "" "$note" cached
 [ "$(inodes)" = "$before" ] || fails "--disk-cache=on: it made what it had"
 echo 'pub fn one() -> u8 { 2 }' > several/low/lib.rt
 runs 5 "" "$note" cached
-[ "$(comm -13 <(echo "$before") <(inodes) | wc -l)" = 1 ] || fails "--disk-cache=on: an edited body made more than its own crate"
+[ "$(comm -13 <(echo "$before") <(inodes) | wc -l)" -eq 1 ] || fails "--disk-cache=on: an edited body made more than its own crate"
 echo 'pub fn one() -> u8 { 255 }' > several/low/lib.rt
 runs 132 "" "$note
 panicked at several/middle.rt:1:22:
@@ -196,7 +196,16 @@ answers 3 "built, not proved"
 runs 9 "" "" ./built
 ends INT 130
 runs 9 "" "" ./built
-[ "$(wc -l < answers)" = 3 ] || fails "--watch: it answers more than once"
+[ "$(wc -l < answers)" -eq 3 ] || fails "--watch: it answers more than once"
+# The last new process kept the three crates when one() returned 2. Only that body has changed since then. The file
+# names in the cache must show that a process has already answered, before the first pause in this session.
+before=$(inodes)
+session --disk-cache=on
+answers 1 "built, not proved"
+runs 9 "" "" ./built
+[ "$(comm -13 <(echo "$before") <(inodes) | wc -l)" -eq 1 ] || fails "--watch: the first answer did not use the cache"
+ends TERM 143
+[ "$(wc -l < answers)" -eq 1 ] || fails "--watch: it answered again when the session took over"
 session --disk-cache=off --session-memory 1
 answers 1 "built, not proved"
 grep -q "a new process makes each build, from nothing, since the disk cache is off" said || fails "--watch: it takes no option"
