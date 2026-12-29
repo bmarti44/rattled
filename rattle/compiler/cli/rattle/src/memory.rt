@@ -14,7 +14,9 @@ use std::time::Duration;
 
 /// Whether this process has held more than it may. Only antt can measure that on each system, and what asks here can't call
 /// antt, so a thread of its own does.
+/// If the thread fails to start, dropping its copy must never panic, regardless of what the two atomics hold.
 #[derive(Clone, Drop)]
+#[total]
 pub struct Memory {
     limit: u64,
     is_over: Arc<AtomicBool>,
