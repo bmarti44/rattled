@@ -294,6 +294,39 @@ fn an_item_that_moved_to_another_piece_is_found_and_checked_there() {
     over_large(large(|_| None), None, "moved").unwrap();
 }
 
+/// The public body reaches a private item through a module that takes it directly. Both the piece and the
+/// item's value change. Each check over the earlier files has to give exactly the interface of a fresh one.
+#[test]
+fn the_interface_after_a_move_is_the_fresh_one() {
+    let make = |more: u32, number: u128| {
+        let mut module = large(|it| (it == 7).then_some(Term::Number(number)));
+        for it in 0..more {
+            module.define(&format!("more{it}"), natural(), Term::Number(0), false, it);
+        }
+        let mut project = project_of(module);
+        let mut middle = Module::default();
+        middle.take_level();
+        middle.define("first", natural(), own("n7"), false, NO_LOCATION);
+        project.add_module(&path(&["Middle"]), middle);
+        let mut public = Module::default();
+        public.take_level();
+        let first = Term::global(path(&["Middle"]), "first");
+        public.define("value", natural(), first, false, NO_LOCATION);
+        project.add_module(&path(&["Public"]), public);
+        project.export(&path(&["Public"]));
+        project
+    };
+    let mut interfaces = Vec::new();
+    for (more, number) in [(0, 7), (512, 7), (512, 8), (0, 7)] {
+        let fresh = format!("fresh-{}", interfaces.len());
+        let earlier = check(make(more, number), "reuse-after-move").unwrap();
+        assert!(earlier == check(make(more, number), &fresh).unwrap());
+        interfaces.push(earlier);
+    }
+    assert!(interfaces[1] != interfaces[2]);
+    assert!(interfaces[0] == interfaces[3]);
+}
+
 /// A process keeps the citation, which names the module, and the next check divides that otherwise.
 #[test]
 fn a_kept_definition_finds_an_item_that_moved() {
