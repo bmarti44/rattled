@@ -460,6 +460,9 @@ class Scripts(unittest.TestCase):
             (flaky, good, flaky, projects.NOT_ALL, False),
             ({**good, **ended}, good, good, projects.NOT_ALL, True),
             ({**good, **ended}, {}, good, projects.NOT_ALL, False),  # what was kept cannot hide a missing test on a retry
+            ({**good, **ended}, {"//a:b": {"status": "NO RESULT"}}, good, projects.NOT_ALL, False),
+            ({**good, **ended}, {"//a:b": {"status": "FAILED_TO_BUILD"}}, good, projects.NOT_ALL, False),
+            ({**good, **ended}, {"//a:b": {"status": "BUILT"}}, good, projects.NOT_ALL, False),
             ({**good, **ended}, bad, good, projects.NOT_ALL, False),  # it failed now and then, though both seem to pass it
             ({**good, "//a:c": {"status": "NO RESULT"}}, {**bad, "//a:c": {"status": "BUILT"}}, bad, projects.NOT_ALL, False),
             ({**good, **ended}, {**bad, **ended}, {**bad, **ended}, projects.NOT_ALL, False),
@@ -525,6 +528,8 @@ class Scripts(unittest.TestCase):
                 self.assertEqual((len(asked), projects.WANTED), (calls, before))
             self.assertEqual(asked, [f"({before}) except set(//a:b //a:c)", before])
             projects.build_unknown(["//a:all", "//a:all-targets", "//a:b+c"], "folder", "checkout", "work", "0-upstream")
+            self.assertEqual(asked[-1], before)
+            projects.build_unknown(["//a:" + "x" * 65536], "folder", "checkout", "work", "0-upstream")
             self.assertEqual(asked[-1], before)
 
         def broken(*words):

@@ -122,7 +122,8 @@ def build_unknown(known, *words):
     labels = [
         label for label in known if re.fullmatch(r"//[\w./-]*:[\w./-]+", label) and not label.endswith((":all", ":all-targets"))
     ]
-    if not labels:
+    # Bazel's query is one argument. Ask for everything if the list might exceed the machine's limit.
+    if not labels or len(" ".join(labels).encode()) > 64 * 1024:
         return build(*words)
     # Each process builds one project at a time. Our compiler and made_from always see the full query.
     whole = WANTED
@@ -416,8 +417,11 @@ def compare(folder):
         codes = {side[step]["status"] for side, step in steps if step in side}
         unread = "bazelisk query" in {*old, *new}
         whole = targets[0] == targets[1] and targets[0] and unread == ("unread" in project)
-        if result.get("again") == NOT_ALL and set(result["kept"]["PASSED"]) - first.keys():
-            whole = False  # a kept test must still be asked about on a retry
+        if result.get("again") == NOT_ALL:
+            # Bazel lists even the tests it was unable to run. A previous pass mustn't hide an incomplete retry.
+            tests = set(result["kept"]["PASSED"]) - set(idle)
+            if any(first.get(label, {}).get("status") not in ("PASSED", "FLAKY", *FAILED) for label in tests):
+                whole = False
         if NOT_THERE in {*old, *new} or not whole or codes - {*ENDED}:
             kind, only, good = "not finished", [], [set(), set()]
         kinds[kind].append(f"{name}: upstream {count(old)}, ours {count(new)}")
