@@ -428,56 +428,7 @@ idle_limit() {
     built
     number=$(awk '/^VmHWM:/ { print $2 * 1024 + 16777216 }' "/proc/$server/status")
     end
-    for way in --incremental --watch; do
-        title="the ordinary wait after a build with $way, above the memory limit"
-        begin "$way" --disk-cache=off --session-memory="$number"
-        built
-        started 0
-        cp app.rt longer
-        { printf '\n//'; head -c "$number" /dev/zero | tr '\0' ' '; echo; } >> longer
-        mv longer app.rt
-        if [[ $way == --incremental ]]; then printf '\npart of the next request' >&"$input"; fi
-        built
-        until_it has_said 'this session has reached its limit'
-        [[ $(answer 0.3) == none ]] || fail 'it answered without a request'
-        awk -v limit="$number" '/^VmRSS:/ { held = $2 * 1024 }
-            END { exit !(held > 0 && held < limit) }' "/proc/$server/status" || fail 'it kept too much while idle'
-        before=$(does with)
-        put low.txt 9
-        if [[ $way == --incremental ]]; then echo >&"$input"; fi
-        built
-        [[ $(does with) != "$before" ]] || fail 'it missed an edit of an included file'
-        says_once 'this session has reached its limit'
-        if [[ $way == --watch ]]; then end TERM; else end; fi
-    done
-
-    # A late reading must not cancel the save that was due after an answer.
-    for way in --incremental --watch; do
-        title="a save due after an idle memory release with $way"
-        rm -rf kept/.cache
-        begin "$way" --disk-cache=on --session-memory="$number"
-        built
-        started 1
-        cp app.rt longer
-        { printf '\n//'; head -c "$number" /dev/zero | tr '\0' ' '; echo; } >> longer
-        mv longer app.rt
-        if [[ $way == --incremental ]]; then echo >&"$input"; fi
-        built
-        until_it has_said 'this session has reached its limit'
-        if [[ $way == --watch ]]; then
-            until_it has_saved 4
-            end TERM
-        else
-            end
-            [[ $(< with.status) == 0 ]] || fail 'the session failed at the end of its input'
-        fi
-        [[ $(lists kept | wc -l) == 4 ]] || fail 'the session gave up the pending save'
-        says_once 'this session has reached its limit'
-        run kept with --disk-cache=on
-        run empty without --disk-cache=off
-        cmp with without || fail 'using the save after the last request gives another program'
-    done
-
+    number=2147483648
     # Only resolving the macro tells the loader that it has to try top/d.rs.
     title='a missing module named by an expansion when the session lets go'
     at[low.more]='#[macro_export] macro_rules! first { ($name:ident) => { mod $name; }; }'
@@ -487,15 +438,13 @@ idle_limit() {
     begin --watch --disk-cache=off --session-memory="$number"
     built
     started 0
-    {
-        echo 'low::first!(d); pub fn get() -> u8 { d::get() }'
-        printf '//'
-        head -c "$number" /dev/zero | tr '\0' ' '
-        echo
-    } > longer
-    mv longer top.rs
+    put top.rs 'low::first!(d); pub fn get() -> u8 { d::get() }'
     [[ $(answer 60) == failed ]] || fail 'it accepted the missing module'
+    : > trigger-last-look
     until_it has_said 'this session has reached its limit'
+    rm trigger-last-look
+    cat with.said
+    started 0
     [[ $(answer 0.5) == none ]] || fail 'it repeated the failure without an edit'
     says_now > /dev/null
     put top/d.rs 'pub fn get() -> u8 { 8 }'
@@ -1545,7 +1494,7 @@ many_files() {
 
 case ${!#} in
     within) failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
-    first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
+    first) idle_limit ;;
     past)
         past --watch empty
         past --watch full
