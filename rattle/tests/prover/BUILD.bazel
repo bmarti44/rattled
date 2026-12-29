@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the tests `authors_files`, `clauses`, `lookalikes`, `records`, `refused_records`,
-# `statements_anew` and `unmet`, and what `refusals` reads.
+# `statements_anew` and `unmet`, and what `refusals` reads. The latter now runs in three parts.
 # The logic comes as the build checked it. Only advice_test makes core's contracts for itself.
 
 
@@ -22,6 +22,7 @@ _CORE = ["//tests/made:core"]
         compiler = "//bazel:rattle",
         data = data + ["steps.sh"],
         program = name + ".sh",
+        shard_count = 3 if name == "refusals" else None,
     )
     for name, size, data in [
         ("advice", "large", ["//library/core:core_files"]),

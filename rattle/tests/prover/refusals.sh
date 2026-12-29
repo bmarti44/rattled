@@ -7,7 +7,7 @@
 # turn that joins, of files made with another target's libraries, and of a module of specs/ that is named like a definition.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
-# checks what an author is told to write.
+# checks what an author is told to write. Bazel runs three groups in separate scratch folders.
 source "$(dirname "$0")/steps.sh"
 hash_library=$(dirname "$0")/../../bazel/hash_library.sh
 hashes=$LOGIC_HASHES
@@ -46,6 +46,40 @@ refused() {
   fi
 }
 
+# A theorem step that checks the contracts itself has to repeat the last errors. Takes its options.
+same_in_one_step() {
+  if step theorem "$@" 2> "$work/again" || ! diff "$work/errors" "$work/again"; then
+    echo "expected the same errors with no contracts step"
+    exit 1
+  fi
+}
+
+# Takes a crate's source, and then words that its theorem's errors have.
+told() {
+  echo "$1" > "$work/main.rt"
+  step contracts
+  refused "$2" "${proofs[@]}"
+  same_in_one_step "${proofs[@]}"
+  for words in "${@:3}"; do
+    if ! grep -qF -- "$words" "$work/errors"; then
+      echo "expected an error with: $words"
+      cat "$work/errors"
+      exit 1
+    fi
+  done
+}
+
+proofs=()
+
+# Without sharding the same command still checks all three groups.
+case ${TEST_TOTAL_SHARDS:-1}:${TEST_SHARD_INDEX:-0} in
+  1:0) part=all ;;
+  3:[012]) part=$TEST_SHARD_INDEX ;;
+  *) echo "expected one run or three shards" >&2; exit 1 ;;
+esac
+if [[ -n ${TEST_SHARD_STATUS_FILE:-} ]]; then touch "$TEST_SHARD_STATUS_FILE"; fi
+
+if [[ $part = all || $part = 0 ]]; then
 echo 'fn main() -> u8 ensures { result ≡ result } { 7 }' > "$work/main.rt"
 step contracts
 refused "no function's name starts with" --only nothing
@@ -204,30 +238,6 @@ refused "out of date"
 step contracts
 refused "may do any IO"
 
-# A theorem step that checks the contracts itself has to repeat the last errors. Takes its options.
-same_in_one_step() {
-  if step theorem "$@" 2> "$work/again" || ! diff "$work/errors" "$work/again"; then
-    echo "expected the same errors with no contracts step"
-    exit 1
-  fi
-}
-
-# Takes a crate's source, and then words that its theorem's errors have.
-told() {
-  echo "$1" > "$work/main.rt"
-  step contracts
-  refused "$2" "${proofs[@]}"
-  same_in_one_step "${proofs[@]}"
-  for words in "${@:3}"; do
-    if ! grep -qF -- "$words" "$work/errors"; then
-      echo "expected an error with: $words"
-      cat "$work/errors"
-      exit 1
-    fi
-  done
-}
-
-proofs=()
 told 'trait T { fn go(&self, f: fn(u8) -> u8); }
   fn new<X: T>(x: &X, f: &fn(u8) -> u8) {}' \
   "with the default contract" "main.rt:2"
@@ -426,7 +436,9 @@ limit='from Prim.Native.Nat use zero, suc\nabbrev pub limit : ℕ\nlimit = 3\nab
 in_specs "${limit}at (suc _) other = other"
 fails in_specs "${limit}at (suc _) limit = limit"
 grep -qF '`limit` means an item here' "$work/errors"
+fi
 
+if [[ $part = all || $part = 1 ]]; then
 # A derived method that has no generated proof is reported at its type.
 printf 'pub from RattleOwnership.Formula use ftrue\n' > "$work/Specs.antt"
 echo '#[lang = "prelude"] mod prelude {} #[lang = "copy"] trait Copy {} #[lang = "owns"] unsafe trait Owns {}
@@ -779,7 +791,9 @@ main = record { returns = λ _. absurd anything }
 END
 proofs=(--antt "Lib.antt=$work/Lib.antt")
 told 'fn main() -> u8 ensures { result ≡ 3 } { 7 }' "rests on the axiom"
+fi
 
+if [[ $part = all || $part = 2 ]]; then
 # Takes a step, the words that its error has, and then its arguments.
 refuses() {
   if ! fails run "$1" "${@:3}" || ! grep -q "$2" "$work/errors"; then
@@ -796,6 +810,8 @@ dependency() {
     --checked-logic "$work/logic" "${tracking[@]}" "${@:3}" "$work/lib.rt"
 }
 
+# Use the same source even when the previous group's last proof ran elsewhere.
+echo 'fn main() -> u8 ensures { result ≡ 3 } { 7 }' > "$work/main.rt"
 start_from_checked logic
 run logic
 dependency contracts 'pub fn old() {}'
@@ -1256,3 +1272,4 @@ sed -i 's/by_entry,//' "$work/RattleChecker/Terms.antt"
 declare_edit RattleChecker
 step contracts
 blamed "^error: compiler bug"
+fi
