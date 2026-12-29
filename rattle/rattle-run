@@ -18,10 +18,10 @@
 # call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
 #
 # It keeps AnTT's files of the proof of the program's functions, for the next run of the same program with the same compiler,
-# also with -O3 after one without, since that only changes what comes after this proof. AnTT takes those again whose text and all that they read is as it was, and no kernel checks them a second
-# time. They lie in ~/.cache/rattled/kept, or below $XDG_CACHE_HOME, and only you may have a right to that folder: whoever
-# writes there can have a false contract accepted. With --disk-cache=off it reads and writes none. `auto`, which it does
-# by itself, and `on` are the same for now.
+# also with -O3 after one without, since that only changes what comes after this proof. AnTT takes those again whose text and
+# all that they read is as it was, and no kernel checks them a second time. They lie in ~/.cache/rattled/kept, or below
+# $XDG_CACHE_HOME, and only you may have a right to that folder: whoever writes there can have a false contract accepted. With
+# --disk-cache=off it reads and writes none. `auto`, which it does by itself, and `on` are the same for now.
 #
 # It comes with a release, whose build/ has the compiler and the library. In a checkout, build/release has to be a link
 # to bazel-bin/bazel/release, which `bazel build //bazel:release` makes.
@@ -100,9 +100,15 @@ sum_of() { find -L "$@" -type f -print0 | LC_ALL=C sort -z | xargs -0 "${hash[@]
 
 # state_of PATH...: what tells that a file or folder there was replaced, moved or is new, without reading any: also the time of
 # its last change, which nobody can set.
-state=(stat -Lc '%n %i %s %y %z')
-stat --version > /dev/null 2>&1 || state=(stat -Lf '%N %i %z %Fm %Fc') # macOS has another one
+state=(stat -Lc '%n %i %s %y %z') times=(stat -c '%i|%y|%z')
+stat --version > /dev/null 2>&1 || state=(stat -Lf '%N %i %z %Fm %Fc') times=(stat -f '%i|%Fm|%Fc') # macOS has another one
 state_of() { find -L "$@" \( -type f -o -type d \) -print0 | LC_ALL=C sort -z | xargs -0 "${state[@]}"; }
+
+# above PATH...: for each folder above the real files there, what tells that it was replaced or moved.
+above() {
+  find -L "$@" -type f -print0 | xargs -0 realpath | LC_ALL=C awk '{ while (sub("/[^/]*$", "") && $0 != "" && !seen[$0]++) print }' |
+    LC_ALL=C sort | tr '\n' '\0' | xargs -0 "${times[@]}"
+}
 
 # enter FOLDER: goes there, if it and the one around it are no links, the user's own and closed to all others. On Linux the
 # mode shows that for access lists too, and on macOS `ls` prints a line for each entry of one. It leaves a mark, and its time.
@@ -136,6 +142,14 @@ keep_proofs() (
   rmdir lock
 ) 2> /dev/null
 
+# The compiler, which is two files on macOS, and all of the release, so that no file that a step reads can be missing here. A
+# proof looks at them before it reads any.
+tools=("$rattle" "$release")
+[ ! -e "$rattle.dylib" ] || tools+=("$rattle.dylib")
+if [ -n "$proved" ]; then
+  tools_before=$(state_of "${tools[@]}" | "${hash[@]}")
+  above_before=$(above "${tools[@]}")
+fi
 read -ra library < "$release/crates"
 of_library=$release/library
 # An old program can't pass for a new one after a build that fails, nor can half of one: the last step renames it in its own folder.
@@ -180,19 +194,25 @@ else
     bodies+=(--bodies "$of_library/$it.rtb")
   done
 
-  # The files of a program that is one file and names others are not known here, so nothing is kept of it.
+  # The files of a program that is one file and names others are not known here, so nothing is kept of one with such a word.
   sources=("$program")
-  [ -d "$program" ] || ! grep -Eq '(^|[^[:alnum:]_])mod[[:space:]]+[[:alnum:]_]+[[:space:]]*;' "$root" || keeps=
+  [ -d "$program" ] || ! LC_ALL=C grep -qwE 'mod|include_str|include_bytes' "$root" || keeps=
   [ ! -d "$program" ] || sources=("$program"/src)
   for it in specs proofs lemmas; do [ ! -d "$program/$it" ] || sources+=("$program/$it"); done
   folder=${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}
   [[ $folder == /* && -z ${explain[*]:-} ]] || keeps=
-  # The compiler, which is two files on macOS, and all of the release, so that no file that the step reads can be missing here.
-  # If a folder above them moves away during a proof and comes back, nothing here tells it.
-  tools=("$rattle" "$release")
-  [ ! -e "$rattle.dylib" ] || tools+=("$rattle.dylib")
+  # tools_same: ends the run if one of them isn't as it was, or a folder above them moved, even if it is back. A folder that
+  # moves has a new time of its last change and the old one of its contents. One in which something else comes or goes has two
+  # new ones, so nothing tells if that happens to a folder that also moved.
+  tools_same() {
+    local now
+    [ "$(state_of "${tools[@]}" | "${hash[@]}")" = "$tools_before" ] && now=$(above "${tools[@]}") &&
+      paste -d '|' <(echo "$above_before") <(echo "$now") | awk -F '|' '$1 != $4 || $2 == $5 && $3 != $6 { exit 1 }' && return
+    echo "error: the compiler, its library or a folder above them changed during this run. Run it again." >&2
+    exit 1
+  }
   if [ -n "$keeps" ]; then
-    tools_before=$(state_of "${tools[@]}" | "${hash[@]}") && before=$(sum_of "${sources[@]}") && key=$({
+    before=$(sum_of "${sources[@]}") && key=$({
       printf '%s\n' "$(realpath "$program")" "${only[*]:-}" "${steps[@]}" "$tools_before"
       ulimit -a
     } | "${hash[@]}" | cut -d ' ' -f 1) || keeps=
@@ -209,19 +229,19 @@ link or somebody else's, or gives others a right" >&2
     ! take_kept "$folder" "$(cd "$work" && pwd)/$name.theorem.cache" ||
       echo "rattle-run: takes the proofs of an earlier run that still hold. --disk-cache=off makes them all anew." >&2
   fi
-  # Another text may have been saved meanwhile, or another release built. The verdict's step writes into these files, so they
-  # are kept before it.
+  # Another text may have been saved meanwhile. The verdict's step writes into these files, so they are kept before it.
   keep() {
     [ -z "$keeps" ] || [ "$(sum_of "${sources[@]}")" != "$before" ] ||
-      [ "$(state_of "${tools[@]}" | "${hash[@]}")" != "$tools_before" ] ||
       keep_proofs "$folder" "$(cd "$work" && pwd)/$name.theorem.cache" || true
   }
 
   # prove OPTION...: does the step for the theorem. If it fails, that may be because the crate has another name here.
   prove() {
-    local others
+    local others status=0
     "$rattle" theorem "$@" --crate-name "$name" --output "$work/$name.theorem" "${steps[@]}" "${below[@]}" \
-      ${files[@]+"${files[@]}"} "$root" && return
+      ${files[@]+"${files[@]}"} "$root" || status=$?
+    tools_same
+    [ $status != 0 ] || return 0
     [ ${#files[@]} = 0 ] || others=$(printf '%s\n' "${files[@]}" | sed -n 's/^[^=]*=//p' | tr '\n' '\0' |
       xargs -0 grep -hoE '\bRattle\.[A-Za-z0-9_]+' | sort -u |
       grep -vxF "$(printf 'Rattle.%s\n' "$name" "${library[@]}")" | paste -sd' ' - || true)
@@ -251,6 +271,7 @@ proofs of its library for a Mac, so it makes no proved program. --unproved makes
   done
   "$rattle" verdict ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" "${steps[@]}" "${bodies[@]}" \
     "${theorems[@]}" "$work/$name.theorem"
+  tools_same
   echo "rattle-run: proved that each function of $name is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts." >&2
 fi
 if [ -n "$output" ]; then
