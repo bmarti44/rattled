@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: reading the arguments looks at the files that they name, and an export may be
--- one that this process holds.
+-- one that this process holds, and a verdict may write several executables.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -21,6 +21,7 @@ allowances = [
   ("arguments::has_file", calls_named [ "newfstatat", "statx" ]),
   ("arguments::has_file_of", calls_named [ "newfstatat", "statx" ]),
   ("arguments::impl-Arguments-a::check_outputs", calls_named [ "newfstatat", "statx" ]),
+  ("arguments::impl-Arguments-a::check_twins", calls_named [ "newfstatat", "statx" ]),
   ("arguments::impl-Arguments-a::may_read", calls_named [ "newfstatat", "statx" ]),
   ("arguments::impl-Arguments-a::parse", calls_named [ "newfstatat", "statx" ]),
   ("compile", unrestricted),

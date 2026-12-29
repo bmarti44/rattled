@@ -1,0 +1,74 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- By the Rattled project.
+-- Each executable of a verdict is built from its crates, also one of several.
+
+from RattleGenerated.Prelude use Err, Ok, Result, ThisTarget
+mod Proved {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.codegen.specs.Program use code_of
+from Rattle.rattle.crate.invariants.Proved {𝓁} use IsOfVerdict
+use Rattle.rattle.crate.needs {𝓁} as goal
+from RattleLemmas.Proofs.Quantifiers use All-head, All-push, All-tail
+from std.List use List, map, ◌∷◌
+from std.Path use ◌≡◌
+
+-- The `ensures` of `map_err`, for a success.
+kept_by_map_err {ℓ} :
+    {A E U : Type 0} {Dropped : Type ℓ} {Mapped : E → U → Type ℓ}
+    (self : Result A E) (result : Result A U) (value : A)
+    → elim self [
+        | Ok it ↦ (result ≡ Ok it) × Dropped
+        | Err error ↦ (mapped : U) × (result ≡ Err mapped) × Mapped error mapped
+      ]
+    → result ≡ Ok value
+    → self ≡ Ok value
+kept_by_map_err (Ok _) _ _ (same, _) is = cc only (same, is)
+kept_by_map_err (Err _) _ _ (_, same, _) is = absurd (cc only (same, is))
+
+pub proved-write_executables-build-preserved : goal.proved-write_executables-build-preserved-goal
+proved-write_executables-build-preserved known =
+    let it = known.args.verdict.now in
+    let config = record known.args.config { uses_avx512 = it.uses_avx512 } in
+    let Fits : List ℕ → Type 1 =
+      IsOfVerdict it.assembly it.limits config (map code_of it.crates) it.main in
+    let kept : known.executable-2.result ≡ Ok known.in_ok-bytes-2.field-0 =
+      kept_by_map_err _ _ _ known.map_err-bytes-2.ensures.value known.in_ok-bytes-2.is in
+    let made = known.executable-2.ensures in
+    let holds : Fits known.in_ok-bytes-2.field-0 =
+      (rw kept at made.alone, rw kept at made.with_routines) in
+    rw known.push.ensures.value (All-push (λ made. Fits made.1) _ _ known.build.invariant holds)
+
+pub proved-write_executables-files-preserved : goal.proved-write_executables-files-preserved-goal
+proved-write_executables-files-preserved known =
+    let it = known.args.verdict.now in
+    let config = record known.args.config { uses_avx512 = it.uses_avx512 } in
+    let Fits : List ℕ → Type 1 =
+      IsOfVerdict it.assembly it.limits config (map code_of it.crates) it.main in
+    let files-steps : known.files.files-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next-2.new =
+      rw known.in-Some-next.is at known.next-2.ensures.value.lower in
+    All-tail (λ made. Fits made.1) _ _ (rw files-steps at known.files.invariant)
+
+pub proved-write_executables-write_one-requires-clause-alone :
+    goal.proved-write_executables-write_one-requires-clause-alone-goal
+proved-write_executables-write_one-requires-clause-alone known =
+    let it = known.args.verdict.now in
+    let config = record known.args.config { uses_avx512 = it.uses_avx512 } in
+    let Fits : List ℕ → Type 1 =
+      IsOfVerdict it.assembly it.limits config (map code_of it.crates) it.main in
+    let files-steps : known.files.files-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next-2.new =
+      rw known.in-Some-next.is at known.next-2.ensures.value.lower in
+    (All-head (λ made. Fits made.1) _ _ (rw files-steps at known.files.invariant)).0
+
+pub proved-write_executables-write_one-requires-clause-with_routines :
+    goal.proved-write_executables-write_one-requires-clause-with_routines-goal
+proved-write_executables-write_one-requires-clause-with_routines known =
+    let it = known.args.verdict.now in
+    let config = record known.args.config { uses_avx512 = it.uses_avx512 } in
+    let Fits : List ℕ → Type 1 =
+      IsOfVerdict it.assembly it.limits config (map code_of it.crates) it.main in
+    let files-steps : known.files.files-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next-2.new =
+      rw known.in-Some-next.is at known.next-2.ensures.value.lower in
+    (All-head (λ made. Fits made.1) _ _ (rw files-steps at known.files.invariant)).1

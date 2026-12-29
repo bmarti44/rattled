@@ -2,7 +2,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: it says that `core` has a proof, that ARM64 declines at O3 and
-# gives a verdict only with the baseline generator, and it proves a program at a larger depth.
+# gives a verdict only with the baseline generator, and it proves a program at a larger depth, and one verdict writes several
+# executables.
 
 # Builds and proves programs in each way, at type depths below and above the default. It runs the
 # executables only if its last argument is `run`.
@@ -41,6 +42,38 @@ exit_with() {
     "$program" || status=$?
     [ $status = "$1" ] || { echo "$program exited with $status at depth $depth"; exit 1; }
   done
+}
+
+# One verdict for several executables gives each the bytes that a step of its own gives it. If one can't be made, none is left.
+several() {
+  local together=(verdict unused "${logic[@]}" typing) level
+  step $depth "${together[@]}" --each --output each-baseline.exe --baseline \
+    --each --output each-dev.exe --no-fallback --bodies bodies \
+    --each --output each-o3.exe -O3 --whole-program --bodies bodies
+  for level in baseline dev o3; do cmp proved-$level.exe each-$level.exe; done
+  # So that this would show it if two of them changed places.
+  [ "$(sha256sum proved-{baseline,dev,o3}.exe | cut -d ' ' -f 1 | sort -u | wc -l)" = 3 ]
+  [ ! -e unused ]
+
+  together=(verdict "${logic[@]}" typing)
+  refuses "only an executable's own options, so \`--threads\`" $depth "${together[@]}" --each --threads 1
+  refuses "only an executable's own options, so \`typing\`" $depth "${together[@]}" --each typing
+  refuses 'or another output' $depth "${together[@]}" --each --each --baseline
+  refuses 'or another output' $depth "${together[@]}" --each --each --output refused.axioms
+  refuses 'would overwrite an input' $depth "${together[@]}" --each --each --output bodies --baseline --each --output c.exe --bodies bodies
+  refuses '`--no-fallback` needs `-O3`' $depth "${together[@]}" --each --each --output second.exe --baseline --no-fallback
+  refuses 'only a verdict with no' $depth "${together[@]}" --mir --each --each --output second.exe
+
+  # The second one here can't be built, and then can't be written.
+  echo old | tee refused > second.exe
+  step $other bodies other.rtb app.rt
+  refuses 'That is about second.exe, by a dev build' $depth "${together[@]}" --each --baseline --each --output second.exe --bodies other.rtb
+  [ ! -e refused ]
+  [ ! -e second.exe ]
+  echo old > refused
+  refuses 'none/second.exe' $depth "${together[@]}" --each --baseline --each --output none/second.exe --baseline
+  [ ! -e refused ]
+  [ -z "$(find . -name '*.partial')" ]
 }
 
 # A program that passes a value of this depth through generic code, and returns 7.
@@ -97,8 +130,10 @@ for depth in 12 160; do
   if [[ $(uname -m) = a*64 ]]; then
     refuses 'a verdict goes only with the baseline generator' $depth verdict "${logic[@]}" -O3 --whole-program --bodies bodies typing
     refuses 'a verdict goes only with the baseline generator' $depth verdict "${logic[@]}" --fuel 1 --bodies bodies typing
+    refuses 'has only one kind of executable' $depth verdict "${logic[@]}" typing --each --each --output second.exe
   else
     step $depth verdict proved-o3.exe "${logic[@]}" -O3 --whole-program --bodies bodies typing
+    several
   fi
 
   step $depth codegen-interface layouts app.rt
