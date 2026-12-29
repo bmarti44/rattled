@@ -13,7 +13,8 @@ fn main() {
     };
     let (pool, mut workers) = (Pool::new(1), vec![worker()]);
 
-    let program = &named("queue", &pool).expect("it compiles");
+    let programs = named(&["queue"], &pool);
+    let program = &programs[0];
     let with = build(program, Way::OverOptimizedLibrary, &mut workers, &pool);
     let is_written = match &with {
         Some(bytes) => std::fs::write(&format!("{}/queue-dev", folder), bytes).is_ok(),

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says how many crates a program has, which shows that its `std` is the real one.
 
 //! Builds the programs of `samples` and some of the fuzzer's, into the folder that the argument
 //! names. `runs` says what each has to print.
@@ -28,6 +29,8 @@ fn main() {
     };
 
     for program in &larger(&pool) {
+        // Over the stand-in for `std` it would have five, and print the same.
+        println!("{}: of {} crates", program.name, program.crates.len());
         save(program, "whole", WHOLE);
         save(program, "apart", APART);
     }
