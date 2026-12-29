@@ -146,7 +146,12 @@ def from_save(work, compiler, lines, rounds):
         cwd=work, env=env, input=b"", capture_output=True, timeout=360,
     )
     saving = (time.monotonic_ns() - start) / 1e6
-    if result.returncode or result.stdout != b"ok\n" or result.stderr.decode() != oracle[1]:
+    # Closing stdin after the first reply waits for the save, which can print one progress note.
+    progress = "note: this session is still writing its crates to the disk\n"
+    notes = result.stderr.decode()
+    if notes.endswith(progress):
+        print(progress, end="", flush=True)
+    if result.returncode or result.stdout != b"ok\n" or notes not in (oracle[1], oracle[1]+progress):
         raise ValueError(f"session did not finish cleanly: {result!r}")
     program = subprocess.run([work / "program"], capture_output=True)
     if program.returncode or program.stdout != original or program.stderr:
