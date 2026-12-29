@@ -169,7 +169,9 @@ wait_for_writer() {
         sleep 0.1
     done
     kill -KILL "$writer" 2> /dev/null || true
+    kill -KILL "$reader" 2> /dev/null || true
     wait "$writer" || true
+    wait "$reader" || true
     echo "the build did not read the pipe in the case '$title'"
     exit 1
 }
