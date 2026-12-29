@@ -14,8 +14,8 @@ use cli::disk;
 use limits::{SAVE_PAUSE_MILLISECONDS, WORKER_STACK_BYTES};
 use std::io::Read;
 use std::process::{Child, ExitStatus, Stdio};
-use std::sync::Arc;
-use std::thread::{self, Builder, JoinHandle};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, Builder};
 use std::time::{Duration, Instant};
 
 /// How often a session that is about to end looks whether its crates are on the disk.
@@ -33,7 +33,9 @@ pub struct Saver {
     /// When the last build ended, if its crates aren't on the disk yet.
     built: Option<Instant>,
     /// Keep reading until it ends. Even a single message about a long path can fill the pipe.
-    running: Option<(Process, JoinHandle<Vec<u8>>)>,
+    running: Option<(Process, Arc<Mutex<Option<Vec<u8>>>>)>,
+    /// An unrelated program at the path of the compiler may pass its pipe on to another process.
+    after_exit: usize,
     /// Those that an edit has ended, until the system is done with them.
     ended: Vec<Child>,
     /// What this session has said already.
@@ -61,6 +63,7 @@ impl Saver {
             starter,
             built: None,
             running: None,
+            after_exit: 0,
             ended: Vec::new(),
             said: Vec::new(),
         })
@@ -141,13 +144,30 @@ impl Saver {
             self.ended.push(process.end());
             return self.say("this session can't hear the process that keeps its crates on the disk");
         };
+        let reply = Arc::new(Mutex::new(None));
+        let done = Arc::clone(&reply);
         let reader = Builder::new().stack_size(WORKER_STACK_BYTES).spawn(move || {
+            // Even a reason with a whole environment variable in it fits here. A different program
+            // in the compiler's place can print without end. Close its pipe if it sends that much.
             let mut said = Vec::new();
-            let _ = output.read_to_end(&mut said);
-            said
+            let mut part = [0u8; 8192];
+            while said.len() < 4 * 1024 * 1024 {
+                match output.read(&mut part) {
+                    Ok(0) | Err(_) => break,
+                    Ok(count) => {
+                        if let Some(bytes) = part.get(..count) {
+                            said.extend_from_slice(bytes);
+                        }
+                    }
+                }
+            }
+            *done.lock() = Some(said);
         });
         match reader {
-            Ok(reader) => self.running = Some((process, reader)),
+            Ok(_) => {
+                self.after_exit = 0;
+                self.running = Some((process, reply));
+            }
             Err(error) => {
                 self.ended.push(process.end());
                 self.say(&format!("this session can't start a thread to hear its save: {error}"));
@@ -158,7 +178,7 @@ impl Saver {
     #[never_panics]
     #[unconfined]
     fn look_after(&mut self) {
-        let Some((process, _)) = &mut self.running else {
+        let Some((process, reply)) = &mut self.running else {
             return;
         };
         let status = match process.child.try_wait() {
@@ -169,10 +189,18 @@ impl Saver {
                 return self.say(&format!("this session can't wait for its save: {error}"));
             }
         };
-        if let Some((_, reader)) = self.running.take() {
-            let said = reader.join();
-            self.hear(&apart::messages(&said), Some(status));
-        }
+        // A thread can still be draining the last message. Don't hold up an edit for that.
+        let heard = reply.lock().take();
+        let Some(said) = heard else {
+            self.after_exit = self.after_exit.saturating_add(1);
+            if self.after_exit >= LOOKS_IN_SILENCE {
+                drop(self.running.take());
+                self.say("the save ended without closing its pipe");
+            }
+            return;
+        };
+        drop(self.running.take());
+        self.hear(&apart::messages(&said), Some(status));
     }
 
     /// Takes all that a process has said, which has come to its end.
