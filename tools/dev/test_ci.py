@@ -984,28 +984,45 @@ esac
         words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
-        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial", "before-a-merge"})  # the last has only what `test` said
+        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial"})
         # A run has either the trial or all the others.
         conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}
         # ./dev merge reads the two last ones. GitHub skips a job if one that it needs has failed, unless its condition names
         # a status, and a whole run that failed would then look like one of a few targets.
         others = {
             "trial": "${{ inputs.targets }}",
-            "before-a-merge": "${{ !cancelled() && !inputs.targets && inputs.machine }}",
+            "same-compiler": "${{ !cancelled() && !inputs.targets }}",
             "all-tests": "${{ !cancelled() && !inputs.targets }}",
         }
         conditions = {name: [condition.partition(" #")[0] for condition in found] for name, found in conditions.items()}
         self.assertEqual(conditions, {name: [others.get(name, "${{ !inputs.targets }}")] for name in jobs})
-        # A compiler from other sources would make every test worthless, so a merge waits for the comparison too.
-        # It asks for that by the job's name, and isn't started only after it.
-        self.assertRegex(jobs["before-a-merge"], r"\n    needs: compiler( #|\n)")
-        script = (CI / "before_a_merge.py").read_text(encoding="utf-8")
-        names = re.findall(r'"([\w-]+)"', re.search(r"(?m)^SAME = \((.*?)\)", script)[1])
-        self.assertEqual(names, ["same-compiler", "same-antt"])
-        for name in names:
-            self.assertNotIn("    name:", jobs[name].partition("    steps:\n")[0])
+        # A compiler or an AnTT from other sources would make every test worthless, so the job that a merge waits for compares
+        # both before it looks at the tests, and it isn't started only after them. It never shares a machine with them, since
+        # they run what an earlier run made.
+        same = jobs["same-compiler"]
+        self.assertIn("    name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}\n", same)
+        self.assertRegex(same, r"\n    needs: compiler( #|\n)")
+        self.assertIn("\n    runs-on: ubuntu-24.04 #", same)
+        steps = dict(re.findall(r"      - name: (.*)\n((?:(?!      - ).*\n)*)", same))
+        self.assertEqual(
+            [*steps],
+            [
+                "Fail unless each job that this one needs has passed",
+                "Get the commit",
+                "Start to make AnTT again",
+                "Make the compiler again",
+                "Compare it with the one that the tests run with",
+                "Wait for AnTT",
+                "Compare AnTT with the one that the tests run with",
+                "Keep the AnTT that this run built",
+                "Wait for the first part of the tests",
+            ],
+        )
+        found = [condition for step in steps.values() for condition in re.findall(r"^        if: (.*?)(?: #|$)", step, re.M)]
+        antt = "needs.compiler.outputs.antt"
+        self.assertEqual(found, ["${{ " + it + " }}" for it in (antt, f"!{antt}", "inputs.machine")])
         checks = []
-        for name in ("before-a-merge", "all-tests"):
+        for name in ("same-compiler", "all-tests"):
             first = jobs[name].partition("    steps:\n")[2].partition("\n\n")[0]
             self.assertIn("          NEEDS: ${{ toJSON(needs) }}\n", first)
             self.assertNotRegex(first, r"\bif:|continue-on-error")
@@ -1038,20 +1055,16 @@ esac
         clean = "git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt -e '/rattle/build/checked*'\n"
         self.assertLess(jobs["trial"].index(clean), jobs["trial"].index('tools/ci/tests.py 1 1 "${targets[@]}"'))
         # GitHub skips a job if one that it needs failed, was cancelled or was skipped, unless its condition says otherwise.
-        same = jobs["same-compiler"]
-        self.assertNotRegex(same, "download-artifact|continue-on-error|inputs.machine")
-        self.assertIn('run: tools/ci/get-compiler . "" "$LAST"\n', same)
+        self.assertNotRegex(same, "download-artifact|continue-on-error|sudo")
+        self.assertIn('          tools/ci/get-compiler "$RUNNER_TEMP/again" "" "$LAST"\n', same)
         # The first job takes a finished one only on a branch, and not again if somebody starts all jobs again.
         mode = " ".join(jobs["compiler"].partition(" MODE: >-\n")[2].partition("\n        run:")[0].split())
         first = "github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished'"
         self.assertEqual(mode, "${{ " + first + " || '' }}")
-        self.assertIn('[ "$(sha256sum < rattle/build/rattle)" = "$SHA256  -" ] ||', same)
-        # So it is with AnTT, which another job builds from its sources if the others took one.
-        same = jobs["same-antt"]
-        self.assertNotRegex(same, "download-artifact|continue-on-error|inputs.machine")
+        self.assertIn('[ "$(sha256sum < "$RUNNER_TEMP/again/rattle/build/rattle")" = "$SHA256  -" ] ||', same)
+        # So it is with AnTT, which this job builds from its sources whether the others took one or not.
         self.assertIn('if [ "$MODE" ] && tools/ci/earlier.py "antt-$image" rattle/build antt; then\n', jobs["compiler"])
-        self.assertIn("if: ${{ needs.compiler.outputs.antt }} #", same)
-        self.assertIn("        run: bazelisk build --noshow_progress @antt_src//:antt\n\n", same)
+        self.assertIn("bazelisk build --noshow_progress @antt_src//:antt ||", same)
         self.assertIn('/antt)" = "$SHA256  -" ] ||', same)
         self.assertNotIn("take-compiler", same)
         self.assertNotIn("use-antt", same)
@@ -1065,7 +1078,7 @@ esac
                     self.assertIn("SHA256: ${{ needs.compiler.outputs.sha256 }}\n", following)
                     self.assertIn("ANTT: ${{ needs.compiler.outputs.antt }}\n", following)
         users = {name for name, job in jobs.items() if "take-compiler" in job}
-        own = {"trial", "same-antt"}  # these make or fetch what they use
+        own = {"trial", "same-compiler"}  # these make or fetch what they use
         self.assertEqual(users, {name for name, job in jobs.items() if "tests.py" in job or "bazelisk" in job} - own)
         run = "\n".join(re.sub(r"(^|\s)#.*", "", jobs[name]) for name in needed)
         for targets in tests.OTHER_TARGETS:
