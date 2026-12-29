@@ -40,6 +40,8 @@ def program(name, text):
         s.adopt(words)
     print(f"== {name}: {len(text.splitlines())} lines", flush=True)
     folder, warm = s.WORK / "run", s.WORK / "warm"
+    # What a parent of a whole check loads: the library alone, as in the earlier trials.
+    s.step(s.NEW, words, 4, [("report", str(s.PLACE / f"{name}-first")), ("record", str(s.PLACE / f"{name}-below.loaded"))])
     s.step(s.NEW, words, 4, APART)
     for it in (text.replace(u.BODY, "        x + 3\n"), text):
         source.write_text(it)
@@ -89,10 +91,14 @@ def program(name, text):
             u.debug(f"{name}-all", words, "one", warm)
             for kind in ("reached", "all"):
                 u.profile(f"{name}-{kind}", words, 1, "one", "body", warm)
-        for threads in (4, 1):
-            rounds = [u.in_a_copy(f"{name}-library", words, threads, "whole", warm, "job")[0] for _ in range(3)] if case == "body" else []
-            if rounds:
-                u.table(f"whole, the library held, {threads} threads", rounds)
+        if case == "body":
+            u.profile(f"{name}-all", words, 4, "one", "body", warm)
+            plain, u.alone = u.alone, lambda mode: [*APART, *([("answer", "alone")] if mode == "answer" else [])]
+            for threads in (4, 1):
+                for mode in ("answer", "whole"):
+                    rounds = [u.in_a_copy(f"{name}-below", words, threads, mode, warm, "job")[0] for _ in range(3)]
+                    u.table(f"for comparison: {mode}, the library held, {threads} threads", rounds)
+            u.alone = plain
     return same
 
 
