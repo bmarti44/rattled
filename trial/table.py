@@ -262,6 +262,63 @@ def contract(real, words, source, text):
         process.wait()
 
 
+def slow(real, words, source, text):
+    """Where a session's later checks spend more time than its first one, for the same proofs."""
+    old = "fn low(x: usize) -> usize\n        requires { x < 100 }"
+    changed = text.replace(old, old.replace("100", "101"), 1)
+    shown = {}
+    for threads in (4, 1):
+        source.write_text(text)
+        own = placed(words, fresh(f"slow-{threads}"), threads)
+        log = WORK / "phases"
+        process = subprocess.Popen([str(real), own[0], "--incremental", *own[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=log.open("w"), text=True, bufsize=1, env={**os.environ, "TRIAL_PHASES": "1"})
+
+        def counted():
+            stat = Path(f"/proc/{process.pid}/stat").read_text().rpartition(")")[2].split()
+            status = Path(f"/proc/{process.pid}/status").read_text()
+            # Minor faults, then user and system time in hundredths of a second.
+            return [int(stat[it]) for it in (7, 11, 12)] + [int(re.search(r"VmRSS:\s+(\d+)", status)[1]) // 1024]
+
+        place, before = 0, [0, 0, 0, 0]
+        for turn, (row, now) in enumerate([("first", text), ("a contract", changed), ("nothing", changed), ("back", text), ("a contract", changed)]):
+            data = WORK / "perf.data"
+            source.write_text(now)
+            perf = subprocess.Popen(["perf", "record", "-q", "-F", "997", "-o", str(data), "-p", str(process.pid)])
+            time.sleep(0.3) if turn else None
+            since = time.monotonic()
+            if turn:
+                process.stdin.write("\n")
+                process.stdin.flush()
+            while (line := process.stdout.readline().rstrip("\n")) not in ("ok", "failed", ""):
+                pass
+            took = time.monotonic() - since
+            perf.send_signal(2)
+            perf.wait()
+            if line != "ok":
+                sys.exit(f"the session said `{line}`: {log.read_text()[-3000:]}")
+            after = counted()
+            faults, user, system = (b - a for a, b in zip(before[:3], after))
+            before = after
+            whole = log.read_text()
+            new, place = whole[place:], len(whole)
+            marks = [it.split("\t") for it in new.splitlines() if it.startswith("phase\t")]
+            made = sum(float(b[1]) - float(a[1]) for a, b in zip(marks, marks[1:]) if b[2] == "proofs: generate")
+            print(f"SLOW {SIZE}, {threads} threads, {turn} {row}: {took:.2f} s, of it {made:.2f} generate; {faults} faults, user {user / 100:.2f}, "
+                  f"system {system / 100:.2f}, {after[3]} MiB", flush=True)
+            listed = said("perf", "report", "-i", data, "--no-children", "--sort", "symbol", "--stdio", "-n", "-q")
+            for it in re.finditer(r"^\s*[\d.]+%\s+(\d+)\s+\[(.)\]\s+(.*?)\s*$", listed, re.MULTILINE):
+                shown.setdefault((threads, it[2] + " " + it[3]), {})[turn] = int(it[1])
+        process.stdin.close()
+        process.wait()
+    for threads in (4, 1):
+        rows = [(name, by) for (count, name), by in shown.items() if count == threads]
+        for title, order in (("by the second", lambda it: -it[1].get(1, 0)), ("by the difference", lambda it: it[1].get(0, 0) - it[1].get(1, 0))):
+            print(f"SLOW {SIZE}, {threads} threads, samples at 997 Hz {title}: first, a contract, nothing, back, a contract")
+            for name, by in sorted(rows, key=order)[:45]:
+                print("SLOW  " + "".join(f"{by.get(turn, 0):8}" for turn in range(5)) + f"  {name[:150]}", flush=True)
+
+
 def step_of(name, program, folder):
     """The words of the theorem step that `rattle-run` gives for this program."""
     said(WORK / name / "rattle-run", "--output", folder / "made", program, env={**os.environ, "ARGUMENTS": str(folder)})
@@ -353,6 +410,9 @@ exec {rattle}/build/rattle "$@"
         said(copy / "rattle-run", "--unproved", "--output", folder / "made", unproved, env={**os.environ, "ARGUMENTS": str(folder)})
         steps[name] = {it: (folder / it).read_text().split("\0")[:-1] for it in ("theorem", "build")}
     today, then, marked = variants
+    if FORM == "slow":
+        slow(BASE / marked / "rattle/build/rattle", steps[marked]["theorem"], source, source.read_text())
+        return
     if FORM == "contract":
         contract(BASE / marked / "rattle/build/rattle", steps[marked]["theorem"], source, source.read_text())
         return
