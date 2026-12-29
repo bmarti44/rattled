@@ -86,7 +86,8 @@ impl Parked {
 /// dropping the check at the question drops the texts it cached too. A job that asks for
 /// an already loaded module as a root, needs to hear its progress or must carry
 /// its declarations into a new interface runs on its own. The lower steps and
-/// the texts and import paths of loaded modules must still be the same.
+/// the texts and import paths of loaded modules must still be the same. A
+/// check listing all the texts it reads needs a fresh record of the headers.
 ///
 /// # Errors
 /// As [`check_modules`].
@@ -304,7 +305,13 @@ fn a_loaded_import_must_still_have_the_same_text() {
             .expect("checked")
         };
         match ask(lower, "same") {
-            Served::Checked(it) => assert!(it.accepted()),
+            Served::Checked(it) => {
+                assert!(it.accepted());
+                let fresh = check_modules(&["Main".into()], &mut resolver(lower), over("separate"))
+                    .expect("checked");
+                assert!(fresh.accepted());
+                assert!(it.imports == fresh.imports);
+            }
             Served::OnItsOwn(why) => panic!("{why}"),
         }
         let changed = "pub U : Type 1\nU = Type 0\n";
@@ -685,6 +692,9 @@ impl<'a> Checking<'a, '_> {
         }
         if !graph.mods.is_empty() && (options.progress.is_some() || held.progress.is_some()) {
             return Err(self.is_not_served("the job needs its own progress reports".into()));
+        }
+        if !graph.mods.is_empty() && met.as_ref().is_some_and(|it| it.lists_texts) {
+            return Err(self.is_not_served("the job needs its own list of texts".into()));
         }
         _ = parked.job.set((job.roots, options, graph.mods.len()));
         let (_, opts, loaded) = parked.job().expect("just set");
