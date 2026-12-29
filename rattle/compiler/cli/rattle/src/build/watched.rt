@@ -185,7 +185,11 @@ impl Look {
         // A pipe may still be there, or it may just have taken the place of a file.
         // Only the build itself can take what a writer sends.
         if stream {
-            return std::mem::replace(&mut self.last.mark, mark) != mark;
+            if mark == self.last.mark {
+                return false;
+            }
+            *self = Look { last: Answer::stream(mark), is_settled: false };
+            return true;
         }
         if self.is_settled && mark == self.last.mark {
             return false;

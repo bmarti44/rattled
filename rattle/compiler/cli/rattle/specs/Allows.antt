@@ -96,7 +96,7 @@ allowances = [
   ("build::jobs::read_code", unrestricted),
   ("build::jobs::run_all", unrestricted),
   ("build::jobs::run_once", unrestricted),
-  ("build::kept::BuiltFiles::impl-Drop::drop", fallible_allocations),
+  ("build::kept::BuiltFiles::impl-Drop::drop", allocations),
   ("build::kept::impl-BuiltFiles",
       calls_named [ "clock_gettime", "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
   ("build::kept::impl-BuiltFiles::read_object", unrestricted),

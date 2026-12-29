@@ -17,7 +17,7 @@ use std::sync::Mutex;
 /// What came of a look at a path. A session compares it with what it finds there later.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Answer {
-    /// A sum of what the system said of the path, right before it was read.
+    /// A sum of what the system said of the opened file. For a stream it is taken after the last write.
     pub mark: u64,
     /// When that was last set, in seconds since 1970.
     pub changed: u64,
@@ -32,6 +32,12 @@ const NOTHING: u64 = 0;
 const TROUBLE: u64 = 1;
 
 impl Answer {
+    /// Only a build can read a stream. The next ordinary file needs a comparison even if its
+    /// text is the same as before the stream took its place.
+    pub fn stream(mark: u64) -> Self {
+        Answer { mark, changed: 0, text: TROUBLE }
+    }
+
     /// A failed read can succeed the next time without a change to the file. A directory
     /// has a mark but counts as an absent source until its mark changes.
     pub fn is_settled(&self, long_ago: u64) -> bool {
@@ -68,9 +74,25 @@ pub(super) fn observed(path: &str) -> (Answer, io::Result<Vec<u8>>, bool) {
                 Err(_) => (TROUBLE, 0, 0, true),
             };
             let found = read_open(&file, size);
-            (if found.is_ok() { mark } else { TROUBLE }, changed, found, regular)
+            if regular {
+                (if found.is_ok() { mark } else { TROUBLE }, changed, found, true)
+            } else {
+                // The writer can change a pipe's ctime after this process has opened it.
+                // Keep the mark of the same descriptor after the writer has finished.
+                let mark = file.metadata().map_or(mark, |info| Keys::NONE.mark_of(&info));
+                (mark, 0, found, false)
+            }
         }
-        Err(error) => (in_place_of_a_sum(&error), 0, Err(error), true),
+        Err(error) => {
+            let mut mark = in_place_of_a_sum(&error);
+            if mark == TROUBLE {
+                let (now, stream) = mark_at(path);
+                if stream {
+                    mark = now;
+                }
+            }
+            (mark, 0, Err(error), true)
+        }
     };
     // The same cases count as absent as in files::Disk.
     let found = found.map_err(|error| match error.kind() {
@@ -79,7 +101,7 @@ pub(super) fn observed(path: &str) -> (Answer, io::Result<Vec<u8>>, bool) {
     });
     let text = match &found {
         Ok(text) => Keys::NONE.sum_of(&[text.as_slice()]),
-        // Trouble in the mark keeps this unsettled. The text tells two different errors apart.
+        // An unreadable stream waits for a change in metadata. The text tells two different errors apart.
         Err(error) if in_place_of_a_sum(error) == TROUBLE => match error.raw_os_error() {
             Some(code) => u64::from(code.cast_unsigned()).saturating_add(2),
             None => TROUBLE,
