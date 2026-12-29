@@ -204,8 +204,6 @@ allowances = [
   ("print", unrestricted),
   ("plain::check_level", allocations),
   ("plain::explained", allocations),
-  ("proofs::Kept::impl-Drop::drop", fallible_allocations),
-  ("proofs::Lower::impl-Drop::drop", fallible_allocations),
   ("proofs::answer", calls_named [ "write" ]),
   ("proofs::answer_step", unrestricted),
   ("proofs::begin_logic", unrestricted),
