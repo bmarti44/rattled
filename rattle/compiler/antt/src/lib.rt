@@ -95,7 +95,7 @@ pub enum Stepped {
 /// A passing step must leave its output unless it is a trial with `writes_output` set to false.
 ///
 /// If a file has changed that [`watch`] was told of, or anything goes wrong with a copy, there is no answer and no further step.
-/// A session can wait for requests indefinitely.
+/// A session can wait for requests indefinitely. A process can call this only once.
 #[partial]
 pub fn serve(
     step: extern "C" fn(),

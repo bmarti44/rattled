@@ -639,13 +639,6 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
     let mut arguments = Arguments::parse(&words)?;
     arguments.output = &output;
     arguments.threads = Some(threads);
-    // A source, include or spec can change without any write to the contracts that record it.
-    if arguments.contracts.len() != lower.made_from.len() {
-        return Err(String::from("error: internal: a step has other contracts than its library"));
-    }
-    for (path, inputs) in arguments.contracts.iter().zip(&lower.made_from) {
-        inputs.check(path, &arguments)?;
-    }
     let pool = Pool::new(threads);
     let session = begin_over(&arguments, &below);
 
@@ -665,8 +658,7 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
         &pool,
     );
     let outcome = repeat(first, &arguments, &mut records, &pool);
-    note_repeated(&records)?;
-    outcome?;
+    outcome.and(note_repeated(&records))?;
     if (!arguments.is_trial || arguments.explains) && std::fs::metadata(&output).is_err() {
         return Err(String::from("error: internal: this step passed and wrote no theorem"));
     }
@@ -703,7 +695,7 @@ extern "C" fn wait_for_step() -> bool {
 #[unconfined]
 extern "C" fn make_room() -> bool {
     let removed = match crate::words() {
-        Ok(words) => Arguments::parse(&words).and_then(|it| disk::remove_old_output(it.output)),
+        Ok(words) => Arguments::parse(&words).and_then(|it| clear_theorem(&it)),
         Err(message) => Err(message),
     };
     match removed {
@@ -752,7 +744,17 @@ fn check_once(
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, sums_below(below), &sources)?;
     let (lower, begun) = match kept {
-        Some((lower, begun)) => (lower, Some(begun)),
+        Some((lower, begun)) => {
+            // A source, include or spec can change without any write to the contracts that record it.
+            // Check here so a mistake in this crate comes first, just as when reading the contracts anew.
+            if arguments.contracts.len() != lower.made_from.len() {
+                return Err(String::from("error: internal: a step has other contracts than its library"));
+            }
+            for (path, inputs) in arguments.contracts.iter().zip(&lower.made_from) {
+                inputs.check(path, arguments)?;
+            }
+            (lower, Some(begun))
+        }
         None => (read_contracts(arguments, known, pool)?, None),
     };
     let Lower {
@@ -776,7 +778,7 @@ fn check_once(
             "error: give the crate's own contracts or its specs, and not both; `--explain` takes the specs",
         ));
     }
-    inputs.add_own_interfaces(arguments, pool)?;
+    inputs.add_own_interfaces(arguments, begun.is_some().then_some(below), pool)?;
 
     let selection = Selection {
         only: &arguments.only,

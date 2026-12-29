@@ -34,6 +34,7 @@ use crate::module::Sum;
 use crate::pieces::Pieces;
 use crate::pieces::homes::Homes;
 use crate::pieces::homes::Listed;
+use crate::pieces::layers::LAYERS;
 use crate::pieces::layers::in_layers;
 use crate::pieces::layers::is_set_apart;
 use crate::pieces::layers::layers_of;
@@ -581,7 +582,7 @@ impl Project {
         let name = path.0.join(JOINER);
         if path.0.iter().any(|name| name.contains(JOINER)) || is_set_apart(&name) {
             self.problems
-                .push(format!("`{path}` may not contain `{JOINER}`, or end in `.'`"));
+                .push(format!("`{path}` may not contain `{JOINER}`, or end in `{LAYERS}`"));
         }
         if self.has_source(&name, |it| matches!(it, Source::Interface)) {
             self.problems.push(given_both_ways(&name));
