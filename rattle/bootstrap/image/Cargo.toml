@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a dynamic library for macOS, and the profile `quick`.
+# Changed by the Rattled project: a dynamic library for macOS.
 
 # antt, the facade over it and musl, as one static image. `rattle link --image` joins the compiler to it.
 # lay_out_image in ../steps.sh puts this beside the folders that it names.
@@ -42,10 +42,3 @@ trim-paths = "all"
 # antt requires these two of any workspace that links it.
 overflow-checks = true
 package.antt-appendvec.debug-assertions = true
-
-# For the compilers between the first and the last, which prove nothing. It is built in a small part of the time.
-[profile.quick]
-inherits = "release"
-opt-level = 0
-lto = false
-codegen-units = 16

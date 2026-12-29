@@ -16,11 +16,11 @@ RUSTFLAGS=$(grep -o -- '-C[^"]*' bazel/rust.bzl | xargs)
 export RUSTFLAGS RUSTC_WRAPPER=$PWD/bootstrap/for-musl.sh
 unset CARGO_ENCODED_RUSTFLAGS
 # These would choose another antt, or other limits or options than the compiler's.
-unset ANTT TIME MAX_TYPE_DEPTH SEARCH_DEPTH MAX_MACRO_DEPTH unchecked
+unset ANTT TIME MAX_TYPE_DEPTH SEARCH_DEPTH MAX_MACRO_DEPTH unchecked laid_out
 musl=x86_64-unknown-linux-musl
 workspace=build/cargo/image
 image=build/cargo/$musl/release/image
-quick_image=build/cargo/$musl/quick/image
+stub=build/stub/image
 
 name() {
   echo "${1##*[/:]}"
@@ -58,7 +58,8 @@ require_same_crates() {
 
 # build_antt OPTION... Cargo runs in antt's folder, which chooses the toolchain.
 # Its copy of antt's lock file changes only in the allocator. Cargo puts a hash of where a crate lies into
-# its symbols, relative to antt only if it is below that, so a link there leads to the allocator.
+# its symbols, relative to antt only if it is below that, so a link there leads to the allocator. It has a target folder of its
+# own, or it would wait for the Cargo that builds the image beside it.
 build_antt() {
   local folder
   folder=$(cd ../antt && pwd -P)
@@ -68,13 +69,13 @@ build_antt() {
   local lock=$PWD/build/cargo/antt/Cargo.lock
   (
     cd "$folder"
-    cargo build --release ${JOBS:+--jobs "$JOBS"} --package antt --target $musl "$@" \
+    cargo build --release ${JOBS:+--jobs "$JOBS"} --package antt --target $musl --target-dir "$CARGO_TARGET_DIR/antt/target" "$@" \
       -Z trim-paths --config 'profile.release.trim-paths="all"' \
       --config "resolver.lockfile-path='$lock'" \
       --config "patch.crates-io.mimalloc.path='$folder/target/for-antt'"
   )
   require_same_crates build/cargo/antt/Cargo.lock
-  install build/cargo/$musl/release/antt build/cargo/release/antt
+  install build/cargo/antt/target/$musl/release/antt build/cargo/release/antt
 }
 
 # Writes the three crates that are computed from other sources. Their build files do the same.
@@ -244,24 +245,70 @@ optimize_crate() {
 # Cargo hashes a crate's path into its symbols, and that path is relative only inside the workspace.
 # So this links antt into one. The lock file gives it the same versions of crates as antt has.
 lay_out_image() {
+  laid_out=yes
   mkdir -p $workspace
   install -m 644 bootstrap/image/{Cargo.toml,*.rs} ../antt/Cargo.lock $workspace
   ln -sfn ../../../../antt $workspace/antt
   ln -sfn ../../../compiler/antt-facade $workspace/facade
+  : > $workspace/antt.shims
+  echo '!<arch>' > $workspace/rattle.imports # an archive with nothing in it
 }
 
-# build_image [PROFILE]. From stage 2 on they share one image. So that everyone's is the same, it gets none of the
-# caller's variables. Cargo still reads its configuration files. The profile `quick` makes $quick_image, which does the
-# same and is slow.
+# The image is built without a network, and may begin before antt, whose build would fetch them.
+fetch_crates() {
+  (cd ../antt && cargo fetch --quiet --locked)
+}
+
+# build_image: makes $image, from two files of stage 2.
 build_image() {
-  lay_out_image
+  [ "${laid_out:-}" ] || lay_out_image
   require_plain_files build/stage2/{antt.shims,rattle.imports}
-  cp build/stage2/{antt.shims,rattle.imports} $workspace
+  local file
+  for file in antt.shims rattle.imports; do
+    cp build/stage2/$file $workspace/$file.new
+    mv $workspace/$file.new $workspace/$file # at once, since prepare_image may be reading it
+  done
+  cargo_image -Lnative=. -Clink-arg=--build-id=sha1
+}
+
+# prepare_image: compiles all that the image consists of but its last crate, the only one that needs those two files. So this can
+# run from the start on. lay_out_image comes first, and build_image waits for this and goes on from what it made.
+prepare_image() {
+  cargo_image -Zno-codegen # of the last crate: Cargo has no option to build the others alone as that one needs them
+}
+
+# cargo_image OPTION...: the options are for the last crate alone. So that everyone's image is the same, it gets none of the
+# caller's variables. Cargo still reads its configuration files.
+cargo_image() {
   env -i -C ../antt PATH="$PATH" HOME="$HOME" ${CARGO_HOME:+"CARGO_HOME=$CARGO_HOME"} ${RUSTUP_HOME:+"RUSTUP_HOME=$RUSTUP_HOME"} \
     RUSTFLAGS="$RUSTFLAGS" RUSTC_WRAPPER="$RUSTC_WRAPPER" \
-    cargo rustc --profile "${1:-release}" ${JOBS:+--jobs "$JOBS"} --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
-    --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1
+    cargo rustc --release ${JOBS:+--jobs "$JOBS"} --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
+    --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- "$@"
   require_same_crates $workspace/Cargo.lock
+}
+
+# build_stub: makes $stub from the same two files, an image for compilers that prove nothing, whose functions for antt only end
+# the process.
+build_stub() {
+  mkdir -p build/stub
+  require_plain_files build/stage2/{antt.shims,rattle.imports}
+  cp build/stage2/rattle.imports build/stub
+  {
+    cat << 'END'
+#![no_main]
+#[link(name = "rattle.imports", kind = "static", modifiers = "+verbatim")]
+unsafe extern "C" {}
+fn stub(name: &str) -> ! {
+    eprintln!("error: a compiler in the middle of a build has only a stub for `{name}`, and it called that");
+    std::process::abort()
+}
+END
+    grep -Eo 'fn rattle_shim_[A-Za-z0-9_]+\(' build/stage2/antt.shims |
+      sed -E 's/fn (.*)\(/#[unsafe(no_mangle)] pub extern "C" fn \1() { stub("\1") }/'
+  } > build/stub/main.rs
+  local folder=$PWD/build/stub
+  (cd ../antt && rustc $RUSTFLAGS --edition 2024 --crate-name image --target $musl -Clinker=rust-lld -Lnative="$folder" \
+    -Clink-arg=--build-id=sha1 -o "$folder/image" "$folder/main.rs")
 }
 
 # link COMPILER FOLDER NAME OPTION..
