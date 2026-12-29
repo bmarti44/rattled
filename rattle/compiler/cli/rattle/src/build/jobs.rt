@@ -1,12 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: code that no theorem covers has checks, and nothing proves it, and a build with a cache on
-// the disk makes what the single steps make.
+// the disk takes or keeps the MIR of a joined build.
 
 //! What a build does with each crate.
 
 use super::crates::{Crate, Interfaces};
-use super::package::Made;
+use super::replay::Part;
 use crate::bodies::read_own;
 use base::ItemId;
 use cli::arguments::Level;
@@ -62,9 +62,8 @@ fn run_once<J: Job>(cell: &Mutex<Option<J>>, pool: &Pool) -> Option<J::Output>
 pub struct Parsed<'a> {
     pub listed: &'a Crate<'a>,
     session: Box<Session>,
-    /// If the disk's cache is to have the crate, the versions of the interfaces below it, and its own interfaces. An error
-    /// in those is here only if no crate wants them.
-    to_keep: Option<Result<(Versions, Interfaces), Failure>>,
+    /// The two interfaces to publish with the MIR, if any crate uses them.
+    to_keep: Option<Interfaces>,
 }
 
 impl Parsed<'_> {
@@ -101,10 +100,12 @@ pub fn open<'a>(
     pool: &Pool,
 ) -> Result<Opened<'a>, Failure> {
     if let Some(stem) = listed.built() {
-        let interfaces = if listed.is_wanted {
-            Some(Interfaces::open(stem)?)
-        } else {
+        let interfaces = if !listed.is_wanted {
             None
+        } else if let Some(package) = listed.package {
+            Some(Part::interfaces(stem, package)?)
+        } else {
+            Some(Interfaces::open(stem)?)
         };
         return Ok(Opened::Built(listed, stem, interfaces));
     }
@@ -189,31 +190,16 @@ impl<'a> Exchange<'a> {
         let Exchange { mut parsed, below } = self;
         import(&mut parsed.session, &below);
         parsed.session.share_object_with(&parsed.listed.partners);
-        if parsed.listed.package.is_some() {
-            parsed.session.omit_library();
-        }
         load_asked(&mut parsed.session, parsed.listed, pool).map_err(|error| Failure::Mistake(error))?;
-        if parsed.listed.package.is_none() {
-            let own = if parsed.listed.is_wanted {
-                Some(export(&mut parsed.session, pool)?)
-            } else {
-                None
-            };
-            return Ok((parsed, own));
+        if !parsed.listed.is_wanted {
+            return Ok((parsed, None));
         }
-
-        match export(&mut parsed.session, pool) {
-            Ok(own) => {
-                let own = own.recording();
-                parsed.to_keep = Some(Ok((Interfaces::used_by_an_object(&below.all), own.clone())));
-                Ok((parsed, Some(own)))
-            }
-            Err(failure) if parsed.listed.is_wanted => Err(failure),
-            Err(failure) => {
-                parsed.to_keep = Some(Err(failure));
-                Ok((parsed, None))
-            }
+        let mut own = export(&mut parsed.session, pool)?;
+        if parsed.listed.package.is_some() {
+            own = own.recording();
+            parsed.to_keep = Some(own.clone());
         }
+        Ok((parsed, Some(own)))
     }
 }
 
@@ -274,9 +260,9 @@ pub struct Finish<'a> {
 #[derive(Drop)]
 pub enum Input<'a> {
     Source(Parsed<'a>),
-    /// Its position, its files' path, the limits that they have to record, and its interfaces if
+    /// The crate, its files' path, the limits that they have to record, and its interfaces if
     /// any crate wants them.
-    Built(usize, &'a str, CompilationConfig, Option<Interfaces>),
+    Built(&'a Crate<'a>, &'a str, CompilationConfig, Option<Interfaces>),
 }
 
 /// A crate's position, and what came of it.
@@ -313,8 +299,8 @@ pub enum Compiled {
     Code(Object),
     /// With the ids that it has or names.
     ToOptimize(Bodies, Vec<ItemId>),
-    /// For the disk's cache.
-    ToKeep(Made),
+    /// The input to a joined build, whether made or read from disk.
+    ToJoin(Part),
     /// Read from files. In a dev build, it has what the crate exports.
     Built(Versions, stored::Input, Option<Export>),
     /// Read from a file, for O3 to compile again.
@@ -341,7 +327,12 @@ impl Finish<'_> {
         let Finish { input, level } = self;
         let mut parsed = match input {
             Input::Source(parsed) => parsed,
-            Input::Built(position, stem, limits, wanted) => {
+            Input::Built(listed, stem, limits, wanted) => {
+                let position = listed.position;
+                if let Some(package) = listed.package {
+                    let part = Part::read(stem, package).map(|it| Compiled::ToJoin(it));
+                    return (position, part.map_err(|error| Failure::Other(error)));
+                }
                 let outcome = read_code(stem, limits, level, pool).map(|code| code.with_interfaces(&wanted));
                 return (position, outcome.map_err(|error| Failure::Other(error)));
             }
@@ -392,20 +383,13 @@ fn compile(parsed: &mut Parsed<'_>, level: Level, pool: &Pool) -> Result<Compile
         let outcome = session.object(pool);
         return Ok(Compiled::Code(worded(session, outcome)?));
     }
-    let failure = match (listed.package, parsed.to_keep.take()) {
-        (Some(package), Some(Ok(own))) => {
-            return Ok(Compiled::ToKeep(Made::new(listed, package, session, own, pool)?));
-        }
-        (_, Some(Err(failure))) => Some(failure),
-        _ => None,
-    };
+    if let Some(package) = listed.package {
+        let part = Part::new(listed, package, session, parsed.to_keep.as_ref(), pool)?;
+        return Ok(Compiled::ToJoin(part));
+    }
     let outcome = session.bodies_in_program(pool);
     let (bodies, wanted) = worded(session, outcome)?;
-    match failure {
-        // Only interfaces that no crate wants have an error, so the program can be made without a cache.
-        Some(failure) => Err(Failure::Other(failure.text())),
-        None => Ok(Compiled::ToOptimize(bodies, wanted)),
-    }
+    Ok(Compiled::ToOptimize(bodies, wanted))
 }
 
 #[never_panics]
