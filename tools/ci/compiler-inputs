@@ -21,7 +21,9 @@ fi
 tools=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
 paths=(.cargo antt x86-model rattle)
-left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/bootstrap/seed$|rattle/(.*/)?tests/|.*\.md$'
+# The two commands use the compiler after it is built. Their own tests and release
+# archives always take them from the checkout, even when they use a published compiler.
+left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/(bootstrap/seed|rattle-run|verdict\.sh)$|rattle/(.*/)?tests/|.*\.md$'
 # antt_src.bzl uses the parent of lib's destination to find AnTT. Count the selectors
 # themselves. The full key already counts their destinations file by file, excluding
 # documentation. The two Rust builds read neither tree of proofs.
