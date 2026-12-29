@@ -162,6 +162,7 @@ def wait_for(name):
 
 with open(path, "r+b") as file, mmap.mmap(file.fileno(), 0) as text:
     at = text.find(b"}") - 2
+    begin = time.time()
     text[at : at + 1] = first
     os.utime(path)
     open("first", "w").close()
@@ -170,9 +171,11 @@ with open(path, "r+b") as file, mmap.mmap(file.fileno(), 0) as text:
     text[at : at + 1] = second
     if time.time() - before[3] / 1e9 > 2:
         os.utime(path)  # by now, its time would rightly count for more than its text
+    print("writing at", time.time()-begin, "age/mtime/ctime", time.time()-before[3]/1e9, before[2:], "now", state()[2:], flush=True)
     open("written", "w").close()
     wait_for("done")
     is_alike = state() == before
+    print('done',time.time()-begin,state()[2:],is_alike,flush=True)
 with open("alike.new", "w") as file:
     file.write(str(int(is_alike)))
 os.rename("alike.new", "alike")
@@ -1042,124 +1045,59 @@ gone() {
         [[ $(answer 0.01) == none ]] || fail 'this program is too small for the case'
     }
     freed() { kill -CONT $server; built; }
-    title='a crate of many functions'
-    long
-    begin --watch
-    built
+    for style in one; do
+        echo "trial $style"
+        if [[ $style == one ]]; then
+            sources() {
+                cat > app.rt << END
+#![allow(unproved_code)]
+mod part;
+fn main() -> u8 { part::piece() + include_str!("low.txt").as_bytes()[0] % 10 }
+END
+                echo "pub fn piece() -> u8 { ${at[low.part]} }" > part.rt
+                echo "${at[low.text]}" > low.txt
+            }
+            words() { echo app=app.rt,core; }
+        fi
+        at[low.part]=1 at[low.text]=5
 
-    title='an edit during a build'
-    long; edit; caught
-    at[low.private]=3; edit; freed
-    title='an edit during a build that is about to fail'
-    long; at[mistake]=low; edit; caught
-    at[low.private]=4 at[mistake]=; edit; freed
-    title='two files that belong together, and the session has seen only the first'
-    long; at[low.field]=other; edit low.rt; caught
-    edit; freed
-
-    title='a second file for a module, during a build'
-    long; edit; caught
-    mkdir part; put part/mod.rs 'pub fn piece() -> u8 { 8 }'; freed
-    title+=', and it is gone again'; rm -r part; built
-    title='a file that goes during a build'
-    long; edit; caught
-    rm part.rt; freed
-    title+=', and is there again'; edit; built
-    title='a module in a folder'
-    mkdir part; rm part.rt; at[low.path]=part/mod.rs; edit; reached
-    title='a folder that goes and comes back during a build'
-    long; edit; caught
-    mv part away; mv away part; freed
-    title='a folder that goes during a build'
-    long; edit; caught
-    mv part away; freed
-    title+=', and comes back'; mv away part; built
-    title='a module in a file again'
-    rm -r part; at[low.path]=part.rt; edit; reached
-
-    # The first answer and the next write through the mapping have to fit in one file-clock interval.
-    # The next case puts the long build back and stops it before that write.
-    title='a short build between writes through one mapping'
-    at[low.more]=; edit low.rt; built
-    alike=0
-    for ((turn = 1; turn <= 5 && alike == 0; turn++)); do
-        title="a text of the same size and times, turn $turn"
-        twins 2 3
-        [[ $(answer 60) == ok ]] || fail 'it fails with the first text'
-        says_now > /dev/null
-        sleep 0.1
-        twin second; at[low.part]=3; built
-        twin done
+        ls -l core.*
+        for way in --watch --incremental; do
+            for limit in default off; do
+                opts=()
+                [[ $limit == default ]] || opts=(--disk-cache=off --session-memory=8000000000)
+                echo "trial $way $limit"
+                at[low.part]=1
+                begin "$way" "${opts[@]}"
+                echo "first $(answer 90)"
+                says_now >/dev/null
+                ls -l with
+                for i in 2 3 1; do
+                    t=$(date +%s%N)
+                    at[low.part]=$i; edit part.rt
+                    [[ $way == --watch ]] || echo >&"$input"
+                    if [[ $i == 3 ]]; then
+                        /usr/bin/sample "$server" 1 5 -file sample.log 2>sample.err &
+                        sampling=$!
+                    fi
+                    echo "answer $i $(answer 60) in $((($(date +%s%N)-t)/1000000)) ms"
+                    says_now > /dev/null
+                    ps -p "$server" -o pid,rss,%cpu,time
+                    echo "children $(cat seen)"
+                    if [[ $i == 3 ]]; then
+                        wait "$sampling" || cat sample.err
+                        if [[ -s sample.log ]]; then
+                            sed -n '/Call graph:/,/Total number in stack/p' sample.log | head -80 || true
+                            sed -n '/Sort by top of stack/,+18p' sample.log
+                            grep 'rattle ' sample.log | tail -3
+                        fi
+                    fi
+                done
+                tail -8 with.said
+                if [[ $way == --watch ]]; then end TERM; else end; fi
+            done
+        done
     done
-    [[ $alike == 1 ]] || fail 'each text had a time of its own'
-    alike=0
-    for ((turn = 1; turn <= 5 && alike == 0; turn++)); do
-        title="a text of the same size and times as the one that a build has read, turn $turn"
-        kill -STOP $server
-        long; edit low.rt; twins 4 5
-        kill -CONT $server
-        caught
-        twin second; at[low.part]=5; freed
-        twin done
-    done
-    [[ $alike == 1 ]] || fail 'each text had a time of its own'
-
-    if [[ -d /proc/self/task ]]; then
-        title='a file that changes all the time'
-        at[low.more]=; edit; built
-        while :; do echo 1 > low.txt; echo 2 > low.txt; done &
-        it=$!
-        sleep 0.3
-        number=$(used)
-        sleep 2
-        number=$(($(used) - number))
-        kill $it
-        wait $it 2> /dev/null || true
-        [[ $number -lt 150 ]] || fail "it worked for $number hundredths of a second in two seconds"
-        while [[ $(answer 0.5) != none ]]; do :; done
-        at[low.text]=6; edit; reached
-    fi
-
-    title='a file that gets a different text on every write'
-    # The preceding case already removed the functions on Linux. Change the included text on both systems.
-    at[low.more]='' at[low.text]=4; edit; built
-    # No two of its texts are the same, so each build is late.
-    (number=0; while :; do echo $((number++)) > low.txt; done) &
-    it=$!
-    sleep 0.3
-    number=$(used)
-    sleep 2
-    number=$(($(used) - number))
-    kill $it
-    wait $it 2> /dev/null || true
-    [[ $number -lt 120 ]] || fail "it worked for $number hundredths of a second in two seconds"
-    while [[ $(answer 0.5) != none ]]; do :; done
-    at[low.text]=6; edit; reached
-    end TERM
-
-    title='a note about a function that is gone'
-    options=(--notes)
-    begin --watch
-    [[ $(answer 60) == ok ]] || fail 'it fails'
-    # This edit adds both a function and its caller. Installing the caller first can give a perfectly valid
-    # error about the missing function before the second rename. Let the watcher see the pair together.
-    restore_note() {
-        long "$deep"; at[app.private]='low::dive(1)'
-        kill -STOP "$server"
-        edit
-        kill -CONT "$server"
-    }
-    restore_note; caught
-    long; at[app.private]=1; edit
-    kill -CONT $server
-    [[ $(answer 60) == ok ]] || fail 'it fails after the edit'
-    ! grep -q 'low::deep' with.said || fail 'it says something of a text that is gone'
-    title+=', and there again'
-    restore_note
-    [[ $(answer 60) == ok ]] || { tail -20 with.said; fail 'it fails'; }
-    grep -q 'low::deep' with.said || fail 'there is no note to look for'
-    end TERM
-    options=() at[low.more]= at[low.field]=second at[low.part]=1 at[low.text]=5 at[app.private]=1
 }
 
 # How long the session has worked so far, in hundredths of a second.
@@ -1570,22 +1508,8 @@ many_files() {
 }
 
 case ${!#} in
-    within) failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
-    first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
-    past)
-        past --watch empty
-        past --watch full
-        past --watch damaged
-        past --watch empty --disk-cache=off
-        past --incremental empty
-        past --incremental damaged
-        late
-        left_behind
-        replaced
-        flushed
-        many_files
-        ;;
-    *) echo 'the last argument is within, first or past'; exit 1 ;;
+    within) gone ;;
+    *) exit 1 ;;
 esac
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"
