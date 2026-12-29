@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a worker can take an earlier draft.
 
 //! One thread's share of an object.
 
@@ -14,6 +15,7 @@ use crate::claims::{Claims, Described, Own};
 use crate::emitted::{Emitted, Output};
 use crate::emitter::{Draft, Emitter, Subject};
 use crate::linking::declare;
+use crate::selected::Plain;
 use base::ItemId;
 use codegen::BuildError;
 use fallback::Fallback;
@@ -31,6 +33,7 @@ pub struct Worker<'c, 'a> {
     noted: Vec<(ItemId, Vec<Fallback>)>,
     failure: Option<BuildError>,
     is_staged: bool,
+    earlier: Option<&'c Plain>,
 }
 
 impl<'c, 'a> Visitor for Worker<'c, 'a> {
@@ -130,6 +133,7 @@ impl<'c, 'a> Worker<'c, 'a> {
         policy: Policy,
         claims: &'c Claims<'a>,
         is_staged: bool,
+        earlier: Option<&'c Plain>,
     ) -> Self {
         Worker {
             session: Session::new(crate_id, library, policy),
@@ -140,6 +144,7 @@ impl<'c, 'a> Worker<'c, 'a> {
             noted: Vec::new(),
             failure: None,
             is_staged,
+            earlier,
         }
     }
 
@@ -241,6 +246,11 @@ impl<'c, 'a> Worker<'c, 'a> {
         };
 
         let original = function.body.ok_or(BuildError::Missing(id))?;
+        if let Some(earlier) = self.earlier
+            && let Some((code, header)) = earlier.get(&id)
+        {
+            return Ok((subject, Draft::Earlier(code.clone(), header.clone())));
+        }
         let made = if is_kept {
             self.session.kept_function(id)
         } else {
