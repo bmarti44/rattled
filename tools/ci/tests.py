@@ -203,15 +203,16 @@ def results(events, targets, ended):
                     before = each.get("log", [])
                     number = ", ".join(f"{name} {which[name]}" for name in ("shard", "run") if which.get(name, 1) > 1)
                     head = [f"== {number or 'the first shard or run'}"] if before or number else []
-                    each["log"] = before + head + failure_lines(lines_of(output))
+                    lines = lines_of(output)
+                    stack = stack_report(lines, 160, 40)
+                    if stack:
+                        # Shorten a single report before joining logs. Another shard may fail for a different reason.
+                        each["stack"] = head + stack_report(stack, 25 - len(head), 5)
+                    each["log"] = before + head + (stack or lines[-40:])
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
             found[f"the build of {label}"] = {"status": "FAILED", "log": lines_of(action.get("stderr"))[:40]}
     return found
-
-
-def failure_lines(lines):
-    return stack_report(lines, 160, 40) or lines[-40:]
 
 
 def stack_report(lines, limit, tail):

@@ -356,6 +356,24 @@ class OnGithub(unittest.TestCase):
                 self.assertEqual(len(saved), 160)
                 self.assertIn("...", saved)
 
+    def test_the_short_stack_ends_with_its_own_shards_failure(self):
+        def failed(shard, lines):
+            log = self.log.with_name(f"log {shard}")
+            log.write_text("\n".join(lines) + "\n")
+            result = {"status": "FAILED", "testActionOutput": [{"name": "test.log", "uri": log.as_uri()}]}
+            return {"id": {"testResult": {"label": "//a:y_test", "shard": shard}}, "testResult": result}
+
+        stack = ["note: the deepest stack, with the bytes from each call down:", "  4200000 main"]
+        stack += ["  callee"] * 300 + ["error: over 4194304 bytes"]
+        found = self.found(failed(2, stack), failed(3, ["unrelated failure"] * 8), summary("//a:y_test", "FAILED"))
+        shown = self.shown(found)
+        self.assertIn("== shard 2", shown)
+        self.assertIn("4200000 main", shown)
+        self.assertIn(stack[-1], shown)
+        self.assertNotIn("unrelated failure", shown)
+        self.assertIn("unrelated failure", found["//a:y_test"]["log"])
+        self.assertEqual(len(found["//a:y_test"]["stack"]), 25)
+
     def test_each_shard_and_run_that_fails_keeps_its_log(self):
         def failed(shard, run=1):
             log = self.log.with_name(f"log {shard} {run}")
