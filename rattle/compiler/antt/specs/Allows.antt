@@ -39,6 +39,7 @@ allowances = [
   ("module::impl-Module::fingerprint_on", unrestricted),
   ("module::impl-Module::follow_moves", unrestricted),
   ("module::words_of", unrestricted),
+  ("output_problem", unrestricted),
   ("parsed::Form::impl-Drop::drop", fallible_allocations),
   ("parsed::Node::impl-Drop::drop", fallible_allocations),
   ("parsed::Part::impl-Clone::clone", no_more),

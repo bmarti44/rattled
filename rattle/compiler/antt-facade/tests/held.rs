@@ -544,6 +544,10 @@ fn begin(checks: Vec<Check>, rounds: usize) {
     }
 
     antt_facade::watch(&as_text(in_temp("logic")));
+    let inside = antt_facade::output_problem(&as_text(in_temp("logic/result")));
+    assert_eq!(inside.count(), 1);
+    assert!(inside.get(0).contains("outside the library folders"));
+    assert_eq!(antt_facade::output_problem(&as_text(in_temp("result"))).count(), 0);
     let mut held = library(&Check { files: &[], ..checks[0].clone() });
     if is_now("an axiom below") {
         held.accept_axiom(LEM);
