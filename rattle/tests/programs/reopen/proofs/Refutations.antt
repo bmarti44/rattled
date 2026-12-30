@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project to exclude the Mac name for a write at an offset too.
 
 -- A session may seek, resize or write at an offset, but this claim allows none of those.
 
@@ -13,7 +14,7 @@ from std.List use [], ◌∷◌
 from std.Path use sym, ◌≡◌
 
 abbrev is_unwanted : Exchange → Bool
-is_unwanted call = is_among call [ "lseek", "ftruncate", "pwrite64" ]
+is_unwanted call = is_among call [ "lseek", "ftruncate", "pwrite64", "pwrite" ]
 
 never : (earlier : Log) (file : ℕ) (call : Exchange)
     → AllExpected (then_call earlier file call)
