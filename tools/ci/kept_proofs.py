@@ -16,6 +16,7 @@ artifact changes. GitHub says which run and commit made it. To make all entries 
 
 Only trials take the entries of other trials. A full run can share a library from a green full run whose
 commit reached main, under a different name. It compares every step it takes with fresh proofs (shared_library.py).
+The ARM64 cross builds can check a sample of a separate archive of crate proofs (target_proofs.py).
 verdict.sh and the recheck say `--define checked=off`, and a release records its proofs without taking any.
 """
 
