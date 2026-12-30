@@ -71,7 +71,7 @@ def report(lines):
             peak, name = biggest[phase]
             out.append(f"{total / 1e6:11.3f} {counts[phase]:8} {peak / 1e6:13.3f}  {phase}  {name}")
     if checks:
-        out.append(f"AnTT checked modules {checks} times in {wall / 1e6:.3f} s summed across attempts inside proof steps.")
+        out.append(f"AnTT checked modules {checks} times in {wall / 1e6:.3f} s summed across calls inside proof steps.")
         out.append(f"{declarations} declarations reported, {reused} reused. Worker times overlap.")
         out.append(f"Elaboration {elaborating / 1e6:.3f} s, kernel {checking / 1e6:.3f} s. Both can include loading.")
     for kind, rows in work.items():

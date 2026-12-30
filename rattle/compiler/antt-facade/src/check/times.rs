@@ -8,6 +8,7 @@ use std::io::Write;
 use std::time::Instant;
 
 use antt_elab::session::LibraryChecked;
+use antt_elab::session::ModuleReport;
 
 const KEEP: usize = 8;
 
@@ -88,15 +89,17 @@ pub(super) fn start() -> Option<Instant> {
         .then(Instant::now)
 }
 
-pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
-    let elapsed = began.elapsed().as_micros();
+fn work_in<'a>(
+    first: &'a [ModuleReport],
+    unused: &'a [ModuleReport],
+    current: &'a [ModuleReport],
+) -> (Work, Slowest<'a>, Slowest<'a>) {
     let mut total = Work::default();
     let mut modules = Slowest::default();
     let mut declarations = Slowest::default();
     // Elapsed includes opening unused modules and sometimes starting over.
     // Neither appears in the final list of modules.
-    let first = checked.first_attempt.iter().flat_map(|a| &a.modules);
-    for module in first.chain(&checked.opened_for_nothing).chain(&checked.modules) {
+    for module in first.iter().chain(unused).chain(current) {
         let mut work = Work::default();
         for decl in &module.decls {
             let w = Work {
@@ -111,8 +114,19 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
         total.add(work);
         modules.consider(work, &module.name, "");
     }
+    (total, modules, declarations)
+}
+
+pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
+    let elapsed = began.elapsed().as_micros();
+    let first = checked
+        .first_attempt
+        .as_ref()
+        .map_or(&[][..], |a| &a.modules[..]);
+    let (total, modules, declarations) =
+        work_in(first, &checked.opened_for_nothing, &checked.modules);
     let pid = std::process::id();
-    let mut out = std::io::stderr().lock();
+    let mut out = Vec::new();
     let _ = writeln!(
         out,
         "antt-time-v1 {pid} check {threads} {elapsed} {} {} {} {}",
@@ -120,11 +134,40 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
     );
     let _ = modules.write(&mut out, pid, "module");
     let _ = declarations.write(&mut out, pid, "declaration");
+    let _ = std::io::stderr().write_all(&out);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn includes_abandoned_attempts_and_unused_modules() {
+        use antt_elab::report::DeclKind;
+        use antt_elab::session::{DeclReport, Status};
+
+        fn measured(name: &str, micros: u64) -> ModuleReport {
+            let mut m = ModuleReport::new(name.to_owned());
+            let mut d = DeclReport::new(
+                "item".into(),
+                DeclKind::Definition,
+                Default::default(),
+                Status::Rejected,
+            );
+            d.counters.elab_micros = micros;
+            m.decls.push(d);
+            m
+        }
+        let first = [measured("earlier", 59)];
+        let idle = [measured("idle", 15)];
+        let last = [measured("last", 1)];
+        let (w, modules, decls) = work_in(&first, &idle, &last);
+        assert_eq!((w.count, w.micros()), (3, 75));
+        assert_eq!(modules.0[0].1, "earlier");
+        assert_eq!(decls.0[0].1, "earlier");
+        assert_eq!(decls.0[1].1, "idle");
+        assert_eq!(work_in(&[], &[], &last).0.micros(), 1);
+    }
 
     #[test]
     fn bounds_and_orders_the_report() {
