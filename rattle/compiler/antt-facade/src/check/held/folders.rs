@@ -40,6 +40,19 @@ pub(super) fn beside(output: &Path, more: &str) -> PathBuf {
     name.into()
 }
 
+/// A step receives the absolute folder name as a string. A replacement
+/// character would name a different cache from the one the host checks.
+pub(super) fn base_for(output: &Path) -> Result<Option<PathBuf>> {
+    if output.is_absolute() {
+        return Ok(None);
+    }
+    let base = std::env::current_dir()?;
+    if base.to_str().is_none() {
+        return Err(Error::other("the working directory is not UTF-8. Give an absolute output name"));
+    }
+    Ok(Some(base))
+}
+
 impl Folders {
     /// Only the output the host cleared for this step can receive the result.
     pub(super) fn matches(&self, output: &str, writes_output: bool) -> bool {
@@ -51,12 +64,7 @@ impl Folders {
     /// Nobody can guess its name, and nobody else may enter. If the name is taken, that is an error.
     pub(super) fn beside(output: &str, writes_output: bool) -> Result<Folders> {
         let output = PathBuf::from(output);
-        let relative_to = output.is_relative().then(std::env::current_dir).transpose()?;
-        // A step receives the absolute folder name as a string. A replacement
-        // character would name a different cache from the one the host checks.
-        if relative_to.as_ref().is_some_and(|base| base.to_str().is_none()) {
-            return Err(Error::other("the working directory is not UTF-8. Give an absolute output name"));
-        }
+        let relative_to = base_for(&output)?;
         remove_those_of_ended_processes(&output);
         let process = std::process::id();
         let own = beside(&output, &format!(".session-{process}-{:016x}", RandomState::new().hash_one(process)));
