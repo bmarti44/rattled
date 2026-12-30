@@ -129,6 +129,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         ..
     } = read_contracts(arguments, &known, pool, false)?;
     inputs.add_all_antt_files(&made_from);
+    drop(made_from);
 
     times.took("contracts.inputs");
     let mut all = Vec::new();
@@ -823,6 +824,7 @@ fn check_once(
         sums,
     } = lower;
     inputs.add_all_antt_files(&made_from);
+    drop(made_from);
     if arguments.is_incremental {
         records.note_inputs(hash_of_read(&session, sums_below(below), &sources, &sums, &known.stamp(&[])));
     }
