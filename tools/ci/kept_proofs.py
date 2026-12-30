@@ -115,7 +115,7 @@ def get(rattle):
     # This is a guess about what a target will build. Missing a theorem just means the trial makes it again.
     packages = (word.lstrip("@/") for word in targets)
     if mode == "--define=checked=keep" and any(
-        package.startswith(("compiler/", "compiler:", "...")) or (package.startswith("targets/") and package.endswith(":proofs"))
+        package.startswith(("compiler/", "compiler:", "...")) or re.fullmatch(r"targets/[^/:]+:(ordered_)?proofs", package)
         for package in packages
     ):
         makers.update(fetch(rattle, key + "-compiler", sizes))

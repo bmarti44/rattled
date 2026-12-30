@@ -152,7 +152,7 @@ wrong_count() {
   fi
 }
 wrong_count interface
-wrong_count theorem "$work/main.rt" "$work/other.rt"
+wrong_count theorem --contracts "$work/contracts" "$work/main.rt" "$work/other.rt"
 
 # Takes a clause, and the advice that its error has.
 advised() {

@@ -1785,9 +1785,16 @@ esac
         take = f"{targets} --define=checked=take"
         self.assertEqual(trial(2, targets=take)[0], {first: f"{core} of 1"})
         self.assertEqual(trial(2, targets=f"--define=checked=off {take}")[0], {first: f"{core} of 1"})
-        for pattern in (f"{take} --define=checked=keep", "@//compiler/resolve:resolve_test", "...", "//targets/example:proofs"):
+        for pattern in (
+            f"{take} --define=checked=keep",
+            "@//compiler/resolve:resolve_test",
+            "...",
+            "//targets/example:proofs",
+            "@//targets/example:ordered_proofs",
+        ):
             self.assertEqual(trial(2, targets=pattern)[0].keys(), {first, second})
-        self.assertEqual(trial(2, targets="//targets/example:other")[0].keys(), {first})
+        for pattern in ("//targets/example:other", "//targets/example/sub:proofs"):
+            self.assertEqual(trial(2, targets=pattern)[0].keys(), {first})
         self.assertEqual(trial(2, targets=targets, silent="-compiler&per_page=100")[0], {first: f"{core} of 1"})
         there, said = trial(2, taken=[(second, theorem)], targets=targets)
         self.assertEqual(there, {first: f"{core} of 1", second: f"{theorem} of 1"})
