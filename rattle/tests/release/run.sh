@@ -291,6 +291,21 @@ done
 saves 4
 answers 3 "built, not proved"
 runs 9 "" "" ./built
+if [ "$(uname -s)" = Darwin ]; then
+  # A Mac session writes a new file. Check the signature after an edit and a repair, and that
+  # it hasn't signed megabytes of unused code and room for patches. Allow for different layouts.
+  /usr/bin/codesign --verify --strict built > out 2> err || fails "--watch: the signature after an edit"
+  if rattle-run --unproved --disk-cache=off --output fresh several > out 2> err && [ -x fresh ]; then
+    runs 9 "" "" ./fresh
+    bytes=$(wc -c < fresh)
+    if [ "$(wc -c < built)" -gt "$((2 * bytes))" ]; then
+      fails "--watch: $(wc -c < built) bytes, though a fresh build needs only $bytes"
+    fi
+  else
+    fails "a fresh build beside the session"
+  fi
+  rm -f fresh
+fi
 ends INT 130 group
 runs 9 "" "" ./built
 [ "$(wc -l < answers)" -eq 3 ] || fails "--watch: it answers more than once"
