@@ -1098,12 +1098,16 @@ class Scripts(unittest.TestCase):
             kept = projects.kept_results()["projects"]["x/y"]
             self.assertEqual(kept["seconds"], [80, 29])
             self.assertEqual(kept["retry seconds"], 2)
+            # Both a fallback and a requested full build must clear that retry time on their own.
+            timings = Path(folder, "projects-upstream.json")
+            partial = timings.read_bytes()
             result.update({"upstream": {**built, **failed}, "upstream seconds": 81})
             (run / "0.json").write_text(json.dumps(result))
             self.keep(run, "3")
             kept = projects.kept_results()["projects"]["x/y"]
             self.assertEqual(kept["seconds"], [81, 29])
             self.assertNotIn("retry seconds", kept)
+            timings.write_bytes(partial)
             result.pop("kept")
             result.update({"again": "asked for", "upstream": built, "upstream seconds": 72})
             (run / "0.json").write_text(json.dumps(result))
