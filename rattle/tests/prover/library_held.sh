@@ -200,17 +200,22 @@ refused '`--holds-library` or `--tests`, and not both' --incremental --holds-lib
 refused '`--holds-library` or `--if-io-tests`, and not both' --incremental --holds-library --if-io-tests "$work/interface"
 refused '`--misplace` takes only `new:NAME`' --incremental --holds-library --misplace kept:sure
 
-edit='an output under a library, through a link to it'
-mkdir -p "$work/logic/part"
+# It must compare the directories the checker actually watches. Either side may name one through a link.
+mkdir -p "$work/logic/part" "$work/beside"
 ln -s logic/part "$work/alias"
-for extra in '' .axioms .left_out; do echo previous > "$work/logic/part/result$extra"; done
-if "$RATTLE" "${theorem[@]}" --logic "Other=$work/logic" --incremental --holds-library \
-    --output "$work/alias/result" < /dev/null > "$work/said" 2> "$work/errors"; then
-  wrong 'accepted a result inside a library'
-fi
-grep -Fq 'give an output outside the library folder' "$work/errors" || { cat "$work/errors"; wrong 'wrong reason'; }
-for extra in '' .axioms .left_out; do
-  [[ $(< "$work/logic/part/result$extra") == previous ]] || wrong "removed the previous result$extra"
+ln -s ../beside "$work/logic/away"
+for place in alias beside; do
+  edit="an output under a library, through $place"
+  old="$work/$place/result"
+  for extra in '' .axioms .left_out; do echo previous > "$old$extra"; done
+  if "$RATTLE" "${theorem[@]}" --logic "Other=$work/logic" --incremental --holds-library \
+      --output "$old" < /dev/null > "$work/said" 2> "$work/errors"; then
+    wrong 'accepted a result inside a library'
+  fi
+  grep -Fq 'give an output outside the library folders' "$work/errors" || { cat "$work/errors"; wrong 'wrong reason'; }
+  for extra in '' .axioms .left_out; do
+    [[ $(< "$old$extra") == previous ]] || wrong "removed the previous result$extra"
+  done
 done
 
 edit='a report that cannot be written'

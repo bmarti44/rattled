@@ -126,6 +126,14 @@ pub fn watch(path: &str)
     facade::watch(path)
 }
 
+/// Whether the host must leave the old output alone after [`watch`], and why.
+#[partial]
+pub fn output_problem(output: &str) -> Option<String>
+    panics_only_if { AnttMayPanic }
+{
+    positions::strings(&facade::output_problem(output)).pop()
+}
+
 /// Where a step writes `output`, and gives antt `output.cache`.
 pub fn step_folder() -> Option<String>
     total_if { bounds-end }

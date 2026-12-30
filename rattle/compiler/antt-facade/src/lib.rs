@@ -52,6 +52,7 @@ pub use check::held::before_serving;
 pub use check::held::end_step;
 pub use check::held::from_held;
 pub use check::held::last;
+pub use check::held::output_problem;
 pub use check::held::serve;
 pub use check::held::serve_copy;
 pub use check::held::step_folder;

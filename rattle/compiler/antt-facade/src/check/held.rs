@@ -159,6 +159,19 @@ pub fn watch(path: &str) {
     }
 }
 
+/// Check the destination before the host clears it. The same directory may have many names.
+pub fn output_problem(output: &str) -> Names {
+    let held = lock(&HELD);
+    let Some(held) = held.as_ref() else { return Names(Vec::new()) };
+    if let Some(why) = &held.problem {
+        return Names(vec![why.clone()]);
+    }
+    if held.key.watches_parent(output.as_ref()) {
+        return Names(vec![format!("give an output outside the library folders in place of {output}")]);
+    }
+    Names(Vec::new())
+}
+
 /// Holds a project's folders and interfaces, for [`serve`]. It has nothing else.
 fn hold(library: &mut Project) {
     // A copy can't wait for them.

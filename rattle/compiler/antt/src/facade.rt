@@ -559,6 +559,9 @@ unsafe extern "Rust" {
     pub safe fn watch(path: &str)
         panics_only_if { AnttMayPanic };
 
+    pub safe fn output_problem(output: &str) -> Names
+        panics_only_if { AnttMayPanic };
+
     pub safe fn step_folder() -> Names
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
