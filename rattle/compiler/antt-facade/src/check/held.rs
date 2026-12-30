@@ -390,6 +390,8 @@ impl Steps {
         if self.count >= MOST_STEPS || self.began.elapsed() > LONGEST {
             return Err("this process has served for long enough; start another one".into());
         }
+        self.clear()?;
+        self.key.look()?;
         if let Some(came) = self.came.take() {
             let folder = self.folders.for_loading().map_err(|why| why.to_string())?;
             self.loaded = Some(Loaded::begin(&mut self.shape, folder, came)?);
@@ -401,7 +403,6 @@ impl Steps {
             }
             Side::There(copy) => copy,
         };
-        let first_look = self.key.look();
         let bytes = read_all(&mut copy.from, copy.number, STUCK_AFTER);
         let ended_well = wait_for(copy.number);
         let result = bytes
@@ -411,7 +412,7 @@ impl Steps {
                 if said.as_ref().is_some_and(|it| it.stepped.has_run) && !ended_well {
                     return Err("the copy that gave the last answer didn't end as it should".to_string());
                 }
-                self.checked_step(said, first_look, &copy.folder)
+                self.checked_step(said, &copy.folder)
             });
         _ = std::fs::remove_dir_all(copy.folder);
         let (stepped, came) = result?;
@@ -424,7 +425,6 @@ impl Steps {
     fn checked_step(
         &self,
         said: Option<Said>,
-        first_look: Result<(), String>,
         folder: &std::path::Path,
     ) -> Result<(Stepped, Option<ToLoad>), String> {
         let Some(said) = said else {
@@ -433,7 +433,6 @@ impl Steps {
         if !said.stepped.has_run {
             return Err(said.stepped.said);
         }
-        first_look?;
         self.key.look()?;
         if said.stepped.is_ok {
             let cannot = |why| format!("can't put the step's result in its place: {why}");
@@ -450,7 +449,6 @@ impl Steps {
     /// `from_held` is whether the step's first check goes on from what is loaded.
     fn copied(&mut self, from_held: bool) -> Result<Side, String> {
         let cannot = |why: std::io::Error| format!("this process can't copy itself: {why}");
-        self.clear()?;
         self.count += 1;
         let folder = self.folders.for_step(self.count).map_err(cannot)?;
         let (from, to) = std::io::pipe().map_err(cannot)?;
