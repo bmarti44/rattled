@@ -124,7 +124,7 @@ run record "$two_files; rm -r checked; ln -s outside checked" step
 [ -z "$(ls outside)" ]
 
 refuses 'a link' record "$two_files; ln -s .. bin/out/c" step
-if compgen -G 'checked/*.tar' > /dev/null; then
-  echo 'a failed step left a finished archive'
+if [ -e checked/packing ] || compgen -G 'checked/*.tar' > /dev/null; then
+  echo 'a failed step left a partial or finished archive'
   exit 1
 fi

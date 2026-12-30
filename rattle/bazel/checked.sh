@@ -98,7 +98,7 @@ rm -rf "$record"
 mkdir "$record"
 # An entry ends with its own hash, so one that is cut or renamed shows.
 last=$(mktemp -d)
-trap 'rm -r "$last"' EXIT
+trap 'rm -f "$record/packing"; rm -r "$last"' EXIT
 echo "$key" > "$last/key"
 # A failed test job can still compare the steps that finished. Publish each archive only once it is complete.
 entry=$record/packing

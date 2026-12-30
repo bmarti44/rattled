@@ -205,7 +205,6 @@ def compare(folder):
                 raise ValueError(f"unexpected report {file.name}")
             part = int(match[1])
             if part in reports:
-                partial.add(part)
                 raise ValueError(f"more than one library report for part {part}")
             steps = json.loads(file.read_text(encoding="utf-8"))
             if not isinstance(steps, dict):
@@ -229,9 +228,10 @@ def compare(folder):
             else:
                 errors.append(why)
     if not (made := reports.get(MAKER)):
+        why = "no fresh library to compare with"
         if errors:
-            raise errors[0]
-        raise ValueError("no fresh library to compare with")
+            raise ValueError(f"{why}: {errors[0]}") from errors[0]
+        raise ValueError(why)
     times = 0
     for part, taken in reports.items():
         if part == MAKER:
