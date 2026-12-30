@@ -2537,14 +2537,18 @@ esac
                 (proc / str(process) / "environ").write_text(variables + "\0")
                 (proc / str(process) / "cwd").symlink_to(place)
                 (proc / str(process) / "cmdline").write_text("\0".join(["rattle", "contracts", "--output", output, ""]))
-                numbers = ["0"] * 10 + [str(ticks), "0"] + ["0"] * 7 + ["5"]
+                numbers = ["0"] * 10 + [str(ticks), "0"] + ["0"] * 6 + ["5"]
                 (proc / str(process) / "stat").write_text(f"{process} (a ) b) S " + " ".join(numbers))
             kind = {"mnemonic": "RattleContracts", "actionsExecuted": "2", "userTime": "3.5s", "systemTime": "0.250s"}
             events = [{"buildMetrics": {"actionSummary": {"actionData": [kind, {"mnemonic": "Other", "actionsExecuted": "1"}]}}}]
 
             def recorded(name="out", with_files=True, **settings):
                 said = io.StringIO()
-                with contextlib.redirect_stdout(said), mock.patch.multiple(proof_costs, EVERY=3600, **settings):
+                with (
+                    contextlib.redirect_stdout(said),
+                    mock.patch.multiple(proof_costs, EVERY=3600, **settings),
+                    mock.patch.object(os, "sysconf", return_value=100),
+                ):
                     watch = proof_costs.Watch(rattle, proc)
                     watch.look()
                     watch.record(events, Path(folder, name), with_files)
@@ -2552,11 +2556,10 @@ esac
 
             found, said = recorded()
             self.assertIn("Recorded the processor time of 2 proof steps and of those of 3 tests", said)
-            second = os.sysconf("SC_CLK_TCK")
-            self.assertEqual(found["steps"], {"a.contracts": round(150 / second, 1), "a.verdict": round(400 / second, 1)})
+            self.assertEqual(found["steps"], {"a.contracts": 1.5, "a.verdict": 4.0})
             self.assertEqual(found["together"], {"a.verdict": ["a.baseline.verdict", "a.o3.verdict"]})
-            in_tests = {"//a:b_test": {"contracts": round(208 / second, 1)}, scratch: {"contracts": round(300 / second, 1)}}
-            in_tests["//a:c_test"] = {"contracts": round(500 / second, 1)}
+            # The two checks of 4 ticks each would both disappear if rounded separately.
+            in_tests = {"//a:b_test": {"contracts": 2.1}, scratch: {"contracts": 3.0}, "//a:c_test": {"contracts": 5.0}}
             self.assertEqual(found["tests"], in_tests)
             self.assertEqual(found["kinds"], {"RattleContracts": [2, 3.8], "Other": [1, None]})
             self.assertIn("RattleContracts 3.8 s", said)
