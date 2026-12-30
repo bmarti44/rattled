@@ -55,17 +55,22 @@ pub(super) fn prefix(output: &Path) -> PathBuf {
     prefix
 }
 
-/// A step receives the absolute folder name as a string. A replacement
-/// character would name a different cache from the one the host checks.
-pub(super) fn base_for(output: &Path) -> Result<Option<PathBuf>> {
-    if output.is_absolute() {
-        return Ok(None);
-    }
-    let base = std::env::current_dir()?;
-    if base.to_str().is_none() {
+/// Check the absolute paths before the host clears an old theorem. A step receives its folder as a string.
+/// A replacement character would name a different cache from the one the host checks.
+pub(super) fn paths(output: &Path) -> Result<(Option<PathBuf>, PathBuf)> {
+    let base = if output.is_absolute() { None } else { Some(std::env::current_dir()?) };
+    if base.as_ref().is_some_and(|it| it.to_str().is_none()) {
         return Err(Error::other("the working directory is not UTF-8. Give an absolute output name"));
     }
-    Ok(Some(base))
+    let process = std::process::id();
+    let own = beside(&prefix(output), &format!("{process}-{:016x}", RandomState::new().hash_one(process)));
+    // Cleanup must still find this folder if the host changes its working directory.
+    let own = if let Some(base) = &base { base.join(own) } else { own };
+    // Ask the system about the longest fixed name. The folder needn't exist for the path to be too long.
+    let list = own.join(format!("step-{}", super::MOST_STEPS)).join(CACHE).join(LIST);
+    list.try_exists()
+        .map_err(|why| Error::other(format!("can't check the session folder beside {}: {why}", output.display())))?;
+    Ok((base, own))
 }
 
 impl Folders {
@@ -79,12 +84,9 @@ impl Folders {
     /// Nobody can guess its name, and nobody else may enter. If the name is taken, that is an error.
     pub(super) fn beside(output: &str, writes_output: bool) -> Result<Folders> {
         let output = PathBuf::from(output);
-        let relative_to = base_for(&output)?;
+        let (relative_to, own) = paths(&output)?;
         remove_those_of_ended_processes(&output);
         let process = std::process::id();
-        let own = beside(&prefix(&output), &format!("{process}-{:016x}", RandomState::new().hash_one(process)));
-        // Cleanup must still find this folder if the host changes its working directory.
-        let own = if let Some(base) = &relative_to { base.join(own) } else { own };
         DirBuilder::new().mode(0o700).create(&own)?;
         let name = own.file_name().ok_or(ErrorKind::InvalidInput)?;
         std::fs::write(own.join(OWNER), name.as_encoded_bytes()).inspect_err(|_| {
@@ -315,6 +317,14 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn the_session_folder_can_be_too_far_down_even_when_the_lists_fit() {
+        let limit = if cfg!(target_os = "macos") { 1024 } else { 4096 };
+        let output = PathBuf::from(format!("/{}out", "./".repeat((limit - 20) / 2)));
+        assert!(beside(&output, ".left_out").try_exists().is_ok());
+        assert!(paths(&output).unwrap_err().to_string().contains("session folder"));
+    }
 
     #[test]
     fn a_long_output_leaves_room_for_the_sessions_folder() {
