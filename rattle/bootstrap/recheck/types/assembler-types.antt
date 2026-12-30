@@ -1,0 +1,8 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The compiler for the ordinary recheck uses plain loads. The kernels compare the claim including this constant.
+from std.Bool use Bool, false
+
+abbrev pub fields-order-ORDERS_LOADS : Bool
+fields-order-ORDERS_LOADS = false
