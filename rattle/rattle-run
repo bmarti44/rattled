@@ -269,10 +269,12 @@ claim() {
       case "${own#rattle-run --},${use#rattle-run --}" in
         numbered,output | numbered,beside | numbered,numbered | output,numbered | beside,numbered) continue ;;
       esac
-      what='a session with --watch'
-      [ "$use" != 'rattle-run --output' ] || what='a build'
-      [ "$use" != 'rattle-run --numbered' ] || what='a build using a numbered file'
-      echo "error: process $other is $what that writes $1, as $parent/$it says. If it is something else, delete that file" >&2
+      case $use in
+        'rattle-run --output') what="a build that writes $1" ;;
+        'rattle-run --numbered') what="a build using a numbered file for $1" ;;
+        *) what="a session with --watch that writes $1" ;;
+      esac
+      echo "error: process $other is $what, as ${parent%/}/$it says. If it is something else, delete that file" >&2
       exit 2
     fi
     case $use in
@@ -304,7 +306,7 @@ if [ -n "$output" ]; then
     fi
     for file in "${outputs[@]}"; do claim "$file"; done
     # Let this filesystem decide, for example, whether .PARTIAL is .partial.
-    if [[ -n $numbered && -f $claims/$candidate ]]; then claim "$parent/$numbered" numbered; fi
+    if [[ -n $numbered && -f $claims/$candidate ]]; then claim "${parent%/}/$numbered" numbered; fi
   )
   # Once the output name is valid, a failed build must never leave the previous program there.
   rm -f -- "${output:?}"
