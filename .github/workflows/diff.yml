@@ -1,4 +1,5 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. Checks the proofs of crates that only a whole verdict checks otherwise, with the quick loop for one crate. It gives no
+# verdict. trial/note.py is only there since each of my trials has a file.
 
 name: Diff
 
@@ -6,10 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: The crates' targets that end in .dev, with @ and the start of some functions' names if only those count, and after them the tests
+        default: "//compiler/cli/rattle:rattle.dev //compiler/cli:cli.dev"
 
 permissions:
+  actions: read # to take a compiler that an earlier run built
   contents: read
 
 defaults:
@@ -17,36 +19,36 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  proofs:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux, aarch64-macos]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 325
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 32
 
-      - name: Get their compilers
+      - name: Get the commit's compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+        run: tools/ci/get-compiler . trial
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+      - name: Try every program that needs ordered loads
+        id: all
+        run: bash trial/threads.sh "${{ matrix.target }}"
+      - name: Have both kernels check counter
+        if: ${{ !cancelled() && steps.all.outcome != 'skipped' }}
+        run: bash trial/counter.sh "${{ matrix.target }}"
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: ordered-${{ matrix.target }}
+          path: answers
+          if-no-files-found: error
+          retention-days: 7
