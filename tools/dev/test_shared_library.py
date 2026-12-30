@@ -489,6 +489,13 @@ class SharedLibrary(unittest.TestCase):
         )
         self.assertIn("matrix.part == 4 && github.ref_type == 'branch'", parts)
         self.assertIn("&& 'record' || steps.shared.outputs.checked", parts)
+        for job, command in (
+            (others, "3m python3 tools/ci/shared_library.py find"),
+            (parts, "5m python3 tools/ci/shared_library.py get"),
+        ):
+            lookup = job.split("id: shared", 1)[1].split("      - name:", 1)[0]
+            self.assertNotIn("continue-on-error:", lookup)
+            self.assertIn("timeout --signal=INT --kill-after=30s " + command + ' || test "$?" = 124', lookup)
         collecting = parts.partition("      - name: Record which library steps")[2].partition("      - name: Pack a copy")[0]
         self.assertIn("steps.compiler.outcome == 'success' }}", collecting)
         self.assertIn("TESTED: ${{ steps.tested.outcome }}", collecting)

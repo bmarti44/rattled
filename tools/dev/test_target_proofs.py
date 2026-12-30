@@ -324,9 +324,12 @@ class TargetProofs(unittest.TestCase):
         self.assertIn("actions: read", targets)
         lookup, proving = targets.split("      - name: Prove\n", 1)
         self.assertIn("continue-on-error: true", lookup.split("id: earlier", 1)[1])
-        self.assertIn("command -v zstd\n          timeout --kill-after=30s 15m python3 tools/ci/target_proofs.py get", lookup)
+        self.assertIn(
+            "command -v zstd\n          timeout --signal=INT --kill-after=30s 15m python3 tools/ci/target_proofs.py get", lookup
+        )
         self.assertIn("EARLIER: ${{ steps.earlier.outcome }}", proving)
-        self.assertIn('if [ "$EARLIER" = success ]; then options+=(--define=checked=targets', proving)
+        self.assertIn('if [ "$EARLIER" = success ]; then\n            options+=(--define=checked=targets', proving)
+        self.assertIn("options+=(--define=checked=off)", proving.split("else", 1)[1].split("fi\n", 1)[0])
         self.assertNotIn("continue-on-error:", proving.split("      - name: Stop reusing", 1)[0])
         self.assertIn("if: ${{ !cancelled() && steps.earlier.outcome == 'success' }}", targets)
         self.assertIn("target_proofs.py compare", targets)
