@@ -379,7 +379,11 @@ def main(part, parts, *words):
         command.append("--//bazel:antt=//:build/antt" if has_antt else "--//bazel:antt=@antt_src//:antt")
         command.append("--//bazel:rattle=//:bootstrapped")
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
-    watch = None if named else proof_costs.Watch(RATTLE)
+    try:
+        watch = proof_costs.Watch(RATTLE) if part != "rest" else None
+    except (OSError, RuntimeError) as error:
+        print(f"Can't start timing the proofs: {error!r}")
+        watch = None
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
     Path("first.json" if is_first else f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
@@ -394,7 +398,7 @@ def main(part, parts, *words):
         with open(summary, "a", encoding="utf-8") as file:
             file.write("\n".join(lines) + "\n")
     if watch:  # last, so that not even a hang there can cost a result
-        watch.record(all_events(events), Path(f"proofs-{part}.json.gz").resolve(), with_files=not is_first)
+        watch.record(all_events(events), Path(f"proofs-{part}.json.gz").resolve(), with_files=not (is_first or named))
     return lines[0].startswith("FAIL")
 
 
