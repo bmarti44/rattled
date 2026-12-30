@@ -1,52 +1,36 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
-name: Diff
-
-on:
-  workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
+name: Check serial and parallel packaging at the same commit
+on: workflow_dispatch
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
+  actions: read
 jobs:
-  diff:
+  compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 20
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          pattern: "{packed,for-linux}-1"
+          path: serial
+          run-id: 52633255876
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          pattern: "sums-*"
+          path: split
+          run-id: 52644995271
+          github-token: ${{ github.token }}
+      - name: Compare SHA-256 of each file and check for extras
+        shell: bash
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          set -euo pipefail
+          mv serial/for-linux-1/install.sh serial/packed-1/
+          for pair in native:packed-1 cross:for-linux-1; do
+            what=${pair%:*}
+            dir=${pair#*:}
+            expected=split/sums-$what/sums
+            test -s "$expected"
+            (cd "serial/$dir" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$what"
+            diff -u "$expected" "$what"
+            cat "$what"
+          done
