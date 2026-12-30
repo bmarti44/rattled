@@ -359,10 +359,27 @@ measure_small_build() {
 
 # Cross the 16 MiB margin without scaling the cost of parsing a comment with the size of the
 # compiler. Each case still requires the session to report that it reached the measured limit.
+comment_bytes=$((48 << 20))
 large_comment() {
     printf '//'
-    head -c "$((48 << 20))" /dev/zero | tr '\0' ' '
+    head -c "$comment_bytes" /dev/zero | tr '\0' ' '
     echo
+}
+
+# Once the session has given up the warm build, even one copy of the edit in memory
+# must fail this check. Count mapped files against the total, not against the edit.
+released_memory() {
+    awk -v limit="$number" -v edit="$comment_bytes" -v cap="${1:-$comment_bytes}" '
+        /^VmHWM:/ { peak = $2 * 1024 }
+        /^VmRSS:/ { held = $2 * 1024 }
+        /^RssFile:/ { files = $2 * 1024 }
+        END {
+            if (peak > limit && held > 0 && held < limit && files <= held &&
+                held - files < edit && held - files < cap) exit 0
+            print "peak", peak, "limit", limit, "held", held, "file-backed", files, "edit", edit, "cap", cap
+            exit 1
+        }
+    ' "/proc/$server/status"
 }
 
 meanwhile() {
@@ -423,18 +440,8 @@ meanwhile() {
     until_it has_said 'this session has reached its limit'
     [[ $(answer 0.3) == none ]] || fail 'a handover without a line gave another answer'
     cmp with first || fail 'a handover without a line changed the program'
-    # Require the total to drop below the session threshold. Keep the earlier, tighter bound
-    # on the memory left after subtracting the resident pages mapped from files.
-    awk -v limit="$number" -v private="$((limit + (32 << 20)))" '
-        /^VmHWM:/ { peak = $2 * 1024 }
-        /^VmRSS:/ { held = $2 * 1024 }
-        /^RssFile:/ { files = $2 * 1024 }
-        END {
-            if (peak > limit && held > 0 && held < limit && files <= held && held - files < private) exit 0
-            print "peak", peak, "limit", limit, "held", held, "file-backed", files, "other limit", private
-            exit 1
-        }
-    ' "/proc/$server/status" || fail 'the warm build did not cross the limit and release its memory'
+    # Also keep the earlier bound on the pages left after subtracting file mappings.
+    released_memory "$((limit + (32 << 20)))" || fail 'the warm build did not cross the limit and release its memory'
     started 0
     mv small.rt low.rt
     at[app.private]=5; rebuilt
@@ -486,8 +493,7 @@ idle_limit() {
         fi
         until_it has_said 'this session has reached its limit'
         [[ $(answer 0.3) == none ]] || fail 'it answered without a request'
-        awk -v limit="$number" '/^VmRSS:/ { held = $2 * 1024 }
-            END { exit !(held > 0 && held < limit) }' "/proc/$server/status" || fail 'it kept too much while idle'
+        released_memory || fail 'the session did not cross the limit and release its memory while idle'
         put low.txt 9
         if [[ $way == --incremental ]]; then echo >&"$input"; fi
         built
