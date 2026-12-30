@@ -6,6 +6,7 @@
 use std::io::{self, Write};
 use std::time::Instant;
 
+#[derive(Drop)]
 pub(super) struct Times<'a> {
     name: &'a str,
     began: Option<Instant>,
