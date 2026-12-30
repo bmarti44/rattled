@@ -1,52 +1,150 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
-name: Diff
-
-on:
-  workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
+name: Compare the independent Linux archives
+on: workflow_dispatch
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
+env:
+  VERSION: 0.3.0-trial.139
 jobs:
-  diff:
+  pack-compiler:
+    strategy:
+      matrix:
+        machine: [1, 2]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 32
 
-      - name: Get their compilers
+      - name: Build the compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+        run: tools/ci/get-compiler . release
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: pack-compiler-${{ matrix.machine }}
+          path: rattle/build/rattle
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  pack:
+    needs: pack-compiler
+    name: pack-${{ matrix.part }} (${{ matrix.machine }})
+    strategy:
+      matrix:
+        machine: [1, 2]
+        part: [native, cross]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pack-compiler-${{ matrix.machine }}
+          path: rattle/build
+
+      - name: Pack the release
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]]
+          chmod +x rattle/build/rattle
+          sha256sum rattle/build/rattle
+          tools/ci/measure.py pack tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release" "$PART"
+          mkdir "$RUNNER_TEMP/for-linux"
+          if [[ $PART == native ]]; then
+            mv "$RUNNER_TEMP/release/install.sh" "$RUNNER_TEMP/for-linux"
+          else
+            mv "$RUNNER_TEMP/release/for-arm64" "$RUNNER_TEMP/for-linux"
+          fi
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: matrix.part == 'native'
+        with:
+          name: for-linux-native-${{ matrix.machine }}
+          path: ${{ runner.temp }}/for-linux
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: matrix.part == 'cross'
+        with:
+          name: for-linux-cross-${{ matrix.machine }}
+          path: ${{ runner.temp }}/for-linux
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: matrix.part == 'native'
+        with:
+          name: packed-${{ matrix.machine }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  pack-linux:
+    needs: pack
+    strategy:
+      matrix:
+        machine: [1, 2]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 32
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "for-linux-{native,cross}-${{ matrix.machine }}"
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+
+      - name: Build and pack the library on ARM64 Linux
+        run: tools/ci/measure.py pack-linux tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release" linux
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: linux-${{ matrix.machine }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+
+  compare:
+    needs: pack-linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: '{packed,linux}-*'
+      - run: |
+          set -euo pipefail
+          for group in packed linux; do
+            diff -qr "$group-1" "$group-2"
+            (cd "$group-1" && find . -type f -exec sha256sum '{}' +)
+          done
+          cd linux-1
+          for pair in x86_64:../packed-1 aarch64:.; do
+            name=${pair%:*}
+            file=${pair#*:}/rattled-$VERSION-$name-linux.tar.zst
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            grep -E "(^| )$name=$digest( |$)" install.sh
+          done
