@@ -6,7 +6,7 @@
 # a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, a test
 # program's variants share its proof and can share the step for its verdict, --output_groups=own_proofs gives a crate's own
 # theorems, or what it is compiled to if nothing proves it, and a program can do without `core`. For a proved
-# binary, --output_groups=crate_theorem checks the crate without asking for an executable or its verdict.
+# library or binary, --output_groups=crate_theorem asks for just the named crate's theorem.
 
 """Rules for the crates that this compiler builds.
 
@@ -370,7 +370,12 @@ def _library_impl(ctx):
 
     # These can't be validations, which Bazel would run for an unproved dependent too.
     proof = _prove(ctx, is_program = False)
-    groups = OutputGroupInfo(code = code, mir = own.mir, own_proofs = _own_proofs(ctx, proof))
+    groups = OutputGroupInfo(
+        code = code,
+        mir = own.mir,
+        own_proofs = _own_proofs(ctx, proof),
+        crate_theorem = depset([proof.theorem]),
+    )
     return common + [proof, groups, DefaultInfo(files = depset(transitive = [code, proof.checks]))]
 
 def _build_whole(ctx, crate):
