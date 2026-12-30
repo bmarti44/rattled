@@ -118,6 +118,17 @@ class TheoremTimes(unittest.TestCase):
                 times.main()
             self.assertIn("5.2", text.getvalue())
             self.assertIn("//pkg:a", text.getvalue())
+            for kinds in ([], None, "bad", {"RattleTheorem": [-1, 0]}):
+                with gzip.open(costs, "wt") as f:
+                    json.dump({"steps": {}, "kinds": kinds}, f)
+                with (
+                    self.subTest(kinds=kinds),
+                    patch.object(sys, "argv", ["times", str(profile), "--proofs", str(costs)]),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as status,
+                ):
+                    times.main()
+                self.assertEqual(status.exception.code, 2)
             profile.write_bytes(b"bad data")
             with (
                 patch.object(sys, "argv", ["times", str(profile)]),

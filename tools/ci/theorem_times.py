@@ -138,8 +138,11 @@ def main():
             steps = costs["steps"]
             if not isinstance(steps, dict):
                 raise ValueError("Expected processor samples by output")
-            if "RattleTheorem" in costs.get("kinds", {}):
-                reported, _ = costs["kinds"]["RattleTheorem"]
+            kinds = costs.get("kinds", {})
+            if not isinstance(kinds, dict):
+                raise ValueError("Expected action counts by kind")
+            if "RattleTheorem" in kinds:
+                reported, _ = kinds["RattleTheorem"]
                 if type(reported) is not int or reported < 0:
                     raise ValueError("Invalid theorem count")
         with gzip.open(args.profile) as f:
