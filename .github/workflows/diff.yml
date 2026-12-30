@@ -1,52 +1,86 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
-name: Diff
-
-on:
-  workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
+name: Time an edit with and without the proof cache
+on: workflow_dispatch
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  compare:
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          pattern: "{packed,for-linux}-1"
+          run-id: 52633255876
+          github-token: ${{ github.token }}
+      - name: Install the trial and check the version
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          mv for-linux-1/install.sh packed-1/
+          RATTLED_URL="file://$PWD/packed-1" bash packed-1/install.sh
+          grep -Fx 'rattled 0.3.0-trial.107 for x86_64-linux, commit 9c64cf25fc0b951322bf6d12f5b7c7332d98ebac' ~/.local/share/rattled/current/rattle/build/VERSION
+          sudo install -d -o "$USER" /opt/repeat
+          mv "$(realpath ~/.local/share/rattled/current)" /opt/repeat/rattled
+          sudo useradd --create-home --shell /bin/bash racer
+          sudo chmod 750 "$HOME"
+          install -m 755 rattle/rattle-run /opt/repeat/rattled/rattle/rattle-run
+          sudo chown -R root:root /opt/repeat
+          sudo chmod -R a+rX,go-w /opt/repeat
+      - name: Compare an isolated home and a private cache directory
+        run: |
+          cat > probe <<'END'
+          set -euo pipefail
+          cd "$HOME"
+          mkdir -p guide/src
+          umask
+          if command -v getfacl; then getfacl -p . ; fi
+          (umask 077; mkdir old; mkdir -m 700 fresh; stat -c '%a %n' old fresh)
+          rr=/opt/repeat/rattled/rattle/rattle-run
+          for storage in default private; do
+            if [[ $storage == private ]]; then
+              XDG_CACHE_HOME=$(mktemp -d)
+              export XDG_CACHE_HOME
+            fi
+            folder=${XDG_CACHE_HOME:-$HOME/.cache}/rattled
+            for mode in off on; do
+              for n in 0 1 2 3; do
+                cat > guide/src/main.rt <<'RT'
+          #[unconfined]
+          fn main() {
+              println!("{}", midpoint(3, 5));
+              println!("{}", midpoint(100, 200));
+          }
+          fn midpoint(low: u8, high: u8) -> u8
+              requires { low ≤ high }
+              ensures { result ≡ (low + high) / 2 }
+          {
+              low + (high - low) / 2
+          }
+          RT
+                echo "// comment $n" >> guide/src/main.rt
+                echo "== cache $storage, $mode, edit $n"
+                /usr/bin/time -f '%e elapsed %U user %M KB' "$rr" "--disk-cache=$mode" --only midpoint guide 2> said
+                cat said >&2
+                if [[ $mode == on && $n != 0 ]]; then grep -q 'takes the proofs of an earlier run' said; fi
+                if grep -q 'neither takes nor keeps proofs' said; then exit 1; fi
+                /usr/bin/time -f '%e elapsed %U user %M KB' "$rr" "--disk-cache=$mode" --output app guide
+                test "$(./app)" = $'4\n150'
+                if [[ $mode == off ]]; then cp app "first.$n"; else cmp "first.$n" app; fi
+                if [[ $mode == on ]]; then
+                  find "$folder" -maxdepth 2 -type d -printf '%M %u %p\n' | sed -n '1,12p'
+                fi
+              done
+            done
+          done
+          END
+          sudo systemd-run -q --wait --pipe --collect --unit=racer --uid=racer --working-directory=/opt/repeat \
+            --property=MemoryMax=14G --property=MemorySwapMax=0 --property=OOMPolicy=continue \
+            --property=PrivateNetwork=yes --property=NoNewPrivileges=yes --property=ProtectProc=invisible \
+            --property=ProtectSystem=strict --property=ReadWritePaths=/home/racer --property=PrivateTmp=yes \
+            --property=TemporaryFileSystem=/dev/shm:mode=1777 --property=ReadOnlyPaths=/run --property=KillSignal=SIGKILL \
+            /usr/bin/env -i HOME=/home/racer PATH=/usr/bin:/bin LANG=C.UTF-8 /bin/bash -s < probe
