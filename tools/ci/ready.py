@@ -52,6 +52,7 @@ GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it ski
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
 SHARED = "Take the library to compare with fresh proofs"
 TARGET_PROOFS = "Look for this compiler's target proofs in a full run that reached main"
+ARM_BUILDS = [(system, loads) for system in ("linux", "macos") for loads in ("plain", "ordered")]
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
 FRESH = "Check that the release took nothing from earlier runs"  # in the two workflows that a release calls
 OFFLINE = {"Prove and run programs, with no network", "Prove and run the first guide's program, with no network"}
@@ -168,11 +169,18 @@ class Run:
         ):
             self.wrong.append(f"{self.name} asked for earlier library proofs. Start one on `main` or a tag")
             return
-        if self.file == "tests.yml" and any(
-            step["name"] == TARGET_PROOFS and step["conclusion"] != "skipped" for job in jobs for step in job.get("steps", ())
-        ):
-            self.wrong.append(f"{self.name} asked for earlier ARM64 proofs. Start one on `main` or a tag")
-            return
+        if self.file == "tests.yml":
+            # Each job must explicitly skip the lookup. A missing job or a renamed step gives no evidence.
+            expected = [f"arm64 (aarch64-{system}, {loads} loads)" for system, loads in ARM_BUILDS]
+            checks = [
+                (job["name"], step["conclusion"]) for job in jobs for step in job.get("steps", ()) if step["name"] == TARGET_PROOFS
+            ]
+            if any(outcome != "skipped" for _, outcome in checks):
+                self.wrong.append(f"{self.name} asked for earlier ARM64 proofs. Start one on `main` or a tag")
+                return
+            if sorted(name for name, _ in checks) != sorted(expected):
+                self.wrong.append(f"{self.name} lacks a record of fresh proofs for each ARM64 build")
+                return
         self.source = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == SOURCE]
         # A run that was started again can have two artifacts of one name.
         listed = github.all(f"actions/runs/{number}/artifacts", "artifacts")
@@ -520,7 +528,7 @@ class Report:
         self.count(row, "tests of programs, the proved ones among them, on x86-64 Linux", found, r"^//tests/programs\b")
         run = self.run(row, "tests.yml")
         # Some targets are in several of these, and count once.
-        arm64 = [f"arm64-aarch64-{system}-{loads}" for system in ("linux", "macos") for loads in ("plain", "ordered")]
+        arm64 = [f"arm64-aarch64-{system}-{loads}" for system, loads in ARM_BUILDS]
         if run and (crates := self.results(row, run, arm64)):
             crates = [label for label in crates if "/verified" not in label]  # a small compiler is a whole program
             row.facts.append(

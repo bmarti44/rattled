@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -47,6 +48,7 @@ class TargetProofs(unittest.TestCase):
         for patch in (
             mock.patch.object(proofs, "RATTLE", self.root),
             mock.patch.object(library, "RATTLE", self.root),
+            mock.patch.object(proofs.shutil, "which", return_value="zstd"),
             mock.patch.dict(
                 os.environ,
                 GITHUB_REPOSITORY="bmarti44/rattled",
@@ -62,6 +64,7 @@ class TargetProofs(unittest.TestCase):
         for file in ("build/rattle", "bazel/checked.sh"):
             (self.root / file).parent.mkdir(parents=True)
             (self.root / file).write_text(file)
+        Path("zstd").write_bytes(b"one version")
         self.entries = {f"{i:064x}.tar": str(i).encode() for i in range(27)}
 
     def find(self, info=GOOD, commit=True, notices=None):
@@ -92,6 +95,31 @@ class TargetProofs(unittest.TestCase):
         for key in library.STOPS:
             self.assertIsNone(self.find(notices={key: [{"created_at": ITEM["created_at"]}]}))
             self.assertEqual(ITEM, self.find(notices={key: [{"created_at": "2026-11-29T00:00:00Z"}]}))
+
+    def test_a_change_to_the_compressor_rules_out_the_whole_archive(self):
+        name = proofs.name(*T)
+        Path("zstd").write_bytes(b"another version")
+        self.assertNotEqual(proofs.name(*T), name)
+
+    def test_try_older_runs_until_the_window_is_exhausted(self):
+        key = proofs.name(*T)
+        copies = [{**ITEM, "size_in_bytes": 0}] * 33 + [{**ITEM, "id": None}, {}, ITEM]
+        with (
+            mock.patch.object(earlier, "artifacts", side_effect=lambda name: copies if name == key else []),
+            mock.patch.object(library, "complete") as check,
+        ):
+            self.assertEqual(proofs.find(key), ITEM)
+            self.assertEqual(check.call_count, 1)
+            copies[:] = [ITEM] * (proofs.WINDOW + 1)
+            check.reset_mock()
+            check.side_effect = [OSError("gone"), *([False] * 10), True]
+            self.assertEqual(proofs.find(key), ITEM)
+            self.assertEqual(check.call_count, 12)
+            check.reset_mock()
+            check.side_effect = None
+            check.return_value = False
+            self.assertIsNone(proofs.find(key))
+            self.assertEqual(check.call_count, proofs.WINDOW)
 
     def get(self, data, *, prepared=None):
         item = {**ITEM, "size_in_bytes": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
@@ -216,15 +244,25 @@ class TargetProofs(unittest.TestCase):
             self.assertEqual(list(self.copies.iterdir()), [])
             self.copies.rmdir()
 
+    def test_broken_deflate_stream_leaves_no_proofs(self):
+        with mock.patch.object(proofs, "unpack", side_effect=zlib.error("broken stream")):
+            self.get(archive(self.entries))
+        self.assertEqual(list(self.copies.iterdir()), [])
+
     def test_oversized_archive_and_partial_build_are_not_published(self):
-        with mock.patch.object(proofs, "LIMIT", 20):
+        size = sum(map(len, self.entries.values()))
+        with mock.patch.object(proofs, "LIMIT", size - 1):
             self.get(archive(self.entries))
             self.assertEqual(list(self.copies.iterdir()), [])
-            for name, data in self.entries.items():
-                self.step(name, data)
+        for name, data in self.entries.items():
+            self.step(name, data)
+        with mock.patch.object(proofs, "LIMIT", size + proofs.ZIP_RESERVE - 1):
             proofs.compare(*T, "success")
         proofs.compare(*T, "failure")
         self.assertFalse(self.output.exists())
+        with mock.patch.object(proofs, "LIMIT", size + proofs.ZIP_RESERVE):
+            proofs.compare(*T, "success")
+        self.assertEqual(self.output.read_text().strip(), "name=" + proofs.name(*T))
 
     def test_only_the_cross_proof_jobs_can_consume_target_archives(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
