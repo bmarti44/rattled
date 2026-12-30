@@ -13,8 +13,9 @@ damaged or another step's, and makes the step again. A step's results are proofs
 A run keeps only what it made. Compiler theorems have their own artifact so they can't crowd out the library. Neither
 artifact changes. GitHub says which run and commit made it. To make all entries worthless, raise the number in checked.sh.
 
-Whoever can run code on a branch of ours could forge an entry, so only trials take them: tests.yml calls this only for named
-targets. verdict.sh and the recheck say `--define checked=off`, and a release records its proofs without taking any.
+Only trials take the entries of other trials. A full run can share a library from a green run on main, under a
+different name, and compares every step it takes with fresh proofs (shared_library.py). verdict.sh and the recheck
+say `--define checked=off`, and a release records its proofs without taking any.
 """
 
 import hashlib

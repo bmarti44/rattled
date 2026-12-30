@@ -7,7 +7,8 @@
 With `--define checked=take`, each of their steps copies its outputs from build/checked, which is
 trusted. With `--define checked=record`, each runs as usual and also packs them. With `--define checked=keep`, each step
 takes them if they are there, and otherwise runs and packs them (../../tools/ci/kept_proofs.py). That mode also keeps
-the theorem step of a large compiler crate. Otherwise this does nothing.
+the theorem step of a large compiler crate. In a run of all tests `share` works like `keep` for the library
+and logic alone. One part makes both afresh to compare. Otherwise this does nothing.
 """
 
 CHECKED_ATTRIBUTES = {
@@ -26,8 +27,8 @@ def _as_file(ctx, files, **kwargs):
 def actions_for(ctx, extension = None):
     """Gives `ctx.actions`, or a stand-in whose `run` and `run_shell` go through checked.sh."""
     mode = ctx.var.get("checked", "off")
-    if mode not in ["off", "record", "take", "keep"]:
-        fail("--define checked has to be off, record, take or keep")
+    if mode not in ["off", "record", "take", "keep", "share"]:
+        fail("--define checked has to be off, record, take, keep or share")
     # A trial can keep the costliest step of a compiler crate. Check the contracts, types and verdict every time.
     # A release still records only the logic and the standard library and takes nothing.
     large = (

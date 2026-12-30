@@ -364,7 +364,7 @@ def main(part, parts, *words):
         return "error: the parts of a full run set VARIANTS themselves"
     if os.environ.get("CHECKED_BY") and not named:
         return "error: main's compiler checks only the targets that you name"
-    # Only `keep` records which proofs came from another run. The author's report needs that record.
+    # `take` leaves no record of which proofs came from another run. The author's report needs that record.
     mode = next((word for word in reversed(options) if word.startswith("--define=checked=")), None)
     if os.environ.get("CHECKED_BY") and mode == "--define=checked=take":
         return "error: --checked-by=main needs a record of reused proofs. Use --define=checked=keep or --define=checked=off"

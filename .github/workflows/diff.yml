@@ -1,15 +1,12 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. A library in this trial can never be used for a merge or release.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +14,99 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  proofs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 130
+    outputs:
+      artifact: ${{ steps.archive.outputs.artifact-id }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Use the same compiler as the other parts
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+        run: bash trial/share.sh take
+      - name: Prove the library from scratch
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          PART: 4
+          CHECKED: record
+        run: bash trial/share.sh run
+      - name: Store the copy just for this trial
+        id: archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-library
+          path: rattle/build/shared-library
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: proof-list-4
+          path: |
+            results-*.json
+            library-*.json
+            record.json
+          retention-days: 7
+          if-no-files-found: error
+
+  take:
+    needs: proofs
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Use the same compiler as the other parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash trial/share.sh take
+      - name: Take a copy or fall back on fresh proofs for part 3
+        id: shared
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.proofs.outputs.artifact }}
+        run: bash trial/share.sh inspect
+      - name: Run tests
+        env:
+          CHECKED: ${{ steps.shared.outputs.checked }}
+        run: bash trial/share.sh run
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: proof-list-${{ matrix.part }}
+          path: |
+            results-*.json
+            library-*.json
+            keep.json
+          retention-days: 7
+          if-no-files-found: error
+
+  compare:
+    needs: [proofs, take]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: proof-list-*
+          merge-multiple: true
+      - name: Compare all the steps and check the test results as well
+        run: |
+          python3 tools/ci/shared_library.py compare .
+          jq -e 'length >= 20' library-1.json
+          jq -e 'length >= 1' library-2.json
+          jq -e 'length == 0' library-3.json
+          python3 trial/records.py compare
