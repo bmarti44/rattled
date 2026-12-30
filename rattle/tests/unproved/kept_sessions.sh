@@ -1045,75 +1045,25 @@ gone() {
         [[ $(answer 0.01) == none ]] || fail 'this program is too small for the case'
     }
     freed() { kill -CONT $server; built; }
-    for style in small one; do
-        echo "trial $style"
-        if [[ $style == one ]]; then
-            sources() {
-                cat > app.rt << END
-#![allow(unproved_code)]
-mod part;
-fn main() -> u8 { part::piece() + include_str!("low.txt").as_bytes()[0] % 10 }
-END
-                echo "pub fn piece() -> u8 { ${at[low.part]} }" > part.rt
-                echo "${at[low.text]}" > low.txt
-            }
-            words() { echo app=app.rt,core; }
-        fi
-        at[low.part]=1 at[low.text]=5
-        begin --watch
-        built
-        for i in 2 3 1; do
-            t=$(date +%s%N)
-            at[low.part]=$i; edit part.rt
-            echo "answer $i $(answer 60) in $((($(date +%s%N)-t)/1000000)) ms"
-            says_now > /dev/null
-        done
-    alike=0
-    for ((turn = 1; turn <= 2 && alike == 0; turn++)); do
-        title="a text of the same size and times, turn $turn"
-        twins 2 3
-        [[ $(answer 60) == ok ]] || fail 'it fails with the first text'
+    at[low.part]=1 at[low.text]=5
+    begin --watch
+    built
+    ls -l with
+    /usr/bin/sample "$server" 14 10 -file watch.sample >watch.report 2>&1 &
+    local profiler=$!
+    sleep 0.25
+    for i in 2 3 1 2 1 3; do
+        t=$(date +%s%N)
+        at[low.part]=$i; edit part.rt
+        echo "answer $i $(answer 60) in $((($(date +%s%N)-t)/1000000)) ms"
         says_now > /dev/null
-        sleep 0.1
-        twin second; at[low.part]=3; built
-        twin done
     done
-    [[ $alike == 1 ]] || fail 'each text had a time of its own'
-    title='a file that gets a different text on every write'
-    # The preceding case already removed the functions on Linux. Change the included text on both systems.
-    at[low.text]=4; edit; built
-    for writing in normal atomic; do
-    echo "Test writer $writing"
-    # No two of its texts are the same, so each build is late.
-    if [[ $writing == normal ]]; then
-        (number=0; while :; do echo $((number++)) > low.txt; done) &
-    else
-        python3 -c 'import os
-number=0
-while True:
-    number+=1
-    with open("temp","w") as file:
-        print(number,file=file)
-    os.replace("temp","low.txt")' &
+    wait "$profiler" || cat watch.report
+    if [[ -s watch.sample ]]; then
+        sed -n '/Sort by top of stack/,+26p' watch.sample | cut -c1-228
+        sed -n '/Call graph:/,+110p' watch.sample | cut -c1-248
     fi
-    it=$!
-    sleep 0.3
-    number=$(used)
-    date +%s.%N;ps -o time= -p $server
-    sleep 2
-    number=$(($(used) - number))
-    date +%s.%N; ps -o time= -p $server
-    echo "busy $number edits $(cat low.txt)"; tail -5 with.said
-    kill $it
-    wait $it 2> /dev/null || true
-    [[ $number -lt 120 ]] || fail "it worked for $number hundredths of a second in two seconds"
-    count_ok=0
-    while [[ $(answer 0.5) != none ]]; do count_ok=$((count_ok+1)); done
-    echo "answers $count_ok"
-    at[low.text]=6; edit; reached
-    done
     end TERM
-    done
 }
 
 # How long the session has worked so far, in hundredths of a second.

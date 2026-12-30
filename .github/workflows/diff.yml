@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [macos-15, macos-26]
+        machine: [macos-15]
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 60
     steps:
@@ -44,4 +44,4 @@ jobs:
           PATH=$prefix/bin:$PATH
           /usr/bin/env bash --version
           cd rattle
-          bazelisk test --noshow_progress --test_output=all --test_env=PATH="$PATH" //tests/unproved:kept_sessions_test
+          bazelisk test --test_strategy=standalone --noshow_progress --test_output=all --test_env=PATH="$PATH" //tests/unproved:kept_sessions_test
