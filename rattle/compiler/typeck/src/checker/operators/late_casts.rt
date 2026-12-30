@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: casts to a pointer with `_`.
+// Changed by the Rattled project for casts to pointers and between references with `_`.
 
 //! A cast waits until the body has shown both of its types.
 
@@ -13,8 +13,8 @@ use base::Span;
 use types::{Head, Ty, UnknownKind};
 
 impl Checker<'_> {
-    /// A `*const _` may point to an array or to its element. A `&_` doesn't wait for an expected type,
-    /// as it can only coerce to a slice or a `dyn`.
+    /// A `*const _` may point to an array or to its element. In `f(x as &_) as &u8`, let the first
+    /// cast decide the type at which to call `f` before coercing its result to the final reference.
     pub(super) fn cast_has_to_wait(&mut self, from: Ty, to: Ty, expected: Option<Ty>) -> bool
         requires { HasTy self.old.cx from × HasTy self.old.cx to × HasAnyTy self.old.cx expected }
         ensures { Grows self.old.cx self.new.cx }
@@ -25,6 +25,7 @@ impl Checker<'_> {
             Head::Reference(_) if self.cx.as_pointer(to).is_some() => {
                 self.holds_unknown(to) && self.refers_to_array(from)
             }
+            Head::Reference(_) if self.cx.as_reference(to).is_some() && self.is_open_target(from) => true,
             Head::Reference(_) | Head::Named(_) => {
                 self.is_open_target(to)
                     && !matches!(expected, Some(wanted) if !self.is_open_target(wanted))
