@@ -53,6 +53,7 @@ pub enum Served {
 /// The state of such a check ([`Road::Parked`]).
 pub(in crate::session) struct Parked {
     pub(in crate::session) held: ToLoad,
+    started_in: Option<std::path::PathBuf>,
     next: std::cell::RefCell<std::pin::Pin<Box<dyn Future<Output = Job>>>>,
     job: std::cell::OnceCell<(Vec<String>, CheckOptions, usize)>,
     refused: std::cell::OnceCell<String>,
@@ -88,7 +89,7 @@ impl Parked {
 /// its declarations into a new interface runs on its own. The lower steps and
 /// the texts and import paths of loaded modules must still be the same. A
 /// check listing all the texts it reads needs a fresh record of the headers.
-/// Give each check a fresh resolver. Keep the lower files, links and archives
+/// Give each check a fresh resolver. Keep the working directory, lower files, links and archives
 /// fixed from the start of loading until the check is done, including the time
 /// it spends waiting for the job. An archive of checked files and records must
 /// be the same object. Archives of parts alone may agree by their sums.
@@ -103,6 +104,7 @@ pub async fn check_after_loading(
 ) -> Result<Served, SessionRefused> {
     let parked = Parked {
         held,
+        started_in: std::env::current_dir().ok(),
         next: std::cell::RefCell::new(Box::pin(next)),
         job: Default::default(),
         refused: Default::default(),
@@ -402,6 +404,33 @@ fn a_loaded_import_must_still_have_the_same_text_and_visibility() {
             Served::OnItsOwn(why) => panic!("{why}"),
         }
         let changed = "pub U : Type 1\nU = Type 0\n";
+        // The job has its own checked file of this module, older than the
+        // file below. A fresh check gets to see that file first.
+        assert!(
+            check_modules(
+                &["Lib.Sub".into()],
+                &mut resolver(changed, public),
+                options("override")
+            )
+            .expect("checked")
+            .accepted()
+        );
+        let own = cache("override").path_of("Lib.Sub");
+        let earlier = std::fs::read(&own).expect("job's earlier file");
+        match ask(lower, public, "override") {
+            Served::OnItsOwn(why) => assert!(why.contains("cache"), "{why}"),
+            Served::Checked(_) => panic!("missed the job's checked file"),
+        }
+        assert!(
+            check_modules(
+                &["Main".into()],
+                &mut resolver(lower, public),
+                over("override")
+            )
+            .expect("checked")
+            .accepted()
+        );
+        assert_ne!(earlier, std::fs::read(own).expect("updated file"));
         assert!(
             !check_modules(
                 &["Main".into()],
@@ -446,21 +475,8 @@ impl<'a> Checking<'a, '_> {
         }
         // This is the one place where the host may take the check back before it ends.
         // Leave no borrow of the slot active while the host has it.
-        let relative = self
-            .opts
-            .cache_below
-            .iter()
-            .any(|it| it.archive.is_none() && it.dir.is_relative())
-            || self
-                .opts
-                .cache
-                .as_ref()
-                .is_some_and(|it| it.dir.is_relative());
-        let here = relative.then(std::env::current_dir);
         let job = std::future::poll_fn(|cx| parked.next.borrow_mut().as_mut().poll(cx)).await;
-        if let Some(at) = here
-            && !at.is_ok_and(|old| std::env::current_dir().is_ok_and(|now| old == now))
-        {
+        if !std::env::current_dir().is_ok_and(|now| Some(&now) == parked.started_in.as_ref()) {
             return Err(self.is_not_served("the job moved between directories".into()));
         }
         self.takes(graph, parked, job)
@@ -779,6 +795,7 @@ impl<'a> Checking<'a, '_> {
         {
             return Err(self.is_not_served("the job has different module headers".into()));
         }
+        graph.tree.forget_paths();
         self.resolve.is_replaced_by(job.resolver);
         if as_written(self.resolve) != before {
             return Err(self.is_not_served("the job names its roots in another way".into()));
@@ -820,6 +837,22 @@ impl<'a> Checking<'a, '_> {
         let whole = Vec::from_iter(job.roots.iter().map(whole));
         if whole.iter().any(|name| graph.index.contains_key(name)) {
             return Err(self.is_not_served("the job asks for a loaded module as a root".into()));
+        }
+        // read_first gives a local checked file (even a marker) priority over
+        // the directories below. Moving between caches must preserve that lookup.
+        if let (Some(old), Some(new)) = (&held.cache, &options.cache)
+            && old.dir.as_os_str() != new.dir.as_os_str()
+            && graph.mods.iter().any(|module| {
+                !module.is_part()
+                    && [old, new].iter().any(|cache| {
+                        cache
+                            .path_of(&module.text.name)
+                            .try_exists()
+                            .unwrap_or(true)
+                    })
+            })
+        {
+            return Err(self.is_not_served("a local cache may hide a loaded import".into()));
         }
         if !graph.mods.is_empty() && (options.progress.is_some() || held.progress.is_some()) {
             return Err(self.is_not_served("the job needs its own progress reports".into()));
@@ -902,8 +935,8 @@ impl DepModule {
         // A new text would take precedence over the part in a fresh check.
         if self.is_part() {
             return after.plugins().lack(name)
-                && !after.wants_its_text(name)
                 && after.read(name).is_err()
+                && !after.wants_its_text(name)
                 && before.children_given(name) == after.children_given(name);
         }
         let Ok(new) = after.read(name) else {
