@@ -285,6 +285,12 @@ class SharedLibrary(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no fresh library.*expected steps by name in library-2"):
             library.compare(".")
 
+    def test_describe_the_complete_report_first_if_neither_can_be_read(self):
+        Path("library-4.json").write_text("null")
+        Path("library-4-partial.json").write_text("{")
+        with self.assertRaisesRegex(ValueError, "couldn't read library-4[.]json"):
+            library.compare(".")
+
     def test_describe_an_unreadable_fresh_report(self):
         for name in ("library-4.json", "library-4-partial.json"):
             for contents in ("{", "null"):

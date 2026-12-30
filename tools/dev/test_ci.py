@@ -1695,6 +1695,7 @@ esac
                     unfinished.mkdir(parents=True)
                     (unfinished / "packing").write_bytes(b"partial")
                     (unfinished / "unfinished.tar").write_bytes(b"partial")
+                    (unfinished / ("d" * 64 + ".tar")).symlink_to("packing")
                     kept_proofs.pack(rattle)
                 expected = ""
                 if "name" in saves and any(not step.startswith("compiler/") for _, step in made):
