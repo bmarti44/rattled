@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a goal of a program that hears why it goes wrong has another name.
+-- Changed by the Rattled project to rename a diagnostic goal and apply stream rules directly for `Take`.
 
 -- Goals that the default tactic leaves, or proves only after its first try has failed slowly.
 from RattleGenerated.Prelude use ThisTarget
@@ -23,6 +23,10 @@ io-adapters-impl-Read-for-Take-R-read-returns _ known = grind bytes
 pub io-adapters-impl-Read-for-Take-R-read-returns-in_err-count :
     needs.io-adapters-impl-Read-for-Take-R-read-returns-in_err-count-goal
 io-adapters-impl-Read-for-Take-R-read-returns-in_err-count _ known = grind bytes
+
+pub io-adapters-impl-Read-for-Take-R-read_to_end-append_rest-allowed :
+    needs.io-adapters-impl-Read-for-Take-R-read_to_end-append_rest-allowed-goal
+io-adapters-impl-Read-for-Take-R-read_to_end-append_rest-allowed g known = grind bytes
 
 pub io-adapters-impl-Read-for-Take-R-read_exact-fill_by_reading-allowed :
     needs.io-adapters-impl-Read-for-Take-R-read_exact-fill_by_reading-allowed-goal

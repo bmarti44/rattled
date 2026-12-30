@@ -1,11 +1,47 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project to apply the relevant rules directly.
 
 -- Goals that the default tactic proves only after its first try has failed slowly.
 from RattleGenerated.Prelude use ThisTarget
 mod ByRules {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.alloc.specs.Lemmas.Rules use joining
 from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use length, length-drop
+from std.Path use ap
 use Rattle.std.crate.needs {𝓁} as needs
+
+pub slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!loop-smaller :
+    needs.slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!loop-smaller-goal
+slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!loop-smaller known =
+    let (fits, (_, later)) = rw known.in_case!in-Some.is at known.in_case!split_at_checked.ensures.value in
+    omega only (fits, ap length later, length-drop 4096 known.in_case!loop.rest!.now)
+
+pub slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!split_at_mut-in-Some-requires :
+    needs.slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!split_at_mut-in-Some-requires-goal
+slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!split_at_mut-in-Some-requires known =
+    grind joining
+
+pub slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!split_at_mut-requires :
+    needs.slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!split_at_mut-requires-goal
+slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!split_at_mut-requires known =
+    grind joining
+
+pub slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!loop-smaller :
+    needs.slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!loop-smaller-goal
+slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!loop-smaller known =
+    let (fits, (_, later)) = rw known.in_case!in-Some.is at known.in_case!split_at_checked.ensures.value in
+    omega only (fits, ap length later, length-drop 4096 known.in_case!loop.rest!.now)
+
+pub slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!split_at_mut-in-Some-requires :
+    needs.slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!split_at_mut-in-Some-requires-goal
+slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!split_at_mut-in-Some-requires known =
+    grind joining
+
+pub slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!split_at_mut-requires :
+    needs.slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!split_at_mut-requires-goal
+slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!split_at_mut-requires known =
+    grind joining
 
 pub fmt-integer-exponent-rounded-loop-front-2-preserved :
     needs.fmt-integer-exponent-rounded-loop-front-2-preserved-goal
