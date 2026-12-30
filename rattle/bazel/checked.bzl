@@ -48,7 +48,8 @@ def actions_for(ctx, extension = None):
             ctx.actions.run_shell(command = command, tools = tools, arguments = arguments, inputs = inputs, outputs = outputs, progress_message = progress_message, **kwargs)
             return
 
-        # No other step reads antt's cache beside an output.
+        # Other proof steps use the outputs alone. Tests of the individual .oantt files
+        # need a fresh build or `record` (NEED_MODULES in tools/ci/tests.py).
         results = _as_file(ctx, [file for file in outputs if file.extension != "cache"], expand_directories = False)
         environment = json.encode(kwargs.get("env", {}))
         words = [ctx.bin_dir.path, ctx.label.repo_name, tools[0].path, _as_file(ctx, inputs), results, environment, command]

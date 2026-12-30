@@ -23,7 +23,7 @@ def check(mode):
     expected = []
     if mode == "take":
         expected = [(CORE, "RattleTake")] * 3
-    elif mode in ("record", "keep"):
+    elif mode in ("record", "keep", "share"):
         expected = [(CORE, "Rattle" + kind) for kind in ("Contracts", "Theorem", "Typing")]
     if mode == "keep":
         expected.append((LARGE, "RattleTheorem"))
@@ -33,5 +33,5 @@ def check(mode):
 
 
 if __name__ == "__main__":
-    for choice in ("off", "keep", "record", "take"):
+    for choice in ("off", "keep", "record", "take", "share"):
         check(choice)

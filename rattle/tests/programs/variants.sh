@@ -1252,6 +1252,10 @@ for crate in $(below std) std; do
     done
     for step in contracts theorem; do
         [[ -d $out/$crate.$step.cache ]] || { echo "no cache for $crate.$step"; exit 1; }
+        [[ -n $(find -L "$out/$crate.$step.cache" -type f -name '*.oantt' -print -quit) ]] || {
+            echo "no checked modules for $crate.$step"
+            exit 1
+        }
     done
 done
 

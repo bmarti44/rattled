@@ -38,6 +38,10 @@ mapfile -t folders < <(find -L . -type d -name '*.theorem.cache' -prune | sort)
 # The bytes of each crate's machine code have a module. It once had the same name in every crate.
 assembled=0
 for folder in "${folders[@]}"; do
+  [ -n "$(find -L "$folder" -type f -name '*.oantt' -print -quit)" ] || {
+    echo "no checked modules in $folder"
+    exit 1
+  }
   found=$(find -L "$folder" -name Bytes.oantt -o -name '*-crate-assembly-bytes.oantt')
   [ -z "$found" ] || { echo "$found"; assembled=$((assembled + 1)); }
 done
