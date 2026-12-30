@@ -1,52 +1,32 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Verify which actions use the proof wrapper.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  diff:
+  actions:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 15
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: ./dev setup
+      - name: Show the exact actions in the target mode
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          cd tools/dev
+          python3 -B - <<'PY'
+          import check_kept as c, subprocess, json
+          cmd = [c.pinned.path('bazelisk'), 'aquery', '--noshow_progress', '--output=jsonproto', '--include_commandline=false']
+          cmd.extend(['--define=checked=targets', f'inputs("bazel/checked[.]sh$", set({c.TARGETS}))'])
+          for target, loads in [('x86-64-linux','plain'), ('aarch64-linux','ordered'),('aarch64-macos','plain')]:
+              flags = [f'--define=target={target}', f'--define=loads={loads}'] if target.startswith('aarch64-') else []
+              graph = json.loads(subprocess.check_output([*cmd[:4], *flags, *cmd[4:]], cwd=c.RATTLE))
+              labels = {item['id']:item['label'] for item in graph.get('targets',[])}
+              print('MODE', target, loads)
+              for action in graph.get('actions',[]):
+                  print('STEP',labels[action['targetId']],action['mnemonic'])
+          PY
+      - run: python3 -B tools/dev/check_kept.py
