@@ -14,10 +14,11 @@ from collections import Counter
 from heapq import heappush, heappushpop
 
 # Bazel can include the job or a timestamp before the line. Ignore other messages, even in a log of a failed build.
-START = re.compile(r"(?:^|\s)(rattle|antt)-time-v1 [0-9]{1,10} ")
-PHASE = re.compile(r"([A-Za-z0-9_-]{1,128}) ((?:contracts|theorem|verdict)\.[a-z]+) ([0-9]{1,39})")
-CHECK = re.compile(r"check ([0-9]{1,20}) ([0-9]{1,39})" + r" ([0-9]{1,20})" * 4)
-WORK = re.compile(r"(module|declaration)" + r" ([0-9]{1,20})" * 4 + r" ([\w.?\-]{1,160})" * 2, re.ASCII)
+START = re.compile(r"(?:^|\s)(rattle|antt)-time-v1 ")
+# The first trial also wrote the process ID before the crate.
+PHASE = re.compile(r"(?:[0-9]{1,10} )?([A-Za-z0-9_-]{1,128}) ((?:contracts|theorem|verdict)\.[a-z]+) ([0-9]{1,39})")
+CHECK = re.compile(r"[0-9]{1,10} check ([0-9]{1,20}) ([0-9]{1,39})" + r" ([0-9]{1,20})" * 4)
+WORK = re.compile(r"[0-9]{1,10} (module|declaration)" + r" ([0-9]{1,20})" * 4 + r" ([\w.?\-]{1,160})" * 2, re.ASCII)
 KEEP = 10
 
 
