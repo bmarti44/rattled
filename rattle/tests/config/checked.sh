@@ -146,7 +146,7 @@ run compressed false step
 
 # A source or compiler edit with the same size and date must not turn a failing step into a hit.
 for input in lib.rt rattle; do
-  mv "$input" original
+  cp -p "$input" original
   LC_ALL=C tr '[:lower:]' '[:upper:]' < original > "$input"
   touch -r original "$input"
   if run compressed false step; then
@@ -157,7 +157,9 @@ for input in lib.rt rattle; do
   edited=$(basename made/*.tar)
   [ -f "made/$edited" ]
   [ "$edited" != "$new" ]
-  mv original "$input"
+  cat original > "$input"
+  touch -r original "$input"
+  rm original
   run compressed false step
   [ -f "made/${new%.tar}.taken" ]
 done
