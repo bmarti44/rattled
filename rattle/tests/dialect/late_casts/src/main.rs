@@ -88,6 +88,10 @@ fn seen<T: Depth>(value: T, expected: u8) -> T {
     value
 }
 
+fn plain<T>(value: T) -> T {
+    value
+}
+
 fn casts_around_a_call() {
     let _: &u8 = seen(&&&1u8 as &_, 3) as &_;
     let _: &u8 = seen(&&1u8 as &_, 2) as &_;
@@ -95,6 +99,15 @@ fn casts_around_a_call() {
     let _: &u8 = seen(&&&1u8 as &_, 3) as _;
     let _: &u8 = seen(&&&1u8 as &_, 1);
     let _: &u8 = seen(&&&1u8 as &u8, 1) as &_;
+    let _: &&u8 = (&seen(&&&1u8 as &_, 3)) as &&u8;
+    let _: &&&u8 = (&&seen(&&&1u8 as &_, 3)) as &&&u8;
+
+    let mut values = [1u8, 2];
+    let slice = plain(&values as &_) as &[u8];
+    assert!(slice.len() == 2 && slice[0] == 1);
+    let unique = plain(&mut values as &mut _) as &mut [u8];
+    unique[1] = 3;
+    assert!(values[1] == 3);
 }
 
 fn main() {
