@@ -25,6 +25,17 @@ cp -RLc "$release/build/release" one/release
 chmod -R u+w one
 ln -s "$PWD/one/release" copy/build/release
 
+# A request for a Linux-only mode must leave the last good answer intact.
+files=(small.theorem small.theorem.axioms small.theorem.left_out)
+for file in "${files[@]}"; do printf '%s\n' "$file" > "$file"; done
+if copy/build/rattle theorem --crate-name small --proved --incremental --holds-library \
+    --output small.theorem small.rt </dev/null >said 2>&1; then
+  echo "WRONG: started a held session on macOS"
+  exit 1
+fi
+grep -F 'error: `--holds-library` works only on Linux' said
+for file in "${files[@]}"; do printf '%s\n' "$file" | cmp - "$file"; done
+
 failed=0
 wrong() {
   echo "WRONG: $1"
