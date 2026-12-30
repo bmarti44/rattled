@@ -321,6 +321,23 @@ The `needs` modules accounted for 49% of the combined time. Within that row, nam
 
 The build took 39 min 11 s with tracing and 37 min 30 s without it. Each build used its own Bazel output directory. The profiles show that all nine theorem commands ran in each build. The compiler and all 54 output hashes matched. These runs used the same proof sources.
 
+### Where a single worker spends time on `types`
+
+On a Mac with an M1 and 16 GiB, we ran the [`types` proofs](https://github.com/bmarti44/rattled/tree/6528550c5361a4780b53f854d0d0c274720cdc03/rattle/compiler/types) with `theorem --trial --threads 1`, all 178 proof files and an empty cache. The command stops before writing the final theorem. Extra timers in the compiler's interface to AnTT measured the project and each batch of definitions. These local timers are separate from the usual CI report. The checker worked through all 106,402 declarations afresh.
+
+| Part of the command | Elapsed |
+|---|---:|
+| Generating proofs | 251.98 s |
+| Elaborating declarations in AnTT | 83.13 s |
+| Preparing and checking terms in AnTT | 40.18 s |
+| Rest of the AnTT check | 76.76 s |
+| Other work in the process | 38.82 s |
+| Whole command | 490.88 s |
+
+The 78 batches of generated definitions were active for only 5.99 s of the 251.98 s. We measured their combined duration by counting overlaps once. Another 236.52 s passed between batches. That makes the work between batches the first place to look. The 40.18 s include preparing inputs for the kernel as well as running it.
+
+Use this breakdown to choose what to measure next. Extra timing changed the compiler library and the digests of 1,854 of 6,230 inputs and all 1,080 module files compared with an earlier run. Both runs agreed on declaration counts and work counters by group. The runs cannot establish a speedup.
+
 ### Trying two direct proofs locally
 
 On Apple Silicon we checked the four `values-known-product` answers in `simplify` with one worker. We ran the edited answers, the originals twice, then the edited answers again. Each trial used the same 864 prerequisite files and checked 564 declarations afresh. Only the Product file differed among the five compiled proof modules. Replacing either answer with a value of type `Unit` produced an error at that answer.
