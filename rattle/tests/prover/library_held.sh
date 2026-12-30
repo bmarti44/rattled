@@ -200,9 +200,19 @@ refused '`--holds-library` or `--tests`, and not both' --incremental --holds-lib
 refused '`--holds-library` or `--if-io-tests`, and not both' --incremental --holds-library --if-io-tests "$work/interface"
 refused '`--misplace` takes only `new:NAME`' --incremental --holds-library --misplace kept:sure
 
-# On Linux a path may take 4095 bytes. Let the lists fit, but leave no room for the session's own folder.
-printf -v spaces '%*s' "$((4064 - ${#work}))" ''
-work="$work${spaces// /\/}" refused "can't check the session folder" --incremental --holds-library
+# Let the lists fit, but leave no room for the session's own folder. The limit counts bytes.
+long_output() {
+  local LC_ALL=C limit spaces suffix
+  limit=$(getconf PATH_MAX "$work")
+  printf -v spaces '%*s' "$((limit - 32 - ${#work}))" ''
+  mkdir "$work/old.theorem.cache"
+  for suffix in .axioms .left_out .cache/entry; do echo previous > "$work/old.theorem$suffix"; done
+  work="$work${spaces// /\/}" refused "can't check the session folder" --incremental --holds-library
+  for suffix in .axioms .left_out .cache/entry; do
+    [[ $(< "$work/old.theorem$suffix") == previous ]] || wrong "removed the previous $suffix"
+  done
+}
+long_output
 
 # It must compare the directories the checker actually watches. Either side may name one through a link.
 mkdir -p "$work/logic/part" "$work/beside"
