@@ -1,13 +1,6 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +10,97 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  lookup:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux]
+        loads: [ordered]
+        scenario: [missing, stalled, empty, leftover]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 5
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Simulate an idle GitHub API or a runner without zstd
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          mkdir -p "$RUNNER_TEMP/trial" "$RUNNER_TEMP/empty" rattle/build
+          if [ "${{ matrix.scenario }}" = leftover ]; then mkdir -p rattle/build/checked; fi
+          echo "Unused in this trial" > rattle/build/rattle
+          cat > "$RUNNER_TEMP/trial/gh" <<'FAKE'
+          #!/bin/bash
+          set -eu
+          if [ "$CASE" = stalled ]; then exec sleep 45; fi
+          echo '{"artifacts":[]}'
+          FAKE
+          chmod +x "$RUNNER_TEMP/trial/gh"
 
-      - name: Compare
+      - name: Look for this compiler's target proofs in a full run that reached main
+        id: earlier
+        if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        # Only a successful lookup enables checked=targets. If zstd is missing or GitHub stalls
+        # even before a download, run the normal proof job. The comparison below is mandatory on use.
+        continue-on-error: true
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+          CASE: ${{ matrix.scenario }}
+        run: |
+          export PATH="$RUNNER_TEMP/trial:$PATH"
+          if [ "$CASE" = missing ]; then export PATH="$RUNNER_TEMP/empty"; fi
+          command -v zstd
+          timeout --signal=INT --kill-after=30s 3s python3 tools/ci/target_proofs.py get ${{ matrix.target }} ${{ matrix.loads }}
 
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+      - name: Prove
+        id: prove
+        env:
+          EARLIER: ${{ steps.earlier.outcome }}
+        run: |
+          options=(--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }})
+          if [ "$EARLIER" = success ]; then
+            options+=(--define=checked=targets --cache_test_results=no)
+          else
+            # An interrupted lookup may leave build/checked. Never infer reuse from it.
+            options+=(--define=checked=off)
+          fi
+          # Exercise only the choice of options. Don't launch a real build in this trial.
+          printf '%s\n' "$EARLIER" "${options[@]}"
+          if [ "${{ matrix.scenario }}" = empty ]; then
+            [[ "$EARLIER" = success && " ${options[*]} " = *' --define=checked=targets '* ]]
+            test -d rattle/build/checked
+          else
+            [[ "$EARLIER" = failure && " ${options[*]} " != *' --define=checked=targets '* ]]
+            [[ " ${options[*]} " = *' --define=checked=off '* ]]
+            if [ "${{ matrix.scenario }}" = leftover ]; then test -d rattle/build/checked; else test ! -e rattle/build/checked; fi
+          fi
+
+      - name: Simulate an interruption while writing a temporary archive
+        if: matrix.scenario == 'stalled'
+        run: |
+          status=0
+          timeout --signal=INT --kill-after=30s 3s python3 - <<'PY' || status=$?
+          from pathlib import Path
+          import sys,time
+          sys.path.insert(0,str(Path('tools/ci').resolve()))
+          import target_proofs as p
+          def stall(item,path):
+              path.write_bytes(b"incomplete")
+              print("part way through writing",flush=True)
+              time.sleep(60)
+          p.find=lambda name: {"id":1}
+          p.download=stall
+          p.get("aarch64-linux","ordered")
+          PY
+          test "$status" = 124
+          test "$(ls -A rattle/build)" = rattle
+      - name: Time out the optional library lookup and download
+        if: matrix.scenario == 'stalled'
+        env:
+          CASE: stalled
+          LIBRARY: '{"id":1}'
+        run: |
+          export PATH="$RUNNER_TEMP/trial:$PATH"
+          timeout --signal=INT --kill-after=30s 3s python3 tools/ci/shared_library.py find || test "$?" = 124
+          timeout --signal=INT --kill-after=30s 3s python3 tools/ci/shared_library.py get || test "$?" = 124
+          test "$(ls -A rattle/build)" = rattle
