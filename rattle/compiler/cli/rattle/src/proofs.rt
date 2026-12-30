@@ -8,7 +8,7 @@
 // previous theorem, after checking the output name again. An answer that can't be written leaves no theorem.
 // A verdict can write several executables of the program that it checked, and leaves none after a failure.
 // A process that holds the library can run each step in a copy.
-// RATTLED_PROOF_TIMES=1 reports elapsed times on stderr.
+// RATTLED_PROOF_TIMES=1 reports elapsed times on stderr. Contracts assemble the declarations once.
 
 //! What each proving step reads and writes.
 
@@ -106,13 +106,13 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     )?;
 
     times.took("contracts.declarations");
-    let computed = Computed::new(&whole_crate(&declaring), session.built_constants());
-    let batches = if has_types_from_bodies(session.items(), arguments.crate_name) {
-        declaring
+    let declared = whole_crate(&declaring);
+    let computed = Computed::new(&declared, session.built_constants());
+    let from_bodies = if has_types_from_bodies(session.items(), arguments.crate_name) {
+        declared
     } else {
-        Vec::new()
+        whole_crate(&[])
     };
-    let from_bodies = whole_crate(&batches);
     let ids = ids_of(&from_bodies);
     let (bodies, expansions) = bodies_of(&session, &ids, pool)?;
 
