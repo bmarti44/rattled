@@ -66,10 +66,13 @@ pub(super) fn paths(output: &Path) -> Result<(Option<PathBuf>, PathBuf)> {
     let own = beside(&prefix(output), &format!("{process}-{:016x}", RandomState::new().hash_one(process)));
     // Cleanup must still find this folder if the host changes its working directory.
     let own = if let Some(base) = &base { base.join(own) } else { own };
-    // Ask the system about the longest fixed name. The folder needn't exist for the path to be too long.
-    let list = own.join(format!("step-{}", super::MOST_STEPS)).join(CACHE).join(LIST);
-    list.try_exists()
-        .map_err(|why| Error::other(format!("can't check the session folder beside {}: {why}", output.display())))?;
+    // Ask about the list both before and after the cache moves. A long basename is shortened only in the private folder.
+    let private = own.join(format!("step-{}", super::MOST_STEPS)).join(CACHE);
+    for folder in [private, beside(output, ".cache")] {
+        folder.join(LIST).try_exists().map_err(|why| {
+            Error::new(why.kind(), format!("can't check the session folder beside {}: {why}", output.display()))
+        })?;
+    }
     Ok((base, own))
 }
 
@@ -145,7 +148,11 @@ impl Folders {
                 return Err(Error::other("another cache appeared during the step"));
             }
             // Check the kind of every entry before reading any of them as a file.
-            let (list, _) = contents(&cache)?;
+            let (list, files) = contents(&cache)?;
+            // The contents are known only now. A rename can succeed even if a name inside would be too long to read.
+            if let Some(longest) = files.iter().max_by_key(|path| path.as_os_str().len()) {
+                self.cache().join(longest.strip_prefix(&cache).map_err(Error::other)?).try_exists()?;
+            }
             if has_one_attempt(&cache)? {
                 let new = step.join("kept");
                 copy_all(&cache, &new)?;
@@ -318,12 +325,39 @@ mod tests {
 
     use super::*;
 
+    const LIMIT: usize = if cfg!(target_os = "macos") { 1024 } else { 4096 };
+
     #[test]
     fn the_session_folder_can_be_too_far_down_even_when_the_lists_fit() {
-        let limit = if cfg!(target_os = "macos") { 1024 } else { 4096 };
-        let output = PathBuf::from(format!("/{}out", "./".repeat((limit - 20) / 2)));
-        assert!(beside(&output, ".left_out").try_exists().is_ok());
-        assert!(paths(&output).unwrap_err().to_string().contains("session folder"));
+        // A short name can fit even with the session suffix, yet leave too little room for step-500's list.
+        // With a long name only the list in the published cache is too far down.
+        for (length, left) in [(3, 52), (240, 17)] {
+            let lead = "./".repeat((LIMIT - left - length) / 2);
+            let output = PathBuf::from(format!("/{lead}{}", "a".repeat(length)));
+            assert!(beside(&output, ".left_out").try_exists().is_ok());
+            assert_eq!(paths(&output).unwrap_err().kind(), ErrorKind::InvalidFilename);
+        }
+        let base = std::env::current_dir().unwrap();
+        let relative = PathBuf::from(format!("{}out", "./".repeat((LIMIT - base.as_os_str().len() - 55) / 2)));
+        assert_eq!(paths(&relative).unwrap_err().kind(), ErrorKind::InvalidFilename);
+    }
+
+    #[test]
+    fn a_published_cache_must_still_have_room_for_each_file() {
+        let root = std::env::temp_dir().join(format!("held-{:016x}", RandomState::new().hash_one(std::process::id())));
+        fs::create_dir(&root).unwrap();
+        let lead = "./".repeat((LIMIT - root.as_os_str().len() - 240 - 32) / 2);
+        let output = root.join(format!("{lead}{}", "a".repeat(240)));
+        let folders = Folders::beside(output.to_str().unwrap(), true).unwrap();
+        let step = folders.for_step(1).unwrap();
+        fs::write(step.join(OUTPUT), "passed").unwrap();
+        fs::create_dir(step.join(CACHE)).unwrap();
+        fs::write(step.join(CACHE).join("x".repeat(64)), "entry").unwrap();
+        assert_eq!(folders.put_in_place(&step).unwrap_err().kind(), ErrorKind::InvalidFilename);
+        assert!(!output.try_exists().unwrap());
+        assert!(!folders.cache().try_exists().unwrap());
+        drop(folders);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
