@@ -27,7 +27,7 @@ system=${target#*-}
 compiler=targets/$target/verified
 program=tests/programs/cat
 proofs=$(realpath -m "$3")
-if [ "$1" = check ]; then tools=$(realpath "$4"); fi
+if [ "$1" = check ]; then tools=$(realpath -m "$4"); fi
 cd "$(dirname "$0")/../../rattle"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -92,7 +92,7 @@ case $1 in
     ;;
   check)
     made=$PWD/build/$target
-    rm -f "$made/record"
+    rm -f "$made/record" "$made/verified" "$made/cat"
     mkdir -p build
     tar -C build --zstd -xf "$tools" listing cargo/release/{antt,antt-core}
     bin=$PWD/build/cargo/release

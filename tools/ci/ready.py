@@ -152,6 +152,23 @@ def only_draft_again(first, latest):
     )
 
 
+def release_attempts(github, said, jobs):
+    """Find the last full build and each draft-only retry after it. A partial rebuild has incomplete logs."""
+    number, attempt = said["id"], said["run_attempt"]
+    for current in range(attempt, 1, -1):
+        # GitHub reports these times in UTC, to the second. Carried jobs retain their original times.
+        start = said.get("run_started_at")
+        if start and all(job["conclusion"] == "skipped" or (job.get("started_at") or "") >= start for job in jobs):
+            return list(range(current, attempt + 1))
+        path = f"actions/runs/{number}/attempts/{current - 1}"
+        earlier = github.all(f"{path}/jobs", "jobs")
+        if not only_draft_again(earlier, jobs):
+            return []
+        if current > 2:
+            said = github.get(path)
+    return list(range(1, attempt + 1))
+
+
 class Run:
     """A run on GitHub, and what is wrong with it as evidence for this commit."""
 
@@ -174,7 +191,9 @@ class Run:
             self.wrong.append(f"{self.name} is red: {said['conclusion']}")
         if self.wrong:
             return
-        jobs = github.all(f"actions/runs/{number}/jobs", "jobs")
+        release = self.file == "release.yml"
+        which = f"/attempts/{self.attempt}" if release else ""
+        jobs = github.all(f"actions/runs/{number}{which}/jobs", "jobs")
         self.jobs = {job["name"]: job["conclusion"] for job in jobs}
         self.fresh = {
             job["name"]
@@ -229,7 +248,7 @@ class Run:
         self.source = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == SOURCE]
         # A run that was started again can have two artifacts of one name.
         listed = github.all(f"actions/runs/{number}/artifacts", "artifacts")
-        self.artifacts = {it["name"]: it for it in sorted(listed, key=lambda it: it["created_at"])}
+        self.artifacts = {it["name"]: it for it in sorted(listed, key=lambda it: it.get("created_at") or "")}
         if self.file == "tests.yml":
             # A missing job and its missing lookup could agree above. Each numbered upload needs its own
             # successful job. The final job can also upload part-rest when it repeats tests needing AVX-512.
@@ -239,17 +258,17 @@ class Run:
                     self.wrong.append(f"{self.name} lacks a successful fresh proof job for {name}")
                     return
         try:
-            log = github.log(number)
-            self.log_attempts.append(self.attempt)
-            # A retry's log omits the jobs that passed before. Recover the release hashes only if the builds,
-            # rechecks and tests are exactly the ones from the first attempt. Keep any conflicting hashes too.
-            if self.file == "release.yml" and self.attempt > 1:
-                first = github.all(f"actions/runs/{number}/attempts/1/jobs", "jobs")
-                if only_draft_again(first, jobs):
-                    log += "\n" + github.log(number, 1)
-                    self.log_attempts.insert(0, 1)
-        except Gone:
-            self.wrong.append(f"{self.name} has no log any more")
+            if release:
+                attempts = release_attempts(github, said, jobs)
+                if not attempts:
+                    self.wrong.append(f"{self.name} mixes jobs from different builds. Start a full release")
+                    return
+                log = "\n".join(github.log(number, attempt) for attempt in attempts)
+                self.log_attempts = attempts
+            else:
+                log = github.log(number)
+        except (Gone, zipfile.BadZipFile, zlib.error, EOFError):
+            self.wrong.append(f"{self.name} lacks a readable log or the jobs that identify its build")
             return
         self.compilers = set(re.findall(r"\b([0-9a-f]{64})  (?:rattle/)?build/rattle\s*$", log, re.MULTILINE))
         # The Mac job writes this sum beside the ordinary compiler's. ARM64 Linux's file is called whole.ordered.
@@ -260,8 +279,13 @@ class Run:
         self.built = set(re.findall(r"The compiler for commit ([0-9a-f]{40}), with inputs", log))
         if self.file == "release.yml":
             for target in ARM_TARGETS:
-                if f"recheck-arm64 ({target})" in self.arm_recheck:
-                    self.read_recheck(target, commit)
+                name = f"recheck-arm64 ({target})"
+                made = [job for job in jobs if job["name"] == name]
+                created = self.artifacts.get(f"recheck-{target}", {}).get("created_at")
+                if name in self.arm_recheck and len(made) == 1 and created:
+                    start, end = made[0].get("started_at"), made[0].get("completed_at")
+                    if start and end and start <= created <= end:
+                        self.read_recheck(target, commit)
 
     def read_recheck(self, target, commit):
         """The target job keeps the actual files with the record, even if only the draft job runs again."""
@@ -276,7 +300,7 @@ class Run:
                 record = f"ARM64 recheck {target} commit {commit} verified {verified} cat {program}\n"
                 if archive.read("record") == record.encode():
                     self.arm_files.append({"target": target, "commit": commit, "verified": verified, "cat": program})
-        except (Gone, zipfile.BadZipFile, zlib.error, EOFError):
+        except (Gone, zipfile.BadZipFile, zlib.error, EOFError, RuntimeError):
             return  # Condition 4 requires an exact record from each job.
 
     def download(self, name):

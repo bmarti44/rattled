@@ -164,6 +164,7 @@ class Pretended:
             }
         files = {"sums-2": {"SHA256SUMS": SUMS}, "threaded": threaded(), "arm64-midpoint": midpoint()}
         self.add(RELEASE, "release", proved, files | arm64)
+        self.attempts, self.previous_jobs, self.uploaded = {}, {}, {}
         for target in ready.ARM_TARGETS:
             self.artifacts[RELEASE][f"recheck-{target}"] = {
                 "verified": "smaller compiler",
@@ -173,6 +174,7 @@ class Pretended:
         self.logs[RELEASE] += f"2027-01-01 {ORDERED}  rattle.ordered\n"
         self.logs[RELEASE] += f"2027-01-01 {ARM_COMPILER}  whole\n2027-01-01 {ARM_COMPILER}  build/whole\n"
         for job in self.jobs[RELEASE]:
+            job.update(started_at="2027-01-01T00:00:00Z", completed_at="2027-01-01T01:00:00Z")
             if job["name"].endswith(" / compiler"):
                 job["steps"] = [{"name": ready.FRESH, "conclusion": "success"}]
             if job["name"].startswith("try "):
@@ -227,6 +229,8 @@ class Pretended:
 
     def get(self, path):
         kind, _, rest = path.partition("/")
+        if path.startswith(f"actions/runs/{RELEASE}/attempts/"):
+            return self.attempts[int(path.rpartition("/")[2])]
         if kind == "actions":
             if int(path.rpartition("/")[2]) not in self.runs:
                 raise ready.Gone(path)
@@ -244,10 +248,20 @@ class Pretended:
             return [run for run in self.runs.values() if run["head_sha"] == COMMIT]
         number = int(path.split("/")[2])
         if key == "jobs":
-            if path == f"actions/runs/{RELEASE}/attempts/1/jobs":
-                return self.initial_jobs
+            if number == RELEASE:
+                attempt = int(path.split("/")[-2])
+                if attempt != self.runs[RELEASE]["run_attempt"]:
+                    return self.previous_jobs[attempt]
             return self.jobs[number]
-        return [{"name": name, "id": f"{number}:{name}", "expired": False, "created_at": "2027"} for name in self.artifacts[number]]
+        return [
+            {
+                "name": name,
+                "id": f"{number}:{name}",
+                "expired": False,
+                "created_at": self.uploaded.get(name, "2027-01-01T00:30:00Z"),
+            }
+            for name in self.artifacts[number]
+        ]
 
     def bytes(self, path):
         number, _, name = path.split("/")[2].partition(":")
@@ -257,18 +271,24 @@ class Pretended:
         return zipped(files)
 
     def log(self, number, attempt=None):
-        return self.logs[(number, attempt) if attempt else number]
+        if number == RELEASE and attempt != self.runs[RELEASE]["run_attempt"]:
+            return self.logs[number, attempt]
+        return self.logs[number]
 
-    def retry_draft(self):
-        self.runs[RELEASE]["run_attempt"] = 2
+    def retry_draft(self, attempt=2):
+        self.runs[RELEASE].update(run_attempt=attempt, run_started_at="2027-01-02T00:00:00Z")
         for number, job in enumerate(self.jobs[RELEASE]):
             job.update(id=number, started_at="2027-01-01T00:00:00Z", completed_at="2027-01-01T01:00:00Z")
-        self.initial_jobs = copy.deepcopy(self.jobs[RELEASE])
+        self.initial_jobs = self.previous_jobs[attempt - 1] = copy.deepcopy(self.jobs[RELEASE])
+        self.attempts[attempt - 1] = {"run_started_at": "2027-01-01T00:00:00Z"}
+        next(job for job in self.jobs[RELEASE] if job["name"] == "draft").update(
+            started_at="2027-01-02T00:00:01Z", completed_at="2027-01-02T00:02:00Z"
+        )
         for job in self.initial_jobs:
             job["id"] += 500
             if job["name"] == "draft":
                 job["conclusion"] = "failure"
-        self.logs[RELEASE, 1] = self.logs[RELEASE]
+        self.logs[RELEASE, attempt - 1] = self.logs[RELEASE]
         self.logs[RELEASE] = "Signed the files and made the draft\n"
 
 
@@ -389,7 +409,15 @@ class Ready(unittest.TestCase):
                 self.assertNotIn("both kernels rechecked the small compiler and cat", text)
 
     def test_a_damaged_arm_archive_does_not_count_as_a_recheck(self):
-        for problem in (zipfile.BadZipFile, ready.zlib.error, EOFError):
+        github = copy.deepcopy(self.good)
+        name = "recheck-aarch64-macos"
+        damaged = zipped(github.artifacts[RELEASE][name]).replace(b"smaller compiler", b"smaller compile!")
+        with mock.patch.object(
+            github, "bytes", side_effect=lambda path: damaged if path.endswith(f":{name}/zip") else self.good.bytes(path)
+        ):
+            missing, _ = self.judged(github)
+        self.assertIn("lacks unambiguous hashes", missing[4][0])
+        for problem in (ready.zlib.error, EOFError, NotImplementedError):
             with self.subTest(problem=problem):
                 run = ready.Run.__new__(ready.Run)
                 run.arm_files = []
@@ -415,7 +443,51 @@ class Ready(unittest.TestCase):
             next(job for job in github.initial_jobs if job["name"] == "prove").update(change)
             missing, _ = self.judged(github)
             self.assertIn(4, missing)
-            self.assertEqual(github.log_attempts, [2])
+            self.assertEqual(github.log_attempts, [])
+
+    def test_a_partial_release_with_all_the_hashes_still_cannot_hide_a_carried_jobs_compiler(self):
+        github = copy.deepcopy(self.good)
+        github.retry_draft()
+        github.logs[RELEASE] = self.good.logs[RELEASE]
+        github.logs[RELEASE, 1] += f"2027-01-01 {ORDERED}  build/rattle\n"
+        next(job for job in github.jobs[RELEASE] if job["name"] == "macos / compiler").update(
+            started_at="2027-01-02T00:00:00Z", completed_at="2027-01-02T00:01:00Z"
+        )
+        missing, _ = self.judged(github)
+        self.assertIn("mixes jobs", missing[4][0])
+
+    def test_a_full_retry_and_its_own_draft_retries_count_without_old_logs(self):
+        for attempt in (2, 3, 4):
+            github = copy.deepcopy(self.good)
+            github.runs[RELEASE].update(run_attempt=2, run_started_at="2027-01-01T00:00:00Z")
+            if attempt > 2:
+                github.retry_draft(3)
+            if attempt == 4:
+                github.runs[RELEASE].update(run_attempt=4)
+                github.previous_jobs[3] = github.previous_jobs[2]
+                github.attempts[3] = {"run_started_at": "2027-01-01T02:00:00Z"}
+                github.logs[RELEASE, 3] = "Signing failed again\n"
+            missing, _ = self.judged(github)
+            self.assertFalse(missing)
+            self.assertEqual(github.log_attempts, list(range(2, attempt + 1)))
+
+    def test_a_failed_draft_in_the_middle_cannot_hide_another_compiler(self):
+        github = copy.deepcopy(self.good)
+        github.retry_draft(3)
+        github.previous_jobs[1] = github.previous_jobs[2]
+        github.attempts[2] = {"run_started_at": "2027-01-01T02:00:00Z"}
+        github.logs[RELEASE, 1] = self.good.logs[RELEASE]
+        github.logs[RELEASE, 2] = f"2027-01-01 {ORDERED}  build/rattle\n"
+        missing, _ = self.judged(github)
+        self.assertEqual(github.log_attempts, [1, 2, 3])
+        self.assertIn(4, missing)
+
+    def test_the_recheck_files_must_be_from_the_job_we_counted(self):
+        for created in ("2026-12-31T23:59:59Z", "2027-01-01T01:00:01Z", None):
+            github = copy.deepcopy(self.good)
+            github.uploaded["recheck-aarch64-macos"] = created
+            missing, _ = self.judged(github)
+            self.assertIn("lacks unambiguous hashes", missing[4][0])
 
     def test_a_draft_retry_cannot_hide_another_compiler(self):
         github = copy.deepcopy(self.good)
