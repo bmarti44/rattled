@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits.
+// Changed by the Rattled project: it works on every target with 64 bits. A session frees memory even on one thread.
 
 //! A fixed pool of threads that run parallel loops.
 //!
@@ -40,6 +40,7 @@ use workers::Workers;
 pub struct Pool {
     workers: Workers,
     is_brief: AtomicBool,
+    in_session: bool,
 }
 
 /// Dismisses the workers.
@@ -83,6 +84,7 @@ impl Pool {
         Pool {
             workers: Workers::start(threads.saturating_sub(1), &mut *started.threads.lock()),
             is_brief: AtomicBool::new(false),
+            in_session: false,
         }
     }
 
@@ -103,9 +105,14 @@ impl Pool {
         self.is_brief.store(is_brief, Relaxed);
     }
 
-    /// Whether it pays to give memory back before the process's exit, which does it on one thread.
+    /// This process will keep building. Never leave a step's memory to the process's exit.
+    pub fn begin_session(&mut self) {
+        self.in_session = true;
+    }
+
+    /// Whether to give memory back before the process's exit, which does it on one thread.
     pub fn frees_sooner(&self) -> bool {
-        self.threads() > 1 && !self.is_brief.load(Relaxed)
+        self.in_session || (self.threads() > 1 && !self.is_brief.load(Relaxed))
     }
 
     /// Lets the workers exit, and doesn't wait for them. A later `map` stays on its caller's thread.
@@ -140,6 +147,7 @@ impl Pool {
         Pool {
             workers: Workers::none(),
             is_brief: AtomicBool::new(false),
+            in_session: self.in_session,
         }
     }
 

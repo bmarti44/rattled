@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, `--version`, its maps
 // have fixed seeds, a proof has no more threads than there are processors, and a verdict can write several executables.
-// A build session has a memory limit.
+// A build session has a memory limit and frees memory between links.
 // Copies of the prover read the same arguments.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
@@ -146,7 +146,7 @@ fn run() -> Result<(), String>
         most
     };
     let started = Started::new();
-    let pool = Pool::noting(first, &started);
+    let mut pool = Pool::noting(first, &started);
 
     // A session gives this note with each answer, even when another process has built for it.
     if !arguments.is_incremental
@@ -171,6 +171,7 @@ fn run() -> Result<(), String>
         Step::Interpret => interpret::run(&arguments),
         Step::Build => {
             let memory = if arguments.is_incremental {
+                pool.begin_session();
                 Memory::limited(arguments.session_memory)?
             } else if arguments.for_session.is_some() {
                 Memory::limited(Some(u64::MAX))?
