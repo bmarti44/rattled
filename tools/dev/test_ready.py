@@ -131,6 +131,11 @@ class Pretended:
         self.jobs[TESTS] += [
             {"name": "compiler", "conclusion": "success", "steps": [{"name": it, "conclusion": "success"} for it in ready.KEEPS]}
         ]
+        for job in jobs:
+            system, loads = job.split("-")
+            label = f"arm64 (aarch64-{system}, {loads} loads)"
+            steps = [{"name": ready.TARGET_PROOFS, "conclusion": "skipped"}]
+            self.jobs[TESTS].append({"name": label, "conclusion": "success", "steps": steps})
         both = ["compiler", "all-tests", "all-verdicts", "itself"]
         mac = [*both, "library", "antt", "antt-changed", "run-threads (macos-15)", "run-threads (macos-26)"]
         mac += ["verdict", "run-proved (macos-15)", "run-proved (macos-26)"]
@@ -702,10 +707,17 @@ class Ready(unittest.TestCase):
             ),
             (
                 "ARM64 proofs from main",
-                lambda it: it.jobs[TESTS][4]["steps"].append({"name": ready.TARGET_PROOFS, "conclusion": "success"}),
+                lambda it: it.jobs[TESTS][-1]["steps"][0].update(conclusion="success"),
                 {},
                 tests,
                 "asked for earlier ARM64 proofs",
+            ),
+            (
+                "no record of the ARM64 proof choice",
+                lambda it: it.jobs[TESTS][-1]["steps"].clear(),
+                {},
+                tests,
+                "lacks a record of fresh proofs for each ARM64 build",
             ),
             ("a run that goes on", change("runs", PROJECTS, status="in_progress", conclusion=None), {}, {8}, "hasn't finished"),
             ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {2, 3, 4, 5, 6, 9}, "another commit, dddddddddd"),

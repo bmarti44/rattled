@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 import earlier
@@ -25,12 +26,17 @@ import shared_library as library
 RATTLE = kept_proofs.RATTLE
 FOLDER = "build/target-proofs"
 LIMIT = 6_000_000_000
+ZIP_RESERVE = 1_000_000
 WINDOW = 32
 PORTION = 10
 
 
 def name(target, loads):
-    return f"proofs-{target}-{loads}-{kept_proofs.name(RATTLE)}"
+    # checked.sh includes the compressor in every step key. Avoid downloading GiB with no possible hit.
+    zstd = shutil.which("zstd")
+    if zstd is None:
+        raise FileNotFoundError("the target proofs need zstd")
+    return f"proofs-{target}-{loads}-{library.digest(Path(zstd))}-{kept_proofs.name(RATTLE)}"
 
 
 def find(key):
@@ -40,14 +46,25 @@ def find(key):
         return None
     after = library.last_disagreement()
     number = int(os.environ["GITHUB_RUN_NUMBER"])
-    for item in copies[:10]:
-        if (
-            item["created_at"] > after
-            and 0 < item["size_in_bytes"] <= LIMIT
-            and re.fullmatch("sha256:[0-9a-f]{64}", item["digest"])
-            and library.complete(item["workflow_run"], numbers=range(number - WINDOW, number))
-        ):
-            return item
+    numbers = range(number - WINDOW, number)
+    tried = 0
+    for item in copies:
+        try:
+            if not (
+                item["created_at"] > after
+                and type(item["id"]) is int
+                and item["id"] > 0
+                and 0 < item["size_in_bytes"] <= LIMIT
+                and re.fullmatch("sha256:[0-9a-f]{64}", item["digest"])
+            ):
+                continue
+            if tried == WINDOW:
+                break
+            tried += 1
+            if library.complete(item["workflow_run"], numbers=numbers):
+                return item
+        except (*kept_proofs.WRONG, TypeError) as why:
+            earlier.tell(f"Could not check this copy. Trying the next one. {why}")
     return None
 
 
@@ -100,7 +117,7 @@ def get(target, loads):
                 earlier.tell(f"Found {total} steps from run {made['id']} at {made['head_sha']}. Setting aside {count} to recheck.")
                 proofs.rename(where)
             return
-    except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError) as why:
+    except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, zlib.error) as why:
         earlier.tell(f"Could not use the earlier proofs. {why}")
     where.mkdir()
     earlier.tell("Checking all target proofs from scratch.")
@@ -163,7 +180,7 @@ def compare(target, loads, tested):
 def pack(key, made):
     """Stage only the files this job made. A partial copy must never be uploaded."""
     try:
-        if sum(entry.stat().st_size for entry in made.values()) > LIMIT - 1_000_000:
+        if sum(entry.stat().st_size for entry in made.values()) > LIMIT - ZIP_RESERVE:
             earlier.tell("Skipping the oversized proof archive.")
             return
         folder = RATTLE / FOLDER
