@@ -5,7 +5,8 @@
 # before 2021 is taken, a rattle_test takes data, a crate can have other files for a target,
 # a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, a test
 # program's variants share its proof and can share the step for its verdict, --output_groups=own_proofs gives a crate's own
-# theorems, or what it is compiled to if nothing proves it, and a program can do without `core`.
+# theorems, or what it is compiled to if nothing proves it, and a program can do without `core`. For a proved
+# binary, --output_groups=crate_theorem checks the crate without asking for an executable or its verdict.
 
 """Rules for the crates that this compiler builds.
 
@@ -426,6 +427,7 @@ def _binary_impl(ctx):
     files = depset([published] + listed)
     groups = {"own_proofs": files}
     if rests_on:
+        groups["crate_theorem"] = depset([program.proof.theorem])
         groups["own_proofs"] = depset([published], transitive = [_own_proofs(ctx, program.proof)])
         groups["verdict"] = depset(transitive = [files, rests_on])
     return more + [crate, program, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = program.checks, listed = depset(listed), mir = crate.mir, **groups)]

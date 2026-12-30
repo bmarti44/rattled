@@ -817,6 +817,11 @@ jobs:
                 fi ;;
             esac
           done < "../$LIST"
+          # Both can start threads, so the plain compiler refuses a verdict before reaching their proofs.
+          # Check the two crates against the Mac library even when no executable can be proved here.
+          "${build[@]}" --output_groups=crate_theorem //tests/programs/reopen //examples/ray_tracer/claim
+          test -s bazel-bin/tests/programs/reopen/reopen.theorem
+          test -s bazel-bin/examples/ray_tracer/claim/claim.theorem
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: proved
