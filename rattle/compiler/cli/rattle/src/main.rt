@@ -96,6 +96,9 @@ fn run() -> Result<(), String>
     if had_each {
         arguments.check_twins(&twins)?;
     }
+    if arguments.holds_library {
+        proofs::check_output(&arguments)?;
+    }
 
     if let Some((_, compiler)) = arguments.for_session {
         if !apart::greet(compiler) {

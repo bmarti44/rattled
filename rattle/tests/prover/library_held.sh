@@ -200,6 +200,19 @@ refused '`--holds-library` or `--tests`, and not both' --incremental --holds-lib
 refused '`--holds-library` or `--if-io-tests`, and not both' --incremental --holds-library --if-io-tests "$work/interface"
 refused '`--misplace` takes only `new:NAME`' --incremental --holds-library --misplace kept:sure
 
+edit='an output under a library, through a link to it'
+mkdir -p "$work/logic/part"
+ln -s logic/part "$work/alias"
+for extra in '' .axioms .left_out; do echo previous > "$work/logic/part/result$extra"; done
+if "$RATTLE" "${theorem[@]}" --logic "Other=$work/logic" --incremental --holds-library \
+    --output "$work/alias/result" < /dev/null > "$work/said" 2> "$work/errors"; then
+  wrong 'accepted a result inside a library'
+fi
+grep -Fq 'give an output outside the library folder' "$work/errors" || { cat "$work/errors"; wrong 'wrong reason'; }
+for extra in '' .axioms .left_out; do
+  [[ $(< "$work/logic/part/result$extra") == previous ]] || wrong "removed the previous result$extra"
+done
+
 edit='a report that cannot be written'
 command=("$RATTLE" "${theorem[@]}" --incremental --holds-library --output "$work/unsaid")
 fails "${command[@]}" < /dev/null > /dev/full || wrong 'it passed'

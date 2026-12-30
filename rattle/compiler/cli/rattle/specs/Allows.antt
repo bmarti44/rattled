@@ -213,6 +213,7 @@ allowances = [
   ("proofs::bodies_of", unrestricted),
   ("proofs::check_anew", unrestricted),
   ("proofs::check_once", unrestricted),
+  ("proofs::check_output", calls_named [ "getcwd", "newfstatat", "readlinkat", "statx" ]),
   ("proofs::clear_failed",
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "unlinkat" ]),
   ("proofs::clear_theorem",
