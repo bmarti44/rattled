@@ -1639,6 +1639,24 @@ esac
             self.assertIn("profile-*.gz\n            proofs-*.json.gz", job, name)
 
     @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
+    def test_profiling_keeps_its_own_proofs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for file in ("build/rattle", "bazel/checked.sh"):
+                p = Path(folder, file)
+                p.parent.mkdir()
+                p.write_bytes(b"x")
+
+            def name(options):
+                with mock.patch.dict(os.environ, TARGETS=options + " //compiler/resolve"):
+                    return kept_proofs.name(Path(folder))
+
+            plain = f"checked-{hashlib.sha256(b'xx').hexdigest()}"
+            on, off = "--define=proof_times=on", "--define=proof_times=off"
+            self.assertEqual(name(""), plain)
+            self.assertEqual(name(on), plain + "-timed")
+            self.assertEqual(name(f"{on} {off}"), plain)
+            self.assertEqual(name(f"{off}\t{on}"), plain + "-timed")
+
     def test_a_trial_takes_the_proofs_that_an_earlier_one_kept(self):
         first, second, third = ("a" * 64, "b" * 64, "c" * 64)
         core, std, alloc = (f"library/{it}/{it}.theorem" for it in ("core", "std", "alloc"))
@@ -1846,7 +1864,8 @@ esac
         steps = [step for step in workflows["tests.yml"].split("\n\n") if "kept_proofs" in step]
         trial = workflows["tests.yml"].partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
         self.assertEqual([step in trial for step in steps], [True, True])
-        self.assertIn("TARGETS: ${{ inputs.targets }}", steps[0])
+        for step in steps:
+            self.assertIn("TARGETS: ${{ inputs.targets }}", step)
         self.assertNotIn("if:", steps[0])  # The script decides what to take, including after a second --define.
         self.assertIn("if: ${{ always() && steps.proofs.outputs.compiler }}", trial)
         self.assertIn("name: ${{ steps.proofs.outputs.compiler }}\n          path: rattle/build/checked-compiler\n", trial)

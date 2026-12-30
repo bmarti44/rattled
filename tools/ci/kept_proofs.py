@@ -46,7 +46,12 @@ WRONG = (OSError, ValueError, KeyError, subprocess.CalledProcessError, tarfile.T
 def name(rattle):
     """An entry's key has the compiler and the script in it, so those of others would be of no use."""
     content = b"".join((rattle / file).read_bytes() for file in ("build/rattle", "bazel/checked.sh"))
-    return f"checked-{hashlib.sha256(content).hexdigest()}"
+    # A timed step has a different environment in its key. Keep the two sets of
+    # archives apart so neither uses up the other's download allowance.
+    options = os.environ.get("TARGETS", "").split()
+    times = next((word for word in reversed(options) if word.startswith("--define=proof_times=")), "")
+    suffix = "-timed" if times == "--define=proof_times=on" else ""
+    return f"checked-{hashlib.sha256(content).hexdigest()}{suffix}"
 
 
 def plain(member):

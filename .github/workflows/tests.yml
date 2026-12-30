@@ -151,6 +151,8 @@ jobs:
       - name: Say which proofs were taken, and pack them if some are new
         id: proofs
         if: ${{ always() && steps.kept.outcome == 'success' }}
+        env:
+          TARGETS: ${{ inputs.targets }}
         run: tools/ci/kept_proofs.py pack
 
       - name: Keep new proof steps for later trials
