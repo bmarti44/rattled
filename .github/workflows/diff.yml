@@ -1,52 +1,129 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Measure the proof jobs on two ARM targets.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 245
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, macos]
+    env:
+      OS: ${{ matrix.os }}
     steps:
-      - name: Get the commit
+      - name: Get the sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Get and verify the AnTT binary from the full run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          gh api repos/bmarti44/rattled/actions/artifacts/18225558370/zip > compiler.zip
+          echo '5037a5ef6c820557e57047988fc872891f86073b233547c6b51feff2200737d2  compiler.zip' | sha256sum -c
+          unzip -q compiler.zip -d compiler
+          SHA256=e7af68bd09739b23a81bfb1c52ad4a8579ea3a0b1a57baef8345e3ea6a6dc7ef ANTT=$(sha256sum < compiler/antt|cut -d' ' -f1) tools/ci/take-compiler compiler
+          echo "ANTT=$PWD/rattle/build/antt" >> "$GITHUB_ENV"
+          test -x rattle/build/antt
+      - name: Check the compressed format and direct reads
+        working-directory: rattle
+        run: tests/config/checked.sh
+      - name: Start empty on a new compiler and script
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/ci/target_proofs.py get aarch64-"$OS" ordered
+          test ! -f rattle/build/checked/sample.json
+      - name: Check the ordered compiler targets
+        run: tools/ci/measure.py record-use bash trial/ordered-242.sh record
+      - name: Stage the archive as in Tests
+        id: saved
+        run: python3 tools/ci/target_proofs.py compare aarch64-"$OS" ordered success
+      - name: Save hashes and the archive key
+        env:
+          NAME: ${{ steps.saved.outputs.name }}
+        run: |
+          test -n "$NAME"
+          echo "$NAME" > measurements/key
+          (cd rattle/build/target-proofs && sha256sum -- *.tar) > measurements/entries
+          wc -l measurements/entries
+          du -sh rattle/build/target-proofs
+          df -h .
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.saved.outputs.name }}
+          path: rattle/build/target-proofs/*.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: record-${{ matrix.os }}
+          path: |
+            measurements
+            record-use.json
+          retention-days: 3
+  repeat:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 245
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, macos]
+    env:
+      OS: ${{ matrix.os }}
+    steps:
+      - name: Get the sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get and verify the AnTT binary from the full run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/bmarti44/rattled/actions/artifacts/18225558370/zip > compiler.zip
+          echo '5037a5ef6c820557e57047988fc872891f86073b233547c6b51feff2200737d2  compiler.zip' | sha256sum -c
+          unzip -q compiler.zip -d compiler
+          SHA256=e7af68bd09739b23a81bfb1c52ad4a8579ea3a0b1a57baef8345e3ea6a6dc7ef ANTT=$(sha256sum < compiler/antt|cut -d' ' -f1) tools/ci/take-compiler compiler
+          echo "ANTT=$PWD/rattle/build/antt" >> "$GITHUB_ENV"
+          test -x rattle/build/antt
+      - name: Check the compressed format and direct reads
+        working-directory: rattle
+        run: tests/config/checked.sh
+      - name: Get the comparison data for the same target
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: record-${{ matrix.os }}
+          path: prev
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+      - name: Restore and check the earlier proofs, putting a tenth aside
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/time -f "Restore %e elapsed" python3 trial/ordered-242.py get
+      - name: Run every test and compare outputs on a fresh machine
+        run: tools/ci/measure.py again-use bash trial/ordered-242.sh again
+      - name: Compare the fresh proofs, then require a changed hash to stop reuse
+        run: python3 trial/ordered-242.py compare
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: again-${{ matrix.os }}
+          path: |
+            measurements
+            again-use.json
+          retention-days: 3
+          if-no-files-found: error
