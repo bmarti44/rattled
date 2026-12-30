@@ -1,5 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project to try the ruleset first on direct returns.
 
 pub mod Answers
 pub from Rattle.goal_lemmas.specs.Bridge use usual as default_tactic
+
+abbrev pub grind_first_on_direct_returns? : Unit {0}
+grind_first_on_direct_returns? = tt

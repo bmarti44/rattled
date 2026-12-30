@@ -10,6 +10,10 @@
 private_core=yes
 source "$(dirname "$0")/session.sh"
 library=core
+if [[ ${RATTLED_ORDER_IDENTITY:-} == 1 ]]; then
+  compiler_sum=$(sha256sum < "$RATTLE")
+  echo "return-order-v1 authors_files ${compiler_sum%% *}"
+fi
 
 proving_step() {
   step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
@@ -79,6 +83,11 @@ edited 'that invariant, mended' 'now.n ≤ 254' 'now.n ≤ 255' 'count'
 
 edits=$proofs
 edited 'a comment in proofs/' '-- first' '-- other' ''
+# Kept goals are answered in the order that the current file requests.
+order='abbrev pub grind_first_on_direct_returns? : Unit {0}
+grind_first_on_direct_returns? = tt'
+edited 'the ruleset first on direct returns' '-- other' "$order" ''
+edited 'facts first again' "$order" '-- other' ''
 edited 'a proof that no bracket ends' 'λ known. omega' 'λ known. (omega' '' '' failed
 edited 'that bracket' 'λ known. (omega' 'λ known. omega' ''
 # `low`, `high` and `main` are named nowhere there, though `overflow` has the letters of `low`.
@@ -136,6 +145,50 @@ interrupted 'count half' 'count half'
 wait "$replacing"
 rm "$cache"
 edited 'the edit after a blocked full retry' 'λ known. known known' 'λ known. omega' 'low high count half main'
+stops
+
+# Only plain can be kept or retried. Its direct return has no panic sites.
+# Leave the source unchanged and make the same postcondition false through an
+# abbreviation in specs/. Change both files before sending one request.
+cat > "$specs" <<'END'
+from Prim.Native.Nat use ℕ
+abbrev pub reported : ℕ → ℕ
+reported a = a
+END
+cat > "$invariants" <<'END'
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+END
+cat > "$proofs" <<'END'
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+-- facts first
+END
+echo 'fn plain(a: u8) -> u8 ensures { result ≡ specs.reported a } { a }' > "$app"
+
+# The first attempt's refusal causes the retry. The process reports the
+# retry's explanation. session.sh also compares it with a fresh process.
+refused_after_edit() {
+  local offset
+  edits=$proofs
+  edited "keep plain before $3" "$1" "$1" ''
+  offset=$((heard + 1))
+  sed -i 's/^reported a = a$/reported _ = 0/' "$specs"
+  again=plain
+  edited "refuse plain with $3 first" "$1" "$2" 'plain' '' failed
+  again=''
+  tail -c "+$offset" "$work/session.errors" | awk -v tactic="\`$3\`:" '
+    $1 == "goal" { wanted = ($2 == "returns,") }
+    wanted && /the goal does not follow/ { calls++; if ($2 == tactic) found++; wanted = 0 }
+    /found 1 error$/ { single++ }
+    END { exit !(single == 1 && calls == 1 && found == 1) }
+  ' || { echo "expected $3 on the direct return"; tail -c "+$offset" "$work/session.errors"; exit 1; }
+  edits=$specs
+  edited "restore plain after $3" 'reported _ = 0' 'reported a = a' 'plain'
+}
+
+begins plain
+refused_after_edit '-- facts first' "$order" grind
+refused_after_edit "$order" '-- facts first' grind_qf
 stops
 
 # The key of `second` misses what `NAME` borrows, so its proof is kept after an edit that it doesn't fit, and the proof

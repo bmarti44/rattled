@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a crate that names no default tactic gets `core`'s usual one.
-// Direct returns try the ruleset before the facts alone.
+// A crate can try the ruleset before the facts alone on direct returns.
 
 //! The tactics that the compiler calls. antt checks what they find, so nothing here is trusted.
 
@@ -10,7 +10,7 @@ use base::Name;
 use goals::{Library, Plan, linking};
 use types::LangItem;
 
-/// Try the ruleset first on a direct return. Its lemmas can discharge a postcondition
+/// On request try the ruleset first on a direct return. Its lemmas can discharge a postcondition
 /// for which the facts alone would spend the entire search budget.
 ///
 /// If the function has no such ruleset, antt can't build this call, and so runs no part of it.

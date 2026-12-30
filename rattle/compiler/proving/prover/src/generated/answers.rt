@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: the advice about open goals says first what to do if one is false,
-// and what may help where the ways of a loop's turn join. Direct returns try the ruleset first.
+// and what may help where the ways of a loop's turn join.
+// A crate can ask to try the ruleset first on direct returns.
 
 //! Answers a function's goals one at a time, from `proofs/` or by a tactic.
 
@@ -47,6 +48,8 @@ struct Attempt {
 pub struct Answers {
     /// What `proofs/` declares, each with its module.
     written: BTreeMap<String, ItemPath>,
+    /// Only the crate's own `proofs/Lib.antt` can request this order.
+    rules_first_on_returns: bool,
     calls: Module,
     attempts: Vec<Attempt>,
     call_count: u32,
@@ -64,9 +67,14 @@ impl Answers {
         panics_only_if { AnttMayPanic }
     {
         let mut written = BTreeMap::new();
+        let mut rules_first_on_returns = false;
         for file in proofs {
             let module = module_of(krate, file.path());
+            let in_root = file.path() == "Lib.antt";
             for name in file.public_functions() {
+                if in_root && name.as_str() == "grind_first_on_direct_returns?" {
+                    rules_first_on_returns = true;
+                }
                 written.insert(name, module.clone());
             }
         }
@@ -80,6 +88,7 @@ impl Answers {
         let calls = statements::module_for_any_target();
         Answers {
             written,
+            rules_first_on_returns,
             calls,
             attempts: Vec::new(),
             call_count: 0,
@@ -160,7 +169,7 @@ impl Answers {
 
                 let mut call = match take_shared(&mut proof.shared_goals, &goal) {
                     Some(shared) => self.answer_once(plan, location, shared),
-                    None => default_tactic(plan, name, direct_return),
+                    None => default_tactic(plan, name, self.rules_first_on_returns && direct_return),
                 };
                 self.calls.set_signature(plan.signature_of(id));
                 if has_record {

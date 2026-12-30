@@ -3,11 +3,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of the default tactic, which a crate has without asking, and of
 # the advice about a false goal and about a function that may panic. The logic comes as the build checked it.
-# The counterexamples below also distinguish the order of the two default tactics.
+# The counterexamples below also distinguish the order of the two default tactics with and without a request.
 
 # Checks that an error advises only what applies, and that following its advice works.
 source "$(dirname "$0")/steps.sh"
 library=core
+if [[ ${RATTLED_ORDER_IDENTITY:-} == 1 ]]; then
+  compiler_sum=$(sha256sum < "$RATTLE")
+  echo "return-order-v1 advice ${compiler_sum%% *}"
+fi
 
 proving_step() {
   step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
@@ -107,6 +111,10 @@ but_not 'pub f-overflow'
 # Both tactics find the same counterexamples. The one tried first explains the failure.
 # A call named returns can take the first step name, or even make a goal that looks
 # like a postcondition. Test those alongside actual return clauses in the same run.
+marker='abbrev pub grind_first_on_direct_returns? : Unit {0}
+grind_first_on_direct_returns? = tt'
+proofs=(--antt "Lib.antt=$work/Lib.antt")
+printf '%s\n' "$marker" > "$work/Lib.antt"
 told 'fn plain(a: u8) -> u8 ensures { result ≡ 0 } { a }
 fn branching(a: u8) -> u8 ensures within { result ≡ 7 } { if a == 0 { return 1; } a }
 fn two(a: u8) -> u8 ensures same { result ≡ a } ensures { result ≡ 1 } { a }
@@ -134,6 +142,31 @@ first_tactic returns-2-clause-bound grind_qf
 first_tactic returns-clause-allowed grind_qf
 first_tactic returns-clause-allowed-2 grind_qf
 
+plain='fn plain(a: u8) -> u8 ensures { result ≡ 0 } { a }'
+proofs=()
+told "$plain" 'found 1 error'
+first_tactic returns grind_qf
+
+# The exact public declaration is required. The ordinary checker still checks its body.
+proofs=(--antt "Lib.antt=$work/Lib.antt")
+printf '%s\n' "$marker" | sed 's/abbrev pub/abbrev/' > "$work/Lib.antt"
+told "$plain" 'found 1 error'
+first_tactic returns grind_qf
+printf '%s\n' "$marker" | sed 's/= tt/= missing_marker_value/' > "$work/Lib.antt"
+told 'fn f() {}' '`missing_marker_value` is not in scope' 'Lib.antt:2:34' 'found 1 error'
+
+# A child declares the marker. The root aliases a ruleset under the same name.
+proofs=(--antt "Lib.antt=$work/Lib.antt" --antt "Child.antt=$work/Child.antt")
+printf '%s\n' "$marker" > "$work/Child.antt"
+printf '%s\n' 'pub mod Child' 'pub from native.List use lengths as grind_first_on_direct_returns?' > "$work/Lib.antt"
+told "$plain" 'found 1 error'
+first_tactic returns grind_qf
+# The same child cannot hide a real request in the root.
+printf '%s\n' 'pub mod Child' "$marker" > "$work/Lib.antt"
+told "$plain" 'found 1 error'
+first_tactic returns grind
+proofs=()
+
 # A crate with no proofs/ has `auto`, which knows what `&` does, as `grind_qf` alone doesn't.
 masked='fn f(a: u8, b: u8) -> u8 ensures { result ≤ a } { a & b }'
 proved "$masked"
@@ -145,6 +178,8 @@ proved "$named"
 bound='fn f(a: u8) -> u8 ensures { ((i : ℕ) → a ≤ i) → (j : ℕ) → result ≤ j + 1 } { a }'
 proved "$bound"
 proofs=(--antt "Lib.antt=$work/Lib.antt")
+printf '%s\n' "$marker" > "$work/Lib.antt"
+proved "$bound"
 cat > "$work/Lib.antt" <<'END'
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -159,8 +194,10 @@ told "$bound" '`grind` found no proof' 'found 1 error'
 echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
 told "$masked" '`f` has goals that its tactic' 'goal returns' 'found 1 error'
 told "$named" 'goal returns-clause-within' 'pub f-returns-clause-within' 'found 1 error'
-echo 'pub from native.List use lengths as m-default_tactic' > "$work/Lib.antt"
+printf '%s\n' "$marker" 'pub from native.List use lengths as m-default_tactic' > "$work/Lib.antt"
 told "$masked mod m { $masked }" '`m-f` has goals that its tactic' 'found 1 error'
+echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as m-f-default_tactic' >> "$work/Lib.antt"
+proved "$masked mod m { $masked }"
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' > "$work/Lib.antt"
 proved "$masked"
 proofs=()
@@ -194,7 +231,7 @@ by_its_law = refl'
 echo "$law" > "$work/Lib.antt"
 proofs=(--spec "Lib.antt=$work/Specs.antt" --antt "Lib.antt=$work/Lib.antt")
 proved "$holder $masked"
-printf '%s\n' "$law" 'pub ruleset default_tactic = (auto, by_its_law)' > "$work/Lib.antt"
+printf '%s\n' "$law" "$marker" 'pub ruleset default_tactic = (auto, by_its_law)' > "$work/Lib.antt"
 proved "$holder $masked fn three() -> u8 ensures { result ≡ specs.n } { 3 }"
 proofs=()
 
