@@ -11,7 +11,8 @@ import pinned
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 LARGE = "//compiler/resolve:resolve"
 CORE = "//library/core:core"
-TARGETS = f"{LARGE} {LARGE}.tests {LARGE}_verdict //compiler/base/memo {CORE} //tests/library/whole"
+LOGIC = ("//bazel:checked_logic", "//bazel:checked_linux_logic")
+TARGETS = f"{LARGE} {LARGE}.tests {LARGE}_verdict //compiler/base/memo {CORE} {CORE}.tests //tests/library/whole {' '.join(LOGIC)}"
 
 
 def check(mode):
@@ -22,9 +23,11 @@ def check(mode):
     steps = [(labels[action["targetId"]], action["mnemonic"]) for action in graph.get("actions", [])]
     expected = []
     if mode == "take":
-        expected = [(CORE, "RattleTake")] * 3
+        expected = [(label, "RattleTake") for label in (CORE, CORE, CORE, CORE + ".tests", *LOGIC)]
     elif mode in ("record", "keep", "share"):
         expected = [(CORE, "Rattle" + kind) for kind in ("Contracts", "Theorem", "Typing")]
+        expected.append((CORE + ".tests", "RattleTheorem"))
+        expected.extend((label, "RattleLogic") for label in LOGIC)
     if mode == "keep":
         expected.append((LARGE, "RattleTheorem"))
     if sorted(steps) != sorted(expected):

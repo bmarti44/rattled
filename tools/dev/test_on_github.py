@@ -84,7 +84,9 @@ class OnGithub(unittest.TestCase):
     def test_two_machines_share_variants_and_run_all_other_targets_once(self):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.log.parent)
-        rules = dict.fromkeys((*upstream.COMPILERS, *upstream.LONG, *(f"//p{i}:test" for i in range(60))), rule("_run_test"))
+        rules = dict.fromkeys(
+            (*upstream.COMPILERS, *upstream.LONG, upstream.NAMES, *(f"//p{i}:test" for i in range(60))), rule("_run_test")
+        )
         users = {compiler: {compiler} for compiler in upstream.COMPILERS}
         variants, other = upstream.VARIANTS, upstream.OTHER_MODULE
         runs = []
@@ -106,7 +108,7 @@ class OnGithub(unittest.TestCase):
         self.assertEqual(sorted(chain.from_iterable(labels for labels, _ in runs)), sorted([*rules, variants]))
         self.assertEqual(
             [(labels, options) for labels, options in runs if options],
-            [([variants], ["--test_env=VARIANTS=1/2"]), ([other, variants], ["--test_env=VARIANTS=2/2"])],
+            [([variants], ["--test_env=VARIANTS=1/2"]), ([upstream.NAMES, other, variants], ["--test_env=VARIANTS=2/2"])],
         )
         found, whole = upstream.gathered(".")
         self.assertTrue(whole)

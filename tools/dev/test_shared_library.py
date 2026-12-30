@@ -62,6 +62,7 @@ class SharedLibrary(unittest.TestCase):
                 return library.complete(origin)
 
         self.assertTrue(complete())
+        self.assertTrue(complete(info={**GOOD, "path": GOOD["path"] + "@refs/heads/main"}))
         self.assertFalse(complete(ancestor=False))
         self.assertTrue(complete(origin={**RUN, "head_branch": "work"}, info={**GOOD, "head_branch": "work"}))
         for change in ({"head_branch": "work"}, {"head_repository_id": 1}):
@@ -223,15 +224,39 @@ class SharedLibrary(unittest.TestCase):
 
         self.assertFalse(notice.exists())  # A missing report fails the run without claiming a disagreement.
 
+    def test_a_failed_part_still_reports_the_steps_it_took(self):
+        self.folder.with_name("a.record").mkdir()  # Another step failed before leaving an entry.
+        (self.folder / f"{KEY}.taken").touch()
+        stored = self.rattle / "build/checked" / f"{KEY}.tar"
+        stored.parent.mkdir()
+        stored.write_bytes(b"from main")
+        with self.assertRaises(ValueError):
+            library.collect("1")
+        self.assertEqual(json.loads(Path("library-1.json").read_text()), {self.step: [KEY, library.digest(stored)]})
+
+    def test_an_unreadable_report_cannot_hide_a_disagreement(self):
+        Path("library-1.json").write_text("{")
+        Path("library-2.json").write_text('{"core":["input","different"]}')
+        Path("library-4.json").write_text('{"core":["input","fresh"]}')
+        notice = Path(library.STOP + ".txt")
+        with self.assertRaisesRegex(ValueError, "part 2 took core"):
+            library.compare(".")
+        self.assertIn("part 2 took core", notice.read_text())
+        notice.unlink()
+        Path("library-2.json").write_text(Path("library-4.json").read_text())
+        with self.assertRaises(json.JSONDecodeError):
+            library.compare(".")
+        self.assertFalse(notice.exists())
+
     def test_check_other_copies_when_a_lookup_fails(self):
         main = {"id": 99, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
         work = {**main, "id": 1, "workflow_run": {**RUN, "head_branch": "work"}}
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=[[work] * 12 + [main], []]),
-            mock.patch.object(library, "complete", side_effect=[OSError("unavailable")] + [False] * 8 + [True]) as complete,
+            mock.patch.object(earlier, "artifacts", side_effect=[[work] * 12 + [main, {**main, "id": 100}], []]),
+            mock.patch.object(library, "complete", side_effect=[OSError("unavailable")] + [False] * 7 + [True]) as complete,
         ):
             library.find()
-        self.assertEqual(complete.call_count, 10)
+        self.assertEqual(complete.call_count, 9)
         self.assertEqual(json.loads(self.output.read_text().removeprefix("library="))["id"], 99)
 
     def test_a_failure_to_stage_a_copy_leaves_the_build_alone(self):
@@ -242,6 +267,11 @@ class SharedLibrary(unittest.TestCase):
             library.get()
         self.assertFalse(self.output.exists())
         self.assertFalse((self.rattle / "build/checked").exists())
+
+    def test_incomplete_artifact_metadata_leaves_the_build_alone(self):
+        with mock.patch.object(earlier, "artifacts", side_effect=[[{"created_at": "2026-12-01T04:00:00Z"}], []]):
+            library.find()
+        self.assertFalse(self.output.exists())
 
     def test_no_fresh_library_cannot_certify_a_result(self):
         with self.assertRaisesRegex(ValueError, "no fresh library"):
@@ -271,14 +301,29 @@ class SharedLibrary(unittest.TestCase):
             library.compare(".")
 
     def test_the_maker_variants_and_verdict_only_parts_skip_the_download(self):
-        parts = upstream.apart({name: {name} for name in upstream.COMPILERS}, 21)
+        parts = upstream.apart({name: {name} for name in upstream.COMPILERS}, 21, upstream.NEED_MODULES)
         labels = {n: upstream.share_variants(upstream.part_of({}, parts, n, 21))[0] for n in range(1, len(parts) + 1)}
         self.assertEqual(labels[library.MAKER], [upstream.VARIANTS])
         self.assertEqual(library.MAKER, 4)
+        self.assertCountEqual(labels[7], [upstream.OTHER_MODULE, upstream.NAMES, upstream.VARIANTS])
         self.assertEqual([n for n, group in labels.items() if upstream.VARIANTS in group], [4, 7])
         self.assertEqual(
             [n for n, group in labels.items() if all(name.startswith("//tests/verdict:") for name in group)], [5, 6, 8]
         )
+
+    def test_explicit_module_consumers_skip_both_downloads(self):
+        kept = library.kept_proofs
+        for label in sorted(upstream.NEED_MODULES):
+            with (
+                self.subTest(label=label),
+                tempfile.TemporaryDirectory() as work,
+                mock.patch.dict(os.environ, TARGETS=f"--define=checked=keep //compiler/... @{label}"),
+                mock.patch.object(kept, "name", return_value="checked-trial"),
+                mock.patch.object(kept, "fetch") as fetch,
+            ):
+                kept.get(Path(work))
+                fetch.assert_not_called()
+                self.assertEqual(json.loads(Path(work, kept.MAKERS).read_text()), {})
 
     def test_module_consumers_cannot_use_an_archive_without_modules(self):
         (self.rattle / "build/checked").mkdir()
@@ -330,12 +375,13 @@ class SharedLibrary(unittest.TestCase):
         self.assertIn("library-*.json", parts)
         final = others.partition("    name: all tests")[2]
         compare = (
-            "if: ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' }}\n"
+            "if: ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' && needs.test.result != 'skipped' }}\n"
             "        run: python3 tools/ci/shared_library.py compare found"
         )
         gate = final.index("Fail unless each job that this one needs has passed")
         self.assertLess(gate, final.index(compare))
-        self.assertEqual(final[gate : final.index(compare)].count("if: ${{ !cancelled() }}"), 2)
+        when = "success() || (!inputs.machine && github.ref_type == 'branch' && needs.test.result != 'skipped')"
+        self.assertEqual(final[gate : final.index(compare)].count(when), 2)
         self.assertLess(final.index(compare), final.index("tools/ci/tests.py rest found"))
         self.assertIn("path: " + library.STOP + ".txt", final)
         self.assertIn("if: ${{ failure() && steps.comparison.outcome == 'failure' }}", final)
