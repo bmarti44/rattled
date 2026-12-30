@@ -158,6 +158,17 @@ The first pair went from a Xeon Platinum 8573C to an EPYC 7763. The second went 
 
 The smaller archive had 296 steps. In that trial the second machine repeated 25 of them, matched them to the earlier proofs and took the other 271. The rule in Tests now sets aside a tenth rounded up, which would be 30 of those 296. In the second pair Bazel reported 590 hits. We ran the tests twice on the second machine of that pair, first fetching only the outputs Bazel needed, then fetching all the outputs for comparison. We use the smaller kind of archive in [Tests](../.github/workflows/tests.yml). Each step has its own key, so the job can set aside a sample to prove again and always check the logic and run the verdict steps.
 
+**A tenth set aside.** Four more pairs tried the sampling rule. Each used the same compiler (`e7af68bd0973`) and AnTT (`6c48a5b4403a`) on four processors of x86-64 Linux. We named the first job's archive in the second job to measure a hit. These times include packing or restoring the proofs and exclude the queue and the build of the compiler. The jobs with ordered loads predate the addition of `verified_verdict_test` to those two suites.
+
+| ARM64 target | Loads | First machine | Archive | Second machine | Steps taken | Proved again | Tests rerun | Files compared |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Linux | plain | [49 min 57 s](https://github.com/bmarti44/rattled/actions/runs/52716772299/job/163152334624) | 3.57 GB | [19 min 59 s](https://github.com/bmarti44/rattled/actions/runs/52729303602/job/163194484535) | 289 | 33 | 47 | 791 |
+| macOS | plain | [77 min 36 s](https://github.com/bmarti44/rattled/actions/runs/52716772299/job/163152335392) | 3.44 GB | [15 min 59 s](https://github.com/bmarti44/rattled/actions/runs/52729303602/job/163194484926) | 266 | 30 | 34 | 716 |
+| Linux | ordered | [28 min 27 s](https://github.com/bmarti44/rattled/actions/runs/52723572103/job/163175152197) | 1.76 GB | [10 min 10 s](https://github.com/bmarti44/rattled/actions/runs/52723572103/job/163194439420) | 195 | 22 | 12 | 493 |
+| macOS | ordered | [35 min 29 s](https://github.com/bmarti44/rattled/actions/runs/52723572103/job/163175151846) | 1.73 GB | [14 min 02 s](https://github.com/bmarti44/rattled/actions/runs/52723572103/job/163194439516) | 184 | 21 | 1 | 467 |
+
+All target results and file hashes agreed, including the theorems. Each second job also tried a wrong hash in a separate comparison. All four refused it and wrote the notice to stop reuse. Restoring the proofs took 24 to 147 seconds. The two machines in each row had the same model of processor except for macOS with plain loads, which went from an EPYC 7763 to an EPYC 9V45. These trials tell us how long each job took once. They don't set a bound on a full run.
+
 **After an edit.** On a single machine we inserted a comment before the list in `resolve/proofs/Lib.antt`. We cleared Bazel between passes. The times here are for the test command, excluding packing and transfer. Each row used one machine for both passes. Again the statuses and the 716 files agreed.
 
 | What the same machine had after the edit | With earlier results | From scratch |
