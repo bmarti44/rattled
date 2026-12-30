@@ -719,6 +719,20 @@ class Ready(unittest.TestCase):
                 tests,
                 "lacks a record of fresh proofs for each ARM64 build",
             ),
+            (
+                "one ARM64 job missing",
+                lambda it: it.jobs[TESTS].pop(),
+                {},
+                tests,
+                "lacks a record of fresh proofs for each ARM64 build",
+            ),
+            (
+                "one ARM64 job repeated",
+                lambda it: it.jobs[TESTS][-1].update(name=it.jobs[TESTS][-2]["name"]),
+                {},
+                tests,
+                "lacks a record of fresh proofs for each ARM64 build",
+            ),
             ("a run that goes on", change("runs", PROJECTS, status="in_progress", conclusion=None), {}, {8}, "hasn't finished"),
             ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {2, 3, 4, 5, 6, 9}, "another commit, dddddddddd"),
             ("another commit's night", change("runs", NIGHT, head_sha=OTHER), {}, {2, 7}, "another commit, dddddddddd"),
@@ -1069,6 +1083,13 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         text = (ROOT / ".github/workflows/faults.yml").read_text(encoding="utf-8")
         name = "format('load for {0} minutes', inputs.minutes) || 'faults' }} on ${{ matrix.target.name }}\n"
         self.assertEqual(text.count(name), 1)
+
+    def test_arm64_names_and_load_orders_match_the_full_workflow(self):
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        job = workflow.split("\n  arm64:\n", 1)[1].split("\n    runs-on:", 1)[0]
+        self.assertIn("name: arm64 (${{ matrix.target }}, ${{ matrix.loads }} loads)", job)
+        matrix = re.findall(r"- target: aarch64-(\w+)\n +loads: (\w+)", job)
+        self.assertCountEqual(ready.ARM_BUILDS, matrix)
 
     def test_the_conditions_are_those_of_the_roadmap(self):
         part = (ROOT / "ROADMAP.md").read_text(encoding="utf-8").partition("## What 1.0 means\n")[2].partition("\n## ")[0]

@@ -103,7 +103,7 @@ class TargetProofs(unittest.TestCase):
 
     def test_try_older_runs_until_the_window_is_exhausted(self):
         key = proofs.name(*T)
-        copies = [{**ITEM, "size_in_bytes": 0}] * 33 + [{**ITEM, "id": None}, {}, ITEM]
+        copies = [{**ITEM, "size_in_bytes": 0}] * 33 + [{**ITEM, "size_in_bytes": True}, {**ITEM, "id": None}, {}, ITEM]
         with (
             mock.patch.object(earlier, "artifacts", side_effect=lambda name: copies if name == key else []),
             mock.patch.object(library, "complete") as check,
@@ -124,9 +124,11 @@ class TargetProofs(unittest.TestCase):
     def get(self, data, *, prepared=None):
         item = {**ITEM, "size_in_bytes": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
 
-        def write_zip(args, *, stdout, check):
-            self.assertEqual(args, ["gh", "api", "repos/bmarti44/rattled/actions/artifacts/77/zip"])
+        def write_zip(args, *, stdout, check, timeout):
+            self.assertEqual(args[:3], ["prlimit", f"--fsize={len(data)}", "--"])
+            self.assertEqual(args[3:], ["gh", "api", "repos/bmarti44/rattled/actions/artifacts/77/zip"])
             self.assertTrue(check)
+            self.assertEqual(timeout, proofs.DOWNLOAD_SECONDS)
             stdout.write(data if prepared is None else prepared)
 
         with (
@@ -255,9 +257,48 @@ class TargetProofs(unittest.TestCase):
             proofs.transfer(io.BytesIO(b"short"), copied.write, 6)
 
     def test_broken_deflate_stream_leaves_no_proofs(self):
-        with mock.patch.object(proofs, "unpack", side_effect=zlib.error("broken stream")):
-            self.get(archive(self.entries))
+        commit = os.environ["GITHUB_SHA"]
+        ordered = sorted(self.entries, key=lambda k: hashlib.sha256((commit + k).encode()).digest())
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for key in ordered:
+                z.writestr(key, self.entries[key])
+        # Damage only the last stream. The header, archive length and all preceding proofs are intact.
+        with zipfile.ZipFile(buf) as z:
+            last = z.getinfo(ordered[-1])
+        data = bytearray(buf.getvalue())
+        data[last.header_offset + 30 + len(last.filename) + len(last.extra)] = 7  # invalid deflate block type
+        path = Path("broken.zip")
+        path.write_bytes(data)
+        partial = Path("partial")
+        partial.mkdir()
+        with self.assertRaises(zlib.error):
+            proofs.unpack(path, partial, commit)
+        self.assertTrue(any(partial.glob("*.tar")))
+        self.get(data)
         self.assertEqual(list(self.copies.iterdir()), [])
+
+    def test_a_stalled_transfer_is_abandoned_and_the_job_starts_empty(self):
+        def stalled(command, *, stdout, timeout, **kwargs):
+            stdout.write(b"partial")
+            self.assertTrue(0 < timeout <= 600)
+            raise proofs.subprocess.TimeoutExpired(command, timeout)
+
+        with (
+            mock.patch.object(proofs, "find", return_value=ITEM),
+            mock.patch.object(proofs.subprocess, "run", side_effect=stalled),
+        ):
+            proofs.get(*T)
+        self.assertEqual(list(self.copies.iterdir()), [])
+        self.assertEqual(set(self.copies.parent.iterdir()), {self.copies, self.copies.parent / "rattle"})
+
+    def test_cannot_publish_if_the_compressor_has_gone_away(self):
+        for key, data in self.entries.items():
+            self.step(key, data)
+        with mock.patch.object(proofs.shutil, "which", return_value=None):
+            proofs.compare(*T, "success")
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.root / proofs.FOLDER).exists())
 
     def test_oversized_archive_and_partial_build_are_not_published(self):
         size = sum(map(len, self.entries.values()))

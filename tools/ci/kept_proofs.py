@@ -31,6 +31,7 @@ import tarfile
 import tempfile
 import time
 import zipfile
+import zlib
 from collections import defaultdict
 from pathlib import Path
 
@@ -43,7 +44,7 @@ KEPT, PACKED, MAKERS = "build/checked", "build/checked-proofs", "build/checked-m
 MOST, MOST_BYTES = 20, 1_000_000_000
 # Leave room for the zip that GitHub puts around the file.
 MOST_PACKED = MOST_BYTES - 1_000_000
-WRONG = (OSError, ValueError, KeyError, subprocess.CalledProcessError, tarfile.TarError, zipfile.BadZipFile)
+WRONG = (OSError, ValueError, KeyError, subprocess.CalledProcessError, tarfile.TarError, zipfile.BadZipFile, zlib.error)
 
 
 def name(rattle):
