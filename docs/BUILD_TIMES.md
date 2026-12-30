@@ -191,8 +191,9 @@ We [made two parts from scratch](https://github.com/bmarti44/rattled/actions/run
 | 2 | [1.25 GB](https://github.com/bmarti44/rattled/actions/runs/52751161346/job/163275236877) | 52 min 20 s | 0.99 h | 72 | 8 |
 | 12 | None | 105 min 10 s | 3.55 h | 0 | — |
 | 12 | [4.68 GB](https://github.com/bmarti44/rattled/actions/runs/52745819668/job/163250163732) | 57 min 29 s | 0.92 h | 1,867 | 208 |
+| 12 | [1.25 GB](https://github.com/bmarti44/rattled/actions/runs/52751161346/job/163275236831) | 66 min 04 s | 1.52 h | 39 | 4 |
 
-Every test result and file hash agreed, with 1,529 files in part 2 and 4,295 in part 12. The comparisons also rejected an altered sample hash. Part 2 ran on three different AMD EPYC models, so its times include differences between processors. The two part 12 machines had the same Xeon 6975P-C.
+Every test result and file hash agreed, with 1,529 files in part 2 and 4,295 in part 12. The comparisons also rejected an altered sample hash. Part 2 ran on three different AMD EPYC models, so its times include differences between processors. All three machines for part 12 had the same Xeon 6975P-C. Sharing the 1.25 GB archive cost that part 8 min 35 s over its own archive and saved 39 min 06 s over a fresh run.
 
 ## Earlier comparison of 0.1.0 and Blood 0.0.25
 
