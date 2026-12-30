@@ -130,6 +130,14 @@ cp "$SAME_AS" "$3"
             capture_output=True,
         )
 
+    def test_failed_permission_repair_still_tries_to_remove_the_tree(self):
+        script(self.root / "find", 'echo "$1" >> "$LOCATIONS"\nexit 1\n')
+        failed = self.check("aarch64-linux", "missing/tools.tar.zst")
+        self.assertNotEqual(failed.returncode, 0)
+        [folder] = (self.root / "locations").read_text().splitlines()
+        self.assertEqual(Path(folder).parent, self.root)
+        self.assertFalse(Path(folder).exists())
+
     def test_each_target_needs_its_own_proofs_and_matching_program(self):
         linked = self.root / "linked"
         linked.mkdir(mode=0o555)

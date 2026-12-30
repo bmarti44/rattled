@@ -32,7 +32,7 @@ cd "$(dirname "$0")/../../rattle"
 work=$(mktemp -d)
 clean() {
   # The archives keep Bazel's read-only directories. Leave the caches linked from the packing tree alone.
-  find "$work" -type d ! -perm -200 -exec chmod u+w {} +
+  find "$work" -type d ! -perm -200 -exec chmod u+w {} + || true
   rm -rf -- "$work"
 }
 trap clean EXIT
