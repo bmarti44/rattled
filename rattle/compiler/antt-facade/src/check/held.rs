@@ -170,15 +170,15 @@ pub fn watch(path: &str) {
 
 /// Check the destination before the host clears it. The same directory may have many names.
 pub fn output_problem(output: &str) -> Names {
-    if let Err(why) = folders::paths(output.as_ref()) {
-        return Names(vec![why.to_string()]);
-    }
     let mut held = lock(&HELD);
     let held = held.get_or_insert_default();
     if let Some(why) = &held.problem {
         return Names(vec![why.clone()]);
     }
-    Names(held.key.check_output(output).err().into_iter().collect())
+    if let Err(why) = held.key.check_output(output) {
+        return Names(vec![why]);
+    }
+    Names(folders::paths(output.as_ref()).err().map(|why| why.to_string()).into_iter().collect())
 }
 
 /// Holds a project's folders and interfaces, for [`serve`]. It has nothing else.
