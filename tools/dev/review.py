@@ -29,7 +29,7 @@ def command(prompt, session):
     files = {":minimal": "read", ":tmpdir": "write", **{str(folder): "read" for folder in readable if folder.is_dir()}}
     table = ",".join(f"{json.dumps(place)}={json.dumps(access)}" for place, access in files.items())
     settings = (
-        'model_reasoning_effort="xhigh"',
+        'model_reasoning_effort="max"',
         'default_permissions="review"',
         f'permissions.review.filesystem={{{table},":workspace_roots"={{"."="read"}}}}',
         "permissions.review.network.enabled=false",
