@@ -4,11 +4,13 @@
 #
 # recheck prove FILE: proves the smaller compiler, rattle/compiler/cli/verified, with the one in rattle/build/rattle, and
 #   packs the proofs into a new file.
+# recheck tools FILE: builds listing and the proof checkers from AnTT's sources, without Rattle's compiler or any proof
+#   files from another machine. For both ARM64 targets, a separate job takes these and the proofs and runs recheck-arm64.
 # recheck check FILE: shows with only AnTT and both of its kernels that those proofs hold, and that they are about the code
 #   that the commit's own front end makes. Then it makes the executable that they cover, rattle/build/verified, and has it
 #   compile itself.
 #
-# Run the second on another machine, in a fresh checkout. Then the compiler that made the proofs can't have changed what
+# Run each step on another machine, in a fresh checkout. Then the compiler that made the proofs can't have changed what
 # checks them. rattle/bootstrap/recheck/README.md says what all this shows, and what it trusts.
 
 set -euo pipefail
@@ -17,6 +19,19 @@ shopt -s inherit_errexit
 file=$(realpath -m "$2")
 cd "$(dirname "$0")/../../rattle"
 work=$(mktemp -d)
+
+build_listing() {
+  (
+    mkdir -p build/stage1
+    export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
+    # shellcheck source=/dev/null
+    source bootstrap/steps.sh
+    build_antt
+    generate_sources
+    bootstrap/mounts/generate.sh
+  )
+  bootstrap/recheck/listing.sh build/listing
+}
 
 case $1 in
   prove)
@@ -29,18 +44,14 @@ case $1 in
     done
     tar -h --hard-dereference -C "$work" -c . | zstd -q -T0 -6 -o "$file"
     ;;
+  tools)
+    build_listing
+    env -C ../antt CARGO_TARGET_DIR="$PWD/build/cargo" cargo build --release --locked --package antt-core
+    tar -C build -c listing cargo/release/{antt,antt-core} | zstd -q -T0 -1 -o "$file"
+    ;;
   check)
     zstd -qdc "$file" | tar -x -C "$work"
-    (
-      mkdir -p build/stage1
-      export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
-      # shellcheck source=/dev/null
-      source bootstrap/steps.sh
-      build_antt
-      generate_sources
-      bootstrap/mounts/generate.sh
-    )
-    bootstrap/recheck/listing.sh build/listing
+    build_listing
     bootstrap/recheck/mir.sh build/listing compiler/cli/verified > build/verified.mir
     # Only AnTT has built `listing`, so nothing has to guard this machine from it.
     MIR=$PWD/build/verified.mir LISTING=$PWD/build/listing RUN_UNDER='' KERNEL=both JOBS=$(nproc) \
@@ -57,7 +68,7 @@ case $1 in
     echo "build/verified compiles itself"
     ;;
   *)
-    echo "error: $1 is neither prove nor check" >&2
+    echo "error: $1 is none of prove, tools and check" >&2
     exit 2
     ;;
 esac
