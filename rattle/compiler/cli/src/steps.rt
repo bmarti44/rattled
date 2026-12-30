@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: code that no theorem covers has checks, or says that it has none, and
 // a step says who checks the crate's proofs. A target may only name its image. What is read of the crates below
-// can serve more than one step.
+// can serve more than one step. A session can also link just what the program reaches.
 
 //! What each step reads and writes.
 
@@ -20,7 +20,7 @@ use files::Disk;
 use hosted::{Boundary, Image};
 use link_versions::Versions;
 use mir_library::{Foreign, Layouts};
-use object::Object;
+use object::{Object, Rope};
 use pool::Pool;
 use resolve::Interface;
 use std::collections::HashMap;
@@ -231,15 +231,7 @@ pub fn link_inputs(
         return link_hosted(arguments, path, stored::load_whole(inputs, pool)?, pool);
     }
     check_needs_no_image(&stored::load_crossings(&inputs, pool)?)?;
-
-    let main = ItemId::root(arguments.crate_name).child("main");
-    let needed = stored::load_reached(&inputs, main, pool)?;
-    parallel::leave(pool, inputs);
-
-    let (limits, config) = (arguments.limits, arguments.runtime());
-    let program = codegen::link_program(needed, arguments.crate_name, limits, config, pool).map_err(
-        |error| link_error(arguments, &error),
-    )?;
+    let program = link_reached(arguments, inputs, pool)?;
 
     let outcome = if arguments.for_session.is_some() {
         disk::write_executable_for_session(arguments.output, &program)
@@ -248,6 +240,23 @@ pub fn link_inputs(
     };
     parallel::leave(pool, program.into_runs());
     outcome
+}
+
+/// The link after checking that none of the objects needs an image.
+#[unconfined]
+pub fn link_reached(
+    arguments: &Arguments<'_>,
+    inputs: Vec<Input>,
+    pool: &Pool,
+) -> Result<Rope, String> {
+    let main = ItemId::root(arguments.crate_name).child("main");
+    let needed = stored::load_reached(&inputs, main, pool)?;
+    parallel::leave(pool, inputs);
+
+    let (limits, config) = (arguments.limits, arguments.runtime());
+    codegen::link_program(needed, arguments.crate_name, limits, config, pool).map_err(
+        |error| link_error(arguments, &error),
+    )
 }
 
 pub fn check_needs_no_image(objects: &[Object]) -> Result<(), String> {
