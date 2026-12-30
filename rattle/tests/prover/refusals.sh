@@ -4,7 +4,8 @@
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
 # tactic in a clause or in specs/, of a folder that can't be read, of a triple about another call,
 # of what a constant calls, of texts with two meanings, of a static's false invariant, of a loop's
-# turn that joins, of files made with another target's libraries, and of a module of specs/ that is named like a definition.
+# turn that joins, of files made with another target's libraries, of the count of sources, and of a module of specs/
+# that is named like a definition.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write. Bazel runs three groups in separate scratch folders.
@@ -141,6 +142,17 @@ echo "fn f(a: u8, b: u8) requires { specs.sizes.Oblong a b } {} $shape" > "$work
 step contracts --antt "Lib.antt=$work/Specs.antt" --antt "Lemmas.antt=$work/Lemmas.antt" \
   --antt "../lemmas/Sizes.antt=$work/Sizes.antt"
 step theorem --contracts "$work/contracts"
+
+# The number of sources is known before any interface has to be opened.
+wrong_count() {
+  if run "$1" --interface "$work/missing.interface" "${@:2}" 2> "$work/errors" ||
+      ! grep -qF 'expected one source file' "$work/errors"; then
+    cat "$work/errors"
+    exit 1
+  fi
+}
+wrong_count interface
+wrong_count theorem "$work/main.rt" "$work/other.rt"
 
 # Takes a clause, and the advice that its error has.
 advised() {
