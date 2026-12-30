@@ -57,7 +57,7 @@ impl Found {
     pub fn note(&mut self, path: &str, last: Answer) {
         let is_settled = last.is_settled(self.long_ago);
         if let Some(before) = self.looks.insert(String::from(path), Look { last, is_settled }) {
-            self.is_torn |= before.last.text != last.text;
+            self.is_torn |= last.differs_from(&before.last);
         }
     }
 }

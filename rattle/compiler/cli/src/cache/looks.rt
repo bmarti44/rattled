@@ -98,8 +98,9 @@ pub(super) fn observed(path: &str, polling: bool) -> (Answer, io::Result<Vec<u8>
                 Ok(info) => (
                     Keys::NONE.mark_of(&info), u64::try_from(info.ctime()).unwrap_or(0), info.len(), info.is_file(),
                 ),
-                Err(error) if polling => return (Answer::stream(TROUBLE), Err(error), false),
-                Err(_) => (TROUBLE, 0, 0, true),
+                // Without a kind, the poll can't safely read. Report the same observation
+                // in the build, or a persistent failure would look like another edit.
+                Err(error) => return (Answer::stream(before), Err(error), false),
             };
             if polling && !regular {
                 return (Answer::stream(mark), Err(ErrorKind::WouldBlock.into()), false);
