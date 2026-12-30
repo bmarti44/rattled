@@ -107,10 +107,12 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     times.took("contracts.declarations");
     let declared = whole_crate(&declaring);
+    drop(declaring);
     let computed = Computed::new(&declared, session.built_constants());
     let from_bodies = if has_types_from_bodies(session.items(), arguments.crate_name) {
         declared
     } else {
+        drop(declared);
         whole_crate(&[])
     };
     let ids = ids_of(&from_bodies);
