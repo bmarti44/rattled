@@ -136,7 +136,7 @@ class Pretended:
         ]
         self.jobs[TESTS][-1]["steps"].append({"name": ready.LOOKUP, "conclusion": "skipped"})
         for part in (1, 2):
-            steps = [{"name": ready.SHARED, "conclusion": "skipped"}]
+            steps = [{"name": step, "conclusion": "skipped"} for step in (ready.SHARED, ready.COMPILER_PROOFS)]
             self.jobs[TESTS].append({"name": f"test ({part})", "conclusion": "success", "steps": steps})
         for job in jobs:
             system, loads = job.split("-")
@@ -927,6 +927,20 @@ class Ready(unittest.TestCase):
                 "asked for earlier library proofs",
             ),
             (
+                "one part looked for compiler theorems",
+                lambda it: it.jobs[TESTS][5]["steps"][1].update(conclusion="success"),
+                {},
+                tests,
+                "asked for earlier compiler proofs",
+            ),
+            (
+                "a missing compiler theorem check in one part",
+                lambda it: it.jobs[TESTS][6]["steps"].pop(),
+                {},
+                tests,
+                "lacks a record of fresh proofs for each x86-64 part",
+            ),
+            (
                 "the compiler looked for library proofs",
                 lambda it: it.jobs[TESTS][4]["steps"][-1].update(conclusion="success"),
                 {},
@@ -1319,8 +1333,16 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
             counter = json.loads(Path(folder, f"evidence/{RELEASE}/counter.json").read_text(encoding="utf-8"))
             guide = json.loads(Path(folder, f"evidence/{RELEASE}/midpoint.json").read_text(encoding="utf-8"))
         self.assertEqual((kept["run"]["head_sha"], kept["jobs"]["all tests"], kept["compilers"]), (COMMIT, "success", [COMPILER]))
-        lookups = [step for step in kept["proof_checks"] if step["step"] in (ready.LOOKUP, ready.SHARED, ready.TARGET_PROOFS)]
-        names = ["compiler", "test (1)", "test (2)", *(f"arm64 (aarch64-{s}, {order} loads)" for s, order in ready.ARM_BUILDS)]
+        lookups = [
+            step
+            for step in kept["proof_checks"]
+            if step["step"] in (ready.LOOKUP, ready.SHARED, ready.COMPILER_PROOFS, ready.TARGET_PROOFS)
+        ]
+        names = [
+            "compiler",
+            *(["test (1)", "test (2)"] * 2),
+            *(f"arm64 (aarch64-{s}, {order} loads)" for s, order in ready.ARM_BUILDS),
+        ]
         self.assertCountEqual([step["job"] for step in lookups], names)
         self.assertEqual({step["conclusion"] for step in lookups}, {"skipped"})
         self.assertEqual(faults["archives"], {name: [digest] for name, digest in FILES.items() if name.startswith("rattled-")})
@@ -1362,7 +1384,7 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertNotIn("[51]", text)
 
     def test_the_steps_that_it_looks_for_have_their_names(self):
-        tested = (ready.GATE, ready.LOOKUP, ready.SHARED, ready.TARGET_PROOFS, *ready.KEEPS)
+        tested = (ready.GATE, ready.LOOKUP, ready.SHARED, ready.COMPILER_PROOFS, ready.TARGET_PROOFS, *ready.KEEPS)
         for file, name in (*(("tests.yml", it) for it in tested), ("compiler.yml", ready.SOURCE)):
             text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
             self.assertEqual(text.count(f"      - name: {name}\n"), 1)

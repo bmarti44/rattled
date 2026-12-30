@@ -53,6 +53,7 @@ GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it ski
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
 LOOKUP = "Look for library proofs from a full run of a commit in main"
 SHARED = "Take the library to compare with fresh proofs"
+COMPILER_PROOFS = "Look for compiler theorems from a full run that reached main"
 TARGET_PROOFS = "Look for this compiler's target proofs in a full run that reached main"
 ARM_BUILDS = [(system, loads) for system in ("linux", "macos") for loads in ("plain", "ordered")]
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
@@ -219,7 +220,7 @@ class Run:
                 {"job": job["name"], "step": step["name"], "conclusion": step["conclusion"]}
                 for job in jobs
                 for step in job.get("steps", ())
-                if step["name"] in (LOOKUP, SHARED, TARGET_PROOFS, GATE, *KEEPS)
+                if step["name"] in (LOOKUP, SHARED, COMPILER_PROOFS, TARGET_PROOFS, GATE, *KEEPS)
             ]
         self.gate = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == GATE]
         kept = {step["name"]: step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] in KEEPS}
@@ -236,6 +237,7 @@ class Run:
             for step, expected, kind, where in (
                 (LOOKUP, ["compiler"], "library", "the compiler job"),
                 (SHARED, parts, "library", "each x86-64 part"),
+                (COMPILER_PROOFS, parts, "compiler", "each x86-64 part"),
                 (TARGET_PROOFS, arm, "ARM64", "each ARM64 build"),
             ):
                 checks = [check for check in self.proof_checks if check["step"] == step]
