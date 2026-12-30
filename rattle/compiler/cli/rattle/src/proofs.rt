@@ -540,6 +540,36 @@ struct Kept {
 /// Dropping the project can call AnTT. Keep it separate from the compiler's own data.
 static KEPT: Mutex<Option<(Kept, antt::Project)>> = Mutex::new(None);
 
+/// Refuse a result inside a library before removing any of its old files.
+/// The checker also compares directory identities before making its private folder.
+#[unconfined]
+pub fn check_output(arguments: &Arguments<'_>) -> Result<(), String> {
+    let parent = match arguments.output.rsplit_once('/') {
+        Some(("", _)) => "/",
+        Some((path, _)) => path,
+        None => ".",
+    };
+    let Some(place) = cli::cache::real_path(parent) else {
+        return Err(format!("error: can't find the output folder {parent}"));
+    };
+    let mut folders = Vec::new();
+    for word in &arguments.logic {
+        folders.push(name_and_path(word)?.1);
+    }
+    if let Some(folder) = arguments.checked_logic {
+        folders.push(folder);
+    }
+    for folder in folders {
+        if let Some(root) = cli::cache::real_path(folder)
+            && (root.as_str() == "/" || place == root
+                || matches!(place.strip_prefix(root.as_str()), Some(rest) if rest.starts_with("/")))
+        {
+            return Err(format!("error: give an output outside the library folder {folder}"));
+        }
+    }
+    Ok(())
+}
+
 #[unconfined]
 fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
