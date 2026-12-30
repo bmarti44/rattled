@@ -62,13 +62,19 @@ So a later commit can use the compiler of an earlier one. Then the recheck of a 
 
 `for-target.sh` lays out the tree as it is for a target, since these scripts know only the shared folders. For the programs that it names, `layout.py` compares the libraries, crates and files that they take there with what Bazel builds for that target. It can't compare the sources that a rule makes, and fails on one that it doesn't know.
 
-**One file comes from Bazel and not from the sources here.** To make the compiler's MIR, run `generate_sources` of `../steps.sh` in the tree that `for-target.sh` laid out, put Bazel's `compiler/cli/source-hash/src/lib.rt` in the place of its own below `build/`, and run `mir.sh` there:
+**The compiler's MIR needs one file from Bazel.** In the `rattle` folder use the same target and load order as for the proof of `verified`. Its library is Linux's even when it writes for macOS. These commands select macOS with ordered loads. Change `ordered` to `plain` for the ordinary compiler or `aarch64-macos` to `aarch64-linux` for Linux.
 
 ```sh
-bazel build --define=target=TARGET //compiler/cli/source-hash:source
+target=aarch64-macos
+loads=ordered
+tree=$(mktemp -d)
+bootstrap/recheck/for-target.sh "$target" linux "$tree" "$loads"
+bazel build --define=target="$target" --define=library=linux --define=loads="$loads" //compiler/cli/source-hash:source
 ```
 
-It has one constant, a hash of the compiler's sources and of their names. Bazel keeps a target's own files under other names than that tree, so the two hashes differ, and the proof is of MIR with Bazel's. The compiler puts it into the files that its steps leave for each other, and refuses those of another version. `verified` uses only its streams, as it claims, and so neither writes nor reads such a file. Nobody has to trust the constant: the kernels check the proof of the very MIR that the compiler is made from, whatever it says there. With a wrong one the recheck fails.
+Run `generate_sources` of `bootstrap/steps.sh` in `"$tree/rattle"`. Then copy the original checkout's `bazel-bin/compiler/cli/source-hash/src/lib.rt` over `"$tree/rattle/build/compiler/cli/source-hash/src/lib.rt"` and run `mir.sh` in that tree. For the program itself use its own system's library and the same load order.
+
+The file has one constant, a hash of the compiler's sources and of their names. Bazel keeps a target's own files under other names than that tree, so the two hashes differ, and the proof is of MIR with Bazel's. The compiler puts it into the files that its steps leave for each other, and refuses those of another version. `verified` uses only its streams, as it claims, and so neither writes nor reads such a file. Nobody has to trust the constant: the kernels check the proof of the very MIR that the compiler is made from, whatever it says there. With a wrong one the recheck fails.
 
 **This trusts more than a recheck for x86-64 Linux.** The kernels check the proof of the small compiler, and that compiler then ran once to make this file. That run is trusted to go as the models of x86-64 and Linux say. For x86-64 Linux, AnTT computes each byte of the file itself. The comparison with `rattle`'s file is a second witness for that run, and no proof. Both compilers have the same source for that part, so an error in the source would show in neither.
 
