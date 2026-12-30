@@ -2205,6 +2205,11 @@ esac
         )
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
+            command = ["bash", "-euc", "set -o pipefail; out=$PWD; version=0.3.0\n" + script]
+            empty = subprocess.run(command, cwd=root, capture_output=True)
+            self.assertNotEqual(empty.returncode, 0)
+            self.assertIn(b"found 0", empty.stderr)
+            self.assertFalse((root / "SHA256SUMS").exists())
             for name in ("antt", "antt-core", "checked.tar.gz"):
                 (root / name).write_bytes(b"program")
             installer = (CI / "install.sh").read_text(encoding="utf-8").replace("version=''", "version=0.3.0")
@@ -2219,7 +2224,6 @@ esac
                 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
                 installer = installer.replace(f"{name}=''", f"{name}={digest}")
             (root / "install.sh").write_text(installer, encoding="utf-8")
-            command = ["bash", "-euc", "set -o pipefail; out=$PWD; version=0.3.0\n" + script]
             sums = root / "SHA256SUMS"
             subprocess.run(command, cwd=root, capture_output=True, check=True)
             self.assertEqual(len(sums.read_bytes().splitlines()), 7)
