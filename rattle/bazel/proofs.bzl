@@ -154,7 +154,7 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
         arguments = [common] + arguments,
         inputs = depset(inputs + [logic.hashes], transitive = [logic.sources]),
         outputs = [output] + other_outputs,
-        env = dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1") if times == "on" else MALLOC_TUNING,
+        env = dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1", RATTLED_TRIAL_PREP = ctx.var.get("trial_prep", "indexed")) if times == "on" else MALLOC_TUNING,
         execution_requirements = reserved,
         mnemonic = "Rattle" + step.title().replace("-", ""),
         progress_message = "Checking the %s of %%{label}" % step,

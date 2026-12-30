@@ -151,6 +151,22 @@ impl Inputs {
     }
 
     #[never_panics]
+    pub fn trial_original(&mut self, others: &[Inputs]) {
+        for it in others {
+            self.add_antt_files(it);
+        }
+    }
+
+    #[never_panics]
+    pub fn add_antt_files(&mut self, other: &Inputs) {
+        for (path, sum) in other.antt_files.as_slice() {
+            if !has(&self.antt_files, path, *sum) {
+                self.antt_files.push((path.clone(), *sum));
+            }
+        }
+    }
+
+    #[never_panics]
     pub fn add_beside(&mut self, arguments: &Arguments<'_>, extension: &str, contents: &[u8]) {
         if !arguments.is_untracked {
             self.beside.push((Name::new(extension), checksum(contents)));

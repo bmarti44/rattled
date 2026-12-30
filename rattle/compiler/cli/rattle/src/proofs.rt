@@ -106,13 +106,26 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     )?;
 
     times.took("contracts.declarations");
-    let declared = whole_crate(&declaring);
-    let computed = Computed::new(&declared, session.built_constants());
-    let from_bodies = if has_types_from_bodies(session.items(), arguments.crate_name) {
-        declared
+    let (computed, from_bodies) = if matches!(std::env::var("RATTLED_TRIAL_PREP"), Ok(it) if it == "original") {
+        let computed = Computed::new(&whole_crate(&declaring), session.built_constants());
+        let batches = if has_types_from_bodies(session.items(), arguments.crate_name) {
+            declaring
+        } else {
+            Vec::new()
+        };
+        let from_bodies = whole_crate(&batches);
+        (computed, from_bodies)
     } else {
-        whole_crate(&[])
+        let declared = whole_crate(&declaring);
+        let computed = Computed::new(&declared, session.built_constants());
+        let from_bodies = if has_types_from_bodies(session.items(), arguments.crate_name) {
+            declared
+        } else {
+            whole_crate(&[])
+        };
+        (computed, from_bodies)
     };
+    times.took("contracts.assemble");
     let ids = ids_of(&from_bodies);
     let (bodies, expansions) = bodies_of(&session, &ids, pool)?;
 
@@ -126,7 +139,13 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         made_from,
         ..
     } = read_contracts(arguments, &known, pool, false)?;
-    inputs.add_all_antt_files(&made_from);
+    times.took("contracts.read");
+    if matches!(std::env::var("RATTLED_TRIAL_PREP"), Ok(it) if it == "original") {
+        inputs.trial_original(&made_from);
+    } else {
+        inputs.add_all_antt_files(&made_from);
+    }
+    times.took("contracts.merge");
 
     times.took("contracts.inputs");
     let mut all = Vec::new();
@@ -820,7 +839,13 @@ fn check_once(
         made_from,
         sums,
     } = lower;
-    inputs.add_all_antt_files(&made_from);
+    times.took("theorem.read");
+    if matches!(std::env::var("RATTLED_TRIAL_PREP"), Ok(it) if it == "original") {
+        inputs.trial_original(&made_from);
+    } else {
+        inputs.add_all_antt_files(&made_from);
+    }
+    times.took("theorem.merge");
     if arguments.is_incremental {
         records.note_inputs(hash_of_read(&session, sums_below(below), &sources, &sums, &known.stamp(&[])));
     }

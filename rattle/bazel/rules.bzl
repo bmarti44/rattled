@@ -369,7 +369,7 @@ def _library_impl(ctx):
 
     # These can't be validations, which Bazel would run for an unproved dependent too.
     proof = _prove(ctx, is_program = False)
-    groups = OutputGroupInfo(code = code, mir = own.mir, own_proofs = _own_proofs(ctx, proof))
+    groups = OutputGroupInfo(code = code, mir = own.mir, own_proofs = _own_proofs(ctx, proof), bench = depset([proof.theorem]))
     return common + [proof, groups, DefaultInfo(files = depset(transitive = [code, proof.checks]))]
 
 def _build_whole(ctx, crate):
