@@ -176,7 +176,11 @@ finish() {
 again
 run clean --disk-cache=off
 [ ! -e "$kept" ] || wrong '--disk-cache=off kept something'
-run kept
+# Model a home whose default access list leaves a directory open to others despite the umask.
+mkdir inherited
+printf '%s\n' '#!/bin/bash' 'umask 002' 'exec /bin/mkdir "$@"' > inherited/mkdir
+chmod +x inherited/mkdir
+PATH=$PWD/inherited:$PATH run kept
 echo '== the first run'
 same no
 [ "$(< clean.status)" = 0 ] || { cat clean.said; exit 1; }
@@ -331,6 +335,7 @@ chmod 750 "${state%/state}"
 sum > before
 refused 'others have a right'
 sum | cmp - before || wrong 'it kept something'
+[ "$(stat -c %a "${state%/state}")" = 750 ] || wrong 'it changed the rights on an old folder'
 chmod 700 "${state%/state}"
 AFTER='mkdir "programs/low/proofs/New" && echo > programs/low/proofs/New/One.antt' unchanged 'a text is added meanwhile' yes
 again
