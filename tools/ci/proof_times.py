@@ -14,7 +14,7 @@ from collections import Counter
 from heapq import heappush, heappushpop
 
 # Bazel can include the job or a timestamp before the line. Ignore other messages, even in a log of a failed build.
-START = re.compile(r"(?:^|\s)(rattle|antt)-time-v1(?: |$)")
+START = re.compile(r"(?:^|\s)(rattle|antt)-time-v1(?=\s|$)\s*")
 # The first trial also wrote the process ID before the crate.
 PHASE = re.compile(r"(?:[0-9]{1,10} )?([A-Za-z0-9_-]{1,128}) ((?:contracts|theorem|verdict)\.[a-z]+) ([0-9]{1,39})")
 CHECK = re.compile(r"[0-9]{1,10} check ([0-9]{1,20}) ([0-9]{1,39})" + r" ([0-9]{1,20})" * 4)
@@ -57,7 +57,7 @@ def report(lines):
         elif found := WORK.fullmatch(row):
             kind, count, kept, elab, kernel, module, name = found.groups()
             label = module if kind == "module" else f"{module} / {name}"
-            consider(work[kind], (int(elab) + int(kernel), int(elab), int(kernel), f"{kept}/{count}", label))
+            consider(work[kind], (int(elab) + int(kernel), int(elab), int(kernel), int(kept), int(count), label))
             continue
         bad += 1
 
@@ -78,8 +78,8 @@ def report(lines):
         if rows:
             out += [f"Slowest reported {kind}s by worker time", "  Total (s)     Elab (s)   Kernel (s)  Reused/total  Name"]
             out.extend(
-                f"{total / 1e6:11.3f} {elab / 1e6:12.3f} {kernel / 1e6:12.3f}  {reuse:>12}  {label}"
-                for total, elab, kernel, reuse, label in sorted(rows, reverse=True)
+                f"{total / 1e6:11.3f} {elab / 1e6:12.3f} {kernel / 1e6:12.3f}  {str(kept) + '/' + str(count):>12}  {label}"
+                for total, elab, kernel, kept, count, label in sorted(rows, reverse=True)
             )
     return out, bad
 

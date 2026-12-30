@@ -43,10 +43,17 @@ class Timings(unittest.TestCase):
         self.assertEqual([line.split()[-1] for line in out[2:]], [f"m{i}" for i in range(19, 9, -1)])
 
     def test_corrupt_or_empty_log(self):
-        self.assertEqual(proof_times.report(["rattle-time-v1\n", "antt-time-v1", "antt-time-v10 2"]), ([], 2))
+        for ending in ("", "\n", "\t", "\r\n"):
+            self.assertEqual(proof_times.report(["rattle-time-v1" + ending, "antt-time-v1", "antt-time-v10 2"]), ([], 2))
         out, bad = proof_times.report(["rattle-time-v1 3 crate theorem.prove -1", "antt-time-v1 2 check 1", "info"])
         self.assertEqual((out, bad), ([], 2))
         self.assertIn("No proof timings", proof_times.main([]))
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(proof_times.main(["rattle-time-v1 7 core theorem.mir 0", "antt-time-v1 7 declaration 1"]), 1)
         self.assertIn("incomplete", err.getvalue())
+
+    def test_tied_times_compare_numeric_counts(self):
+        rows = [f"antt-time-v1 7 module 15 {n} 1 2 m{n} -" for n in (9, 10, 1)]
+        out, bad = proof_times.report(rows)
+        self.assertEqual(bad, 0)
+        self.assertEqual([line.split()[-2] for line in out[2:]], ["10/15", "9/15", "1/15"])
