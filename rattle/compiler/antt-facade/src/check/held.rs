@@ -378,6 +378,9 @@ impl Steps {
         if key.count() == 0 {
             return Err("nobody said what the library is read from".into());
         }
+        if key.watches_parent(output.as_ref()) {
+            return Err(format!("give an output outside the library folders in place of {output}"));
+        }
         let waiting = WAITING.get().ok_or("no thread is waiting for this one")?;
         let sleepers = Sleepers::new(waiting).map_err(|why| why.to_string())?;
         let folders = Folders::beside(output, writes_output)

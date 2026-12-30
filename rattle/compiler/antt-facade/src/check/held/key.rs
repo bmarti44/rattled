@@ -55,6 +55,17 @@ impl Key {
         }
     }
 
+    /// The step folder beside the output would itself change a watched directory.
+    /// Compare the directory itself, since the output may name it through a link.
+    pub(super) fn watches_parent(&self, output: &Path) -> bool {
+        let Some(parent) = output.parent() else { return false };
+        let folder = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+        let Ok(it) = folder.metadata() else { return false };
+        self.looked.iter().any(|(_, states)| {
+            states.iter().any(|(_, [device, inode, _], _)| (*device, *inode) == (it.dev(), it.ino()))
+        })
+    }
+
     /// Fails if anything there isn't as it was.
     pub(super) fn look(&self) -> Result<(), String> {
         for (path, before) in &self.looked {
@@ -204,6 +215,20 @@ mod tests {
         std::fs::remove_file(&binary).unwrap();
         assert!(key.look().is_err());
         std::fs::remove_dir(folder).unwrap();
+    }
+
+    #[test]
+    fn the_output_must_be_outside_the_library_even_through_a_link() {
+        let folder = std::env::temp_dir().join(format!("antt-output-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("logic/part")).unwrap();
+        symlink("logic/part", folder.join("other")).unwrap();
+        let mut key = Key::default();
+        key.add(&folder.join("logic")).unwrap();
+        assert!(!key.watches_parent(&folder.join("out")));
+        for output in ["logic/out", "logic/part/out", "other/out"] {
+            assert!(key.watches_parent(&folder.join(output)));
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
