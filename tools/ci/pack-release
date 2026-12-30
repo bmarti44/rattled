@@ -2,13 +2,14 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 #
-# pack-release VERSION FOLDER [linux|finish] puts the files of a release into a folder, made from the last commit and the compiler in
+# pack-release VERSION FOLDER [native|cross|linux|finish] puts the files of a release into a folder, made from the last commit and the compiler in
 # rattle/build/rattle, which is ours for x86-64. The same commit and compiler give the same bytes on any two machines.
 #
 # It runs on x86-64 first, with a new folder, and last on ARM64 with the same one, where it needs no compiler. Between them
 # it runs on a Mac, with the compiler for macOS and its library in rattle/build, and leaves for-macos.tar there. AnTT takes
 # only the proof results that it wrote itself, so each archive's library is made by the compiler in that archive.
-# On ARM64 Linux the two parts can also run apart. Give linux just for-arm64 and install.sh. Give finish the resulting
+# On x86-64, native and cross may start with separate copies of the same compiler. Take install.sh from native and
+# for-arm64 from cross. On ARM64 Linux give linux just for-arm64 and install.sh. Give finish the resulting
 # archive and installer, the remaining files from x86-64 and for-macos.tar, all from the same set of machines.
 #
 #   rattled-VERSION-x86_64-linux.tar.zst   the commit's files, and in rattle/build what they need to run: the compiler,
@@ -26,15 +27,16 @@
 set -euo pipefail
 
 part=${3:-both}
-if (( $# < 2 || $# > 3 )) || [[ $# == 3 && ( $(uname -sm) != 'Linux aarch64' || ! $3 =~ ^(linux|finish)$ ) ]]; then
-  echo "usage: pack-release VERSION FOLDER [linux|finish] (the last option is for ARM64 Linux)" >&2
+if (( $# < 2 || $# > 3 )) || [[ $# == 3 && ! $3 =~ ^(native|cross|linux|finish)$ ]]; then
+  echo "usage: pack-release VERSION FOLDER [native|cross|linux|finish]" >&2
   exit 2
 fi
 version=$1
 
 # A machine that only packs an archive needs the notices for that target, including Rust's.
 case "$(uname -sm) $part" in
-  'Linux x86_64 both') targets=({x86_64,aarch64}-unknown-linux-musl) ;;
+  'Linux x86_64 both'|'Linux x86_64 cross') targets=({x86_64,aarch64}-unknown-linux-musl) ;;
+  'Linux x86_64 native') targets=(x86_64-unknown-linux-musl) ;;
   'Linux aarch64 linux') targets=(aarch64-unknown-linux-musl) ;;
   'Linux aarch64 both') targets=(aarch64-unknown-linux-musl aarch64-apple-darwin) ;;
   'Linux aarch64 finish'|'Darwin arm64 both') targets=(aarch64-apple-darwin) ;;
@@ -146,7 +148,7 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 for_arm64=$out/for-arm64 # this isn't in the release, and neither is for-macos.tar
-if [ "$(uname -m)" = x86_64 ]; then
+if [ "$(uname -m)" = x86_64 ] && [ "$part" != cross ]; then
   sed "s/^version=.*/version=$version/" "$tools/install.sh" > "$out/install.sh"
 
   # The steps that record proofs run every time. Ask for the release library in
@@ -157,7 +159,10 @@ if [ "$(uname -m)" = x86_64 ]; then
   cp "$work/programs"/{antt,antt-core} "$out"
   copy_library "$work/programs"
   pack x86_64-linux "$work/programs"
+  if [ "$part" = native ]; then exit; fi
+fi
 
+if [ "$(uname -m)" = x86_64 ]; then
   rattle/targets/aarch64-linux/tests/whole.sh
   programs aarch64-linux rattle/build/whole "$for_arm64"
   exit
