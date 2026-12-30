@@ -741,7 +741,7 @@ fn refused(why: &str, after: usize) {
     println!("no answer: {}", end.said());
     assert!(!end.has_run());
     if cfg!(target_os = "linux") {
-        assert!(end.said().contains(why));
+        assert!(end.said().contains(why), "expected {why:?} in {:?}", end.said());
         assert_eq!(DONE.load(Ordering::Relaxed), after);
         assert!(!in_temp("made").exists() || after == 0 || why.contains("asleep"));
     } else {

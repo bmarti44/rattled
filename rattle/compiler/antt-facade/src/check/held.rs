@@ -430,10 +430,11 @@ impl Steps {
         let Some(said) = said else {
             return Err("the copy of the process that ran this step broke off".to_string());
         };
+        // A changed input can itself make the checker refuse the job. Name it in either case.
+        self.key.look()?;
         if !said.stepped.has_run {
             return Err(said.stepped.said);
         }
-        self.key.look()?;
         if said.stepped.is_ok {
             let cannot = |why| format!("can't put the step's result in its place: {why}");
             self.folders.put_in_place(folder).map_err(cannot)?;
