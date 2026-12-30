@@ -1616,17 +1616,21 @@ esac
                     self.assertEqual("outputs" in found, not named)
                     costs.unlink()
 
-            # A machine out of threads still has to run the test and report its missing result.
-            with (
-                mock.patch.multiple(tests, **changed),
-                mock.patch.object(tests.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
-                mock.patch.object(proof_costs, "Watch", side_effect=RuntimeError("no threads")),
-                contextlib.redirect_stdout(io.StringIO()) as said,
-            ):
-                self.assertTrue(tests.main(1, 1, rule["name"]))
-            run.assert_called_once()
-            self.assertIn("no threads", said.getvalue())
-            self.assertIn("NO RESULT", said.getvalue())
+            # A machine out of threads still has to run the test and report its result, even a missing one.
+            passed = {"id": {"testSummary": {"label": rule["name"]}}, "testSummary": {"overallStatus": "PASSED"}}
+            for events, status in (([], "NO RESULT"), ([passed], "PASSED")):
+                with (
+                    mock.patch.multiple(tests, **changed),
+                    mock.patch.object(tests, "all_events", return_value=events),
+                    mock.patch.object(tests.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
+                    mock.patch.object(proof_costs, "Watch", side_effect=RuntimeError("no threads")),
+                    contextlib.redirect_stdout(io.StringIO()) as said,
+                ):
+                    self.assertIs(tests.main(1, 1, rule["name"]), status != "PASSED")
+                run.assert_called_once()
+                self.assertIn("no threads", said.getvalue())
+                result = json.loads(Path("results-1-of-1.json").read_text(encoding="utf-8"))
+                self.assertEqual(result[rule["name"]]["status"], status)
 
     def test_the_jobs_that_ask_for_proofs_keep_their_times(self):
         workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
