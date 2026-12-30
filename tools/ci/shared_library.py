@@ -69,12 +69,21 @@ def complete(run):
 def find():
     """Select once for all the parts. Without a suitable archive, leave the build as it was."""
     try:
-        copies = earlier.artifacts(name())[:10]
+        copies = earlier.artifacts(name())
         if not copies:
             return
-        # Don't use ANY earlier set of proofs after a disagreement. These notices live longer than the proofs.
+        # These notices live longer than the proofs. If the list is unavailable, use nothing.
         after = max((item["created_at"] for item in earlier.artifacts(STOP)), default="")
-        for item in copies:
+    except kept_proofs.WRONG as why:
+        earlier.tell(f"No library to compare from main. Each part will check its own. {why}")
+        return
+    # Bound the number of lookups, but keep one place for main itself even after a busy day of branch runs.
+    main = next((item for item in copies if item.get("workflow_run", {}).get("head_branch") == "main"), None)
+    choices = copies[:10]
+    if main and main not in choices:
+        choices[-1] = main
+    for item in choices:
+        try:
             if item["created_at"] <= after or item["size_in_bytes"] > kept_proofs.MOST_BYTES:
                 continue
             if complete(run := item["workflow_run"]):
@@ -82,8 +91,8 @@ def find():
                 output("library", json.dumps(picked))
                 earlier.tell(f"Checking the library from run {run['id']} at {run['head_sha']} against fresh proofs of this commit.")
                 break
-    except kept_proofs.WRONG as why:
-        earlier.tell(f"No library to compare from main. Each part will check its own. {why}")
+        except kept_proofs.WRONG as why:
+            earlier.tell(f"Couldn't check this copy, trying the next one. {why}")
 
 
 def download(picked, folder):
@@ -102,18 +111,18 @@ def download(picked, folder):
 
 def get():
     """No partial download goes into the build."""
-    picked = json.loads(os.environ["LIBRARY"])
-    with tempfile.TemporaryDirectory(dir=RATTLE / "build") as work:
-        folder = Path(work)
-        try:
+    try:
+        picked = json.loads(os.environ["LIBRARY"])
+        with tempfile.TemporaryDirectory(dir=RATTLE / "build") as work:
+            folder = Path(work)
             archive = download(picked, folder)
             entries = folder / "entries"
             entries.mkdir()
             kept_proofs.unpack(archive, entries)
-        except kept_proofs.WRONG as why:
-            earlier.tell(f"Couldn't take the library from run {picked['run']}. Checking it here. {why}")
-            return
-        entries.rename(RATTLE / kept_proofs.KEPT)
+            entries.rename(RATTLE / kept_proofs.KEPT)
+    except kept_proofs.WRONG as why:
+        earlier.tell(f"Couldn't take the earlier library. Checking it here. {why}")
+        return
     output("checked", "share")
 
 
@@ -129,7 +138,7 @@ def collect(part):
     """Keep each step's input hash from checked.sh and the digest of its deterministic tar file."""
     root = RATTLE / "bazel-out"
     fresh = int(part) == MAKER
-    made, steps = {}, {}
+    steps = {}
     for folder in sorted(root.glob("*/bin/**/*.record")):
         if not folder.is_dir():
             continue
@@ -140,7 +149,6 @@ def collect(part):
         if fresh:
             if entry.suffix != ".tar":
                 raise ValueError(f"part {part} used a stored proof for {folder}")
-            made[entry.name] = entry
         elif entry.suffix == ".taken":
             entry = RATTLE / kept_proofs.KEPT / entry.with_suffix(".tar").name
         else:
@@ -148,35 +156,54 @@ def collect(part):
         if step in steps:
             raise ValueError(f"more than one configuration made {step}")
         steps[step] = [entry.stem, digest(entry)]
-    if fresh and not made:
+    if fresh and not steps:
         raise ValueError(f"part {part} did not record a fresh library")
-    if fresh and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
-        kept_proofs.archive(RATTLE / FOLDER, made, "name", name())
     Path(f"library-{part}.json").write_text(json.dumps(steps, sort_keys=True), encoding="utf-8")
     earlier.tell(f"Part {part} {'checked' if fresh else 'took'} {len(steps)} library steps.")
 
 
+def pack():
+    """The report has already been written. Failing to pack a copy for a future run can't spoil it."""
+    steps = json.loads(Path(f"library-{MAKER}.json").read_text(encoding="utf-8"))
+    made = {}
+    for step, (key, _) in steps.items():
+        [entry] = (RATTLE / "bazel-out").glob(f"*/bin/{step}/{key}.tar")
+        made[entry.name] = entry
+    kept_proofs.archive(RATTLE / FOLDER, made, "name", name())
+
+
 def compare(folder):
-    """Every part reports, even if it took nothing. Read each report beside the test results it belongs to."""
+    """A failure may itself be due to a bad copy. Look for disagreements even if another report is missing."""
     folder = Path(folder)
-    count = len(list(folder.glob("results-*-of-*.json")))
-    reports = {}
+    reports = {int(file.stem.split("-")[1]): file for file in folder.glob("library-*.json")}
+    if MAKER not in reports:
+        raise ValueError("no fresh library to compare with")
+    made = json.loads(reports[MAKER].read_text(encoding="utf-8"))
+    if not made:
+        raise ValueError("empty report for the fresh library")
+    times = 0
+    for part, file in reports.items():
+        if part == MAKER:
+            continue
+        for step, item in json.loads(file.read_text(encoding="utf-8")).items():
+            if step not in made or item != made[step]:
+                why = f"part {part} took {step} but no fresh step matches it. Run all jobs again from scratch"
+                Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")
+                raise ValueError(why)
+            times += 1
+    # Check completeness after looking at all the available reports, including ones from failed test jobs.
+    [results] = folder.glob(f"results-{MAKER}-of-*.json")
+    count = int(results.stem.rsplit("-", 1)[1])
     for part in range(1, count + 1):
         if not (folder / f"results-{part}-of-{count}.json").is_file():
             raise ValueError(f"missing results for part {part}")
-        reports[part] = json.loads((folder / f"library-{part}.json").read_text(encoding="utf-8"))
-    made = reports.pop(MAKER, None)
-    if not made:
-        raise ValueError("no fresh library to compare with")
-    times = 0
-    for part, taken in reports.items():
-        for step, item in taken.items():
-            if step not in made or item != made[step]:
-                raise ValueError(f"part {part} took {step} but no fresh step matches it. Run all jobs again from scratch")
-            times += 1
+        if part not in reports:
+            raise ValueError(f"missing library report for part {part}")
+    if len(reports) != count or len(list(folder.glob("results-*-of-*.json"))) != count:
+        raise ValueError("reports and results must come from the same parts")
     earlier.tell(f"All {times} library steps taken matched fresh proofs in part {MAKER}.")
 
 
 if __name__ == "__main__":
     _, action, *args = sys.argv
-    {"find": find, "get": get, "collect": collect, "compare": compare}[action](*args)
+    {"find": find, "get": get, "collect": collect, "pack": pack, "compare": compare}[action](*args)

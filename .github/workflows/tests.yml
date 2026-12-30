@@ -407,16 +407,18 @@ jobs:
             profile-first.gz
 
       # Part 4 checks the library from scratch. Parts 5, 6 and 8 run only verdict tests, which never take proofs.
-      # Part 7 also runs half of variants_test. On main, all parts make their own.
+      # Part 7 runs the other half of variants_test. Like part 4 it needs all the library's .oantt files.
+      # tests.py also checks which targets need those files. On main, all parts make their own.
       - name: Take the library to compare with fresh proofs
         id: shared
-        if: ${{ needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,5,6,8]'), matrix.part) }}
+        if: ${{ needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,5,6,7,8]'), matrix.part) }}
         env:
           GH_TOKEN: ${{ github.token }}
           LIBRARY: ${{ needs.compiler.outputs.library }}
         run: python3 tools/ci/shared_library.py get
 
       - name: Test
+        id: tested
         env:
           PART: ${{ matrix.part }}
           PARTS: ${{ strategy.job-total }}
@@ -430,17 +432,26 @@ jobs:
           tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" ${CHECKED:+"--define=checked=$CHECKED"}
 
       - name: Record which library steps to compare
-        id: proof_list
-        if: ${{ success() && !inputs.machine && github.ref_type == 'branch' }}
+        # A bad copy might itself make the test fail. Compare any steps it took with a successful fresh check.
+        if: >-
+          ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' && steps.compiler.outcome == 'success'
+              && (matrix.part != 4 || steps.tested.outcome == 'success') }}
         env:
           PART: ${{ matrix.part }}
         run: python3 tools/ci/shared_library.py collect "$PART"
 
+      - name: Pack a copy of the fresh library for a future run
+        id: packed
+        if: ${{ matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1 }}
+        continue-on-error: true
+        run: python3 tools/ci/shared_library.py pack
+
       - name: Keep this part's fresh library for when the commit is in main
-        if: ${{ steps.proof_list.outputs.name && github.ref_type == 'branch' && github.run_attempt == 1 }}
+        if: ${{ steps.packed.outcome == 'success' && steps.packed.outputs.name }}
+        continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ steps.proof_list.outputs.name }}
+          name: ${{ steps.packed.outputs.name }}
           path: rattle/build/shared-library
           compression-level: 0
           retention-days: 7
@@ -751,10 +762,36 @@ jobs:
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
 
+      # An earlier proof might be why a part failed. Collect the reports even after the first step fails.
       - name: Get the commit
+        if: ${{ !cancelled() }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Get the results
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: part-[0-9]* # so not what this job kept, if it is started again
+          path: found
+          merge-multiple: true
+
+      # Even on a rerun, check the reports of all parts, including those that already passed.
+      - name: Require a fresh match for each library step taken
+        id: comparison
+        if: ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' }}
+        run: python3 tools/ci/shared_library.py compare found
+
+      - name: Stop reusing earlier libraries if the comparison failed
+        if: ${{ failure() && steps.comparison.outcome == 'failure' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: library-disagreement
+          # Only an actual disagreement leaves this file. A missing report still fails the run.
+          path: library-disagreement.txt
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -767,28 +804,6 @@ jobs:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
           ANTT: ${{ needs.compiler.outputs.antt }}
         run: tools/ci/take-compiler compiler
-
-      - name: Get the results
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: part-[0-9]* # so not what this job kept, if it is started again
-          path: found
-          merge-multiple: true
-
-      # Even on a rerun, check the reports of all parts, including those that already passed.
-      - name: Require a fresh match for each library step taken
-        id: comparison
-        if: ${{ !inputs.machine && github.ref_type == 'branch' }}
-        run: python3 tools/ci/shared_library.py compare found
-
-      - name: Stop reusing earlier libraries if the comparison failed
-        if: ${{ failure() && steps.comparison.outcome == 'failure' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: library-disagreement
-          path: tools/ci/shared_library.py
-          retention-days: 14
-          if-no-files-found: error
 
       - name: Run the tests that a part left, for lack of AVX-512
         run: |

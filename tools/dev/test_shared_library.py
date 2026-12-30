@@ -2,16 +2,20 @@
 # SPDX-License-Identifier: Apache-2.0
 """A library shared between ordinary x86-64 jobs still needs an independent check of all steps taken."""
 
+import contextlib
 import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
+
+from on_github import tests as upstream
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
@@ -113,10 +117,14 @@ class SharedLibrary(unittest.TestCase):
             self.assertFalse((self.rattle / "build/checked").exists())
             self.assertFalse(self.output.exists())
 
+    @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
     def test_main_packs_and_a_branch_takes_the_same_library(self):
         with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT="1"):
             (self.folder / f"{KEY}.tar").write_bytes(b"one proof")
             library.collect("4")
+            self.assertTrue(Path("library-4.json").exists())
+            self.assertFalse(self.output.exists())
+            library.pack()
         name = library.name()
         self.assertEqual(self.output.read_text().strip(), "name=" + name)
         archive = io.BytesIO()
@@ -147,6 +155,10 @@ class SharedLibrary(unittest.TestCase):
                 self.assertFalse(folder.exists())
                 self.assertEqual(self.output.read_text(), "")
             with mock.patch.object(earlier, "get", return_value=data):
+                with mock.patch.object(Path, "rename", side_effect=OSError("full")):
+                    library.get()
+                self.assertFalse(folder.exists())
+                self.assertEqual(self.output.read_text(), "")
                 library.get()
         self.assertEqual(self.output.read_text().strip(), "checked=share")
         self.assertEqual((folder / f"{KEY}.tar").read_bytes(), b"one proof")
@@ -194,12 +206,42 @@ class SharedLibrary(unittest.TestCase):
         library.collect("1")
         with self.assertRaisesRegex(ValueError, "no fresh step matches"):
             library.compare(".")
+        notice = Path(library.STOP + ".txt")
+        self.assertIn(self.step, notice.read_text())
+        notice.unlink()
         Path("library-2.json").unlink()
-        with self.assertRaises(FileNotFoundError):
+        with self.assertRaisesRegex(ValueError, "no fresh step matches"):
+            library.compare(".")  # Even when another part failed.
+        self.assertIn(self.step, notice.read_text())
+        notice.unlink()
+        Path("library-1.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "missing library report"):
             library.compare(".")
         Path("results-2-of-4.json").unlink()
         with self.assertRaisesRegex(ValueError, "missing results"):
             library.compare(".")
+
+        self.assertFalse(notice.exists())  # A missing report fails the run without claiming a disagreement.
+
+    def test_check_other_copies_when_a_lookup_fails(self):
+        main = {"id": 99, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
+        work = {**main, "id": 1, "workflow_run": {**RUN, "head_branch": "work"}}
+        with (
+            mock.patch.object(earlier, "artifacts", side_effect=[[work] * 12 + [main], []]),
+            mock.patch.object(library, "complete", side_effect=[OSError("unavailable")] + [False] * 8 + [True]) as complete,
+        ):
+            library.find()
+        self.assertEqual(complete.call_count, 10)
+        self.assertEqual(json.loads(self.output.read_text().removeprefix("library="))["id"], 99)
+
+    def test_a_failure_to_stage_a_copy_leaves_the_build_alone(self):
+        with (
+            mock.patch.dict(os.environ, LIBRARY='{"id":2}'),
+            mock.patch.object(library.tempfile, "TemporaryDirectory", side_effect=OSError("full")),
+        ):
+            library.get()
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.rattle / "build/checked").exists())
 
     def test_no_fresh_library_cannot_certify_a_result(self):
         with self.assertRaisesRegex(ValueError, "no fresh library"):
@@ -218,6 +260,49 @@ class SharedLibrary(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "more than one configuration"):
             library.collect("4")
 
+    def test_a_missing_last_part_is_detected(self):
+        for i in range(1, 5):
+            Path(f"library-{i}.json").write_text('{"core":["input","digest"]}')
+            Path(f"results-{i}-of-5.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "missing results for part 5"):
+            library.compare(".")
+        Path("results-5-of-5.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "missing library report for part 5"):
+            library.compare(".")
+
+    def test_the_maker_variants_and_verdict_only_parts_skip_the_download(self):
+        parts = upstream.apart({name: {name} for name in upstream.COMPILERS}, 21)
+        labels = {n: upstream.share_variants(upstream.part_of({}, parts, n, 21))[0] for n in range(1, len(parts) + 1)}
+        self.assertEqual(labels[library.MAKER], [upstream.VARIANTS])
+        self.assertEqual(library.MAKER, 4)
+        self.assertEqual([n for n, group in labels.items() if upstream.VARIANTS in group], [4, 7])
+        self.assertEqual(
+            [n for n, group in labels.items() if all(name.startswith("//tests/verdict:") for name in group)], [5, 6, 8]
+        )
+
+    def test_module_consumers_cannot_use_an_archive_without_modules(self):
+        (self.rattle / "build/checked").mkdir()
+        settings = dict(RATTLE=self.rattle, features=set, compilers_below=lambda _: [])
+        for name in ("//tests/verdict:names_test", "//tests/programs:variants_test", "//other:other_test"):
+            rules = {name: {"name": name, "ruleClass": "sh_test", "attribute": []}}
+            for requested in ("", "record", "share", "keep", "take"):
+                with (
+                    self.subTest(name=name, requested=requested),
+                    mock.patch.multiple(upstream, **settings, all_targets=mock.Mock(return_value=rules)),
+                    mock.patch.object(upstream.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
+                    mock.patch.object(upstream.proof_costs, "Watch", side_effect=RuntimeError("unused")),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    options = [f"--define=checked={requested}"] if requested else []
+                    upstream.main(1, 1, *options, name)
+                    choices = [arg.split("=")[-1] for arg in run.call_args.args[0] if arg.startswith("--define=checked=")]
+                    if name == "//other:other_test":
+                        self.assertEqual(choices[-1], requested or "keep")
+                    elif requested == "record":
+                        self.assertEqual(choices, ["record"])
+                    else:
+                        self.assertFalse({"share", "keep", "take"}.intersection(choices))
+
     def test_the_workflow_requires_the_comparison(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
         trial, _, others = workflow.partition("\n  compiler:\n")
@@ -229,18 +314,30 @@ class SharedLibrary(unittest.TestCase):
         )
         self.assertIn("library: ${{ steps.shared.outputs.library }}", others)
         self.assertIn(
-            "needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,5,6,8]'), matrix.part)", parts
+            "needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,5,6,7,8]'), matrix.part)", parts
         )
         self.assertIn("matrix.part == 4 && github.ref_type == 'branch'", parts)
         self.assertIn("&& 'record' || steps.shared.outputs.checked", parts)
-        self.assertIn("steps.proof_list.outputs.name && github.ref_type == 'branch' && github.run_attempt == 1", parts)
+        self.assertIn(
+            "steps.compiler.outcome == 'success'\n              && (matrix.part != 4 || steps.tested.outcome == 'success')", parts
+        )
+        self.assertIn("matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1", parts)
+        self.assertIn("steps.packed.outcome == 'success' && steps.packed.outputs.name", parts)
+        copying = parts.partition("      - name: Pack a copy")[2].partition("      - name: Keep the results")[0]
+        self.assertEqual(copying.count("continue-on-error: true"), 2)
+        self.assertNotIn("continue-on-error", parts.partition("      - name: Pack a copy")[0])
+        self.assertLess(parts.index("shared_library.py collect"), parts.index("shared_library.py pack"))
         self.assertIn("library-*.json", parts)
         final = others.partition("    name: all tests")[2]
         compare = (
-            "if: ${{ !inputs.machine && github.ref_type == 'branch' }}\n"
+            "if: ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' }}\n"
             "        run: python3 tools/ci/shared_library.py compare found"
         )
+        gate = final.index("Fail unless each job that this one needs has passed")
+        self.assertLess(gate, final.index(compare))
+        self.assertEqual(final[gate : final.index(compare)].count("if: ${{ !cancelled() }}"), 2)
         self.assertLess(final.index(compare), final.index("tools/ci/tests.py rest found"))
+        self.assertIn("path: " + library.STOP + ".txt", final)
         self.assertIn("if: ${{ failure() && steps.comparison.outcome == 'failure' }}", final)
         self.assertIn("name: " + library.STOP, final)
         self.assertNotIn("continue-on-error", final)

@@ -36,6 +36,8 @@ WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
 COMPILERS = tuple(f"//compiler/cli/{name}:{name}" for name in ("bootstrap", "rattle", "verified"))
 VARIANTS = "//tests/programs:variants_test"
 OTHER_MODULE = "//tests/verdict:other_module_test"
+# These two need the individual .oantt files. A copy in build/checked contains only the step's results.
+NEED_MODULES = {VARIANTS, "//tests/verdict:names_test"}
 LONG = (
     VARIANTS,
     "//tests/verdict:command_test",
@@ -421,6 +423,13 @@ def main(part, parts, *words):
         command.append("--test_tag_filters=-needs_processor")
     has_antt = named and (RATTLE / "build/antt").exists()  # from an earlier run, as it takes 15 minutes to build
     has_proofs = named and part != "rest" and (RATTLE / "build/checked").exists()  # as kept_proofs.py makes it
+    if not NEED_MODULES.isdisjoint(targets):
+        has_proofs = False
+        if mode in ("--define=checked=keep", "--define=checked=take", "--define=checked=share"):
+            print("Checking the library here for a test that needs its .oantt files")
+            options = [option for option in options if not option.startswith("--define=checked=")]
+            mode = "--define=checked=off"
+            options.append(mode)
     if has_antt and not os.environ.get("CHECKED_BY"):
         command.append("--//bazel:antt=//:build/antt")
     if has_proofs and not os.environ.get("CHECKED_BY"):
