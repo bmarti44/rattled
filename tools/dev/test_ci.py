@@ -1073,8 +1073,38 @@ class Scripts(unittest.TestCase):
             self.assertEqual(divided(), [[1], [2, 0]])
             self.assertEqual(divided(fresh=True), [[0], [1, 2]])
             self.assertEqual(divided({"script": "two"}), [[0], [1, 2]])
+            kept["a/a"].update({"whole": False, "retry seconds": 2})
+            self.assertEqual(divided(), [[1], [2, 0]])
+            self.assertEqual(divided(fresh=True), [[0], [1, 2]])
             listed[0]["commit"] = "b"
             self.assertEqual(divided(), [[0], [1, 2]])
+
+    def test_a_partial_retry_preserves_the_time_of_a_full_upstream_build(self):
+        project = {"repository": "x/y", "commit": "c"}
+        built = {"//a:b": {"status": "BUILT"}}
+        failed = {"//a:c": {"status": "FAILED"}}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+            Path(folder, "projects.json").write_text(json.dumps([project]))
+            run = Path(folder, "run")
+            run.mkdir()
+            (run / "made-from.json").write_text("{}")
+            result = {**project, "upstream": {**built, **failed}, "ours": built, "upstream seconds": 80, "ours seconds": 30}
+            (run / "0.json").write_text(json.dumps(result))
+            self.keep(run, "1")
+            result.update({"again": projects.NOT_ALL, "kept": {"BUILT": ["//a:b"], "PASSED": [], "runs": ["1"]}})
+            result.update({"upstream": failed, "upstream seconds": 2, "ours seconds": 29})
+            (run / "0.json").write_text(json.dumps(result))
+            self.keep(run, "2")
+            kept = projects.kept_results()["projects"]["x/y"]
+            self.assertEqual(kept["seconds"], [80, 29])
+            self.assertEqual(kept["retry seconds"], 2)
+            result.pop("kept")
+            result.update({"again": "asked for", "upstream": built, "upstream seconds": 72})
+            (run / "0.json").write_text(json.dumps(result))
+            self.keep(run, "3")
+            kept = projects.kept_results()["projects"]["x/y"]
+            self.assertEqual(kept["seconds"], [72, 29])
+            self.assertNotIn("retry seconds", kept)
 
     def test_what_counts_in_the_upstream_script_identity(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, USE_BAZEL_VERSION="9"):
@@ -1088,6 +1118,7 @@ class Scripts(unittest.TestCase):
                 ("SERIAL", ("x/y",)),
                 ("build_unknown", projects.build),
                 ("patch", projects.fetch),
+                ("run_project", projects.build),
                 ("note_not_run", projects.fetch),
                 ("NOT_RUN", "left out"),
                 ("BROKE_OFF", 99),
