@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 // Changed by the Rattled project: a host can ask which calls choose a value.
 
 //! The core in the session: what it is asked, its door to the kernel, and what the session makes of its answer.
@@ -438,6 +439,7 @@ impl Elaborating {
         };
         let tactics = tactics::Calls::new(&host, tree, ours);
         // (a limit can be met outside the core's own catch: where a task begins, or where its reads are handed in)
+        let _timeline = antt_refiner::trace_trial::group(tree);
         let run = || caught(|| antt_refiner::group(&mut worker, tree, &host, &tactics, mode));
         let made = match antt_terms::store::catch_resource_limit(run) {
             Ok(Ok(made)) => made,

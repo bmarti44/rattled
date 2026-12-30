@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 
 //! The calls of a row, in turn.
 
@@ -19,6 +20,7 @@ use std::rc::Rc;
 
 /// A row on its way.
 struct Turns {
+    trace: crate::trace_trial::Span,
     cx: Cx,
     e: TmId,
     goal: Goal,
@@ -71,6 +73,7 @@ impl El<'_, '_> {
         let calls = self.calls_of_a_row(e, reserve.is_some())?;
         let more = |it: &(TmId, CallId, bool)| !self.lists_names_alone(it.1);
         let row = Turns {
+            trace: crate::trace_trial::Span::off(),
             cx,
             e,
             goal,
@@ -171,11 +174,13 @@ impl El<'_, '_> {
     }
 
     /// A no is passed over, so what may prove a side condition is waited for before the lists can decide anything.
-    fn when_all_in_reach_is_known(&mut self, row: Box<Turns>) -> Res<Turn> {
+    fn when_all_in_reach_is_known(&mut self, mut row: Box<Turns>) -> Res<Turn> {
         if row.next == row.calls.len() {
             let no = self.to_be_told(&row);
             return self.ends_refused(row, no);
         }
+        row.trace = crate::trace_trial::Span::begin("alternative",row.number,row.next+1,row.calls.len(),
+            self.tree.at(row.calls[row.next].0),"row",u32::from(self.wording) + 2*u32::from(self.guessing) + 4*u32::from(self.sketch));
         if self.nothing_open() {
             return self.read_and_make(row);
         }
@@ -190,7 +195,11 @@ impl El<'_, '_> {
         let met = Rc::new(self.call_in_hand(&row)?.0);
         let (call, goal) = ((met.e, met.call), met.goal);
         if self.holds_up_its_text(cx, met.call, goal).is_some() {
-            let go = move |el: &mut El| el.in_turn(number, |el| el.read_and_make(row));
+            row.trace.phase("await-text");
+            let go = move |el: &mut El| {
+                row.trace.phase("text-available");
+                el.in_turn(number, |el| el.read_and_make(row))
+            };
             return (self.once_it_may_be_read(cx, call, goal, ty, go)).map(Turn::Done);
         }
         if self.variables_wait_for(&met).is_none() {
@@ -203,7 +212,9 @@ impl El<'_, '_> {
         };
         let (it, sees, at) = (met.clone(), sight_of(&met), self.tree.at(met.e));
         let until = Until::Asked(Box::new(move |el| el.variables_wait_for(&it)));
+        row.trace.phase("await-variables");
         let out = self.wait_seeing(cx, ty, at, (until, Some(sees)), speaks, move |el, when| {
+            row.trace.phase("wake-variables");
             let too_soon = when == When::Last && el.ending() == Ending::TooSoon;
             el.in_turn(number, |el| {
                 match too_soon.then(|| el.variables_wait_for(&met)).flatten() {
@@ -274,6 +285,7 @@ impl El<'_, '_> {
     }
 
     fn read_and_make(&mut self, mut row: Box<Turns>) -> Res<Turn> {
+        row.trace.phase("read");
         let form = |t| matches!(self.tree[t], Text::Unfold(..));
         let holds_a_form = self.group_holds(crate::text::UNFOLD)
             && self.find_text(row.calls[row.next].0, form).is_some();
@@ -286,6 +298,7 @@ impl El<'_, '_> {
             return self.make_in_a_row(row, &met, When::Ready);
         };
         row.withdraws = None;
+        row.trace.phase("await-make");
         let (ty, number) = (row.goal.ty, row.number);
         let go = move |el: &mut El, met: &Rc<Met>, when| {
             row.since = el.mark();
@@ -295,8 +308,10 @@ impl El<'_, '_> {
     }
 
     fn make_in_a_row(&mut self, mut row: Box<Turns>, met: &Rc<Met>, when: When) -> Res<Turn> {
+        row.trace.phase("make");
         let k = met.place();
         if self.tasks.lists[k].dropped {
+            row.trace.finish("dropped",0);
             return self.ends_with_no_term(row, Some(met));
         }
         let (calls, served) = (self.tasks.lists[k].begun.calls, self.tasks.served.len());
@@ -310,11 +325,12 @@ impl El<'_, '_> {
             (Came::Term(out, ty), _) => return self.has_served(row, met, (out, ty)),
             (_, Some(first)) if self.have_decided_outside(k) => {
                 self.drop_lists(&mut row, met)?;
+                row.trace.finish("outside",0);
                 return Err(self.for_good(&first.met, first.heard));
             }
             (_, Some(first)) if self.has_ended(row.cx).is_none() => (first.met, first.heard),
             (Came::No(heard), None) => (met.clone(), heard),
-            _ => return self.ends_with_no_term(row, Some(met)),
+            _ => {row.trace.finish("no-term",0);return self.ends_with_no_term(row, Some(met))},
         };
         let no = Refused {
             call: met.e,
@@ -323,6 +339,7 @@ impl El<'_, '_> {
         };
         let own = !no.is_inner();
         if own && self.stops_the_row(met, &no.heard) {
+            row.trace.finish("stopped",0);
             return self.stops_at(row, no);
         }
         // (what the tactic chose for the blanks of a recursive call is forgotten, and what types forced stays)
@@ -344,8 +361,10 @@ impl El<'_, '_> {
         self.drop_lists(&mut row, met)?;
         if self.ends_at_a_form(&row, met)? {
             let no = self.as_it_is_told(&row, self.to_be_told(&row), false)?;
+            row.trace.finish("form-refusal",0);
             return Err(self.for_good(&no.met, no.heard));
         }
+        row.trace.finish(if own {"refused"} else {"inner-refusal"},0);
         row.next += 1;
         let Some(no) = values else {
             return Ok(Turn::Next(row));
@@ -469,6 +488,7 @@ impl El<'_, '_> {
     }
 
     fn has_served(&mut self, mut row: Box<Turns>, met: &Met, (out, ty): (Out, Val)) -> Res<Turn> {
+        row.trace.phase("meet");
         let out = match met.goal {
             Some(_) => out,
             None => self.meet(row.cx, met.e, out, ty, row.goal)?,
@@ -484,9 +504,11 @@ impl El<'_, '_> {
         if let Some(reserve) = row.reserve {
             self.leave_in_reserve(row.cx, reserve, row.goal.ty, row.begun)?;
         }
+        row.trace.phase("remaining-lists");
         row.next += 1;
         self.read_the_later_lists(&mut row)?;
         let tm = self.with_the_calls_left(row.cx, row.e, row.served.into_iter(), out.tm);
+        row.trace.finish("served",0);
         Ok(Turn::Done(if tm == out.tm { out } else { Out::term(tm) }))
     }
 
@@ -637,7 +659,10 @@ impl El<'_, '_> {
         let trial = self.begin_trial();
         for (met, mut task, handed) in earlier {
             task.stands.seeks = false;
-            self.run_the_task(&met, &handed, &task);
+            let mut replay = crate::trace_trial::Span::begin("replay",met.row.unwrap_or(0),0,0,
+                self.tree.at(met.e),&met.tactic(self).name,0);
+            let replayed = self.run_the_task(&met, &handed, &task);
+            replay.answer(&replayed.0);
         }
         self.drop_trial(trial).does_not_count(Because::ItsNoAlone);
     }

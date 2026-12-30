@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 // Changed by the Rattled project: a call that chooses a value for others is noted.
 
 //! A tactic's call (s4 §4.13): what is read when it is met, when it is made, and what becomes of its answer.
@@ -1279,7 +1280,9 @@ impl El<'_, '_> {
             _ => Speaks::ByItsMatch,
         };
         let (at, until) = (self.tree.at(met.e), (until, Some(sight_of(&met))));
+        crate::trace_trial::event(met.row.unwrap_or(0),at,"request-make");
         self.wait_seeing(met.cx, ty, at, until, speaks, move |el, when| {
+            crate::trace_trial::event(met.row.unwrap_or(0),at,if when==When::Ready {"continue-ready"}else{"continue-last"});
             let why = el.ending();
             el.before_the_woken([met.begun, met.read], |el| match when {
                 When::Ready => el.when_it_can(met, ty, go),
@@ -1416,6 +1419,7 @@ impl El<'_, '_> {
         // (whether it asks for what it is barred from is seen only when it runs)
         if let Some(known) = first.filter(holds).filter(|_| !handed.barred).cloned() {
             self.tasks.calls.push((Some(met.e), 0));
+            crate::trace_trial::event(met.row.unwrap_or(0),self.tree.at(met.e),"cache-hit");
             return (known, None);
         }
         let first = first.cloned();
@@ -1472,7 +1476,10 @@ impl El<'_, '_> {
             ended: Vec::new(),
             refusal: None,
         };
+        let mut run = crate::trace_trial::Span::begin("run",met.row.unwrap_or(0),0,0,
+            tree.at(met.e),&met.tactic(here.el).name,0);
         let answer = tactics.run(tree, met.call, task, &mut here);
+        run.answer(&answer);
         here.el.tasks.calls.push((Some(met.e), answer.steps));
         let asked = [here.asked, here.looked];
         (answer, asked, here.refusal, here.checked)
@@ -1568,7 +1575,13 @@ impl El<'_, '_> {
             handed.asks_again =
                 handed.hides_a_hole || handed.shows_a_hole && matches!(holes, Holes::Whole);
             task.stands.follows = el.follows(met, &handed);
+            let flags = u32::from(el.wording) + 2*u32::from(el.guessing) + 4*u32::from(el.sketch)
+                + 8*u32::from(for_words) + 16*u32::from(!at_first) + 32*u32::from(!typed.is_empty())
+                + match holes {Holes::Whole=>0,Holes::Hidden=>64,Holes::Shown=>128};
+            let mut query = crate::trace_trial::Span::begin("query",met.row.unwrap_or(0),0,0,
+                el.tree.at(met.e),&met.tactic(el).name,flags);
             let answer = el.answer_to(met, &mut handed, (&mut task, for_words));
+            query.answer(&answer.0);
             Res::Ok((answer, handed, task))
         };
         // (an instance may take what the task was handed with no type)

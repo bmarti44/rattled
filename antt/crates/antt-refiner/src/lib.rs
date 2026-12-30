@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 
 //! The core of the elaborator (docs/elaborator/crates.md): from the tree of a group to the parts that the kernel is given, or to a
 //! refusal as data.
@@ -170,6 +171,211 @@ impl El<'_, '_> {
                 ..out
             },
             _ => out,
+        }
+    }
+}
+
+// Temporary trial for a few named proof groups. Collect a local timeline in the
+// elaborating thread. Events are nested. Never add the elapsed times together.
+pub mod trace_trial {
+    use std::cell::RefCell;
+    use std::fmt::Write as _;
+    use std::sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::time::Instant;
+
+    use antt_tree::call::{Answer, Said};
+    use antt_tree::{Place, Tree};
+
+    const LIMIT: usize = 16384;
+
+    struct Frame {
+        name: String,
+        id: usize,
+        from: Instant,
+        text: String,
+        events: usize,
+        omitted: usize,
+        next: usize,
+    }
+    thread_local! {static LOCAL:RefCell<Option<Frame>>=const{RefCell::new(None)};}
+    fn enabled() -> bool {
+        static ENABLED: OnceLock<bool> = OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("RATTLED_PROOF_TIMES").is_some_and(|v| v == "1"))
+    }
+    fn matches(name: &str) -> bool {
+        [
+            "values-known-product-overflow_sub-zeros",
+            "values-known-product-overflow_mul-result",
+            "scope-bound-sharing-fixed-impl-Scope-a-bound_on_fixed-new-bound-requires",
+            "headers-type_definition-impl-Variants-a-mark_default-returns-clause-variants",
+            "scope-capture-written_method-loop-index-preserved",
+            "wide_ln",
+            "small_ln",
+            "long_ln",
+            "Proceeds-dispatch",
+            "Proceeds-vdsoBody",
+            "Proceeds-doSyscall",
+        ]
+        .contains(&name)
+            || [
+                "slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_",
+                "io-adapters-impl-Read-for-Take-R-read_to_end-append_rest",
+            ]
+            .iter()
+            .any(|key| name.starts_with(key))
+    }
+    fn word(name: &str) -> String {
+        name.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
+                    c
+                } else {
+                    '?'
+                }
+            })
+            .collect()
+    }
+    pub struct Group(Option<Frame>);
+    pub fn group(tree: &Tree) -> Option<Group> {
+        if !enabled() {
+            return None;
+        }
+        static SERIAL: AtomicUsize = AtomicUsize::new(1);
+        let name = tree.name(tree[tree.root()].name.name);
+        let next = matches(name).then(|| Frame {
+            name: word(name),
+            id: SERIAL.fetch_add(1, Ordering::Relaxed),
+            from: Instant::now(),
+            text: String::new(),
+            events: 0,
+            omitted: 0,
+            next: 1,
+        });
+        LOCAL.with(|slot| {
+            if next.is_none() && slot.borrow().is_none() {
+                return None;
+            }
+            Some(Group(slot.replace(next)))
+        })
+    }
+    impl Drop for Group {
+        fn drop(&mut self) {
+            use std::io::Write as _;
+            if let Some(log) = LOCAL.with(|slot| slot.replace(self.0.take())) {
+                let elapsed = log.from.elapsed().as_micros();
+                let pid = std::process::id();
+                let out = format!(
+                    "attempt-v2 {pid} {} group {} {} {} {elapsed}\n{}attempt-v2 {pid} {} end\n",
+                    log.id, log.name, log.events, log.omitted, log.text, log.id
+                );
+                let _ = std::io::stderr().lock().write_all(out.as_bytes());
+            }
+        }
+    }
+    impl Frame {
+        fn event(&mut self, args: std::fmt::Arguments) {
+            if self.events >= LIMIT {
+                self.omitted += 1;
+                return;
+            }
+            self.events += 1;
+            let _ = writeln!(
+                self.text,
+                "attempt-v2 {} {} {} {}",
+                std::process::id(),
+                self.id,
+                self.from.elapsed().as_micros(),
+                args
+            );
+        }
+    }
+    pub struct Span {
+        frame: usize,
+        id: usize,
+    }
+    impl Span {
+        pub fn begin(
+            kind: &str,
+            row: u32,
+            slot: usize,
+            n: usize,
+            at: Place,
+            label: &str,
+            flags: u32,
+        ) -> Self {
+            if enabled()
+                && let Some(value) = LOCAL.with(|f| {
+                    let mut held = f.borrow_mut();
+                    let frame = held.as_mut()?;
+                    let id = frame.next;
+                    frame.next += 1;
+                    frame.event(format_args!(
+                        "begin {id} {kind} {row} {slot} {n} {} {} {} {flags}",
+                        at.start,
+                        at.end,
+                        word(label)
+                    ));
+                    Some(Self {
+                        frame: frame.id,
+                        id,
+                    })
+                })
+            {
+                return value;
+            }
+            Self::off()
+        }
+        pub fn off() -> Self {
+            Self { frame: 0, id: 0 }
+        }
+        pub fn phase(&self, stage: &str) {
+            if self.id != 0 {
+                LOCAL.with(|f| {
+                    if let Some(frame) = f.borrow_mut().as_mut()
+                        && frame.id == self.frame
+                    {
+                        frame.event(format_args!("phase {} {stage}", self.id));
+                    }
+                });
+            }
+        }
+        pub fn answer(&mut self, a: &Answer) {
+            let result = match a.said {
+                Said::Term(_) => "term",
+                Said::No(_) => "no",
+                Said::Declined(_) => "declined",
+                Said::Limit(_) => "limit",
+            };
+            self.finish(result, a.steps);
+        }
+        pub fn finish(&mut self, outcome: &str, steps: u64) {
+            if self.id != 0 {
+                LOCAL.with(|f| {
+                    if let Some(frame) = f.borrow_mut().as_mut()
+                        && frame.id == self.frame
+                    {
+                        frame.event(format_args!("end {} {outcome} {steps}", self.id));
+                    }
+                });
+                self.id = 0;
+            }
+        }
+    }
+    impl Drop for Span {
+        fn drop(&mut self) {
+            self.finish("abandoned", 0);
+        }
+    }
+    pub fn event(row: u32, at: Place, what: &str) {
+        if enabled() {
+            LOCAL.with(|f| {
+                if let Some(frame) = f.borrow_mut().as_mut() {
+                    frame.event(format_args!("event {row} {} {} {what}", at.start, at.end));
+                }
+            });
         }
     }
 }
