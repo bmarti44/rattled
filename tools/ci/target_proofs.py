@@ -152,7 +152,25 @@ def get(target, loads):
         library.output("checked", "compiler")
 
 
-def compare(target, loads, tested):
+def check_one(taken, where, expected, mode):
+    """This part took earlier proofs but built none of the sample. Rebuild one it used, with the same targets."""
+    commit = os.environ["GITHUB_SHA"]
+    key = min(taken, key=lambda entry: hashlib.sha256((commit + entry).encode()).digest())
+    earlier.tell(f"The sample missed this part. Checking {key} from scratch.")
+    expected[key] = library.digest(where / key)
+    (where / "sample.json").write_text(json.dumps(expected), encoding="utf-8")
+    (where / key).unlink()
+    targets = Path("targets").resolve(strict=True)  # tests.py wrote exactly the labels it passed to Bazel
+    # Build just the proofs and other outputs. The tests already ran. Keep their results and profile.
+    command = ["bazelisk", "build", "--noshow_progress", f"--target_pattern_file={targets}", f"--define=checked={mode}"]
+    built = subprocess.run(command, cwd=RATTLE)
+    if built.returncode:
+        compare(*COMPILER, "failure")
+        built.check_returncode()
+    compare(*COMPILER, "success", required=key)
+
+
+def compare(target, loads, tested, mode="", *, required=None):
     """Look at completed steps even after a failure. A partial set cannot be a source for another job."""
     compiler = (target, loads) == COMPILER
     where = RATTLE / location(target, loads)
@@ -161,7 +179,7 @@ def compare(target, loads, tested):
     sample = where / "sample.json"
     fresh = not sample.exists()
     expected = {} if fresh else json.loads(sample.read_text(encoding="utf-8"))
-    taken, made, matched, errors = set(), {}, 0, []
+    taken, made, matched, errors = set(), {}, set(), []
     root = RATTLE / "bazel-bin"
     notice = Path(f"disagreement-{target}-{loads}.txt")
     pattern = "**/*.compiler-record" if compiler else "**/*.record"
@@ -194,19 +212,23 @@ def compare(target, loads, tested):
                     why = f"{folder} differs from the earlier proof for {key}"
                     notice.write_text(why + "\n", encoding="utf-8")
                     raise ValueError(why)
-                matched += 1
+                matched.add(key)
             if not entry.stat().st_size:
                 raise ValueError(f"empty proof for {folder}")
             made[key] = entry
         except (OSError, ValueError) as why:
             errors.append(why)
     label = "x86-64 compiler" if compiler else f"{target}, {loads} loads"
-    earlier.tell(f"{label}. Took {len(taken)} steps, made {len(made)}, matched {matched} fresh copies.")
+    earlier.tell(f"{label}. Took {len(taken)} steps, made {len(made)}, matched {len(matched)} fresh copies.")
     if errors:
         raise ValueError(f"{len(errors)} bad proof records. {errors[0]}")
     if tested != "success":
         return
+    if required is not None and required not in matched:
+        raise ValueError(f"no fresh proof of the requested theorem {required}")
     if taken and not matched:
+        if compiler and mode in ("compiler", "compiler+share"):
+            return check_one(taken, where, expected, mode)
         raise ValueError("no fresh proof to compare with earlier results. Start the run again without them.")
     if not made:
         raise ValueError("found no fresh proofs")

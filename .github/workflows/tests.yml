@@ -450,6 +450,7 @@ jobs:
           options=()
           if [ "$THEOREMS" = compiler ]; then
             if [ "$CHECKED" = share ]; then CHECKED=compiler+share; else CHECKED=compiler; fi
+            echo "mode=$CHECKED" >> "$GITHUB_OUTPUT"
             options+=(--cache_test_results=no)
           fi
           tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" "${options[@]}" ${CHECKED:+"--define=checked=$CHECKED"}
@@ -468,7 +469,8 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           TESTED: ${{ steps.tested.outcome }}
-        run: python3 tools/ci/target_proofs.py compare x86_64 compiler "$TESTED"
+          MODE: ${{ steps.tested.outputs.mode }}
+        run: python3 tools/ci/target_proofs.py compare x86_64 compiler "$TESTED" "$MODE"
 
       - name: Stop reusing earlier results on a disagreement
         if: ${{ failure() && steps.compared.outcome == 'failure' }}
