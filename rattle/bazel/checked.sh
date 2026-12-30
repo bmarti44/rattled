@@ -100,7 +100,9 @@ mkdir "$record"
 last=$(mktemp -d)
 trap 'rm -r "$last"' EXIT
 echo "$key" > "$last/key"
-entry=$record/$key.tar
+# A failed test job can still compare the steps that finished. Publish each archive only once it is complete.
+entry=$record/packing
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,a-st --hard-dereference \
   -cf "$entry" -C "$bin" "${results[@]}" -C "$last" key
 has_only_files "$entry" || refuse "${results[0]} has a link or a special file"
+mv "$entry" "$record/$key.tar"
