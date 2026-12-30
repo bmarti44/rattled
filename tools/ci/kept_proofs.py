@@ -10,8 +10,8 @@ If that folder is there, tests.py has Bazel take each step's results from it, or
 rattle/bazel/checked.sh names an entry by a hash of all that its step reads and of how the step runs. It refuses one that is
 damaged or another step's, and makes the step again. A step's results are proofs or what is built, and no test's pass.
 
-A run keeps only what it made, as one artifact that never changes. GitHub says which run and commit that was. To make all
-entries worthless, raise the number in checked.sh.
+A run keeps only what it made. Compiler theorems have their own artifact so they can't crowd out the library. Neither
+artifact changes. GitHub says which run and commit made it. To make all entries worthless, raise the number in checked.sh.
 
 Whoever can run code on a branch of ours could forge an entry, so only trials take them: tests.yml calls this only for named
 targets. verdict.sh and the recheck say `--define checked=off`, and a release records its proofs without taking any.
@@ -68,19 +68,18 @@ def unpack(archive, folder):
         raise ValueError("zstd can't read it")
 
 
-def get(rattle):
-    """Never fails for what GitHub says or has, since a trial can make all of it itself."""
-    kept, makers, ages = rattle / KEPT, {}, {}
-    kept.mkdir(parents=True)
-    began, sizes, unpacked = time.monotonic(), [], set()
+def fetch(rattle, key, sizes):
+    makers, ages, unpacked = {}, {}, set()
     try:
-        artifacts = list(enumerate(earlier.artifacts(name(rattle))))  # the newest has 0
+        artifacts = list(enumerate(earlier.artifacts(key)))  # the newest has 0
         largest = max(artifacts, key=lambda it: it[1]["size_in_bytes"], default=None)  # of several the newest
         artifacts = sorted(artifacts, key=lambda it: it is not largest)[:MOST]
     except WRONG as error:
-        earlier.tell(f"GitHub doesn't say what was kept, so nothing is taken: {error}")
-        artifacts = []
+        earlier.tell(f"GitHub doesn't say what was kept under {key}: {error}")
+        return {}
     for age, artifact in artifacts:
+        if len(sizes) == MOST:
+            break
         run, size = artifact["workflow_run"], artifact["size_in_bytes"]
         if size in unpacked:
             continue  # of trials that ran side by side, each made and kept the same
@@ -98,53 +97,69 @@ def get(rattle):
             unpacked.add(size)
             for entry in entries.iterdir():
                 if age < ages.get(entry.stem, age + 1):
-                    entry.replace(kept / entry.name)
+                    entry.replace(rattle / KEPT / entry.name)
                     ages[entry.stem], makers[entry.stem] = age, f"run {run['id']} at {run['head_sha']}"
+    return makers
+
+
+def get(rattle):
+    """Never fails for what GitHub says or has, since a trial can make all of it itself."""
+    (rattle / KEPT).mkdir(parents=True)
+    began, sizes, key = time.monotonic(), [], name(rattle)
+    makers = fetch(rattle, key, sizes)
+    # This is a guess about what a target will build. Missing a theorem just means the trial makes it again.
+    targets = os.environ.get("TARGETS", "").split()
+    if any(word.startswith(("//compiler/", "//compiler:", "compiler/", "compiler:", "//...")) for word in targets):
+        makers.update(fetch(rattle, key + "-compiler", sizes))
     (rattle / MAKERS).write_text(json.dumps(makers), encoding="utf-8")
     about = f"{len(sizes)} artifacts, {sum(sizes) // 1_000_000} MB, in {time.monotonic() - began:.0f} s"
     earlier.tell(f"Fetched {len(makers)} kept proofs for this compiler: {about}")
 
 
-def archive(path, made):
-    zstd = subprocess.Popen(["zstd", "-qfT0", "-o", path], stdin=subprocess.PIPE)
-    with zstd, tarfile.open(fileobj=zstd.stdin, mode="w|") as members:
-        for file_name, file in sorted(made.items()):
-            members.add(file, file_name, filter=plain)
+def archive(folder, made, output, key):
+    if not made:
+        return
+    folder.mkdir()
+    path = folder / "checked.tar.zst"
+    zstd = subprocess.Popen(["zstd", "-qT0", "-o", path], stdin=subprocess.PIPE)
+    try:
+        with zstd, tarfile.open(fileobj=zstd.stdin, mode="w|") as members:
+            for file_name, file in sorted(made.items()):
+                members.add(file, file_name, filter=plain)
+    except BrokenPipeError:
+        if not zstd.returncode:
+            raise
     if zstd.returncode:
+        path.unlink(missing_ok=True)
         raise SystemExit("error: zstd failed")
+    if path.stat().st_size > MOST_PACKED:
+        earlier.tell(f"Skipping {key}. The proofs are too large for a trial to fetch.")
+        path.unlink()
+        return
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
+        file.write(f"{output}={key}\n")
 
 
 def pack(rattle):
     makers = json.loads((rattle / MAKERS).read_text(encoding="utf-8"))
-    taken, made, again = defaultdict(set), {}, set()
+    taken, made, compiler, again = defaultdict(set), {}, {}, set()
     for file in sorted(rattle.glob("bazel-out/*/bin/**/*.record/*")):
         step = str(file.parent.relative_to(rattle / "bazel-out")).split("/", 2)[2].removesuffix(".record")
         if file.suffix == ".taken":
             taken[makers[file.stem]].add(step)
         else:
-            made[file.name] = file
+            entries = compiler if step.startswith("compiler/") else made
+            entries[file.name] = file
             if file.stem in makers:
                 again.add(step)
-    count = f"Proofs: {sum(map(len, taken.values()))} steps taken, {len(made)} made"
+    count = f"Proofs: {sum(map(len, taken.values()))} steps taken, {len(made) + len(compiler)} made"
     earlier.tell(count, *(f"- from {maker}: {' '.join(sorted(steps))}" for maker, steps in sorted(taken.items())))
     if again:
         earlier.tell(f"- made again, since what was kept was refused: {' '.join(sorted(again))}")
-    if not made:
-        return
-    (rattle / PACKED).mkdir()
-    path = rattle / PACKED / "checked.tar.zst"
-    archive(path, made)
-    if path.stat().st_size > MOST_PACKED:
-        # One trial can ask for the whole compiler. Keep the logic and library in reach even then.
-        others = {key: file for key, file in made.items() if file.relative_to(rattle / "bazel-out").parts[2] != "compiler"}
-        if others and len(others) < len(made):
-            earlier.tell("The proofs together are too large. Keeping just the logic and library.")
-            archive(path, others)
-        if path.stat().st_size > MOST_PACKED:
-            earlier.tell("The proofs are too large for a trial to fetch. Keeping none.")
-            return
-    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"name={name(rattle)}\n")
+    if made or compiler:
+        key = name(rattle)
+        archive(rattle / PACKED, made, "name", key)
+        archive(rattle / "build/checked-compiler", compiler, "compiler", key + "-compiler")
 
 
 if __name__ == "__main__":
