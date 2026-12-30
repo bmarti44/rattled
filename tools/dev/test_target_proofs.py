@@ -320,10 +320,11 @@ class TargetProofs(unittest.TestCase):
         first, _, jobs = workflow.partition("\n  arm64:\n")
         targets, _, last = jobs.partition("\n  all-tests:\n")
         self.assertNotIn("target_proofs.py", first + last)
-        self.assertIn("github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'", targets)
         self.assertIn("actions: read", targets)
         lookup, proving = targets.split("      - name: Prove\n", 1)
-        self.assertIn("continue-on-error: true", lookup.split("id: earlier", 1)[1])
+        lookup = lookup.split("id: earlier", 1)[1]
+        self.assertIn("if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}", lookup)
+        self.assertIn("continue-on-error: true", lookup)
         self.assertIn(
             "command -v zstd\n          timeout --signal=INT --kill-after=30s 15m python3 tools/ci/target_proofs.py get", lookup
         )
@@ -331,9 +332,14 @@ class TargetProofs(unittest.TestCase):
         self.assertIn('if [ "$EARLIER" = success ]; then\n            options+=(--define=checked=targets', proving)
         self.assertIn("options+=(--define=checked=off)", proving.split("else", 1)[1].split("fi\n", 1)[0])
         self.assertNotIn("continue-on-error:", proving.split("      - name: Stop reusing", 1)[0])
-        self.assertIn("if: ${{ !cancelled() && steps.earlier.outcome == 'success' }}", targets)
-        self.assertIn("target_proofs.py compare", targets)
+        compare = proving.split("id: compared", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("if: ${{ !cancelled() && steps.earlier.outcome == 'success' }}", compare)
+        self.assertIn("target_proofs.py compare", compare)
         self.assertIn("name: disagreement-${{ matrix.target }}-${{ matrix.loads }}", targets)
         self.assertIn("--define=checked=targets --cache_test_results=no", targets)
         for file in ("rattle/verdict.sh", "tools/ci/recheck", ".github/workflows/release.yml"):
             self.assertNotIn("checked=targets", (ROOT / file).read_text())
+        for file in (ROOT / ".github/workflows").glob("*.y*ml"):
+            if file.name != "tests.yml":
+                self.assertNotIn("target_proofs.py", file.read_text(), file.name)
+                self.assertNotIn("checked=targets", file.read_text(), file.name)

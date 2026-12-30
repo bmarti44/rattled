@@ -44,5 +44,10 @@ def check(mode):
 
 
 if __name__ == "__main__":
+    missing = subprocess.run(
+        ["/bin/bash", "bazel/checked.sh", "--compress"], cwd=RATTLE, env={"PATH": ""}, text=True, capture_output=True
+    )
+    if not missing.returncode or "--compress requires zstd" not in missing.stderr:
+        sys.exit("error: a compressed proof step must report a missing zstd")
     for choice in ("off", "keep", "record", "take", "share", "targets"):
         check(choice)

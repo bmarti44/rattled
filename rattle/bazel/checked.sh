@@ -21,6 +21,7 @@ export LC_ALL=C
 # ARM64 jobs move several GiB of proofs between machines. Compress one step at a time to bound the disk used.
 compression=() reading=()
 if [ "$1" = --compress ]; then
+  compressor=$(command -v zstd) || { echo "error: --compress requires zstd" >&2; exit 1; }
   compression=(-I 'zstd -T1 -1')
   reading=(--zstd)
   shift
@@ -54,7 +55,7 @@ key=$({
   sha256sum < "$compiler"
   if [ "${#compression[@]}" -gt 0 ]; then
     portable "${compression[@]}"
-    sha256sum < "$(command -v zstd)"
+    sha256sum < "$compressor"
   fi
   portable "$environment" "$command" $# "$@"
   portable "${sums[@]}" | sort -z; } | sha256sum)
