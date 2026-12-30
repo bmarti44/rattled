@@ -106,6 +106,33 @@ class TheoremTimes(unittest.TestCase):
             with self.subTest(steps=steps), self.assertRaises(ValueError):
                 times.report([action("//:a", 0, 10), run(2, 8)], steps)
 
+    def test_machine_usage_in_overlapping_commands(self):
+        def sample(t, cores):
+            return {"name": "CPU usage (total)", "ph": "C", "ts": t * 1_000_000, "args": {"system cpu": cores}}
+
+        events = [sample(i, n) for i, n in enumerate([9, 1, 2, 3, 4, 5, 0, 6])]
+        spans = [(1_500_000, 3_700_000), (1_600_000, 2_100_000), (2_000_000, 4_500_000), (6_500_001, 7_800_000)]
+        self.assertEqual(times.host_cpu(list(reversed(events)), spans), (4, 3))
+        self.assertIsNone(times.host_cpu(events, [(1_000_000, 1_200_000)]))
+        for broken in (events[1:], events[:-1], events[::2], [*events, events[2]], [*events[:-1], sample(7, -1)]):
+            with self.subTest(broken=broken):
+                self.assertIsNone(times.host_cpu(broken, [(0, 8_000_000)]))
+        log = [*events, action("//a:b", 0, 8_000_000), run(1_500_000, 4_500_000)]
+        self.assertIn("2.00 busy cores in 3 one-second samples", "\n".join(times.report(log)))
+
+    def test_invalid_or_unavailable_host_meter(self):
+        span = [(0, 1_000_000)]
+        sample = {"name": "CPU usage (total)", "ph": "C", "ts": 0}
+        for value in (None, -1, True, "3", float("inf"), float("nan"), 10**400):
+            bad = dict(sample, args={"system cpu": value})
+            self.assertIsNone(times.host_cpu([bad], span))
+        self.assertIsNone(times.host_cpu([sample], span))
+        self.assertIsNone(times.host_cpu([], span))
+        self.assertIsNone(times.host_cpu([dict(sample, args={"system cpu": 3})], []))
+        self.assertIsNone(
+            times.host_cpu([dict(sample, ts=t, args={"system cpu": 1e308}) for t in (0, 1_000_000)], [(0, 2_000_000)])
+        )
+
     def test_gzip_files(self):
         with tempfile.TemporaryDirectory() as d:
             profile, costs = Path(d, "profile-2.gz"), Path(d, "proofs-2.json.gz")

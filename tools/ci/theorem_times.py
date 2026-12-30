@@ -84,6 +84,43 @@ def commands(events):
         yield label[1] if label else None, runs[0] if len(runs) == 1 else None, occupied(waits), end - start
 
 
+def host_cpu(events, spans):
+    """Use each one-second machine sample once, even when several commands ran together."""
+    if not spans:
+        return None
+    loads = []
+    for event in events:
+        if event.get("name") == "CPU usage (total)" and event.get("ph") == "C":
+            ts = event.get("ts")
+            args = event.get("args")
+            cores = args.get("system cpu") if isinstance(args, dict) else None
+            if type(ts) is not int or type(cores) not in (float, int) or not 0 <= cores < math.inf:
+                return None
+            loads.append((ts, cores))
+    loads.sort()
+    if not loads or any(b - a != 1_000_000 for (a, _), (b, _) in zip(loads, loads[1:])):
+        return None
+    ordered = sorted(spans)
+    if ordered[0][0] < loads[0][0] or max(end for _, end in ordered) > loads[-1][0] + 1_000_000:
+        return None
+    active = []
+    i = 0
+    for ts, cores in loads:
+        mid = ts + 500_000
+        while i < len(ordered) and ordered[i][1] <= mid:
+            i += 1
+        if i == len(ordered):
+            break
+        if ordered[i][0] <= mid:
+            active.append(cores)
+    if active:
+        try:
+            return len(active), math.fsum(active) / len(active)
+        except OverflowError:
+            return None
+    return None
+
+
 def report(events, steps=None, top=10, reported=None):
     rows = list(commands(events))
     if not rows:
@@ -108,6 +145,11 @@ def report(events, steps=None, top=10, reported=None):
         f"At least one matched command ran for {occupied(spans) / 1e6:.3f} s in all, counting overlaps once.",
         "Seconds. Action includes the command and any recorded wait for resources.",
     ]
+    if usage := host_cpu(events, spans):
+        count, average = usage
+        lines.append(
+            f"Bazel's system CPU counter averaged {average:.2f} busy cores in {count} one-second samples during these commands."
+        )
     if reported is not None and reported != len(rows):
         lines.append(f"Bazel's aggregate reported {reported} theorem actions. The profile contains {len(rows)}.")
     if steps is not None:

@@ -184,6 +184,8 @@ We took the processor times for each kind of action from Bazel's report for each
 
 The profile for the inference repair shows at least one theorem command running for **1 h 44 min 41 s** of part 2's 2 h 25 min 02 s. That counts all 226 commands, counting simultaneous work once. A command can use fewer than four cores. This explains why the elapsed time with a theorem running exceeds the 91 minutes at full utilization.
 
+Bazel’s system CPU counter averaged **3.69 busy cores out of four** over 6,281 one-second samples during those commands. Those figures include other processes on the runner. Multiplying the unused capacity by the time sampled gives about 1,922 idle core-seconds, equivalent to eight minutes on four cores. That calculation covers only the observed intervals with at least one theorem command running. It does not predict how long a different schedule would take.
+
 | Most expensive theorem commands in part 2 | Sampled processor-seconds | Seconds running | Seconds waiting for resources in Bazel |
 |---|---:|---:|---:|
 | `simplify` | 2,217.2 | 611.85 | 4.76 |
@@ -279,6 +281,8 @@ python3 tools/ci/theorem_times.py profile-2.gz --proofs proofs-2.json.gz
 
 The report ranks theorem commands by sampled processor time. Without `--proofs` it ranks by elapsed command time. Each action includes the time waiting for Bazel resources, running the command and handling its files. A zero in the wait column means the profile recorded no such wait. The reader counts an action only if it can match a single subprocess on the same thread inside that action. A short command can fall between samples. An incomplete profile can omit entire actions. An archive lookup can run a command too, so check which proofs were taken before comparing fresh work.
 
+If Bazel’s system CPU counter covers the commands at one-second intervals, the report estimates how many cores were busy while those commands ran. It treats each timestamp as the start of a second and includes that sample if the midpoint falls inside any matched command. Each sample counts once. The counter includes Bazel and other processes in the environment it measures. Use the per-command CPU samples to rank individual commands.
+
 Run a named test on a commit with timing support. Use `--define=checked=off` for fresh proofs. A trial that keeps timed proofs uses separate archives so they do not displace ordinary proofs. Read the log from the root of the checkout, replacing `RUN` with the run number.
 
 ```sh
@@ -367,6 +371,14 @@ Of the 887 s in tasks, 696 s went to entries called `holder`. These can include 
 | Other modules | 342 s | 248 s | 590 s |
 
 The `needs` modules accounted for 49% of the combined time. Within that row, names ending in `-lemma` took 1,091 s, including 620 s preparing and checking terms. The biggest cost depends on the crate. In `proof_terms`, 650 of 835 worker seconds went to `needs`. In `x64_backend`, 348 of 437 went to generated answers. In `simplify`, those two groups took 397 s and 350 s respectively.
+
+Here are the largest groups for the three most expensive targets from [part 2](https://github.com/bmarti44/rattled/actions/runs/52768169404/job/163330411153). The table uses worker time from the nine-crate trial, which ran before the direct answers below. The compiler generates `answers`. The crate supplies `proofs`. Each `needs.lemma` combines results for one function.
+
+| Crate | Largest group | Second | Third |
+|---|---|---|---|
+| `simplify` | `answers` 350 s | `needs.lemma` 197 s | `proofs` 169 s |
+| `proof_terms` | `needs.lemma` 251 s | `needs.callee` 140 s | `needs.cuts` 102 s |
+| `resolve` | `proofs` 220 s | `needs.lemma` 157 s | `answers` 96 s |
 
 The build took 39 min 11 s with tracing and 37 min 30 s without it. Each build used its own Bazel output directory. The profiles show that all nine theorem commands ran in each build. The compiler and all 54 output hashes matched. These runs used the same proof sources.
 
