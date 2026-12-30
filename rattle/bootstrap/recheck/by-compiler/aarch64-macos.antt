@@ -5,10 +5,8 @@
 -- of them meets it. `Compiles` is what `verified` claims of its output, by `../claims/verified.antt`.
 
 from Build.Crates use value as crates
+from Build.Execution use IsCompiledFrom, MeetsClaim, correct_meets_claim
 from Build.Main use limits, main
-from MacosProcess.Claim use MeetsClaim
-from MacosProcess.Proofs.Claim use executable_meets_claim
-from MacosProcess.Theorem use IsCompiledFrom
 from Prim.Native.Nat use ℕ
 from Rattle.codegen.specs.Closed use IsClosed
 from Rattle.codegen.specs.Crate use Crate
@@ -77,7 +75,7 @@ result _ claim same verified =
       let of_these : IsCompiledIf config limits main crates output =
         subst (λ these. IsCompiledIf config limits main these output) are_these of_mir in
       let closed = correct_is_closed limits macos_calls crates moved.typed moved.loads in
-      (config, compiled.is_usual, executable_meets_claim moved output (of_these closed (has_main refl moved.correct))))
+      (config, compiled.is_usual, correct_meets_claim moved.correct output (of_these closed (has_main refl moved.correct))))
 
 pub for_each_input : (a b : Inputs → Claim {0, 0}) → ((inputs : Inputs) → a inputs ≡ b inputs) → a ≡ b
 for_each_input _ _ = fun_ext
