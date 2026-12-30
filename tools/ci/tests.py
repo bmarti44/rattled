@@ -382,7 +382,7 @@ def main(part, parts, *words):
     try:
         watch = proof_costs.Watch(RATTLE) if part != "rest" else None
     except (OSError, RuntimeError) as error:
-        print(f"Can't start timing the proofs: {error!r}")
+        print(f"Can't start timing the compiler: {error!r}")
         watch = None
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
