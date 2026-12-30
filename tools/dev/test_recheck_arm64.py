@@ -1,0 +1,131 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise the release recheck's choice of tools, targets, proofs and program, without a real compiler."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "ci/recheck-arm64"
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def script(path, text):
+    write(path, "#!/usr/bin/env bash\nset -euo pipefail\n" + text)
+    path.chmod(0o755)
+
+
+def archive(path, files):
+    with tempfile.TemporaryDirectory() as folder:
+        for name, text in files.items():
+            write(Path(folder) / name, text)
+        data = subprocess.check_output(["tar", "-C", folder, "-cf", "-", *files])
+    path.write_bytes(subprocess.check_output(["zstd", "-qc"], input=data))
+
+
+@unittest.skipUnless(all(shutil.which(tool) for tool in ("nproc", "sha256sum", "zstd")), "GitHub's machines have all three")
+class Recheck(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        tool = self.root / "tools/ci" / SCRIPT.name
+        tool.parent.mkdir(parents=True)
+        shutil.copy(SCRIPT, tool)
+        self.proofs = self.root / "proofs"
+        self.proofs.mkdir()
+        archive(
+            self.root / "tools.tar.zst", {"listing": "listing", "cargo/release/antt": "antt", "cargo/release/antt-core": "core"}
+        )
+        script(
+            self.root / "bazelisk",
+            """
+if [ "$1" = build ]; then
+  [ "${!#}" = //compiler/cli/source-hash:source ]
+  mkdir -p bazel-bin/compiler/cli/source-hash/src
+  echo actual > bazel-bin/compiler/cli/source-hash/src/lib.rt
+fi
+""",
+        )
+        here = self.root / "rattle/bootstrap/recheck"
+        script(
+            here / "for-target.sh",
+            """
+mkdir -p "$3/rattle/bootstrap"
+cp -R bootstrap/recheck "$3/rattle/bootstrap"
+echo "$1:$2:$4" > "$3/rattle/layout"
+echo 'generate_sources() { mkdir -p build/compiler/cli/source-hash/src; }' > "$3/rattle/bootstrap/steps.sh"
+""",
+        )
+        script(
+            here / "mir.sh",
+            """
+cd "$(dirname "$0")/../.."
+[ "$(cat "$1")" = listing ]
+if [ "${2##*/}" = verified ]; then [ "$(cat build/compiler/cli/source-hash/src/lib.rt)" = actual ]; fi
+echo "$(cat layout):$2"
+""",
+        )
+        both = """
+[ "$(cat "$ANTT")" = antt ] && [ "$(cat "$ANTT_CORE")" = core ] || exit 3
+[ "$KERNEL" = both ]
+[ "$RUN_UNDER" = '' ]
+"""
+        script(
+            here / "by-compiler/compiler.sh",
+            both
+            + """
+[ "$(cat "$MIR")" = "$1:linux:plain:targets/$1/verified" ]
+[ "$(cat "$3")" = "$1:verified:theorem" ]
+[ "$(cat "$4")" = "$1:verified:verdict" ]
+mkdir -p "$2"
+echo "$1" > "$2/verified"
+""",
+        )
+        script(
+            here / "by-compiler/recheck.sh",
+            both
+            + """
+[ "$2" = cat ]
+[ "$(cat "$MIR")" = "$1:${1#*-}:plain:tests/programs/cat" ]
+[ "$(cat "$4")" = "$1:cat:theorem" ]
+[ "$(cat "$5")" = "$1:cat:verdict" ]
+cmp "$COMPILER/verified" "$SAME_AS"
+cp "$SAME_AS" "$3"
+""",
+        )
+
+    def check(self, target):
+        return subprocess.run(
+            ["bash", f"tools/ci/{SCRIPT.name}", "check", target, "proofs", "tools.tar.zst"],
+            cwd=self.root,
+            env={**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}"},
+            text=True,
+            capture_output=True,
+        )
+
+    def test_each_target_needs_its_own_proofs_and_matching_program(self):
+        for target in ("aarch64-macos", "aarch64-linux"):
+            for name in ("verified", "cat"):
+                files = {f"{i}-{part}": f"{target}:{name}:{part}" for i, part in enumerate(("theorem", "verdict"))}
+                archive(self.proofs / f"{name}.tar.zst", files)
+            program = self.proofs / "cat"
+            write(program, f"{target}\n")
+            done = self.check(target)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            made = self.root / "rattle/build" / target / "cat"
+            self.assertEqual(made.read_bytes(), program.read_bytes())
+            made.unlink()
+            write(program, "different\n")
+            self.assertNotEqual(self.check(target).returncode, 0)
+            self.assertFalse(made.exists())
+            other = "aarch64-linux" if target.endswith("macos") else "aarch64-macos"
+            write(program, f"{other}\n")
+            self.assertNotEqual(self.check(other).returncode, 0)
