@@ -68,7 +68,7 @@ class Watch:
                 continue
             if "--output" in words[:-1]:
                 step = (words[words.index("--output") + 1], words[1], process.name, numbers[19])  # when it started
-                self.found[step] = (int(numbers[11]) + int(numbers[12])) / os.sysconf("SC_CLK_TCK")
+                self.found[step] = int(numbers[11]) + int(numbers[12])
                 if step not in self.places:
                     self.places[step] = test_of(process)
                     self.others[step] = [name for word, name in zip(words, words[1:]) if word == "--output"][1:]
@@ -79,12 +79,17 @@ class Watch:
         try:
             began = time.monotonic()
             steps, tests, together = {}, {}, {}
-            for step, seconds in self.found.items():
+            for step, ticks in self.found.items():
                 test, (output, kind, *_) = self.places[step], step
                 times, name = (tests.setdefault(test, {}), kind) if test else (steps, output)
-                times[name] = round(times.get(name, 0) + seconds, 1)
+                times[name] = times.get(name, 0) + ticks
                 if self.others[step] and not test:
                     together[output] = self.others[step]
+            # Many short checks by one test can each take less than half a tenth of a second.
+            second = os.sysconf("SC_CLK_TCK")
+            for times in (steps, *tests.values()):
+                for name, ticks in times.items():
+                    times[name] = round(ticks / second, 1)
             content = {"processors": os.cpu_count(), "kinds": kinds(events), "steps": steps, "together": together, "tests": tests}
             said = "nothing"
             if with_files:

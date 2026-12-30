@@ -2529,6 +2529,8 @@ esac
                 (11, "rattle", "a.contracts", 300, "A=1", f"/execroot/_main{scratch}/verdict/execroot"),
                 (12, "rattle", shared, 400, "A=1", "/execroot/_main"),
                 (13, "rattle", shared.replace("a.", "b."), 500, "TEST_TARGET=//a:c_test", "/"),
+                (14, "rattle", "d.contracts", 4, "TEST_TARGET=//a:b_test", "/"),
+                (15, "rattle", "e.contracts", 4, "TEST_TARGET=//a:b_test", "/"),
             ):
                 (proc / str(process)).mkdir(parents=True)
                 (proc / str(process) / "comm").write_text(name + "\n")
@@ -2553,7 +2555,7 @@ esac
             second = os.sysconf("SC_CLK_TCK")
             self.assertEqual(found["steps"], {"a.contracts": round(150 / second, 1), "a.verdict": round(400 / second, 1)})
             self.assertEqual(found["together"], {"a.verdict": ["a.baseline.verdict", "a.o3.verdict"]})
-            in_tests = {"//a:b_test": {"contracts": round(200 / second, 1)}, scratch: {"contracts": round(300 / second, 1)}}
+            in_tests = {"//a:b_test": {"contracts": round(208 / second, 1)}, scratch: {"contracts": round(300 / second, 1)}}
             in_tests["//a:c_test"] = {"contracts": round(500 / second, 1)}
             self.assertEqual(found["tests"], in_tests)
             self.assertEqual(found["kinds"], {"RattleContracts": [2, 3.8], "Other": [1, None]})
