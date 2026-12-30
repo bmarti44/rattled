@@ -10,7 +10,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Compiling {𝓁} ⦃this_target : ThisTarget⦄ where
 from LinuxProcess.Theorem use IsCompiledFrom
+from LinuxThreads.Proofs.Claim use IsCompiledFrom as WithThreads
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.codegen.specs.Closed use IsClosed
 from Rattle.codegen.specs.Crate use Crate
 from Rattle.codegen.specs.Formats.Unit use format as crate_format
@@ -26,7 +28,7 @@ from RattleBehavior.Budget use RuntimeConfig
 from RattleLanguage.Limits use CompilationConfig
 from RattleLanguage.Syntax use Function
 from RattleTableAssembly.Reserve use stack_reserve
-from std.Bool use false
+from std.Bool use cond, false
 from std.List use List, map
 from std.Option use some
 from std.Path use ◌≡◌
@@ -50,8 +52,9 @@ pub record Compiles (input output : List ℕ) : Type 0 where
   pub config : RuntimeConfig
   pub is_usual : IsUsual config
   -- If the MIR has a `main` and all that it names, and never faults, the executable does only what it allows.
+  -- The assembler's load order selects the theorem. The ordered one covers every thread.
   pub is_compiled :
       let program = program_of limits (map code_of crates) in
       IsClosed program
       → (f : Function) × (program.functions main ≡ some f)
-      → IsCompiledFrom config program main output
+      → cond ORDERS_LOADS (WithThreads config program main output) (IsCompiledFrom config program main output)

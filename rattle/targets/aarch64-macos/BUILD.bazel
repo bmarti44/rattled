@@ -40,6 +40,7 @@ test_suite(
     name = "ordered_proofs",
     tests = [
         "//targets/aarch64-macos/program:macos_program_test",
+        "//targets/aarch64-macos/verified:verified_verdict_test",
     ],
 )
 
