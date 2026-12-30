@@ -6,22 +6,29 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pinned
+
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 LARGE = "//compiler/resolve:resolve"
-TARGETS = f"{LARGE} {LARGE}.tests //compiler/base/memo //library/core"
+CORE = "//library/core:core"
+TARGETS = f"{LARGE} {LARGE}.tests {LARGE}_verdict //compiler/base/memo {CORE} //tests/library/whole"
 
 
 def check(mode):
-    command = ["bazelisk", "aquery", "--noshow_progress", "--output=jsonproto", "--include_commandline=false"]
+    command = [pinned.path("bazelisk"), "aquery", "--noshow_progress", "--output=jsonproto", "--include_commandline=false"]
     command += [f"--define=checked={mode}", f'inputs("bazel/checked[.]sh$", set({TARGETS}))']
     graph = json.loads(subprocess.check_output(command, cwd=RATTLE))
     labels = {target["id"]: target["label"] for target in graph.get("targets", [])}
     steps = [(labels[action["targetId"]], action["mnemonic"]) for action in graph.get("actions", [])]
-    library = [kind for label, kind in steps if label == "//library/core:core"]
-    compiler = [step for step in steps if step[0].startswith("//compiler/")]
-    expected = [(LARGE, "RattleTheorem")] if mode == "keep" else []
-    if compiler != expected or bool(library) != (mode != "off"):
-        sys.exit(f"error: checked={mode} expected {expected} for compiler crates. All steps using checked.sh: {steps}")
+    expected = []
+    if mode == "take":
+        expected = [(CORE, "RattleTake")] * 3
+    elif mode in ("record", "keep"):
+        expected = [(CORE, "Rattle" + kind) for kind in ("Contracts", "Theorem", "Typing")]
+    if mode == "keep":
+        expected.append((LARGE, "RattleTheorem"))
+    if sorted(steps) != sorted(expected):
+        sys.exit(f"error: checked={mode} expected {expected} to use checked.sh, got {steps}")
     print(f"checked={mode} uses checked.sh for {steps}")
 
 
