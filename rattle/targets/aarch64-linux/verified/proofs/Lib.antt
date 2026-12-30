@@ -10,18 +10,26 @@ pub mod Main
 pub mod Streams
 from Prim.Native.Nat use ℕ
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.codegen.specs.Crate use Crate
 from Rattle.codegen.specs.Merged use code_of
 from Rattle.encoding.specs.File use read_file
 from Rattle.linux_program.specs.Lemmas.Theorem use is-compiled
+from Rattle.linux_program.specs.Lemmas.WithThreads use is-compiled-with-threads
 from Rattle.plain_build.specs.Builds use Builds
 use Rattle.verified.crate.needs {𝓁} as goal
 from Rattle.verified.specs.Compiling {𝓁} use Compiles, IsUsual, mir_file
 from RattleBehavior.Budget use RuntimeConfig
 from RattleLanguage.Limits use CompilationConfig
+from std.Bool use Bool, cond, false, true
 from std.List use List, map
 from std.Option use some
 from std.Path use refl, sym, ◌≡◌
+
+by_order : {one many : Type 0} → (ordered : Bool)
+    → (ordered ≡ false → one) → (ordered ≡ true → many) → cond ordered many one
+by_order false plain _ = plain refl
+by_order true _ threaded = threaded refl
 
 -- The loader of ARM64 Linux takes the linker's file as it is.
 compiles : {input output hints : List ℕ} {limits : CompilationConfig} {main : ℕ} {crates : List Crate}
@@ -38,7 +46,9 @@ compiles {hints} {limits} {main} {crates} {config} is_mir is_usual built = recor
   is_mir = is_mir;
   config = config;
   is_usual = is_usual;
-  is_compiled = λ closed has_main. is-compiled built closed refl refl has_main;
+  is_compiled = λ closed has_main. by_order ORDERS_LOADS
+      (λ plain. is-compiled built closed plain refl has_main)
+      (λ ordered. is-compiled-with-threads built closed ordered refl);
 }
 
 pub back-run-returns : goal.back-run-returns-goal

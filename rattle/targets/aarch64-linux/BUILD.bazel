@@ -57,6 +57,7 @@ test_suite(
         "//targets/aarch64-linux/serving:linux_serving_test",
         "//targets/aarch64-linux/thread_calls:linux_thread_calls_test",
         "//targets/aarch64-linux/threads:linux_threads_test",
+        "//targets/aarch64-linux/verified:verified_verdict_test",
         "//targets/cpu/arm64/instructions:arm64_instructions_test",
         "//targets/cpu/arm64/theory:arm64_theory_test",
     ],
