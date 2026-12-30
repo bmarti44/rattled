@@ -24,11 +24,14 @@ names=$(cut -d'"' -f2 <<< "$libraries" | sort -u | paste -sd'|')
 
 # library NAME SOURCES: it mounts the crates before it, and the libraries that its files name.
 library() {
-  local named
+  local named entries
   named=$(grep -RhoE "\b($names)\.[A-Z]" "$2" | sed 's/..$//' | sort -u || :)
   mkdir -p "$out/$1"
-  printf '{"name": "%s", "src": "%s", "mounts": {\n%s%s}, "native-extensions": ["nat", "char", "string"]}\n' "$1" "$2" \
-    "$(for it in $named; do grep "^\"$it\"" <<< "$libraries" || :; done)" "$below" > "$out/$1/antt-project.json"
+  # A claim that cites just the logic has no crate after the last library.
+  entries=$(for it in $named; do grep "^\"$it\"" <<< "$libraries" || :; done)
+  entries+=$below
+  printf '{"name": "%s", "src": "%s", "mounts": {\n%s}, "native-extensions": ["nat", "char", "string"]}\n' "$1" "$2" \
+    "${entries%,}" > "$out/$1/antt-project.json"
 }
 
 # crate_library CRATE PART: its sources are in place already.
@@ -55,11 +58,10 @@ while read -r crate folder; do
   [ ! -d "$root/$folder/lemmas" ] || cp -rLT "$root/$folder/lemmas" "$out/Rattle-$crate-specs/src/Lemmas"
   crate_library "$crate" specs
   written "$crate" crate-declarations
-done < <(tac "$cited" | grep -v '^#')
+done < <(tac "$cited" | sed '/^#/d')
 
 mkdir -p "$out/Claim/src"
 cp "$here/claims/$1.antt" "$out/Claim/src/Wanted.antt"
 printf 'pub mod Wanted\npub mod All\n' > "$out/Claim/src/Lib.antt"
 echo 'use Claim.Wanted' > "$out/Claim/src/All.antt"
-below=${below%,}
 library Claim "$out/Claim/src"
