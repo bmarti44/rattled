@@ -4,6 +4,7 @@
 
 import contextlib
 import io
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -41,6 +42,16 @@ class Timings(unittest.TestCase):
         out, bad = proof_times.report(rows)
         self.assertEqual(bad, 0)
         self.assertEqual([line.split()[-1] for line in out[2:]], [f"m{i}" for i in range(19, 9, -1)])
+
+    def test_non_text_in_a_diagnostic(self):
+        ran = subprocess.run(
+            [sys.executable, "-X", "utf8", proof_times.__file__],
+            input=b"\xff\n[step] rattle-time-v1 core theorem.assemble 1234567\n",
+            capture_output=True,
+            check=True,
+        )
+        self.assertIn(b"1.235  theorem.assemble  core", ran.stdout)
+        self.assertEqual(ran.stderr, b"")
 
     def test_corrupt_or_empty_log(self):
         for ending in ("", "\n", "\t", "\r\n"):

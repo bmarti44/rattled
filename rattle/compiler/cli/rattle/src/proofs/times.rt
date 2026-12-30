@@ -16,7 +16,7 @@ impl<'a> Times<'a> {
     #[never_panics]
     #[unconfined]
     pub(super) fn start(krate: &'a str) -> Self {
-        if !matches!(std::env::var("RATTLED_PROOF_TIMES"), Ok(it) if it == "1") {
+        if !matches!(std::env::var_bytes(b"RATTLED_PROOF_TIMES"), Some(it) if it == "1".as_bytes()) {
             return Self { name: "-", began: None };
         }
         let plain = !krate.is_empty()

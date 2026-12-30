@@ -95,4 +95,6 @@ def main(lines):
 
 
 if __name__ == "__main__":
+    # A failed build can include arbitrary bytes in diagnostics outside the timing rows.
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main(sys.stdin))
