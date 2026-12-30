@@ -601,8 +601,32 @@ def kind_of(reason):
     return next(kind for kind, (pattern, _) in KINDS.items() if re.search(pattern, reason))
 
 
+def exhausted_range(source, ours, rust):
+    """RT24. Only into_inner's endpoints after the last value are unspecified. Check every line in both traces."""
+    match = re.search(r"^let mut x = \(([1-9][0-9]{0,2})\.\.=\1u8\);", source, re.MULTILINE)
+    if not match or (value := int(match[1])) > 255:
+        return False
+    # The generator also tests the first method in a dead branch. Require both calls in the live code.
+    rival = "trait Rival: Drop { fn unused(&mut self) -> u16 { 777 } }"
+    back = f"{rival} let mut r = x.next_back();"
+    show = "show(&Probe(&r).is_reference()); show(&r);"
+    body = (
+        f"let mut x = ({value}..={value}u8); if false {{ {back} return; }} "
+        f"{{ {back} {show} drain(r); }} {{ {rival} let mut r = x.into_inner(); {show} }}"
+    )
+    if "pub fn run() { " + body + " } }" not in " ".join(source.split()):
+        return False
+
+    def trace(end):
+        return f"returned 0\nfalse: bool\nSome({value}): Option<u8>\n{value}: u8\nfalse: bool\n({value}, {end}): (u8, u8)\n0 live\n"
+
+    return ours == trace(value) and rust == trace(value - 1)
+
+
 def explain(source, first, second):
     """The standing rows of known problems that explain all of the difference between two outputs, or nothing."""
+    if "RT24" in STANDING and exhausted_range(source, first, second):
+        return "RT24"
     if "RT11" in STANDING and drops_before_guard(source, first, second):
         return "RT11"
     closures = set(re.findall(r"\b(?:key|called)\((\d+),", source))
