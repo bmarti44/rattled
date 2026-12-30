@@ -644,7 +644,7 @@ class Scripts(unittest.TestCase):
                 self.assertEqual(projects.why_again({**project, "patch": "e"}, kept, made), "another patch")
                 self.assertEqual(projects.why_again({**project, "repository": "x/z"}, kept, made), "nothing is kept")
                 self.assertEqual(projects.why_again(project, kept, {**made, "script": "3"}), "another script")
-                self.assertEqual(projects.parts(2, kept), [[(0, project)], []])
+                self.assertEqual(projects.parts(2, kept, made), [[(0, project)], []])
                 # A later failure takes nothing away, but another commit's results replace these.
                 for commit, passed in ("c", {**first, **bad}), ("d", bad):
                     Path(folder, "run/0.json").write_text(json.dumps({**result, "commit": commit, "upstream": passed}))
@@ -1057,7 +1057,26 @@ class Scripts(unittest.TestCase):
         self.assertEqual(found[projects.TWICE], {"status": "DONE"})
         self.assertNotIn("bazelisk test", found)
 
-    def test_the_serial_projects_count_in_the_script_identity(self):
+    def test_the_groups_count_the_time_of_upstream_builds_that_run_again(self):
+        listed = [{"repository": name, "commit": "a"} for name in ("a/a", "b/b", "c/c")]
+        made = {"script": "one"}
+        kept = {
+            item["repository"]: {"commit": "a", "whole": True, "seconds": seconds}
+            for item, seconds in zip(listed, ([40, 1], [1, 20], [1, 15]))
+        }
+        before = {"made from": made, "projects": kept}
+
+        def divided(now=made, fresh=False):
+            return [[n for n, _ in group] for group in projects.parts(2, before, now, fresh)]
+
+        with mock.patch.object(projects, "listed", return_value=listed):
+            self.assertEqual(divided(), [[1], [2, 0]])
+            self.assertEqual(divided(fresh=True), [[0], [1, 2]])
+            self.assertEqual(divided({"script": "two"}), [[0], [1, 2]])
+            listed[0]["commit"] = "b"
+            self.assertEqual(divided(), [[0], [1, 2]])
+
+    def test_what_counts_in_the_upstream_script_identity(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, USE_BAZEL_VERSION="9"):
             tree = Path(folder)
             (tree / ".git").mkdir()
@@ -1065,12 +1084,16 @@ class Scripts(unittest.TestCase):
             (tree / "rattle/build").mkdir(parents=True)
             (tree / "rattle/build/rattle").write_bytes(b"compiler")
             before = projects.made_from(tree)
-            with mock.patch.object(projects, "SERIAL", ("x/y",)):
-                after = projects.made_from(tree)
-            with mock.patch.object(projects, "build_unknown", projects.build):
-                with_another_query = projects.made_from(tree)
-        self.assertNotEqual(before["script"], after["script"])
-        self.assertNotEqual(before["script"], with_another_query["script"])
+            for name, other in (
+                ("SERIAL", ("x/y",)),
+                ("build_unknown", projects.build),
+                ("patch", projects.fetch),
+                ("note_not_run", projects.fetch),
+                ("NOT_RUN", "left out"),
+                ("BROKE_OFF", 99),
+            ):
+                with self.subTest(name=name), mock.patch.object(projects, name, other):
+                    self.assertNotEqual(before["script"], projects.made_from(tree)["script"])
 
     def test_what_was_killed_has_a_second_build(self):
         killed, left = "failed: (Killed)", "failed: (Exit 1)"
