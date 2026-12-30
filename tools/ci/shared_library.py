@@ -27,6 +27,12 @@ MAKER = 4
 RATTLE = kept_proofs.RATTLE
 FOLDER = "build/shared-library"
 STOP = "library-disagreement"
+STOPS = [STOP] + [f"disagreement-aarch64-{system}-{loads}" for system in ("linux", "macos") for loads in ("plain", "ordered")]
+
+
+def last_disagreement():
+    """These notices live longer than the proofs. If any list is unavailable, use no earlier proof."""
+    return max((item["created_at"] for notice in STOPS for item in earlier.artifacts(notice)), default="")
 
 
 def name():
@@ -47,7 +53,7 @@ def in_main(commit):
     return data["merge_base_commit"]["sha"] == commit
 
 
-def complete(run):
+def complete(run, numbers=None):
     """Even on main a run of named targets can be green. Only 'all tests' counts."""
     if run["head_repository_id"] != run["repository_id"]:
         return False
@@ -61,6 +67,7 @@ def complete(run):
         and info["head_branch"] == run["head_branch"]
         and info["conclusion"] == "success"
         and info["run_attempt"] == 1
+        and (numbers is None or info["run_number"] in numbers)
     ):
         return False
     jobs = json.loads(earlier.get(path + "/jobs?per_page=100"))["jobs"]
@@ -73,8 +80,7 @@ def find():
         copies = earlier.artifacts(name())
         if not copies:
             return
-        # These notices live longer than the proofs. If the list is unavailable, use nothing.
-        after = max((item["created_at"] for item in earlier.artifacts(STOP)), default="")
+        after = last_disagreement()
         # Reserve lookups for main after a busy day of branch runs. Skip stale and overlarge copies before counting.
         recent = [item for item in copies if item["created_at"] > after and item["size_in_bytes"] <= kept_proofs.MOST_BYTES]
         others = sorted(recent[8:], key=lambda item: item["workflow_run"]["head_branch"] != "main")
@@ -125,12 +131,16 @@ def get():
     output("checked", "share")
 
 
-def digest(file):
+def digest_stream(stream):
     total = hashlib.sha256()
-    with file.open("rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            total.update(block)
+    for block in iter(lambda: stream.read(1 << 20), b""):
+        total.update(block)
     return total.hexdigest()
+
+
+def digest(file):
+    with file.open("rb") as stream:
+        return digest_stream(stream)
 
 
 def record(folder, fresh):

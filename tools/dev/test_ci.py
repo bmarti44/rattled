@@ -1601,13 +1601,19 @@ esac
             changed = {"RATTLE": Path(folder), "COMPILERS": (), "LONG": (), "NEED_MODULES": set(), "features": set}
             changed["compilers_below"] = lambda _: []
             changed["all_targets"] = lambda _: {rule["name"]: rule}
-            for part, named in ((1, []), (1, [rule["name"]]), ("rest", [rule["name"]])):
+            for part, named, wanted in (
+                (1, [], []),
+                (1, [rule["name"]], ["--define=checked=keep"]),
+                ("rest", [rule["name"]], []),
+                (1, ["--define=checked=targets", rule["name"]], ["--define=checked=targets"]),
+            ):
                 run = mock.Mock(return_value=mock.Mock(returncode=0))
                 patches = mock.patch.multiple(tests, **changed), mock.patch.object(tests.subprocess, "run", run)
                 with patches[0], patches[1], contextlib.redirect_stdout(io.StringIO()):
                     tests.main(part, 1, *named)
                 self.assertEqual("--//bazel:antt=//:build/antt" in run.call_args.args[0], bool(named))
-                self.assertEqual("--define=checked=keep" in run.call_args.args[0], part == 1 and bool(named))
+                modes = [arg for arg in run.call_args.args[0] if arg.startswith("--define=checked=")]
+                self.assertEqual(modes, wanted)
                 costs = Path(f"proofs-{part}.json.gz")
                 self.assertEqual(costs.exists(), part == 1)
                 if costs.exists():
