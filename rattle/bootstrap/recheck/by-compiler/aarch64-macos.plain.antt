@@ -1,0 +1,7 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a file from the compiler for aarch64-macos with plain loads has to meet.
+pub from MacosProcess.Claim use MeetsClaim
+pub from MacosProcess.Proofs.Claim use correct_meets_claim
+pub from MacosProcess.Theorem use IsCompiledFrom

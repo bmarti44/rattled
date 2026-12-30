@@ -2,7 +2,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# compiler.sh TARGET FOLDER CACHE...: makes the compiler that writes for this target, with only antt, from the caches of its
+# compiler.sh [--ordered] TARGET FOLDER CACHE...: makes the compiler that writes for this target, with only antt, from the caches of its
 # proof.
 #
 # The compiler runs on x86-64 Linux. FOLDER gets `verified`, its SHA-256, and what its claim says of an output, by hashes, for
@@ -16,6 +16,11 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 here=$(realpath "$(dirname "$(realpath "$0")")/..") root=$(realpath "$here/../..")
+loads=plain
+if [ "$1" = --ordered ]; then
+  loads=ordered
+  shift
+fi
 target_name=$1 program=verified caches=()
 mkdir -p "$2"
 made=$(realpath "$2")
@@ -28,7 +33,7 @@ source "$here/session.sh"
 prepare
 work=${WORK:-$(mktemp -d)}
 
-"$here/for-target.sh" "$target_name" linux "$work/laid"
+"$here/for-target.sh" "$target_name" linux "$work/laid" "$loads"
 tree=$work/laid/rattle
 
 echo "the compiler's claim, from source" >&2
@@ -84,4 +89,4 @@ cd "$work/proof"
 compiles_of "$made/verified.compiles" claim.cache
 (cd "$made" && sha256sum verified > verified.sha256)
 cat "$made/verified.sha256"
-echo "$output meets $here/claims/verified.antt, as a compiler for $target_name"
+echo "$output meets $here/claims/verified.antt, as a compiler for $target_name with $loads loads"

@@ -1,0 +1,6 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a file from the compiler for aarch64-linux with ordered loads has to meet.
+pub from LinuxThreads.Claim use MeetsClaim
+pub from LinuxThreads.Proofs.Claim use IsCompiledFrom, correct_meets_claim

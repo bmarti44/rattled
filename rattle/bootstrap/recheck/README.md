@@ -44,7 +44,9 @@ Step 3 takes as long as stage 1. With `KERNEL=both`, the last step takes 25 minu
 
 ## Programs for macOS and ARM64 Linux
 
-The small backend writes only for x86-64 Linux, so [`by-compiler/`](by-compiler) takes a proved compiler between. It is `verified` with the target's parts, runs on x86-64 Linux and writes for that target. The scripts take the target as an argument, `aarch64-macos` or `aarch64-linux`. They can't recheck a program that can start a thread: its verdict is by a compiler with ordered loads, and no small compiler with those is proved yet.
+The small backend writes only for x86-64 Linux, so [`by-compiler/`](by-compiler) takes a proved compiler between. It is `verified` with the target's parts, runs on x86-64 Linux and writes for that target. The scripts take the target as an argument, `aarch64-macos` or `aarch64-linux`.
+
+For programs that can start threads, pass `--ordered` before the target to **both** scripts. Give them the proofs and MIR of the corresponding builds with `--define=loads=ordered`. For instance, [counter](claims/counter.antt) claims no IO, no panic, termination under the usual assumptions and status 200 on exit. It needs the compiler for ordered loads. The default remains plain. Keep the two compilers in separate folders. A mismatch in the compiler claim stops the recheck.
 
 1. `by-compiler/compiler.sh TARGET` makes it from the caches of its proof. In one session AnTT shows that its claim is proved of its MIR. In another it shows that what the small backend makes of that MIR meets every claim that is proved of it. The two have different libraries `RattleTarget`, so they can't be one. [`Joint.antt`](Joint.antt) is the statement that passes between them, and it has to have the same content hashes in both, with all that it mentions.
 2. `by-compiler/recheck.sh TARGET` checks a program's proof as `recheck.sh` does. Then it runs that compiler on the file `cut.mir`, whose MIR was checked, and prints the SHA-256 of what it made. That has to be, byte for byte, the executable that `rattle` made with the verdict, which `SAME_AS` names. `by-compiler/TARGET.antt`, such as [`aarch64-macos.antt`](by-compiler/aarch64-macos.antt), says why that file meets the claim. It stops if the compiler was proved for another meaning of its own claim.
@@ -86,7 +88,7 @@ For [another target](#programs-for-macos-and-arm64-linux) also:
 - That `IsProved` in `Joint.antt` has the same content hashes in both sessions of `compiler.sh`. Otherwise the first could prove less than the second takes from it, and nothing would say that the compiler keeps its claim.
 - That `Compiles` has the same content hashes in `compiler.sh` and in `recheck.sh`. Otherwise the compiler could be proved for another meaning of a right file, such as another target's, than the one that `by-compiler/TARGET.antt` uses.
 - AnTT's content hashes, for both comparisons.
-- `by-compiler/TARGET.antt`, `by-compiler/Proved.antt` and `ForEachClaim.antt`, as `Result.antt` for x86-64 Linux, and `for-target.sh` among the scripts.
+- `by-compiler/TARGET.antt`, its choice of `TARGET.plain.antt` or `TARGET.ordered.antt` for the process theorem, `by-compiler/Proved.antt` and `ForEachClaim.antt`, as `Result.antt` for x86-64 Linux, and `for-target.sh` among the scripts.
 
 ## What a compiler's claim leaves out
 

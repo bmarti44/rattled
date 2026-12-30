@@ -7,10 +7,8 @@
 -- `Compiles` is what `verified` claims of its output, by `../claims/verified.antt`.
 
 from Build.Crates use value as crates
+from Build.Execution use IsCompiledFrom, MeetsClaim, correct_meets_claim
 from Build.Main use limits, main
-from LinuxProcess.Claim use MeetsClaim
-from LinuxProcess.Proofs.Claim use correct_meets_claim
-from LinuxProcess.Theorem use IsCompiledFrom
 from Prim.Native.Nat use ℕ
 from Rattle.codegen.specs.Closed use IsClosed
 from Rattle.codegen.specs.Crate use Crate
