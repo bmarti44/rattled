@@ -362,6 +362,28 @@ refuses "--watch can't prove yet" timeout 60 rattle-run --watch --output built h
 refuses "--session-memory needs --watch" rattle-run --unproved --session-memory 1 hello.rt
 refuses "usage: rattle-run" timeout 60 rattle-run --unproved --watch --output built --session-memory
 
+if [ "$(uname -s)" = Darwin ]; then
+  # The Mac links only what the program reaches. A change of caller can make a definition necessary.
+  cat > several/low/lib.rt << 'END'
+#![allow(unproved_code)]
+pub fn one() -> u8 { 4 }
+unsafe extern "Rattle" { pub safe fn missing() -> u8; }
+#[inline(never)] pub fn calls_missing() -> u8 { missing() }
+END
+  session --disk-cache=off
+  answers 1 "built, not proved"
+  runs 9 "" "" ./built
+  cp several/src/main.rt original.rt
+  echo 'fn main() -> u8 { middle::two() + low::calls_missing() }' > saved && mv saved several/src/main.rt
+  answers 2 failed
+  if [ -e built ] || ! grep -q 'no object defines .*missing' said; then fails "--watch: expected a missing definition"; fi
+  mv original.rt several/src/main.rt
+  answers 3 "built, not proved"
+  ends TERM 143
+  runs 9 "" "" ./built
+  /usr/bin/codesign --verify --strict built > out 2> err || fails "--watch: the signature after repairing a link"
+fi
+
 # A proved program says nothing itself when it ends so.
 cat > deep.rt << 'END'
 fn descend(above: &u8) -> u8 {
