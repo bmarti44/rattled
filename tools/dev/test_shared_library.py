@@ -69,6 +69,7 @@ class SharedLibrary(unittest.TestCase):
             self.assertFalse(complete(origin={**RUN, **change}))
         for change in (
             {"path": ".github/workflows/release.yml"},
+            {"path": None},
             {"head_branch": "work"},
             {"head_sha": "e" * 40},
             {"event": "pull_request"},
@@ -236,8 +237,8 @@ class SharedLibrary(unittest.TestCase):
 
     def test_an_unreadable_report_cannot_hide_a_disagreement(self):
         Path("library-1.json").write_text("{")
-        Path("library-2.json").write_text('{"core":["input","different"]}')
-        Path("library-4.json").write_text('{"core":["input","fresh"]}')
+        Path("library-2.json").write_text(json.dumps({"core": [KEY, "e" * 64]}))
+        Path("library-4.json").write_text(json.dumps({"core": [KEY, KEY]}))
         notice = Path(library.STOP + ".txt")
         with self.assertRaisesRegex(ValueError, "part 2 took core"):
             library.compare(".")
@@ -247,6 +248,22 @@ class SharedLibrary(unittest.TestCase):
         with self.assertRaises(json.JSONDecodeError):
             library.compare(".")
         self.assertFalse(notice.exists())
+
+    def test_bad_hash_pairs_do_not_count_as_evidence(self):
+        good = [KEY, KEY]
+        for part in (1, 4):
+            for pair in (None, [KEY], [KEY, 4], ["invalid", KEY]):
+                with self.subTest(part=part, pair=pair):
+                    for which in (1, 4):
+                        Path(f"library-{which}.json").write_text(json.dumps({"core": pair if which == part else good}))
+                    with self.assertRaisesRegex(ValueError, f"invalid hashes for core in library-{part}"):
+                        library.compare(".")
+                    self.assertFalse(Path(library.STOP + ".txt").exists())
+        Path("library-1.json").write_text(json.dumps({"core": None, "std": good}))
+        Path("library-4.json").write_text(json.dumps({"core": good, "std": [KEY, "b" * 64]}))
+        with self.assertRaisesRegex(ValueError, "part 1 took std"):
+            library.compare(".")
+        self.assertTrue(Path(library.STOP + ".txt").exists())
 
     def test_check_other_copies_when_a_lookup_fails(self):
         main = {"id": 99, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
@@ -269,9 +286,20 @@ class SharedLibrary(unittest.TestCase):
         self.assertFalse((self.rattle / "build/checked").exists())
 
     def test_incomplete_artifact_metadata_leaves_the_build_alone(self):
-        with mock.patch.object(earlier, "artifacts", side_effect=[[{"created_at": "2026-12-01T04:00:00Z"}], []]):
+        for data in ({"created_at": "2026-12-01T04:00:00Z"}, {"created_at": None}):
+            with self.subTest(data=data), mock.patch.object(earlier, "artifacts", side_effect=[[data], []]):
+                library.find()
+            self.assertFalse(self.output.exists())
+
+    def test_look_past_an_unusable_artifact(self):
+        item = {"id": 17, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
+        copies = [{**item, "digest": None}, {**item, "id": None}, item]
+        with (
+            mock.patch.object(earlier, "artifacts", side_effect=[copies, []]),
+            mock.patch.object(library, "complete", return_value=True),
+        ):
             library.find()
-        self.assertFalse(self.output.exists())
+        self.assertEqual(json.loads(self.output.read_text().removeprefix("library="))["id"], 17)
 
     def test_no_fresh_library_cannot_certify_a_result(self):
         with self.assertRaisesRegex(ValueError, "no fresh library"):
@@ -292,7 +320,7 @@ class SharedLibrary(unittest.TestCase):
 
     def test_a_missing_last_part_is_detected(self):
         for i in range(1, 5):
-            Path(f"library-{i}.json").write_text('{"core":["input","digest"]}')
+            Path(f"library-{i}.json").write_text(json.dumps({"core": [KEY, KEY]}))
             Path(f"results-{i}-of-5.json").write_text("{}")
         with self.assertRaisesRegex(ValueError, "missing results for part 5"):
             library.compare(".")
@@ -301,7 +329,7 @@ class SharedLibrary(unittest.TestCase):
             library.compare(".")
 
     def test_the_maker_variants_and_verdict_only_parts_skip_the_download(self):
-        parts = upstream.apart({name: {name} for name in upstream.COMPILERS}, 21, upstream.NEED_MODULES)
+        parts = upstream.apart({name: {name} for name in upstream.COMPILERS}, 21)
         labels = {n: upstream.share_variants(upstream.part_of({}, parts, n, 21))[0] for n in range(1, len(parts) + 1)}
         self.assertEqual(labels[library.MAKER], [upstream.VARIANTS])
         self.assertEqual(library.MAKER, 4)
@@ -317,13 +345,23 @@ class SharedLibrary(unittest.TestCase):
             with (
                 self.subTest(label=label),
                 tempfile.TemporaryDirectory() as work,
-                mock.patch.dict(os.environ, TARGETS=f"--define=checked=keep //compiler/... @{label}"),
+                mock.patch.dict(os.environ, CHECKED_BY="", TARGETS=f"--define=checked=keep //compiler/... @{label}"),
                 mock.patch.object(kept, "name", return_value="checked-trial"),
                 mock.patch.object(kept, "fetch") as fetch,
             ):
                 kept.get(Path(work))
                 fetch.assert_not_called()
                 self.assertEqual(json.loads(Path(work, kept.MAKERS).read_text()), {})
+
+    def test_main_can_use_the_library_when_it_leaves_out_shell_tests(self):
+        kept = library.kept_proofs
+        with (
+            mock.patch.dict(os.environ, CHECKED_BY="main", TARGETS=f"//compiler/resolve:resolve {upstream.NAMES}"),
+            mock.patch.object(kept, "fetch", return_value={}) as fetch,
+        ):
+            kept.get(self.rattle)
+            key = kept.name(self.rattle)
+            self.assertEqual([call.args[1] for call in fetch.call_args_list], [key, key + "-compiler"])
 
     def test_module_consumers_cannot_use_an_archive_without_modules(self):
         (self.rattle / "build/checked").mkdir()
@@ -375,13 +413,15 @@ class SharedLibrary(unittest.TestCase):
         self.assertIn("library-*.json", parts)
         final = others.partition("    name: all tests")[2]
         compare = (
-            "if: ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' && needs.test.result != 'skipped' }}\n"
+            "if: ${{ !cancelled() && steps.checkout.outcome == 'success' && !inputs.machine && github.ref_type == 'branch' }}\n"
             "        run: python3 tools/ci/shared_library.py compare found"
         )
         gate = final.index("Fail unless each job that this one needs has passed")
         self.assertLess(gate, final.index(compare))
         when = "success() || (!inputs.machine && github.ref_type == 'branch' && needs.test.result != 'skipped')"
-        self.assertEqual(final[gate : final.index(compare)].count(when), 2)
+        self.assertEqual(final[gate : final.index(compare)].count(when), 1)
+        self.assertIn("Get the commit\n        id: checkout", final)
+        self.assertIn("Get the results\n        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}", final)
         self.assertLess(final.index(compare), final.index("tools/ci/tests.py rest found"))
         self.assertIn("path: " + library.STOP + ".txt", final)
         self.assertIn("if: ${{ failure() && steps.comparison.outcome == 'failure' }}", final)

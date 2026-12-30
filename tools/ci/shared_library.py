@@ -54,7 +54,8 @@ def complete(run):
     path = f"runs/{run['id']}"
     info = json.loads(earlier.get(path))
     if not (
-        info["path"].partition("@")[0] == ".github/workflows/tests.yml"
+        isinstance(info["path"], str)
+        and info["path"].partition("@")[0] == ".github/workflows/tests.yml"
         and info["event"] == "workflow_dispatch"
         and info["head_sha"] == run["head_sha"]
         and info["head_branch"] == run["head_branch"]
@@ -82,10 +83,10 @@ def find():
         return
     for item in recent[:8] + others[:2]:
         try:
-            if not complete(run := item["workflow_run"]):
+            if not re.fullmatch("sha256:[0-9a-f]{64}", item["digest"]) or not complete(run := item["workflow_run"]):
                 continue
             picked = {"id": int(item["id"]), "digest": item["digest"], "run": int(run["id"])}
-        except kept_proofs.WRONG as why:
+        except (*kept_proofs.WRONG, TypeError) as why:
             earlier.tell(f"Couldn't check this copy, trying the next one. {why}")
             continue
         output("library", json.dumps(picked))
@@ -196,7 +197,15 @@ def compare(folder):
                 raise ValueError(f"unexpected report {file.name}")
             steps = json.loads(file.read_text(encoding="utf-8"))
             if not isinstance(steps, dict):
-                raise ValueError(f"expected a list of steps by name in {file.name}")
+                raise ValueError(f"expected steps by name in {file.name}")
+            for step, pair in steps.items():
+                if not (
+                    isinstance(pair, list)
+                    and len(pair) == 2
+                    and all(isinstance(item, str) and re.fullmatch("[0-9a-f]{64}", item) for item in pair)
+                ):
+                    errors.append(ValueError(f"missing or invalid hashes for {step} in {file.name}"))
+                    steps[step] = None
             reports[int(match[1])] = steps
         except (OSError, ValueError) as why:
             errors.append(why)
@@ -207,6 +216,9 @@ def compare(folder):
         if part == MAKER:
             continue
         for step, item in taken.items():
+            # A damaged report fails the run. Only contrary evidence stops the next run from reusing proofs.
+            if item is None or (step in made and made[step] is None):
+                continue
             if step not in made or item != made[step]:
                 why = f"part {part} took {step} but no fresh step matches it. Run all jobs again from scratch"
                 Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")

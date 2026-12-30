@@ -116,7 +116,8 @@ def get(rattle):
     checked = (word for word in reversed(targets) if word.startswith("--define=checked="))
     mode = next(checked, "--define=checked=keep")
     # These tests need every module. tests.py decides again after Bazel has expanded any patterns.
-    if not NEED_MODULES.isdisjoint(word.lstrip("@") for word in targets):
+    # A --checked-by=main trial leaves out shell tests, including these two.
+    if not os.environ.get("CHECKED_BY") and not NEED_MODULES.isdisjoint(word.lstrip("@") for word in targets):
         mode = "--define=checked=off"
     makers = fetch(rattle, key, sizes) if mode in ("--define=checked=keep", "--define=checked=take") else {}
     # This is a guess about what a target will build. Missing a theorem just means the trial makes it again.
@@ -147,7 +148,7 @@ def archive(folder, made, output, key):
         if zstd.returncode:
             raise SystemExit("error: zstd failed")
         if path.stat().st_size > MOST_PACKED:
-            earlier.tell(f"Skipping {key}. The proofs are too large for a trial to fetch.")
+            earlier.tell(f"Skipping {key}. The proofs are too large for another job to fetch.")
             return
         folder.mkdir()
         path.replace(folder / path.name)
