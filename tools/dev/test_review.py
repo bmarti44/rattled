@@ -33,12 +33,15 @@ class Review(unittest.TestCase):
 
     def test_each_round_reads_only_the_repository_and_tools(self):
         first, later = review.command("Look.", None), review.command("Look again.", "id-1")
+        self.assertEqual(first[:4] + first[-1:], ["codex", "--search", "exec", "--subagents", "Look."])
         self.assertEqual(later[:4] + later[-2:], ["codex", "--search", "exec", "resume", "id-1", "Look again."])
         for words in (first, later):
             self.assertEqual(words[words.index("-m") + 1], "gpt-6.3-astra")
-            self.assertIn('model_reasoning_effort="max"', words)
-            files = next(word for word in words if word.startswith("permissions.review.filesystem="))
-            self.assertIn('default_permissions="review"', words)
+            settings = [value for option, value in zip(words, words[1:]) if option == "-c"]
+            self.assertIn('model_reasoning_effort="max"', settings)
+            self.assertIn("permissions.review.network.enabled=false", settings)
+            files = next(word for word in settings if word.startswith("permissions.review.filesystem="))
+            self.assertIn('default_permissions="review"', settings)
             self.assertIn(f'"{pinned.state().parent / ".git"}"="read"', files)
             self.assertIn('":tmpdir"="write"', files)  # or each of their commands fails
             for private in (Path.home(), pinned.state(), "/", ":root"):

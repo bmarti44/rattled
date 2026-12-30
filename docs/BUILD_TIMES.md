@@ -146,9 +146,11 @@ Measure from dispatch to the indicated result, including queue time. The [merge 
 
 The 20-minute goal applies to the full run. The release has additional work, including independent builds, native tests, packaging, rechecks and installation. These measurements give no release time.
 
-**Where the x86-64 time goes.** In that ordinary run and [a second full run](https://github.com/bmarti44/rattled/actions/runs/52712225967), each set of 21 numbered jobs used about 55 processor-hours in total. In the second run about 54% went to theorems, 19% to running tests, 10% to verdict checks and 11% to contracts and types. Processor times overlap between machines and cores. A reduction in that sum helps elapsed time only if it shortens the last job to finish.
+**Where the x86-64 time goes.** In that ordinary run and [a second full run](https://github.com/bmarti44/rattled/actions/runs/52712225967), each set of 21 numbered jobs used about 55 processor-hours in total. In the second run about 54% went to theorems, 19% to running tests, 10% to verdict checks and 11% to contracts and types. Processor times overlap between machines and cores. Elapsed time falls when the last job finishes sooner. Starting that job earlier can help as much as shortening it.
 
 **Selected compiler proofs.** In [a cold trial](https://github.com/bmarti44/rattled/actions/runs/52720686028), 204 proof files common to parts 2 and 12 agreed byte for byte. Taking the most sampled processor time per compressed byte from part 2 selected 80 of 212 compiler theorems in 1.25 GB. They accounted for 17,818 of 18,743 sampled processor-seconds in those 212 steps. A [fresh-machine trial](https://github.com/bmarti44/rattled/actions/runs/52751161346) checks the cost of transfer, the withheld sample and the remaining work. The selection fraction alone says nothing about elapsed time saved.
+
+**A larger archive for comparison.** On two four-core runners with the same processor model, part 12 took 105 min 10 s [from scratch](https://github.com/bmarti44/rattled/actions/runs/52720686028) and [57 min 29 s with reuse](https://github.com/bmarti44/rattled/actions/runs/52745819668/job/163250163732), including 6 min 21 s to restore the larger archive. The second run took 1,867 steps from disk, rebuilt and compared 208 and passed all 277 tests. All 4,295 output files matched. That saved 45% in this part. Measure the smaller selection separately. Neither trial qualifies the release.
 
 ## Sharing the library between test jobs
 

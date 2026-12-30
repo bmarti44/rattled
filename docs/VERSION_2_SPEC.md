@@ -4,7 +4,7 @@
 
 **A design for [version 2.0](VERSION_2.md), not built.** [An example](VERSION_2_RULES.md#a-small-tool-that-somebody-asked-for). The file stands beside `BUILD.bazel`.
 
-[Phase 12](VERSION_2.md#phase-12-answers-first) compares this format with working without the file and with free-form questions. Confirm or revise the format before Phase 14a. Its exit review uses the [evidence and examples](VERSION_2.md#the-phases) to check the stated intent independently.
+[Phase 12](VERSION_2.md#phase-12-answers-first) compares this format with working without the file and with free-form questions. Confirm or revise the format before Phase 14a. Its exit review uses the [evidence and examples](VERSION_2.md#phase-14-first-half-contracts-before-code-release-12) to check the stated intent independently.
 
 | Field | Needed | What it holds |
 |---|---|---|

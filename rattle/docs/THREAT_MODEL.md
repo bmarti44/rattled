@@ -325,6 +325,8 @@ For [random comparisons](../tests/random/README.md) keep the seed, generator, co
 
 Follow the triggering event, workflow revision, checkout SHA, action pins, token permissions, cache scope and every artifact between jobs. Record the producer, input commit, digest, consumer and result. Check which jobs were skipped. Can proposed code choose what runs with greater authority? Apply [GitHub's secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use) at the handoff, especially before a push to our repository.
 
+Read this table at the commit under review. The [December 30 candidate for 0.3](https://github.com/bmarti44/rattled/commit/b4cc7e51870da71da63f007704697dd1c300e275) predates the branch caches for compiler theorems and ARM64 cross builds, and the two ARM64 release rechecks. A trial of a later workflow gives evidence about that trial alone.
+
 | Workflow | Evidence and authority to check |
 |---|---|
 | [Check](../../.github/workflows/check.yml) | Pull requests and pushes run setup and repository rules. Changes to the proof rules also have Bazel [list which steps may take an earlier proof](../../tools/dev/check_kept.py). The tools are fetched anew each time, and [each but Rust is compared with its SHA-256](../../tools/dev/pinned.py), so nothing that an earlier run left in GitHub's cache checks a change. Check pinned actions and the conditions for tests of the tools. A read-only job can still execute input. Check the actual cache and credential scope before assuming isolation. |

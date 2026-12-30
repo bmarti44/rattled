@@ -11,7 +11,7 @@ The claim is about programs that a release's own compiler built, on the systems 
 | | What the claim covers | What it leaves out |
 |---|---|---|
 | **Language** | What [the guide](../rattle/docs/GUIDE.md) and [the reference](../rattle/docs/REFERENCE.md) describe, in plain Rattle and in the Rust dialect, with `core`, `alloc` and `std` of the same release | Foreign code, whose contracts are assumptions, and each limit in the list |
-| **Builds** | With proofs for supported generators, including baseline ARM64. Without proofs (`--unproved`), with or without `-O3`, with checks enabled | `--unchecked` without proofs, which promises nothing about memory |
+| **Builds** | With proofs for supported generators, including baseline ARM64. Without proofs (`--unproved`), with or without `-O3`, with checks enabled | `--unchecked` without proofs, which promises nothing about memory. Optimized ARM64 verdicts until that generator has its own proof |
 | **Processors** | x86-64-v3, and ARM64 with [what each target needs](../rattle/docs/THREAT_MODEL_DETAILS.md#the-machine) | Any other. A proved program doesn't look which one it runs on |
 | **Systems** | Linux, which has to act as 6.18 does. The release is tried on Ubuntu 22.04 and 24.04, Debian 13 and Fedora 43. macOS 15 and later on Apple's own processors | Any other system, and Linux in a setting that [the operating conditions](../rattle/docs/THREAT_MODEL_DETAILS.md#the-machine) exclude |
 
@@ -25,7 +25,7 @@ The claim is about programs that a release's own compiler built, on the systems 
 
 They are those of [the roadmap](../ROADMAP.md#what-10-means), word for word. Each says whether its evidence is a proof, a test or a measurement. A test shows that something held where we looked, and no more.
 
-Every run has to be of exactly the released commit, green, and with the compiler that was built from source.
+Only a green run of the exact released commit using the compiler built from source counts in this report. A [0.x release](WORKING.md#how-a-release-is-made) can cite some earlier runs with matching inputs in its notes. Those runs cannot fill a row here. A successful report job can record unmet conditions.
 
 ### 1
 
@@ -51,8 +51,7 @@ Programs, threads included, are proved down to machine code on x86-64 Linux, ARM
 - **Evidence:** proofs. The proved programs of `tests/programs` get theirs again, and the tests of `tests/verdict` read what a verdict names.
 - For macOS the release's run takes [a program with threads](../rattle/tests/programs/counter) from the checkout. Its verdict has to name the commit, compiler, target and the SHA-256 of the file that ran on macOS 15 and 26. The second compiler that orders loads is still only in a checkout.
 - On ARM64 Linux the installed compiler has to give [the first guide's program](../rattle/docs/FIRST_PROGRAM.md) a verdict. The statement names the guide module's own commit and the release's commit. The executable must match the one the trial ran offline.
-
-For 1.0 both ARM64 systems still need a supported installed path for programs with threads. Check each threaded executable against the hash in its own verdict and run that file repeatedly on the named system. The checkout test and the guide's single-threaded program show different parts of this work. The recheck in condition 4 covers a separate program.
+- For 1.0 both ARM64 systems still need a supported installed path for programs with threads. Check each threaded executable against the hash in its own verdict and run that file repeatedly on the named system. The checkout test and the guide's single-threaded program show different parts of this work. The recheck in condition 4 covers a separate program.
 - **It doesn't show** that a contract says what its author meant, nor anything about a program that isn't among those tests: each needs its own verdict. It rests on what is trusted, above. On ARM64 Linux and macOS the theorem says nothing about the numbers of open files, which it does on x86-64 ([Phase 7](../ROADMAP.md#phase-7-programs-proved-on-apple-silicon-release-04) of the roadmap).
 - **Check it:** `rattle/verdict.sh //tests/programs/cat`
 
@@ -71,8 +70,7 @@ Every test that applies to a target passes on it, also with the optimizing gener
 - **Evidence:** tests. One run has everything for x86-64 Linux, with the proofs of the compiler's own crates. The release's run has those on ARM64 machines, with Linux and with macOS. Both have to have passed on `main` too, on that commit or on an earlier one with the same code.
 - In the full Tests run, the compiler job, each x86-64 part and the four ARM64 cross builds must skip their respective proof lookups. For each numbered part this means both the library and compiler-theorem lookups. Each numbered set of x86-64 results needs its own successful job. The `proof_checks` list in that run's `run.json` keeps the job, step and conclusion for every lookup, for AnTT's gate and for saving the compiler and AnTT. These records outlast GitHub's logs.
 - On `main`, a second Mac must rebuild the compiler's library to the same bytes. In a release both Mac packers check this.
-
-Proof and diagnostic trials on a Mac are useful evidence. Before a pass on condition 5, check the complete applicable set in the native jobs, including tests that run no program. Require logs showing that the optimizing generator ran on each target for the optimized tests.
+- Proof and diagnostic trials on a Mac are useful evidence. Before a pass on condition 5, check the complete applicable set in the native jobs, including tests that run no program. Require logs showing that the optimizing generator ran on each target for the optimized tests.
 - **It doesn't show** what no test asks. There are lists of tests that can't pass on [ARM64 Linux](../rattle/targets/aarch64-linux/tests/missing.txt) and on [macOS](../rattle/targets/aarch64-macos/tests/missing.txt). A refusal or a test left out doesn't count as a passing run.
 - **Check it:** `bazelisk test --define checked=off //...` and `bazelisk test //compiler:proved //compiler:verdicts` in `rattle`
 
@@ -88,7 +86,7 @@ It installs with one command, and the published download has been tested.
 
 Random testing of the release candidate has finished as many comparisons as 30 nights need, by the minimum for a night that Phase 2 set, without a new silent failure. The nights may run side by side, each with new programs, since those find mistakes and the date doesn't.
 
-- **Evidence:** at least 9,000,000 comparisons from fresh qualifying runs on the frozen compiler. The minimum for one full night is 300,000 plus the required coverage of each fault category. A rerun draws the same programs and earns no credit. The separate native optimizer tests in Phase 10 do not contribute to this total.
+- **Evidence:** at least 9,000,000 comparisons from fresh qualifying runs on the frozen compiler. Each full-length run checks for 300,000 comparisons and the minimum for each fault category. The report also accepts qualifying shorter runs. It pools the results and checks fault coverage again on the combined set. A rerun draws the same programs and earns no credit. The separate native optimizer tests in Phase 10 do not contribute to this total.
 - **It doesn't show** more than that our compiler agrees with Rust's and with itself on such programs. It runs on x86-64 Linux alone.
 - **Check it:** `gh workflow run random-tests.yml` in a fork. Each run draws new programs.
 
@@ -104,6 +102,6 @@ Public Rattle programs work as they do with upstream's compiler, except for brea
 
 When something goes wrong, users get a clear error, and the project finds, fixes and releases the repair by itself.
 
-- **Evidence:** tests, of three kinds. The first are those of the compiler's errors. The second is [a workflow](../.github/workflows/faults.yml) that exercises the release files on the targets in its matrix. Full credit requires coverage of every target in scope. It kills installations and builds, fills the disk and the memory, and flips bits, and each time there has to be an error or the right result. It also runs a network service and a program with threads for 5 hours, and checks each answer. The third is one exercise whose traces are public. Somebody files a bug, a commit names it, and a prerelease has that commit, in this order.
-- **It doesn't show** what happens after a power cut, nor in a run of `verdict.sh` that is killed or finds the disk full. On ARM64 Linux those two programs run without proofs, since no release proves one with threads there. Nor does it show that no person helped with the exercise, or that the next bug goes as well.
+- **Evidence:** tests, of three kinds. The first are those of the compiler's errors. The second is [a workflow](../.github/workflows/faults.yml) that exercises the release files on the targets in its matrix. The current matrix covers Linux. Before 1.0 add native macOS faults and five hours of load, and check the installed threaded programs on both ARM64 systems. It kills installations and builds, fills the disk and the memory, and flips bits, and each time there has to be an error or the right result. It also runs a network service and a program with threads for 5 hours, and checks each answer. The third is one exercise whose traces are public. Somebody files a bug, a commit names it, and a prerelease has that commit, in this order.
+- **It doesn't show** what happens after a power cut, nor in a run of `verdict.sh` that is killed or finds the disk full. On ARM64 Linux those programs currently run without proofs. When installed threaded verdicts land, replace the expected refusal and check the executables against the verdicts. Nor does it show that no person helped with the exercise, or that the next bug goes as well.
 - **Check it:** `bazelisk test //tests/errors/...` in `rattle`, `tools/ci/faults.sh` and `tools/ci/load.py` on a machine that you can lose, and the issue that the result names
