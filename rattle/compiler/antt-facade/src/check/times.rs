@@ -134,6 +134,20 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
     );
     let _ = modules.write(&mut out, pid, "module");
     let _ = declarations.write(&mut out, pid, "declaration");
+    // Temporary trial. Time the same final declarations even if a shorter proof drops out of the top eight.
+    for module in &checked.modules {
+        for decl in &module.decls {
+            if decl.name == "values-known-product-overflow_sub-zeros"
+                || decl.name == "scope-bound-sharing-fixed-impl-Scope-a-bound_on_fixed-new-bound-requires"
+                || decl.name == "headers-type_definition-impl-Variants-a-mark_default-returns-clause-variants"
+                || decl.name == "scope-capture-written_method-loop-index-preserved"
+            {
+                let _ = writeln!(out, "named-v1 {pid} {} {} {} {} {}",
+                    u8::from(decl.reused), decl.counters.elab_micros, decl.counters.kernel_micros,
+                    label(&module.name), label(&decl.name));
+            }
+        }
+    }
     let _ = std::io::stderr().write_all(&out);
 }
 

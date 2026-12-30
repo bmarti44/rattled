@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the element lemmas directly for written_method.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Capture {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -227,6 +228,5 @@ scope-capture-written_method-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, elements);
     })

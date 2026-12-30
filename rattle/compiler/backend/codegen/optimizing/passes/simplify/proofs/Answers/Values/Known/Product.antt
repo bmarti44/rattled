@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the bounds lemmas for the subtraction directly.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Product {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -35,8 +36,7 @@ same_ones (suc total) n small =
 
 pub values-known-product-overflow_sub-zeros : goal.values-known-product-overflow_sub-zeros-goal
 values-known-product-overflow_sub-zeros known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub values-known-product-overflow_mul-result : goal.values-known-product-overflow_mul-result-goal
 values-known-product-overflow_mul-result known =

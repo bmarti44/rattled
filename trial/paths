@@ -1,0 +1,4 @@
+rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers/Values/Known/Product.antt
+rattle/compiler/resolve/proofs/Answers/Headers/TypeDefinition.antt
+rattle/compiler/resolve/proofs/Answers/Scope/Bound/Sharing/Fixed.antt
+rattle/compiler/resolve/proofs/Answers/Scope/Capture.antt
