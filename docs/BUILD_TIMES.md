@@ -45,7 +45,7 @@ The new process with `--disk-cache=on` fills its cache on the build from scratch
 
 ### When there is room in memory
 
-For the largest program, [a second trial](https://github.com/bmarti44/rattled/actions/runs/52669582949) on four logical processors of a Xeon 6973P-C with a 14 GiB limit compared two settings for `--incremental`. With the default the session reached its threshold of 3,583 MiB, released the program and used the disk cache. With `--session-memory=11811160064` (11 GiB) it kept the program. It held 7.1 GiB between edits and peaked at 7.6 GiB. With the default the parent held at most 36 MiB between edits, excluding the processes it started.
+For the largest program, [a second trial](https://github.com/bmarti44/rattled/actions/runs/52669582949) on four logical processors of a Xeon 6973P-C with a 14 GiB limit compared two settings for `rattle build --unproved --incremental`. With the default the session reached its threshold of 3,583 MiB, released the program and used the disk cache. With `--session-memory=11811160064` (11 GiB) it kept the program. We measured the session process at the end of each of four series, before trying type errors. With the higher threshold it held 7.1 GiB at those points and its recorded peak was 7.6 GiB. With the default it held at most 36 MiB at those points. Both measurements exclude helpers.
 
 | Change | Until built, default | Until built, 11 GiB | Until run, default | Until run, 11 GiB |
 |---|---:|---:|---:|---:|
@@ -53,7 +53,7 @@ For the largest program, [a second trial](https://github.com/bmarti44/rattled/ac
 | Comment added at the top | 3.08 s | 7.6 ms | 3.13 s | 64.5 ms |
 | Shared constant | 10.11 s | 157.2 ms | 10.16 s | 214.3 ms |
 
-[The script](https://github.com/bmarti44/rattled/blob/630cb85db3b427da17e5d97d4dd3e4959c00c10d/trial/memory-pair.py) started four sessions, each with the same sources and an empty cache. The first and last used the default. Each time in this table is the median of ten edits, five in each of two sessions. When an edit put a value of the wrong type in a function, reporting it took 358 ms by default and 4.4 ms with the program in memory.
+[The script](https://github.com/bmarti44/rattled/blob/630cb85db3b427da17e5d97d4dd3e4959c00c10d/trial/memory-pair.py) started four sessions, each starting its first build with the same source text and an empty disk cache for crates. The first and last used the default. Each time in this table is the median of ten edits, five in each of two sessions. When an edit put a value of the wrong type in a function, reporting it took 358 ms by default and 4.4 ms with the program in memory.
 
 ### Checking the edit
 
