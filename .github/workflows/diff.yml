@@ -1,52 +1,53 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
+run-name: Recheck ARM64 compilers and cat with independently built tools
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
+  actions: read
   contents: read
-
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  recheck-arm64:
+    if: startsWith(github.ref, 'refs/heads/trial/')
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux, aarch64-macos]
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Check the original tool and proof archives
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+          ARCHIVES: '{"recheck-tools":[18246369755,"ab7ab76484941b99f46002122735438db7dc09950b5c4731b308ae7dfc350914"],"proofs-aarch64-linux":[18241478846,"3ea13cd3a7706e5d6177b3e29b87ce3237f6f39c05a8e48bd77239122198f91d"],"proofs-aarch64-macos":[18242644348,"b0d682060e5ee526618cd2b20963724179d232ee49042fc87cccb1becd61e6a7"]}'
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          cd "$RUNNER_TEMP"
+          for key in recheck-tools "proofs-$TARGET"; do
+            id=$(jq -r --arg k "$key" '.[$k][0]' <<< "$ARCHIVES")
+            hash=$(jq -r --arg k "$key" '.[$k][1]' <<< "$ARCHIVES")
+            gh api "repos/bmarti44/rattled/actions/artifacts/$id/zip" > earlier.zip
+            echo "$hash  earlier.zip" | sha256sum -c
+            if [[ $key = recheck-tools ]]; then dest=tools; else dest=proofs; fi
+            unzip -q earlier.zip -d "$dest"
+            rm earlier.zip
+          done
+      - name: Recheck both proofs with both kernels and compare the executable
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          PROCESS_MEMORY: 60GiB
+        run: |
+          tools/ci/measure.py recheck tools/ci/recheck-arm64 check ${{ matrix.target }} \
+            "$RUNNER_TEMP/proofs" "$RUNNER_TEMP/tools/recheck-tools.tar.zst"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: recheck-${{ matrix.target }}
+          path: rattle/build/${{ matrix.target }}/
+          if-no-files-found: error
