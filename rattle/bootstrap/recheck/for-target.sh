@@ -2,16 +2,21 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# for-target.sh TARGET LIBRARY FOLDER: lays out in FOLDER/rattle this tree as a compiler for that target has it, for the
+# for-target.sh TARGET LIBRARY FOLDER [plain|ordered]: lays out in FOLDER/rattle this tree as a compiler for that target has it, for the
 # scripts here, which know only the shared folders. LIBRARY is the system that the code runs on, linux or macos. FOLDER has
-# to be new or empty.
+# to be new or empty. Only ARM64 has a choice of load order. The default is plain.
 #
 # Each crate gets the files that bazel/instead.bzl would give it, `targets/chosen` leads to the target, and the BUILD files
 # name what the crates need there.
 
 set -euo pipefail
 shopt -s inherit_errexit
-target=$1 library=$2
+target=$1 library=$2 loads=${4-plain}
+case "$target/$loads" in
+  */plain) ;;
+  aarch64-linux/ordered | aarch64-macos/ordered) ;;
+  *) echo "error: no load order $loads for $target" >&2; exit 1 ;;
+esac
 mkdir -p "$3"
 out=$(realpath "$3")
 cd "$(dirname "$0")/../.."
@@ -92,6 +97,26 @@ lay() {
 } | awk '{ sub(/:.*/, "", $1); last[$1] = $2 } END { for (crate in last) print crate, last[crate] }' | sort > laid-out
 while read -r crate package; do lay "$(folder "$package")" "$(folder "$crate")"; done < laid-out
 rm laid-out
+
+# files_instead also takes one file by choice, by the target the compiler writes for even when it runs on Linux.
+if [[ $target == aarch64-* ]]; then
+  assembler=compiler/backend/x86/assembler
+  orders=false
+  if [ "$loads" = ordered ]; then
+    orders=true
+    case $target in
+      aarch64-linux) lay targets/cpu/arm64/assembler/ordered "$assembler" ;;
+      aarch64-macos) lay targets/cpu/arm64/assembler/barriers "$assembler" ;;
+    esac
+    sed -i '/^from std.Bool use Bool, false$/s/false/true/; /^fields-order-ORDERS_LOADS = false$/s/false/true/' \
+      bootstrap/recheck/types/assembler-types.antt
+  fi
+  if ! grep -Fxq "pub const ORDERS_LOADS: bool = $orders;" "$assembler/src/fields/order.rt" ||
+    ! grep -Fxq "fields-order-ORDERS_LOADS = $orders" bootstrap/recheck/types/assembler-types.antt; then
+    echo "error: the assembler and the recheck disagree about load order for $target" >&2
+    exit 1
+  fi
+fi
 
 # A program of the target's own has only those files that differ from the shared program's.
 { grep -rl '^rattle_binary' --include=BUILD.bazel "targets/$target" || :; } | while read -r rule; do

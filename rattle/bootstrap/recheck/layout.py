@@ -24,7 +24,7 @@ SMALL_COMPILER = {
     "aarch64-linux": "targets/aarch64-linux/verified",
     "aarch64-macos": "targets/aarch64-macos/verified",
 }
-PROGRAMS = ["tests/programs/cat", "tests/programs/head", "tests/programs/inputs/variable"]
+PROGRAMS = ["tests/programs/cat", "tests/programs/counter", "tests/programs/head", "tests/programs/inputs/variable"]
 PARTS = ["src", "specs", "lemmas", "proofs"]
 # The sources that a rule makes, with where a recheck that is given a file of MIR has them from. This can't compare them, so
 # a new one needs somebody to look whether both ways give the same file.
@@ -44,13 +44,14 @@ def folder_of(label):
 class Bazel:
     """What Bazel would build for these programs."""
 
-    def __init__(self, target, library, programs):
+    def __init__(self, target, library, loads, programs):
         # Most programs have that logic by default, and Bazel leaves out all such dependencies, since the compiler is one too.
         wanted = " + ".join(f"//{it}" for it in [*programs, "bazel:checked_linux_logic"])
         command = [
             *os.environ.get("BAZEL", "bazelisk").split(), "cquery", *os.environ.get("BAZEL_OPTIONS", "").split(),
-            f"--define=target={target}", f"--define=library={library}", "--notool_deps", "--noimplicit_deps",
-            "--output=jsonproto", "--noshow_progress", f"deps({wanted})",
+            f"--define=target={target}", f"--define=library={library}", f"--define=loads={loads}",
+            "--notool_deps", "--noimplicit_deps", "--output=jsonproto", "--noshow_progress",
+            f"deps({wanted})",
         ]  # fmt: skip
         done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
         if done.returncode != 0:
@@ -255,13 +256,15 @@ def main():
             system = target.split("-")[1]
             cases = [("linux", [SMALL_COMPILER[target]] if target in SMALL_COMPILER else [])]
             cases = [(system, PROGRAMS), *cases] if system != "linux" else [("linux", PROGRAMS + cases[0][1])]
-            for library, programs in cases:
-                tree = ROOT
-                if target != "x86_64-linux":
-                    out = Path(work).resolve() / f"{target}-{library}"
-                    subprocess.run(["bash", ROOT / RECHECK / "for-target.sh", target, library, out], check=True)
-                    tree = out / "rattle"
-                faults += compare(f"{target} on {library}", tree, Bazel(target, library, programs), programs)
+            for loads in ["plain"] if target == "x86_64-linux" else ["plain", "ordered"]:
+                for library, programs in cases:
+                    tree = ROOT
+                    if target != "x86_64-linux":
+                        out = Path(work).resolve() / f"{target}-{library}-{loads}"
+                        subprocess.run(["bash", ROOT / RECHECK / "for-target.sh", target, library, out, loads], check=True)
+                        tree = out / "rattle"
+                    where = f"{target} on {library} with {loads} loads"
+                    faults += compare(where, tree, Bazel(target, library, loads, programs), programs)
     print("\n".join(faults))
     sys.exit(1 if faults else 0)
 

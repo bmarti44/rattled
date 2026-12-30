@@ -1,0 +1,21 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The two threads finish their increments, without IO or panic, under the usual assumptions.
+-- The claim observes the status of the program, as tests/programs/counter/proofs/Guarantee.antt does.
+
+from RattleGuarantees.Guarantee use Claim, NoIo, usual_assumptions
+from RattleLinuxInputs.Inputs use Inputs
+from std.Bool use false
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+abbrev pub claim : Inputs → Claim {0, 0}
+claim _ = record {
+  always = NoIo;
+  ensures = λ status _. status ≡ 200;
+  may_panic = false;
+  total = some usual_assumptions;
+  detaches = false;
+  limit = none;
+}

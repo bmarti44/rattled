@@ -36,4 +36,11 @@ read_claims aarch64-linux "$work/linux/rattle" "${programs[@]}"
 "$here/for-target.sh" aarch64-macos linux "$work/verified"
 read_claims aarch64-macos "$work/verified/rattle" verified
 "$here/for-target.sh" aarch64-macos macos "$work/others"
-read_claims aarch64-macos "$work/others/rattle" $(printf '%s\n' "${programs[@]}" | grep -vx verified)
+mapfile -t others < <(printf '%s\n' "${programs[@]}" | grep -vx verified)
+read_claims aarch64-macos "$work/others/rattle" "${others[@]}"
+
+# The small compiler for each ARM64 target has a different claim when its programs keep loads in order.
+for system in linux macos; do
+  "$here/for-target.sh" "aarch64-$system" linux "$work/$system-ordered" ordered
+  read_claims "aarch64-$system-ordered" "$work/$system-ordered/rattle" verified
+done
