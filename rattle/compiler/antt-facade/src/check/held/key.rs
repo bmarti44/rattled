@@ -37,8 +37,8 @@ pub(super) struct Key {
 
 impl Key {
     /// Takes a file, or a folder with all below it. Call this before reading any of it.
-    pub(super) fn add(&mut self, path: &str) -> Result<(), String> {
-        let cannot = |why: Error| format!("can't look at {path}: {why}");
+    pub(super) fn add(&mut self, path: &Path) -> Result<(), String> {
+        let cannot = |why: Error| format!("can't look at {}: {why}", path.display());
         let given = std::path::absolute(path).map_err(cannot)?;
         let began = Instant::now();
         loop {
@@ -49,7 +49,7 @@ impl Key {
                 return Ok(());
             }
             if began.elapsed() > 2 * A_COARSE_TICK {
-                return Err(format!("{path} is being changed, or has a time that is still to come"));
+                return Err(format!("{} is being changed, or has a time that is still to come", path.display()));
             }
             std::thread::sleep(A_TICK);
         }
@@ -157,7 +157,7 @@ mod tests {
         std::fs::write(folder.join("one"), "1").unwrap();
         std::fs::write(folder.join("below/two"), "2").unwrap();
         let mut key = Key::default();
-        key.add(folder.to_str().unwrap()).unwrap();
+        key.add(&folder).unwrap();
         assert_eq!((key.count(), key.look()), (4, Ok(())));
         change(&folder);
         let said = key.look();
@@ -178,12 +178,32 @@ mod tests {
         symlink("old", folder.join("now")).unwrap();
         symlink("../now/file", folder.join("given/file")).unwrap();
         let mut key = Key::default();
-        key.add(folder.join(given).to_str().unwrap()).unwrap();
+        key.add(&folder.join(given)).unwrap();
         assert_eq!(key.look(), Ok(()));
         change(&folder);
         let said = key.look();
         std::fs::remove_dir_all(folder).unwrap();
         said
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_executable_and_its_printed_name_can_be_different_files() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let folder = std::env::temp_dir().join(format!("antt-binary-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let binary = folder.join(std::ffi::OsStr::from_bytes(b"rattle-\xff"));
+        let printed = folder.join("rattle-\u{fffd}");
+        std::fs::write(&binary, "first").unwrap();
+        std::fs::write(&printed, "other").unwrap();
+        let mut key = Key::default();
+        key.add(&binary).unwrap();
+        std::fs::remove_file(&printed).unwrap();
+        assert_eq!(key.look(), Ok(()));
+        std::fs::remove_file(&binary).unwrap();
+        assert!(key.look().is_err());
+        std::fs::remove_dir(folder).unwrap();
     }
 
     #[test]

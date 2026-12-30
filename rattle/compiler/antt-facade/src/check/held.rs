@@ -154,7 +154,7 @@ static HELD: Mutex<Option<Held>> = Mutex::new(None);
 pub fn watch(path: &str) {
     let mut held = lock(&HELD);
     let held = held.get_or_insert_default();
-    if let Err(why) = held.key.add(path) {
+    if let Err(why) = held.key.add(path.as_ref()) {
         held.problem.get_or_insert(why);
     }
 }
@@ -170,7 +170,7 @@ fn hold(library: &mut Project) {
     let own = std::env::current_exe().map_err(|why| why.to_string());
     let mut held = lock(&HELD);
     let held = held.get_or_insert_default();
-    if let Err(why) = own.and_then(|it| held.key.add(&it.to_string_lossy())) {
+    if let Err(why) = own.and_then(|it| held.key.add(&it)) {
         held.problem.get_or_insert(why);
     }
     held.shape = Some(Shape::of(library));
