@@ -147,7 +147,7 @@ def record(folder, fresh):
     return None
 
 
-def collect(part):
+def collect(part, tested="success"):
     """Keep each step's input hash and archive digest, even when another step failed partway through."""
     root = RATTLE / "bazel-out"
     fresh = int(part) == MAKER
@@ -159,15 +159,20 @@ def collect(part):
         try:
             if entry := record(folder, fresh):
                 if step in steps:
+                    steps[step] = None
                     raise ValueError(f"more than one configuration made {step}")
                 steps[step] = [entry.stem, digest(entry)]
         except (OSError, ValueError) as why:
-            if fresh:
-                raise
             errors.append(why)
+    if errors and not steps:
+        raise errors[0]
     if fresh and not steps:
         raise ValueError(f"part {part} did not record a fresh library")
-    report = Path(f"library-{part}.json")
+    # A partial report can't supply a future run. It can still show a conflict with a step in this one.
+    if tested != "success":
+        errors.append(ValueError(f"part {part} did not finish successfully"))
+    suffix = "-partial" if errors else ""
+    report = Path(f"library-{part}{suffix}.json")
     temporary = report.with_suffix(".tmp")
     temporary.write_text(json.dumps(steps, sort_keys=True), encoding="utf-8")
     temporary.replace(report)
@@ -189,12 +194,18 @@ def pack():
 def compare(folder):
     """A failure may itself be due to a bad copy. Look for disagreements even if another report is missing."""
     folder = Path(folder)
-    reports, errors = {}, []
+    reports, errors, partial = {}, [], set()
     for file in sorted(folder.glob("library-*.json")):
         try:
-            match = re.fullmatch(r"library-([1-9][0-9]*)\.json", file.name)
+            match = re.fullmatch(r"library-([1-9][0-9]*)(-partial)?\.json", file.name)
             if not match:
                 raise ValueError(f"unexpected report {file.name}")
+            part = int(match[1])
+            if part in reports:
+                raise ValueError(f"more than one library report for part {part}")
+            if match[2]:
+                partial.add(part)
+                errors.append(ValueError(f"partial library report for part {part}"))
             steps = json.loads(file.read_text(encoding="utf-8"))
             if not isinstance(steps, dict):
                 raise ValueError(f"expected steps by name in {file.name}")
@@ -205,8 +216,9 @@ def compare(folder):
                     and all(isinstance(item, str) and re.fullmatch("[0-9a-f]{64}", item) for item in pair)
                 ):
                     errors.append(ValueError(f"missing or invalid hashes for {step} in {file.name}"))
+                    partial.add(part)
                     steps[step] = None
-            reports[int(match[1])] = steps
+            reports[part] = steps
         except (OSError, ValueError) as why:
             errors.append(why)
     if not (made := reports.get(MAKER)):
@@ -218,6 +230,8 @@ def compare(folder):
         for step, item in taken.items():
             # A damaged report fails the run. Only contrary evidence stops the next run from reusing proofs.
             if item is None or (step in made and made[step] is None):
+                continue
+            if step not in made and MAKER in partial:
                 continue
             if step not in made or item != made[step]:
                 why = f"part {part} took {step} but no fresh step matches it. Run all jobs again from scratch"
