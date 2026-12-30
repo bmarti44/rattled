@@ -134,6 +134,22 @@ These trials answer an author. Using the published compiler leaves changes to th
 - Making the proofs and keeping them took 1,192 seconds. Building again took 104. All 176 files matched.
 - Inserting a comment before the list in `resolve/proofs/Lib.antt` made the compiler prove `resolve` again. It took the theorem of `typeck` from disk. The build took 446 seconds, against 1,131 starting from nothing after the same edit. All 176 files matched again.
 
+## The full run and the merge check
+
+Measure from dispatch to the indicated result, including queue time. The [merge rules](WORKING.md#fast) depend on the kind of run.
+
+| Run | What finished | Elapsed |
+|---|---|---:|
+| [Large machine with GitHub runners](https://github.com/bmarti44/rattled/actions/runs/52594148863) | `before a merge` | 17 min 45 s |
+| Same run | `all tests` | 63 min 20 s |
+| [Ordinary GitHub machines, 0.3 candidate](https://github.com/bmarti44/rattled/actions/runs/52696929288) | `all tests`, 5,154 tests passed and 5,058 other targets built | 3 h 00 min 43 s |
+
+The 20-minute goal applies to the full run. The release has additional work, including independent builds, native tests, packaging, rechecks and installation. These measurements give no release time.
+
+**Where the x86-64 time goes.** In that ordinary run and [a second full run](https://github.com/bmarti44/rattled/actions/runs/52712225967), each set of 21 numbered jobs used about 55 processor-hours in total. In the second run about 54% went to theorems, 19% to running tests, 10% to verdict checks and 11% to contracts and types. Processor times overlap between machines and cores. A reduction in that sum helps elapsed time only if it shortens the last job to finish.
+
+**Selected compiler proofs.** In [a cold trial](https://github.com/bmarti44/rattled/actions/runs/52720686028), 204 proof files common to parts 2 and 12 agreed byte for byte. Taking the most sampled processor time per compressed byte from part 2 selected 80 of 212 compiler theorems in 1.25 GB. They accounted for 17,818 of 18,743 sampled processor-seconds in those 212 steps. A [fresh-machine trial](https://github.com/bmarti44/rattled/actions/runs/52751161346) checks the cost of transfer, the withheld sample and the remaining work. The selection fraction alone says nothing about elapsed time saved.
+
 ## Sharing the library between test jobs
 
 [Three machines](https://github.com/bmarti44/rattled/actions/runs/52688613977) tried the same compiler. The first, a Xeon Platinum 8573C, took 746 s to build the library and 8 s to pack 38 steps into 631 MB. Each of the other two first took the library, then proved it again. [The script](https://github.com/bmarti44/rattled/blob/bd621283bc997c4099e74e44d25fbecdab4532d8/trial/one-library-190.sh) cleared Bazel before each build and ran all the named tests both times. The times below leave out the download and about six seconds to unpack on each machine.
