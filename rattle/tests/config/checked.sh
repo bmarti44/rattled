@@ -144,10 +144,14 @@ run compressed false step
 [ -f "made/${new%.tar}.taken" ]
 [ "$(cat bin/out/*)" = $'a\nb' ]
 
-# A truncated stream and a complete entry with another key must both run the step again.
+# A truncated stream, uncompressed entry or complete entry with another key must run the step again.
 head -c 12 first > "checked/$new"
 run compressed "$two_files" step
-grep -qF 'So the step runs' errors
+grep -qF 'is damaged' errors
+cmp first "made/$new"
+zstd -qdc first > "checked/$new"
+run compressed "$two_files" step
+grep -qF 'is damaged' errors
 cmp first "made/$new"
 run compressed "$two_files" another
 cp made/*.tar "checked/$new"

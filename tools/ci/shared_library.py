@@ -131,16 +131,12 @@ def get():
     output("checked", "share")
 
 
-def digest_stream(stream):
-    total = hashlib.sha256()
-    for block in iter(lambda: stream.read(1 << 20), b""):
-        total.update(block)
-    return total.hexdigest()
-
-
 def digest(file):
+    total = hashlib.sha256()
     with file.open("rb") as stream:
-        return digest_stream(stream)
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            total.update(block)
+    return total.hexdigest()
 
 
 def record(folder, fresh):

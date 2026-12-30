@@ -77,6 +77,17 @@ def download(item, path):
         raise ValueError("the size or SHA-256 of the proof archive differs from GitHub's")
 
 
+def transfer(source, write, size):
+    """A corrupt entry must never consume more than its share of the archive limit."""
+    while block := source.read(min(1 << 20, size + 1)):
+        size -= len(block)
+        if size < 0:
+            raise ValueError("oversized proof entry")
+        write(block)
+    if size:
+        raise ValueError("incomplete proof entry")
+
+
 def unpack(path, folder, commit):
     """Leave a sample out of Bazel's inputs, remembering its hashes for the comparison."""
     with zipfile.ZipFile(path) as archive:
@@ -89,14 +100,16 @@ def unpack(path, folder, commit):
         sample = (len(items) + PORTION - 1) // PORTION
         expected = {}
         for i, item in enumerate(items):
-            if not re.fullmatch(r"[0-9a-f]{64}\.tar", item.filename):
+            if not re.fullmatch(r"[0-9a-f]{64}\.tar", item.filename) or item.file_size <= 0:
                 raise ValueError(f"unexpected proof entry {item.filename}")
             with archive.open(item) as source:
                 if i < sample:
-                    expected[item.filename] = library.digest_stream(source)
+                    total = hashlib.sha256()
+                    transfer(source, total.update, item.file_size)
+                    expected[item.filename] = total.hexdigest()
                 else:
                     with (folder / item.filename).open("xb") as dest:
-                        shutil.copyfileobj(source, dest, 1 << 20)
+                        transfer(source, dest.write, item.file_size)
         (folder / "sample.json").write_text(json.dumps(expected), encoding="utf-8")
     return len(items), sample
 
@@ -167,10 +180,10 @@ def compare(target, loads, tested):
     earlier.tell(f"{target}, {loads} loads. Took {len(taken)} steps, made {len(made)}, matched {matched} fresh copies.")
     if errors:
         raise ValueError(f"{len(errors)} bad proof records. {errors[0]}")
-    if taken and not matched:
-        raise ValueError("no fresh proof to compare with earlier results. Start the run again without them.")
     if tested != "success":
         return
+    if taken and not matched:
+        raise ValueError("no fresh proof to compare with earlier results. Start the run again without them.")
     if not made:
         raise ValueError("found no fresh proofs")
     if fresh:

@@ -19,9 +19,10 @@ shopt -s inherit_errexit
 export LC_ALL=C
 
 # ARM64 jobs move several GiB of proofs between machines. Compress one step at a time to bound the disk used.
-compression=()
+compression=() reading=()
 if [ "$1" = --compress ]; then
   compression=(-I 'zstd -T1 -1')
+  reading=(--zstd)
   shift
 fi
 
@@ -66,8 +67,9 @@ results=("${results[@]#"$bin/"}")
 # has_only_files ENTRY: only files and folders, with names that stay below the folder that they are unpacked in.
 has_only_files() {
   local members names
-  members=$(tar -tvf "$1") && names=$(tar --absolute-names -tf "$1") &&
-    ! grep -q '^[^-d]' <<< "$members" && ! grep -qE '^/|(^|/)\.\.(/|$)' <<< "$names"
+  members=$(tar "${reading[@]}" -tvf "$1") || refuse "$1 is damaged"
+  names=$(tar "${reading[@]}" --absolute-names -tf "$1") || refuse "$1 is damaged"
+  ! grep -q '^[^-d]' <<< "$members" && ! grep -qE '^/|(^|/)\.\.(/|$)' <<< "$names"
 }
 
 # refuse MESSAGE
@@ -79,11 +81,11 @@ refuse() {
 # take ENTRY: runs in a subshell, since a refusal ends it.
 take() (
   has_only_files "$1" || refuse "$1 has a link, a special file or a name that leaves its folder"
-  [ "$(tar -xOf "$1" key)" = "$key" ] || refuse "$1 is damaged"
+  [ "$(tar "${reading[@]}" -xOf "$1" key)" = "$key" ] || refuse "$1 is damaged"
   # What was unpacked is checked again, before it gets its place.
   taken=$(mktemp -d -p "$bin")
   trap 'rm -rf "$taken"' EXIT
-  tar --no-same-owner --no-same-permissions -mxf "$1" -C "$taken" "${results[@]}" || refuse "$1 is damaged"
+  tar "${reading[@]}" --no-same-owner --no-same-permissions -mxf "$1" -C "$taken" "${results[@]}" || refuse "$1 is damaged"
   [ -z "$(find "$taken" ! -type d ! \( -type f -links 1 \))" ] || refuse "$1 hides a link or a special file"
   for result in "${results[@]}"; do
     rm -rf "${bin:?}/$result" && mv "$taken/$result" "$bin/$result" || exit 2
