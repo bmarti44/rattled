@@ -114,7 +114,10 @@ def get(rattle):
     makers = fetch(rattle, key, sizes) if mode in ("--define=checked=keep", "--define=checked=take") else {}
     # This is a guess about what a target will build. Missing a theorem just means the trial makes it again.
     packages = (word.lstrip("@/") for word in targets)
-    if mode == "--define=checked=keep" and any(package.startswith(("compiler/", "compiler:", "...")) for package in packages):
+    if mode == "--define=checked=keep" and any(
+        package.startswith(("compiler/", "compiler:", "...")) or (package.startswith("targets/") and package.endswith(":proofs"))
+        for package in packages
+    ):
         makers.update(fetch(rattle, key + "-compiler", sizes))
     (rattle / MAKERS).write_text(json.dumps(makers), encoding="utf-8")
     about = f"{len(sizes)} artifacts, {sum(sizes) // 1_000_000} MB, in {time.monotonic() - began:.0f} s"

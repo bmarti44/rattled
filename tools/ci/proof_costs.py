@@ -1,6 +1,6 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""What the proof steps of a run cost and what came out of them, to compare with the next run. It takes nothing from anywhere.
+"""What the compiler steps of a run cost and what came out of them, to compare with the next run. It takes nothing from anywhere.
 
 tests.py writes proofs-PART.json.gz. The jobs that name their targets, including the proofs for ARM64 Linux and macOS,
 keep only timings and the names that explain them. The files of two runs answer how much of the work an edit changed.
@@ -109,8 +109,8 @@ class Watch:
                 for seconds, kind in most:
                     print(f"  {kind} {seconds:.1f} s")
             print(
-                f"Recorded the processor time of {len(steps)} proof steps and of those of {len(tests)} tests, in {self.spent:.0f} "
-                f"s of one processor, and hashed {said}, all in {time.monotonic() - began:.1f} s"
+                f"Recorded the processor time of {len(steps)} compiler steps and of steps in {len(tests)} tests, "
+                f"in {self.spent:.0f} s of one processor, and hashed {said}, all in {time.monotonic() - began:.1f} s"
             )
         except Exception as error:  # it says nothing about the tests
             print(f"What the proofs cost isn't recorded: {error!r}")

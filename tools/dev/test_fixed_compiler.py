@@ -179,6 +179,13 @@ class FixedCompiler(unittest.TestCase):
         self.command = ran.call_args.args[0] if ran.called else []
         return Path("targets").read_text().split() if ran.called else error, said.getvalue()
 
+    def test_only_the_last_checked_mode_counts(self):
+        mode = "--define=checked=take"
+        keep = "--define=checked=keep"
+        self.assertIn("needs a record", self.run_of("//compiler/a", keep, mode, CHECKED_BY="c0ffee")[0])
+        self.assertEqual(self.run_of("//compiler/a", mode, keep, CHECKED_BY="c0ffee")[0], ["//compiler/a"])
+        self.assertEqual(self.command[-3], keep)
+
     def test_what_would_only_try_mains_compiler_is_left_out(self):
         self.assertIn("only the targets that you name", self.run_of(CHECKED_BY="c0ffee")[0])
         mode = "--define=checked=take"
