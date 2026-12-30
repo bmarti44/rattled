@@ -57,16 +57,19 @@ impl Key {
 
     /// The step folder beside the output would itself change a watched directory.
     /// Compare the directory itself, since the output may name it through a link.
-    fn watches_parent(&self, output: &Path) -> bool {
+    fn watches_parent(&self, output: &Path) -> Result<bool, String> {
         // Append before finding the parent, exactly as when creating the step folder.
         let next = super::folders::beside(output, ".session-");
-        let Some(parent) = next.parent() else { return false };
+        let parent = next.parent().ok_or_else(|| format!("no folder for {}", output.display()))?;
         let folder = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
-        self.watches(folder)
+        let it = folder.metadata().map_err(|why| format!("can't find the output folder {}: {why}", folder.display()))?;
+        if !it.is_dir() {
+            return Err(format!("{} isn't a folder", folder.display()));
+        }
+        Ok(self.watches(&it))
     }
 
-    fn watches(&self, path: &Path) -> bool {
-        let Ok(it) = path.metadata() else { return false };
+    fn watches(&self, it: &Metadata) -> bool {
         self.looked.iter().any(|(_, states)| {
             states.iter().any(|(_, [device, inode, _], _)| (*device, *inode) == (it.dev(), it.ino()))
         })
@@ -74,12 +77,12 @@ impl Key {
 
     /// A watched file may be implicit, such as the list beside a crate's contracts.
     pub(super) fn check_output(&self, output: &str) -> Result<(), String> {
-        if self.watches_parent(output.as_ref()) {
+        if self.watches_parent(output.as_ref())? {
             return Err(format!("give an output outside the library folders in place of {output}"));
         }
         for ending in ["", ".axioms", ".left_out", ".cache"] {
             let path = super::folders::beside(output.as_ref(), ending);
-            if self.watches(&path) {
+            if path.metadata().is_ok_and(|it| self.watches(&it)) {
                 return Err(format!("writing {} would overwrite an input", path.display()));
             }
         }
@@ -244,9 +247,10 @@ mod tests {
         symlink("logic/part", folder.join("other")).unwrap();
         let mut key = Key::default();
         key.add(&folder.join("logic")).unwrap();
-        assert!(!key.watches_parent(&folder.join("out")));
+        assert!(!key.watches_parent(&folder.join("out")).unwrap());
+        assert!(key.watches_parent(&folder.join("absent/out")).is_err());
         for output in ["logic/out", "logic/part/out", "other/out", "logic/", "logic/part///", "other/"] {
-            assert!(key.watches_parent(&folder.join(output)));
+            assert!(key.watches_parent(&folder.join(output)).unwrap());
         }
         std::fs::remove_dir_all(folder).unwrap();
     }
