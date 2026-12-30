@@ -134,6 +134,23 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
     );
     let _ = modules.write(&mut out, pid, "module");
     let _ = declarations.write(&mut out, pid, "declaration");
+    // Temporary trial. Time the same final declarations even if a shorter proof drops out of the top eight.
+    for module in &checked.modules {
+        for decl in &module.decls {
+            if decl.name == "slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!loop-smaller"
+                || decl.name == "slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!split_at_mut-in-Some-requires"
+                || decl.name == "slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase-in_case!split_at_mut-requires"
+                || decl.name == "slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!loop-smaller"
+                || decl.name == "slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!split_at_mut-in-Some-requires"
+                || decl.name == "slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase-in_case!split_at_mut-requires"
+                || decl.name == "io-adapters-impl-Read-for-Take-R-read_to_end-append_rest-allowed"
+            {
+                let _ = writeln!(out, "named-v1 {pid} {} {} {} {} {}",
+                    u8::from(decl.reused), decl.counters.elab_micros, decl.counters.kernel_micros,
+                    label(&module.name), label(&decl.name));
+            }
+        }
+    }
     let _ = std::io::stderr().write_all(&out);
 }
 

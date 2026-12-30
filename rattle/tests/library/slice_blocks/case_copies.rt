@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to test both sides of the ASCII copy block boundary.
 
 #![dialect(Rust)]
 
@@ -14,6 +15,15 @@ fn main() {
         wrong += (text.as_bytes().to_ascii_lowercase() != lower) as u32;
         wrong += (text.to_ascii_uppercase().as_bytes() != upper) as u32;
         wrong += (text.to_ascii_lowercase().as_bytes() != lower) as u32;
+    }
+    // Exact and partial tails after zero, one and two full 4096-byte copies.
+    for len in [4095, 4096, 4097, 8191, 8192, 8193] {
+        // A 17-byte period puts different bytes at each side of the block boundaries.
+        let input: Vec<u8> = "a1Z_[mQ7p8F!x2CyB".bytes().cycle().take(len).collect();
+        let upper: Vec<u8> = input.iter().map(|byte| byte.to_ascii_uppercase()).collect();
+        let lower: Vec<u8> = input.iter().map(|byte| byte.to_ascii_lowercase()).collect();
+        wrong += (input.as_slice().to_ascii_uppercase() != upper) as u32;
+        wrong += (input.as_slice().to_ascii_lowercase() != lower) as u32;
     }
     println!("{wrong}");
     println!("{}", "Many words, 70 bytes or so, with é and Å, go by a block and a rest.".to_ascii_uppercase());
