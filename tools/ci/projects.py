@@ -185,10 +185,28 @@ def fetch(project, folder):
     git("checkout", "--quiet", "FETCH_HEAD")
 
 
+def run_project(project, known, folder, checkout, work, name):
+    """Ask patched projects to show which tests ran. Every build uses the same home, so put the settings away afterwards."""
+    options = {"serial": True} if project["repository"] in SERIAL else {}
+    settings = work / ".bazelrc" if "patched" in project else None
+    try:
+        if settings:
+            settings.write_text("test --test_output=all\n", encoding="utf-8")
+        found = build_unknown(known, folder, checkout, work, name, **options)
+    finally:
+        if settings:
+            settings.unlink(missing_ok=True)
+    if settings:
+        note_not_run(found, work / f"results/{name}.log")
+    return found
+
+
 def made_from(upstream):
     """What decides what passes with upstream's compiler, but for the projects, GitHub's machine and projects.yml's limits."""
     script = [
-        *map(inspect.getsource, (bazel, build, build_unknown, fetch, patch, note_not_run, results, all_events, lines_of)),
+        *map(
+            inspect.getsource, (bazel, build, build_unknown, fetch, patch, run_project, note_not_run, results, all_events, lines_of)
+        ),
         BROKE_OFF,
         NOT_RUN,
         WANTED,
@@ -239,8 +257,11 @@ def parts(groups, before, now, fresh=False):
     for number, project in enumerate(listed()):
         # Every machine must choose the same groups. Only once those are fixed may the processor it got
         # from GitHub decide that a project needs another build too.
-        upstream, ours = before["projects"].get(project["repository"], {}).get("seconds", [300, 300])
+        kept = before["projects"].get(project["repository"], {})
+        upstream, ours = kept.get("seconds", [300, 300])
         again = fresh or why_again(project, before, now)
+        if again == NOT_ALL and "patched" not in project:
+            upstream = kept.get("retry seconds", upstream)
         times.append((ours + (upstream if again else 0), number, project))
     for seconds, number, project in sorted(times, key=lambda each: (-each[0], each[1])):
         least = taken.index(min(taken))
@@ -310,20 +331,7 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
                 fetch(project, work / "project")
                 patch(project, work / "project")
                 folder = work / "project" / project.get("folder", ".")
-                # Each build has the same home. Only a patched project's tests need to print what passed.
-                options = {"serial": True} if project["repository"] in SERIAL else {}
-                settings = work / ".bazelrc" if "patched" in project else None
-                try:
-                    if settings:
-                        settings.write_text("test --test_output=all\n", encoding="utf-8")
-                    result[side] = build_unknown(
-                        known if side == "upstream" else (), folder, checkout, work, f"{number}-{side}", **options
-                    )
-                finally:
-                    if settings:
-                        settings.unlink(missing_ok=True)
-                if "patched" in project:
-                    note_not_run(result[side], work / f"results/{number}-{side}.log")
+                result[side] = run_project(project, known if side == "upstream" else (), folder, checkout, work, f"{number}-{side}")
             except (OSError, subprocess.SubprocessError) as error:
                 result[side] = {NOT_THERE: {"status": f"NOT BUILT: {error} {getattr(error, 'stderr', '')}"}}
             # What the project added would fill the disk.
@@ -360,10 +368,18 @@ def keep(folder, run):
         # What this run left out counts too, or `whole` would say more than is kept.
         taken = result.get("kept", {})
         passed = {word: {label for label, status in targets.items() if status == word} | {*taken.get(word, [])} for word in GOOD}
+        # A partial run can tell us how long another retry may take. Keep the cost of a full build for
+        # the next fresh run, change of script or edit of the project.
+        upstream, ours = (result[f"{side} seconds"] for side in SIDES)
+        retry = {}
+        if result.get("again") == NOT_ALL and taken.get("BUILT") and "patched" not in result and "seconds" in old:
+            retry = {"retry seconds": upstream}
+            upstream = old["seconds"][0]
         kept[result["repository"]] = {
             **{name: result[name] for name in WHICH if name in result},
             "runs": sorted({*old.get("runs", []), *taken.get("runs", []), run}),
-            "seconds": [result[f"{side} seconds"] for side in SIDES],
+            "seconds": [upstream, ours],
+            **retry,
             "whole": whole or old.get("whole", False),
             **{word: sorted(passed[word] | {*old.get(word, [])}) for word in GOOD},
         }
