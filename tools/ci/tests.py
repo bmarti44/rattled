@@ -173,6 +173,8 @@ def part_of(weights, alone, part, parts):
 
     Folders stay together. Group the shorter parts of the ordinary run that prove many of the same crates.
     """
+    if not 1 <= part <= parts:
+        raise SystemExit(f"error: part {part} is outside 1 to {parts}")
     shared = parts - len(alone)
     if shared < 1:
         raise SystemExit(f"error: {parts} parts are too few, since {len(alone)} go to what takes a machine of its own")

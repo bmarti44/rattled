@@ -543,8 +543,8 @@ exit "$4"
             library.compare(".")
 
     def test_the_maker_variants_and_verdict_only_parts_skip_the_download(self):
-        parts = upstream.apart({name: {name} for name in upstream.COMPILERS}, 21)
-        labels = {n: upstream.share_variants(upstream.part_of({}, parts, n, 21))[0] for n in range(1, len(parts) + 1)}
+        parts = upstream.apart({name: {name} for name in upstream.COMPILERS}, 17)
+        labels = {n: upstream.share_variants(upstream.part_of({}, parts, n, 17))[0] for n in range(1, len(parts) + 1)}
         self.assertEqual(labels[library.MAKER], [upstream.VARIANTS])
         self.assertEqual(library.MAKER, 4)
         self.assertCountEqual(labels[7], [upstream.OTHER_MODULE, upstream.NAMES, upstream.VARIANTS])
@@ -608,7 +608,7 @@ exit "$4"
         }
         for requested in ("compiler", "compiler+share"):
             flag = "--define=checked=" + requested
-            for args in [(1, 1, flag), ("first", 21, flag), (1, 1, flag, normal), ("rest", 1, flag, normal)]:
+            for args in [(1, 1, flag), ("first", 17, flag), (1, 1, flag, normal), ("rest", 1, flag, normal)]:
                 self.assertIn("numbered part", upstream.main(*args))
             for label in (*upstream.NEED_MODULES, normal):
                 with (
@@ -625,7 +625,7 @@ exit "$4"
                     mock.patch.object(upstream.proof_costs, "Watch", side_effect=RuntimeError("unused")),
                     contextlib.redirect_stdout(io.StringIO()),
                 ):
-                    upstream.main(2, 21, flag)
+                    upstream.main(2, 17, flag)
                     self.assertEqual(
                         [word for word in run.call_args.args[0] if word.startswith("--define=checked=")],
                         [flag] if label == normal else ["--define=checked=off"],

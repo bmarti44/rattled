@@ -87,7 +87,13 @@ class OnGithub(unittest.TestCase):
             self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
 
     def test_the_shared_parts_cover_exactly_the_same_folders(self):
-        alone = [{f"//alone:{n}"} for n in range(8)]
+        needed = {compiler: {compiler} for compiler in upstream.COMPILERS}
+        alone = upstream.apart(needed, 17)
+        self.assertEqual(len(alone), 8)
+        self.assertEqual(alone, upstream.apart(needed, 21))
+        for n in (0, 18):
+            with self.assertRaisesRegex(SystemExit, f"part {n} is outside 1 to 17"):
+                upstream.part_of({}, alone, n, 17)
         for count in (0, 7, 433):
             weights = {f"//p{i // 3:03}:{i}": 1 + (i * i % 19) for i in range(count)}
             weights.update(dict.fromkeys(chain(*alone), 60))
@@ -139,7 +145,7 @@ class OnGithub(unittest.TestCase):
         self.assertFalse(any(word.startswith("--test_env=VARIANTS=") for word in self.ran.call_args[0][0]))
 
     def test_only_named_targets_allow_a_choice_of_variants(self):
-        for part, parts in (("1", "1"), ("1", "21"), ("4", "21"), ("7", "21")):
+        for part, parts in (("1", "1"), ("1", "17"), ("4", "17"), ("7", "17")):
             for setting in ("--test_env=VARIANTS", "--test_env=VARIANTS=1/3"):
                 self.assertIn("set VARIANTS themselves", upstream.main(part, parts, setting))
         self.main(upstream.VARIANTS, "--test_env=VARIANTS=1/3")
