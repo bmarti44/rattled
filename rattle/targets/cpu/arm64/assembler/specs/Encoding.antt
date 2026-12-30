@@ -352,6 +352,15 @@ relative_words Call =
     [ next_word 6, 0x98000091, three_registers 0x8B000000 17 16 17, push_word, 0xD61F0220 ]
 relative_words (LoadAddress r) = next_word 5 ∷ distance_words (number r) ++ [ 0x14000002 ]
 
+-- The generic bound of 15 words per instruction overestimates even a short sequence of moves.
+-- An immediate takes four words. A load may need an address, an alignment test and a barrier.
+abbrev pub word_limit : Instruction → ℕ
+word_limit (Mov _ (Reg _)) = 1
+word_limit (Mov _ (Mem _)) = 11
+word_limit (Mov _ (Imm _)) = 4
+word_limit (Store _ _ _) = 6
+word_limit _ = 15
+
 abbrev pub words_of : Instruction → List ℕ
 words_of (Mov r (Reg from)) = [ move_word (number r) (number from) ]
 words_of (Mov r (Mem a)) = load_words ORDERS_LOADS Bits64 (number r) a

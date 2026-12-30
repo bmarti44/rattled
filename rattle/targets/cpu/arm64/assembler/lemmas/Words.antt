@@ -11,10 +11,10 @@ from Rattle.assembler.specs.Encoding use
     is_near_wide, memory_word, place_word, wide_access,
     wide_place, wide_word, after_all, atomic_word, double_bit, jump_word, last_bit, pop_words, float_words,
     xmm_number, encode, number, relative_opcode, relative_words, source_words,
-    three_registers, words_of
+    three_registers, word_limit, words_of
 from Rattle.assembler.specs.Instructions use
     Address, Alu, AluOp, Bits, Bits64, Bits8, EqualWide, Load, LoadAcquire, LoadWide, Mem, Store, StoreRelease,
-    StoreWide, Width, Float, FloatOp, FloatToFloat, FromXmm, Imul, Instruction, Jump, Locked, LockedOp, Mov, Or,
+    StoreWide, Width, Float, FloatOp, FloatToFloat, FromXmm, Imm, Imul, Instruction, Jump, Locked, LockedOp, Mov, Or,
     Popcnt, Reg, Relative, RelativeOp, Ret, Single, Source, Syscall, TiesEven
 from Rattle.object.specs.Code use little_endian
 from Rattle.object.specs.Lemmas.Relocate use length-little_endian
@@ -164,6 +164,17 @@ few_words (FromXmm _ _ _) = (omega, omega)
 few_words (Relative op distance) =
     omega only (few_relative op, length-append (relative_words op) [ distance ])
 few_words _ = (omega, omega)
+
+within_limit : (i : Instruction) → length (words_of i) ≤ word_limit i
+within_limit (Mov _ (Reg _)) = omega
+within_limit (Mov r (Mem a)) = (few_load ORDERS_LOADS Bits64 (number r) a).1
+within_limit (Mov _ (Imm _)) = omega
+within_limit (Store w a r) = (few_access 0x38000000 w (number r) a).1
+within_limit i = (few_words i).1
+
+pub byte_limit : (i : Instruction) → length (encode i) ≤ 4 * word_limit i
+unfolding encode
+byte_limit i = omega only (length-words (words_of i), within_limit i)
 
 pub has_bytes : (i : Instruction) → 0 < length (encode i)
 unfolding encode
