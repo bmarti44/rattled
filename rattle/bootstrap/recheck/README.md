@@ -92,7 +92,7 @@ MIR="$tree/verified.mir" LISTING="$checkout/build/listing" RUN_UNDER='' KERNEL=b
 
 The file has one constant, a hash of the compiler's sources and of their names. Bazel keeps a target's own files under other names than that tree, so the two hashes differ, and the proof is of MIR with Bazel's. The compiler puts it into the files that its steps leave for each other, and refuses those of another version. `verified` uses only its streams, as it claims, and so neither writes nor reads such a file. Nobody has to trust the constant: the kernels check the proof of the very MIR that the compiler is made from, whatever it says there. With a wrong one the recheck fails.
 
-**Rechecking a program.** Continue the ordered example in the same shell, using a clean, committed checkout. `verdict.sh` removes its temporary Bazel output when it finishes. Make a direct build to keep the proof modules for `counter`. Use the cross-compiler that orders loads, with the program's own system library. The separate copy below lets [`whole.sh`](../../targets/aarch64-linux/tests/whole.sh) replace `build/rattle` without changing the compiler in the original checkout. For Linux this script also builds the native tools and needs Rust's ARM64 Linux musl target.
+**Rechecking a program.** Continue the ordered example in the same shell, using a clean, committed checkout. `verdict.sh` removes its temporary Bazel output when it finishes. Make a direct build to keep the proof modules for `counter`. Use the cross-compiler that orders loads, with the program's own system library. The separate copy below lets [`whole.sh`](../../targets/aarch64-linux/tests/whole.sh) replace `build/rattle` without changing the compiler in the original checkout. Have Bazelisk on `PATH` under both names. The commands here call `bazel` and `whole.sh` calls `bazelisk`. For Linux that script builds the native tools too. It uses `rustup` to install the toolchain and the musl targets for x86-64 and ARM64, and Cargo to fetch their dependencies.
 
 ```bash
 [ "$loads" = ordered ]
@@ -122,6 +122,8 @@ MIR="$other/counter.mir" LISTING="$checkout/build/listing" RUN_UNDER='' KERNEL=b
 ```
 
 The program's MIR needs neither `generate_sources` nor a copy of the compiler's source hash. On success `"$other/counter"` is the executable for the target. The empty `RUN_UNDER` in both examples assumes a faithful build of `listing`. See the isolation requirements above.
+
+For a program that takes plain loads, first make the small compiler with `loads=plain`. In the program example, drop the first line that tests `"$loads"` and replace `counter` throughout with the new program's name, using its own folder and claim. Keep the plain `build/rattle` that `whole.sh` leaves, select `--define=loads=plain` in the build, pass `plain` to `for-target.sh` and omit `--ordered` from the recheck.
 
 **This trusts more than a recheck for x86-64 Linux.** The kernels check the proof of the small compiler, and that compiler then ran once to make this file. That run is trusted to go as the models of x86-64 and Linux say. For x86-64 Linux, AnTT computes each byte of the file itself. The comparison with `rattle`'s file is a second witness for that run, and no proof. Both compilers have the same source for that part, so an error in the source would show in neither.
 
