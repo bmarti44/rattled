@@ -151,7 +151,7 @@ Phase 6 has begun beside this. But starting a program adds a service that every 
 
 ### Phase 6: The two adapters, with ARM64 plugged in. Release 0.3
 
-Release 0.2 already has the files for ARM64 Linux. The compiler runs on a Mac too. What is left there are a release for Macs, step 3 under [Now](#now), and the exit test.
+Release 0.2 already has the files for ARM64 Linux. The compiler runs on a Mac too. The remaining work is to release it for Macs and pass the exit test.
 
 1. Move the interface files to a neutral folder and take x86 and Linux details out of shared code. Programs built for x86-64 have to stay identical byte for byte, which shows that this step only moved code.
 2. Look at both ARM ports again, since they change daily. Then bring in the ARM64 generator and its proofs from `roscopeco/rattle` with credit. It replaces 118 files. About 70 belong to the two adapters, and the rest show where x86 leaks into shared code, so each of those leaks gets fixed at its source.
