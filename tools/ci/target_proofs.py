@@ -50,14 +50,7 @@ def find(key):
     tried = 0
     for item in copies:
         try:
-            if not (
-                item["created_at"] > after
-                and type(item["id"]) is int
-                and item["id"] > 0
-                and type(item["size_in_bytes"]) is int
-                and 0 < item["size_in_bytes"] <= LIMIT
-                and re.fullmatch("sha256:[0-9a-f]{64}", item["digest"])
-            ):
+            if not library.usable(item, after, LIMIT):
                 continue
             if tried == WINDOW:
                 break

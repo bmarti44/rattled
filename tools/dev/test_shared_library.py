@@ -375,13 +375,41 @@ class SharedLibrary(unittest.TestCase):
 
     def test_look_past_an_unusable_artifact(self):
         item = {"id": 17, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
-        copies = [{**item, "digest": None}, {**item, "id": None}, item]
+        copies = [
+            {**item, "digest": None},
+            *({**item, key: value} for key in ("size_in_bytes", "id") for value in (None, 0, -1, True, 1.5, "1")),
+            item,
+        ]
         with (
             mock.patch.object(earlier, "artifacts", side_effect=[copies, [], *NO_ARM_REPORTS]),
             mock.patch.object(library, "complete", return_value=True),
         ):
             library.find()
         self.assertEqual(json.loads(self.output.read_text().removeprefix("library="))["id"], 17)
+
+    def test_collect_requires_regular_proofs_and_empty_markers(self):
+        proof = self.folder / f"{KEY}.tar"
+        actual = self.rattle / "another"
+        actual.write_bytes(b"proof")
+        proof.symlink_to(actual)
+        with self.assertRaisesRegex(ValueError, "unknown library record"):
+            library.collect("4")
+        proof.unlink()
+        proof.touch()
+        with self.assertRaisesRegex(ValueError, "wrong size"):
+            library.collect("4")
+        proof.unlink()
+        marker = proof.with_suffix(".taken")
+        marker.write_bytes(b"unexpected")
+        with self.assertRaisesRegex(ValueError, "wrong size"):
+            library.collect("1")
+        marker.write_bytes(b"")
+        stored = self.rattle / "build/checked" / proof.name
+        stored.parent.mkdir()
+        stored.symlink_to(actual)
+        with self.assertRaisesRegex(FileNotFoundError, "no matching proof"):
+            library.collect("1")
+        self.assertFalse(Path("library-1.json").exists())
 
     def test_no_fresh_library_cannot_certify_a_result(self):
         with self.assertRaisesRegex(ValueError, "no fresh library"):
