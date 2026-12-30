@@ -19,12 +19,17 @@
 #
 # whole.sh aarch64-macos makes only what runs on x86-64: build/rattle and build/rattle.ordered, which write programs for
 # macOS, and build/images/x86-64.
+# whole.sh aarch64-linux --cross-only stops at the same point for Linux.
 #
 # On ARM64, with build/whole as build/rattle and with the same build/image, Bazel builds the target `rattle.whole` again.
 
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 target=${1:-aarch64-linux}
+case ${2-} in
+  '' | --cross-only) ;;
+  *) echo "error: unknown option $2" >&2; exit 2 ;;
+esac
 
 build() {
   bazelisk build --noshow_progress --norun_validations "--define=target=$target" "$@"
@@ -90,6 +95,7 @@ echo "== the compiler for $target that runs here"
 image x86-64 by_bazel
 compiler build/rattle
 [ "$target" = aarch64-linux ] || exit 0
+[ "${2-}" != --cross-only ] || exit 0
 
 echo "== its image for ARM64"
 image arm64 by_cargo

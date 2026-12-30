@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+#
+# recheck-arm64 prove TARGET FOLDER: prove the small compiler and a single-threaded program for TARGET with the
+# published compiler and one it builds. Save just the proofs and the file to compare.
+# recheck-arm64 check TARGET FOLDER TOOLS: in a fresh checkout, check both proofs against the source with both
+# kernels. TOOLS is the archive made separately by "recheck tools", without either compiler.
+#
+# The new compiler runs on x86-64 Linux. We trust one run of it to produce the program for TARGET, and compare
+# that program with the file that came with the proofs. See rattle/bootstrap/recheck/README.md.
+
+set -euo pipefail
+shopt -s inherit_errexit
+export LC_ALL=C
+
+target=$2
+case "$target" in
+  aarch64-macos | aarch64-linux) ;;
+  *) echo "error: no ARM64 recheck for $target" >&2; exit 2 ;;
+esac
+system=${target#*-}
+compiler=targets/$target/verified
+program=tests/programs/cat
+proofs=$(realpath -m "$3")
+if [ "$1" = check ]; then tools=$(realpath "$4"); fi
+cd "$(dirname "$0")/../../rattle"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+options=(--noshow_progress --define=target="$target" --define=loads=plain --define=checked=off)
+
+# pack LIBRARY FOLDER: follow just the caches of this proof, with the verdict last. The two builds use different
+# compilers and library layouts. Take the first set out of bazel-bin before building the second.
+pack() {
+  local name=${2##*/} number=0 cache
+  local tree=$work/$name
+  bootstrap/recheck/for-target.sh "$target" "$1" "$tree" plain
+  BIN=$(realpath bazel-bin) "$tree/rattle/bootstrap/recheck/caches.sh" "$2" > "$tree/list"
+  mkdir "$tree/files"
+  while IFS= read -r cache; do
+    number=$((number + 1))
+    ln -s "$cache" "$tree/files/$(printf '%06d' "$number")-${cache##*/}"
+  done < "$tree/list"
+  tar -C "$tree/files" -ch --hard-dereference . | zstd -q -T0 -1 -o "$proofs/$name.tar.zst"
+}
+
+# lay_out LIBRARY FOLDER: translate our own sources into MIR with the listing built from AnTT. Only the small
+# compiler needs generated sources, including Bazel's hash of this target's compiler sources.
+lay_out() {
+  local name=${2##*/} tree
+  tree=$work/$name
+  bootstrap/recheck/for-target.sh "$target" "$1" "$tree" plain
+  if [ "$2" = "$compiler" ]; then
+    bazelisk build "${options[@]}" --define=library=linux //compiler/cli/source-hash:source
+    bazelisk shutdown
+    (
+      cd "$tree/rattle"
+      # shellcheck source=/dev/null
+      source bootstrap/steps.sh
+      PATH="$bin:$PATH" generate_sources
+    )
+    local hash=compiler/cli/source-hash/src/lib.rt
+    cp "bazel-bin/$hash" "$tree/rattle/build/$hash"
+  fi
+  MIR=$tree/$name.mir
+  "$tree/rattle/bootstrap/recheck/mir.sh" "$LISTING" "$2" > "$MIR"
+  mkdir "$tree/files"
+  zstd -qdc "$proofs/$name.tar.zst" | tar -C "$tree/files" -x
+  caches=("$tree"/files/*)
+}
+
+case $1 in
+  prove)
+    mkdir "$proofs"
+    echo "== prove the compiler for $target"
+    bazelisk build "${options[@]}" --define=library=linux --output_groups=+verdict "//$compiler:verified"
+    pack linux "$compiler"
+
+    echo "== prove cat for $target"
+    targets/aarch64-linux/tests/whole.sh "$target" --cross-only
+    bazelisk clean
+    bazelisk build "${options[@]}" --define=library="$system" --output_groups=+verdict "//$program:cat"
+    pack "$system" "$program"
+    cp -L "bazel-bin/$program/cat" "$proofs/cat"
+    sha256sum "$proofs"/*
+    ;;
+  check)
+    mkdir -p build
+    tar -C build --zstd -xf "$tools" listing cargo/release/{antt,antt-core}
+    bin=$PWD/build/cargo/release
+    export LISTING=$PWD/build/listing ANTT=$bin/antt ANTT_CORE=$bin/antt-core
+    export MIR KERNEL=both RUN_UNDER='' JOBS
+    JOBS=$(nproc)
+    sha256sum "$LISTING" "$ANTT" "$ANTT_CORE"
+
+    echo "== recheck the compiler for $target"
+    lay_out linux "$compiler"
+    made=$PWD/build/$target
+    bootstrap/recheck/by-compiler/compiler.sh "$target" "$made" "${caches[@]}"
+
+    echo "== recheck cat for $target"
+    lay_out "$system" "$program"
+    COMPILER="$made" SAME_AS="$proofs/cat" bootstrap/recheck/by-compiler/recheck.sh "$target" cat "$made/cat" "${caches[@]}"
+    ;;
+  *)
+    echo "error: $1 is neither prove nor check" >&2
+    exit 2
+    ;;
+esac
