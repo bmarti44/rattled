@@ -722,6 +722,65 @@ mod tests {
     use antt_elab::session::LibraryChecked;
 
     #[test]
+    fn a_folder_can_be_loaded_before_the_job_names_its_own_library() {
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("antt-folder-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let scratch = Scratch(dir);
+        let root = &scratch.0;
+        let logic = root.join("logic");
+        let cache = root.join("cache");
+        std::fs::create_dir(&logic).unwrap();
+        let text = "from Prim.Native.Nat use ℕ\nabbrev pub limit : ℕ\nlimit = 1\n";
+        std::fs::write(logic.join("Lib.antt"), text).unwrap();
+        let folder = || {
+            let mut project = Project::default();
+            project.add_folder("Logic", logic.to_str().unwrap());
+            project.hold_folder("Logic", "Lib.antt", format!("{text}\0").as_bytes());
+            project
+        };
+        let mut project = folder();
+        project.check_whole("Logic");
+        let checked = crate::check(project, cache.to_str().unwrap(), 1);
+        assert!(checked.is_accepted(), "{:?}", checked.error(0));
+        let next = || {
+            let mut project = folder();
+            project.add_cache(cache.to_str().unwrap());
+            let mut name = crate::Path::default();
+            name.push("Own");
+            let mut files = crate::Files::default();
+            files.add("Lib.antt", "from Logic use limit\nfrom Prim.Native.Nat use ℕ\npub n : ℕ\nn = limit\n", 0);
+            project.add_files(&name, files);
+            project
+        };
+        let (project, second) = (next(), next());
+        let (first, loading, resumed) = (root.join("first"), root.join("loading"), root.join("resumed"));
+        let report = report_of(move |stack| {
+            let mut run = Run::new(project, first, 1, stack)?;
+            run.tells_what_came = true;
+            let mut held = None;
+            let accepted = run.to_the_end(|attempt| held = attempt.checked.0.as_ref().unwrap().came.clone())?;
+            let held = held.unwrap();
+            assert!(held.modules.iter().any(|name| name == "Logic"));
+            let loaded = Loaded::begin(&mut Shape::of(&second), loading, held).unwrap();
+            let mut run = Run::new(second, resumed, 1, loaded.stack)?;
+            let begun = run.begin().unwrap();
+            let job = Job { roots: begun.roots, options: begun.options, resolver: begun.resolver };
+            match loaded.check(job).unwrap() {
+                Served::Checked(it) => assert!(it.accepted()),
+                Served::OnItsOwn(why) => panic!("{why}"),
+            }
+            Ok(accepted)
+        });
+        assert!(report.is_accepted(), "{:?}", report.error(0));
+    }
+
+    #[test]
     fn an_interface_contributes_modules_to_load_before_the_next_job() {
         struct Scratch(PathBuf);
 
