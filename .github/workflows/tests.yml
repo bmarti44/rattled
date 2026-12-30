@@ -271,7 +271,7 @@ jobs:
         if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/shared_library.py find
+        run: timeout --signal=INT --kill-after=30s 3m python3 tools/ci/shared_library.py find || test "$?" = 124
 
       - name: Hand the compiler to the other jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -418,7 +418,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LIBRARY: ${{ needs.compiler.outputs.library }}
-        run: python3 tools/ci/shared_library.py get
+        run: timeout --signal=INT --kill-after=30s 5m python3 tools/ci/shared_library.py get || test "$?" = 124
 
       - name: Test
         id: tested
@@ -751,7 +751,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           command -v zstd
-          timeout --kill-after=30s 15m python3 tools/ci/target_proofs.py get ${{ matrix.target }} ${{ matrix.loads }}
+          timeout --signal=INT --kill-after=30s 15m python3 tools/ci/target_proofs.py get ${{ matrix.target }} ${{ matrix.loads }}
 
       - name: Prove
         id: prove
@@ -759,7 +759,12 @@ jobs:
           EARLIER: ${{ steps.earlier.outcome }}
         run: |
           options=(--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }})
-          if [ "$EARLIER" = success ]; then options+=(--define=checked=targets --cache_test_results=no); fi
+          if [ "$EARLIER" = success ]; then
+            options+=(--define=checked=targets --cache_test_results=no)
+          else
+            # An interrupted lookup may leave build/checked. Never infer reuse from it.
+            options+=(--define=checked=off)
+          fi
           tools/ci/measure.py arm64 tools/ci/tests.py 1 1 "${options[@]}" ${{ matrix.targets }}
 
       - name: Compare the target proofs made again
