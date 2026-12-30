@@ -228,6 +228,8 @@ class TargetProofs(unittest.TestCase):
             file.parent.rmdir()
         with self.assertRaisesRegex(ValueError, "no fresh proof"):
             proofs.compare(*T, "success")
+        # If the build failed before it reached the sample, leave the original proof error to explain why.
+        proofs.compare(*T, "failure")
         self.assertFalse(self.notice.exists())
         self.assertFalse(self.output.exists())
 
@@ -243,6 +245,14 @@ class TargetProofs(unittest.TestCase):
             self.get(data, prepared=actual)
             self.assertEqual(list(self.copies.iterdir()), [])
             self.copies.rmdir()
+
+    def test_transfer_stops_at_each_entry_limit(self):
+        copied = io.BytesIO()
+        with self.assertRaisesRegex(ValueError, "oversized"):
+            proofs.transfer(io.BytesIO(b"excess"), copied.write, 5)
+        self.assertLessEqual(copied.tell(), 5)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            proofs.transfer(io.BytesIO(b"short"), copied.write, 6)
 
     def test_broken_deflate_stream_leaves_no_proofs(self):
         with mock.patch.object(proofs, "unpack", side_effect=zlib.error("broken stream")):
