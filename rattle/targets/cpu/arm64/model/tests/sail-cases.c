@@ -19,6 +19,7 @@ int main(void) {
   model_init();
   sail_int pc;
   mpz_init(pc);
+  size_t row = 0;
   for (;;) {
     uint32_t word;
     uint64_t nzcv;
@@ -32,9 +33,14 @@ int main(void) {
       .zN = nzcv >> 3 & 1, .zZ = nzcv >> 2 & 1, .zC = nzcv >> 1 & 1, .zV = nzcv & 1,
     };
     mpz_set_ui(pc, z_PC);
+    // Like the snapshot's step_model, start the search for a matching encoding from the beginning.
+    // Otherwise an earlier instruction's SEE can make the decoder skip a valid case.
+    mpz_set_si(zSEE, -1);
+    row++;
     z__DecodeA64(pc, word);
     if (have_exception) {
-      fprintf(stderr, "Sail raised an exception for %08" PRIx32 "\n", word);
+      fprintf(stderr, "Sail raised exception %d at %s for %08" PRIx32 " on line %zu\n",
+              current_exception->kind, *throw_location, word, row);
       return 1;
     }
     nzcv = zPSTATE.zN << 3 | zPSTATE.zZ << 2 | zPSTATE.zC << 1 | zPSTATE.zV;
