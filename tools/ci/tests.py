@@ -302,7 +302,11 @@ def both_variants(halves):
         if half.get("log"):
             result.setdefault("log", []).extend([header, *half["log"]])
         if half.get("stack") and "stack" not in result:
-            result["stack"] = [header, *half["stack"]]
+            # The header counts toward the 25 lines of preview. Keep the cause at the end.
+            stack = half["stack"]
+            if len(stack) > 24:
+                stack = [*stack[:18], "...", *stack[-5:]]
+            result["stack"] = [header, *stack]
     return result
 
 
@@ -312,9 +316,16 @@ def gathered(folder):
     files = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in paths}
     parts = max((int(name.rpartition("-")[2]) for name in files), default=0)
     whole = parts and all(files.get(f"results-{part}-of-{parts}") for part in range(1, parts + 1))
-    # The last word counts: a failure before a pass, one with a log before one without, and either before no run.
+    # The last word counts. Prefer a concrete failure to a missing result, and either to a pass.
     found = [each for part in files.values() for each in part.items()]
-    found.sort(key=lambda each: (each[1]["status"] != NOT_RUN, not is_good(each[1]), bool(each[1].get("log"))))
+    found.sort(
+        key=lambda each: (
+            each[1]["status"] != NOT_RUN,
+            not is_good(each[1]),
+            each[1]["status"] != "NO RESULT",
+            bool(each[1].get("log")),
+        )
+    )
     results = dict(found)
     # Earlier runs and a single large machine have one result for the whole test.
     halves = [part[VARIANTS] for part in files.values() if VARIANTS in part]
@@ -349,6 +360,8 @@ def get_gdb():
 
 def main(part, parts, *words):
     options, named = ([word for word in words if word.startswith("--") is wanted] for wanted in (True, False))
+    if not named and any(word.split("=", 2)[:2] == ["--test_env", "VARIANTS"] for word in options):
+        return "error: the parts of a full run set VARIANTS themselves"
     if os.environ.get("CHECKED_BY") and not named:
         return "error: main's compiler checks only the targets that you name"
     # Only `keep` records which proofs came from another run. The author's report needs that record.
@@ -391,8 +404,6 @@ def main(part, parts, *words):
         if not named and not is_whole:
             chosen, variants = share_variants(chosen)
             if variants:
-                if any(word.split("=", 2)[:2] == ["--test_env", "VARIANTS"] for word in options):
-                    return "error: the parts of a full run set VARIANTS themselves"
                 options.append(f"--test_env=VARIANTS={variants}")
     targets = {label: hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
