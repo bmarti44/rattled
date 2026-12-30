@@ -37,7 +37,12 @@ def listing(path, field):
         raise ValueError("invalid count or list from GitHub")
     for page in range(2, (total + 99) // 100 + 1):
         more = json.loads(get(f"{path}&page={page}"))
-        if more["total_count"] != total or not more[field]:
+        if (
+            type(more["total_count"]) is not int
+            or more["total_count"] != total
+            or not isinstance(more[field], list)
+            or not more[field]
+        ):
             raise ValueError("GitHub's list changed during the lookup")
         items.extend(more[field])
     if len(items) != total or len({item["id"] for item in items}) != total:

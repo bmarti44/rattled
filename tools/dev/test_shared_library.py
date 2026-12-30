@@ -106,9 +106,14 @@ class SharedLibrary(unittest.TestCase):
         with mock.patch.object(library, "STOPS", ["notice"]), mock.patch.object(earlier, "get", side_effect=[first, second]) as get:
             self.assertEqual(library.last_disagreement(), stop["created_at"])
             get.assert_called_with("artifacts?name=notice&per_page=100&page=2")
-        for count, page in [(101, []), (102, [stop]), (101, [ignored[0]])]:
+        for count, page in [(101, []), (102, [stop]), (101, [ignored[0]]), (101, {"id": stop}), (101.0, [stop])]:
             second = json.dumps({"total_count": count, "artifacts": page})
-            with mock.patch.object(earlier, "get", side_effect=[first, second]), self.assertRaises(ValueError):
+            with (
+                self.subTest(count=repr(count), page=page),
+                mock.patch.object(library, "STOPS", ["notice"]),
+                mock.patch.object(earlier, "get", side_effect=[first, second]),
+                self.assertRaises(ValueError),
+            ):
                 library.last_disagreement()
 
     def test_main_must_contain_the_exact_commit_even_for_a_branch_called_main(self):
