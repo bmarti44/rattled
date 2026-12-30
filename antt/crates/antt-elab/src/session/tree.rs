@@ -632,11 +632,16 @@ pub struct HeaderRead {
 }
 
 impl HeaderRead {
+    /// A plug-in's header need not be the one in its file.
+    fn file_of(text: &ModuleText) -> Option<&std::path::Path> {
+        text.path.as_deref().filter(|_| text.plugin.is_none())
+    }
+
     /// That the header of `text` was read, of which `look` was made.
     fn of(text: &ModuleText, look: &Look) -> HeaderRead {
         HeaderRead {
             name: text.name.clone(),
-            path: text.path.clone().filter(|_| text.plugin.is_none()),
+            path: Self::file_of(text).map(std::path::Path::to_owned),
             hash: look.hash.clone(),
         }
     }
@@ -2119,7 +2124,7 @@ impl Tree {
             };
             if text.name != *name
                 || text.source_hash() != header.hash
-                || (text.plugin.is_none() && text.path != header.path)
+                || HeaderRead::file_of(&text) != header.path.as_deref()
             {
                 return false;
             }
