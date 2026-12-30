@@ -45,7 +45,9 @@ jobs:
 
       - name: Test which steps Bazel can take from an earlier proof
         run: |
-          read=(rattle/bazel/{checked.bzl,checked.sh,proofs.bzl,rules.bzl} tools/dev/check_kept.py)
+          read=(rattle/bazel/{BUILD.bazel,checked.bzl,checked.sh,proofs.bzl,rules.bzl} tools/dev/check_kept.py)
+          read+=(rattle/{BUILD.bazel,.bazelversion,.bazelrc,MODULE.bazel,MODULE.bazel.lock} tools/dev/pinned.py)
+          read+=(rattle/{compiler/resolve,compiler/base/memo,library/core,tests/library/whole}/BUILD.bazel)
           git diff --quiet origin/main...HEAD -- "${read[@]}" || python3 -B tools/dev/check_kept.py
 
       # Bazel runs it too, but only in a full run. A Mac lacks the tools for it.

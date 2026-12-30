@@ -69,6 +69,8 @@ def unpack(archive, folder):
 
 
 def fetch(rattle, key, sizes):
+    if len(sizes) >= MOST or sum(sizes) >= MOST_BYTES:
+        return {}
     makers, ages, unpacked = {}, {}, set()
     try:
         artifacts = list(enumerate(earlier.artifacts(key)))  # the newest has 0
@@ -106,10 +108,13 @@ def get(rattle):
     """Never fails for what GitHub says or has, since a trial can make all of it itself."""
     (rattle / KEPT).mkdir(parents=True)
     began, sizes, key = time.monotonic(), [], name(rattle)
-    makers = fetch(rattle, key, sizes)
-    # This is a guess about what a target will build. Missing a theorem just means the trial makes it again.
     targets = os.environ.get("TARGETS", "").split()
-    if any(word.startswith(("//compiler/", "//compiler:", "compiler/", "compiler:", "//...")) for word in targets):
+    checked = (word for word in reversed(targets) if word.startswith("--define=checked="))
+    mode = next(checked, "--define=checked=keep")
+    makers = fetch(rattle, key, sizes) if mode in ("--define=checked=keep", "--define=checked=take") else {}
+    # This is a guess about what a target will build. Missing a theorem just means the trial makes it again.
+    packages = (word.lstrip("@/") for word in targets)
+    if mode == "--define=checked=keep" and any(package.startswith(("compiler/", "compiler:", "...")) for package in packages):
         makers.update(fetch(rattle, key + "-compiler", sizes))
     (rattle / MAKERS).write_text(json.dumps(makers), encoding="utf-8")
     about = f"{len(sizes)} artifacts, {sum(sizes) // 1_000_000} MB, in {time.monotonic() - began:.0f} s"
@@ -119,23 +124,23 @@ def get(rattle):
 def archive(folder, made, output, key):
     if not made:
         return
-    folder.mkdir()
-    path = folder / "checked.tar.zst"
-    zstd = subprocess.Popen(["zstd", "-qT0", "-o", path], stdin=subprocess.PIPE)
-    try:
-        with zstd, tarfile.open(fileobj=zstd.stdin, mode="w|") as members:
-            for file_name, file in sorted(made.items()):
-                members.add(file, file_name, filter=plain)
-    except BrokenPipeError:
-        if not zstd.returncode:
-            raise
-    if zstd.returncode:
-        path.unlink(missing_ok=True)
-        raise SystemExit("error: zstd failed")
-    if path.stat().st_size > MOST_PACKED:
-        earlier.tell(f"Skipping {key}. The proofs are too large for a trial to fetch.")
-        path.unlink()
-        return
+    with tempfile.TemporaryDirectory(dir=folder.parent) as work:
+        path = Path(work, "checked.tar.zst")
+        zstd = subprocess.Popen(["zstd", "-qT0", "-o", path], stdin=subprocess.PIPE)
+        try:
+            with zstd, tarfile.open(fileobj=zstd.stdin, mode="w|") as members:
+                for file_name, file in sorted(made.items()):
+                    members.add(file, file_name, filter=plain)
+        except BrokenPipeError:
+            if not zstd.returncode:
+                raise
+        if zstd.returncode:
+            raise SystemExit("error: zstd failed")
+        if path.stat().st_size > MOST_PACKED:
+            earlier.tell(f"Skipping {key}. The proofs are too large for a trial to fetch.")
+            return
+        folder.mkdir()
+        path.replace(folder / path.name)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
         file.write(f"{output}={key}\n")
 

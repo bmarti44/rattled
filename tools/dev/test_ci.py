@@ -1655,7 +1655,7 @@ esac
             about = {"digest": digest, "expired": False, "size_in_bytes": len(content) + number, "workflow_run": run}
             kept.insert(0, ({"id": len(kept), "compiler": compiler, **about}, content))
 
-        def trial(number, taken=(), made=(), silent="", targets="//library/core", saves=True):
+        def trial(number, taken=(), made=(), silent="", targets="//library/core", saves=("name", "compiler")):
             """One trial with the same compiler, whose Bazel takes or makes these steps. GitHub may not answer some requests."""
             with tempfile.TemporaryDirectory() as folder:
                 rattle, output, summary = (Path(folder, it) for it in ("rattle", "output", "summary"))
@@ -1686,10 +1686,10 @@ esac
                             (record / f"{key}.{word}").write_text(f"{step} of {number}")
                     kept_proofs.pack(rattle)
                 expected = ""
-                if saves and any(not step.startswith("compiler/") for _, step in made):
+                if "name" in saves and any(not step.startswith("compiler/") for _, step in made):
                     expected += f"name={name}\n"
                     keep(number, (rattle / "build/checked-proofs/checked.tar.zst").read_bytes())
-                if saves and any(step.startswith("compiler/") for _, step in made):
+                if "compiler" in saves and any(step.startswith("compiler/") for _, step in made):
                     expected += f"compiler={name}-compiler\n"
                     keep(number, (rattle / "build/checked-compiler/checked.tar.zst").read_bytes(), compiler=True)
                 self.assertEqual(output.read_text() if output.exists() else "", expected)
@@ -1780,6 +1780,13 @@ esac
         trial(1, made=[(first, core), (second, theorem)])
         self.assertEqual(len(kept), 2)
         self.assertEqual(trial(2)[0], {first: f"{core} of 1"})
+        for mode in ("off", "record"):
+            self.assertEqual(trial(2, targets=f"{targets} --define=checked={mode}")[0], {})
+        take = f"{targets} --define=checked=take"
+        self.assertEqual(trial(2, targets=take)[0], {first: f"{core} of 1"})
+        for pattern in (f"{take} --define=checked=keep", "@//compiler/resolve:resolve_test", "..."):
+            self.assertEqual(trial(2, targets=pattern)[0].keys(), {first, second})
+        self.assertEqual(trial(2, targets=targets, silent="-compiler&per_page=100")[0], {first: f"{core} of 1"})
         there, said = trial(2, taken=[(second, theorem)], targets=targets)
         self.assertEqual(there, {first: f"{core} of 1", second: f"{theorem} of 1"})
         self.assertIn(f"- from run 1 at commit1: {theorem}\n", said)
@@ -1797,11 +1804,13 @@ esac
         with zipfile.ZipFile(io.BytesIO(kept[0][1])) as file:
             size = file.getinfo("checked.tar.zst").file_size
         with mock.patch.object(kept_proofs, "MOST_PACKED", size):
-            trial(2, made=[(second, theorem)])
+            # The compiler artifact fits exactly. The larger library artifact exceeds the limit.
+            _, said = trial(2, made=[(first, core), (third, std), (second, theorem)], saves=("compiler",))
+            self.assertEqual(said.count("too large for a trial to fetch"), 1)
         with mock.patch.object(kept_proofs, "MOST_PACKED", size - 1):
-            trial(2, made=[(second, theorem)], saves=False)
+            trial(2, made=[(second, theorem)], saves=())
         with mock.patch.object(kept_proofs, "MOST_PACKED", 0):
-            _, said = trial(3, made=[(first, core), (second, theorem)], saves=False)
+            _, said = trial(3, made=[(first, core), (second, theorem)], saves=())
             self.assertEqual(said.count("too large for a trial to fetch"), 2)
         self.assertEqual(len(kept), 3)
 
@@ -1814,7 +1823,10 @@ esac
             entry.write_bytes(bytes(1 << 20))
             with mock.patch.dict(os.environ, PATH=folder), self.assertRaisesRegex(SystemExit, "zstd failed"):
                 kept_proofs.archive(out, {"key.tar": entry}, "name", "key")
-            self.assertEqual(list(out.iterdir()), [])
+            self.assertFalse(out.exists())
+            with self.assertRaises(FileNotFoundError):
+                kept_proofs.archive(out, {"key.tar": root / "missing"}, "name", "key")
+            self.assertEqual(set(root.iterdir()), {entry, binary})
 
     def test_only_trials_take_kept_proofs(self):
         root = CI.parents[1]
@@ -1824,6 +1836,7 @@ esac
         trial = workflows["tests.yml"].partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
         self.assertEqual([step in trial for step in steps], [True, True])
         self.assertIn("TARGETS: ${{ inputs.targets }}", steps[0])
+        self.assertIn("if: ${{ always() && steps.proofs.outputs.compiler }}", trial)
         self.assertIn("name: ${{ steps.proofs.outputs.compiler }}\n          path: rattle/build/checked-compiler\n", trial)
         self.assertIn("    if: ${{ inputs.targets }}\n", trial.partition("    steps:\n")[0])
         # Neither do these, even with that folder there. pack-checked.sh makes a release's own.
