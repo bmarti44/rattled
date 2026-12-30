@@ -2229,6 +2229,35 @@ esac
                 for part in ("native", "cross"):
                     self.assertEqual(run(machine, "0.3.0", "out", part).returncode, 2)
 
+    @unittest.skipUnless(shutil.which("sha256sum") and (sys.platform == "linux" or shutil.which("gsed")), "uses GNU sed on Linux")
+    def test_each_archive_puts_its_hash_in_the_installer(self):
+        pack = (CI / "pack-release").read_text(encoding="utf-8")
+        script = "set -o pipefail; out=$PWD; file=$2\n"
+        if shutil.which("gsed"):
+            script += 'sed() { gsed "$@"; }\n'
+        script += pack[pack.index("  sum=${1%-linux}") :].partition("\n}")[0]
+        template = (CI / "install.sh").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            installer = Path(folder, "install.sh")
+            for target, key in (("x86_64-linux", "x86_64"), ("aarch64-linux", "aarch64"), ("aarch64-macos", "aarch64_macos")):
+                file = f"rattled-0.3.0-{target}.tar." + ("xz" if target == "aarch64-macos" else "zst")
+                Path(folder, file).write_bytes(target.encode())
+                args = ["pack", target, file]
+                installer.write_text(template)
+                subprocess.run(["bash", "-euc", script, *args], cwd=folder, capture_output=True, check=True)
+                digest = hashlib.sha256(target.encode()).hexdigest()
+                self.assertEqual(installer.read_text(), template.replace(f"{key}=''", f"{key}={digest}"))
+                for text, setup, error in (
+                    (template.replace(f"{key}=''", ""), "", b"install.sh"),
+                    (template, "sha256sum() { echo bad; }\n", b"SHA-256"),
+                ):
+                    installer.write_text(text)
+                    failed = subprocess.run(["bash", "-euc", setup + script, *args], cwd=folder, capture_output=True)
+                    self.assertNotEqual(failed.returncode, 0)
+                    self.assertIn(file.encode(), failed.stderr)
+                    self.assertIn(error, failed.stderr)
+                    self.assertEqual(installer.read_text(), text)
+
     @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
     def test_each_copy_of_the_installer_has_its_own_three_archives(self):
         script = (
