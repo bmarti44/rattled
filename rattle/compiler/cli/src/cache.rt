@@ -21,7 +21,7 @@ mod sums;
 mod sweep;
 
 pub use list::{List, Note};
-pub use looks::{Answer, Looks, look_at, mark_at};
+pub use looks::{Answer, Looks, look_at, mark_at, poll_at};
 pub use sums::Keys;
 
 use crate::disk;
@@ -386,7 +386,7 @@ fn read_built(path: &str, heard: bool) -> Result<Vec<u8>, String> {
 /// Whether an object needs a listing depends on the file the helper read.
 #[unconfined]
 pub(crate) fn read_object(path: &str) -> Result<(Vec<u8>, bool), String> {
-    let (answer, bytes, regular) = looks::observed(path);
+    let (answer, bytes, regular) = looks::observed(path, false);
     let _ = crate::apart::say(crate::apart::Said::Look(answer, path));
     let file = bytes.map_err(|error| disk::cannot("read", path, &error))?;
     Ok((file, regular))

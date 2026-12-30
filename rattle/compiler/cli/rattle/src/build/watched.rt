@@ -217,7 +217,7 @@ impl Look {
         if self.is_settled && mark == self.last.mark {
             return false;
         }
-        let last = cache::look_at(path).0;
+        let last = cache::poll_at(path);
         let is_another = last.text != self.last.text;
         *self = Look {
             last,
