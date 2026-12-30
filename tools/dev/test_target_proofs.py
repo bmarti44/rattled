@@ -133,7 +133,10 @@ class TargetProofs(unittest.TestCase):
             offered = [self.output.exists()]
             if offered[0]:
                 expected = {"id": item["id"], "digest": item["digest"], "run": origin["id"]}
-                self.assertEqual(self.output.read_text(), f"library={json.dumps(expected)}\n")
+                (record,) = self.output.read_text().splitlines()
+                name, separator, payload = record.partition("=")
+                self.assertEqual((name, separator), ("library", "="))
+                self.assertEqual(json.loads(payload), expected)
             # Let get choose the size limit for each target. Stop before transferring any bytes.
             for pair in (T, proofs.COMPILER):
                 download.reset_mock()
