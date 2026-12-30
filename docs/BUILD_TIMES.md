@@ -156,6 +156,15 @@ In those 21-part runs, even subtracting the measured time for contracts, typing 
 
 **Time waiting for a runner.** Follow the compiler, the last part and the final result in the two runs above. From each job's creation to its start those three waits added up to 14 min 40 s and 20 min 27 s. In a [repeat during the release checks](https://github.com/bmarti44/rattled/actions/runs/52729479256) on December 30, twelve parts were still queued after 163 minutes. That wait overlaps work in other jobs. Record both the waits and the work before attributing improvements to a cache.
 
+In two later 21-part runs, part 2 checked the whole compiler and finished last. The wait starts when GitHub created that job. Its run time includes setup and uploads. The last column covers the entire workflow, starting at dispatch and including the final job.
+
+| Branch run | Part 2 wait | Part 2 run time | All tests |
+|---|---:|---:|---:|
+| [ARM64 test repair](https://github.com/bmarti44/rattled/actions/runs/52761602609) | 64 min 40 s | 138 min 23 s | 3 h 41 min 13 s |
+| [Inference repair](https://github.com/bmarti44/rattled/actions/runs/52768169404) | 75 min 39 s | 145 min 02 s | 3 h 48 min 46 s |
+
+For the inference repair, the 21 parts reported 52.5 processor-hours in Bazel actions, 28.2 of them in theorem actions. In [part 2](https://github.com/bmarti44/rattled/actions/runs/52768169404/job/163330411153), 21,778 of 27,795 processor-seconds went to theorems. The remaining 6,017 seconds alone would take 25 minutes on four cores even with perfect scheduling. That count leaves out the final compiler verdict, which the action totals omitted. Reaching 20 minutes also requires cutting work outside the theorems or moving it off the longest job.
+
 **Selected compiler proofs.** In [a cold trial](https://github.com/bmarti44/rattled/actions/runs/52720686028), 204 proof files common to parts 2 and 12 agreed byte for byte. Ranking by sampled processor time per compressed byte selected 80 of 212 compiler theorems in 1.25 GB. They accounted for 17,818 of 18,743 processor-seconds in the sample. The [runs with that selection](#compiler-theorems-on-x86-64) finished 102 min 41 s sooner in part 2 and 39 min 06 s sooner in part 12. Part 2 used different processor models, so the comparison includes their speed difference. The release repeats the proofs from scratch.
 
 ### Running seven parts as three
@@ -269,6 +278,21 @@ Timing is off by default. The option sets `RATTLED_PROOF_TIMES=1` for proof acti
 | `std` | 0.25 s | 183.53 s | 148.48 s | 240.61 s | 149.87 s |
 
 For these four theorems, AnTT took 867 of the 1,056 seconds summed over `theorem.prove`. Preparing typed bodies again took 1.25 seconds in all. Elaboration accounted for 69% of the two worker columns. These workers ran together. In `simplify`, the slowest reported declaration was [`values-known-product-overflow_sub-zeros`](../rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers/Values/Known/Product.antt). Elaboration took 9.77 seconds and kernel admission about one millisecond. Measure the individual proof attempts there before changing the tactic order.
+
+### Which part of checking takes the time?
+
+[A trace of four crates](https://github.com/bmarti44/rattled/actions/runs/52794852098) counted 997,948 declarations, including work on modules opened but unused. Of the time reported by AnTT workers in the two columns below, 71.5% went to elaboration. This includes finding proofs. The other column includes preparing terms for the kernel and passing them to it, so the kernel itself takes only part of that time.
+
+| Crate | Declarations | Elaboration on workers | Preparing and checking terms on workers | Elaboration share |
+|---|---:|---:|---:|---:|
+| `simplify` | 306,997 | 1,212.71 s | 343.58 s | 77.9% |
+| `resolve` | 216,150 | 911.41 s | 321.66 s | 73.9% |
+| `core` | 267,670 | 373.49 s | 261.29 s | 58.8% |
+| `std` | 207,131 | 360.43 s | 210.97 s | 63.1% |
+
+For `values-known-product-overflow_sub-zeros`, the first two alternatives took 6.73 s and 7.82 s and failed. The third, `search bounds`, took 9.38 ms and supplied the proof. This shows where a direct answer could help. To estimate the benefit to the build, measure how often this happens and how much the workers overlap.
+
+We repeated the build on the same machine with tracing off. The compiler and all 24 named output hashes agreed. Bazel reported 74 cache hits in the repeat. The profiles show that each of the four theorem commands actually ran both times. Their worker times overlap, and this comparison does not measure a speedup from changing any proofs.
 
 ### Preparing the inputs and waiting for proofs
 
