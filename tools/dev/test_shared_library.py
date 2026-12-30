@@ -27,7 +27,7 @@ KEY = "4" * 64
 RUN = {"id": 13, "head_branch": "main", "head_sha": "4" * 40, "head_repository_id": 9, "repository_id": 9}
 GOOD = {**RUN, "path": ".github/workflows/tests.yml", "event": "workflow_dispatch", "run_attempt": 1, "conclusion": "success"}
 JOB = {"name": "all tests", "conclusion": "success"}
-NO_ARM_REPORTS = [[] for _ in library.STOPS[1:]]
+NO_OTHER_NOTICES = [[] for _ in library.STOPS[1:]]
 
 
 class SharedLibrary(unittest.TestCase):
@@ -99,7 +99,7 @@ class SharedLibrary(unittest.TestCase):
         new = {**item, "id": 18, "created_at": "2026-12-01T05:00:01Z"}
         with (
             mock.patch.object(
-                earlier, "artifacts", side_effect=[[item], [stopped], *NO_ARM_REPORTS, [item, new], [stopped], *NO_ARM_REPORTS]
+                earlier, "artifacts", side_effect=[[item], [stopped], *NO_OTHER_NOTICES, [item, new], [stopped], *NO_OTHER_NOTICES]
             ),
             mock.patch.object(library, "complete", return_value=True) as complete,
         ):
@@ -146,7 +146,7 @@ class SharedLibrary(unittest.TestCase):
         }
         self.output.write_text("")
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=[[item], [], *NO_ARM_REPORTS]) as kept,
+            mock.patch.object(earlier, "artifacts", side_effect=[[item], [], *NO_OTHER_NOTICES]) as kept,
             mock.patch.object(library, "complete", return_value=True),
         ):
             library.find()
@@ -182,7 +182,7 @@ class SharedLibrary(unittest.TestCase):
         with mock.patch.object(
             earlier,
             "artifacts",
-            side_effect=[[{"created_at": "2026-12-30T05:00:00Z", "size_in_bytes": 2**31}], [], *NO_ARM_REPORTS],
+            side_effect=[[{"created_at": "2026-12-30T05:00:00Z", "size_in_bytes": 2**31}], [], *NO_OTHER_NOTICES],
         ):
             library.find()
         self.assertFalse(self.output.exists())
@@ -358,7 +358,7 @@ class SharedLibrary(unittest.TestCase):
         item = {"id": 17, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
         copies = [item] * 8 + [{**item, "workflow_run": {"id": 9}}]
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=[copies, [], *NO_ARM_REPORTS]),
+            mock.patch.object(earlier, "artifacts", side_effect=[copies, [], *NO_OTHER_NOTICES]),
             mock.patch.object(library, "complete", return_value=True),
         ):
             library.find()
@@ -421,7 +421,7 @@ exit "$4"
         main = {"id": 99, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
         work = {**main, "id": 1, "workflow_run": {**RUN, "head_branch": "work"}}
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=[[work] * 12 + [main, {**main, "id": 100}], [], *NO_ARM_REPORTS]),
+            mock.patch.object(earlier, "artifacts", side_effect=[[work] * 12 + [main, {**main, "id": 100}], [], *NO_OTHER_NOTICES]),
             mock.patch.object(library, "complete", side_effect=[OSError("unavailable")] + [False] * 7 + [True]) as complete,
         ):
             library.find()
@@ -439,7 +439,7 @@ exit "$4"
 
     def test_incomplete_artifact_metadata_leaves_the_build_alone(self):
         for data in ({"created_at": "2026-12-01T04:00:00Z"}, {"created_at": None}):
-            with self.subTest(data=data), mock.patch.object(earlier, "artifacts", side_effect=[[data], [], *NO_ARM_REPORTS]):
+            with self.subTest(data=data), mock.patch.object(earlier, "artifacts", side_effect=[[data], [], *NO_OTHER_NOTICES]):
                 library.find()
             self.assertFalse(self.output.exists())
 
@@ -451,7 +451,7 @@ exit "$4"
             item,
         ]
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=[copies, [], *NO_ARM_REPORTS]),
+            mock.patch.object(earlier, "artifacts", side_effect=[copies, [], *NO_OTHER_NOTICES]),
             mock.patch.object(library, "complete", return_value=True),
         ):
             library.find()

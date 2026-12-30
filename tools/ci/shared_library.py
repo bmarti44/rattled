@@ -27,7 +27,9 @@ MAKER = 4
 RATTLE = kept_proofs.RATTLE
 FOLDER = "build/shared-library"
 STOP = "library-disagreement"
-STOPS = [STOP, "disagreement-x86_64-compiler"] + [
+# Keep reading the original notice as well as the one from each part. Two parts can disagree in the same run.
+COMPILER_PARTS = (1, 2, 3, 9, 11, 12)
+STOPS = [STOP, "disagreement-x86_64-compiler", *(f"disagreement-x86_64-compiler-{part}" for part in COMPILER_PARTS)] + [
     f"disagreement-aarch64-{system}-{loads}" for system in ("linux", "macos") for loads in ("plain", "ordered")
 ]
 
