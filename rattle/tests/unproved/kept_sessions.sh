@@ -346,8 +346,27 @@ release_build() {
     rm go
 }
 
+# Set the caller's number to the peak of a full small build plus 16 MiB. A session still waiting
+# for its source has touched only part of the executable. On ARM64 Linux its file-backed pages
+# alone can later exceed a limit based on that early reading, even after the sources are gone.
+measure_small_build() {
+    title='how much the small program needs'
+    begin --incremental --disk-cache=off
+    built
+    number=$(awk '/^VmHWM:/ { print $2 * 1024 + 16777216 }' "/proc/$server/status")
+    end
+}
+
+# Cross the 16 MiB margin without scaling the cost of parsing a comment with the size of the
+# compiler. Each case still requires the session to report that it reached the measured limit.
+large_comment() {
+    printf '//'
+    head -c "$((48 << 20))" /dev/zero | tr '\0' ' '
+    echo
+}
+
 meanwhile() {
-    local way=--incremental signal writer limit status
+    local way=--incremental signal writer limit status number
     title='two edits while the session compiles everything'
     hold_build
     from_disk 1
@@ -394,20 +413,27 @@ meanwhile() {
     # Only the session's second read gets the large comment. With no line to read, it must give
     # the memory back and keep the first answer in place before we ask for the next one.
     all_kept
+    measure_small_build
     title='past the limit while the first answer waits for a line'
-    limit=$((limit + (32 << 20)))
-    hold_build --session-memory="$limit"
+    hold_build --session-memory="$number"
     cp with first
     cp low.rt small.rt
-    { printf '\n//'; head -c "$limit" /dev/zero | tr '\0' ' '; echo; } >> low.rt
+    { echo; large_comment; } >> low.rt
     release_build on
     until_it has_said 'this session has reached its limit'
     [[ $(answer 0.3) == none ]] || fail 'a handover without a line gave another answer'
     cmp with first || fail 'a handover without a line changed the program'
-    awk -v limit="$limit" '
+    # Require the total to drop below the session threshold. Keep the earlier, tighter bound
+    # on the memory left after subtracting the resident pages mapped from files.
+    awk -v limit="$number" -v private="$((limit + (32 << 20)))" '
         /^VmHWM:/ { peak = $2 * 1024 }
         /^VmRSS:/ { held = $2 * 1024 }
-        END { exit !(peak > limit && held > 0 && held < limit) }
+        /^RssFile:/ { files = $2 * 1024 }
+        END {
+            if (peak > limit && held > 0 && held < limit && files <= held && held - files < private) exit 0
+            print "peak", peak, "limit", limit, "held", held, "file-backed", files, "other limit", private
+            exit 1
+        }
     ' "/proc/$server/status" || fail 'the warm build did not cross the limit and release its memory'
     started 0
     mv small.rt low.rt
@@ -423,11 +449,7 @@ meanwhile() {
 idle_limit() {
     [[ -d /proc/self/task ]] || return 0
     local way number before first=$rattle found
-    title='how much the small program needs'
-    begin --incremental --disk-cache=off
-    built
-    number=$(awk '/^VmHWM:/ { print $2 * 1024 + 16777216 }' "/proc/$server/status")
-    end
+    measure_small_build
     for way in --incremental --watch; do
         title="the ordinary wait after a build with $way, above the memory limit"
         if [[ $way == --watch ]]; then
@@ -440,7 +462,7 @@ idle_limit() {
         before=$(does with)
         if [[ $way == --watch ]]; then chmod 644 after-limit; fi
         cp app.rt longer
-        { printf '\n//'; head -c "$number" /dev/zero | tr '\0' ' '; echo; } >> longer
+        { echo; large_comment; } >> longer
         mv longer app.rt
         if [[ $way == --incremental ]]; then
             printf '\npart of the next request' >&"$input"
@@ -484,7 +506,7 @@ idle_limit() {
         built
         started 1
         cp app.rt longer
-        { printf '\n//'; head -c "$number" /dev/zero | tr '\0' ' '; echo; } >> longer
+        { echo; large_comment; } >> longer
         mv longer app.rt
         if [[ $way == --incremental ]]; then echo >&"$input"; fi
         built
@@ -509,9 +531,7 @@ idle_limit() {
     started 0
     {
         sed 's/"low.txt"/"later.txt"/' low.rt
-        printf '//'
-        head -c "$number" /dev/zero | tr '\0' ' '
-        echo
+        large_comment
     } > longer
     mv longer low.rt
     built
@@ -535,9 +555,7 @@ idle_limit() {
     started 0
     {
         echo 'low::first!(d); pub fn get() -> u8 { d::get() }'
-        printf '//'
-        head -c "$number" /dev/zero | tr '\0' ' '
-        echo
+        large_comment
     } > longer
     mv longer top.rs
     built
