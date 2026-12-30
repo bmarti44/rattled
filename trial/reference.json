@@ -1,0 +1,131 @@
+{
+  "compiler_sha256": "2980974e7ccf0a90302c739bdb065bd27a58bc689c68ce322cdc75727d176b33",
+  "ordinary_us": {
+    "//compiler/backend/codegen/optimizing/passes/simplify:simplify": 378647295,
+    "//compiler/proving/proof-terms:proof_terms": 376708684,
+    "//compiler/resolve:resolve": 246388424,
+    "//compiler/types:types": 91668833
+  },
+  "proofs": {
+    "compiler/backend/codegen/optimizing/passes/simplify/simplify.contracts": {
+      "bytes": 212135296,
+      "sha256": "a8ab4442e0be8cb03d4515aa58b9e4ab4b76e187396038d23d3395fbd6f1e993"
+    },
+    "compiler/backend/codegen/optimizing/passes/simplify/simplify.contracts.below": {
+      "bytes": 601841,
+      "sha256": "ec4d4f35faaef5084589fab3c7dd94267a3092c33b2eb73605e06de716967750"
+    },
+    "compiler/backend/codegen/optimizing/passes/simplify/simplify.contracts.layouts": {
+      "bytes": 291742,
+      "sha256": "7c33bd694fd83338e1ed7412e2e6f54fe0181f1c25fa9ed8ddf25467dda115ae"
+    },
+    "compiler/backend/codegen/optimizing/passes/simplify/simplify.contracts.records": {
+      "bytes": 130785,
+      "sha256": "442df439341ec54ff71b09d6c0d44fafc51d0d0f5a0923b426a277ab4fabd1e8"
+    },
+    "compiler/backend/codegen/optimizing/passes/simplify/simplify.tests.theorem": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "compiler/backend/codegen/optimizing/passes/simplify/simplify.theorem": {
+      "bytes": 282684853,
+      "sha256": "7831d18d351c17f160792ba74fa975e53475c4bac307e8912a2e660f8881f9e0"
+    },
+    "compiler/backend/codegen/optimizing/passes/simplify/simplify.typing": {
+      "bytes": 286378052,
+      "sha256": "8db6b652c266e1c1500d20640470a7f651d55d89530d10cd689f9ff0714dc2fd"
+    },
+    "compiler/proving/proof-terms/proof_terms.contracts": {
+      "bytes": 253059656,
+      "sha256": "eaee5c92169b6ae12094ffcda274b1126d8ced63217b55d94cfbc4c960c72028"
+    },
+    "compiler/proving/proof-terms/proof_terms.contracts.below": {
+      "bytes": 5287146,
+      "sha256": "7b01b2e82d29d2c362709eaf57ca0dec0900a0f77e2376aa7adce5a0a143c0ef"
+    },
+    "compiler/proving/proof-terms/proof_terms.contracts.layouts": {
+      "bytes": 239482,
+      "sha256": "3912a0423d2926c86a7d8dd814f0112d9f9d0488458c79e765d93273bd1b359c"
+    },
+    "compiler/proving/proof-terms/proof_terms.contracts.records": {
+      "bytes": 64616,
+      "sha256": "5b437ef6d3ab1940bcd70eb67bb5e971bf5e214bc6c6d4d0c4fc7c2411807d3e"
+    },
+    "compiler/proving/proof-terms/proof_terms.tests.theorem": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "compiler/proving/proof-terms/proof_terms.theorem": {
+      "bytes": 426014364,
+      "sha256": "1af8efff6e83bb0ea66d53c8ef50e9125d4d449def834e8fb344449ace25717f"
+    },
+    "compiler/proving/proof-terms/proof_terms.typing": {
+      "bytes": 464435794,
+      "sha256": "5186c7322e9d910606aca0df5c2754e10d042cd468fc04b16b3407f77d35b72c"
+    },
+    "compiler/resolve/resolve.contracts": {
+      "bytes": 148800995,
+      "sha256": "b2bdb9e35d786057d98cf659ac2df955df92229edd9ffb59f34e54e1b08eb5f8"
+    },
+    "compiler/resolve/resolve.contracts.below": {
+      "bytes": 3077610,
+      "sha256": "caf7c852ce231e385b3fee91f6f3e800065f51373c6b2702bdff5959a235bca0"
+    },
+    "compiler/resolve/resolve.contracts.layouts": {
+      "bytes": 166310,
+      "sha256": "3750756eea24ddc5f532740ea8c500aaf436a6bf966efa1b7773718b5669960c"
+    },
+    "compiler/resolve/resolve.contracts.records": {
+      "bytes": 62768,
+      "sha256": "49ffbb49744a18892b4c61835350bd2e16523d0dc649bd474c897cd7d763ecdc"
+    },
+    "compiler/resolve/resolve.tests.theorem": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "compiler/resolve/resolve.theorem": {
+      "bytes": 236940792,
+      "sha256": "47a3feaba4b419b2fbfd115a69fff94371e9c75096eb021fcdd104e93fee02cd"
+    },
+    "compiler/resolve/resolve.typing": {
+      "bytes": 246640213,
+      "sha256": "d66a58be53fc4edc4fe1b1b2066525d3329efb9c42272cd141aa3cf0ae42ab30"
+    },
+    "compiler/types/types.contracts": {
+      "bytes": 91915060,
+      "sha256": "0b3464b30d9c591057bd09898f92290198eb04ce50e2460c3997efcf8ec7dbe6"
+    },
+    "compiler/types/types.contracts.below": {
+      "bytes": 433929,
+      "sha256": "1f0e74d23630d8663709e9bcc07f353e7cbb33b86a1d1aa48622a4e2038fa3f2"
+    },
+    "compiler/types/types.contracts.layouts": {
+      "bytes": 176131,
+      "sha256": "4f4ccc87bf33d46eece2f5aefdcacd1643acd28c1eec963e19daf5650366cc25"
+    },
+    "compiler/types/types.contracts.records": {
+      "bytes": 76847,
+      "sha256": "b2301885fcf3bbe983c5076a40c6b8ddb3cd8075b65c37a770c620aace541fbc"
+    },
+    "compiler/types/types.tests.theorem": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "compiler/types/types.theorem": {
+      "bytes": 135214455,
+      "sha256": "185d5372cbe03a72c55fee040b13aae937c2483653e4101e8dfbaf5250d93c24"
+    },
+    "compiler/types/types.typing": {
+      "bytes": 141517916,
+      "sha256": "44c9b9217c6353af33f67a38d030d653930f3eb66c1820d87681f920c66436e0"
+    }
+  },
+  "revision": "6a36081c96e56ea9381b63dfff9e490b7a2c8fc6",
+  "source": "res398/treatment",
+  "tests_us": {
+    "//compiler/backend/codegen/optimizing/passes/simplify:simplify": 1005136,
+    "//compiler/proving/proof-terms:proof_terms": 1092279,
+    "//compiler/resolve:resolve": 667208,
+    "//compiler/types:types": 400437
+  }
+}
