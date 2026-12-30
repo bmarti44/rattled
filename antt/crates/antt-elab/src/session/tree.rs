@@ -2044,6 +2044,53 @@ impl Tree {
         &self.read
     }
 
+    /// A loaded child may still depend on a parent's `mod` line when none of
+    /// the parent's declarations was loaded. Check these headers too.
+    pub(super) fn still_has_headers(
+        &self,
+        resolve: &mut Resolve<'_>,
+        has_body: impl Fn(&str) -> bool,
+    ) -> bool {
+        for header in &self.read {
+            let name = &header.name;
+            if has_body(name) {
+                continue;
+            }
+            if !resolve.named_whole(name).is_ok_and(|it| it == *name)
+                || resolve.children_given(name).is_some()
+            {
+                return false;
+            }
+            let Ok(text) = resolve.read(name) else {
+                return false;
+            };
+            if text.name != *name
+                || text.source_hash() != header.hash
+                || (text.plugin.is_none() && text.path != header.path)
+            {
+                return false;
+            }
+        }
+        for name in self.lines.given.sorted() {
+            if has_body(name) {
+                continue;
+            }
+            if !resolve.named_whole(name).is_ok_and(|it| it == *name) {
+                return false;
+            }
+            let Some(children) = resolve.children_given(name) else {
+                return false;
+            };
+            let Some(Ok(old)) = self.lines.mods.get(name) else {
+                return false;
+            };
+            if old.as_ref() != by_name(children).as_slice() {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The text that stands in the graph for the module `name`, which the resolver cannot
     /// read, if it is not at hand ([`crate::plugin::Plugins::absent`]) and the session was handed a part of it. It enters the graph as a module of the kind that a plug-in fills, so that its
     /// imports are stated and not parsed. Nothing fills it: the part is its checked file. `Err`: why the module cannot be had, given `unread`, why the resolver cannot read it.
