@@ -791,7 +791,7 @@ jobs:
           target=//targets/aarch64-linux/tests:compiler
           bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
 
-      # Run all tests and verdicts. For these jobs on a branch, a commit selects some of the earlier proof
+      # Run all tests and verdicts. On a branch, the run number and commit select earlier proof
       # entries to make again. Main, tags and retries take nothing. A failed comparison leaves a stop notice.
       - name: Look for this compiler's target proofs in a full run that reached main
         id: earlier

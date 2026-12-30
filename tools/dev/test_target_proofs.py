@@ -428,6 +428,56 @@ class TargetProofs(unittest.TestCase):
         proofs.unpack(path, another, "f" * 40)
         self.assertNotEqual(sample, json.loads((another / "sample.json").read_text()))
 
+    def test_a_tenth_rotates_even_when_the_commit_stays_the_same_or_trials_alternate(self):
+        # The large cases are the sizes of the selected x86-64 and four ARM64 archives in BUILD_TIMES.md.
+        for count in (1, 9, 10, 11, 13, 27, 80, 205, 217, 296, 322):
+            names = [f"{i:064x}.tar" for i in range(count)]
+            for stride in (1, 2):
+                seen = set()
+                for i in range(11 if stride == 1 else 16):
+                    number = 50 + i * stride
+                    commit = "a" * 40 if stride == 1 else f"{i:040x}"
+                    sample = proofs.sampled(names, commit, number)
+                    self.assertEqual(len(sample), (count + 9) // 10)
+                    seen.update(sample)
+                    names.reverse()
+                self.assertEqual(seen, set(names))
+
+    def test_each_key_is_due_three_times_before_expiry_even_if_some_other_runs_are_trials(self):
+        for count in (1, 5, 31, 32, 33, 80, 322):
+            names = [f"{i:064x}.tar" for i in range(count)]
+            due = {name: 0 for name in names}
+            for number in range(173, 205):
+                for key in proofs.sampled(names, f"{number:040x}", number):
+                    due[key] += 1
+            self.assertGreaterEqual(min(due.values()), 3)
+
+    def test_the_rotation_withholds_each_key_from_the_actual_archive(self):
+        path = Path("copy.zip")
+        path.write_bytes(archive(self.entries))
+        seen = set()
+        for number in range(50, 61):
+            folder = Path(str(number))
+            folder.mkdir()
+            with mock.patch.dict(os.environ, GITHUB_RUN_NUMBER=str(number)):
+                self.assertEqual(proofs.unpack(path, folder, os.environ["GITHUB_SHA"]), (27, 3))
+            sample = json.loads((folder / "sample.json").read_text())
+            self.assertEqual(set(sample), self.entries.keys() - {p.name for p in folder.glob("*.tar")})
+            for key, digest in sample.items():
+                self.assertEqual(digest, hashlib.sha256(self.entries[key]).hexdigest())
+            seen.update(sample)
+        self.assertEqual(seen, self.entries.keys())
+
+    def test_a_taken_record_cannot_replace_a_proof_that_is_due(self):
+        self.ready()
+        key = sorted(self.entries)[16]  # The first key due in run 50 of a 27-entry archive.
+        self.step(key, b"").unlink()
+        (self.copies / key).write_bytes(self.entries[key])
+        self.step(key)
+        with self.assertRaisesRegex(ValueError, "no matching source"):
+            proofs.compare(*T, "success")
+        self.assertFalse(self.output.exists())
+
     def test_report_disagreements_even_after_an_error_in_another_step(self):
         sample = self.ready()
         name = next(iter(sample))

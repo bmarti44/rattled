@@ -3,8 +3,9 @@
 """Keep expensive ARM64 proof steps and x86-64 compiler theorems between ordinary branch runs.
 
 Use only steps made from scratch. A run that takes any steps here cannot give its archive to the
-next one. The commit selects a tenth to compare. A step must have been made in the preceding 32 Tests
-runs, counting even trials, so that a repeatedly missed sample never extends the life of a proof.
+next one. A step must come from one of the previous 32 Tests runs. Each key has three turns in
+those 32 run numbers. The commit fills the rest of the tenth. A trial or a change of inputs can
+skip a comparison.
 """
 
 import gzip
@@ -97,22 +98,36 @@ def transfer(source, write, size):
         raise ValueError("incomplete proof entry")
 
 
+def sampled(names, commit, number):
+    """Walk the fixed keys three times in any 32 Tests numbers. The commit fills the rest of the tenth."""
+    keys = sorted(names)
+    size = len(keys)
+    # Round the endpoints, so successive runs pick up exactly where the last one left off.
+    per_window = size * (WINDOW // PORTION)
+    start = (number - 1) * per_window // WINDOW
+    stop = number * per_window // WINDOW
+    due = {keys[i % size] for i in range(start, stop)}
+    count = (size + PORTION - 1) // PORTION
+    rest = sorted((key for key in keys if key not in due), key=lambda key: hashlib.sha256((commit + key).encode()).digest())
+    return due.union(rest[: count - len(due)])
+
+
 def unpack(path, folder, commit, limit=None):
     """Leave a sample out of Bazel's inputs, remembering its hashes for the comparison."""
     with zipfile.ZipFile(path) as archive:
         items = archive.infolist()
         if not items or sum(item.file_size for item in items) > (LIMIT if limit is None else limit):
             raise ValueError("empty or oversized proof archive")
-        if len(set(archive.namelist())) != len(items):
+        names = archive.namelist()
+        if len(set(names)) != len(items):
             raise ValueError("repeated proof entry")
-        items.sort(key=lambda entry: hashlib.sha256((commit + entry.filename).encode()).digest())
-        sample = (len(items) + PORTION - 1) // PORTION
+        sample = sampled(names, commit, int(os.environ["GITHUB_RUN_NUMBER"]))
         expected = {}
-        for i, item in enumerate(items):
+        for item in items:
             if not re.fullmatch(r"[0-9a-f]{64}\.tar", item.filename) or item.file_size <= 0:
                 raise ValueError(f"unexpected proof entry {item.filename}")
             with archive.open(item) as source:
-                if i < sample:
+                if item.filename in sample:
                     total = hashlib.sha256()
                     transfer(source, total.update, item.file_size)
                     expected[item.filename] = total.hexdigest()
@@ -120,7 +135,7 @@ def unpack(path, folder, commit, limit=None):
                     with (folder / item.filename).open("xb") as dest:
                         transfer(source, dest.write, item.file_size)
         (folder / "sample.json").write_text(json.dumps(expected), encoding="utf-8")
-    return len(items), sample
+    return len(items), len(sample)
 
 
 def get(target, loads):
