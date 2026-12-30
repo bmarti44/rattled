@@ -762,6 +762,40 @@ class Explaining(unittest.TestCase):
         self.assertEqual(random_tests.explain(back.replace(".take(2)", ""), one, "1: usize\n"), "")
         self.assertEqual(random_tests.explain("vec![loud(1)].into_iter().count()", one, "1: usize\n"), "")
 
+    def test_only_the_unspecified_end_of_an_exhausted_inclusive_range(self):
+        random_tests.STANDING.add("RT24")
+        # Seed 1423026 of library, case 563. A different item or a change anywhere else still fails the night.
+        source = """mod case563 { use support::*; use crate::part563::*; pub fn run() {
+let mut x = (3..=3u8);
+if false { trait Rival: Drop { fn unused(&mut self) -> u16 { 777 } } let mut r = x.next_back(); return; }
+{ trait Rival: Drop { fn unused(&mut self) -> u16 { 777 } } let mut r = x.next_back();
+show(&Probe(&r).is_reference()); show(&r); drain(r); }
+{ trait Rival: Drop { fn unused(&mut self) -> u16 { 777 } } let mut r = x.into_inner();
+show(&Probe(&r).is_reference()); show(&r); }
+} }"""
+        ours = "returned 0\nfalse: bool\nSome(3): Option<u8>\n3: u8\nfalse: bool\n(3, 3): (u8, u8)\n0 live\n"
+        rust = ours.replace("(3, 3)", "(3, 2)")
+        self.only_explains(
+            "RT24",
+            source,
+            ours,
+            rust,
+            ours.replace("Some(3)", "Some(2)"),
+            ours.replace("3: u8", "4: u8"),
+            ours.replace("0 live", "1 live"),
+            ours.replace("(3, 3)", "(4, 3)"),
+            ours + "more\n",
+        )
+        for bad in ("2..=3u8", "3..=4u8", "3..3u8"):
+            self.assertEqual(random_tests.explain(source.replace("3..=3u8", bad), ours, rust), "")
+        for bad in ("x.next()", "x.nth_back(1)", "x.next_back(); x = 1..=3u8"):
+            self.assertEqual(random_tests.explain(source.replace("x.next_back()", bad), ours, rust), "")
+        self.assertEqual(random_tests.explain(source.replace("into_inner", "clone"), ours, rust), "")
+        self.assertEqual(random_tests.explain(source, ours, rust.replace("(3, 2)", "(3, 1)")), "")
+        self.assertEqual(random_tests.explain(source, rust, ours), "")
+        with mock.patch.object(random_tests, "STANDING", random_tests.STANDING - {"RT24"}):
+            self.assertEqual(random_tests.explain(source, ours, rust), "")
+
     def test_a_fixed_problem_explains_nothing(self):
         random_tests.STANDING.remove("FE40")
         self.assertEqual(random_tests.explain(self.ARRAY, self.RATTLE, self.RUST), "")
