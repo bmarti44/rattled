@@ -1,0 +1,42 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Optional diagnostics for a single proof step. Keep clocks out of the prover and its files.
+
+use std::io::{self, Write};
+use std::time::Instant;
+
+pub(super) struct Times<'a> {
+    name: &'a str,
+    began: Option<Instant>,
+}
+
+impl<'a> Times<'a> {
+    #[never_panics]
+    #[unconfined]
+    pub(super) fn start(krate: &'a str) -> Self {
+        if !matches!(std::env::var("RATTLED_PROOF_TIMES"), Ok(it) if it == "1") {
+            return Self { name: "-", began: None };
+        }
+        let plain = !krate.is_empty()
+            && krate.len() <= 128
+            && krate.bytes().all(|it| it.is_ascii_alphanumeric() || it == b'_');
+        Self { name: if plain { krate } else { "-" }, began: Instant::try_now().ok() }
+    }
+
+    /// Report only finished intervals. A failed clock or write mustn't change the answer.
+    #[never_panics]
+    #[unconfined]
+    pub(super) fn took(&mut self, step: &str) {
+        if let Some(began) = self.began {
+            self.began = None;
+            if let Ok(end) = Instant::try_now() {
+                let micros = end.saturating_duration_since(began).as_micros();
+                let (pid, name) = (std::process::id(), self.name);
+                let text = format!("rattle-time-v1 {pid} {name} {step} {micros}\n");
+                let _ = io::stderr().write_all(text.as_bytes());
+                self.began = Instant::try_now().ok();
+            }
+        }
+    }
+}
