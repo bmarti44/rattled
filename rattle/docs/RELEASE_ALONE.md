@@ -88,7 +88,7 @@ store=store/src/lib.rt,shapes
 app=src/main.rt,shapes,store
 ```
 
-Each line gives a crate name, its first source file relative to the program's folder, and the names of any other crates it uses. You can leave out `core` and `std`. Every crate can use both. The last crate contains `main` and gives the program its name.
+Use an ordinary file for `crates`. Each line gives a crate name, its first source file relative to the program's folder, and the names of any other crates it uses. You can leave out `core` and `std`. Every crate can use both. The last crate contains `main` and gives the program its name.
 
 `rattle-run --unproved --disk-cache=on FOLDER` keeps intermediate code and interfaces in `~/.cache/rattled/crates`. The next build can reuse them, along with machine code for some functions. An edit to a public type may require rebuilding every caller. [The reference](REFERENCE.md#a-crate) explains when this cache is used and who may write to it.
 
