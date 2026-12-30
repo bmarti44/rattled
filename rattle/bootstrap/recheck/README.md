@@ -92,7 +92,36 @@ MIR="$tree/verified.mir" LISTING="$checkout/build/listing" RUN_UNDER='' KERNEL=b
 
 The file has one constant, a hash of the compiler's sources and of their names. Bazel keeps a target's own files under other names than that tree, so the two hashes differ, and the proof is of MIR with Bazel's. The compiler puts it into the files that its steps leave for each other, and refuses those of another version. `verified` uses only its streams, as it claims, and so neither writes nor reads such a file. Nobody has to trust the constant: the kernels check the proof of the very MIR that the compiler is made from, whatever it says there. With a wrong one the recheck fails.
 
-For a program such as `counter`, lay out a second tree with `for-target.sh "$target" "${target#*-}" "$other" "$loads"`, where `other` is a new folder. Run its `mir.sh` with `"$checkout/build/listing"` and `tests/programs/counter`. The program needs neither `generate_sources` nor the compiler's source hash. Use the program build's own `bazel-bin` for `BIN` with `caches.sh` and its executable for `SAME_AS`. Give `by-compiler/recheck.sh` the program's MIR and caches, `COMPILER="$tree/compiler"` and the matching load order.
+**Rechecking a program.** Continue the ordered example in the same shell, using a clean, committed checkout. `verdict.sh` removes its temporary Bazel output when it finishes. Make a direct build to keep the proof modules for `counter`. Use the cross-compiler that orders loads, with the program's own system library. The separate copy below lets [`whole.sh`](../../targets/aarch64-linux/tests/whole.sh) replace `build/rattle` without changing the compiler in the original checkout. For Linux this script also builds the native tools and needs Rust's ARM64 Linux musl target.
+
+```bash
+[ "$loads" = ordered ]
+system=${target#*-}
+folder=tests/programs/counter
+other=$(mktemp -d)
+git -C "$checkout/.." archive HEAD | tar -C "$other" -xf -
+(
+  cd "$other/rattle"
+  install -D "$checkout/build/rattle" build/rattle
+  targets/aarch64-linux/tests/whole.sh "$target"
+  install build/rattle.ordered build/rattle
+  bazel build --//bazel:rattle=//:bootstrapped --define=target="$target" --define=library="$system" \
+    --define=loads=ordered --define=checked=off --output_groups=+verdict "//$folder:counter"
+)
+program_bin=$(realpath "$other/rattle/bazel-bin")
+bootstrap/recheck/for-target.sh "$target" "$system" "$other/laid" ordered
+(
+  cd "$other/laid/rattle"
+  bootstrap/recheck/mir.sh "$checkout/build/listing" "$folder" > "$other/counter.mir"
+  BIN="$program_bin" bootstrap/recheck/caches.sh "$folder" > "$other/caches"
+)
+mapfile -t caches < "$other/caches"
+MIR="$other/counter.mir" LISTING="$checkout/build/listing" RUN_UNDER='' KERNEL=both \
+  COMPILER="$tree/compiler" SAME_AS="$program_bin/$folder/counter" \
+  bootstrap/recheck/by-compiler/recheck.sh --ordered "$target" counter "$other/counter" "${caches[@]}"
+```
+
+The program's MIR needs neither `generate_sources` nor a copy of the compiler's source hash. On success `"$other/counter"` is the executable for the target. The empty `RUN_UNDER` in both examples assumes a faithful build of `listing`. See the isolation requirements above.
 
 **This trusts more than a recheck for x86-64 Linux.** The kernels check the proof of the small compiler, and that compiler then ran once to make this file. That run is trusted to go as the models of x86-64 and Linux say. For x86-64 Linux, AnTT computes each byte of the file itself. The comparison with `rattle`'s file is a second witness for that run, and no proof. Both compilers have the same source for that part, so an error in the source would show in neither.
 
