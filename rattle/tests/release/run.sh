@@ -384,10 +384,11 @@ END
   mv original.rt several/src/main.rt
   answers 3 "built, not proved"
   ends TERM 143
-  if [ "$(wc -l < answers)" -ne 3 ]; then
+  count=$(wc -l < answers)
+  if [ "$count" -ne 3 ]; then
     cp answers out
     cp said err
-    fails "--watch: extra answer after repairing a link"
+    fails "--watch: expected 3 answers through the link repair, got $count"
   fi
   runs 9 "" "" ./built
   /usr/bin/codesign --verify --strict built > out 2> err || fails "--watch: the signature after repairing a link"

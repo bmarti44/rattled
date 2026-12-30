@@ -2612,12 +2612,14 @@ esac
             kind = {"mnemonic": "RattleContracts", "actionsExecuted": "2", "userTime": "3.5s", "systemTime": "0.250s"}
             events = [{"buildMetrics": {"actionSummary": {"actionData": [kind, {"mnemonic": "Other", "actionsExecuted": "1"}]}}}]
 
+            sysconf = os.sysconf
+
             def recorded(name="out", with_files=True, **settings):
                 said = io.StringIO()
                 with (
                     contextlib.redirect_stdout(said),
                     mock.patch.multiple(proof_costs, EVERY=3600, **settings),
-                    mock.patch.object(os, "sysconf", return_value=100),
+                    mock.patch.object(os, "sysconf", side_effect=lambda key: 100 if key == "SC_CLK_TCK" else sysconf(key)),
                 ):
                     watch = proof_costs.Watch(rattle, proc)
                     watch.look()
