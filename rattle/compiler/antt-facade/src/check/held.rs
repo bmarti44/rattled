@@ -257,7 +257,12 @@ pub fn serve_copy(started: bool) {
         copy.answers_from_nothing()
     };
     let (job, run, attempt) = copy.first_job(&steps.shape, loaded.stack);
-    copy.ends_first_job(run, attempt, loaded.check(job))
+    let timing = super::times::start();
+    let served = loaded.check(job);
+    if let (Some(began), Ok(Served::Checked(done))) = (timing, &served) {
+        super::times::report(began, done, run.threads);
+    }
+    copy.ends_first_job(run, attempt, served)
 }
 
 /// Only in the copy, as the last thing the host's step does. A step that didn't tell how it went has broken off.
