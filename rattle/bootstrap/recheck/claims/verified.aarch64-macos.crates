@@ -1,5 +1,6 @@
 verified targets/aarch64-macos/verified
 codegen compiler/backend/codegen
+assembler -
 linked compiler/backend/codegen/common/linked
 tables compiler/backend/abi/tables
 x64_refinement compiler/backend/codegen/baseline/refinement
