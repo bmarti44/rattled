@@ -143,17 +143,17 @@ Run a named test on a commit with timing support. Then read its log from the roo
 gh run view RUN --log | python3 tools/ci/proof_times.py
 ```
 
-For a single fresh theorem on a prepared Linux checkout, run the following in `rattle/`.
+On a Linux checkout with a timing-capable `build/rattle`, run the following in `rattle/`. This builds prerequisites and the proofs of `resolve` with and without its tests. Both variants can appear as `resolve`.
 
 ```sh
 bazelisk build --define=proof_times=on --define=checked=off --output_groups=own_proofs //compiler/resolve 2>proof.log
 python3 ../tools/ci/proof_times.py <proof.log
 ```
 
-Timing is off by default. The option sets `RATTLED_PROOF_TIMES=1` for proof actions. In the usual contracts, theorem and verdict commands the compiler writes completed intervals in microseconds to standard error. It reports crate names and short forms of module and declaration names. Keep that in mind before sharing a log. A repeated Bazel action can come from cache, including its old log. Use a fresh output base for each measurement.
+Timing is off by default. The option sets `RATTLED_PROOF_TIMES=1` for proof actions. In the usual contracts, theorem and verdict commands the compiler writes completed intervals in microseconds to standard error. It reports crate names and short forms of module and declaration names. Keep that in mind before sharing a log. A refused step may report only the phases it finished. The separate typing action has no Rattle intervals. A repeated Bazel action can come from cache, including its old log. Use a fresh output base for each measurement.
 
 - `theorem.tests` looks for test code. `theorem.check` checks the program. `theorem.typed` prepares typed bodies again for the proof. `theorem.prove` includes AnTT. The reader sums elapsed times across actions and shows the slowest crate in each phase. Actions can run together. Use the job clock for the time you waited.
-- For each completed call, AnTT reports up to eight slow modules and eight slow declarations. The counts include reports from abandoned attempts and modules it opened but did not need. Reused declarations contribute to both columns of the time report. Worker times overlap and a module includes its declarations. On reuse, the first declaration of a group can carry the time to load the whole group. Do not add these times to the compiler's or read them as CPU time.
+- For each completed call, AnTT reports up to eight slow modules and eight slow declarations. The counts include reports from abandoned attempts and modules it opened but did not need. Loading a reused declaration can take both elaboration and kernel time. Worker times overlap and a module includes its declarations. On reuse, the first declaration of a group can carry the time to load the whole group. Do not add these times to the compiler's or read them as CPU time.
 - Compare changes on the same machine with the same inputs. Check the results and hashes alongside the times.
 
 ## Earlier comparison of 0.1.0 and Blood 0.0.25
