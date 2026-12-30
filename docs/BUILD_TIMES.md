@@ -294,6 +294,44 @@ In the original proof of `values-known-product-overflow_sub-zeros`, the first tw
 
 We repeated the build on the same machine with tracing off. The compiler and all 24 named output hashes agreed. Bazel reported 74 cache hits in the repeat. The profiles show that each of the four theorem commands actually ran both times. Their worker times overlap, and this comparison does not measure a speedup from changing any proofs.
 
+[A separate run on the same four crates](https://github.com/bmarti44/rattled/actions/runs/52809036815) timed the work of admitting terms. The workers spent 3,044 s in elaboration and 1,215 s preparing and checking terms. They reused none of the 997,948 declarations. A second timer followed 2,176,167 parts of declarations through the checker. It covered a slightly different interval, so do not add it to the worker times.
+
+| Work on those parts | Summed time |
+|---|---:|
+| Decode terms on the host | 106 s |
+| Write terms for the judge | 41 s |
+| Load finished entries in the judge | 96 s |
+| Run tasks in the judge, including setup and retries | 887 s |
+| Other work and exchanges | 88 s |
+
+Of the 887 s in tasks, 696 s went to entries called `holder`. These can include checking a statement and checking its body. The measurement does not separate the two. The build took 34 min 36 s with the timers and 33 min 44 s without them in another output directory. Profiles show both the theorem and test theorem commands ran for each crate in each build. The compiler and all 24 recorded files matched by hash. The tests for refusing invalid records and axioms passed with tracing off.
+
+### Where the work falls across nine crates
+
+[On four Linux processors](https://github.com/bmarti44/rattled/actions/runs/52811414133) we grouped declarations by module and name. The workers counted 1,653,588 declarations and reused none. They spent 3,306 s in elaboration and 1,558 s preparing and checking terms. The times overlap across workers.
+
+| Group | Elaboration | Preparing and checking terms | Both |
+|---|---:|---:|---:|
+| Generated `needs` | 1,225 s | 1,152 s | 2,378 s |
+| Generated `answers` | 1,064 s | 71 s | 1,135 s |
+| `proofs` | 675 s | 86 s | 761 s |
+| Other modules | 342 s | 248 s | 590 s |
+
+The `needs` modules accounted for 49% of the combined time. Within that row, names ending in `-lemma` took 1,091 s, including 620 s preparing and checking terms. The biggest cost depends on the crate. In `proof_terms`, 650 of 835 worker seconds went to `needs`. In `x64_backend`, 348 of 437 went to generated answers. In `simplify`, those two groups took 397 s and 350 s respectively.
+
+The build took 39 min 11 s with tracing and 37 min 30 s without it. Each build used its own Bazel output directory. The profiles show that all nine theorem commands ran in each build. The compiler and all 54 output hashes matched. These runs used the same proof sources.
+
+### Trying two direct proofs locally
+
+On Apple Silicon we checked the four `values-known-product` answers in `simplify` with one worker. We ran the edited answers, the originals twice, then the edited answers again. Each trial used the same 864 prerequisite files and checked 564 declarations afresh. Only the Product file differed among the five compiled proof modules. Replacing either answer with a value of type `Unit` produced an error at that answer.
+
+| Bound | Original elaboration steps | Edited elaboration steps | Original kernel steps | Edited kernel steps |
+|---|---:|---:|---:|---:|
+| Subtraction | 9,513,821 | 9,239 | 261 | 261 |
+| Multiplication | 4,551,461 | 640 | 692 | 230 |
+
+The multiplication answer uses the bound on the product of the upper endpoints. Monotonicity gives the bound on the lower endpoints. The median AnTT check took 13.88 s with the originals and 6.93 s with both edits. The median for the whole command went from 94 s to 118 s. A second series with the ordinary checker and tracing off ran in the opposite order and took 115 s and 85 s respectively. Other jobs were running during both series. The steps show a reduction in proof work. The elapsed times give no reliable estimate of the change in CI.
+
 ### Where a later tactic supplied the answer
 
 In [a second trace](https://github.com/bmarti44/rattled/actions/runs/52809047797) we matched the alternatives at all 685 uses of the same five-tactic list in the [resolver's answers](https://github.com/bmarti44/rattled/tree/677bc4d2dabbc199a571303102ed4eb9e05ebc5d/rattle/compiler/resolve/proofs/Answers). We matched each attempt to its declaration and byte range. At 411 sites the first choice failed. Most of the time lost on earlier choices came from the 172 sites where the fourth choice worked.
@@ -308,7 +346,7 @@ In [a second trace](https://github.com/bmarti44/rattled/actions/runs/52809047797
 
 At 188 sites the earlier choices took over a quarter of a second per site. Together they accounted for 164.45 s of the 169.55 s spent on failed attempts in these lists. Those intervals overlap across workers. To measure the benefit of giving the answer directly, time the whole theorem again with the edited proofs.
 
-Both `resolve` and `simplify` reported zero reused declarations during the trace. We rebuilt in a separate Bazel output directory on the same machine with tracing off. Bazel reused seven actions in the second build. Its profiles show a fresh process for each theorem in each build. The compiler, 5,308 files for the backend logic and 12 outputs for the two crates matched by hash. Both builds used the original proofs.
+Both `resolve` and `simplify` reported zero reused declarations during the trace. We rebuilt in a separate Bazel output directory on the same machine with tracing off. Bazel reused seven actions in each build. Its profiles show a fresh process for each theorem in each build. The compiler, 5,308 files for the backend logic and 12 outputs for the two crates matched by hash. Both builds used the original proofs.
 
 ### Preparing the inputs and waiting for proofs
 
