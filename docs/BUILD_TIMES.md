@@ -45,7 +45,7 @@ The new process with `--disk-cache=on` fills its cache on the build from scratch
 
 ### When there is room in memory
 
-For the largest program, [a second trial](https://github.com/bmarti44/rattled/actions/runs/52669582949) on four logical processors of a Xeon 6973P-C with a 14 GiB limit compared two settings for `rattle build --unproved --incremental`. With the default the session reached its threshold of 3,583 MiB, released the program and used the disk cache. With `--session-memory=11811160064` (11 GiB) it kept the program. We measured the session process at the end of each of four series, before trying type errors. With the higher threshold it held 7.1 GiB at those points and its recorded peak was 7.6 GiB. With the default it held at most 36 MiB at those points. Both measurements exclude helpers.
+For the largest program, [a second trial](https://github.com/bmarti44/rattled/actions/runs/52669582949) on four logical processors of a Xeon 6973P-C with a 14 GiB limit compared two settings for `rattle build --unproved --incremental`. With the default the session reached its threshold of 3,583 MiB, released the program and used the disk cache. With `--session-memory=11811160064` (11 GiB) it kept the program. In each session we measured memory after each of the three changes in the table and after a fourth series with no change, before trying type errors. With the higher threshold it held 7.1 GiB at those points and its recorded peak was 7.6 GiB. With the default it held at most 36 MiB at those points. All these readings exclude helpers.
 
 | Change | Until built, default | Until built, 11 GiB | Until run, default | Until run, 11 GiB |
 |---|---:|---:|---:|---:|
@@ -53,7 +53,7 @@ For the largest program, [a second trial](https://github.com/bmarti44/rattled/ac
 | Comment added at the top | 3.08 s | 7.6 ms | 3.13 s | 64.5 ms |
 | Shared constant | 10.11 s | 157.2 ms | 10.16 s | 214.3 ms |
 
-[The script](https://github.com/bmarti44/rattled/blob/630cb85db3b427da17e5d97d4dd3e4959c00c10d/trial/memory-pair.py) started four sessions, each starting its first build with the same source text and an empty disk cache for crates. The first and last used the default. Each time in this table is the median of ten edits, five in each of two sessions. When an edit put a value of the wrong type in a function, reporting it took 358 ms by default and 4.4 ms with the program in memory.
+[The script](https://github.com/bmarti44/rattled/blob/630cb85db3b427da17e5d97d4dd3e4959c00c10d/trial/memory-pair.py) started four sessions, each starting its first build with the same source text and an empty disk cache for crates. The first and last used the default. Each time in this table is the median of ten edits, five in each of two sessions. When an edit put a value of the wrong type in a function, the median time to report it over ten attempts per setting was 358 ms by default and 4.4 ms with the program in memory.
 
 ### Checking the edit
 
@@ -91,7 +91,7 @@ In [a trial for 0.3](https://github.com/bmarti44/rattled/actions/runs/5265362405
 | 1,153 | 80 | 1 | 8.760 s | 2.187 s | 2.945 s |
 | 11,305 | 737 | 1 | 59.853 s | 15.168 s | 7.814 s |
 
-Both sessions ran `rattle theorem --incremental`. With `--holds-library` each step ran in a copy of a process that held the library. That was fastest for the two smaller programs. Without it the compiler made the records of just the edited function again, which saved more time on the largest program. The first edit can still cost much more than the median. On 11,305 lines with four threads, the slowest of the four edits with records took 19.078 s. Even the smallest example missed the [goal of 0.2 s](../ROADMAP.md#faster-builds-release-03).
+Both sessions ran `rattle theorem --incremental`. With `--holds-library` each step ran in a copy of a process that held the library. That was fastest for the two smaller programs. Without it the compiler kept records for unchanged functions and remade those of the edited function. This saved more time on the largest program. The first edit can still cost much more than the median. On 11,305 lines with four threads, the slowest of the four edits with records took 19.078 s. Even the smallest example missed the [goal of 0.2 s](../ROADMAP.md#faster-builds-release-03).
 
 [The comparison](https://github.com/bmarti44/rattled/blob/c52f6ca557d62ec9e7383a37514df5a44bb63e58/trial/forms.py) checked the six sequences of five texts above and 66 more texts, including changes of imports and an empty file at the start. On all 96, each session gave the same answer, diagnostics and theorem bytes as a fresh check, allowing for the names of their working folders. The 23 refusals left no theorem at the output.
 
