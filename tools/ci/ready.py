@@ -193,6 +193,14 @@ class Run:
         # A run that was started again can have two artifacts of one name.
         listed = github.all(f"actions/runs/{number}/artifacts", "artifacts")
         self.artifacts = {it["name"]: it for it in sorted(listed, key=lambda it: it["created_at"])}
+        if self.file == "tests.yml":
+            # A missing job and its missing lookup could agree above. Each numbered upload needs its own
+            # successful job. The final job can also upload part-rest when it repeats tests needing AVX-512.
+            for name in self.artifacts:
+                part = re.fullmatch(r"part-([1-9][0-9]*)", name)
+                if part and self.jobs.get(f"test ({part[1]})") != "success":
+                    self.wrong.append(f"{self.name} lacks a successful fresh proof job for {name}")
+                    return
         try:
             log = github.log(number)
         except Gone:
