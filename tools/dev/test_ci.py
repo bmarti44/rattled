@@ -1803,6 +1803,17 @@ esac
                 self.assertEqual(there.keys(), found)
                 self.assertIn(f"Fetched {len(found)} kept proofs for this compiler: {fetched} artifacts, ", said)
 
+        # The compressed records of a target build have different keys. Never offer them to a later trial.
+        kept.clear()
+        targets_mode = "--define=checked=targets"
+        keep_mode = "--define=checked=keep"
+        for option in ("", "--define=proof_times=on"):
+            words = f"{keep_mode} {option} {targets_mode} //compiler/resolve"
+            there, _ = trial(1, made=[(first, core), (second, "compiler/resolve/resolve.theorem")], targets=words, saves=())
+            self.assertEqual((there, kept), ({}, []))
+        trial(2, made=[(first, core)], targets=f"{targets_mode} {keep_mode} //library/core")
+        self.assertEqual(len(kept), 1)
+
         # Each family has its own artifact. Only a compiler trial needs both.
         kept.clear()
         theorem = "compiler/resolve/resolve.theorem"

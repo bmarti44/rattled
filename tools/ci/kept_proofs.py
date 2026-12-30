@@ -113,6 +113,11 @@ def fetch(rattle, key, sizes):
     return makers
 
 
+def checked_mode(targets):
+    checked = (word for word in reversed(targets) if word.startswith("--define=checked="))
+    return next(checked, "--define=checked=keep")
+
+
 def get(rattle):
     """Never fails for what GitHub says or has, since a trial can make all of it itself."""
     from tests import NEED_MODULES
@@ -120,8 +125,7 @@ def get(rattle):
     (rattle / KEPT).mkdir(parents=True)
     began, sizes, key = time.monotonic(), [], name(rattle)
     targets = os.environ.get("TARGETS", "").split()
-    checked = (word for word in reversed(targets) if word.startswith("--define=checked="))
-    mode = next(checked, "--define=checked=keep")
+    mode = checked_mode(targets)
     # These tests need every module. tests.py decides again after Bazel has expanded any patterns.
     # A --checked-by=main trial leaves out shell tests, including these two.
     if not os.environ.get("CHECKED_BY") and not NEED_MODULES.isdisjoint(word.lstrip("@") for word in targets):
@@ -164,6 +168,9 @@ def archive(folder, made, output, key):
 
 
 def pack(rattle):
+    # The target archive uses compressed records with different keys. Trials cannot take them back.
+    if checked_mode(os.environ.get("TARGETS", "").split()) == "--define=checked=targets":
+        return
     makers = json.loads((rattle / MAKERS).read_text(encoding="utf-8"))
     taken, made, compiler, again = defaultdict(set), {}, {}, set()
     for file in sorted(rattle.glob("bazel-out/*/bin/**/*.record/*")):
