@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project. Use the bounds lemmas for the subtraction directly.
+-- Changed by the Rattled project. Use direct bounds for subtraction and multiplication.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Product {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -17,8 +17,9 @@ from Rattle.walk_rules.specs.Lemmas.Transfer.Sums use one_shifted, product_any, 
 from RattleLemmas.Bits use count_ones
 from RattleLemmas.Proofs.Bits.Counting use count_ones-le as ones-le, count_ones_step
 from RattleLemmas.Proofs.Numbers use div-two-pow-suc
-from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
+from RattleLemmas.Proofs.Rules use bounds
 from RattleLemmas.Proofs.Tests use le_of_leb
+from native.Nat use lt_of_le_of_lt, mul-le-mul
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
@@ -40,8 +41,9 @@ values-known-product-overflow_sub-zeros known =
 
 pub values-known-product-overflow_mul-result : goal.values-known-product-overflow_mul-result-goal
 values-known-product-overflow_mul-result known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    let upper : known.args.a.hi * known.args.b.hi < 2 ^ 64 =
+      omega only (known.mul_high.ensures.value, known.if-mul_high-eq0.is) in
+    lt_of_le_of_lt (mul-le-mul known.requires.0 known.requires.1) upper
 
 pub values-known-product-returns-then-hi-mask : goal.values-known-product-returns-then-hi-mask-goal
 values-known-product-returns-then-hi-mask known =
