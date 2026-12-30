@@ -204,11 +204,12 @@ def results(events, targets, ended):
                     number = ", ".join(f"{name} {which[name]}" for name in ("shard", "run") if which.get(name, 1) > 1)
                     head = [f"== {number or 'the first shard or run'}"] if before or number else []
                     lines = lines_of(output)
+                    if before and (first := each.get("stack")) and not first[0].startswith("== "):
+                        each["stack"] = ["== the first shard or run", *stack_report(first, 24, 5)]
                     stack = stack_report(lines, 160, 40)
                     if stack and "stack" not in each:
                         # Show the first overflow. Keep every failure in the combined log.
-                        title = head or (["== the first shard or run"] if "shard" in which or "run" in which else [])
-                        each["stack"] = title + stack_report(stack, 25 - len(title), 5)
+                        each["stack"] = head + stack_report(stack, 25 - len(head), 5)
                     each["log"] = before + head + (stack or lines[-40:])
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
