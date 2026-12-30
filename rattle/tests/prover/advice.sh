@@ -140,8 +140,22 @@ proved "$masked"
 named='fn f(a: u8, b: u8) -> u8 ensures within { result ≤ a } { a & b }'
 proved "$named"
 
-# A crate that names a set has that one and not `auto`, but only for the functions that the name covers.
+# The universal hypothesis has no function call for auto to match. The fallback
+# instantiates it at j. Check the generated answer and the first tactic on its own.
+bound='fn f(a: u8) -> u8 ensures { ((i : ℕ) → a ≤ i) → (j : ℕ) → result ≤ j + 1 } { a }'
+proved "$bound"
 proofs=(--antt "Lib.antt=$work/Lib.antt")
+cat > "$work/Lib.antt" <<'END'
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.app.crate.needs use f-returns-goal
+from Rattle.core.specs.Lemmas.Auto use auto
+pub f-returns {𝓁} : f-returns-goal {𝓁}
+f-returns known = grind auto
+END
+told "$bound" '`grind` found no proof' 'found 1 error'
+
+# A crate that names a set has that one and not `auto`, but only for the functions that the name covers.
 echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
 told "$masked" '`f` has goals that its tactic' 'goal returns' 'found 1 error'
 told "$named" 'goal returns-clause-within' 'pub f-returns-clause-within' 'found 1 error'
