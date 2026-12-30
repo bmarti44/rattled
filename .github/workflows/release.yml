@@ -9,7 +9,7 @@
 # tools/ci/ready.py takes their results from this run.
 # One machine reads each AnTT library that we ship twice. Another machine proves the smaller compiler, and a large one of
 # our own rechecks that with both kernels. For each ARM64 target another pair proves and rechecks the smaller compiler
-# and cat. Both pairs take their checkers from a job that builds them from source with no Rattle compiler. No theorem
+# and cat. Both ARM64 rechecks use checkers built in a separate job from source with no Rattle compiler. No theorem
 # covers the compiler in the release. Only then are the files signed and attached to a draft, for the last review.
 # Publishing the draft changes no file.
 

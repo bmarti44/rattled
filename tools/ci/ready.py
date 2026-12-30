@@ -226,13 +226,26 @@ class Run:
         for digest, name in re.findall(r"\b([0-9a-f]{64})  (rattled-\S+)\s*$", log, re.MULTILINE):
             self.archives.setdefault(name, set()).add(digest)
         self.built = set(re.findall(r"The compiler for commit ([0-9a-f]{40}), with inputs", log))
-        # The archive can have the same line in a step's log and the whole job's. Keep conflicting lines distinct.
         if self.file == "release.yml":
-            marker = r"\bARM64 recheck (\S+) commit ([0-9a-f]{40}) verified ([0-9a-f]{64}) cat ([0-9a-f]{64})\s*$"
-            self.arm_files = [
-                {"target": target, "commit": sha, "verified": verified, "cat": program}
-                for target, sha, verified, program in sorted(set(re.findall(marker, log, re.MULTILINE)))
-            ]
+            for target in ARM_TARGETS:
+                if f"recheck-arm64 ({target})" in self.arm_recheck:
+                    self.read_recheck(target, commit)
+
+    def read_recheck(self, target, commit):
+        """The target job keeps the actual files with the record, even if only the draft job runs again."""
+        try:
+            with self.download(f"recheck-{target}") as archive:
+                if any(archive.namelist().count(name) != 1 for name in ("verified", "cat", "record")):
+                    return
+                if not archive.getinfo("verified").file_size or not archive.getinfo("cat").file_size:
+                    return
+                verified = hashlib.sha256(archive.read("verified")).hexdigest()
+                program = hashlib.sha256(archive.read("cat")).hexdigest()
+                record = f"ARM64 recheck {target} commit {commit} verified {verified} cat {program}\n"
+                if archive.read("record") == record.encode():
+                    self.arm_files.append({"target": target, "commit": commit, "verified": verified, "cat": program})
+        except (Gone, zipfile.BadZipFile):
+            return  # Condition 4 requires an exact record from each job.
 
     def download(self, name):
         found = self.artifacts.get(name)

@@ -110,6 +110,6 @@ case $1 in
     commit=$(git rev-parse HEAD)
     verified=$(sha256sum < "$made/verified")
     cat_hash=$(sha256sum < "$made/cat")
-    echo "ARM64 recheck $target commit $commit verified ${verified%% *} cat ${cat_hash%% *}"
+    echo "ARM64 recheck $target commit $commit verified ${verified%% *} cat ${cat_hash%% *}" | tee "$made/record"
     ;;
 esac

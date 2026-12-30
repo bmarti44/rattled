@@ -91,7 +91,7 @@ echo "$(cat layout):$2"
 [ "$(cat "$3")" = "$1:verified:theorem" ] || { echo "wrong compiler proof" >&2; exit 1; }
 [ "$(cat "$4")" = "$1:verified:verdict" ]
 mkdir -p "$2"
-echo "$1" > "$2/verified"
+echo "verified $1" > "$2/verified"
 """,
         )
         script(
@@ -102,7 +102,7 @@ echo "$1" > "$2/verified"
 [ "$(cat "$MIR")" = "$1:${1#*-}:plain:tests/programs/cat" ]
 [ "$(cat "$4")" = "$1:cat:theorem" ]
 [ "$(cat "$5")" = "$1:cat:verdict" ]
-cmp "$COMPILER/verified" "$SAME_AS" || { echo "different program" >&2; exit 1; }
+sed "s/^verified //" "$COMPILER/verified" | cmp - "$SAME_AS" || { echo "different program" >&2; exit 1; }
 cp "$SAME_AS" "$3"
 """,
         )
@@ -128,14 +128,19 @@ cp "$SAME_AS" "$3"
             made = self.root / "rattle/build" / target / "cat"
             self.assertEqual(made.read_bytes(), program.read_bytes())
             digest = hashlib.sha256(program.read_bytes()).hexdigest()
-            self.assertIn(f"ARM64 recheck {target} commit {self.commit} verified {digest} cat {digest}", done.stdout)
+            compiler = hashlib.sha256(f"verified {target}\n".encode()).hexdigest()
+            expected = f"ARM64 recheck {target} commit {self.commit} verified {compiler} cat {digest}\n"
+            self.assertIn(expected, done.stdout)
+            self.assertEqual((made.parent / "record").read_text(), expected)
             made.unlink()
+            (made.parent / "record").unlink()
             write(program, "different\n")
             mismatch = self.check(target)
             self.assertNotEqual(mismatch.returncode, 0)
             self.assertIn("different program", mismatch.stderr)
             self.assertNotIn("ARM64 recheck ", mismatch.stdout)
             self.assertFalse(made.exists())
+            self.assertFalse((made.parent / "record").exists())
             other = "aarch64-linux" if target.endswith("macos") else "aarch64-macos"
             write(program, f"{other}\n")
             wrong = self.check(other)

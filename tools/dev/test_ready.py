@@ -29,6 +29,8 @@ ORDERED = "b" * 64
 COUNTER = hashlib.sha256(b"the program").hexdigest()
 ARM_COMPILER, GUIDE = "e" * 64, "1" * 40
 MIDPOINT = hashlib.sha256(b"the guide's program").hexdigest()
+VERIFIED = hashlib.sha256(b"smaller compiler").hexdigest()
+CAT = hashlib.sha256(b"cat").hexdigest()
 FILES = {"antt": "1" * 64, "install.sh": "2" * 64}
 FILES |= {"rattled-1.0.0-x86_64-linux.tar.zst": "3" * 64, "rattled-1.0.0-aarch64-linux.tar.zst": "4" * 64}
 FILES["rattled-1.0.0-aarch64-macos.tar.xz"] = "5" * 64
@@ -163,7 +165,11 @@ class Pretended:
         files = {"sums-2": {"SHA256SUMS": SUMS}, "threaded": threaded(), "arm64-midpoint": midpoint()}
         self.add(RELEASE, "release", proved, files | arm64)
         for target in ready.ARM_TARGETS:
-            self.logs[RELEASE] += f"2027-01-01 ARM64 recheck {target} commit {COMMIT} verified {ARM_COMPILER} cat {MIDPOINT}\n"
+            self.artifacts[RELEASE][f"recheck-{target}"] = {
+                "verified": "smaller compiler",
+                "cat": "cat",
+                "record": f"ARM64 recheck {target} commit {COMMIT} verified {VERIFIED} cat {CAT}\n",
+            }
         self.logs[RELEASE] += f"2027-01-01 {ORDERED}  rattle.ordered\n"
         self.logs[RELEASE] += f"2027-01-01 {ARM_COMPILER}  whole\n2027-01-01 {ARM_COMPILER}  build/whole\n"
         for job in self.jobs[RELEASE]:
@@ -344,24 +350,36 @@ class Ready(unittest.TestCase):
 
     def test_the_arm_recheck_identifies_the_actual_compiler_and_program(self):
         for target in ready.ARM_TARGETS:
-            record = f"ARM64 recheck {target} commit {COMMIT} verified {ARM_COMPILER} cat {MIDPOINT}"
+            name = f"recheck-{target}"
+            record = self.good.artifacts[RELEASE][name]["record"]
             for change in (
-                "",
-                record.replace(COMMIT, OTHER),
-                record.replace(MIDPOINT, "incomplete"),
-                record + "\n" + record.replace(ARM_COMPILER, COMPILER),
-                record + "\n" + record.replace(MIDPOINT, COUNTER),
+                {"record": ""},
+                {"record": record.replace(COMMIT, OTHER)},
+                {"record": record.replace(target, "another-target")},
+                {"record": record + record},
+                {"verified": "changed compiler"},
+                {"cat": "changed program"},
+                {"cat": "", "record": record.replace(CAT, hashlib.sha256(b"").hexdigest())},
+                None,
             ):
                 github = copy.deepcopy(self.good)
-                github.logs[RELEASE] = github.logs[RELEASE].replace(record, change)
+                # Even the right line elsewhere in the logs can't stand in for the recheck job's files.
+                github.logs[RELEASE] += f"2027-01-01 {record}"
+                if change is None:
+                    del github.artifacts[RELEASE][name]
+                else:
+                    github.artifacts[RELEASE][name].update(change)
                 missing, text = self.judged(github)
                 self.assertIn("lacks unambiguous hashes", missing[4][0])
                 self.assertNotIn("both kernels rechecked the small compiler and cat", text)
-            github = copy.deepcopy(self.good)
-            github.logs[RELEASE] += f"2027-01-01 {record}\n"
-            missing, text = self.judged(github)
-            self.assertNotIn(4, missing)
-            self.assertIn("both kernels rechecked the small compiler and cat with plain loads", text)
+
+    def test_the_arm_recheck_records_still_count_after_a_draft_retry(self):
+        github = copy.deepcopy(self.good)
+        github.runs[RELEASE]["run_attempt"] = 2
+        self.assertNotIn("ARM64 recheck ", github.logs[RELEASE])
+        missing, text = self.judged(github)
+        self.assertNotIn(4, missing)
+        self.assertIn("both kernels rechecked the small compiler and cat with plain loads", text)
 
     def test_the_arm_recheck_blocks_the_draft_and_builds_its_own_tools(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -1185,7 +1203,7 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertEqual(release["arm_recheck"], sorted(ready.ARM_RECHECK))
         self.assertEqual(
             release["arm_files"],
-            [{"target": target, "commit": COMMIT, "verified": ARM_COMPILER, "cat": MIDPOINT} for target in ready.ARM_TARGETS],
+            [{"target": target, "commit": COMMIT, "verified": VERIFIED, "cat": CAT} for target in ready.ARM_TARGETS],
         )
         self.assertEqual(guide, {"sha256": MIDPOINT, "source": GUIDE, "verdict": midpoint()["statement"]})
 
