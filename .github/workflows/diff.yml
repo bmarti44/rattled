@@ -1,52 +1,59 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Measure the proof jobs on two ARM targets.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 245
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, macos]
+    env:
+      OS: ${{ matrix.os }}
     steps:
-      - name: Get the commit
+      - name: Get the sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Get and verify the AnTT binary from the full run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          gh api repos/bmarti44/rattled/actions/artifacts/18225558370/zip > compiler.zip
+          echo '5037a5ef6c820557e57047988fc872891f86073b233547c6b51feff2200737d2  compiler.zip' | sha256sum -c
+          unzip -q compiler.zip -d compiler
+          SHA256=e7af68bd09739b23a81bfb1c52ad4a8579ea3a0b1a57baef8345e3ea6a6dc7ef ANTT=$(sha256sum < compiler/antt|cut -d' ' -f1) tools/ci/take-compiler compiler
+          echo "ANTT=$PWD/rattle/build/antt" >> "$GITHUB_ENV"
+          test -x rattle/build/antt
+      - name: Check the compressed format and direct reads
+        working-directory: rattle
+        run: tests/config/checked.sh
+      - name: Make the proofs for this target
+        run: tools/ci/measure.py record-use bash trial/share-target-227.sh record
+      - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: record-${{ matrix.os }}
+          path: |
+            measurements
+            record-use.json
+          retention-days: 3
+          if-no-files-found: error
+      - name: Share the files of this trial
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: kept-${{ matrix.os }}
+          path: ${{ runner.temp }}/compare-proofs/cold/*.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
