@@ -27,7 +27,9 @@ MAKER = 4
 RATTLE = kept_proofs.RATTLE
 FOLDER = "build/shared-library"
 STOP = "library-disagreement"
-STOPS = [STOP] + [f"disagreement-aarch64-{system}-{loads}" for system in ("linux", "macos") for loads in ("plain", "ordered")]
+STOPS = [STOP, "disagreement-x86_64-compiler"] + [
+    f"disagreement-aarch64-{system}-{loads}" for system in ("linux", "macos") for loads in ("plain", "ordered")
+]
 
 
 def last_disagreement():
@@ -74,6 +76,22 @@ def complete(run, numbers=None):
     return [job["conclusion"] for job in jobs if job["name"] == "all tests"] == ["success"] and in_main(run["head_sha"])
 
 
+def usable(item, after, limit):
+    """Ignore incomplete metadata before using up one of the lookups for a run."""
+    try:
+        return (
+            item["created_at"] > after
+            and isinstance(item["workflow_run"]["head_branch"], str)
+            and type(item["id"]) is int
+            and item["id"] > 0
+            and type(item["size_in_bytes"]) is int
+            and 0 < item["size_in_bytes"] <= limit
+            and re.fullmatch("sha256:[0-9a-f]{64}", item["digest"]) is not None
+        )
+    except (KeyError, TypeError):
+        return False
+
+
 def find():
     """Select once for all the parts. Without a suitable archive, leave the build as it was."""
     try:
@@ -82,14 +100,14 @@ def find():
             return
         after = last_disagreement()
         # Reserve lookups for main after a busy day of branch runs. Skip stale and overlarge copies before counting.
-        recent = [item for item in copies if item["created_at"] > after and item["size_in_bytes"] <= kept_proofs.MOST_BYTES]
+        recent = [item for item in copies if usable(item, after, kept_proofs.MOST_BYTES)]
         others = sorted(recent[8:], key=lambda item: item["workflow_run"]["head_branch"] != "main")
     except (*kept_proofs.WRONG, TypeError) as why:
         earlier.tell(f"No library to compare from main. Each part will check its own. {why}")
         return
     for item in recent[:8] + others[:2]:
         try:
-            if not re.fullmatch("sha256:[0-9a-f]{64}", item["digest"]) or not complete(run := item["workflow_run"]):
+            if not complete(run := item["workflow_run"]):
                 continue
             picked = {"id": int(item["id"]), "digest": item["digest"], "run": int(run["id"])}
         except (*kept_proofs.WRONG, TypeError) as why:
@@ -114,46 +132,55 @@ def download(picked, folder):
     return path
 
 
+def destination(root, relative=kept_proofs.KEPT):
+    """Under proof-lookup the parent alone moves the directory into the build, after the timeout ends."""
+    where = root / relative
+    stage = os.environ.get("PROOF_STAGE")
+    return Path(stage) / where.name if stage else where
+
+
 def get():
     """No partial download goes into the build."""
     try:
         picked = json.loads(os.environ["LIBRARY"])
-        with tempfile.TemporaryDirectory(dir=RATTLE / "build") as work:
+        where = destination(RATTLE)
+        with tempfile.TemporaryDirectory(dir=where.parent) as work:
             folder = Path(work)
             archive = download(picked, folder)
             entries = folder / "entries"
             entries.mkdir()
             kept_proofs.unpack(archive, entries)
-            entries.rename(RATTLE / kept_proofs.KEPT)
-    except kept_proofs.WRONG as why:
+            entries.rename(where)
+    except (*kept_proofs.WRONG, RuntimeError, EOFError) as why:
         earlier.tell(f"Couldn't take the earlier library. Checking it here. {why}")
         return
     output("checked", "share")
 
 
-def digest_stream(stream):
-    total = hashlib.sha256()
-    for block in iter(lambda: stream.read(1 << 20), b""):
-        total.update(block)
-    return total.hexdigest()
-
-
 def digest(file):
+    total = hashlib.sha256()
     with file.open("rb") as stream:
-        return digest_stream(stream)
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            total.update(block)
+    return total.hexdigest()
 
 
 def record(folder, fresh):
     """A reader reports just the steps it took. The maker must have made every step itself."""
     [entry] = folder.iterdir()
-    if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name):
+    if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name) or entry.is_symlink() or not entry.is_file():
         raise ValueError(f"unknown library record {entry}")
+    if (entry.suffix == ".taken") != (entry.stat().st_size == 0):
+        raise ValueError(f"wrong size for library record {entry}")
     if fresh:
         if entry.suffix != ".tar":
             raise ValueError(f"the fresh build used a stored proof for {folder}")
         return entry
     if entry.suffix == ".taken":
-        return RATTLE / kept_proofs.KEPT / entry.with_suffix(".tar").name
+        source = RATTLE / kept_proofs.KEPT / entry.with_suffix(".tar").name
+        if source.is_symlink() or not source.is_file() or source.stat().st_size == 0:
+            raise FileNotFoundError(f"no matching proof for {entry}")
+        return source
     return None
 
 
@@ -260,7 +287,7 @@ def compare(folder):
             times += 1
     # Check completeness after looking at all the available reports, including ones from failed test jobs.
     if errors:
-        raise errors[0]
+        raise maker_error or errors[0]
     [results] = folder.glob(f"results-{MAKER}-of-*.json")
     count = int(results.stem.rsplit("-", 1)[1])
     for part in range(1, count + 1):
