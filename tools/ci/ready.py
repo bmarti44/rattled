@@ -267,7 +267,7 @@ class Run:
                 self.log_attempts = attempts
             else:
                 log = github.log(number)
-        except (Gone, zipfile.BadZipFile, zlib.error, EOFError):
+        except (Gone, zipfile.BadZipFile, zlib.error, EOFError, RuntimeError):
             self.wrong.append(f"{self.name} lacks a readable log or the jobs that identify its build")
             return
         self.compilers = set(re.findall(r"\b([0-9a-f]{64})  (?:rattle/)?build/rattle\s*$", log, re.MULTILINE))
@@ -285,9 +285,9 @@ class Run:
                 if name in self.arm_recheck and len(made) == 1 and created:
                     start, end = made[0].get("started_at"), made[0].get("completed_at")
                     if start and end and start <= created <= end:
-                        self.read_recheck(target, commit)
+                        self.read_recheck(target, commit, made[0])
 
-    def read_recheck(self, target, commit):
+    def read_recheck(self, target, commit, job):
         """The target job keeps the actual files with the record, even if only the draft job runs again."""
         try:
             with self.download(f"recheck-{target}") as archive:
@@ -299,7 +299,17 @@ class Run:
                 program = hashlib.sha256(archive.read("cat")).hexdigest()
                 record = f"ARM64 recheck {target} commit {commit} verified {verified} cat {program}\n"
                 if archive.read("record") == record.encode():
-                    self.arm_files.append({"target": target, "commit": commit, "verified": verified, "cat": program})
+                    upload = self.artifacts[f"recheck-{target}"]
+                    self.arm_files.append(
+                        {
+                            "target": target,
+                            "commit": commit,
+                            "verified": verified,
+                            "cat": program,
+                            "job": {key: job[key] for key in ("name", "started_at", "completed_at")},
+                            "upload": {"id": upload["id"], "created_at": upload["created_at"]},
+                        }
+                    )
         except (Gone, zipfile.BadZipFile, zlib.error, EOFError, RuntimeError):
             return  # Condition 4 requires an exact record from each job.
 
