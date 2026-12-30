@@ -36,7 +36,7 @@ STOPS = [STOP, "disagreement-x86_64-compiler", *(f"disagreement-x86_64-compiler-
 
 def last_disagreement():
     """These notices live longer than the proofs. If any list is unavailable, use no earlier proof."""
-    return max((item["created_at"] for notice in STOPS for item in earlier.artifacts(notice)), default="")
+    return max((item["created_at"] for notice in STOPS for item in earlier.artifacts(notice, complete=True)), default="")
 
 
 def name():
@@ -74,7 +74,7 @@ def complete(run, numbers=None):
         and (numbers is None or info["run_number"] in numbers)
     ):
         return False
-    jobs = json.loads(earlier.get(path + "/jobs?per_page=100"))["jobs"]
+    jobs = earlier.listing(path + "/jobs?per_page=100", "jobs")
     return [job["conclusion"] for job in jobs if job["name"] == "all tests"] == ["success"] and in_main(run["head_sha"])
 
 

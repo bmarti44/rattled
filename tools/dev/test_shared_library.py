@@ -58,7 +58,14 @@ class SharedLibrary(unittest.TestCase):
     def test_only_a_successful_full_run_on_main_counts(self):
         def complete(origin=RUN, info=GOOD, jobs=(JOB,), ancestor=True):
             with (
-                mock.patch.object(earlier, "get", side_effect=[json.dumps(info), json.dumps({"jobs": jobs})]),
+                mock.patch.object(
+                    earlier,
+                    "get",
+                    side_effect=[
+                        json.dumps(info),
+                        json.dumps({"jobs": [dict(job, id=i) for i, job in enumerate(jobs)], "total_count": len(jobs)}),
+                    ],
+                ),
                 mock.patch.object(library, "in_main", return_value=ancestor),
             ):
                 return library.complete(origin)
@@ -82,6 +89,27 @@ class SharedLibrary(unittest.TestCase):
             self.assertFalse(complete(info={**GOOD, **change}))
         for jobs in ([], [JOB, JOB], [{**JOB, "name": "trial"}], [{**JOB, "conclusion": "skipped"}]):
             self.assertFalse(complete(jobs=jobs))
+
+    def test_a_later_page_can_rule_out_a_run_or_supply_a_stop_notice(self):
+        jobs = [{"id": index, "name": "other"} for index in range(100)]
+        jobs[0].update(JOB)
+        later = dict(JOB, id=100, conclusion="failure")
+        first = json.dumps({"total_count": 101, "jobs": jobs})
+        second = json.dumps({"total_count": 101, "jobs": [later]})
+        with mock.patch.object(earlier, "get", side_effect=[json.dumps(GOOD), first, second]) as get:
+            self.assertFalse(library.complete(RUN))
+            get.assert_called_with("runs/13/jobs?per_page=100&page=2")
+        ignored = [{"id": index, "expired": True} for index in range(100)]
+        stop = {"id": 100, "expired": False, "workflow_run": RUN, "created_at": "2026-12-30T00:00:00Z"}
+        first = json.dumps({"total_count": 101, "artifacts": ignored})
+        second = json.dumps({"total_count": 101, "artifacts": [stop]})
+        with mock.patch.object(library, "STOPS", ["notice"]), mock.patch.object(earlier, "get", side_effect=[first, second]) as get:
+            self.assertEqual(library.last_disagreement(), stop["created_at"])
+            get.assert_called_with("artifacts?name=notice&per_page=100&page=2")
+        for count, page in [(101, []), (102, [stop]), (101, [ignored[0]])]:
+            second = json.dumps({"total_count": count, "artifacts": page})
+            with mock.patch.object(earlier, "get", side_effect=[first, second]), self.assertRaises(ValueError):
+                library.last_disagreement()
 
     def test_main_must_contain_the_exact_commit_even_for_a_branch_called_main(self):
         with mock.patch.object(
@@ -150,7 +178,7 @@ class SharedLibrary(unittest.TestCase):
             mock.patch.object(library, "complete", return_value=True),
         ):
             library.find()
-            self.assertEqual(kept.call_args_list, [mock.call(name), *(mock.call(stop) for stop in library.STOPS)])
+            self.assertEqual(kept.call_args_list, [mock.call(name), *(mock.call(stop, complete=True) for stop in library.STOPS)])
         picked = self.output.read_text().strip().removeprefix("library=")
         self.assertEqual(json.loads(picked), {"id": 1, "digest": item["digest"], "run": 13})
         self.output.write_text("")
