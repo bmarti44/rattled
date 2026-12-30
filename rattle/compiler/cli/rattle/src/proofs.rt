@@ -115,6 +115,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         drop(declared);
         whole_crate(&[])
     };
+    times.took("contracts.assemble");
     let ids = ids_of(&from_bodies);
     let (bodies, expansions) = bodies_of(&session, &ids, pool)?;
 
@@ -122,16 +123,18 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, sums_below(&below), &sources)?;
+    times.took("contracts.files");
     let Lower {
         contracts: below,
         interfaces,
         made_from,
         ..
     } = read_contracts(arguments, &known, pool, false)?;
+    times.took("contracts.read");
     inputs.add_all_antt_files(&made_from);
     drop(made_from);
 
-    times.took("contracts.inputs");
+    times.took("contracts.merge");
     let mut all = Vec::new();
     if prover::reads_bodies(session.items(), arguments.crate_name, &below) {
         all = session.check(pool).map_err(
@@ -142,25 +145,24 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
 
     times.took("contracts.bodies");
-    let (contracts, interface, passed, layouts) = prover
-        .check_contracts(
-            sources.krate(),
-            session.take_definitions(),
-            &from_bodies,
-            &bodies,
-            &closure_types(&bodies),
-            &whole_crate(&all),
-            &below,
-            &interfaces,
-            specs,
-            pool,
-        )
-        .map_err(
-            |errors|
-                panics_only_if { ⊥ }
-            { sources.render(&errors) },
-        )?;
+    let checked = prover.check_contracts(
+        sources.krate(),
+        session.take_definitions(),
+        &from_bodies,
+        &bodies,
+        &closure_types(&bodies),
+        &whole_crate(&all),
+        &below,
+        &interfaces,
+        specs,
+        pool,
+    );
     times.took("contracts.prove");
+    let (contracts, interface, passed, layouts) = checked.map_err(
+        |errors|
+            panics_only_if { ⊥ }
+        { sources.render(&errors) },
+    )?;
     Ids::new().with_own()?;
     let passed = IdVec::<(), Contracts>::from_vec(passed);
     beside::write(arguments, &known, beside::PASSED, &passed, &mut inputs)?;
@@ -799,10 +801,12 @@ fn check_once(
     times.took("theorem.typed");
     let mut computed = Computed::new(&mir, session.built_constants());
     computed.interfaces = session.codegen_interfaces().to_vec();
+    times.took("theorem.assemble");
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.spec_files, arguments.tests)?;
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, sums_below(below), &sources)?;
+    times.took("theorem.files");
     let (lower, begun) = match kept {
         Some((lower, begun)) => {
             // A source, include or spec can change without any write to the contracts that record it.
@@ -823,8 +827,10 @@ fn check_once(
         made_from,
         sums,
     } = lower;
+    times.took("theorem.read");
     inputs.add_all_antt_files(&made_from);
     drop(made_from);
+    times.took("theorem.merge");
     if arguments.is_incremental {
         records.note_inputs(hash_of_read(&session, sums_below(below), &sources, &sums, &known.stamp(&[])));
     }
@@ -872,29 +878,27 @@ fn check_once(
         return disk::write(arguments.output, sources.listed(&clauses).as_bytes());
     }
 
-    let proved = prover
-        .check_theorem(
-            sources.krate(),
-            session.take_definitions(),
-            &mir,
-            &bodies,
-            contracts,
-            &interfaces,
-            specs,
-            proofs,
-            selection,
-            arguments.limits.max_type_depth(),
-            begun,
-            records,
-            pool,
-        )
-        .map_err(
-            |errors|
-                panics_only_if { ⊥ }
-            { sources.render(&errors) },
-        );
-
+    let checked = prover.check_theorem(
+        sources.krate(),
+        session.take_definitions(),
+        &mir,
+        &bodies,
+        contracts,
+        &interfaces,
+        specs,
+        proofs,
+        selection,
+        arguments.limits.max_type_depth(),
+        begun,
+        records,
+        pool,
+    );
     times.took("theorem.prove");
+    let proved = checked.map_err(
+        |errors|
+            panics_only_if { ⊥ }
+        { sources.render(&errors) },
+    );
     // If the process is about to exit, freeing these would only waste time. Otherwise each check would leave
     // its own behind, until antt finds that the process holds too much.
     if (arguments.is_incremental && !arguments.holds_library) || records.has_to_repeat() {
@@ -1053,18 +1057,16 @@ pub fn verdict(arguments: &Arguments<'_>, twins: &[Arguments<'_>], pool: &Pool) 
     let left_out = if arguments.takes_all { Some(list_left_out(&theorems)) } else { None };
 
     times.took("verdict.load");
-    let verdict = prover
-        .check_program(
-            theorems,
-            &proved,
-            arguments.crate_name,
-            arguments.limits,
-            arguments.uses_avx512,
-            arguments.takes_all,
-        )
-        .map_err(without_sources)?;
-
+    let checked = prover.check_program(
+        theorems,
+        &proved,
+        arguments.crate_name,
+        arguments.limits,
+        arguments.uses_avx512,
+        arguments.takes_all,
+    );
     times.took("verdict.prove");
+    let verdict = checked.map_err(without_sources)?;
     crate::assembly::check_references(&verdict)?;
     let described = prover
         .describe_axioms(verdict.axioms())
