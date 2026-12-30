@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `process` is new.
+// Changed by the Rattled project: `process` and the flag for nonblocking opens are new.
 
 //! What Linux shares with other kinds of Unix.
 
@@ -52,6 +52,8 @@ pub mod fs {
     pub use crate::fs::links::symlink;
     pub use crate::fs::ownership::{chown, fchown, lchown};
     pub use crate::fs::tree::DirBuilderExt;
+    /// Give this to `OpenOptionsExt::custom_flags` to open a pipe without waiting for a writer.
+    pub use crate::os::system::numbers::O_NONBLOCK;
 
     pub trait OpenOptionsExt {
         /// The permissions of a file that is created, before the umask.

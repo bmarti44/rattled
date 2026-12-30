@@ -11,7 +11,7 @@ use files::{Disk, Files};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, O_NONBLOCK, OpenOptionsExt};
 use std::sync::Mutex;
 
 /// What came of a look at a path. A session compares it with what it finds there later.
@@ -56,19 +56,33 @@ impl Answer {
 /// Looks at a path as a build does. These sums have no key, since only one session compares them.
 #[unconfined]
 pub fn look_at(path: &str) -> (Answer, io::Result<Vec<u8>>) {
-    let (answer, bytes, _) = observed(path);
+    let (answer, bytes, _) = observed(path, false);
     (answer, bytes)
+}
+
+/// A watch must leave the bytes of a pipe for the next build.
+#[unconfined]
+pub fn poll_at(path: &str) -> Answer {
+    observed(path, true).0
 }
 
 /// Also say whether the file needs a listing. Only a known stream can go without one.
 #[unconfined]
-pub(super) fn observed(path: &str) -> (Answer, io::Result<Vec<u8>>, bool) {
+pub(super) fn observed(path: &str, polling: bool) -> (Answer, io::Result<Vec<u8>>, bool) {
     // A failed open has no descriptor. In particular, never attribute permission denied
     // to the mark of a pipe that has just become readable.
     let (before, stream) = mark_at(path);
+    if polling && stream {
+        return (Answer::stream(before), Err(ErrorKind::WouldBlock.into()), false);
+    }
     // A path can point elsewhere by the time we open it, and back again before the next
     // look. Take the mark of the very file whose bytes go into the build.
-    let (mark, changed, found, regular) = match fs::File::open(path) {
+    let opened = if polling {
+        fs::OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path)
+    } else {
+        fs::File::open(path)
+    };
+    let (mark, changed, found, regular) = match opened {
         Ok(file) => {
             let (mark, changed, size, regular) = match file.metadata() {
                 Ok(info) if info.is_dir() => {
@@ -79,8 +93,12 @@ pub(super) fn observed(path: &str) -> (Answer, io::Result<Vec<u8>>, bool) {
                 Ok(info) => (
                     Keys::NONE.mark_of(&info), u64::try_from(info.ctime()).unwrap_or(0), info.len(), info.is_file(),
                 ),
+                Err(error) if polling => return (Answer::stream(TROUBLE), Err(error), false),
                 Err(_) => (TROUBLE, 0, 0, true),
             };
+            if polling && !regular {
+                return (Answer::stream(mark), Err(ErrorKind::WouldBlock.into()), false);
+            }
             let found = read_open(&file, size);
             if regular {
                 (if found.is_ok() { mark } else { TROUBLE }, changed, found, true)
