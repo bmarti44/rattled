@@ -114,7 +114,8 @@ class Pretended:
     def __init__(self):
         targets = [f"//tests/{folder}:{folder}_test" for folder in ("unproved", "verdict", "programs", "errors")]
         results = dict.fromkeys(targets, PASSED)
-        proved = "pack (1),pack (2),read-twice,prove,recheck,draft,try (ubuntu-24.04)"
+        proved = "pack-compiler (1),pack-compiler (2),pack-native (1),pack-native (2),pack-cross (1),pack-cross (2)"
+        proved += ",read-twice,prove,recheck,draft,try (ubuntu-24.04)"
         proved += ",pack-linux (1),pack-linux (2),macos / pack-macos (1),macos / pack-macos (2),pack-arm64 (1),pack-arm64 (2)"
         proved += ",try (ubuntu-22.04),try (ubuntu-24.04-arm),try (macos-15),try (macos-26)"
         self.artifacts, self.runs, self.jobs, self.logs = {}, {}, {}, {}
@@ -303,11 +304,12 @@ class Ready(unittest.TestCase):
 
     def test_both_linux_builds_have_to_finish_before_the_release_counts(self):
         for machine in (1, 2):
-            github = copy.deepcopy(self.good)
-            name = f"pack-linux ({machine})"
-            github.jobs[RELEASE] = [job for job in github.jobs[RELEASE] if job["name"] != name]
-            missing, _ = self.judged(github)
-            self.assertTrue(any(name in why for why in missing[4]))
+            for part in ("compiler", "native", "cross", "linux"):
+                github = copy.deepcopy(self.good)
+                name = f"pack-{part} ({machine})"
+                github.jobs[RELEASE] = [job for job in github.jobs[RELEASE] if job["name"] != name]
+                missing, _ = self.judged(github)
+                self.assertTrue(any(name in why for why in missing[4]))
 
     def test_a_release_needs_a_fresh_build_for_each_arm_target(self):
         workflows = ROOT / ".github/workflows"
@@ -658,7 +660,7 @@ class Ready(unittest.TestCase):
             return lambda it: it.artifacts[kind][name].update({file: {}})
 
         def not_drafted(it):
-            it.jobs[RELEASE][5]["conclusion"] = "skipped"
+            next(job for job in it.jobs[RELEASE] if job["name"] == "draft")["conclusion"] = "skipped"
 
         def released(files):
             """Another release, with a draft that fits."""
