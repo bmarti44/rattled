@@ -28,9 +28,27 @@ def get(path):
     return subprocess.run(["gh", "api", path], check=True, stdout=subprocess.PIPE).stdout
 
 
-def artifacts(name):
+def listing(path, field):
+    """When a missing item would let us reuse a proof, require a complete list from GitHub."""
+    first = json.loads(get(path))
+    items = first[field]
+    total = first["total_count"]
+    if type(total) is not int or total < 0 or not isinstance(items, list):
+        raise ValueError("invalid count or list from GitHub")
+    for page in range(2, (total + 99) // 100 + 1):
+        more = json.loads(get(f"{path}&page={page}"))
+        if more["total_count"] != total or not more[field]:
+            raise ValueError("GitHub's list changed during the lookup")
+        items.extend(more[field])
+    if len(items) != total or len({item["id"] for item in items}) != total:
+        raise ValueError("incomplete or repeated results from GitHub")
+    return items
+
+
+def artifacts(name, *, complete=False):
     """Those of our own runs, the newest first. GitHub sets each one's `workflow_run`, and no run can choose that."""
-    found = json.loads(get(f"artifacts?name={name}&per_page=100"))["artifacts"]
+    path = f"artifacts?name={name}&per_page=100"
+    found = listing(path, "artifacts") if complete else json.loads(get(path))["artifacts"]
     runs = [(it, it["workflow_run"]) for it in found if not it["expired"]]
     return [it for it, run in runs if run["head_repository_id"] == run["repository_id"]]
 

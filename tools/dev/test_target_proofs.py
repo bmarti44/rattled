@@ -73,11 +73,14 @@ class TargetProofs(unittest.TestCase):
         key = proofs.name(*T)
         artifacts = {key: [ITEM], **(notices or {})}
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=lambda name: artifacts.get(name, [])),
+            mock.patch.object(earlier, "artifacts", side_effect=lambda name, **_: artifacts.get(name, [])),
             mock.patch.object(
                 earlier,
                 "get",
-                side_effect=[json.dumps(info), json.dumps({"jobs": [{"name": "all tests", "conclusion": "success"}]})],
+                side_effect=[
+                    json.dumps(info),
+                    json.dumps({"total_count": 1, "jobs": [{"id": 1, "name": "all tests", "conclusion": "success"}]}),
+                ],
             ),
             mock.patch.object(library, "in_main", return_value=commit),
         ):
@@ -107,7 +110,7 @@ class TargetProofs(unittest.TestCase):
         key = proofs.name(*T)
         copies = [{**ITEM, "size_in_bytes": 0}] * 33 + [{**ITEM, "size_in_bytes": True}, {**ITEM, "id": None}, {}, ITEM]
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=lambda name: copies if name == key else []),
+            mock.patch.object(earlier, "artifacts", side_effect=lambda name, **_: copies if name == key else []),
             mock.patch.object(library, "complete") as check,
         ):
             self.assertEqual(proofs.find(key), ITEM)
