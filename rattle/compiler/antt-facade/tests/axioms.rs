@@ -58,7 +58,9 @@ fn an_accepted_axiom_admits_nothing_else() {
 }
 
 #[test]
-fn both_sides_of_the_root_index_threshold_require_the_axiom() {
+fn a_project_with_many_roots_still_requires_the_axiom() {
+    use std::hash::{BuildHasher, RandomState};
+
     for count in [63, 64] {
         for allow in [false, true] {
             let (mut project, mut path, mut files) = <(Project, Path, Files)>::default();
@@ -80,8 +82,11 @@ fn both_sides_of_the_root_index_threshold_require_the_axiom() {
             if allow {
                 project.accept_axiom(LEM);
             }
-            let cache = std::env::temp_dir().join(format!("antt-roots-{}-{count}-{allow}", std::process::id()));
+            let id = RandomState::new().hash_one(std::process::id());
+            let cache = std::env::temp_dir().join(format!("antt-roots-{id:016x}"));
+            std::fs::create_dir(&cache).unwrap();
             let result = antt_facade::check(project, cache.to_str().unwrap(), 2);
+            std::fs::remove_dir_all(cache).unwrap();
             if result.is_accepted() {
                 assert!(allow, "{count} roots accepted an unlisted axiom");
             } else {

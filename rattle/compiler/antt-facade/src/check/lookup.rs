@@ -11,12 +11,30 @@ use antt_elab::session::ModuleReport;
 use crate::pieces::without_pieces;
 
 /// Match LibraryChecked::module, which uses the first report with that name.
-pub(super) fn first(modules: &[ModuleReport]) -> HashMap<&str, &ModuleReport> {
+fn first(modules: &[ModuleReport]) -> HashMap<&str, &ModuleReport> {
     let mut found = HashMap::with_capacity(modules.len());
     for report in modules {
         found.entry(report.name.as_str()).or_insert(report);
     }
     found
+}
+
+/// Look each name up once. Both checks need the very same reports, even when a name is missing or repeated.
+/// A few linear scans cost less than hashing all the names.
+pub(super) fn roots<'m, 'r>(
+    modules: &'m [ModuleReport],
+    names: impl Iterator<Item = &'r str>,
+) -> Vec<(&'r str, Option<&'m ModuleReport>)> {
+    let index = (names.size_hint().0 >= 64).then(|| first(modules));
+    names
+        .map(|name| {
+            let report = match &index {
+                Some(all) => all.get(name).copied(),
+                None => modules.iter().find(|it| it.name == name),
+            };
+            (name, report)
+        })
+        .collect()
 }
 
 /// Keep every candidate. Two pieces with the requested item still count as ambiguous.
@@ -55,16 +73,33 @@ mod tests {
     }
 
     #[test]
-    fn the_first_name_wins_but_missing_roots_stay_missing() {
-        let modules = ["b", "a", "b", "a.child"].map(|name| ModuleReport::new(name.into()));
-        let by_name = first(&modules);
-        for name in ["a", "b", "absent", "a.child", "a"] {
-            let linear = modules.iter().find(|report| report.name == name);
-            let indexed = by_name.get(name).copied();
-            assert_eq!(
-                linear.map(std::ptr::from_ref),
-                indexed.map(std::ptr::from_ref)
-            );
+    fn both_paths_keep_the_same_roots_and_axioms() {
+        use antt_elab::session::{RestedOn, axioms_rested_on};
+
+        let mut modules =
+            ["b", "a", "b", "a.child", "unused"].map(|name| ModuleReport::new(name.into()));
+        for (i, module) in modules.iter_mut().enumerate() {
+            module.rests_on.push(RestedOn {
+                module: "A".into(),
+                name: format!("lemma{i}"),
+            });
+        }
+        for count in [63, 64] {
+            let mut names = vec!["a"; count - 3];
+            names.extend(["absent", "a.child", "b"]);
+            let found = roots(&modules, names.iter().copied());
+            assert_eq!(found.len(), count);
+            for (expected, (name, report)) in names.into_iter().zip(&found) {
+                assert_eq!(*name, expected);
+                let linear = modules.iter().find(|it| it.name == expected);
+                assert_eq!(
+                    linear.map(std::ptr::from_ref),
+                    report.map(std::ptr::from_ref)
+                );
+            }
+            let used = axioms_rested_on(found.into_iter().filter_map(|(_, it)| it));
+            let axioms = used.iter().map(|it| it.whole_name()).collect::<Vec<_>>();
+            assert_eq!(axioms, ["A.lemma0", "A.lemma1", "A.lemma3"]);
         }
     }
 

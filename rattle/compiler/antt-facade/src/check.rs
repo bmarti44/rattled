@@ -374,7 +374,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
 
     let held_back = std::mem::take(&mut project.held_back);
     drop(attempt.libraries);
-    let roots = Vec::from_iter(modules.keys().chain(&project.whole));
+    let roots = modules.keys().chain(&project.whole).map(String::as_str);
     let Some(checked) = &mut held.0 else {
         return Err(fail("antt didn't check the project".to_string()));
     };
@@ -426,25 +426,19 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     filed.and_then(|it| it.were_taken(&checked.modules)).map_err(fail)?;
 
     // Only antt's verdict counts, so a failure that has no error above is still a failure.
-    // A few linear scans cost less than hashing all the names.
-    let first = (roots.len() >= 64).then(|| lookup::first(&checked.modules));
-    let report = |name: &str| match &first {
-        Some(index) => index.get(name).copied(),
-        None => checked.module(name),
-    };
-    let used = axioms_rested_on(roots.iter().filter_map(|root| report(root)));
+    let reports = lookup::roots(&checked.modules, roots);
+    let used = axioms_rested_on(reports.iter().filter_map(|(_, report)| *report));
     let are_accepted = used.iter().all(|it| axioms.contains_key(it));
     let passes = |verdict| match verdict {
         Verdict::Accepted => true,
         Verdict::AcceptedWithAxioms => are_accepted && !axioms.is_empty(),
         _ => false,
     };
-    for root in roots {
-        if !report(root).is_some_and(|it| passes(it.verdict())) {
+    for (root, report) in reports {
+        if !report.is_some_and(|it| passes(it.verdict())) {
             return Err(fail(format!("antt didn't accept {root}")));
         }
     }
-    drop(first);
     if !checked.unusable.is_empty() || !passes(Verdict::of_file(&[], None, &checked.modules)) {
         return Err(fail("antt didn't accept the project".to_string()));
     }
