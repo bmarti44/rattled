@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the usual rules directly for selected preconditions.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Matches {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -63,6 +64,10 @@ walk-deciding-matches-beside-returns known =
       known.in-Bin.lhs known.in-Bin.rhs known.in_ok-both.field-0 known.in-Bin.dst known.requires.3
       (rw (← op_is, ← size_is) (rw known.in-Bin.is at known.def-op.ensures.value)) inputs.1.0
       (rw same at (rw known.in_ok-both.is at known.paired-both.ensures.value))
+
+pub walk-deciding-matches-chained-plain-requires :
+    goal.walk-deciding-matches-chained-plain-requires-goal
+walk-deciding-matches-chained-plain-requires known = grind usual
 
 pub walk-deciding-matches-chained-returns-in-Some-2 :
     goal.walk-deciding-matches-chained-returns-in-Some-2-goal

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the usual rules directly for selected preconditions.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Divide {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -799,6 +800,14 @@ walk-divide-shift_count-returns known = elim known.after-match-def.branch [
           grind (usual, elements))
   ]
 ]
+
+pub walk-divide-signed_by_constant-bin-requires :
+    goal.walk-divide-signed_by_constant-bin-requires-goal
+walk-divide-signed_by_constant-bin-requires known = grind usual
+
+pub walk-divide-signed_by_constant-bin-whole-requires :
+    goal.walk-divide-signed_by_constant-bin-whole-requires-goal
+walk-divide-signed_by_constant-bin-whole-requires known = grind usual
 
 pub walk-divide-signed_by_constant-returns-then-eq :
     goal.walk-divide-signed_by_constant-returns-then-eq-goal

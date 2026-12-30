@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the usual rules directly for selected preconditions.
 
 from RattleGenerated.Prelude use ThisTarget
 mod RewriteMove {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -36,6 +37,9 @@ plain_step : (W w₁ W₂ : Walker) (dst : Reg) (src value : Operand)
 plain_step W w₁ W₂ dst src value ok ok₂ fr sd bm no_phi_lem same_w same_v plain_src =
     let bm₂ : BoundMoved W W₂ dst src = rw (same_w, same_v) at bm in
     (ok₂, rw same_w at fr, rw same_w at sd, arm_plain W W₂ ok ok₂ dst src no_phi_lem plain_src bm₂)
+
+pub walk-rewrite_move-bind_moved-requires : goal.walk-rewrite_move-bind_moved-requires-goal
+walk-rewrite_move-bind_moved-requires known = grind bridge.usual
 
 pub walk-rewrite_move-returns-then-is_phi : goal.walk-rewrite_move-returns-then-is_phi-goal
 walk-rewrite_move-returns-then-is_phi known =

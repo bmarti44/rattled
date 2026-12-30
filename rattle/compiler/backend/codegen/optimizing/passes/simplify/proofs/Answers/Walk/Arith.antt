@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the usual rules directly for selected preconditions.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Arith {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -268,6 +269,9 @@ walk-arith-masked_half-returns known =
     Valued-low known.args.w.old _ known.args.dest BinOp.And known.args.a n _ n _
       known.float_bits-low.ensures.value (Unextended-same known.args.w.old Width.W32 n tt)
       (rw known.imm.ensures.value at known.plain.ensures.value)
+
+pub walk-arith-on_registers-bounded-requires : goal.walk-arith-on_registers-bounded-requires-goal
+walk-arith-on_registers-bounded-requires known = grind usual
 
 pub walk-arith-on_registers-returns-then-same : goal.walk-arith-on_registers-returns-then-same-goal
 walk-arith-on_registers-returns-then-same known =
@@ -604,6 +608,10 @@ wide_count Size.S64 n e = refl
 top_count : (s : Size) (n : ℕ) → 63 ≡ n % bits' s → s ≡ Size.S64
 top_count Size.S32 n e = absurd omega
 top_count Size.S64 n e = refl
+
+pub walk-arith-shifted_held-plain-else-eq-requires :
+    goal.walk-arith-shifted_held-plain-else-eq-requires-goal
+walk-arith-shifted_held-plain-else-eq-requires known = grind usual
 
 pub walk-arith-shifted_held-returns-in-Some : goal.walk-arith-shifted_held-returns-in-Some-goal
 walk-arith-shifted_held-returns-in-Some known =

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the usual rules directly for selected preconditions.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Products {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -92,6 +93,10 @@ walk-lanes-widths-products-is_small-returns known = elim known.match-spread.bran
           grind (usual, elements))
   ]
 ]
+
+pub walk-lanes-widths-products-of_extended-step_both-requires :
+    goal.walk-lanes-widths-products-of_extended-step_both-requires-goal
+walk-lanes-widths-products-of_extended-step_both-requires known = grind usual
 
 pub walk-lanes-widths-products-of_extended-returns :
     goal.walk-lanes-widths-products-of_extended-returns-goal

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the usual rules directly for selected preconditions.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Address {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -187,6 +188,10 @@ walk-memory-address-fold_index-returns-then-by-le3 known =
       (rw known.in-Shifted.is at known.sum_of.ensures.value) known.requires.1
       (rw (power k, same) (sym (pow-add 2 known.in-Shifted.by (the_tag k))))
       (rw known.scaled-then-by-le3.ensures.value at known.offset_addr-then-by-le3.ensures.value)
+
+pub walk-memory-address-fold_once-regroup_base-next-requires :
+    goal.walk-memory-address-fold_once-regroup_base-next-requires-goal
+walk-memory-address-fold_once-regroup_base-next-requires generics known = grind usual
 
 pub walk-memory-address-fold_once-returns : goal.walk-memory-address-fold_once-returns-goal
 walk-memory-address-fold_once-returns generics known = elim known.after-match-next-4.branch [
