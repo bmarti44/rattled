@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to identify direct return goals where they are made.
 
 //! What is known on the way to a goal. A goal takes a record, with one entry for each named step.
 
@@ -324,6 +325,8 @@ pub(crate) struct AskedGoal<'a> {
     pub(crate) by_default: Option<Expr<'a>>,
     /// It is an invariant that a join or a loop's head can't leave broken.
     pub(crate) is_early: bool,
+    /// A postcondition on the unnumbered return, with no generated suffix on the clause.
+    pub(crate) direct_return: bool,
 }
 
 impl<'a> State<'a> {
@@ -645,6 +648,7 @@ impl<'a> Builder<'a> {
             advice: self.asked.advice.clone(),
             by_default: None,
             is_early: false,
+            direct_return: false,
         });
         x.field(x.the("needs"), name)
     }
@@ -673,7 +677,7 @@ impl<'a> Builder<'a> {
         clauses: &[(&str, Typed<'a>)],
     ) -> Expr<'a> {
         if clauses.is_empty() {
-            return self.ask(name, whole);
+            return self.ask_return(name, whole, name == "returns");
         }
         let mut answers = Vec::new();
         for (clause, claim) in clauses {
@@ -682,13 +686,29 @@ impl<'a> Builder<'a> {
             } else {
                 format!("{name}-clause-{clause}")
             };
-            answers.push((*clause, self.ask(&goal, *claim)));
+            // Later anonymous clauses like `unnamed-2` keep the order for numbered goals.
+            let direct = name == "returns" && !clause.contains('-');
+            answers.push((*clause, self.ask_return(&goal, *claim, direct)));
         }
         self.exprs
             .convert(whole.term, self.exprs.value(&answers), true)
     }
 
-    /// The same, but about the decoded models.
+    /// Only mark a new goal that kept its name. An earlier call can already have a
+    /// goal like `returns-clause-allowed`, in which case the postcondition gets a count.
+    fn ask_return(&mut self, name: &str, claim: Typed<'a>, direct: bool) -> Expr<'a> {
+        let next = self.asked.goals.len();
+        let answer = self.ask(name, claim);
+        if direct
+            && let Some(goal) = self.asked.goals.get_mut(next)
+            && goal.binder.name == self.exprs.word(name)
+        {
+            goal.direct_return = true;
+        }
+        answer
+    }
+
+    /// A goal about the decoded models.
     pub(crate) fn ask(&mut self, name: &str, claim: Typed<'a>) -> Expr<'a> {
         match self.require_of_caller(name, claim.term) {
             Some(proof) => claim.backward(self.exprs, proof),

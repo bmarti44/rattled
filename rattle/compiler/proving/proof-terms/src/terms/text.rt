@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a crate can be for every target with 64 bits, and a line is a mark that is
-// read when the text is printed.
+// read when the text is printed. A direct return stays marked on export.
 
 //! Goals as text, for their author. Nothing reads it back.
 
@@ -169,6 +169,7 @@ impl<'a> Builder<'a> {
                 name: x.text(name.name),
                 claim: exported,
                 has_record: claim != whole,
+                direct_return: goal.direct_return,
                 by_default,
                 known_text,
                 text: format!("goal {}{line} : {text}\n{hint}", x.text(name.name)),

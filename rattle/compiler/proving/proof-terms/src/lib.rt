@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it works on every target with 64 bits, a goal's text has a mark for a line,
-// and a proof can be kept for a later check.
+// a proof can be kept for a later check and a goal records whether it is a direct return.
 
 //! Builds a function's goals, and the term that proves the function from them.
 //!
@@ -172,6 +172,8 @@ pub struct Goal {
     pub claim: Term,
     /// Whether it takes a record of what is known.
     pub has_record: bool,
+    /// The first return or a named clause of it, with no branch or repetition suffix.
+    pub direct_return: bool,
     /// An answer to use in place of a tactic's.
     pub by_default: Option<Term>,
     /// How that record differs from the one before, as text.
@@ -232,6 +234,7 @@ impl Goal {
             name,
             claim: _,
             has_record,
+            direct_return,
             by_default,
             known_text,
             text,
@@ -244,6 +247,7 @@ impl Goal {
             name: name.clone(),
             claim: Term::Number(0),
             has_record: *has_record,
+            direct_return: *direct_return,
             by_default,
             known_text: known_text.clone(),
             text: text.clone(),

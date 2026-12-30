@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: the advice about open goals says first what to do if one is false,
-// and what may help where the ways of a loop's turn join.
+// and what may help where the ways of a loop's turn join. Direct returns try the ruleset first.
 
 //! Answers a function's goals one at a time, from `proofs/` or by a tactic.
 
@@ -124,6 +124,7 @@ impl Answers {
                 name: goal,
                 claim,
                 has_record,
+                direct_return,
                 by_default,
                 known_text,
                 text,
@@ -159,7 +160,7 @@ impl Answers {
 
                 let mut call = match take_shared(&mut proof.shared_goals, &goal) {
                     Some(shared) => self.answer_once(plan, location, shared),
-                    None => default_tactic(plan, name),
+                    None => default_tactic(plan, name, direct_return),
                 };
                 self.calls.set_signature(plan.signature_of(id));
                 if has_record {
@@ -225,7 +226,7 @@ impl Answers {
             for part in claims {
                 let ((claim, text), key) = (part, self.next_key(location));
                 let name = format!("{answer}-{}-{}", products.len(), each.len());
-                let call = default_tactic(plan, &answer);
+                let call = default_tactic(plan, &answer, false);
                 self.calls.define_opaque(&name, claim, call, Some(key));
                 each.push(Library::Answers.cite(krate, &name));
                 goals.push(Tried {

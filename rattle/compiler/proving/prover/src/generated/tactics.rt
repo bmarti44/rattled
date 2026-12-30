@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a crate that names no default tactic gets `core`'s usual one.
+// Direct returns try the ruleset before the facts alone.
 
 //! The tactics that the compiler calls. antt checks what they find, so nothing here is trusted.
 
@@ -9,13 +10,19 @@ use base::Name;
 use goals::{Library, Plan, linking};
 use types::LangItem;
 
-/// `first_of (grind_qf, grind default_tactic)`
+/// Try the ruleset first on a direct return. Its lemmas can discharge a postcondition
+/// for which the facts alone would spend the entire search budget.
 ///
 /// If the function has no such ruleset, antt can't build this call, and so runs no part of it.
 #[never_panics]
-pub fn default_tactic(plan: &Plan<'_>, function: &str) -> Term {
+pub fn default_tactic(plan: &Plan<'_>, function: &str, rules_first: bool) -> Term {
     let grind = call("grind", vec![nearest_ruleset(plan, function)]);
-    call("first_of", vec![call("grind_qf", Vec::new()), grind])
+    let facts = call("grind_qf", Vec::new());
+    if rules_first {
+        call("first_of", vec![grind, facts])
+    } else {
+        call("first_of", vec![facts, grind])
+    }
 }
 
 /// A crate that doesn't depend on `core` can't import its lemmas.

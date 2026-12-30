@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of the default tactic, which a crate has without asking, and of
 # the advice about a false goal and about a function that may panic. The logic comes as the build checked it.
+# The counterexamples below also distinguish the order of the two default tactics.
 
 # Checks that an error advises only what applies, and that following its advice works.
 source "$(dirname "$0")/steps.sh"
@@ -103,14 +104,47 @@ but_not 'pub f-overflow'
 
 # ---- The default tactic
 
+# Both tactics find the same counterexamples. The one tried first explains the failure.
+# A call named returns can take the first step name, or even make a goal that looks
+# like a postcondition. Test those alongside actual return clauses in the same run.
+told 'fn plain(a: u8) -> u8 ensures { result ≡ 0 } { a }
+fn branching(a: u8) -> u8 ensures within { result ≡ 7 } { if a == 0 { return 1; } a }
+fn two(a: u8) -> u8 ensures same { result ≡ a } ensures { result ≡ 1 } { a }
+fn returns() {}
+fn counted(a: u8) -> u8 ensures { result ≡ 0 } { returns(); a }
+fn counted_named(a: u8) -> u8 ensures bound { result ≡ 0 } { returns(); a }
+mod collision {
+  #[partial] fn returns(a: u8) -> u8 { a }
+  #[never_panics] fn f(a: u8) -> u8 ensures allowed { result ≡ 0 } { let clause = returns(a); clause }
+}' 'found 6 errors' '-- the goal is false for a = 1' 'if a goal is false, fix the code or its contract'
+but_not 'answer each'
+first_tactic() {
+  awk -v goal="$1," -v tactic="\`$2\`:" '
+    $1 == "goal" { wanted = ($2 == goal) }
+    wanted && /the goal does not follow/ { if ($2 == tactic) found++; wanted = 0 }
+    END { exit (found != 1) }
+  ' "$work/errors" || unexpected "$2 on $1"
+}
+first_tactic returns grind
+first_tactic returns-clause-within grind
+first_tactic returns-then-a-eq0-clause-within grind_qf
+first_tactic returns-clause-unnamed-2 grind_qf
+first_tactic returns-2 grind_qf
+first_tactic returns-2-clause-bound grind_qf
+first_tactic returns-clause-allowed grind_qf
+first_tactic returns-clause-allowed-2 grind_qf
+
 # A crate with no proofs/ has `auto`, which knows what `&` does, as `grind_qf` alone doesn't.
 masked='fn f(a: u8, b: u8) -> u8 ensures { result ≤ a } { a & b }'
 proved "$masked"
+named='fn f(a: u8, b: u8) -> u8 ensures within { result ≤ a } { a & b }'
+proved "$named"
 
 # A crate that names a set has that one and not `auto`, but only for the functions that the name covers.
 proofs=(--antt "Lib.antt=$work/Lib.antt")
 echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
 told "$masked" '`f` has goals that its tactic' 'goal returns' 'found 1 error'
+told "$named" 'goal returns-clause-within' 'pub f-returns-clause-within' 'found 1 error'
 echo 'pub from native.List use lengths as m-default_tactic' > "$work/Lib.antt"
 told "$masked mod m { $masked }" '`m-f` has goals that its tactic' 'found 1 error'
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' > "$work/Lib.antt"
