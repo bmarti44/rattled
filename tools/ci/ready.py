@@ -616,7 +616,7 @@ class Report:
                 row.facts.append(f"built from source, the compiler has SHA-256 `{next(iter(self.compiler))}`")
         run = self.released(row)
         if run:
-            builders = ("pack", "pack-linux", "macos / pack-macos", "pack-arm64")
+            builders = ("pack-compiler", "pack-native", "pack-cross", "pack-linux", "macos / pack-macos", "pack-arm64")
             jobs = [f"{job} ({machine})" for job in builders for machine in (1, 2)] + ["read-twice", "prove", "recheck", "draft"]
             for job in jobs:
                 row.needs(run.jobs.get(job) == "success", f"The job `{job}` of {run.name} didn't pass")
