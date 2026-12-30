@@ -1,52 +1,49 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
-name: Diff
-
+name: Compare the proofs of edits with the packaged compiler
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
+  actions: read
 jobs:
-  diff:
+  bodies:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 160
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the two independent Linux builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-          ref: main
-          path: main
+          pattern: "{packed,for-linux}-*"
+          path: packages
+          run-id: 52633255876
+          github-token: ${{ github.token }}
 
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Compare archives and installers and install one of them offline
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          cd packages
+          name=rattled-0.3.0-trial.107-x86_64-linux
+          cmp "packed-1/$name.tar.zst" "packed-2/$name.tar.zst"
+          for i in 1 2; do mv "for-linux-$i/install.sh" "packed-$i/"; done
+          cmp packed-1/install.sh packed-2/install.sh
+          sha256sum "packed-1/$name.tar.zst" packed-1/install.sh
+          RATTLED_URL="file://$PWD/packed-1" bash packed-1/install.sh
+          grep -Fx 'rattled 0.3.0-trial.107 for x86_64-linux, commit 9c64cf25fc0b951322bf6d12f5b7c7332d98ebac' ~/.local/share/rattled/current/rattle/build/VERSION
+          ~/.local/bin/rattle --version
+          rm -r packed-1 packed-2 for-linux-1 for-linux-2
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+      - name: Compare theorems and diagnostics after every change of a function
+        shell: bash
+        run: |
+          lscpu | grep -E 'CPU[(]s[)]:|Model name:'
+          release=$HOME/.local/share/rattled/current/rattle
+          sha256sum "$release/build/rattle"
+          python3 -I -u trial/forms.py "$release" small --series all --threads 4
+          for threads in 4 1; do
+            for size in small medium large; do
+              python3 -I -u trial/forms.py "$release" "$size" --series bodies --threads "$threads"
+            done
+          done
