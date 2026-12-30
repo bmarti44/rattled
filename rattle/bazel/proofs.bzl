@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
 # on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/, and
-# one step can make the executables of a test program's variants.
+# one step can make the executables of a test program's variants. Proof timings are optional.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -146,11 +146,15 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
     for name, root in logic.roots.items():
         common.add("--logic", "%s=%s" % (name, root.dirname))
 
+    times = ctx.var.get("proof_times", "off")
+    if times not in ["on", "off"]:
+        fail("--define proof_times has to be on or off")
+
     return dict(
         arguments = [common] + arguments,
         inputs = depset(inputs + [logic.hashes], transitive = [logic.sources]),
         outputs = [output] + other_outputs,
-        env = MALLOC_TUNING,
+        env = dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1") if times == "on" else MALLOC_TUNING,
         execution_requirements = reserved,
         mnemonic = "Rattle" + step.title().replace("-", ""),
         progress_message = "Checking the %s of %%{label}" % step,
