@@ -1,52 +1,32 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Test what the independent recheck reads.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 70
     steps:
-      - name: Get the commit
+      - name: Get the claim sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Get and verify the AnTT binary from the full run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          gh api repos/bmarti44/rattled/actions/artifacts/18219463372/zip > compiler.zip
+          echo '1bebd999a14c57115466711bb062ee52aa97d8f9cec7201e06fe05db9913a1ed  compiler.zip' | sha256sum -c
+          unzip -q compiler.zip -d compiler
+          SHA256=8694600d83ce2413f3d73f76a15cc06c0eaf6509a02e11f0292d8951d5d79211 ANTT=$(sha256sum < compiler/antt|cut -d' ' -f1) tools/ci/take-compiler compiler
+          echo "ANTT=$PWD/rattle/build/antt" >> "$GITHUB_ENV"
+          test -x rattle/build/antt
+      - name: Require the right model for each of four compiler claims
+        run: bash trial/choice-224.sh
