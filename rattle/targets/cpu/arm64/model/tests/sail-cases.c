@@ -19,7 +19,9 @@ int main(void) {
   model_init();
   sail_int pc;
   mpz_init(pc);
+  size_t row = 0;
   for (;;) {
+    ++row;
     uint32_t word;
     uint64_t nzcv;
     int read = scanf("%" SCNx32, &word);
@@ -34,6 +36,7 @@ int main(void) {
     mpz_set_ui(pc, z_PC);
     z__DecodeA64(pc, word);
     if (have_exception) {
+      fprintf(stderr, "Exception %d at %s, row %zu\n", current_exception->kind, *throw_location, row);
       fprintf(stderr, "Sail raised an exception for %08" PRIx32 "\n", word);
       return 1;
     }
@@ -47,3 +50,4 @@ int main(void) {
   model_pre_exit();
   return ferror(stdout) || fflush(stdout);
 }
+
