@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project to use each system's arguments for opening a file.
 -- With Linux's table of descriptors, the verdict says that a completed write of the byte, to a descriptor of 3 or more,
 -- is to one that was last given to "b". That holds even if "b" gets it before the other thread's `close` of it returns.
