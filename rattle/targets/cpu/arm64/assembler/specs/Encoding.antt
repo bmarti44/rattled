@@ -352,8 +352,9 @@ relative_words Call =
     [ next_word 6, 0x98000091, three_registers 0x8B000000 17 16 17, push_word, 0xD61F0220 ]
 relative_words (LoadAddress r) = next_word 5 ∷ distance_words (number r) ++ [ 0x14000002 ]
 
--- The generic bound of 15 words per instruction overestimates even a short sequence of moves.
--- An immediate takes four words. A store can use five words for its address and one for the store.
+-- With the generic bound of 15 words per instruction, the runtime example can't show that wait and
+-- add_to_local each fit in 256 bytes. A register move takes one word and an immediate at most four.
+-- A store can use five words for its address and one for the store.
 -- The bound on a load covers both modes. Ordered loads may need an alignment test and a barrier.
 abbrev pub word_limit : Instruction → ℕ
 word_limit (Mov _ (Reg _)) = 1
