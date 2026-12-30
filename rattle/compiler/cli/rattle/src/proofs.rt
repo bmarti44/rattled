@@ -626,7 +626,10 @@ fn steps(output: &str, writes_output: bool) -> (Result<(), String>, bool)
             let thread = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
                 ||
                     panics_only_if { AnttMayPanic }
-                { antt::tell(&step_from(KEPT.lock().take())) },
+                {
+                    let kept = KEPT.lock().take();
+                    antt::tell(&step_from(kept))
+                },
             );
             antt::serve_copy(thread.is_ok());
             return (Err(String::from("error: internal: the copy returned")), false);
@@ -645,7 +648,13 @@ fn steps(output: &str, writes_output: bool) -> (Result<(), String>, bool)
         }
         match waiting::wait_for_line() {
             Ok(true) => room = make_room(),
-            Ok(false) => return (outcome.map_err(|_| String::from("error: the last check failed")), false),
+            Ok(false) => {
+                let answer = match outcome {
+                    Ok(()) => Ok(()),
+                    Err(_) => Err(String::from("error: the last check failed")),
+                };
+                return (answer, false);
+            }
             Err(error) => return (Err(format!("error: can't use a standard stream: {error}")), false),
         }
     }
