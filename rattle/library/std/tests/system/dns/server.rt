@@ -1,4 +1,5 @@
 // Copyright 2026 Anthropic PBC
+// Changed by the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
 //! The server answers on this machine, over UDP and over TCP.
@@ -37,6 +38,19 @@ fn serve_streams(listener: TcpListener) -> io::Result<()> {
     }
 }
 
+// A free TCP port can already be in use for UDP. Choose another pair in that case.
+fn bind_server() -> io::Result<(TcpListener, UdpSocket)> {
+    let mut retries = 8;
+    loop {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        match UdpSocket::bind(listener.local_addr()?) {
+            Ok(socket) => return Ok((listener, socket)),
+            Err(error) if error.kind() == io::ErrorKind::AddrInUse && retries > 0 => retries -= 1,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 fn main() -> io::Result<()> {
     let text = b"# a comment\nnameserver ::1\nnameserver bad\ndomain old\n\
         search a.example b.example. ; no more\noptions ndots:2 timeout:99 x\n";
@@ -45,9 +59,8 @@ fn main() -> io::Result<()> {
     println!("{} {:?} {}", resolver.dots, resolver.timeout, resolver.attempts);
     println!("{:?}", Resolver::parse(b"").servers);
 
-    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let (listener, socket) = bind_server()?;
     let server = listener.local_addr()?;
-    let socket = UdpSocket::bind(server)?;
     let closed: SocketAddr = UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
     thread::spawn(move || serve_datagrams(socket));
     thread::spawn(move || serve_streams(listener));
