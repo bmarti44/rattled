@@ -63,6 +63,10 @@ BUILD = 8  # about what it takes to build one
 # proof, so one part has them all.
 WITH_PROOFS = "kind('_test rule$', rdeps(//..., attr(proved, 1, kind('^_conditional_binary rule$', //...)) + //bazel:release, 1))"
 LIBRARYS_PROOF = 2400
+# Two crate tests link the Rust prover. Give them one Bazel so it compiles those crates once.
+# Count only crate tests here. Most program tests have a path through an unused choice of compiler.
+WITH_PROVER = "kind('^_crate_test rule$', rdeps(//..., //compiler/antt-facade))"
+BUILD_PROVER = 900 if ON_MACOS else 570  # seconds of Rust compilation in the profiles for each machine
 FOLDERS = ("//targets/aarch64-linux/tests", "//tests/", "//library/", "//examples/")
 # What these prove is what they test. For the others Bazel would prove much that they don't.
 PROOFS = ("_theorem_test", "_checked_test", "_proves_test", "_verdict_test")
@@ -290,7 +294,7 @@ def why_not(label, reason, found):
     return None
 
 
-def seconds(rules, together):
+def seconds(rules, together, prover=frozenset()):
     """How many seconds all runs of each test take, how many if they run side by side, and whether nothing else can then."""
     lines = (line.split() for line in SECONDS.read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
     measured = {label: float(number) for number, label in lines}
@@ -304,9 +308,11 @@ def seconds(rules, together):
             took *= float(part.removeprefix(PART))
         side_by_side = runs_program(rule) and FEWER.get(label) != 1
         found[label] = (took + BUILD, took / 4 if side_by_side else took, alone)
-    for label in sorted(together)[:1]:
-        took, least, alone = found[label]
-        found[label] = (took + LIBRARYS_PROOF, least, alone)
+    for members, cost in ((together, LIBRARYS_PROOF), (prover, BUILD_PROVER)):
+        if members:
+            label = min(members)
+            took, least, alone = found[label]
+            found[label] = (took + cost, least, alone)
     return found
 
 
@@ -318,16 +324,23 @@ def lasts(tests):
     )
 
 
-def divide(weights, parts, together=frozenset()):
+def divide(weights, parts, together=frozenset(), prover=frozenset()):
     """The labels of each part, from what `seconds` says of each test.
 
-    The tests of a folder stay together, since they share what they are built from, and so do those in `together`. Only one that
-    takes a third of a part or more goes by itself. The heavy folders go first, each to where it ends first. The light ones
+    The tests of a folder stay together, as do those that need the library's proof and those that build the prover.
+    A test that takes a third of a part can go by itself. The heavy folders go first, each to where it ends first. The light ones
     fill the parts up in the order of names.
     """
     share, folders = lasts(weights.values()) / parts, {}
+    if together & prover:
+        together = together | prover
     for label in sorted(weights):
-        folder = "together" if label in together else label if lasts([weights[label]]) > share / 3 else label.split(":")[0]
+        if label in together:
+            folder = "together"
+        elif label in prover:
+            folder = "prover"
+        else:
+            folder = label if lasts([weights[label]]) > share / 3 else label.split(":")[0]
         folders.setdefault(folder, []).append(label)
     takes = {folder: lasts([weights[label] for label in labels]) for folder, labels in folders.items()}
     heavy = sorted((folder for folder in folders if takes[folder] > share / 20), key=lambda it: (-takes[it], it))
@@ -420,8 +433,11 @@ def main(group, which_part):
         rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which_part}", "--test_output=all"]
     elif SECONDS.exists():
         # The other group proves the library in most of its parts.
-        together = rules.keys() & set(query(WITH_PROOFS)) if group == "programs" else frozenset()
-        chosen = sorted(divide(seconds(rules, together), parts, together)[part - 1])
+        together = prover = frozenset()
+        if group == "programs":
+            together = rules.keys() & set(query(WITH_PROOFS))
+            prover = rules.keys() & set(query(WITH_PROVER, "--noimplicit_deps", "--notool_deps"))
+        chosen = sorted(divide(seconds(rules, together, prover), parts, together, prover)[part - 1])
     else:
         weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
         chosen = part_of(weights, [], part, parts)

@@ -105,6 +105,16 @@ class Parts(unittest.TestCase):
         self.assertEqual(sorted(label for labels in found for label in labels), sorted(weights))
         self.assertEqual(sum(not {"//b:x", "//e:y", "//g:x"}.isdisjoint(labels) for labels in found), 1)
 
+        proofs, prover = {"//a:slow", "//g:x"}, {"//h:slow", "//b:y"}
+        for both in (False, True):
+            if both:
+                prover.add("//g:x")
+            found = runner.divide(weights, 4, proofs, prover)
+            self.assertEqual(sorted(label for part in found for label in part), sorted(weights))
+            for group in (proofs, prover):
+                self.assertEqual(sum(group.issubset(part) for part in found), 1)
+            self.assertEqual(any((proofs | prover).issubset(part) for part in found), both)
+
     def test_how_long_a_part_lasts(self):
         self.assertEqual(runner.lasts([]), 0)
         self.assertEqual(runner.lasts([(8, 2, False), (4, 1, False)]), 3)
@@ -119,6 +129,10 @@ class Parts(unittest.TestCase):
 
         with patch.object(runner, "SECONDS", runner.HERE / "seconds.txt"):  # on a Mac it is another
             whole, part = (runner.seconds({"//new:x": rule(*tags)}, set())["//new:x"] for tags in ([], [f"{runner.PART}0.25"]))
+            rules = {"//new:x": rule(), "//new:y": rule()}
+            times = runner.seconds(rules, {"//new:x"}, set(rules))
+            self.assertEqual(times["//new:x"][0], whole[0] + runner.BUILD_PROVER + runner.LIBRARYS_PROOF)
+            self.assertEqual(times["//new:y"], whole)
         self.assertEqual((whole[0] - runner.BUILD) / 4, part[0] - runner.BUILD)
         self.assertEqual(whole[1] / 4, part[1])
 
