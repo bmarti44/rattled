@@ -13,13 +13,15 @@ status=0
 GITHUB_OUTPUT=$stage/output timeout --signal=INT --kill-after=30s "$@" || status=$?
 case $status in
   0)
-    if [ -d "$stage/checked" ]; then
-      if [ -e rattle/build/checked ] || [ -L rattle/build/checked ]; then
-        echo "Expected a clean proof job without rattle/build/checked" >&2
-        exit 1
+    for folder in checked compiler-theorems; do
+      if [ -d "$stage/$folder" ]; then
+        if [ -e "rattle/build/$folder" ] || [ -L "rattle/build/$folder" ]; then
+          echo "Expected a clean proof job without rattle/build/$folder" >&2
+          exit 1
+        fi
+        mv "$stage/$folder" "rattle/build/$folder"
       fi
-      mv "$stage/checked" rattle/build/checked
-    fi
+    done
     if [ -s "$stage/output" ]; then cat "$stage/output" >> "$GITHUB_OUTPUT"; fi ;;
   124|137)
     echo "Proof lookup stopped with status $status. Checking from scratch."

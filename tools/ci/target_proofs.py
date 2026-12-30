@@ -1,14 +1,16 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""Keep the expensive proof steps of the ARM64 cross builds between ordinary branch runs.
+"""Keep expensive ARM64 proof steps and x86-64 compiler theorems between ordinary branch runs.
 
-Use only a complete set made from scratch. A run that takes any steps cannot give its archive to the
+Use only steps made from scratch. A run that takes any steps here cannot give its archive to the
 next one. The commit selects a tenth to compare. A step must have been made in the preceding 32 Tests
 runs, counting even trials, so that a repeatedly missed sample never extends the life of a proof.
 """
 
+import gzip
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -16,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 import earlier
@@ -29,6 +32,14 @@ DOWNLOAD_SECONDS = 600  # Leave time to prove everything if the transfer stalls.
 ZIP_RESERVE = 1_000_000
 WINDOW = 32
 PORTION = 10
+COMPILER = ("x86_64", "compiler")
+THEOREMS = "build/compiler-theorems"
+THEOREM_BYTES = 1_251_000_000  # Leave 1 MB for the zip file around 1.25 GB of theorems.
+MAKER = "2"  # //compiler/cli/rattle:rattle
+
+
+def location(target, loads):
+    return THEOREMS if (target, loads) == COMPILER else kept_proofs.KEPT
 
 
 def name(target, loads):
@@ -39,7 +50,7 @@ def name(target, loads):
     return f"proofs-{target}-{loads}-{library.digest(Path(zstd))}-{kept_proofs.name(RATTLE)}"
 
 
-def find(key):
+def find(key, limit=None):
     """Require the same compiler, a successful full run on a commit in main, and no later disagreement."""
     copies = earlier.artifacts(key)
     if not copies:
@@ -50,7 +61,7 @@ def find(key):
     tried = 0
     for item in copies:
         try:
-            if not library.usable(item, after, LIMIT):
+            if not library.usable(item, after, LIMIT if limit is None else limit):
                 continue
             if tried == WINDOW:
                 break
@@ -85,11 +96,11 @@ def transfer(source, write, size):
         raise ValueError("incomplete proof entry")
 
 
-def unpack(path, folder, commit):
+def unpack(path, folder, commit, limit=None):
     """Leave a sample out of Bazel's inputs, remembering its hashes for the comparison."""
     with zipfile.ZipFile(path) as archive:
         items = archive.infolist()
-        if not items or sum(item.file_size for item in items) > LIMIT:
+        if not items or sum(item.file_size for item in items) > (LIMIT if limit is None else limit):
             raise ValueError("empty or oversized proof archive")
         if len(set(archive.namelist())) != len(items):
             raise ValueError("repeated proof entry")
@@ -113,36 +124,48 @@ def unpack(path, folder, commit):
 
 def get(target, loads):
     """A miss, a failed transfer or an incomplete archive means proving from scratch."""
-    where = library.destination(RATTLE)
+    compiler = (target, loads) == COMPILER
+    limit = THEOREM_BYTES if compiler else LIMIT
+    where = library.destination(RATTLE, location(target, loads))
     if where.exists() or where.is_symlink():
         raise ValueError(f"expected a clean proof job without {where}")
     try:
-        if item := find(name(target, loads)):
+        if item := find(name(target, loads), limit):
             with tempfile.TemporaryDirectory(dir=where.parent) as work:
                 path, proofs = Path(work, "download.zip"), Path(work, "proofs")
                 proofs.mkdir()
                 download(item, path)
-                total, count = unpack(path, proofs, os.environ["GITHUB_SHA"])
+                total, count = unpack(path, proofs, os.environ["GITHUB_SHA"], limit)
                 made = item["workflow_run"]
                 earlier.tell(f"Found {total} steps from run {made['id']} at {made['head_sha']}. Setting aside {count} to recheck.")
                 proofs.rename(where)
+            if compiler:
+                library.output("checked", "compiler")
             return
     except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:
         earlier.tell(f"Could not use the earlier proofs. {why}")
-    where.mkdir()
     earlier.tell("Checking all target proofs from scratch.")
+    if compiler and os.environ["PART"] != MAKER:
+        return
+    where.mkdir()
+    if compiler:
+        library.output("checked", "compiler")
 
 
 def compare(target, loads, tested):
     """Look at completed steps even after a failure. A partial set cannot be a source for another job."""
-    where = RATTLE / kept_proofs.KEPT
+    compiler = (target, loads) == COMPILER
+    where = RATTLE / location(target, loads)
+    if compiler and (not where.is_dir() or where.is_symlink()):
+        raise ValueError("missing compiler proof folder")
     sample = where / "sample.json"
     fresh = not sample.exists()
     expected = {} if fresh else json.loads(sample.read_text(encoding="utf-8"))
     taken, made, matched, errors = set(), {}, 0, []
     root = RATTLE / "bazel-bin"
     notice = Path(f"disagreement-{target}-{loads}.txt")
-    for folder in sorted(root.glob("**/*.record")):
+    pattern = "**/*.compiler-record" if compiler else "**/*.record"
+    for folder in sorted(root.glob(pattern)):
         if not folder.is_dir() or any(part.endswith((".runfiles", ".cache")) for part in folder.parts):
             continue
         try:
@@ -177,7 +200,8 @@ def compare(target, loads, tested):
             made[key] = entry
         except (OSError, ValueError) as why:
             errors.append(why)
-    earlier.tell(f"{target}, {loads} loads. Took {len(taken)} steps, made {len(made)}, matched {matched} fresh copies.")
+    label = "x86-64 compiler" if compiler else f"{target}, {loads} loads"
+    earlier.tell(f"{label}. Took {len(taken)} steps, made {len(made)}, matched {matched} fresh copies.")
     if errors:
         raise ValueError(f"{len(errors)} bad proof records. {errors[0]}")
     if tested != "success":
@@ -187,13 +211,45 @@ def compare(target, loads, tested):
     if not made:
         raise ValueError("found no fresh proofs")
     if fresh:
+        if compiler:
+            if os.environ["PART"] != MAKER:
+                raise ValueError("only the full compiler job may publish its theorems")
+            made = select_theorems(made, root)
+            if not made:
+                return
         pack(target, loads, made)
+
+
+def select_theorems(made, root):
+    """One archive for all the compiler jobs. Prefer the most processor time saved per compressed byte."""
+    try:
+        with gzip.open(f"proofs-{MAKER}.json.gz", "rt", encoding="utf-8") as profile:
+            steps = json.load(profile)["steps"]
+        costs = {path.split("/bin/", 1)[1]: seconds for path, seconds in steps.items() if "/bin/" in path}
+        candidates = []
+        for key, entry in made.items():
+            step = entry.parent.relative_to(root).as_posix().removesuffix(".compiler-record")
+            cost = costs.get(step, 0)
+            if step.startswith("compiler/") and step.endswith(".theorem") and math.isfinite(cost) and cost > 0:
+                size = entry.stat().st_size
+                candidates.append((-cost / size, step, key, size))
+    except (OSError, EOFError, ValueError, TypeError, AttributeError, KeyError, OverflowError, zlib.error) as why:
+        earlier.tell(f"Could not rank the compiler theorems. {why}")
+        return {}
+    selected, used = {}, 0
+    for _, _, key, size in sorted(candidates):
+        if used + size <= THEOREM_BYTES - ZIP_RESERVE:
+            selected[key] = made[key]
+            used += size
+    earlier.tell(f"Selected {len(selected)} of {len(made)} compiler theorems, {used} bytes.")
+    return selected
 
 
 def pack(target, loads, made):
     """Stage only the files this job made. A partial copy must never be uploaded."""
     try:
-        if sum(entry.stat().st_size for entry in made.values()) > LIMIT - ZIP_RESERVE:
+        limit = THEOREM_BYTES if (target, loads) == COMPILER else LIMIT
+        if sum(entry.stat().st_size for entry in made.values()) > limit - ZIP_RESERVE:
             earlier.tell("Skipping the oversized proof archive.")
             return
         key = name(target, loads)

@@ -27,7 +27,9 @@ MAKER = 4
 RATTLE = kept_proofs.RATTLE
 FOLDER = "build/shared-library"
 STOP = "library-disagreement"
-STOPS = [STOP] + [f"disagreement-aarch64-{system}-{loads}" for system in ("linux", "macos") for loads in ("plain", "ordered")]
+STOPS = [STOP, "disagreement-x86_64-compiler"] + [
+    f"disagreement-aarch64-{system}-{loads}" for system in ("linux", "macos") for loads in ("plain", "ordered")
+]
 
 
 def last_disagreement():
@@ -130,9 +132,9 @@ def download(picked, folder):
     return path
 
 
-def destination(root):
+def destination(root, relative=kept_proofs.KEPT):
     """Under proof-lookup the parent alone moves the directory into the build, after the timeout ends."""
-    where = root / kept_proofs.KEPT
+    where = root / relative
     stage = os.environ.get("PROOF_STAGE")
     return Path(stage) / where.name if stage else where
 
