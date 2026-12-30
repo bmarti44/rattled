@@ -303,6 +303,36 @@ class TargetProofs(unittest.TestCase):
             self.assertEqual(self.output.read_text().strip(), f"name={proofs.name(*proofs.COMPILER)}")
             self.assertEqual({file.name for file in (self.root / proofs.FOLDER).iterdir()}, {paths[1].name, paths[2].name})
 
+    def test_only_unambiguous_positive_times_and_nonempty_steps_can_enter_the_selection(self):
+        made, steps = {}, {}
+        root = self.root / "bazel-bin"
+        for i, cost in enumerate((2.5, True, "3", 0, None, -1, float("inf"), float("nan"), 13, 7)):
+            key = f"{i:064x}.tar"
+            entry = self.step(key, b"proof" if i != 8 else b"", compiler=True)
+            made[key] = entry
+            path = entry.parent.relative_to(root).as_posix().removesuffix(".compiler-record")
+            steps[f"bazel-out/k8-fastbuild/bin/{path}"] = cost
+            if i == 9:
+                steps[f"bazel-out/other/bin/{path}"] = 12
+        Path("proofs-2.json.gz").write_bytes(gzip.compress(json.dumps({"steps": steps}).encode()))
+        first = next(iter(made))
+        self.assertEqual(proofs.select_theorems(made, root), {first: made[first]})
+
+    def test_compiler_lookup_stays_in_its_stage_and_enforces_its_own_limit(self):
+        size = sum(map(len, self.entries.values()))
+        with tempfile.TemporaryDirectory(dir=self.root) as stage, mock.patch.dict(os.environ, PART="3", PROOF_STAGE=stage):
+            pending = Path(stage) / "compiler-theorems"
+            with mock.patch.object(proofs, "THEOREM_BYTES", size - 1):
+                self.get(archive(self.entries), pair=proofs.COMPILER)
+                self.assertFalse(pending.exists())
+                self.assertFalse(self.output.exists())
+            self.get(archive(self.entries), pair=proofs.COMPILER)
+            self.assertFalse((self.root / proofs.THEOREMS).exists())
+            self.assertFalse((Path(stage) / "checked").exists())
+            self.assertEqual(len(list(pending.glob("*.tar"))), 24)
+            self.assertEqual(len(json.loads((pending / "sample.json").read_text())), 3)
+            self.assertEqual(self.output.read_text(), "checked=compiler\n")
+
     def test_a_partial_compiler_download_cannot_enable_reuse_in_a_reader(self):
         with mock.patch.dict(os.environ, PART="1"):
             self.get(archive(self.entries), prepared=b"short", pair=proofs.COMPILER)

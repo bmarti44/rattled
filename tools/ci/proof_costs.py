@@ -143,7 +143,9 @@ def files(rattle):
     """The outputs of proof steps and what they read of other crates, but not AnTT's folders beside them."""
     for top in (rattle / "bazel-out").glob("*/bin"):
         for folder, folders, names in os.walk(top):
-            folders[:] = [it for it in folders if not it.endswith((".cache", ".checked", ".record", ".runfiles"))]
+            folders[:] = [
+                it for it in folders if not it.endswith((".cache", ".checked", ".record", ".compiler-record", ".runfiles"))
+            ]
             for name in names:
                 if (kind := name.rpartition(".")[2]) in WANTED:
                     path = os.path.join(folder, name)
