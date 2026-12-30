@@ -101,6 +101,82 @@ class TargetProofs(unittest.TestCase):
             self.assertIsNone(self.find(notices={key: [{"created_at": ITEM["created_at"]}]}))
             self.assertEqual(ITEM, self.find(notices={key: [{"created_at": "2026-11-29T00:00:00Z"}]}))
 
+    def offered(self, *, expired=False, origin=RUN, conclusion="success", stop=None, size=1):
+        """Which of the library, ARM64 and compiler jobs would download this producer's archive?"""
+        names = [library.name(), proofs.name(*T), proofs.name(*proofs.COMPILER)]
+        item = {**ITEM, "workflow_run": origin, "expired": expired, "size_in_bytes": size}
+        copies = {name: [item] for name in names}
+        if stop:
+            later = {**RUN, "id": 9, "head_sha": os.environ["GITHUB_SHA"]}
+            copies[stop.stem] = [{"id": 78, "workflow_run": later, "expired": False, "created_at": "2026-12-01T04:00:01Z"}]
+        replies = {
+            f"runs/{RUN['id']}": GOOD,
+            f"runs/{RUN['id']}/jobs?per_page=100": {
+                "total_count": 1,
+                "jobs": [{"id": 1, "name": "all tests", "conclusion": conclusion}],
+            },
+        }
+        for name in names + library.STOPS:
+            entries = copies.get(name, [])
+            replies[f"artifacts?name={name}&per_page=100"] = {"total_count": len(entries), "artifacts": entries}
+        self.output.unlink(missing_ok=True)
+        with (
+            mock.patch.object(earlier, "get", side_effect=lambda path: json.dumps(replies[path])),
+            mock.patch.object(
+                library.subprocess, "check_output", return_value=json.dumps({"merge_base_commit": {"sha": RUN["head_sha"]}})
+            ),
+            tempfile.TemporaryDirectory() as stage,
+            mock.patch.dict(os.environ, PART="12", PROOF_STAGE=stage),
+            mock.patch.object(proofs, "download", side_effect=OSError("offline")) as download,
+        ):
+            library.find()
+            offered = [self.output.exists()]
+            # Let get choose the size limit for each target. Stop before transferring any bytes.
+            for pair in (T, proofs.COMPILER):
+                download.reset_mock()
+                proofs.get(*pair)
+                offered.append(download.called)
+            return offered
+
+    def test_each_lookup_enforces_its_own_archive_size_limit(self):
+        self.assertEqual(self.offered(size=library.kept_proofs.MOST_BYTES), [True] * 3)
+        self.assertEqual(self.offered(size=library.kept_proofs.MOST_BYTES + 1), [False, True, True])
+        self.assertEqual(self.offered(size=proofs.THEOREM_BYTES), [False, True, True])
+        self.assertEqual(self.offered(size=proofs.THEOREM_BYTES + 1), [False, True, False])
+        self.assertEqual(self.offered(size=proofs.LIMIT), [False, True, False])
+        self.assertEqual(self.offered(size=proofs.LIMIT + 1), [False] * 3)
+
+    def test_a_green_trial_a_fork_and_an_expired_upload_cannot_supply_a_full_run(self):
+        self.assertEqual(self.offered(), [True] * 3)
+        self.assertEqual(self.offered(conclusion="skipped"), [False] * 3)
+        self.assertEqual(self.offered(origin={**RUN, "head_repository_id": 2}), [False] * 3)
+        self.assertEqual(self.offered(expired=True), [False] * 3)
+
+    def test_one_wrong_output_stops_the_next_library_arm_and_compiler_lookups(self):
+        # The zip itself has the expected digest. One of its entries disagrees with a fresh result.
+        good, key = sorted(self.entries)[16:18]  # Both due in run 50.
+        self.get(archive({**self.entries, key: b"wrong output"}))
+        self.step(next(self.copies.glob("*.tar")).name)
+        self.step(good, self.entries[good])
+        self.step(key, self.entries[key])
+        with self.assertRaisesRegex(ValueError, "differs from the earlier proof"):
+            proofs.compare(*T, "success")
+        self.assertTrue(self.notice.is_file())
+        self.assertIn(key, self.notice.read_text())
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.offered(), [True] * 3)
+        self.assertEqual(self.offered(stop=self.notice), [False] * 3)
+
+    def test_a_refused_entry_made_again_outside_the_sample_is_also_compared(self):
+        self.ready()
+        key = next(self.copies.glob("*.tar")).name
+        self.step(key).unlink()  # The step refused the copy, so it writes a fresh record instead of a marker.
+        self.step(key, b"fresh output")
+        with self.assertRaisesRegex(ValueError, "differs from the earlier proof"):
+            proofs.compare(*T, "success")
+        self.assertIn(key, self.notice.read_text())
+        self.assertFalse(self.output.exists())
+
     def test_a_change_to_the_compressor_rules_out_the_whole_archive(self):
         name = proofs.name(*T)
         Path("zstd").write_bytes(b"another version")

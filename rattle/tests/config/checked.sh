@@ -144,6 +144,24 @@ run compressed false step
 [ -f "made/${new%.tar}.taken" ]
 [ "$(cat bin/out/*)" = $'a\nb' ]
 
+# A source or compiler edit with the same size and date must not turn a failing step into a hit.
+for input in lib.rt rattle; do
+  mv "$input" original
+  LC_ALL=C tr '[:lower:]' '[:upper:]' < original > "$input"
+  touch -r original "$input"
+  if run compressed false step; then
+    echo "took a stale result after editing $input"
+    exit 1
+  fi
+  run compressed "$two_files" step
+  edited=$(basename made/*.tar)
+  [ -f "made/$edited" ]
+  [ "$edited" != "$new" ]
+  mv original "$input"
+  run compressed false step
+  [ -f "made/${new%.tar}.taken" ]
+done
+
 # A truncated stream, uncompressed entry or complete entry with another key must run the step again.
 head -c 12 first > "checked/$new"
 run compressed "$two_files" step
