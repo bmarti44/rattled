@@ -8,12 +8,16 @@
 // previous theorem, after checking the output name again. An answer that can't be written leaves no theorem.
 // A verdict can write several executables of the program that it checked, and leaves none after a failure.
 // A process that holds the library can run each step in a copy.
+// RATTLED_PROOF_TIMES=1 reports elapsed times on stderr.
 
 //! What each proving step reads and writes.
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
 mod beside;
+mod times;
+
+use self::times::Times;
 
 use crate::{axioms, plain};
 use crate::build::waiting;
@@ -90,8 +94,10 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         return Err(String::from("error: this step takes its specs by `--antt`"));
     }
 
+    let mut times = Times::start(arguments.crate_name);
     let (prover, known) = start(arguments)?;
     let below = read_below(arguments, pool)?;
+    times.took("contracts.load");
     let mut session = open_for_proofs(arguments, begin_over(arguments, &below), pool)?;
     let declaring = session.check_declarations(pool).map_err(
         |errors|
@@ -99,6 +105,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         { render::errors(&session, &errors) },
     )?;
 
+    times.took("contracts.declarations");
     let computed = Computed::new(&whole_crate(&declaring), session.built_constants());
     let batches = if has_types_from_bodies(session.items(), arguments.crate_name) {
         declaring
@@ -109,6 +116,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let ids = ids_of(&from_bodies);
     let (bodies, expansions) = bodies_of(&session, &ids, pool)?;
 
+    times.took("contracts.typed");
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, sums_below(&below), &sources)?;
@@ -120,6 +128,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     } = read_contracts(arguments, &known, pool, false)?;
     inputs.add_all_antt_files(&made_from);
 
+    times.took("contracts.inputs");
     let mut all = Vec::new();
     if prover::reads_bodies(session.items(), arguments.crate_name, &below) {
         all = session.check(pool).map_err(
@@ -129,6 +138,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         )?;
     }
 
+    times.took("contracts.bodies");
     let (contracts, interface, passed, layouts) = prover
         .check_contracts(
             sources.krate(),
@@ -147,6 +157,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
                 panics_only_if { ⊥ }
             { sources.render(&errors) },
         )?;
+    times.took("contracts.prove");
     Ids::new().with_own()?;
     let passed = IdVec::<(), Contracts>::from_vec(passed);
     beside::write(arguments, &known, beside::PASSED, &passed, &mut inputs)?;
@@ -157,7 +168,9 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let (records, rest) = Interface::split_records(interface.as_bytes());
     let records = SharedBytes::from_vec(records.to_vec());
     beside::write(arguments, &known, beside::RECORDS, &records, &mut inputs)?;
-    write_before(&known, arguments.output, inputs, contracts, rest)
+    let result = write_before(&known, arguments.output, inputs, contracts, rest);
+    times.took("contracts.write");
+    result
 }
 
 #[never_panics]
@@ -518,9 +531,11 @@ fn check_anew(
     {
         return disk::write(arguments.output, &[]);
     }
+    let mut times = Times::start(arguments.crate_name);
     let (prover, known) = start(arguments)?;
     let below = read_below(arguments, pool)?;
     let session = begin_over(arguments, &below);
+    times.took("theorem.load");
     check_once(arguments, (&prover, &known), &below, session, None, records, pool)
 }
 
@@ -757,13 +772,16 @@ fn check_once(
     panics_only_if { AnttMayPanic }
 {
     let (prover, known) = checking;
+    let mut times = Times::start(arguments.crate_name);
     let mut session = open_for_proofs(arguments, begun, pool)?;
+    times.took("theorem.resolve");
     let batches = session.check(pool).map_err(
         |errors|
             panics_only_if { ⊥ }
         { render::errors(&session, &errors) },
     )?;
 
+    times.took("theorem.check");
     let mir = whole_crate(&batches);
     let mut written = with_bodies(&mir, session.items());
     for item in session.items().added() {
@@ -771,8 +789,10 @@ fn check_once(
             written.push(item.id());
         }
     }
+    times.took("theorem.mir");
     let (bodies, expansions) = bodies_of(&session, &written, pool)?;
 
+    times.took("theorem.typed");
     let mut computed = Computed::new(&mir, session.built_constants());
     computed.interfaces = session.codegen_interfaces().to_vec();
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
@@ -816,6 +836,7 @@ fn check_once(
     }
     inputs.add_own_interfaces(arguments, below, begun.is_some(), pool)?;
 
+    times.took("theorem.inputs");
     let selection = Selection {
         only: &arguments.only,
         unproved: &arguments.unproved_modules,
@@ -868,6 +889,7 @@ fn check_once(
             { sources.render(&errors) },
         );
 
+    times.took("theorem.prove");
     // If the process is about to exit, freeing these would only waste time. Otherwise each check would leave
     // its own behind, until antt finds that the process holds too much.
     if (arguments.is_incremental && !arguments.holds_library) || records.has_to_repeat() {
@@ -879,7 +901,7 @@ fn check_once(
     }
     let proved = proved?;
     records.check_misplaced(true)?;
-    match proved {
+    let result = match proved {
         Some((theorem, interface)) => write_theorem(
             known,
             arguments.output,
@@ -889,7 +911,9 @@ fn check_once(
             &interface,
         ),
         None => Ok(()),
-    }
+    };
+    times.took("theorem.finish");
+    result
 }
 
 #[unconfined]
@@ -1018,10 +1042,12 @@ pub fn verdict(arguments: &Arguments<'_>, twins: &[Arguments<'_>], pool: &Pool) 
     for twin in twins {
         all.push(twin);
     }
+    let mut times = Times::start(arguments.crate_name);
     let (prover, known) = start(arguments)?;
     let (theorems, proved, ids) = read_theorems(arguments, &known, pool)?;
     let left_out = if arguments.takes_all { Some(list_left_out(&theorems)) } else { None };
 
+    times.took("verdict.load");
     let verdict = prover
         .check_program(
             theorems,
@@ -1033,6 +1059,7 @@ pub fn verdict(arguments: &Arguments<'_>, twins: &[Arguments<'_>], pool: &Pool) 
         )
         .map_err(without_sources)?;
 
+    times.took("verdict.prove");
     crate::assembly::check_references(&verdict)?;
     let described = prover
         .describe_axioms(verdict.axioms())
@@ -1046,11 +1073,13 @@ pub fn verdict(arguments: &Arguments<'_>, twins: &[Arguments<'_>], pool: &Pool) 
         note_space(runtime::HAS_VERDICT, config)?;
     }
 
+    times.took("verdict.axioms");
     let written = match write_lists(&all, &described, left_out) {
         Err(message) => Err(message),
         Ok(()) if arguments.writes_mir => crate::proved::write_mir(arguments, verdict, ids),
         Ok(()) => crate::proved::write_executables(&all, &verdict, ids, config, pool),
     };
+    times.took("verdict.write");
     written.map_err(
         |message|
             panics_only_if { ⊥ }
