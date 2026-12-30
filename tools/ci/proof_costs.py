@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the proof steps of a run cost and what came out of them, to compare with the next run. It takes nothing from anywhere.
 
-tests.py uses it in each part of a run of all tests, which writes proofs-PART.json.gz. The jobs that name their targets, as
-those for ARM64 and macOS do, record nothing. The files of two runs answer how much of the work an edit really changed, in
-processor minutes:
+tests.py writes proofs-PART.json.gz. The jobs that name their targets, including the proofs for ARM64 Linux and macOS,
+keep only timings and the names that explain them. The files of two runs answer how much of the work an edit changed.
 
 - `steps` has the processor seconds of each step of `rattle` that Bazel started, by its output. A look every 2 seconds finds
   them, so a short step is missing, and the last 2 seconds of a long one are. One that gives a program and its variants their
@@ -12,7 +11,7 @@ processor minutes:
 - `tests` has the same for the steps that tests start themselves: by the test, and then by the kind of step. Those of a
   Bazel that runs inside a test stand under that test's scratch folder, since Bazel names no test to its steps.
 - `together` has, for a step that gives a program and its variants their verdicts, the variants' names by the program's.
-- `kinds` has what Bazel itself counted for each kind of step, with nothing missing.
+- `kinds` has the counts and processor seconds Bazel reported for each kind of step, where available.
 - `outputs` has the size and two hashes of each file that a step of Bazel's wrote. None has the name of the compiler, with which
   each file starts. The first is of the list of the logic's libraries, which comes next in a proof's file, and the second of
   all that follows. Two files that are equal so were made alike, which is no reason to take one for the other: another
@@ -98,6 +97,12 @@ class Watch:
                 said = f"{len(outputs)} files, {size:.1f} GB; {len(left)} are left out and {len(gone)} are gone"
             with gzip.open(file, "wt", encoding="utf-8") as text:
                 json.dump(content, text)
+            totals = [(seconds, kind) for kind, (_, seconds) in content["kinds"].items() if seconds is not None]
+            if totals:
+                most = sorted(totals, reverse=True)[:5]
+                print("Where Bazel counted the most processor seconds (steps overlap)")
+                for seconds, kind in most:
+                    print(f"  {kind} {seconds:.1f} s")
             print(
                 f"Recorded the processor time of {len(steps)} proof steps and of those of {len(tests)} tests, in {self.spent:.0f} "
                 f"s of one processor, and hashed {said}, all in {time.monotonic() - began:.1f} s"
