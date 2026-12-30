@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the variants of `digits`, `prefixes`, `distinct_entries`, `socket_bytes` and
 # the example `handout`, more time for all of them, the checked logic and library for variants,
-# and what they take in place of `exclusive`.
+# what they take in place of `exclusive`, and an optional trial with the same logic as the library build.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -143,6 +143,7 @@ logic_test(
             "writers",
         ]
     ],
+    library_logic = "//bazel:checked_logic",
     program = "variants.sh",
     tags = [
         # Alone where Bazel has less memory than this to give. On a large machine it runs beside others, 16 programs at once.

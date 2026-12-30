@@ -4,7 +4,8 @@
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its table
 # limits, `dyn`s whose impls disagree, the variants of `digits`, and what ARM64 refuses. All programs that there are
 # get checked, share the library's outputs, and more of them run at once on a large machine. For ARM64 most verdicts make MIR.
-# The build has checked the logic and the sliced library. Each edit has a copy of its own.
+# The build has checked the logic and the sliced library. Each edit has a copy of its own. A trial uses the
+# same logic for library edits as for the build.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -13,7 +14,15 @@ set -euo pipefail
 work=$1
 shift
 logic=(--untracked --logic-hashes "$LOGIC_HASHES")
+library_logic=()
 while (($#)); do
+    if [[ $1 == --library-logic ]]; then
+        [[ $# == 4 && $4 =~ ^[1-9][0-9]*$ ]] || exit 2
+        ((2 * $4 + 3 <= ${#logic[@]})) || exit 2
+        # Each base's libraries are a prefix. The compiler checks their names, order and hashes.
+        library_logic=(--untracked --logic-hashes "$2" --checked-logic "$3" "${logic[@]:3:2*$4}")
+        break
+    fi
     logic+=(--logic "$1=$2")
     shift 2
 done
@@ -119,7 +128,13 @@ antt_files() {
 step() {
     local output=$out/${2##*/}.$1
     [[ ! -L $output ]] || own "$output" || return
-    "$RATTLE" $1 --library-crates $standard \
+    local clock=()
+    if [[ -n ${trial_phase:-} ]]; then trial_phase=$1; fi
+    if [[ ${VARIANT_TIMES:-off} == on && ( $2 == core || $2 == std ) ]]; then
+        clock=(/usr/bin/time --quiet -a -o "$work/steps"
+               -f "variant-step-v1 $2 $1 %x %e %U %S %M")
+    fi
+    "${clock[@]}" "$RATTLE" $1 --library-crates $standard \
         --crate-name ${2##*/} --threads 8 --output "$output" ${unproved[$2]:-} "${@:3}"
 }
 
@@ -132,7 +147,22 @@ own() {
 }
 
 proving_step() {
-    step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
+    if [[ ${VARIANT_TIMES:-off} == on && -n ${trial_phase:-} ]]; then
+        printf 'variant-stage-v1 %s %s\n' "$2" "$1" >&2
+    fi
+    # Extra host libraries change AnTT's cache identity for generated modules with snippets.
+    # The build uses them for verdicts only. Limit the trial to the library edits.
+    if ((${#library_logic[@]})) && [[ $1 == contracts || $1 == theorem ]] && [[ $2 == core || $2 == std || $2 == alloc ]]; then
+        if [[ ${VARIANT_TIMES:-off} == on ]]; then
+            echo "variant-logic-v1 $2 $1 base" >>"$work/steps"
+        fi
+        step "$@" "${library_logic[@]}"
+    else
+        if [[ ${VARIANT_TIMES:-off} == on ]]; then
+            echo "variant-logic-v1 $2 $1 full" >>"$work/steps"
+        fi
+        step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
+    fi
 }
 
 build_crate() {
@@ -1270,6 +1300,15 @@ if grep -rh '#\[system_call' "$here/core/src" | grep -v '"report"'; then
     exit 1
 fi
 
+# Count the declaration packs and their bytes before any private edits.
+if [[ ${VARIANT_TIMES:-off} == on ]]; then
+    for crate in core std; do
+        packs=$out/$crate.theorem.cache/records
+        { [[ ! -d $packs ]] || find -L "$packs" -type f -name '*.decls.oantt' -printf '%s\n'; } |
+            awk -v crate="$crate" '{ bytes += $1 } END { printf "variant-packs-v1 %s %d %.0f\n", crate, NR, bytes }'
+    done
+fi
+
 # Each program gets its own copy, so that several are checked at once and one failure hides no other's. The library's
 # outputs are gigabytes, so all read the same ones through links. Before writing, step replaces a link with a private copy.
 in_copy() {
@@ -1283,6 +1322,7 @@ in_copy() {
 
     local began=$SECONDS
     "check_$1"
+    if [[ ${VARIANT_TIMES:-off} == on && -f "$work/steps" ]]; then cat "$work/steps"; fi
     echo "$1 took $((SECONDS - began)) seconds"
     touch "$work/passed"
 }

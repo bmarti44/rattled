@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the module `read` is `reading`, and callers that rely on distinct keys, a prefix, a
-# socket's bytes or an exact share-out.
+# socket's bytes or an exact share-out. Optional proof timings after checking a refusal.
 
 # The cases of variants.sh that break the library's own bodies.
 
@@ -15,13 +15,32 @@ refused() {
 
 # refuses CRATE NAME... These functions or answers fail, and no other. A large crate takes minutes, so one build has them all.
 refuses() {
+    local status trial_phase=starting
+    local -x RATTLED_PROOF_TIMES=0
+    if [[ ${VARIANT_TIMES:-off} == on ]]; then RATTLED_PROOF_TIMES=1; fi
     if build_crate $1 2> "$work/errors"; then
         echo "$1 proves, and shouldn't"
         return 1
+    else
+        status=$?
     fi
+    [[ $trial_phase == theorem ]] || { cat "$work/errors"; return 1; }
+    printf 'variant-exit-v1 %s %s %s\n' "$1" "$trial_phase" "$status"
 
     diff <(refused | sort -u) <(printf '%s\n' "${@:2}" | sort)
     [[ $(grep -c '^error' "$work/errors") == $(refused | wc -l) ]] || { cat "$work/errors"; return 1; }
+    # Keep multiplicities from the observed diagnostics for all four comparisons.
+    local -a actual
+    mapfile -t actual < <(refused | LC_ALL=C sort)
+    [[ ${#actual[@]} == "$(grep -c '^error' "$work/errors")" ]]
+    printf 'variant-refused-v1 %s\n' "${actual[@]}"
+    # Keep the complete stderr above. Report only the times and counts, after checking the refusal.
+    if [[ ${VARIANT_TIMES:-off} == on ]]; then
+        awk '/^(variant-stage|rattle-time|antt-time)-v1([[:space:]]|$)/' "$work/errors"
+    elif grep -Em1 '(^|[[:space:]])(variant-stage|rattle-time|antt-time)-v1([[:space:]]|$)' "$work/errors"; then
+        echo "The quiet check reported timing rows"
+        return 1
+    fi
     printf "$1 fails:  %s\n" "${@:2}"
     restore
 }
