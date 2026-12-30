@@ -91,6 +91,8 @@ case $1 in
     sha256sum "$proofs"/*
     ;;
   check)
+    made=$PWD/build/$target
+    rm -f "$made/record"
     mkdir -p build
     tar -C build --zstd -xf "$tools" listing cargo/release/{antt,antt-core}
     bin=$PWD/build/cargo/release
@@ -101,7 +103,6 @@ case $1 in
 
     echo "== recheck the compiler for $target"
     lay_out linux "$compiler"
-    made=$PWD/build/$target
     bootstrap/recheck/by-compiler/compiler.sh "$target" "$made" "${caches[@]}"
 
     echo "== recheck cat for $target"

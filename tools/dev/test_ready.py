@@ -244,6 +244,8 @@ class Pretended:
             return [run for run in self.runs.values() if run["head_sha"] == COMMIT]
         number = int(path.split("/")[2])
         if key == "jobs":
+            if path == f"actions/runs/{RELEASE}/attempts/1/jobs":
+                return self.initial_jobs
             return self.jobs[number]
         return [{"name": name, "id": f"{number}:{name}", "expired": False, "created_at": "2027"} for name in self.artifacts[number]]
 
@@ -254,8 +256,20 @@ class Pretended:
             raise ready.Gone(path)
         return zipped(files)
 
-    def log(self, number):
-        return self.logs[number]
+    def log(self, number, attempt=None):
+        return self.logs[(number, attempt) if attempt else number]
+
+    def retry_draft(self):
+        self.runs[RELEASE]["run_attempt"] = 2
+        for number, job in enumerate(self.jobs[RELEASE]):
+            job.update(id=number, started_at="2027-01-01T00:00:00Z", completed_at="2027-01-01T01:00:00Z")
+        self.initial_jobs = copy.deepcopy(self.jobs[RELEASE])
+        for job in self.initial_jobs:
+            job["id"] += 500
+            if job["name"] == "draft":
+                job["conclusion"] = "failure"
+        self.logs[RELEASE, 1] = self.logs[RELEASE]
+        self.logs[RELEASE] = "Signed the files and made the draft\n"
 
 
 class Ready(unittest.TestCase):
@@ -280,6 +294,7 @@ class Ready(unittest.TestCase):
             if record.exists():
                 data = json.loads(record.read_text(encoding="utf-8"))
                 github.offline, github.fresh = data["offline"], data["fresh"]
+                github.log_attempts = data["log_attempts"]
         missing = {row.number: row.missing for row in rows if row.missing} | ({0: trouble} if trouble else {})
         self.assertEqual(holds, not missing)
         self.assertEqual(
@@ -373,13 +388,41 @@ class Ready(unittest.TestCase):
                 self.assertIn("lacks unambiguous hashes", missing[4][0])
                 self.assertNotIn("both kernels rechecked the small compiler and cat", text)
 
-    def test_the_arm_recheck_records_still_count_after_a_draft_retry(self):
+    def test_a_damaged_arm_archive_does_not_count_as_a_recheck(self):
+        for problem in (zipfile.BadZipFile, ready.zlib.error, EOFError):
+            with self.subTest(problem=problem):
+                run = ready.Run.__new__(ready.Run)
+                run.arm_files = []
+                with mock.patch.object(run, "download", side_effect=problem("incomplete")):
+                    run.read_recheck("aarch64-linux", COMMIT)
+                self.assertFalse(run.arm_files)
+
+    def test_a_draft_only_retry_uses_the_original_build_logs_and_rechecked_files(self):
         github = copy.deepcopy(self.good)
-        github.runs[RELEASE]["run_attempt"] = 2
-        self.assertNotIn("ARM64 recheck ", github.logs[RELEASE])
+        github.retry_draft()
+        github.initial_jobs.append({"name": "unused", "conclusion": "skipped", "completed_at": "earlier"})
+        github.jobs[RELEASE].append({"name": "unused", "conclusion": "skipped", "completed_at": "later"})
+        self.assertNotIn(COMPILER, github.logs[RELEASE])
         missing, text = self.judged(github)
-        self.assertNotIn(4, missing)
+        self.assertFalse(missing)
+        self.assertEqual(github.log_attempts, [1, 2])
         self.assertIn("both kernels rechecked the small compiler and cat with plain loads", text)
+
+    def test_a_partial_rebuild_cannot_supply_an_old_compiler_hash(self):
+        for change in ({"started_at": "later"}, {"completed_at": None}, {"conclusion": "failure"}, {"name": "different"}):
+            github = copy.deepcopy(self.good)
+            github.retry_draft()
+            next(job for job in github.initial_jobs if job["name"] == "prove").update(change)
+            missing, _ = self.judged(github)
+            self.assertIn(4, missing)
+            self.assertEqual(github.log_attempts, [2])
+
+    def test_a_draft_retry_cannot_hide_another_compiler(self):
+        github = copy.deepcopy(self.good)
+        github.retry_draft()
+        github.logs[RELEASE] += f"2027-01-01 {ORDERED}  build/rattle\n"
+        missing, _ = self.judged(github)
+        self.assertIn(4, missing)
 
     def test_the_arm_recheck_blocks_the_draft_and_builds_its_own_tools(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
