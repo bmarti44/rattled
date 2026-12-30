@@ -200,20 +200,21 @@ class TargetProofs(unittest.TestCase):
         with mock.patch.dict(os.environ, PART="12"):
             self.get(archive(self.entries), pair=proofs.COMPILER)
         self.output.unlink()
-        targets = Path("targets")
-        targets.write_text("//compiler/resolve:resolve\\n")
         where = self.root / proofs.THEOREMS
         key = next(where.glob("*.tar")).name
         return key, self.step(key, compiler=True)
 
     def test_check_one_actual_hit_when_the_sample_missed_every_theorem_in_this_part(self):
         key, taken = self.missed_sample()
+        other = self.step("f" * 64 + ".tar", b"fresh", compiler=True)
 
         def build(command, *, cwd):
             self.assertEqual(cwd, self.root)
-            self.assertEqual(command[:2], ["bazelisk", "build"])
+            self.assertEqual(command[:5], ["timeout", "--kill-after=1m", "15m", "bazelisk", "build"])
             self.assertIn("--define=checked=compiler+share", command)
-            self.assertIn(f"--target_pattern_file={Path('targets').resolve()}", command)
+            self.assertIn("--output_groups=crate_theorem", command)
+            self.assertEqual([it for it in command if it.startswith("//")], [f"//compiler/{key[:-4]}:crate"])
+            self.assertFalse(any(it.startswith("--target_pattern_file") for it in command))
             where = self.root / proofs.THEOREMS
             self.assertFalse((where / key).exists())
             self.assertEqual(json.loads((where / "sample.json").read_text())[key], hashlib.sha256(self.entries[key]).hexdigest())
@@ -226,7 +227,20 @@ class TargetProofs(unittest.TestCase):
             run.assert_not_called()
             proofs.compare(*proofs.COMPILER, "success", "compiler+share")
             self.assertEqual(run.call_count, 1)
+        self.assertEqual(other.read_bytes(), b"fresh")
         self.assertFalse(self.output.exists())
+
+    def test_the_record_must_identify_one_compiler_rule(self):
+        key, taken = self.missed_sample()
+        for name in ["all", "all-targets", "wrong:rule", "..."]:
+            with self.subTest(name=name), mock.patch.object(proofs.subprocess, "run") as build:
+                new = taken.parent.with_name(f"{name}.theorem.compiler-record")
+                taken.parent.rename(new)
+                with self.assertRaisesRegex(ValueError, "which target"):
+                    proofs.compare(*proofs.COMPILER, "success", "compiler")
+                new.rename(taken.parent)
+                build.assert_not_called()
+                self.assertTrue((self.root / proofs.THEOREMS / key).exists())
 
     def test_a_second_build_must_make_the_proof_it_was_asked_for(self):
         key, taken = self.missed_sample()

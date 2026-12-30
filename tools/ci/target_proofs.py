@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 import zlib
 from pathlib import Path
@@ -153,17 +154,34 @@ def get(target, loads):
 
 
 def check_one(taken, where, expected, mode):
-    """This part took earlier proofs but built none of the sample. Rebuild one it used, with the same targets."""
+    """Recheck one hit. Removing an archive invalidates every wrapped step, so ask only for its own theorem."""
     commit = os.environ["GITHUB_SHA"]
     key = min(taken, key=lambda entry: hashlib.sha256((commit + entry).encode()).digest())
-    earlier.tell(f"The sample missed this part. Checking {key} from scratch.")
+    # proofs.bzl uses the owning label as the output name, including the .tests suffix.
+    path = taken[key].relative_to(RATTLE / "bazel-bin").as_posix()
+    owner = re.fullmatch(r"(compiler(?:/[\w+-][\w.+-]*)+)/([\w+-][\w.+-]*)\.theorem\.compiler-record", path)
+    if not owner or owner[2] in {"all", "all-targets"}:
+        raise ValueError(f"cannot tell which target wrote {path}")
+    label = f"//{owner[1]}:{owner[2]}"
+    earlier.tell(f"The sample missed this part. Checking {label} from scratch for {key}.")
     expected[key] = library.digest(where / key)
     (where / "sample.json").write_text(json.dumps(expected), encoding="utf-8")
     (where / key).unlink()
-    targets = Path("targets").resolve(strict=True)  # tests.py wrote exactly the labels it passed to Bazel
-    # Build just the proofs and other outputs. The tests already ran. Keep their results and profile.
-    command = ["bazelisk", "build", "--noshow_progress", f"--target_pattern_file={targets}", f"--define=checked={mode}"]
+    # Leave time before the job ends for the test results and any disagreement notice.
+    command = [
+        "timeout",
+        "--kill-after=1m",
+        "15m",
+        "bazelisk",
+        "build",
+        "--noshow_progress",
+        f"--define=checked={mode}",
+        "--output_groups=crate_theorem",
+        label,
+    ]
+    start = time.monotonic()
     built = subprocess.run(command, cwd=RATTLE)
+    earlier.tell(f"Rechecking {label} took {time.monotonic() - start:.1f} seconds. Exit status {built.returncode}.")
     if built.returncode:
         compare(*COMPILER, "failure")
         built.check_returncode()
@@ -179,7 +197,7 @@ def compare(target, loads, tested, mode="", *, required=None):
     sample = where / "sample.json"
     fresh = not sample.exists()
     expected = {} if fresh else json.loads(sample.read_text(encoding="utf-8"))
-    taken, made, matched, errors = set(), {}, set(), []
+    taken, made, matched, errors = {}, {}, set(), []
     root = RATTLE / "bazel-bin"
     notice = Path(f"disagreement-{target}-{loads}.txt")
     pattern = "**/*.compiler-record" if compiler else "**/*.record"
@@ -197,7 +215,7 @@ def compare(target, loads, tested, mode="", *, required=None):
             if entry.suffix == ".taken":
                 if fresh or key in expected or not source.is_file() or entry.stat().st_size:
                     raise ValueError(f"no matching source for {folder}")
-                taken.add(key)
+                taken[key] = folder
                 continue
             # A refused entry can leave a fresh result as well. Compare that one too.
             want = expected.get(key)
