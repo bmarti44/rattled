@@ -1,15 +1,12 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. A library in this trial can never be used for a merge or release.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +14,61 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  proofs:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1,2,3,4]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 170
+    env:
+      PART: ${{ matrix.part }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Use the same compiler as the other parts
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+        run: bash trial/library-agreement-204.sh take
+      - name: Take a library in parts one to three
+        if: matrix.part != 4
+        id: shared
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          GH_TOKEN: ${{ github.token }}
+        run: bash trial/library-agreement-204.sh inspect
+      - name: Use the copy for a compiler test and verify that the other tests get fresh modules
+        env:
+          CHECKED: ${{ matrix.part == 4 && 'record' || steps.shared.outputs.checked }}
+        run: bash trial/library-agreement-204.sh run
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: proof-list-${{ matrix.part }}
+          path: |
+            results-*.json
+            library-*.json
+          retention-days: 7
+          if-no-files-found: error
+
+  compare:
+    needs: proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: proof-list-*
+          merge-multiple: true
+      - name: Check the real reports, then confirm the refusal of a changed entry after a simulated failed test
+        run: |
+          python3 tools/ci/shared_library.py compare .
+          jq '(.[] | .[1]) = "changed"' library-1.json > changed
+          mv changed library-1.json
+          mv results-1-of-4.json saved
+          if python3 tools/ci/shared_library.py compare .; then exit 1; fi
+          grep -F 'no fresh step matches' library-disagreement.txt
+
