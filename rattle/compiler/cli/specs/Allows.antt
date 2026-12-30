@@ -75,6 +75,8 @@ allowances = [
   ("cache::looks::mark_at", calls_named [ "newfstatat", "statx" ]),
   ("cache::looks::observed",
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
+  ("cache::looks::poll_at",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
   ("cache::looks::read",
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "write" ]),
   ("cache::looks::read_open", calls_named [ "read" ]),

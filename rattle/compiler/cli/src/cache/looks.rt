@@ -43,6 +43,11 @@ impl Answer {
         Answer { mark, changed: 0, text: TROUBLE }
     }
 
+    /// Streams first seen during a poll have no text to distinguish them.
+    pub fn differs_from(&self, old: &Answer) -> bool {
+        self.text != old.text || self.text == TROUBLE && self.mark != old.mark
+    }
+
     /// A failed read can succeed the next time without a change to the file. A directory
     /// has a mark but counts as an absent source until its mark changes.
     pub fn is_settled(&self, long_ago: u64) -> bool {

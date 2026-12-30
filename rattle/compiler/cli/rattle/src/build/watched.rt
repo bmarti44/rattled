@@ -218,7 +218,7 @@ impl Look {
             return false;
         }
         let last = cache::poll_at(path);
-        let is_another = last.text != self.last.text;
+        let is_another = last.differs_from(&self.last);
         *self = Look {
             last,
             is_settled: last.is_settled(long_ago),
