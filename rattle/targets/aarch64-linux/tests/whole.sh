@@ -25,6 +25,7 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+if (( $# > 2 )); then echo "usage: whole.sh [TARGET [--cross-only]]" >&2; exit 2; fi
 target=${1:-aarch64-linux}
 case ${2-} in
   '' | --cross-only) ;;
