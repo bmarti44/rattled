@@ -762,6 +762,16 @@ impl DepModule {
     fn still_available(&self, before: &mut Resolve<'_>, after: &mut Resolve<'_>) -> bool {
         let old = &self.text;
         let name = &old.name;
+        if name == "Logic" {
+            eprintln!("Logic name={:?} old={:?} library={:?} plugin={} ispart={}", after.named_whole(name), old.path, old.library, old.plugin.is_some(), self.is_part());
+            match after.read(name) {
+                Ok(new) => eprintln!("found {:?} name={} library={:?} plugin={} same={}",new.path,new.name,new.library,new.plugin.is_some(),new.src==old.src),
+                Err(err)=> eprintln!("not found {err}"),
+            }
+            eprintln!("old={:?} new={:?}",before.mounts(name), after.mounts(name));
+            eprintln!("roots={:?} new={:?} same children={}",before.may_begin_with(name),after.may_begin_with(name),before.children_given(name)==after.children_given(name));
+        }
+
         // As in take_in_lower. A file resolver learns which library owns a
         // module when it names it. Reading the file alone does not tell it.
         if !after.named_whole(name).is_ok_and(|whole| whole == *name) {
