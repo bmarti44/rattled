@@ -16,9 +16,11 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+if [ "$#" -ne 2 ]; then echo "usage: recheck prove|tools|check FILE" >&2; exit 2; fi
 file=$(realpath -m "$2")
 cd "$(dirname "$0")/../../rattle"
 work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
 
 build_listing() {
   (
@@ -47,6 +49,7 @@ case $1 in
   tools)
     build_listing
     env -C ../antt CARGO_TARGET_DIR="$PWD/build/cargo" cargo build --release --locked --package antt-core
+    sha256sum build/listing build/cargo/release/{antt,antt-core}
     tar -C build -c listing cargo/release/{antt,antt-core} | zstd -q -T0 -1 -o "$file"
     ;;
   check)
