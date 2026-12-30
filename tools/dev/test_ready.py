@@ -279,6 +279,12 @@ class Ready(unittest.TestCase):
                 self.assertIn(one, text.partition(f"### {number}\n")[2].partition("\n### ")[0] if number else text)
         return missing, text
 
+    def test_avx512_retries_belong_to_the_last_job(self):
+        github = copy.deepcopy(self.good)
+        github.artifacts[TESTS]["part-rest"] = {"results-rest-of-1.json": github.artifacts[TESTS]["part-2"]["results-2-of-2.json"]}
+        missing, _ = self.judged(github)
+        self.assertEqual(missing, {})
+
     def test_all_good(self):
         github = copy.deepcopy(self.good)
         missing, text = self.judged(github)
@@ -729,6 +735,20 @@ class Ready(unittest.TestCase):
                 {},
                 tests,
                 "lacks a record of fresh proofs for each x86-64 part",
+            ),
+            (
+                "a missing x86-64 job with its results still present",
+                lambda it: it.jobs[TESTS].pop(6),
+                {},
+                tests,
+                "lacks a successful fresh proof job for part-2",
+            ),
+            (
+                "an unsuccessful x86-64 job with a skipped lookup",
+                lambda it: it.jobs[TESTS][5].update(conclusion="cancelled"),
+                {},
+                tests,
+                "lacks a successful fresh proof job for part-1",
             ),
             (
                 "a repeated library check in one x86-64 part",
