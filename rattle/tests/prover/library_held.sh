@@ -209,7 +209,8 @@ rm "$work/old.theorem.cache"
 long_output() {
   local LC_ALL=C limit spaces suffix
   limit=$(getconf PATH_MAX "$work")
-  printf -v spaces '%*s' "$((limit - 32 - ${#work}))" ''
+  # /old.theorem.cache/.rattled-files fits in 40 bytes, including its terminating zero.
+  printf -v spaces '%*s' "$((limit - 40 - ${#work}))" ''
   mkdir "$work/old.theorem.cache"
   for suffix in .axioms .left_out .cache/entry; do echo previous > "$work/old.theorem$suffix"; done
   work="$work${spaces// /\/}" refused "can't check the session folder" --incremental --holds-library

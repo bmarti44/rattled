@@ -152,7 +152,10 @@ impl Folders {
             let (list, files) = contents(&cache)?;
             // The contents are known only now. A rename can succeed even if a name inside would be too long to read.
             if let Some(longest) = files.iter().max_by_key(|path| path.as_os_str().len()) {
-                self.cache().join(longest.strip_prefix(&cache).map_err(Error::other)?).try_exists()?;
+                let destination = self.cache().join(longest.strip_prefix(&cache).map_err(Error::other)?);
+                destination.try_exists().map_err(|why| {
+                    Error::new(why.kind(), format!("can't check the published cache file at {}: {why}", destination.display()))
+                })?;
             }
             if has_one_attempt(&cache)? {
                 let new = step.join("kept");
@@ -356,7 +359,9 @@ mod tests {
         fs::write(step.join(OUTPUT), "passed").unwrap();
         fs::create_dir(step.join(CACHE)).unwrap();
         fs::write(step.join(CACHE).join("x".repeat(64)), "entry").unwrap();
-        assert_eq!(folders.put_in_place(&step).unwrap_err().kind(), ErrorKind::InvalidFilename);
+        let error = folders.put_in_place(&step).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidFilename);
+        assert!(error.to_string().contains(&folders.cache().join("x".repeat(64)).display().to_string()));
         assert!(!output.try_exists().unwrap());
         assert!(!folders.cache().try_exists().unwrap());
         drop(folders);
