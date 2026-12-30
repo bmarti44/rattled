@@ -135,8 +135,10 @@ pack() {
   sum=${sum/-/_}
   digest=$(sha256sum "$out/$file" | cut -d ' ' -f 1)
   [[ $digest =~ ^[0-9a-f]{64}$ ]]
-  sed -i "s/\b$sum=''/$sum=$digest/" "$out/install.sh"
-  grep -Eq "(^| )$sum=$digest( |$)" "$out/install.sh"
+  if ! sed -i "s/\b$sum=''/$sum=$digest/" "$out/install.sh" || ! grep -Eq "(^| )$sum=$digest( |$)" "$out/install.sh"; then
+    echo "error: couldn't put the hash of $file into install.sh" >&2
+    exit 1
+  fi
 }
 
 if [ "$(uname -s)" = Darwin ]; then
@@ -184,11 +186,11 @@ pack aarch64-macos "$work/for-macos"
 
 # Check the release before writing its list of hashes.
 cd "$out"
-shopt -s dotglob
+shopt -s dotglob nullglob
 files=(./*)
 if [ "${#files[@]}" != 7 ]; then
   echo "error: expected seven files for release $version, found ${#files[@]}" >&2
-  printf '  %q\n' "${files[@]}" >&2
+  if ((${#files[@]})); then printf '  %q\n' "${files[@]}" >&2; fi
   exit 1
 fi
 for file in antt antt-core checked.tar.gz install.sh rattled-"$version"-{x86_64-linux.tar.zst,aarch64-linux.tar.zst,aarch64-macos.tar.xz}; do
