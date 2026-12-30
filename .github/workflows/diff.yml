@@ -24,13 +24,14 @@ jobs:
           persist-credentials: false
       - name: Keep compiler theorems with the most processor time per byte
         env:
+          PART: "2"
           EARLIER: '{"name":"kept-2","id":18239505578,"size_in_bytes":5995090099,"digest":"sha256:78f45cf611e6527aad4b58031c23a923f5218dd701611e6996ace6c5b8bcddc4","workflow_run":{"id":52720686028,"head_sha":"f347e2503c7b4b33b2ac70725700952b99ce0b1d"}}'
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api repos/bmarti44/rattled/actions/artifacts/18238394518/zip > earlier.zip
           echo '63ef729b955400d5f6cd1065084e230221da4eb9b7249d06e47692a94936ad88  earlier.zip' | sha256sum -c
           unzip -q earlier.zip -d prev
-          python3 -B trial/part-small-274.py select
+          python3 -B trial/part-small-279.py select
       - id: kept
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -78,11 +79,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           THEOREMS: ${{ needs.select.outputs.id }}
           DIGEST: ${{ needs.select.outputs.hash }}
-        run: /usr/bin/time -f "Restore %e elapsed" python3 trial/part-small-274.py get
+        run: |
+          /usr/bin/time -f "Restore %e elapsed" tools/ci/proof-lookup 7m python3 trial/part-small-279.py get
+          grep -Fxq 'checked=compiler' "$GITHUB_OUTPUT"
       - name: Run every test and compare outputs on a fresh machine
-        run: bash trial/part-small-274.sh again
+        run: bash trial/part-small-279.sh again
       - name: Compare the fresh proofs, then require a changed hash to stop reuse
-        run: python3 trial/part-small-274.py compare
+        run: python3 trial/part-small-279.py compare
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
