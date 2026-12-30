@@ -115,6 +115,7 @@ jobs:
         if: ${{ !contains(inputs.targets, '--define=checked=off') || contains(inputs.targets, '--define=checked=keep') }}
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGETS: ${{ inputs.targets }}
         run: tools/ci/kept_proofs.py get
 
       - name: Test
@@ -159,6 +160,15 @@ jobs:
         with:
           name: ${{ steps.proofs.outputs.name }}
           path: rattle/build/checked-proofs
+          retention-days: 7
+          compression-level: 0
+
+      - name: Keep the compiler crates' theorems separately
+        if: ${{ always() && steps.proofs.outputs.compiler }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.proofs.outputs.compiler }}
+          path: rattle/build/checked-compiler
           retention-days: 7
           compression-level: 0
 
