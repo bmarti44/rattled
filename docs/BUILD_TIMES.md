@@ -277,7 +277,7 @@ Timing is off by default. The option sets `RATTLED_PROOF_TIMES=1` for proof acti
 | `core` | 0.25 s | 185.83 s | 153.12 s | 240.31 s | 175.32 s |
 | `std` | 0.25 s | 183.53 s | 148.48 s | 240.61 s | 149.87 s |
 
-For these four theorems, AnTT took 867 of the 1,056 seconds summed over `theorem.prove`. Preparing typed bodies again took 1.25 seconds in all. Elaboration accounted for 69% of the two worker columns. These workers ran together. In `simplify`, the slowest reported declaration was [`values-known-product-overflow_sub-zeros`](../rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers/Values/Known/Product.antt). Elaboration took 9.77 seconds and kernel admission about one millisecond. Measure the individual proof attempts there before changing the tactic order.
+For these four theorems, AnTT took 867 of the 1,056 seconds summed over `theorem.prove`. Preparing typed bodies again took 1.25 seconds in all. Elaboration accounted for 69% of the two worker columns. These workers ran together. In `simplify`, the slowest reported declaration was [`values-known-product-overflow_sub-zeros`](../rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers/Values/Known/Product.antt). Elaboration took 9.77 seconds and kernel admission about one millisecond.
 
 ### Which part of checking takes the time?
 
@@ -290,9 +290,25 @@ For these four theorems, AnTT took 867 of the 1,056 seconds summed over `theorem
 | `core` | 267,670 | 373.49 s | 261.29 s | 58.8% |
 | `std` | 207,131 | 360.43 s | 210.97 s | 63.1% |
 
-For `values-known-product-overflow_sub-zeros`, the first two alternatives took 6.73 s and 7.82 s and failed. The third, `search bounds`, took 9.38 ms and supplied the proof. This shows where a direct answer could help. To estimate the benefit to the build, measure how often this happens and how much the workers overlap.
+In the original proof of `values-known-product-overflow_sub-zeros`, the first two alternatives took 6.73 s and 7.82 s and failed. The third, `search bounds`, took 9.38 ms and supplied the proof. The [edited proof](../rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers/Values/Known/Product.antt) calls `search bounds` directly.
 
 We repeated the build on the same machine with tracing off. The compiler and all 24 named output hashes agreed. Bazel reported 74 cache hits in the repeat. The profiles show that each of the four theorem commands actually ran both times. Their worker times overlap, and this comparison does not measure a speedup from changing any proofs.
+
+### Where a later tactic supplied the answer
+
+In [a second trace](https://github.com/bmarti44/rattled/actions/runs/52809047797) we matched the alternatives at all 685 uses of the same five-tactic list in the [resolver's answers](https://github.com/bmarti44/rattled/tree/677bc4d2dabbc199a571303102ed4eb9e05ebc5d/rattle/compiler/resolve/proofs/Answers). We matched each attempt to its declaration and byte range. At 411 sites the first choice failed. Most of the time lost on earlier choices came from the 172 sites where the fourth choice worked.
+
+| First tactic to succeed | Sites | Time in earlier attempts |
+|---|---:|---:|
+| `grind_qf` | 274 | 0 s |
+| `grind usual` | 227 | 6.44 s |
+| `search bounds` | 8 | 4.24 s |
+| `grind (usual, common_steps)` | 172 | 139.65 s |
+| `grind (usual, elements)` | 4 | 19.23 s |
+
+At 188 sites the earlier choices took over a quarter of a second per site. Together they accounted for 164.45 s of the 169.55 s spent on failed attempts in these lists. Those intervals overlap across workers. To measure the benefit of giving the answer directly, time the whole theorem again with the edited proofs.
+
+Both `resolve` and `simplify` reported zero reused declarations during the trace. We rebuilt in a separate Bazel output directory on the same machine with tracing off. Bazel reused seven actions in the second build. Its profiles show a fresh process for each theorem in each build. The compiler, 5,308 files for the backend logic and 12 outputs for the two crates matched by hash. Both builds used the original proofs.
 
 ### Preparing the inputs and waiting for proofs
 
