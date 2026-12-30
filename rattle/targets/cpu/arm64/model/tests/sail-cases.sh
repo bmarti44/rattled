@@ -6,6 +6,16 @@
 # The reference model and its runtime are only for this test. No build of Rattled takes them.
 set -euo pipefail
 export LC_ALL=C
+if (( $# == 0 )); then
+  echo "Usage: $0 RECORD..." >&2
+  exit 2
+fi
+for record in "$@"; do
+  if [[ ! -f "$record" || ! -r "$record" ]]; then
+    echo "Cannot read $record" >&2
+    exit 2
+  fi
+done
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

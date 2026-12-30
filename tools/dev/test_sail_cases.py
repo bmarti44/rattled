@@ -4,6 +4,7 @@
 
 import contextlib
 import io
+import json
 import random
 import sys
 import tempfile
@@ -32,10 +33,30 @@ class Instructions(unittest.TestCase):
                     rows.append(f"{name} {word:x} " + " ".join(["0"] * 67))
             self.path.write_text("\n".join(rows))
             self.assertEqual(len(sail.records(self.path)), 2 * len(sail.KINDS))
-            for wrong in [rows[:-1], [rows[0], *rows], [rows[0] + " f", *rows[1:]], [rows[0].replace("logic", "other"), *rows[1:]]]:
+            for wrong in [
+                ["", *rows[1:]],
+                ["sum badinput", *rows[1:]],
+                rows[:-1],
+                [rows[0], *rows],
+                [rows[0] + " f", *rows[1:]],
+                [rows[0].replace("logic", "other"), *rows[1:]],
+            ]:
                 self.path.write_text("\n".join(wrong))
                 with self.assertRaises(sail.compare.Broken):
                     sail.records(self.path)
+
+    def test_failure_keeps_the_cases_for_compare_again(self):
+        wrong = [{"word": 7, "seed": "sample"}, {"word": 11, "seed": "sample"}]
+        with (
+            mock.patch.object(sail, "PER_KIND", 2),
+            mock.patch.object(sail, "KINDS", ["sum"]),
+            mock.patch.object(sail, "Recorder") as recorder,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            recorder.return_value.compare.return_value = ([], wrong)
+            with self.assertRaisesRegex(sail.compare.Broken, "sample"):
+                sail.record("antt", self.path, "sample")
+        self.assertEqual(json.loads(self.path.with_name("differ.json").read_text()), wrong)
 
     def test_the_processor_record_uses_the_actual_input_and_result(self):
         before = ["1000", "2000", "30f0", *(f"{i:x}" for i in range(31))]

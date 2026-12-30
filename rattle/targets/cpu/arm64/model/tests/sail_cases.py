@@ -7,6 +7,7 @@ Each record is the kind, the input word and PC, then NZCV, SP and X0..X30 both b
 """
 
 import collections
+import json
 import pathlib
 import subprocess
 import sys
@@ -17,7 +18,7 @@ import compare
 
 KINDS = (  # noqa: SIM905
     "logic sum shift madd msub csel csinc movz movk ubfm sbfm bfm adc ror div umulh extr clz rbit subi ccmp "
-    "bitwise constant sums half sumi carry movw field extract shifts divs madds long high turn select ccmpi"
+    "bitwise constant sums half sumi carry movw field extract shifts divs madds long high turn select ccmpi fromsp movesp"
 ).split()
 PER_KIND = 100
 FIELDS = ["NZCV", "SP", *(f"X{i}" for i in range(31))]
@@ -56,6 +57,7 @@ def record(antt, output, seed):
                 case["seed"] = seed
             _, different = test.compare(batch)
             if different:
+                pathlib.Path(output).with_name("differ.json").write_text(json.dumps(different, indent=1), encoding="ascii")
                 raise compare.Broken(f"AnTT disagrees with the processor at seed {seed}: {different[0]}")
             for case, end in zip(batch, test.ends, strict=True):
                 print(line(case, end), file=saved)
@@ -65,8 +67,11 @@ def record(antt, output, seed):
 def records(path):
     rows = []
     for number, raw in enumerate(pathlib.Path(path).read_text(encoding="ascii").splitlines(), 1):
-        kind, *values = raw.split()
-        fields = [int(word, 16) for word in values]
+        try:
+            kind, *values = raw.split()
+            fields = [int(word, 16) for word in values]
+        except ValueError as error:
+            raise compare.Broken(f"invalid register case in {path}, line {number}") from error
         if (
             len(fields) != 2 + 2 * len(FIELDS)
             or any(word < 0 or word >= 1 << 64 for word in fields)

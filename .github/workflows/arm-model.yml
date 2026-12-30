@@ -91,6 +91,10 @@ jobs:
         with:
           pattern: states-*
           path: samples
+      - name: Install the headers and libraries the Sail runtime needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install --yes --no-install-recommends libgmp-dev zlib1g-dev
       - name: Compare the flags, stack pointer and integer registers with Sail
         run: |
           rattle/targets/cpu/arm64/model/tests/sail-cases.sh \
