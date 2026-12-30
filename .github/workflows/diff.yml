@@ -1,52 +1,69 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
+env:
+  VERSION: 0.3.0-trial.107
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  compiler:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 100
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          ref: 9c64cf25fc0b951322bf6d12f5b7c7332d98ebac
+      - run: tools/ci/make-room 32
+      - name: Build the release compiler at the reference revision
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        run: tools/ci/get-compiler . release
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: difference
-          path: difference
+          name: pack-compiler-1
+          path: rattle/build/rattle
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+  split:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 140
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [native, cross]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: cp tools/ci/{pack-release,install.sh} "$RUNNER_TEMP/"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 9c64cf25fc0b951322bf6d12f5b7c7332d98ebac
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pack-compiler-1
+          path: rattle/build
+      - name: Pack the same sources with one copy of this compiler per target
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          chmod +x rattle/build/rattle
+          sha256sum rattle/build/rattle
+          tools/ci/measure.py pack "$RUNNER_TEMP/pack-release" "$VERSION" "$RUNNER_TEMP/release" "$PART"
+          cd "$RUNNER_TEMP/release"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/sums"
+          cat "$RUNNER_TEMP/sums"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: sums-${{ matrix.part }}
+          path: ${{ runner.temp }}/sums
+          if-no-files-found: error
+          retention-days: 2
