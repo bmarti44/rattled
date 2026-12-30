@@ -301,6 +301,20 @@ Timing is off by default. The option sets `RATTLED_PROOF_TIMES=1` for proof acti
 - AnTT reports up to eight slow modules and eight slow declarations per completed proof check. The reader shows the ten slowest reported entries of each kind and the fraction of declarations reused. The timer stops before ranking and writing this report. The enclosing compiler phase includes that overhead. The first check of a held library excludes preload. The separate load to describe axioms has no AnTT row. The counts include reports from abandoned attempts and modules it opened but did not need. Loading a reused declaration can take both elaboration and kernel time. Worker times overlap and a module includes its declarations. On reuse, the first declaration of a group can carry the time to load the whole group. Do not add these times to the compiler's or read them as CPU time.
 - Compare changes on the same machine with the same inputs. Check the results and hashes alongside the times.
 
+#### Include short declarations
+
+The slowest eight declarations can miss work that repeats thousands of times. From `rattle/`, use the same log to rank groups of declarations by their combined time on the workers.
+
+```sh
+python3 ../tools/ci/proof_families.py <proof.log
+python3 ../tools/ci/proof_families.py --crate resolve --steps <proof.log
+python3 ../tools/ci/proof_families.py --total <proof.log
+```
+
+The compiler writes a group report when a timed check includes generated obligations and reports at least one declaration. A module loaded from a checked file can supply obligations without reporting any individual declarations. Its historical counts stay out of the totals. The names of modules and declarations suggest what each group does. The groups do not affect which proofs the compiler checks. A dash in place of a crate name means several crates contributed obligations. Checks of the same crate stay separate unless you ask for `--total`, which counts every occurrence. Use the printed label for `--crate`. The compiler shortens names to 160 characters and replaces unusual characters with `?`, so a label may match several crates. Repeat the option to select several labels.
+
+The first report includes work on reused declarations. `Kernel` includes preparing terms for checking. The last two columns give the time in declarations shorter than 10 ms and the time of the slowest single declaration. Worker times overlap. For command duration use the Bazel profile above. With `--steps`, the order stays the same, but the counts cover only fresh declarations. The reader checks for missing boundaries, overlapping headers and inconsistent totals. It cannot detect a missing whole report or distinguish fragments with the same process ID and totals. Compare the check count and reuse figures with `proof_times.py` and the expected targets.
+
 ### What the first four theorems cost
 
 [The first trial](https://github.com/bmarti44/rattled/actions/runs/52765203935) ran with four processors and `--define=checked=off`. The build with timings took 21 min 42 s. The next build, without timings, took 20 min 56 s. All 424 recorded file hashes agreed. The second build could share earlier work outside the timed actions. One pair of runs cannot isolate the cost of timing.
