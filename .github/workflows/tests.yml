@@ -146,6 +146,7 @@ jobs:
             results-*.json
             part-*.json
             profile-*.gz
+            proofs-*.json.gz
 
       - name: Say which proofs were taken, and pack them if some are new
         id: proofs
@@ -599,6 +600,7 @@ jobs:
             results-*.json
             macos-std.json
             profile-*.gz
+            proofs-*.json.gz
 
   # Proves, for ARM64 Linux and for macOS, the small compiler that writes for it, what else holds only there, and the
   # shared crates that rest on its files. A recheck makes its executables for these systems with these compilers. Most of
@@ -682,6 +684,7 @@ jobs:
             results-*.json
             arm64.json
             profile-*.gz
+            proofs-*.json.gz
 
   all-tests:
     name: all tests

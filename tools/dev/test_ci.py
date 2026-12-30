@@ -1608,6 +1608,31 @@ esac
                     tests.main(part, 1, *named)
                 self.assertEqual("--//bazel:antt=//:build/antt" in run.call_args.args[0], bool(named))
                 self.assertEqual("--define=checked=keep" in run.call_args.args[0], part == 1 and bool(named))
+                costs = Path(f"proofs-{part}.json.gz")
+                self.assertEqual(costs.exists(), part == 1)
+                if costs.exists():
+                    found = json.loads(gzip.decompress(costs.read_bytes()))
+                    self.assertIn("kinds", found)
+                    self.assertEqual("outputs" in found, not named)
+                    costs.unlink()
+
+            # A machine out of threads still has to run the test and report its missing result.
+            with (
+                mock.patch.multiple(tests, **changed),
+                mock.patch.object(tests.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
+                mock.patch.object(proof_costs, "Watch", side_effect=RuntimeError("no threads")),
+                contextlib.redirect_stdout(io.StringIO()) as said,
+            ):
+                self.assertTrue(tests.main(1, 1, rule["name"]))
+            run.assert_called_once()
+            self.assertIn("no threads", said.getvalue())
+            self.assertIn("NO RESULT", said.getvalue())
+
+    def test_the_jobs_that_ask_for_proofs_keep_their_times(self):
+        workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        for name in ("trial", "test", "macos-std", "arm64"):
+            job = re.split(r"^  [\w-]+:$", workflow.split(f"\n  {name}:\n")[1], maxsplit=1, flags=re.MULTILINE)[0]
+            self.assertIn("profile-*.gz\n            proofs-*.json.gz", job, name)
 
     @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
     def test_a_trial_takes_the_proofs_that_an_earlier_one_kept(self):
@@ -2528,6 +2553,8 @@ esac
             in_tests["//a:c_test"] = {"contracts": round(500 / second, 1)}
             self.assertEqual(found["tests"], in_tests)
             self.assertEqual(found["kinds"], {"RattleContracts": [2, 3.8], "Other": [1, None]})
+            self.assertIn("RattleContracts 3.8 s", said)
+            self.assertNotIn("Other", said)
             self.assertEqual((len(found["outputs"]), found["left"]), (len(cases), []))
             result = {name: found["outputs"][str(file.relative_to(rattle))] for name, file in made.items()}
             alike = {"same", "another compiler"}
