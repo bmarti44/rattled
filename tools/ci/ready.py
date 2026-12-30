@@ -50,6 +50,7 @@ KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and 
 GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
 # The steps of tests.yml which it skips if it took a compiler, or an AnTT, that an earlier run finished.
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
+LOOKUP = "Look for library proofs from a full run of a commit in main"
 SHARED = "Take the library to compare with fresh proofs"
 TARGET_PROOFS = "Look for this compiler's target proofs in a full run that reached main"
 ARM_BUILDS = [(system, loads) for system in ("linux", "macos") for loads in ("plain", "ordered")]
@@ -126,6 +127,7 @@ class Run:
         self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
         self.wrong, self.archives, self.offline, self.fresh = [], {}, set(), set()
         self.mac_verdict, self.ordered, self.whole = set(), set(), set()
+        self.proof_checks = []
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
         if said["event"] not in ("workflow_dispatch", "push", "schedule") or said["head_repository"]["full_name"] != REPOSITORY:
@@ -156,6 +158,13 @@ class Run:
             }
 
         self.offline, self.mac_verdict = passed(TRIALS), passed(MAC_VERDICT)
+        if self.file == "tests.yml":
+            self.proof_checks = [
+                {"job": job["name"], "step": step["name"], "conclusion": step["conclusion"]}
+                for job in jobs
+                for step in job.get("steps", ())
+                if step["name"] in (LOOKUP, SHARED, TARGET_PROOFS, GATE, *KEEPS)
+            ]
         self.gate = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == GATE]
         kept = {step["name"]: step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] in KEEPS}
         if self.file == "tests.yml" and kept != dict.fromkeys(KEEPS, "success"):
@@ -164,23 +173,22 @@ class Run:
                 how = "doesn't say which compiler and AnTT it started with"
             self.wrong.append(f"{self.name} {how}. Start one on `main` or a tag")
             return
-        if self.file == "tests.yml" and any(
-            step["name"] == SHARED and step["conclusion"] != "skipped" for job in jobs for step in job.get("steps", ())
-        ):
-            self.wrong.append(f"{self.name} asked for earlier library proofs. Start one on `main` or a tag")
-            return
         if self.file == "tests.yml":
-            # Each job must explicitly skip the lookup. A missing job or a renamed step gives no evidence.
-            expected = [f"arm64 (aarch64-{system}, {loads} loads)" for system, loads in ARM_BUILDS]
-            checks = [
-                (job["name"], step["conclusion"]) for job in jobs for step in job.get("steps", ()) if step["name"] == TARGET_PROOFS
-            ]
-            if any(outcome != "skipped" for _, outcome in checks):
-                self.wrong.append(f"{self.name} asked for earlier ARM64 proofs. Start one on `main` or a tag")
-                return
-            if sorted(name for name, _ in checks) != sorted(expected):
-                self.wrong.append(f"{self.name} lacks a record of fresh proofs for each ARM64 build")
-                return
+            # A missing step says nothing. Check the job names even if all the recorded lookups were skipped.
+            parts = [name for name in self.jobs if re.fullmatch(r"test \([1-9][0-9]*\)", name)]
+            arm = [f"arm64 (aarch64-{system}, {loads} loads)" for system, loads in ARM_BUILDS]
+            for step, expected, kind, where in (
+                (LOOKUP, ["compiler"], "library", "the compiler job"),
+                (SHARED, parts, "library", "each x86-64 part"),
+                (TARGET_PROOFS, arm, "ARM64", "each ARM64 build"),
+            ):
+                checks = [check for check in self.proof_checks if check["step"] == step]
+                if any(check["conclusion"] != "skipped" for check in checks):
+                    self.wrong.append(f"{self.name} asked for earlier {kind} proofs. Start one on `main` or a tag")
+                    return
+                if not expected or sorted(check["job"] for check in checks) != sorted(expected):
+                    self.wrong.append(f"{self.name} lacks a record of fresh proofs for {where}")
+                    return
         self.source = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == SOURCE]
         # A run that was started again can have two artifacts of one name.
         listed = github.all(f"actions/runs/{number}/artifacts", "artifacts")
@@ -247,6 +255,8 @@ class Report:
             run.folder.mkdir(parents=True)  # GitHub forgets a run after 90 days
             archives = {name: sorted(digests) for name, digests in run.archives.items()}
             kept = {"run": run.said, "jobs": run.jobs, "compilers": sorted(run.compilers), "archives": archives}
+            if run.file == "tests.yml":
+                kept["proof_checks"] = run.proof_checks
             if run.file == "release.yml":
                 kept["offline"] = sorted(run.offline)
                 kept["fresh"] = sorted(run.fresh)

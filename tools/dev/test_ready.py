@@ -131,6 +131,10 @@ class Pretended:
         self.jobs[TESTS] += [
             {"name": "compiler", "conclusion": "success", "steps": [{"name": it, "conclusion": "success"} for it in ready.KEEPS]}
         ]
+        self.jobs[TESTS][-1]["steps"].append({"name": ready.LOOKUP, "conclusion": "skipped"})
+        for part in (1, 2):
+            steps = [{"name": ready.SHARED, "conclusion": "skipped"}]
+            self.jobs[TESTS].append({"name": f"test ({part})", "conclusion": "success", "steps": steps})
         for job in jobs:
             system, loads = job.split("-")
             label = f"arm64 (aarch64-{system}, {loads} loads)"
@@ -706,6 +710,34 @@ class Ready(unittest.TestCase):
                 "asked for earlier library proofs",
             ),
             (
+                "the compiler looked for library proofs",
+                lambda it: it.jobs[TESTS][4]["steps"][-1].update(conclusion="success"),
+                {},
+                tests,
+                "asked for earlier library proofs",
+            ),
+            (
+                "no library lookup in the compiler job",
+                lambda it: it.jobs[TESTS][4]["steps"].pop(),
+                {},
+                tests,
+                "lacks a record of fresh proofs for the compiler job",
+            ),
+            (
+                "a missing library check in one x86-64 part",
+                lambda it: it.jobs[TESTS][5]["steps"].clear(),
+                {},
+                tests,
+                "lacks a record of fresh proofs for each x86-64 part",
+            ),
+            (
+                "a repeated library check in one x86-64 part",
+                lambda it: it.jobs[TESTS][5]["steps"].extend(it.jobs[TESTS][6]["steps"]),
+                {},
+                tests,
+                "lacks a record of fresh proofs for each x86-64 part",
+            ),
+            (
                 "ARM64 proofs from main",
                 lambda it: it.jobs[TESTS][-1]["steps"][0].update(conclusion="success"),
                 {},
@@ -759,7 +791,7 @@ class Ready(unittest.TestCase):
             ),
             (
                 "no word on AnTT",
-                lambda it: it.jobs[TESTS][4]["steps"].pop(),
+                lambda it: it.jobs[TESTS][4]["steps"].pop(1),
                 {},
                 tests,
                 "doesn't say which compiler and AnTT it started with",
@@ -1056,6 +1088,10 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
             counter = json.loads(Path(folder, f"evidence/{RELEASE}/counter.json").read_text(encoding="utf-8"))
             guide = json.loads(Path(folder, f"evidence/{RELEASE}/midpoint.json").read_text(encoding="utf-8"))
         self.assertEqual((kept["run"]["head_sha"], kept["jobs"]["all tests"], kept["compilers"]), (COMMIT, "success", [COMPILER]))
+        lookups = [step for step in kept["proof_checks"] if step["step"] in (ready.LOOKUP, ready.SHARED, ready.TARGET_PROOFS)]
+        names = ["compiler", "test (1)", "test (2)", *(f"arm64 (aarch64-{s}, {order} loads)" for s, order in ready.ARM_BUILDS)]
+        self.assertCountEqual([step["job"] for step in lookups], names)
+        self.assertEqual({step["conclusion"] for step in lookups}, {"skipped"})
         self.assertEqual(faults["archives"], {name: [digest] for name, digest in FILES.items() if name.startswith("rattled-")})
         self.assertEqual((release["ordered"], release["mac_verdict"]), ([ORDERED], sorted(ready.MAC_VERDICT)))
         self.assertEqual(counter, {"sha256": COUNTER, "status": "200", "verdict": threaded()["output"]})
@@ -1076,7 +1112,7 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertNotIn("[51]", text)
 
     def test_the_steps_that_it_looks_for_have_their_names(self):
-        tested = (ready.GATE, ready.SHARED, ready.TARGET_PROOFS, *ready.KEEPS)
+        tested = (ready.GATE, ready.LOOKUP, ready.SHARED, ready.TARGET_PROOFS, *ready.KEEPS)
         for file, name in (*(("tests.yml", it) for it in tested), ("compiler.yml", ready.SOURCE)):
             text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
             self.assertEqual(text.count(f"      - name: {name}\n"), 1)
