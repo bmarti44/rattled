@@ -1,52 +1,65 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Measure the proof jobs on two ARM targets.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 245
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, macos]
+    env:
+      OS: ${{ matrix.os }}
     steps:
-      - name: Get the commit
+      - name: Get the sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Get and verify the AnTT binary from the full run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          gh api repos/bmarti44/rattled/actions/artifacts/18225558370/zip > compiler.zip
+          echo '5037a5ef6c820557e57047988fc872891f86073b233547c6b51feff2200737d2  compiler.zip' | sha256sum -c
+          unzip -q compiler.zip -d compiler
+          SHA256=e7af68bd09739b23a81bfb1c52ad4a8579ea3a0b1a57baef8345e3ea6a6dc7ef ANTT=$(sha256sum < compiler/antt|cut -d' ' -f1) tools/ci/take-compiler compiler
+          echo "ANTT=$PWD/rattle/build/antt" >> "$GITHUB_ENV"
+          test -x rattle/build/antt
+      - name: Check the compressed format and direct reads
+        working-directory: rattle
+        run: tests/config/checked.sh
+      - name: Get the comparison data for the same target
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: record-${{ matrix.os }}
+          path: prev
+          github-token: ${{ github.token }}
+          run-id: 52716772299
+      - name: Restore and check the earlier proofs, putting a tenth aside
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          GH_TOKEN: ${{ github.token }}
+          PINS: '{"linux":{"name":"kept-linux","id":18229751901,"size_in_bytes":3569080327,"digest":"sha256:c16476eabf8790c4fa1fe1a3fc80fa5bb6dafa1d685bde4b3622895ce05c8301","workflow_run":{"id":52716772299,"head_sha":"ea4a577c3ea761eac2bec4fc710f00acc91dc27a"}},"macos":{"name":"kept-macos","id":18231656829,"size_in_bytes":3440743868,"digest":"sha256:634cccc51c39bbc2bde41bdb75df3b4b313630355f2a2556691e563ad40b66bf","workflow_run":{"id":52716772299,"head_sha":"ea4a577c3ea761eac2bec4fc710f00acc91dc27a"}}}'
+        run: /usr/bin/time -f "Restore %e elapsed" python3 trial/warm-230.py get
+      - name: Run every test and compare outputs on a fresh machine
+        run: tools/ci/measure.py again-use bash trial/warm-230.sh again
+      - name: Compare the fresh proofs, then require a changed hash to stop reuse
+        run: python3 trial/warm-230.py compare
+      - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: again-${{ matrix.os }}
+          path: |
+            measurements
+            again-use.json
+          retention-days: 3
+          if-no-files-found: error
