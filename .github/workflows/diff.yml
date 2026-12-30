@@ -1,52 +1,50 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
+run-name: Run the complete first answer test twice on ARM64 Linux
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
+  actions: read
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  diff:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+  first:
+    if: startsWith(github.ref, 'refs/heads/trial/')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 100
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Compare the ARM64 compilers from the main run and release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          set -eu
+          gh api repos/bmarti44/rattled/actions/artifacts/18230508377/zip > native.zip
+          gh api repos/bmarti44/rattled/actions/artifacts/18234453172/zip > candidate.zip
+          sha256sum -c - <<'HASHES'
+          9e77ee07506ccbc5d7fe0b48efe302b9d88db44d5f07d80ca5a07bdb9d1d1cd5  native.zip
+          b8ee5d7713aa6da58700d89bb0189c633cfbfd6d9d9ec0b8e0ef6d163e78e867  candidate.zip
+          HASHES
+          unzip -q native.zip -d native
+          unzip -q candidate.zip -d rattle/build
+          cd rattle/build
+          sha256sum whole ../../native/whole
+          for file in whole whole.ordered image; do cmp "$file" "../../native/$file"; done
+          install whole rattle
+          install whole.ordered rattle.ordered
+          if [ -f for-arm64/antt ]; then install for-arm64/antt antt; fi
+      - run: tools/ci/use-antt
+      - run: sudo sysctl kernel.core_pattern=core
+      - name: Check the calibrated test twice with the exact candidate files
+        run: bash trial/confirm-arm-280.sh
+      - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: readings
+          path: |
+            *.txt
+            *.json
+          retention-days: 3
+          if-no-files-found: ignore
