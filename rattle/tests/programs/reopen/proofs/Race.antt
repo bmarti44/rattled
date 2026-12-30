@@ -1,3 +1,4 @@
+-- Changed by the Rattled project to use each system's arguments for opening a file.
 -- With Linux's table of descriptors, the verdict says that a completed write of the byte, to a descriptor of 3 or more,
 -- is to one that was last given to "b". That holds even if "b" gets it before the other thread's `close` of it returns.
 from RattleGenerated.Prelude use ThisTarget
@@ -6,6 +7,7 @@ from Prim.Native.Nat use ℕ, ◌≤◌
 from Prim.Native.String use String
 from Rattle.reopen.contracts use main-guarantee
 from Rattle.reopen.specs use AllExpected, IsExpected
+from Rattle.std.specs.System.Chosen use AT_FDCWD, CREATING
 from Rattle.std.specs.System.Files use WithFiles, is_on
 from Rattle.std.specs.System.Fs.Clauses use IsCreate, IsWrite
 from Rattle.std.specs.Lemmas.Descriptors use in_order
@@ -255,7 +257,7 @@ made name arguments sent result =
     bare (record { name = name; arguments = arguments; sent = sent }) (pos result)
 
 abbrev created : (letter : ℕ) → Exchange
-created letter = made "openat" [ 0xffffff9c, 0x80341, 0x1b6 ] [ [ letter, 0 ] ] 3
+created letter = made "openat" [ AT_FDCWD, CREATING, 0x1b6 ] [ [ letter, 0 ] ] 3
 
 abbrev written : Exchange
 written = made "write" [ 3, 1 ] [ [ 120 ] ] 1
