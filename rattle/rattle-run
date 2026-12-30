@@ -348,9 +348,11 @@ above() {
 
 # enter FOLDER: goes there, if it and the one around it are no links, the user's own and closed to all others. On Linux the
 # mode shows that for access lists too. On a Mac /bin/ls prints one line per entry, but Homebrew's ls has no -e.
+# A default access list on the home folder can take the place of the umask. Ask for 700 on both new
+# folders explicitly. Leave the rights of any existing folder alone and check them in either case.
 # Once inside, enter leaves a mark and updates the folder's modification time.
 enter() {
-  [ ! -L "${1%/*}" ] && [ ! -L "$1" ] && (umask 077 && mkdir -p "$1") && cd -P "$1" &&
+  [ ! -L "${1%/*}" ] && [ ! -L "$1" ] && (umask 077 && mkdir -p -m 700 "${1%/*}" "$1") && cd -P "$1" &&
     [ "$(find .. . -prune -type d -user "$(id -u)" -perm 700 | wc -l)" -eq 2 ] &&
     { [ "$(uname)" != Darwin ] || [ "$(/bin/ls -lde .. . | wc -l)" -eq 2 ]; } || return
   [ -e made-by-rattle-run ] || echo 'rattle-run deletes this folder when it was not used for two weeks.' > made-by-rattle-run || true
