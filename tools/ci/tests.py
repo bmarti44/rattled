@@ -210,7 +210,7 @@ def results(events, targets, ended):
                     if stack and "stack" not in each:
                         # Show the first overflow. Keep every failure in the combined log.
                         each["stack"] = head + stack_report(stack, 25 - len(head), 5)
-                    each["log"] = before + head + (stack or lines[-40:])
+                    each["log"] = before + head + (stack if len(stack) > 40 else lines[-40:])
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
             found[f"the build of {label}"] = {"status": "FAILED", "log": lines_of(action.get("stderr"))[:40]}
@@ -227,7 +227,9 @@ def stack_report(lines, limit, tail, *, keep_later=False):
         elif lines[start] == note and end is not None:
             # Another failure after the stack belongs in the saved log. The short
             # preview always ends with the reason the stack was too large.
-            later = lines[max(end, len(lines) - 40) :] if keep_later else []
+            # Leave at least the usual tail, then use the space a short stack leaves.
+            room = max(40, limit - (end - start))
+            later = lines[max(end, len(lines) - room) :] if keep_later else []
             limit -= len(later)
             if end - start <= limit:
                 return lines[start:end] + later
