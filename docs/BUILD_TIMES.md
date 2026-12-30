@@ -150,13 +150,13 @@ The 20-minute goal applies to the full run. The release has additional work, inc
 
 The first ordinary run spent 14,534 sampled processor-seconds on `core.theorem` and 13,620 on `std.theorem` across parts. Together they account for 28% of the 101,443 seconds sampled in theorem actions. Those counts exclude proofs run inside tests. [Time the individual phases](#where-a-proof-spends-its-time) before deciding which pass to change.
 
-**How much work fits in 20 minutes?** At the measured processor speeds the two sets took 55.2 and 55.4 processor-hours. Even with perfect balance over 21 four-core machines, that takes about 39½ minutes. Twenty minutes holds 28 processor-hours. Keeping the same machines calls for saving roughly half the work in those jobs alone. A compiler change can invalidate all the earlier proofs.
+**How much work fits in 20 minutes?** At the measured processor speeds the two sets took 55.2 and 55.4 processor-hours. Even with perfect balance over 21 four-core machines, that takes about 39½ minutes. Twenty minutes holds 28 processor-hours on those 21 machines. The 17-part layout has room for 22 hours 40 minutes of processor time in that window. Measure its total work again, since some crates move from two jobs to one. A compiler change can invalidate all the earlier proofs.
 
 In those 21-part runs, even subtracting the measured time for contracts, typing and theorems, the remaining work in parts 4, 7 and 21 would take at least 43, 38 and 27 minutes respectively on four cores in both runs. Balance the variants and the tests by measured cost. Compare total processor time too, since splitting a group can repeat the builds it needs.
 
 **Time waiting for a runner.** Follow the compiler, the last part and the final result in the two runs above. From each job's creation to its start those three waits added up to 14 min 40 s and 20 min 27 s. In a [repeat during the release checks](https://github.com/bmarti44/rattled/actions/runs/52729479256) on December 30, twelve parts were still queued after 163 minutes. That wait overlaps work in other jobs. Record both the waits and the work before attributing improvements to a cache.
 
-**Selected compiler proofs.** In [a cold trial](https://github.com/bmarti44/rattled/actions/runs/52720686028), 204 proof files common to parts 2 and 12 agreed byte for byte. Ranking by sampled processor time per compressed byte selected 80 of 212 compiler theorems in 1.25 GB. They accounted for 17,818 of 18,743 processor-seconds in the sample. [Restoring the selection](#compiler-theorems-on-x86-64) saved 102 min 41 s in part 2 and 39 min 06 s in part 12. The release repeats the proofs from scratch.
+**Selected compiler proofs.** In [a cold trial](https://github.com/bmarti44/rattled/actions/runs/52720686028), 204 proof files common to parts 2 and 12 agreed byte for byte. Ranking by sampled processor time per compressed byte selected 80 of 212 compiler theorems in 1.25 GB. They accounted for 17,818 of 18,743 processor-seconds in the sample. The [runs with that selection](#compiler-theorems-on-x86-64) finished 102 min 41 s sooner in part 2 and 39 min 06 s sooner in part 12. Part 2 used different processor models, so the comparison includes their speed difference. The release repeats the proofs from scratch.
 
 ## Sharing the library between test jobs
 
@@ -242,6 +242,19 @@ Timing is off by default. The option sets `RATTLED_PROOF_TIMES=1` for proof acti
 - `theorem.tests` looks for test code. `theorem.check` checks the program. `theorem.typed` prepares typed bodies again for the proof. `theorem.prove` includes AnTT. The reader sums elapsed times across actions and shows the slowest crate in each phase. Actions can run together. Use the job clock for the time you waited.
 - AnTT reports up to eight slow modules and eight slow declarations per completed proof check. The reader shows the ten slowest reported entries of each kind and the fraction of declarations reused. The timer stops before ranking and writing this report. The enclosing compiler phase includes that overhead. The first check of a held library excludes preload. The separate load to describe axioms has no AnTT row. The counts include reports from abandoned attempts and modules it opened but did not need. Loading a reused declaration can take both elaboration and kernel time. Worker times overlap and a module includes its declarations. On reuse, the first declaration of a group can carry the time to load the whole group. Do not add these times to the compiler's or read them as CPU time.
 - Compare changes on the same machine with the same inputs. Check the results and hashes alongside the times.
+
+### What the first four theorems cost
+
+[The first trial](https://github.com/bmarti44/rattled/actions/runs/52765203935) ran with four processors and `--define=checked=off`. The build with timings took 21 min 42 s. The next build, without timings, took 20 min 56 s. All 424 recorded file hashes agreed. The second build could share earlier work outside the timed actions. One pair of runs cannot isolate the cost of timing.
+
+| Crate | Prepare typed bodies | Prove | Of that, AnTT | Elaboration on workers | Kernel on workers |
+|---|---:|---:|---:|---:|---:|
+| `simplify` | 0.26 s | 391.36 s | 320.33 s | 741.55 s | 238.63 s |
+| `resolve` | 0.49 s | 295.26 s | 245.11 s | 543.55 s | 222.27 s |
+| `core` | 0.25 s | 185.83 s | 153.12 s | 240.31 s | 175.32 s |
+| `std` | 0.25 s | 183.53 s | 148.48 s | 240.61 s | 149.87 s |
+
+For these four theorems, AnTT took 867 of the 1,056 seconds summed over `theorem.prove`. Preparing typed bodies again took 1.25 seconds in all. Elaboration accounted for 69% of the two worker columns. These workers ran together. In `simplify`, the slowest reported declaration was [`values-known-product-overflow_sub-zeros`](../rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers/Values/Known/Product.antt). Elaboration took 9.77 seconds and kernel admission about one millisecond. Measure the individual proof attempts there before changing the tactic order.
 
 ## Earlier comparison of 0.1.0 and Blood 0.0.25
 
