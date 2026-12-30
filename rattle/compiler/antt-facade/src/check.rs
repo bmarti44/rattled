@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
-// A process can hold what its checks load.
+// A process can hold what its checks load. Timings are optional diagnostics.
 
 //! Runs antt on a project.
 
@@ -11,6 +11,7 @@ pub(crate) mod hashed;
 pub(crate) mod held;
 mod in_place;
 mod renames;
+mod times;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -296,7 +297,11 @@ impl Run {
 
     fn end(&self, begun: Begun) -> Result<Attempt, Vec<Error>> {
         let Begun { mut attempt, roots, mut resolver, options } = begun;
+        let timing = times::start();
         let checked = check_modules(&roots, &mut resolver, options);
+        if let (Some(began), Ok(done)) = (timing, &checked) {
+            times::report(began, done, self.threads);
+        }
         drop(resolver);
         attempt.checked = FreedAside(Some(checked.map_err(|it| fail(it.to_string()))?));
         self.noted(attempt)
