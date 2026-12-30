@@ -1655,7 +1655,7 @@ esac
             about = {"digest": digest, "expired": False, "size_in_bytes": len(content) + number, "workflow_run": run}
             kept.insert(0, ({"id": len(kept), **about}, content))
 
-        def trial(number, taken=(), made=(), silent=""):
+        def trial(number, taken=(), made=(), silent="", saves=None):
             """One trial with the same compiler, whose Bazel takes or makes these steps. GitHub may not answer some requests."""
             with tempfile.TemporaryDirectory() as folder:
                 rattle, output, summary = (Path(folder, it) for it in ("rattle", "output", "summary"))
@@ -1682,8 +1682,10 @@ esac
                             record.mkdir(parents=True)
                             (record / f"{key}.{word}").write_text(f"{step} of {number}")
                     kept_proofs.pack(rattle)
-                self.assertEqual(output.exists() and output.read_text(), bool(made) and f"name={name}\n")
-                if made:
+                if saves is None:
+                    saves = bool(made)
+                self.assertEqual(output.exists() and output.read_text(), saves and f"name={name}\n")
+                if saves:
                     keep(number, (rattle / "build/checked-proofs/checked.tar.zst").read_bytes())
                 return there, summary.read_text()
 
@@ -1764,6 +1766,27 @@ esac
                 there, said = trial(4)
                 self.assertEqual(there.keys(), found)
                 self.assertIn(f"Fetched {len(found)} kept proofs for this compiler: {fetched} artifacts, ", said)
+
+        # A large compiler crate takes its theorem alone, and the report must distinguish it from the library.
+        kept.clear()
+        theorem = "compiler/resolve/resolve.theorem"
+        trial(1, made=[(first, core), (second, theorem)])
+        there, said = trial(2, taken=[(second, theorem)])
+        self.assertEqual(there, {first: f"{core} of 1", second: f"{theorem} of 1"})
+        self.assertIn(f"- from run 1 at commit1: {theorem}\n", said)
+        with zipfile.ZipFile(io.BytesIO(kept[0][1])) as file:
+            size = file.getinfo("checked.tar.zst").file_size
+        # The new entries mustn't make a trial lose the library if together they are too large.
+        kept.clear()
+        with mock.patch.object(kept_proofs, "MOST_PACKED", size - 1):
+            _, said = trial(1, made=[(first, core), (second, theorem)])
+            self.assertIn("Keeping just the logic and library", said)
+            self.assertEqual(trial(2)[0], {first: f"{core} of 1"})
+        with mock.patch.object(kept_proofs, "MOST_PACKED", 0):
+            for steps in ([(second, theorem)], [(first, core)], [(first, core), (second, theorem)]):
+                _, said = trial(3, made=steps, saves=False)
+                self.assertIn("Keeping none", said)
+        self.assertEqual(len(kept), 1)
 
     def test_only_trials_take_kept_proofs(self):
         root = CI.parents[1]
