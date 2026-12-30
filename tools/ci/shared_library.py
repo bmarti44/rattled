@@ -206,6 +206,7 @@ def compare(folder):
     """A failure may itself be due to a bad copy. Look for disagreements even if another report is missing."""
     folder = Path(folder)
     reports, errors, partial = {}, [], set()
+    maker_error = None
     # A complete report takes precedence for comparisons. A duplicate still fails the run.
     files = sorted(folder.glob("library-*.json"), key=lambda f: (f.name.endswith("-partial.json"), f.name))
     for file in files:
@@ -234,13 +235,13 @@ def compare(folder):
             reports[part] = steps
         except (OSError, ValueError) as why:
             if file.name in (f"library-{MAKER}.json", f"library-{MAKER}-partial.json") and MAKER not in reports:
-                errors.insert(0, ValueError(f"couldn't read {file.name}: {why}"))
-            else:
-                errors.append(why)
+                maker_error = maker_error or ValueError(f"couldn't read {file.name}: {why}")
+            errors.append(why)
     if not (made := reports.get(MAKER)):
         why = "no fresh library to compare with"
         if errors:
-            raise ValueError(f"{why}: {errors[0]}") from errors[0]
+            first = maker_error or errors[0]
+            raise ValueError(f"{why}: {first}") from first
         raise ValueError(why)
     times = 0
     for part, taken in reports.items():
