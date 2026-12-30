@@ -111,8 +111,7 @@ jobs:
 
       - name: Get proof steps that earlier trials kept
         id: kept
-        # With the first option nothing would read them, unless a later one takes that back.
-        if: ${{ !contains(inputs.targets, '--define=checked=off') || contains(inputs.targets, '--define=checked=keep') }}
+        # kept_proofs.py follows the last --define=checked=... option.
         env:
           GH_TOKEN: ${{ github.token }}
           TARGETS: ${{ inputs.targets }}
