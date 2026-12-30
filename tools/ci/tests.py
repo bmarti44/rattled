@@ -164,18 +164,28 @@ def apart(needed, parts):
 def part_of(weights, alone, part, parts):
     """The labels of one part. Each set in `alone` is one, and the rest is shared out over the parts after those.
 
-    They are about as heavy as each other, and none cuts a folder in two.
+    Folders stay together. Group the shorter parts of the ordinary run that prove many of the same crates.
     """
+    if not 1 <= part <= parts:
+        raise SystemExit(f"error: part {part} is outside 1 to {parts}")
     shared = parts - len(alone)
     if shared < 1:
         raise SystemExit(f"error: {parts} parts are too few, since {len(alone)} go to what takes a machine of its own")
     if part <= len(alone):
         return sorted(alone[part - 1].difference(*alone[part:]))
+    index = part - len(alone) - 1
+    low, high = index, index + 1
+    if parts == 17 and len(alone) == 8:
+        # Keep the first thirteen parts as in the 21-part run. Of the old parts,
+        # put 14 to 16 together, 17 with 18, 19 with 20, and leave 21 on its own.
+        edges = (0, 1, 2, 3, 4, 5, 8, 10, 12, 13)
+        low, high, shared = edges[index], edges[index + 1], edges[-1]
+
     rest = sorted(weights.keys() - set().union(*alone))
     total, before, chosen = sum(weights[label] for label in rest), 0, []
     for _, folder in groupby(rest, key=lambda label: label.split(":")[0]):
         labels = list(folder)
-        if before * shared // total == part - len(alone) - 1:
+        if low <= before * shared // total < high:
             chosen += labels
         before += sum(weights[label] for label in labels)
     return chosen
