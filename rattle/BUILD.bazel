@@ -47,3 +47,13 @@ filegroup(
     ),
     visibility = ["//visibility:public"],
 )
+
+# The tests can compare an earlier set of compiler theorems with fresh copies.
+filegroup(
+    name = "compiler_theorems",
+    srcs = glob(
+        ["build/compiler-theorems/*.tar"],
+        allow_empty = True,
+    ),
+    visibility = ["//visibility:public"],
+)

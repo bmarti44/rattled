@@ -551,6 +551,37 @@ exit "$4"
                     else:
                         self.assertFalse({"share", "keep", "take", "targets"}.intersection(choices))
 
+    def test_compiler_theorems_only_in_a_numbered_part_without_module_consumers(self):
+        normal = "//compiler/cli/rattle:rattle"
+        rules = {
+            name: {"name": name, "ruleClass": "sh_test", "attribute": []}
+            for name in {*upstream.COMPILERS, *upstream.LONG, *upstream.NEED_MODULES}
+        }
+        for requested in ("compiler", "compiler+share"):
+            flag = "--define=checked=" + requested
+            for args in [(1, 1, flag), ("first", 21, flag), (1, 1, flag, normal), ("rest", 1, flag, normal)]:
+                self.assertIn("numbered part", upstream.main(*args))
+            for label in (*upstream.NEED_MODULES, normal):
+                with (
+                    self.subTest(label=label, flag=flag),
+                    mock.patch.multiple(
+                        upstream,
+                        RATTLE=self.rattle,
+                        features=set,
+                        all_targets=lambda _: rules,
+                        users=lambda _: {},
+                        part_of=mock.Mock(return_value=[label]),
+                    ),
+                    mock.patch.object(upstream.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
+                    mock.patch.object(upstream.proof_costs, "Watch", side_effect=RuntimeError("unused")),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    upstream.main(2, 21, flag)
+                    self.assertEqual(
+                        [word for word in run.call_args.args[0] if word.startswith("--define=checked=")],
+                        [flag] if label == normal else ["--define=checked=off"],
+                    )
+
     def test_restarting_a_job_replaces_its_own_outputs(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
         for name in ("compiler", "part-1", "part-${{ matrix.part }}"):

@@ -373,6 +373,9 @@ def main(part, parts, *words):
         return "error: main's compiler checks only the targets that you name"
     # `take` leaves no record of which proofs came from another run. The author's report needs that record.
     mode = next((word for word in reversed(options) if word.startswith("--define=checked=")), None)
+    compiler_modes = ("--define=checked=compiler", "--define=checked=compiler+share")
+    if mode in compiler_modes and (named or part in ("first", "rest") or parts in (1, "1")):
+        return "error: earlier compiler theorems need a numbered part of a full run"
     if os.environ.get("CHECKED_BY") and mode == "--define=checked=take":
         return "error: --checked-by=main needs a record of reused proofs. Use --define=checked=keep or --define=checked=off"
     if os.environ.get("CHECKED_BY") and any(word.partition("=")[0] == "--output_groups" for word in options):
@@ -430,7 +433,13 @@ def main(part, parts, *words):
     has_proofs = named and part != "rest" and (RATTLE / "build/checked").exists()  # as kept_proofs.py makes it
     if not NEED_MODULES.isdisjoint(targets):
         has_proofs = False
-        if mode in ("--define=checked=keep", "--define=checked=take", "--define=checked=share", "--define=checked=targets"):
+        if mode in (
+            "--define=checked=keep",
+            "--define=checked=take",
+            "--define=checked=share",
+            "--define=checked=targets",
+            *compiler_modes,
+        ):
             print("Checking the library here for a test that needs its .oantt files")
             options = [option for option in options if not option.startswith("--define=checked=")]
             mode = "--define=checked=off"
