@@ -100,7 +100,7 @@ class Watch:
             totals = [(seconds, kind) for kind, (_, seconds) in content["kinds"].items() if seconds is not None]
             if totals:
                 most = sorted(totals, reverse=True)[:5]
-                print("Where Bazel counted the most processor seconds (steps overlap)")
+                print("Highest totals among the kinds of steps for which Bazel reported processor seconds (steps overlap)")
                 for seconds, kind in most:
                     print(f"  {kind} {seconds:.1f} s")
             print(
