@@ -28,6 +28,7 @@ rattle_binary(
         "//compiler/backend/codegen",
         "//compiler/backend/object",
         "//compiler/backend/runtime",
+        "//compiler/backend/x86/assembler",
         "//compiler/base",
         "//compiler/cli",
         "//compiler/cli/executable:executable_file",
