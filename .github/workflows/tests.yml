@@ -1,5 +1,5 @@
 # Runs upstream's Bazel tests with the commit's own compiler, and builds all else that `bazel test`
-# would, since that checks proofs too: everything on 21 machines, or the named targets on one, in the
+# would, since that checks proofs too: everything on 17 machines, or the named targets on one, in the
 # job `trial`. It records a result for each. All use one build of the compiler. With everything, the build of the
 # processor's model, the check of the reference and the reference's tests run too, the proofs of ARM64's
 # crates, of macOS's std and of the small compilers for ARM64 Linux and macOS, and AnTT's own gate if
@@ -365,7 +365,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]') }}
+        part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]') }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

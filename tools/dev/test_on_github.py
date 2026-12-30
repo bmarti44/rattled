@@ -76,7 +76,7 @@ class OnGithub(unittest.TestCase):
         needed = {compiler: {compiler, f"{compiler}_verdict_test"} for compiler in upstream.COMPILERS}
         weights = WEIGHTS | dict.fromkeys(chain(upstream.LONG, [upstream.NAMES], *needed.values()), 60)
         self.assertEqual(upstream.part_of(weights, upstream.apart(needed, 1), 1, 1), sorted(weights))
-        for parts in (21, 40):
+        for parts in (17, 21, 40):
             alone = upstream.apart(needed, parts)
             found = [upstream.part_of(weights, alone, part, parts) for part in range(1, parts + 1)]
             self.assertEqual(sorted(chain(*found)), sorted(weights))
@@ -85,6 +85,20 @@ class OnGithub(unittest.TestCase):
             )
             self.assertIn(sorted([upstream.NAMES, upstream.OTHER_MODULE]), found)
             self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
+
+    def test_the_shared_parts_cover_exactly_the_same_folders(self):
+        alone = [{f"//alone:{n}"} for n in range(8)]
+        for count in (0, 7, 433):
+            weights = {f"//p{i // 3:03}:{i}": 1 + (i * i % 19) for i in range(count)}
+            weights.update(dict.fromkeys(chain(*alone), 60))
+            old = [upstream.part_of(weights, alone, n, 21) for n in range(1, 22)]
+            new = [upstream.part_of(weights, alone, n, 17) for n in range(1, 18)]
+            self.assertEqual(new[:13], old[:13])
+            self.assertEqual(new[13], old[13] + old[14] + old[15])
+            self.assertEqual(new[14], old[16] + old[17])
+            self.assertEqual(new[15], old[18] + old[19])
+            self.assertEqual(new[16], old[20])
+            self.assertEqual(sorted(chain(*new)), sorted(weights))
 
     def test_two_machines_share_variants_and_run_all_other_targets_once(self):
         self.addCleanup(os.chdir, os.getcwd())
@@ -108,8 +122,8 @@ class OnGithub(unittest.TestCase):
             mock.patch.object(upstream.proof_costs, "Watch", return_value=None),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            for part in range(1, 22):
-                self.assertFalse(upstream.main(str(part), "21"))
+            for part in range(1, 18):
+                self.assertFalse(upstream.main(str(part), "17"))
         self.assertEqual(sorted(chain.from_iterable(labels for labels, _ in runs)), sorted([*rules, variants]))
         self.assertEqual(
             [(labels, options) for labels, options in runs if options],
