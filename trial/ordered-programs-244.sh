@@ -24,7 +24,7 @@ about=(v.RATTLE / "targets" / target / "verdict.txt").read_text()
 def options(key):
     return re.search("^"+key+": (.*)$",about,re.MULTILINE)[1].split()
 base=options("options")+["--define=checked=off"]
-ordered=base+options("options with ordered loads")
+ordered=base+options("options with ordered loads")+["--jobs=2"]
 _,_,_,asked,wrong=v.listed(target)
 if wrong:v.fail(str(wrong))
 assert target in v.said(v.COMPILER,"--version")

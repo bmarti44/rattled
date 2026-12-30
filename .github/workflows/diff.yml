@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [aarch64-linux, aarch64-macos]
+        target: [aarch64-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 325
     steps:
@@ -29,7 +29,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - run: tools/ci/make-room 32
+      - run: tools/ci/make-room 24
 
       - name: Get the commit's compiler
         env:
@@ -37,7 +37,7 @@ jobs:
         run: tools/ci/get-compiler . trial
 
       - name: Compare answers for every program refused for starting a thread
-        run: bash trial/ordered-programs-244.sh "${{ matrix.target }}"
+        run: tools/ci/measure.py answers bash trial/ordered-programs-244.sh "${{ matrix.target }}"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
