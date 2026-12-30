@@ -1,15 +1,11 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Compare proof alternatives on one ordinary runner.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
+  actions: read # to take a compiler that an earlier run built
   contents: read
 
 defaults:
@@ -17,36 +13,40 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  proofs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 345
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 3
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 32
 
-      - name: Get their compilers
+      - name: Get the commit's compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+        run: tools/ci/get-compiler . trial
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - name: Separate the time spent preparing and checking the parts of four crates
+        run: bash trial/job.sh timed
+      - name: Keep the measurements for timed
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: difference
-          path: difference
+          name: trial-359-timed
+          path: times/timed
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Recheck without tracing and compare proof and contract bytes
+        run: bash trial/job.sh quiet
+      - name: Keep the measurements for quiet
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: trial-359-quiet
+          path: times/quiet
+          retention-days: 7
+          if-no-files-found: ignore

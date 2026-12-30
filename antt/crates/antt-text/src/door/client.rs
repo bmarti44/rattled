@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to time the transfer of a part in a trial.
 
 //! The elaborator's end.
 
@@ -17,6 +18,8 @@ use antt_terms::trace::ReadKind;
 use antt_terms::trust::Admission;
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
+
+pub mod trial;
 
 struct Connection {
     door: Box<dyn Door>,
@@ -148,7 +151,11 @@ impl<K: Kernel + ?Sized> Client<K> {
         (c.w.holds, c.w.alone) = (false, false);
         put(&mut c.w.out, steps);
         put(&mut c.w.out, bytes);
+        let started = trial::active().then(std::time::Instant::now);
         write(&mut c.w);
+        if let Some(start) = started {
+            trial::written(start);
+        }
         c
     }
 
@@ -157,7 +164,11 @@ impl<K: Kernel + ?Sized> Client<K> {
         c.answer.clear();
         let mut fresh = c.w.alone.then(|| self.kernel.connect());
         let door = fresh.as_mut().unwrap_or(&mut c.door);
+        let started = trial::active().then(std::time::Instant::now);
         let whole = door.exchange(&c.w.out, over.stack().floor(), &mut c.answer);
+        if let Some(start) = started {
+            trial::exchanged(start, checks, c.w.out.len(), c.answer.len());
+        }
         if !whole && c.answer == b"the kernel has no room left" {
             return at_a_limit(Resource::Memory, Vec::new(), TaskCost::default());
         }

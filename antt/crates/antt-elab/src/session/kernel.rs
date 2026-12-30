@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to time the fast kernel for one trial.
 
 //! The kernel whose word counts (`docs/kernel/judge.md`).
 
@@ -9,6 +10,8 @@ use antt_terms::store::Limits;
 use antt_terms::trust::TrustedAdmission;
 use antt_terms::{Globals, StackBudget};
 use antt_text::door::{Door, Kernel, client::Client};
+
+pub mod trial;
 
 pub struct Judge<T>(T);
 
@@ -20,7 +23,16 @@ impl Kernel for Judge<antt_judge::Kernel> {
 
 impl Door for Judge<antt_judge::Door> {
     fn exchange(&mut self, frame: &[u8], floor: usize, answer: &mut Vec<u8>) -> bool {
-        self.0.exchange(frame, floor, answer)
+        use antt_text::door::client::trial as wire_times;
+        if !wire_times::active() {
+            return self.0.exchange(frame, floor, answer);
+        }
+        let mut counts = [0; 3];
+        let whole = self
+            .0
+            .exchange_measured(frame, floor, answer, Some(&mut counts));
+        wire_times::judge(counts);
+        whole
     }
 }
 

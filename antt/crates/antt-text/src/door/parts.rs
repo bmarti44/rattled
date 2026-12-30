@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to time the transfer of a part in a trial.
 
 //! A part that stands alone, read into the session's own terms: its ids are the session's.
 
@@ -36,6 +37,7 @@ pub fn read<'a>(
     shares: Option<(&mut Shares, [bool; 2])>,
     nodes: &mut Vec<TmId>,
 ) -> Option<Part<'a>> {
+    let _reading = super::client::trial::Reading::begin();
     let (shares, how) = shares.unzip();
     let mut r = Reader {
         bytes: Bytes(bytes),

@@ -1,7 +1,7 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Report what AnTT already counted, once per attempt. Durations from concurrent
+//! Report AnTT work and part timings once per attempt. Durations from concurrent
 //! workers overlap. Never use them to decide what to admit or what to keep.
 
 use std::io::Write;
@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use antt_elab::session::LibraryChecked;
 use antt_elab::session::ModuleReport;
+use antt_elab::session::kernel::trial;
 
 const KEEP: usize = 8;
 
@@ -83,10 +84,10 @@ fn label(name: &str) -> String {
         .collect()
 }
 
-pub(super) fn start() -> Option<Instant> {
+pub(super) fn start() -> Option<(Instant, trial::Check)> {
     std::env::var_os("RATTLED_PROOF_TIMES")
         .is_some_and(|v| v == "1")
-        .then(Instant::now)
+        .then(|| (Instant::now(), trial::Check::begin()))
 }
 
 fn work_in<'a>(
@@ -117,7 +118,11 @@ fn work_in<'a>(
     (total, modules, declarations)
 }
 
-pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
+pub(super) fn report(
+    (began, check): (Instant, trial::Check),
+    checked: &LibraryChecked,
+    threads: usize,
+) {
     let elapsed = began.elapsed().as_micros();
     let first = checked
         .first_attempt
@@ -132,6 +137,18 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
         "antt-time-v1 {pid} check {threads} {elapsed} {} {} {} {}",
         total.count, total.reused, total.elab, total.kernel
     );
+    // Keep the rows together. Sandboxes can reuse process IDs between actions.
+    if let Some(rows) = check.rows() {
+        for (kind, row) in trial::KINDS.into_iter().zip(rows) {
+            let _ = write!(out, "antt-parts-v1 {pid} {kind}");
+            for value in row {
+                let _ = write!(out, " {value}");
+            }
+            let _ = writeln!(out);
+        }
+    } else {
+        let _ = writeln!(out, "antt-parts-v1 {pid} unavailable");
+    }
     let _ = modules.write(&mut out, pid, "module");
     let _ = declarations.write(&mut out, pid, "declaration");
     let _ = std::io::stderr().write_all(&out);

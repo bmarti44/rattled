@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project for a trial timing each kind of part.
 // Changed by the Rattled project: a host can ask which calls choose a value.
 
 //! The core in the session: what it is asked, its door to the kernel, and what the session makes of its answer.
@@ -452,6 +453,7 @@ impl Elaborating {
     }
 
     pub(super) fn put(&mut self, part: &Part) -> Answer {
+        let timing = kernel::trial::measure();
         let began = std::time::Instant::now();
         let (mut cost, mut nodes) = (TaskCost::default(), Vec::new());
         // (the arena can fill wherever terms are made for the part)
@@ -499,7 +501,11 @@ impl Elaborating {
             What::Def(Role::Projection | Role::Derived) => self.door.generated += cost.steps,
             _ => self.door.took = self.door.took.and(&cost),
         }
-        let micros = began.elapsed().as_micros() as u64;
+        let elapsed = began.elapsed();
+        let micros = elapsed.as_micros() as u64;
+        if let Some(timing) = timing {
+            kernel::trial::record(timing, part, nodes.len(), elapsed);
+        }
         self.door.micros += micros;
         let its = |it: &&mut (String, _, _)| {
             (part.name.strip_prefix(&it.0))

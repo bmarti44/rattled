@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project for a trial measuring frames and tasks.
 
 //! The calls of the wire (docs/kernel/wire.md).
 
@@ -15,6 +16,7 @@ use crate::{bind, check, data, held, kan, text};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::Ordering::{Acquire, Relaxed};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// One for a session. (None: it could not begin, and every frame meets the limit of memory.)
 pub struct Kernel(Option<Arc<Session>>);
@@ -53,6 +55,8 @@ struct Hand {
     own: Box<[u32]>,
     /// the table and the id of the declaration in hand, which is none of its own reads
     declared: Option<(u8, u32)>,
+    /// Nanoseconds loading and checking, and the number of attempts. Only for this exchange.
+    timings: Option<[u64; 3]>,
 }
 
 #[derive(PartialEq)]
@@ -113,7 +117,20 @@ impl Kernel {
 impl Door {
     /// Runs on the caller's thread, and does not go below the address `floor` of its stack (0: no limit).
     /// `false`: the bytes are no frame, or the kernel broke; the door is not used again. It never unwinds.
+    #[inline]
     pub fn exchange(&mut self, frame: &[u8], floor: usize, answer: &mut Vec<u8>) -> bool {
+        self.exchange_measured(frame, floor, answer, None)
+    }
+
+    /// As `exchange`, with optional counters written if a hand answered. Start them at zero.
+    /// Neither the frame nor the answer carries them.
+    pub fn exchange_measured(
+        &mut self,
+        frame: &[u8],
+        floor: usize,
+        answer: &mut Vec<u8>,
+        timings: Option<&mut [u64; 3]>,
+    ) -> bool {
         let Some(session) = self.session.as_deref() else {
             answer.extend([3, Limit::Memory as u8, 0, 0, 0, 0, 0, 0, 0]);
             return true;
@@ -143,7 +160,11 @@ impl Door {
                 answer.extend([3, met as u8, 0, 0, 0, 0, 0, 0, 0]);
                 return Ok(());
             };
+            hand.timings = timings.as_ref().map(|_| [0; 3]);
             let framed = hand.answer(&session.g, told, frame, floor, answer);
+            if let (Some(out), Some(counts)) = (timings, hand.timings.take()) {
+                *out = counts;
+            }
             *last = place(&hand);
             hand.kept = hand.m.with(|m| m.kept());
             let idle = || -> usize {
@@ -240,7 +261,18 @@ impl Hand {
             buf,
             own,
             declared,
+            timings: None,
         })
+    }
+
+    fn timer(&self) -> Option<Instant> {
+        self.timings.as_ref().map(|_| Instant::now())
+    }
+
+    fn loaded(&mut self, started: Option<Instant>) {
+        if let (Some(since), Some([load, ..])) = (started, &mut self.timings) {
+            *load = load.saturating_add(since.elapsed().as_nanos() as u64);
+        }
     }
 
     /// An error: there is no answer.
@@ -337,6 +369,7 @@ impl Hand {
             self.m.with(|m| m.session),
         );
         loop {
+            let started = self.timer();
             for words in [wider, wider.min(ROOMY)] {
                 if words > self.room
                     && let Some(m) = self.m.another(words)
@@ -360,6 +393,10 @@ impl Hand {
                 });
                 said
             });
+            if let (Some(since), Some([_, task, tries])) = (started, &mut self.timings) {
+                *task = task.saturating_add(since.elapsed().as_nanos() as u64);
+                *tries = tries.saturating_add(1);
+            }
             let last = std::mem::replace(&mut wider, (16 * self.room).min(self.most));
             match said {
                 Ok(said) => return Ok(if said? { Said::Yes } else { Said::Differ }),
@@ -420,10 +457,12 @@ impl Hand {
             4 | 20 => {
                 let d = def(r)?;
                 want(g.waits(d), CUT.0)?;
+                let started = self.timer();
                 let mut l = self.draft(g, told, r)?;
                 let root = l.root_number(r)?;
                 let body = l.closed([(root, T)], g.def(d).levels);
                 let (named, kept) = (l.mentions(&[root]), l.kept(&[root], false));
+                self.loaded(started);
                 let mut own = [g.item(d.0).mentions.own(), &named[..]].concat();
                 g.defs_in([g.def(d).ty], &mut own);
                 self.own = own.into();
@@ -447,10 +486,12 @@ impl Hand {
             9 => {
                 let d = def(r)?;
                 want(g.def(d).gift.as_ref().is_some_and(|it| it.checked), CUT.0)?;
+                let started = self.timer();
                 let mut l = self.draft(g, told, r)?;
                 let root = l.root_number(r)?;
                 let body = l.closed([(root, T)], g.def(d).levels);
                 self.own = l.mentions(&[]);
+                self.loaded(started);
                 self.declared = Some(g.outer(ItemId(d.0)));
                 let [body] = body?;
                 let earlier = self.own.iter().all(|&it| it & !MARKS < d.0);
@@ -461,6 +502,7 @@ impl Hand {
                 })
             }
             5 => {
+                let started = self.timer();
                 let mut l = self.draft(g, told, r)?;
                 let first = r.list(|r| g.standing(0, r.u32()?).map(|id| DefId(id.0)).ok_or(CUT))?;
                 let (levels, kind) = (r.texts()?, r.u8()?);
@@ -470,6 +512,7 @@ impl Hand {
                 let [at_a, at_b] = [[K, T], [K, K], [T, T], [K, T]][usize::from(kind)];
                 let terms = l.closed([(c, K), (a, at_a), (b, at_b)], levels);
                 self.own = l.mentions(&[]);
+                self.loaded(started);
                 let [ty, a, b] = terms?;
                 if kind == 3 {
                     want(first.is_empty(), CUT.0)?;
@@ -523,6 +566,7 @@ impl Hand {
         }
         self.declared = Some((table, outer));
         // (no draft: what is derived from a declaration is made of its terms, by any door)
+        let started = self.timer();
         let (id, mut l) = (g.new_id(), self.loader(g, told));
         let item = match table {
             1 => l.data(r, outer, id),
@@ -532,6 +576,7 @@ impl Hand {
         if !trusted || item.is_err() {
             self.own = l.mentions(&[]);
         }
+        self.loaded(started);
         // (what it names stood before the frame was sent, and so has a lower id)
         let item = item?;
         want(trusted || r.0.is_empty(), CUT.0)?;
@@ -668,6 +713,7 @@ impl Hand {
         if !trusted {
             self.buf.pen.begin_draft();
         }
+        let started = self.timer();
         let mut l = self.loader(g, told);
         let item = l.def(r, outer);
         let opening = l.opening.filter(|_| !trusted).map(|it| l.mentions(&it));
@@ -675,6 +721,7 @@ impl Hand {
         if !trusted || item.is_err() {
             self.own = l.mentions(&[]);
         }
+        self.loaded(started);
         let mut item = item?;
         want(trusted || r.0.is_empty(), CUT.0)?;
         let roots = match &mut item.decl {

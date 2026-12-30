@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to compare timed and ordinary replies.
 
 //! The door as a caller meets it: frames written by hand (docs/kernel/wire.md), and what is answered.
 
@@ -1008,4 +1009,38 @@ fn a_numeral_of_thirty_million_bytes_is_read() {
         put(&mut frame, &[0, 0, 0, 0, 1]);
         assert_eq!(caller.send(&frame), due);
     }
+}
+
+#[test]
+fn timing_keeps_the_answer_cost_limits_and_rejection() {
+    // Admit an axiom of type Type 0. Then, in a fresh session, try defining Type 0 by itself.
+    for (body, floor, class) in [(false, 0, 0), (true, 0, 2), (false, usize::MAX, 3)] {
+        let mut frame = Vec::new();
+        put(&mut frame, &[u64::MAX, u64::MAX, 1, 9, 1, 4, 0, 0, 0, 0, 0]);
+        put(&mut frame, if body { &[0, 0, 0] } else { &[1, 0] });
+        let (mut ordinary, mut timed) = (Vec::new(), Vec::new());
+        let mut counts = [0; 3];
+        assert!(
+            Kernel::open()
+                .connect()
+                .exchange(&frame, floor, &mut ordinary)
+        );
+        assert!(Kernel::open().connect().exchange_measured(
+            &frame,
+            floor,
+            &mut timed,
+            Some(&mut counts)
+        ));
+        assert_eq!(ordinary[0], class);
+        assert_eq!(timed, ordinary);
+        assert_eq!(counts[2] > 0, floor == 0);
+    }
+    let (mut ordinary, mut timed) = (Vec::new(), Vec::new());
+    assert!(!Kernel::open().connect().exchange(&[], 0, &mut ordinary));
+    assert!(
+        !Kernel::open()
+            .connect()
+            .exchange_measured(&[], 0, &mut timed, Some(&mut [0; 3]))
+    );
+    assert_eq!(timed, ordinary);
 }
