@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Trial by the Rattled project. Time the work of checking, leaving the answers alone.
 // Changed by the Rattled project: a check can load before it knows its job.
 
 //! The checking loop. It keeps the import graph and the order, chooses the module whose turn comes, and does those steps of a module's task ([`super::task`]) that need the graph or the cache.
@@ -237,7 +238,7 @@ pub(super) async fn elaborate_graph(
         entry_unused: Vec::new(),
         told: 0,
         told_begun: Set::default(),
-        spent: (cache_debug && walks).then(TimeSpent::new),
+        spent: walks.then(TimeSpent::new),
         texts: crate::hash::Texts::default(),
     };
     if it.walks {
@@ -4540,9 +4541,9 @@ impl<'a> Checking<'a, '_> {
         {
             graph.tree.holds_its_rows_to(table, self.resolve);
         }
-        if let Some(spent) = self.spent.take().filter(|_| self.out_of_order) {
+        if let Some(spent) = self.spent.take() {
             crate::report::say(format_args!(
-                "antt: cache: the time of the thread that chooses, and how often it turned to each thing: {}",
+                "COST scheduler {} {}", std::process::id(),
                 spent.said()
             ));
         }

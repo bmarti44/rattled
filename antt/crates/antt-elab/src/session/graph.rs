@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Trial by the Rattled project. Time the work of checking, leaving the answers alone.
 // Changed by the Rattled project: all modules can be handed to the loader at once.
 
 //! The import graph.
@@ -231,7 +232,7 @@ impl TimeSpent {
         self.now_on(SpentOn::Choosing);
         let of = |on: SpentOn| {
             let (time, times) = self.all[on as usize];
-            format!("{:.1} s ({times})", time.as_secs_f64())
+            format!("{:.6} s ({times})", time.as_secs_f64())
         };
         format!(
             "choosing what is next {}, waiting for threads {}, judging and loading files {}, beginning modules {}, closing them {}, their files' lines {}, filing and reporting {}",

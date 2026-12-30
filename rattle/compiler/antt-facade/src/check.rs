@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Trial by the Rattled project. Time the work of checking, leaving the answers alone.
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
 // A process can hold what its checks load.
@@ -110,10 +111,26 @@ impl Leaves {
 /// A check that exports a library, or checks a folder whole, assumes that its interfaces are from one
 /// build. Any other makes sure of that, so only its result stands alone.
 pub fn check(project: Project, cache: &str, threads: usize) -> Report {
-    match held::check((project, PathBuf::from(cache), threads)) {
+    let start = std::time::Instant::now();
+    let before = process_ticks();
+    let result = match held::check((project, PathBuf::from(cache), threads)) {
         Ok(report) => report,
         Err((project, cache, threads)) => report_of(move |stack| run(project, cache, threads, stack)),
-    }
+    };
+    let _ = std::io::Write::write_all(
+        &mut std::io::stderr(),
+        format!("COST facade {} {} {} {} {} {}\n",
+            std::process::id(), start.elapsed().as_micros(), before, process_ticks(), threads, cache).as_bytes(),
+    );
+    result
+}
+
+// The Linux clock ticks for this process including its worker threads.
+fn process_ticks() -> u64 {
+    let text = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    text.rsplit_once(") ").map_or(0, |(_, tail)| {
+        tail.split_whitespace().skip(11).take(2).filter_map(|v| v.parse::<u64>().ok()).sum()
+    })
 }
 
 pub(crate) fn report_of(
@@ -296,7 +313,14 @@ impl Run {
 
     fn end(&self, begun: Begun) -> Result<Attempt, Vec<Error>> {
         let Begun { mut attempt, roots, mut resolver, options } = begun;
+        let start = std::time::Instant::now();
+        let before = process_ticks();
         let checked = check_modules(&roots, &mut resolver, options);
+        let _ = std::io::Write::write_all(
+            &mut std::io::stderr(),
+            format!("COST modules {} {} {} {} {} {}\n",
+                std::process::id(), start.elapsed().as_micros(), before, process_ticks(), roots.len(), self.cache.display()).as_bytes(),
+        );
         drop(resolver);
         attempt.checked = FreedAside(Some(checked.map_err(|it| fail(it.to_string()))?));
         self.noted(attempt)
