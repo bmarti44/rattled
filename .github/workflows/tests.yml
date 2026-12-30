@@ -420,9 +420,24 @@ jobs:
           LIBRARY: ${{ needs.compiler.outputs.library }}
         run: tools/ci/proof-lookup 5m python3 tools/ci/shared_library.py get || test "$?" = 124
 
+      # These six repeat much of part 2's compiler. On a miss only part 2 prepares a new copy.
+      - name: Look for compiler theorems from a full run that reached main
+        id: theorems
+        if: >-
+          ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch'
+              && github.ref_name != 'main' && contains(fromJSON('[1,2,3,9,11,12]'), matrix.part) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.part }}
+        run: |
+          if command -v zstd >/dev/null; then
+            tools/ci/proof-lookup 7m python3 tools/ci/target_proofs.py get x86_64 compiler || test "$?" = 124
+          fi
+
       - name: Test
         id: tested
         env:
+          THEOREMS: ${{ steps.theorems.outcome == 'success' && steps.theorems.outputs.checked }}
           PART: ${{ matrix.part }}
           PARTS: ${{ strategy.job-total }}
           CHECKED: >-
@@ -432,7 +447,12 @@ jobs:
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         run: |
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
-          tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" ${CHECKED:+"--define=checked=$CHECKED"}
+          options=()
+          if [ "$THEOREMS" = compiler ]; then
+            if [ "$CHECKED" = share ]; then CHECKED=compiler+share; else CHECKED=compiler; fi
+            options+=(--cache_test_results=no)
+          fi
+          tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" "${options[@]}" ${CHECKED:+"--define=checked=$CHECKED"}
 
       - name: Record which library steps to compare
         # A test can fail after the library was built. Compare every pair we can still read.
@@ -441,6 +461,23 @@ jobs:
           PART: ${{ matrix.part }}
           TESTED: ${{ steps.tested.outcome }}
         run: python3 tools/ci/shared_library.py collect "$PART" "$TESTED"
+
+      - name: Compare the compiler theorems made again
+        id: compared
+        if: ${{ !cancelled() && steps.theorems.outcome == 'success' && steps.theorems.outputs.checked == 'compiler' }}
+        env:
+          PART: ${{ matrix.part }}
+          TESTED: ${{ steps.tested.outcome }}
+        run: python3 tools/ci/target_proofs.py compare x86_64 compiler "$TESTED"
+
+      - name: Stop reusing earlier results on a disagreement
+        if: ${{ failure() && steps.compared.outcome == 'failure' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: disagreement-x86_64-compiler
+          path: disagreement-x86_64-compiler.txt
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Pack a copy of the fresh library for a future run
         id: packed
@@ -472,6 +509,17 @@ jobs:
             library-*.json
             profile-*.gz
             proofs-*.json.gz
+
+      - name: Keep the selected compiler theorems for the next branch
+        if: ${{ matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name }}
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.compared.outputs.name }}
+          path: rattle/build/target-proofs/*.tar
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
 
       # No contract says which executable a shared step wrote where, so this makes them all again with a step for each.
       - name: Compare shared verdict steps with separate ones

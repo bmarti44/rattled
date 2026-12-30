@@ -405,11 +405,36 @@ class TargetProofs(unittest.TestCase):
             proofs.compare(*T, "success")
         self.assertEqual(self.output.read_text().strip(), "name=" + proofs.name(*T))
 
+    def test_only_six_numbered_parts_try_compiler_theorems_and_compare_them(self):
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        parts = workflow.split("\n  test:\n", 1)[1].split("\n  antt:\n", 1)[0]
+        lookup, test = parts.split("      - name: Test\n", 1)
+        lookup = lookup.split("id: theorems", 1)[1]
+        self.assertIn("!inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch'", lookup)
+        self.assertIn("github.ref_name != 'main' && contains(fromJSON('[1,2,3,9,11,12]'), matrix.part)", lookup)
+        self.assertIn("tools/ci/proof-lookup 7m python3 tools/ci/target_proofs.py get x86_64 compiler", lookup)
+        self.assertIn("steps.theorems.outcome == 'success' && steps.theorems.outputs.checked", test)
+        self.assertIn('if [ "$THEOREMS" = compiler ]; then', test)
+        self.assertIn('if [ "$CHECKED" = share ]; then CHECKED=compiler+share; else CHECKED=compiler; fi', test)
+        self.assertIn("options+=(--cache_test_results=no)", test)
+        comparing, keeping = test.split("      - name: Pack a copy", 1)
+        self.assertIn(
+            "!cancelled() && steps.theorems.outcome == 'success' && steps.theorems.outputs.checked == 'compiler'", comparing
+        )
+        self.assertIn('target_proofs.py compare x86_64 compiler "$TESTED"', comparing)
+        self.assertNotIn("continue-on-error", comparing)
+        self.assertIn("name: disagreement-x86_64-compiler", comparing)
+        self.assertIn("matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name", keeping)
+        self.assertIn("path: rattle/build/target-proofs/*.tar", keeping)
+
     def test_only_the_cross_proof_jobs_can_consume_target_archives(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
         first, _, jobs = workflow.partition("\n  arm64:\n")
         targets, _, last = jobs.partition("\n  all-tests:\n")
-        self.assertNotIn("target_proofs.py", first + last)
+        outside = first.split("\n  test:\n")[0] + first.split("\n  antt:\n")[1] + last
+        self.assertNotIn("target_proofs.py", outside)
+        self.assertEqual(first.count("target_proofs.py"), 2)
+        self.assertNotIn("checked=compiler", outside + targets)
         self.assertNotIn("checked=targets", first + last)
         self.assertIn("actions: read", targets)
         lookup, proving = targets.split("      - name: Prove\n", 1)
