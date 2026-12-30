@@ -161,6 +161,9 @@ pub fn watch(path: &str) {
 
 /// Check the destination before the host clears it. The same directory may have many names.
 pub fn output_problem(output: &str) -> Names {
+    if let Err(why) = folders::base_for(output.as_ref()) {
+        return Names(vec![why.to_string()]);
+    }
     let held = lock(&HELD);
     let Some(held) = held.as_ref() else { return Names(Vec::new()) };
     if let Some(why) = &held.problem {
@@ -588,6 +591,8 @@ impl InACopy {
         // Loading a folder before a job is known requires a lower step's checked files. Without them
         // each copy has to check its own imports, including any in the first step.
         let can_load = project.folders.is_empty() || !project.caches.is_empty();
+        // Even a step with its own axioms can tell the host which imports to load
+        // for the next step. Shape::of leaves the axioms out of that load.
         let tells = !self.from_held && can_load && is_a_crates(&project);
         let outcome = self.outcome.clone();
         report_of(move |stack| {

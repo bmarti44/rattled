@@ -406,6 +406,10 @@ fn main() {
                 let dir = in_temp("").join(std::ffi::OsStr::from_bytes(b"bad-\xff"));
                 std::fs::create_dir(&dir).unwrap();
                 std::env::set_current_dir(&dir).unwrap();
+                let problem = antt_facade::output_problem("result");
+                assert_eq!(problem.count(), 1);
+                assert!(problem.get(0).contains("the working directory is not UTF-8"));
+                assert_eq!(antt_facade::output_problem(&as_text(in_temp("result"))).count(), 0);
                 refused("the working directory is not UTF-8", 0);
                 assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
             }
