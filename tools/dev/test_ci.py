@@ -1409,10 +1409,15 @@ esac
             compiler = inputs("")
             workflow = (CI.parents[1] / ".github/workflows/compiler.yml").read_text(encoding="utf-8")
             paths = workflow.partition("paths: [")[2].partition("]")[0]
-            for name in ("rattle/rattle-run", "rattle/verdict.sh", "rattle/bootstrap/seed"):
-                self.assertIn(f'"!{name}"', paths)
-            self.assertIn('"!rattle/**/tests/**"', paths)
-            self.assertIn('"!rattle/bootstrap/recheck/**"', paths)
+            filters = [entry.strip().strip('"') for entry in paths.split(",")]
+            # The last matching entry wins. Files of the prover can include
+            # Markdown, even though ordinary documentation needs no compiler.
+            for name in ("rattle-run", "verdict.sh", "bootstrap/seed", "**/tests/**", "bootstrap/recheck/**"):
+                self.assertLess(filters.index("rattle/**"), filters.index(f"!rattle/{name}"))
+            self.assertLess(filters.index("antt/**"), filters.index("!**.md"))
+            for subtree in ("crates", "kernels"):
+                for name in ("src", "prelude"):
+                    self.assertLess(filters.index("!**.md"), filters.index(f"antt/{subtree}/**/{name}/**"))
             for name in (
                 "rattle/rattle-run",
                 "rattle/verdict.sh",
