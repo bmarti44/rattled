@@ -2149,6 +2149,8 @@ esac
         x86, arm, mac = b"x86_64-unknown-linux-musl", b"aarch64-unknown-linux-musl", b"aarch64-apple-darwin"
         for machine, part, wanted in (
             ("Linux x86_64", [], [x86, arm]),
+            ("Linux x86_64", ["native"], [x86]),
+            ("Linux x86_64", ["cross"], [x86, arm]),
             ("Linux aarch64", [], [arm, mac]),
             ("Linux aarch64", ["linux"], [arm]),
             ("Linux aarch64", ["finish"], [mac]),
@@ -2163,6 +2165,9 @@ esac
                 self.assertEqual(run(machine, *bad).returncode, 2)
             if machine != "Linux aarch64":
                 for part in ("linux", "finish"):
+                    self.assertEqual(run(machine, "0.3.0", "out", part).returncode, 2)
+            if machine != "Linux x86_64":
+                for part in ("native", "cross"):
                     self.assertEqual(run(machine, "0.3.0", "out", part).returncode, 2)
 
     @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
