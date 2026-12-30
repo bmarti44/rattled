@@ -57,15 +57,33 @@ impl Key {
 
     /// The step folder beside the output would itself change a watched directory.
     /// Compare the directory itself, since the output may name it through a link.
-    pub(super) fn watches_parent(&self, output: &Path) -> bool {
+    fn watches_parent(&self, output: &Path) -> bool {
         // Append before finding the parent, exactly as when creating the step folder.
         let next = super::folders::beside(output, ".session-");
         let Some(parent) = next.parent() else { return false };
         let folder = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
-        let Ok(it) = folder.metadata() else { return false };
+        self.watches(folder)
+    }
+
+    fn watches(&self, path: &Path) -> bool {
+        let Ok(it) = path.metadata() else { return false };
         self.looked.iter().any(|(_, states)| {
             states.iter().any(|(_, [device, inode, _], _)| (*device, *inode) == (it.dev(), it.ino()))
         })
+    }
+
+    /// A watched file may be implicit, such as the list beside a crate's contracts.
+    pub(super) fn check_output(&self, output: &str) -> Result<(), String> {
+        if self.watches_parent(output.as_ref()) {
+            return Err(format!("give an output outside the library folders in place of {output}"));
+        }
+        for ending in ["", ".axioms", ".left_out", ".cache"] {
+            let path = super::folders::beside(output.as_ref(), ending);
+            if self.watches(&path) {
+                return Err(format!("writing {} would overwrite an input", path.display()));
+            }
+        }
+        Ok(())
     }
 
     /// Fails if anything there isn't as it was.
@@ -230,6 +248,27 @@ mod tests {
         for output in ["logic/out", "logic/part/out", "other/out", "logic/", "logic/part///", "other/"] {
             assert!(key.watches_parent(&folder.join(output)));
         }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_list_beside_the_result_can_also_name_a_watched_file() {
+        let folder = std::env::temp_dir().join(format!("antt-lists-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let list = folder.join("contracts.below");
+        std::fs::write(&list, "original").unwrap();
+        let mut key = Key::default();
+        key.add(&list).unwrap();
+        assert!(key.check_output(list.to_str().unwrap()).is_err());
+        let output = folder.join("result");
+        let name = output.to_str().unwrap();
+        for suffix in [".axioms", ".left_out", ".cache"] {
+            let alias = crate::check::held::folders::beside(&output, suffix);
+            std::fs::hard_link(&list, &alias).unwrap();
+            assert!(key.check_output(name).is_err());
+            std::fs::remove_file(alias).unwrap();
+        }
+        assert_eq!(key.check_output(name), Ok(()));
         std::fs::remove_dir_all(folder).unwrap();
     }
 

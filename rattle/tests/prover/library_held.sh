@@ -218,6 +218,14 @@ for place in alias beside; do
   done
 done
 
+edit='an output that would overwrite the list beside the contracts'
+old="$work/release/core.contracts.below"
+if "$RATTLE" "${theorem[@]}" --incremental --holds-library --output "$old" < /dev/null > "$work/said" 2> "$work/errors"; then
+  wrong 'accepted a result in place of a library input'
+fi
+grep -Fq 'would overwrite an input' "$work/errors" || { cat "$work/errors"; wrong 'wrong reason'; }
+cmp "$old" "$made/core.contracts.below" || wrong 'the list is gone'
+
 edit='a report that cannot be written'
 command=("$RATTLE" "${theorem[@]}" --incremental --holds-library --output "$work/unsaid")
 fails "${command[@]}" < /dev/null > /dev/full || wrong 'it passed'
