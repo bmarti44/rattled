@@ -528,6 +528,7 @@ fn check_anew(
 /// crate itself.
 #[derive(Drop)]
 struct Kept {
+    serving: Option<(String, bool)>,
     prover: Prover,
     known: KnownLogic,
     below: Below,
@@ -580,6 +581,7 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     pool.dismiss_workers();
     begun.before_serving();
     let kept = Kept {
+        serving: Some((String::from(arguments.output), !arguments.is_trial || arguments.explains)),
         prover,
         known,
         below,
@@ -588,15 +590,13 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     };
     *KEPT.lock() = Some((kept, begun));
 
-    let output = String::from(arguments.output);
-    let writes_output = !arguments.is_trial || arguments.explains;
     // antt used to start this thread itself. Allow its usual 1 GiB of address space for
     // the checker in addition to the compiler's stack. A step still has a worker's stack.
     let thread = Builder::new().stack_size((1 << 30) + limits::WORKER_STACK_BYTES).spawn(
-        move ||
+        ||
             panics_only_if { AnttMayPanic }
         {
-            let result = steps(&output, writes_output);
+            let result = steps();
             antt::stop_serving();
             result
         },
@@ -616,12 +616,23 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
 /// The second result says whether a theorem was written but its answer never reached the caller.
 #[unconfined]
-fn steps(output: &str, writes_output: bool) -> (Result<(), String>, bool)
+fn steps() -> (Result<(), String>, bool)
     panics_only_if { AnttMayPanic }
 {
+    // Take the output name once. A copy must never inherit a locked mutex.
+    let serving = {
+        let mut slot = KEPT.lock();
+        match &mut *slot {
+            Some((kept, _)) => kept.serving.take(),
+            None => None,
+        }
+    };
+    let Some((output, writes_output)) = serving else {
+        return (Err(String::from("error: internal: nothing is kept for the library")), false);
+    };
     let mut room: Result<(), String> = Ok(());
     loop {
-        if antt::serve(output, writes_output, room.is_ok()) {
+        if antt::serve(&output, writes_output, room.is_ok()) {
             // In the copy only. No foreign call has to call the compiler back.
             let thread = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(
                 ||
@@ -668,6 +679,7 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
         return Err(String::from("error: internal: nothing is kept for this step"));
     };
     let Kept {
+        serving: _,
         mut prover,
         known,
         below,
