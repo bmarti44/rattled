@@ -1803,15 +1803,19 @@ esac
                 self.assertEqual(there.keys(), found)
                 self.assertIn(f"Fetched {len(found)} kept proofs for this compiler: {fetched} artifacts, ", said)
 
-        # The compressed records of a target build have different keys. Never offer them to a later trial.
+        # The compressed records of a target build have different keys. Neither look for nor offer trial archives.
         kept.clear()
         targets_mode = "--define=checked=targets"
         keep_mode = "--define=checked=keep"
-        for option in ("", "--define=proof_times=on"):
-            words = f"{keep_mode} {option} {targets_mode} //compiler/resolve"
-            there, _ = trial(1, made=[(first, core), (second, "compiler/resolve/resolve.theorem")], targets=words, saves=())
-            self.assertEqual((there, kept), ({}, []))
-        trial(2, made=[(first, core)], targets=f"{targets_mode} {keep_mode} //library/core")
+        with mock.patch.object(kept_proofs, "fetch", wraps=kept_proofs.fetch) as fetch:
+            for option in ("", "--define=proof_times=on"):
+                words = f"{keep_mode} {option} {targets_mode} //compiler/resolve"
+                made = [(first, core), (second, "compiler/resolve/resolve.theorem")]
+                there, _ = trial(1, made=made, targets=words, saves=())
+                fetch.assert_not_called()
+                self.assertEqual((there, kept), ({}, []))
+            trial(2, made=[(first, core)], targets=f"{targets_mode} {keep_mode} //library/core")
+            fetch.assert_called_once()
         self.assertEqual(len(kept), 1)
 
         # Each family has its own artifact. Only a compiler trial needs both.
