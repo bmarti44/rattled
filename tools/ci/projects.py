@@ -188,7 +188,9 @@ def fetch(project, folder):
 def made_from(upstream):
     """What decides what passes with upstream's compiler, but for the projects, GitHub's machine and projects.yml's limits."""
     script = [
-        *map(inspect.getsource, (bazel, build, build_unknown, fetch, results, all_events, lines_of)),
+        *map(inspect.getsource, (bazel, build, build_unknown, fetch, patch, note_not_run, results, all_events, lines_of)),
+        BROKE_OFF,
+        NOT_RUN,
         WANTED,
         TRIES,
         MINUTES,
@@ -231,12 +233,15 @@ def before_patch(project, before):
     return [label for word in GOOD for label in kept[word]] if other == ["patch"] else []
 
 
-def parts(groups, before):
+def parts(groups, before, now, fresh=False):
     """The projects of each group, with their numbers in the list. By the time that each took, the groups take as long."""
     found, taken, times = [[] for _ in range(groups)], [0] * groups, []
     for number, project in enumerate(listed()):
-        kept = before["projects"].get(project["repository"], {"seconds": [300, 300], "whole": False})
-        times.append((kept["seconds"][1] + (0 if kept["whole"] else kept["seconds"][0]), number, project))
+        # Every machine must choose the same groups. Only once those are fixed may the processor it got
+        # from GitHub decide that a project needs another build too.
+        upstream, ours = before["projects"].get(project["repository"], {}).get("seconds", [300, 300])
+        again = fresh or why_again(project, before, now)
+        times.append((ours + (upstream if again else 0), number, project))
     for seconds, number, project in sorted(times, key=lambda each: (-each[0], each[1])):
         least = taken.index(min(taken))
         taken[least] += seconds
@@ -270,7 +275,7 @@ def drop_damaged(cache):
 def build_group(group, groups, work, upstream, ours, fresh=False):
     started, checkouts = time.monotonic(), {"upstream": Path(upstream), "ours": Path(ours)}
     before, now = kept_results(), made_from(checkouts["upstream"])
-    mine = parts(groups, before)[group]
+    mine = parts(groups, before, now, fresh)[group]
     (work / "results").mkdir()
     (work / "results/made-from.json").write_text(json.dumps(now, indent=1), encoding="utf-8")
     lacks = {number: "avx512" in project and not features() >= AVX512 for number, project in mine}
