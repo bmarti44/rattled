@@ -221,7 +221,7 @@ Every test result and file hash agreed, with 1,529 files in part 2 and 4,295 in 
 
 ## Where a proof spends its time
 
-Run a named test on a commit with timing support. Then read its log from the root of the checkout, replacing `RUN` with the run number.
+Run a named test on a commit with timing support. Use `--define=checked=off` for fresh proofs. A trial that keeps timed proofs uses separate archives so they do not displace ordinary proofs. Read the log from the root of the checkout, replacing `RUN` with the run number.
 
 ```sh
 ./dev test --define=proof_times=on --define=checked=off //compiler/resolve:resolve_test
