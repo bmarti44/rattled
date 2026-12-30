@@ -158,6 +158,20 @@ In those 21-part runs, even subtracting the measured time for contracts, typing 
 
 **Selected compiler proofs.** In [a cold trial](https://github.com/bmarti44/rattled/actions/runs/52720686028), 204 proof files common to parts 2 and 12 agreed byte for byte. Ranking by sampled processor time per compressed byte selected 80 of 212 compiler theorems in 1.25 GB. They accounted for 17,818 of 18,743 processor-seconds in the sample. The [runs with that selection](#compiler-theorems-on-x86-64) finished 102 min 41 s sooner in part 2 and 39 min 06 s sooner in part 12. Part 2 used different processor models, so the comparison includes their speed difference. The release repeats the proofs from scratch.
 
+### Running seven parts as three
+
+We [grouped the targets of seven jobs](https://github.com/bmarti44/rattled/actions/runs/52770125125) from the [ordinary 21-part run](https://github.com/bmarti44/rattled/actions/runs/52696929288) into three. Each job used the original compiler, four processors and fresh proofs. The trials ran all the tests in the original jobs with test caching off. They used different processor models. For part 16, the table uses [the trial with grouping alone](https://github.com/bmarti44/rattled/actions/runs/52781497471).
+
+| Old parts | New part | Sampled processor-seconds before | After | Longest old part | New elapsed | Tests | File hashes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 14–16 | 14 | 11,223 | 6,038 | 22.4 min | 33.4 min | 1,471 | 1,607 |
+| 17–18 | 15 | 14,537 | 9,996 | 40.2 min | 47.2 min | 996 | 1,299 |
+| 19–20 | 16 | 13,377 | 8,201 | 38.4 min | 40.2 min | 955 | 1,859 |
+
+All 5,999 target results and 4,765 recorded hashes matched, counting files separately in each job. The sampled work fell by 4.14 processor-hours (38%). The theorem actions alone went from 17,490 to 8,071 processor-seconds. Each new job took longer than the longest of the jobs it replaced. Finishing the whole run earlier depends on what can start sooner with four fewer jobs. Part 14 used up to 25.9 GiB of memory including swap. The large-values test in old part 16 already needed swap.
+
+[A separate build of part 16](https://github.com/bmarti44/rattled/actions/runs/52770125125/job/163332496808) also checked program variants together. It matched the same results and hashes and took 33.8 minutes and 6,690 processor-seconds. The subsequent independent comparison of 602 executables took another 24 minutes 51 seconds. The two builds ran on different processors.
+
 ## Sharing the library between test jobs
 
 [Three machines](https://github.com/bmarti44/rattled/actions/runs/52688613977) tried the same compiler. The first, a Xeon Platinum 8573C, took 746 s to build the library and 8 s to pack 38 steps into 631 MB. Each of the other two first took the library, then proved it again. [The script](https://github.com/bmarti44/rattled/blob/bd621283bc997c4099e74e44d25fbecdab4532d8/trial/one-library-190.sh) cleared Bazel before each build and ran all the named tests both times. The times below leave out the download and about six seconds to unpack on each machine.
@@ -255,6 +269,27 @@ Timing is off by default. The option sets `RATTLED_PROOF_TIMES=1` for proof acti
 | `std` | 0.25 s | 183.53 s | 148.48 s | 240.61 s | 149.87 s |
 
 For these four theorems, AnTT took 867 of the 1,056 seconds summed over `theorem.prove`. Preparing typed bodies again took 1.25 seconds in all. Elaboration accounted for 69% of the two worker columns. These workers ran together. In `simplify`, the slowest reported declaration was [`values-known-product-overflow_sub-zeros`](../rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers/Values/Known/Product.antt). Elaboration took 9.77 seconds and kernel admission about one millisecond. Measure the individual proof attempts there before changing the tactic order.
+
+### Preparing the inputs and waiting for proofs
+
+In [two builds with the same compiler](https://github.com/bmarti44/rattled/actions/runs/52772622572), we asked for the theorems of `core`, `resolve` and the `rattle` command. The second build assembled the declared types once and used an index when merging large lists of AnTT inputs. The compiler timed both builds.
+
+| Build | Elapsed | Assemble contracts, 217 actions | Prove contracts, 217 actions | Prove theorems, 3 actions |
+|---|---:|---:|---:|---:|
+| Original | 30 min 18 s | 0.951 s | 1,504 s | 744 s |
+| With both changes | 30 min 31 s | 0.926 s | 1,495 s | 750 s |
+
+All 1,306 recorded file hashes agreed. The next build of `core` with timing off produced the same theorem and no timing rows. Action times overlap. The second build had 229 Bazel cache hits and still finished slightly slower. This run gives no evidence of a shorter build. The proof actions use `--untracked`, so the lists of tracked inputs were empty. Each theorem took only 1 to 3 microseconds to merge them. A build that records file dependencies needs its own measurement.
+
+In a [separate trial](https://github.com/bmarti44/rattled/actions/runs/52779942027) we timed the thread that chooses work for AnTT's workers. Each row covers just the named crate's theorem action.
+
+| Crate | Prove | Of that, AnTT | Coordinator choosing work | Coordinator waiting |
+|---|---:|---:|---:|---:|
+| `core` | 278.16 s | 231.17 s | 0.46 s | 207.76 s |
+| `std` | 260.37 s | 211.29 s | 0.48 s | 187.77 s |
+| `rattle` | 77.78 s | 60.40 s | 0.74 s | 47.28 s |
+
+The coordinator can wait for work to finish while several workers are running. Treating the wait as idle processor time would overstate the saving. The next place to measure is the work the workers do on the expensive declarations.
 
 ## Earlier comparison of 0.1.0 and Blood 0.0.25
 
