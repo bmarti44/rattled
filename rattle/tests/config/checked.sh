@@ -17,15 +17,16 @@ echo bin/out > outputs
 # run MODE COMMAND ARGUMENT..: the step's own command is always the same, and that one runs COMMAND.
 own='bash command' environment={}
 run() {
-  local folders
+  local folders flags=()
   case $1 in
     record) folders=("" checked) ;;
     take) folders=(checked "") ;;
+    compressed) flags=(--compress); folders=(checked made) && rm -rf made && mkdir made ;;
     keep) folders=(checked made) && rm -rf made && mkdir made ;;
   esac
   rm -rf bin/out
   echo "$2" > command
-  bash "$script" bin "" rattle inputs outputs "$environment" "$own" "${folders[@]}" "${@:3}" 2> errors
+  bash "$script" "${flags[@]}" bin "" rattle inputs outputs "$environment" "$own" "${folders[@]}" "${@:3}" 2> errors
 }
 
 # refuses MESSAGE MODE COMMAND ARGUMENT..
@@ -128,3 +129,17 @@ if [ -e checked/packing ] || compgen -G 'checked/*.tar' > /dev/null; then
   echo 'a failed step left a partial or finished archive'
   exit 1
 fi
+
+# Compressed records have keys of their own and a repeat with the same inputs gives the same bytes.
+run record "$two_files" step
+run compressed "$two_files" step
+new=$(basename made/*.tar)
+[ ! -e "checked/$new" ]
+cp "made/$new" first
+zstd -qt first
+run compressed "$two_files" step
+cmp first "made/$new"
+cp first "checked/$new"
+run compressed false step
+[ -f "made/${new%.tar}.taken" ]
+[ "$(cat bin/out/*)" = $'a\nb' ]

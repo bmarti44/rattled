@@ -430,7 +430,7 @@ def main(part, parts, *words):
     has_proofs = named and part != "rest" and (RATTLE / "build/checked").exists()  # as kept_proofs.py makes it
     if not NEED_MODULES.isdisjoint(targets):
         has_proofs = False
-        if mode in ("--define=checked=keep", "--define=checked=take", "--define=checked=share"):
+        if mode in ("--define=checked=keep", "--define=checked=take", "--define=checked=share", "--define=checked=targets"):
             print("Checking the library here for a test that needs its .oantt files")
             options = [option for option in options if not option.startswith("--define=checked=")]
             mode = "--define=checked=off"

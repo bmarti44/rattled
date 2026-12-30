@@ -8,7 +8,9 @@ With `--define checked=take`, each of their steps copies its outputs from build/
 trusted. With `--define checked=record`, each runs as usual and also packs them. With `--define checked=keep`, each step
 takes them if they are there, and otherwise runs and packs them (../../tools/ci/kept_proofs.py). That mode also keeps
 the theorem step of a large compiler crate. In a run of all tests `share` works like `keep` for the library
-and logic alone. One part makes both afresh to compare. Otherwise this does nothing.
+and logic alone. One part makes both afresh to compare.
+The ARM64 proof jobs can use `targets` to keep compressed contracts, typing and theorem results.
+In that mode the logic, tests and verdicts are always fresh. Otherwise this does nothing.
 """
 
 CHECKED_ATTRIBUTES = {
@@ -27,8 +29,8 @@ def _as_file(ctx, files, **kwargs):
 def actions_for(ctx, extension = None):
     """Gives `ctx.actions`, or a stand-in whose `run` and `run_shell` go through checked.sh."""
     mode = ctx.var.get("checked", "off")
-    if mode not in ["off", "record", "take", "keep", "share"]:
-        fail("--define checked has to be off, record, take, keep or share")
+    if mode not in ["off", "record", "take", "keep", "share", "targets"]:
+        fail("--define checked has to be off, record, take, keep, share or targets")
     # A trial can keep the costliest step of a compiler crate. Check the contracts, types and verdict every time.
     # A release still records only the logic and the standard library and takes nothing.
     large = (
@@ -39,7 +41,10 @@ def actions_for(ctx, extension = None):
         ctx.label.package.startswith("compiler/") and
         not ctx.label.name.endswith(".tests")
     )
-    if mode == "off" or not (large or _is_released(ctx.label)):
+    if mode == "targets":
+        if extension not in ["contracts", "typing", "theorem"] or ctx.label.repo_name != Label("//:checked").repo_name:
+            return ctx.actions
+    elif mode == "off" or not (large or _is_released(ctx.label)):
         return ctx.actions
 
     def run_shell(command, tools, arguments, inputs, outputs, progress_message, **kwargs):
@@ -52,7 +57,8 @@ def actions_for(ctx, extension = None):
         # need a fresh build or `record` (NEED_MODULES in tools/ci/tests.py).
         results = _as_file(ctx, [file for file in outputs if file.extension != "cache"], expand_directories = False)
         environment = json.encode(kwargs.get("env", {}))
-        words = [ctx.bin_dir.path, ctx.label.repo_name, tools[0].path, _as_file(ctx, inputs), results, environment, command]
+        words = ["--compress"] if mode == "targets" else []
+        words += [ctx.bin_dir.path, ctx.label.repo_name, tools[0].path, _as_file(ctx, inputs), results, environment, command]
         words += ["" if mode == "record" else (ctx.label.workspace_root or ".") + "/build/checked"]
         others = [] if mode == "record" else ctx.files._checked
         if mode == "take":
