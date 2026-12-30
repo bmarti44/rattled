@@ -103,6 +103,8 @@ class OnGithub(unittest.TestCase):
         ):
             for part in range(1, 22):
                 self.assertFalse(upstream.main(str(part), "21"))
+            for setting in ("--test_env=VARIANTS", "--test_env=VARIANTS=1/3"):
+                self.assertIn("set VARIANTS themselves", upstream.main("4", "21", setting))
         self.assertEqual(sorted(chain.from_iterable(labels for labels, _ in runs)), sorted([*rules, variants]))
         self.assertEqual(
             [(labels, options) for labels, options in runs if options],
@@ -111,12 +113,15 @@ class OnGithub(unittest.TestCase):
         found, whole = upstream.gathered(".")
         self.assertTrue(whole)
         self.assertEqual(found.keys(), rules.keys())
+        self.assertEqual(found[variants]["status"], "PASSED")
+        self.assertEqual(found[variants]["seconds"], 2.4)
+        self.assertEqual(set(found[variants]["halves"]), {"1/2", "2/2"})
         self.main(variants)
         self.assertFalse(any(word.startswith("--test_env=VARIANTS=") for word in self.ran.call_args[0][0]))
 
     def test_both_halves_of_variants_must_run_and_pass(self):
         variants = upstream.VARIANTS
-        for first, second in (("FAILED", "PASSED"), ("PASSED", "FAILED")):
+        for first, second in (("FAILED", "PASSED"), ("PASSED", "FAILED"), ("NO RESULT", "PASSED")):
             for group in ("1/2", "2/2", None):
                 one = {variants: {"status": first, "variants": "1/2"}}
                 two = {upstream.OTHER_MODULE: {"status": "PASSED"}}
@@ -127,7 +132,52 @@ class OnGithub(unittest.TestCase):
                 found, whole = upstream.gathered(self.log.parent)
                 self.assertEqual(whole, group == "2/2")
                 if whole:
-                    self.assertEqual(found[variants]["status"], "FAILED")
+                    self.assertEqual(found[variants]["status"], first if first != "PASSED" else second)
+
+    def test_no_pass_can_stand_in_for_the_other_half(self):
+        first = {upstream.VARIANTS: {"status": "PASSED", "variants": "1/2"}}
+        (self.log.parent / "results-1-of-2.json").write_text(json.dumps(first))
+        other = {upstream.OTHER_MODULE: {"status": "PASSED"}}
+        for companion in ({}, first, {upstream.VARIANTS: {"status": "PASSED"}}):
+            (self.log.parent / "results-2-of-2.json").write_text(json.dumps(other | companion))
+            self.assertFalse(upstream.gathered(self.log.parent)[1])
+            self.assertEqual(upstream.rest(self.log.parent), "error: not every part has results")
+
+    def test_both_variants_failures_keep_their_logs(self):
+        one = {"status": "TIMEOUT", "variants": "1/2", "log": ["first"], "seconds": 6.2}
+        two = {"status": "FAILED", "variants": "2/2", "log": ["second"], "stack": ["overflow"], "seconds": 3.1}
+        for pair in ((one, two), (two, one)):
+            result = upstream.both_variants(pair)
+            self.assertEqual(result["status"], "TIMEOUT")
+            self.assertEqual(result["log"], ["== variants 1/2 (TIMEOUT)", "first", "== variants 2/2 (FAILED)", "second"])
+            self.assertEqual(result["stack"], ["== variants 2/2 (FAILED)", "overflow"])
+            self.assertEqual(result["seconds"], 9.3)
+            self.assertEqual(result["halves"], {"1/2": one, "2/2": two})
+        missing = {"variants": "1/2", "status": "NO RESULT"}
+        self.assertEqual(upstream.both_variants([missing, {"variants": "2/2", "status": "FAILED"}])["status"], "FAILED")
+        self.assertNotIn("seconds", upstream.both_variants([missing, two]))
+
+    def test_whole_and_earlier_runs_have_one_variants_result(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.log.parent)
+        variants = upstream.VARIANTS
+        known = {"all_targets": lambda _: {variants: rule("_run_test")}, "features": set, "COMPILERS": (), "LONG": (variants,)}
+        with (
+            mock.patch.multiple(upstream, **known),
+            mock.patch.object(upstream.sandboxes, "for_machine", return_value=None),
+            mock.patch.object(upstream.proof_costs, "Watch", return_value=None),
+            mock.patch.object(upstream.subprocess, "run", return_value=mock.Mock(returncode=1)) as run,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertTrue(upstream.main("1", "1"))
+        self.assertEqual(Path("targets").read_text(), variants)
+        self.assertFalse(any(word.startswith("--test_env=VARIANTS") for word in run.call_args[0][0]))
+        found, whole = upstream.gathered(".")
+        self.assertTrue(whole)
+        self.assertEqual(found[variants], {"status": "NO RESULT"})
+        Path("results-1-of-1.json").rename("results-1-of-2.json")
+        Path("results-2-of-2.json").write_text(json.dumps({upstream.OTHER_MODULE: {"status": "PASSED"}}))
+        self.assertTrue(upstream.gathered(".")[1])
 
     def test_one_bazel_with_everything_misses_no_target(self):
         self.addCleanup(os.chdir, os.getcwd())

@@ -31,8 +31,8 @@ import sandboxes
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 # About how long a test takes with what it needs built, by Bazel's time limit for it.
 WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
-# But some are a part of their own: each of these tests runs for up to an hour with nothing beside it, and to prove a whole
-# compiler takes one of GitHub's machines two hours and 71 GB of disk.
+# Give each of these a part of its own before sharing the longest test. Proving a whole compiler takes one of GitHub's
+# machines about two hours and 71 GB of disk.
 COMPILERS = tuple(f"//compiler/cli/{name}:{name}" for name in ("bootstrap", "rattle", "verified"))
 VARIANTS = "//tests/programs:variants_test"
 OTHER_MODULE = "//tests/verdict:other_module_test"
@@ -289,20 +289,40 @@ def report(found):
     return [summary(found)] + [f"- {found[label]['status']}: `{label}`" for label in bad]
 
 
+def both_variants(halves):
+    """Report the target once. Keep both logs, and put a concrete failure before a missing result."""
+    ordered = sorted(halves, key=lambda half: (is_good(half), half["status"] == "NO RESULT", half["variants"]))
+    result = {"status": ordered[0]["status"], "halves": {half["variants"]: half for half in ordered}}
+    if all("seconds" in half for half in ordered):
+        result["seconds"] = round(sum(half["seconds"] for half in ordered), 1)
+    for half in ordered:
+        if is_good(half):
+            continue
+        header = f"== variants {half['variants']} ({half['status']})"
+        if half.get("log"):
+            result.setdefault("log", []).extend([header, *half["log"]])
+        if half.get("stack") and "stack" not in result:
+            result["stack"] = [header, *half["stack"]]
+    return result
+
+
 def gathered(folder):
     """The results of all targets, and whether every part has some. A file's name says which part it is, and of how many."""
-    files = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("results-*-of-*.json")}
+    paths = sorted(Path(folder).rglob("results-*-of-*.json"))
+    files = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in paths}
     parts = max((int(name.rpartition("-")[2]) for name in files), default=0)
     whole = parts and all(files.get(f"results-{part}-of-{parts}") for part in range(1, parts + 1))
-    # Earlier runs and a single large machine have one result for the whole test. When two parts share it, require
-    # both halves before reporting one result for the target. The worse of the two still counts below.
-    halves = [part[VARIANTS].get("variants") for part in files.values() if VARIANTS in part]
-    if len(halves) > 1 or any(halves):
-        whole = whole and Counter(halves) == {"1/2": 1, "2/2": 1}
     # The last word counts: a failure before a pass, one with a log before one without, and either before no run.
     found = [each for part in files.values() for each in part.items()]
     found.sort(key=lambda each: (each[1]["status"] != NOT_RUN, not is_good(each[1]), bool(each[1].get("log"))))
-    return dict(found), whole
+    results = dict(found)
+    # Earlier runs and a single large machine have one result for the whole test.
+    halves = [part[VARIANTS] for part in files.values() if VARIANTS in part]
+    if len(halves) > 1 or any("variants" in half for half in halves):
+        if Counter(half.get("variants") for half in halves) != {"1/2": 1, "2/2": 1}:
+            return results, False
+        results[VARIANTS] = both_variants(halves)
+    return results, whole
 
 
 def rest(folder):
@@ -371,6 +391,8 @@ def main(part, parts, *words):
         if not named and not is_whole:
             chosen, variants = share_variants(chosen)
             if variants:
+                if any(word.split("=", 2)[:2] == ["--test_env", "VARIANTS"] for word in options):
+                    return "error: the parts of a full run set VARIANTS themselves"
                 options.append(f"--test_env=VARIANTS={variants}")
     targets = {label: hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
