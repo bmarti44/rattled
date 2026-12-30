@@ -6,6 +6,8 @@
 use std::fs::DirBuilder;
 use std::fs::File;
 use std::hash::BuildHasher;
+use std::hash::BuildHasherDefault;
+use std::hash::DefaultHasher;
 use std::hash::RandomState;
 use std::io::Error;
 use std::io::ErrorKind;
@@ -33,11 +35,24 @@ pub(super) struct Folders {
     kept: PathBuf,
 }
 
-/// `PATH.session-PROCESS-` begins the name.
+/// Append to the path as given, even for a trailing slash.
 pub(super) fn beside(output: &Path, more: &str) -> PathBuf {
     let mut name = output.as_os_str().to_owned();
     name.push(more);
     name.into()
+}
+
+/// Leave room in a 255-byte name for a ten-digit process number, a dash and sixteen random digits.
+/// Cleanup looks for the same prefix and checks the marker inside each folder.
+pub(super) fn prefix(output: &Path) -> PathBuf {
+    let mut prefix = beside(output, ".session-");
+    if let Some(name) = prefix.file_name()
+        && name.len() > 255 - 27
+    {
+        let short = BuildHasherDefault::<DefaultHasher>::default().hash_one(name);
+        prefix.set_file_name(format!(".{short:016x}.session-"));
+    }
+    prefix
 }
 
 /// A step receives the absolute folder name as a string. A replacement
@@ -67,7 +82,7 @@ impl Folders {
         let relative_to = base_for(&output)?;
         remove_those_of_ended_processes(&output);
         let process = std::process::id();
-        let own = beside(&output, &format!(".session-{process}-{:016x}", RandomState::new().hash_one(process)));
+        let own = beside(&prefix(&output), &format!("{process}-{:016x}", RandomState::new().hash_one(process)));
         // Cleanup must still find this folder if the host changes its working directory.
         let own = if let Some(base) = &relative_to { base.join(own) } else { own };
         DirBuilder::new().mode(0o700).create(&own)?;
@@ -269,7 +284,7 @@ fn remove_those_of_ended_processes(output: &Path) {
     if !Path::new("/proc/self").exists() {
         return;
     }
-    let begins = beside(output, ".session-");
+    let begins = prefix(output);
     let (Some(folder), Some(begins)) = (begins.parent(), begins.file_name().and_then(|it| it.to_str())) else {
         return;
     };
@@ -300,6 +315,21 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn a_long_output_leaves_room_for_the_sessions_folder() {
+        let root = std::env::temp_dir().join(format!("held-{:016x}", RandomState::new().hash_one(std::process::id())));
+        fs::create_dir(&root).unwrap();
+        let output = root.join(format!("{}.theorem", "a".repeat(232)));
+        let folders = Folders::beside(output.to_str().unwrap(), true).unwrap();
+        let step = folders.for_step(1).unwrap();
+        fs::write(step.join(OUTPUT), "passed").unwrap();
+        fs::create_dir(step.join(CACHE)).unwrap();
+        folders.put_in_place(&step).unwrap();
+        assert_eq!(fs::read_to_string(&output).unwrap(), "passed");
+        drop(folders);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn only_the_sessions_own_files_go_away() {

@@ -59,7 +59,7 @@ impl Key {
     /// Compare the directory itself, since the output may name it through a link.
     fn watches_parent(&self, output: &Path) -> Result<bool, String> {
         // Append before finding the parent, exactly as when creating the step folder.
-        let next = super::folders::beside(output, ".session-");
+        let next = super::folders::prefix(output);
         let parent = next.parent().ok_or_else(|| format!("no folder for {}", output.display()))?;
         let folder = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
         let it = folder.metadata().map_err(|why| format!("can't find the output folder {}: {why}", folder.display()))?;
@@ -82,8 +82,12 @@ impl Key {
         }
         for ending in ["", ".axioms", ".left_out", ".cache"] {
             let path = super::folders::beside(output.as_ref(), ending);
-            if path.metadata().is_ok_and(|it| self.watches(&it)) {
-                return Err(format!("writing {} would overwrite an input", path.display()));
+            match path.metadata() {
+                Ok(it) if self.watches(&it) => return Err(format!("writing {} would overwrite an input", path.display())),
+                Err(why) if why.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("can't check {}: {why}", path.display()));
+                }
+                _ => {}
             }
         }
         Ok(())
@@ -252,6 +256,19 @@ mod tests {
         for output in ["logic/out", "logic/part/out", "other/out", "logic/", "logic/part///", "other/"] {
             assert!(key.watches_parent(&folder.join(output)).unwrap());
         }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn check_the_longest_list_name_before_clearing_the_output() {
+        let folder = std::env::temp_dir().join(format!("antt-long-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let key = Key::default();
+        let fits = folder.join("a".repeat(246));
+        let too_long = folder.join("a".repeat(247));
+        std::fs::write(&too_long, "previous").unwrap();
+        key.check_output(fits.to_str().unwrap()).unwrap();
+        assert!(key.check_output(too_long.to_str().unwrap()).unwrap_err().contains(".left_out"));
         std::fs::remove_dir_all(folder).unwrap();
     }
 
