@@ -134,6 +134,17 @@ These trials answer an author. Using the published compiler leaves changes to th
 - Making the proofs and keeping them took 1,192 seconds. Building again took 104. All 176 files matched.
 - Inserting a comment before the list in `resolve/proofs/Lib.antt` made the compiler prove `resolve` again. It took the theorem of `typeck` from disk. The build took 446 seconds, against 1,131 starting from nothing after the same edit. All 176 files matched again.
 
+## Sharing the library between test jobs
+
+[Three machines](https://github.com/bmarti44/rattled/actions/runs/52688613977) tried the same compiler. The first, a Xeon Platinum 8573C, took 746 s to build the library and 8 s to pack 38 steps into 631 MB. Each of the other two first took the library, then proved it again. [The script](https://github.com/bmarti44/rattled/blob/bd621283bc997c4099e74e44d25fbecdab4532d8/trial/one-library-190.sh) cleared Bazel before each build and ran all the named tests both times. The times below leave out the download and about six seconds to unpack on each machine.
+
+| Tests | Processor | With the library | From scratch | Files compared |
+|---|---|---:|---:|---:|
+| `resolve`, `typeck`, `library_held`, `cat` | EPYC 7763 | 942 s | 1,602 s | 183 |
+| Group 9 of 18 of `variants_test` | Xeon 6975P-C | 359 s | 823 s | 94 |
+
+The results of the tests and the hashes of the files, including theorems, agreed. Waiting for the first machine would have cost more than either saving. Instead an ordinary branch run can use an earlier copy while part 4 checks the library afresh. [Two jobs in parallel](https://github.com/bmarti44/rattled/actions/runs/52697341791) tried the second row that way. All 23 steps taken matched the fresh ones on both the input key and the hash of the archive. The 94 files agreed again. Those jobs had different processors.
+
 ## Earlier comparison of 0.1.0 and Blood 0.0.25
 
 **In short, after an edit, and without proofs:**
