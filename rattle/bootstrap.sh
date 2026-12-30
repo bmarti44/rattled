@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Trial by the Rattled project. Run only stages 0 and 1, with a timer.
 
 # Builds the compiler, as build/rattle.
 #
@@ -60,92 +61,9 @@ generate_sources
 bootstrap/mounts/generate.sh
 
 echo "Stage 1"
+export TIME="/usr/bin/time -f TRIAL/%e/%U/%S/%M"
 if [ ! "$given" ]; then
   given=build/stage1/by-antt
   compile_with_antt $given
   sha256sum $given
 fi
-too_old() {
-  echo "error: the seed didn't build stage 1. It may be too old for these sources. Look for a newer one in" \
-    "rattle/bootstrap/seed on main, or start from nothing, with ./bootstrap.sh and no option." >&2
-}
-[ ! "$seed" ] || trap too_old EXIT # and not `|| too_old`, with which a step would go on after an error inside it
-compile "$given" build/stage1 compiler/cli/bootstrap
-link "$given" build/stage1 bootstrap
-trap - EXIT
-sha256sum build/stage1/bootstrap # what a seed is
-
-echo "Stage 2"
-compile_with_prover build/stage1/bootstrap build/stage2
-build_image quick
-link build/stage1/bootstrap build/stage2 rattle --image $quick_image
-# This takes 10 minutes, nearly all of them on one thread. The stages prove nothing, so they run with the other image meanwhile.
-# Each has its own process group. Even when one compiler is busy we can stop both builds.
-stages='' optimized='' interrupted=''
-stop_builds() {
-  trap '' INT TERM
-  trap - EXIT
-  local pid groups=() waiting=()
-  for pid in "$stages" "$optimized"; do
-    if [ -n "$pid" ] && kill -- "-$pid" 2> /dev/null; then groups+=("$pid"); fi
-  done
-  # A child may be finishing its own cleanup after its group leader has already ended. Give both groups five seconds.
-  for _ in {1..50}; do
-    waiting=()
-    for pid in "${groups[@]}"; do
-      if kill -0 -- "-$pid" 2> /dev/null; then waiting+=("$pid"); fi
-    done
-    if [ "${#waiting[@]}" = 0 ]; then break; fi
-    groups=("${waiting[@]}")
-    sleep 0.1
-  done
-  for pid in "${waiting[@]}"; do
-    kill -KILL -- "-$pid" 2> /dev/null || true
-  done
-  wait || true
-}
-trap stop_builds EXIT
-# A child can already be running when the signal arrives, even before the assignment of its PID.
-trap 'interrupted=130' INT
-trap 'interrupted=143' TERM
-set -m
-(set +m; build_image) &
-optimized=$!
-if [ -n "$interrupted" ]; then exit "$interrupted"; fi
-(
-  set +m
-  echo "Stage 3"
-  optimize build/stage2/rattle build/stage3
-  link build/stage2/rattle build/stage3 rattle --image $quick_image
-
-  echo "Stage 4"
-  optimize build/stage3/rattle build/stage4 -O3 --profile compiler/cli/rattle/profile.txt
-  link build/stage3/rattle build/stage4 rattle --image $quick_image
-
-  echo "Stage 5"
-  optimize build/stage4/rattle build/stage5 -O3 --profile compiler/cli/rattle/profile.txt
-) &
-stages=$!
-set +m
-trap 'exit 130' INT
-trap 'exit 143' TERM
-if [ -n "$interrupted" ]; then exit "$interrupted"; fi
-# An unqualified wait -n can miss a job that ended before the wait. Check both, even on Bash 4.4.
-while kill -0 "$stages" 2> /dev/null && kill -0 "$optimized" 2> /dev/null; do sleep 0.2; done
-if ! kill -0 "$optimized" 2> /dev/null; then
-  wait "$optimized"
-  optimized=
-fi
-wait "$stages"
-stages=
-echo "== the last two with the optimized image"
-if [ -n "$optimized" ]; then wait "$optimized"; fi
-trap - EXIT INT TERM
-link build/stage3/rattle build/stage4 rattle --image $image
-link build/stage4/rattle build/stage5 rattle --image $image
-
-diff --recursive --brief build/stage4 build/stage5
-install build/stage5/rattle build/rattle.new
-mv build/rattle.new build/rattle
-echo "Stages 4 and 5 are equal. The compiler is build/rattle, and no theorem covers it."
-sha256sum build/rattle

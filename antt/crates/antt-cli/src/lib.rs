@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Trial by the Rattled project. Measure when each normal form starts and ends.
 
 // Changed by the Rattled project: --process-memory works on macOS too and never goes unheeded, `antt interface` replaces only
 // its own output, `antt fmt` takes no file from its owner, its group or its other names, help on what
@@ -5959,6 +5960,7 @@ pub fn run(kernel: Option<kernel::Given>) -> ExitCode {
 
 /// The command line proper ([`run`] wraps it).
 fn command(kernel: Option<kernel::Given>) -> ExitCode {
+    let trial_command = std::time::Instant::now();
     let options_under = move |limits| CheckOptions {
         kernel,
         ..options_under(limits)
@@ -6341,7 +6343,8 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
             };
             let most = if whole { usize::MAX } else { LONG_NORMAL_FORM };
             let value = |checked: &Checked, name: &str| {
-                progress::shown(
+                let before = trial_command.elapsed();
+                let result = progress::shown(
                     &computing(&antt_elab::names::shown(name)),
                     |_| match proofs {
                         true => {
@@ -6351,7 +6354,9 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
                             checked.normal_form_keeping_proofs(name, (LONG_NORMAL_FORM, whole))
                         }
                     },
-                )
+                );
+                say(format_args!("TRIAL normal {} {}", before.as_micros(), trial_command.elapsed().as_micros()));
+                result
             };
             let mut by_need = None;
             let serves = &mut |checked: &Checked| {
