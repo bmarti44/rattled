@@ -31,9 +31,28 @@ pub(super) fn pieces(modules: &[ModuleReport]) -> HashMap<String, Vec<&str>> {
     found
 }
 
+/// A computed value is available from a piece only when exactly one candidate has the name.
+pub(super) fn unique(parts: &[&str], item: &str, known: impl Fn(&str) -> bool) -> Option<String> {
+    let mut names = parts
+        .iter()
+        .map(|part| format!("{part}.{item}"))
+        .filter(|name| known(name));
+    let name = names.next()?;
+    names.next().is_none().then_some(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_computed_item_must_be_unique_across_the_pieces() {
+        let parts = ["M.piece'1", "M.piece'2", "M"];
+        assert_eq!(unique(&parts, "it", |_| false), None);
+        assert_eq!(unique(&parts, "it", |s| s.starts_with("M.piece")), None);
+        let found = unique(&parts, "it", |s| s == "M.piece'2.it");
+        assert_eq!(found.as_deref(), Some("M.piece'2.it"));
+    }
 
     #[test]
     fn the_first_name_wins_but_missing_roots_stay_missing() {

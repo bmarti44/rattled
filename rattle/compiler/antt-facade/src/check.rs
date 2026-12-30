@@ -462,13 +462,8 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
         if checked.globals.lookup(&direct).is_some() {
             return bytes_of(items, &direct);
         }
-        let mut names = pieces.get(module).into_iter().flatten()
-            .map(|name| format!("{name}.{item}"))
-            .filter(|name| checked.globals.lookup(name).is_some());
-        let name = names.next()?;
-        if names.next().is_some() {
-            return None;
-        }
+        let parts = pieces.get(module).map_or(&[][..], Vec::as_slice);
+        let name = lookup::unique(parts, item, |name| checked.globals.lookup(name).is_some())?;
         bytes_of(items, &name)
     });
     let computed = computed.map(Option::unwrap_or_default).collect();

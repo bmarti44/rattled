@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a report no longer describes only axioms.
+// Changed by the Rattled project: a report no longer describes only axioms. Test indexed root lookups too.
 
 //! antt finds an axiom behind an interface, though that leaves out the proof that uses it. A description
 //! says what the axiom states, however it is spelled.
@@ -54,6 +54,41 @@ fn an_accepted_axiom_admits_nothing_else() {
     ] {
         let error = check("Own", text, None, &[axiom]).unwrap_err();
         assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn both_sides_of_the_root_index_threshold_require_the_axiom() {
+    for count in [63, 64] {
+        for allow in [false, true] {
+            let (mut project, mut path, mut files) = <(Project, Path, Files)>::default();
+            path.push("Across");
+            // Each file, including Lib.antt, contributes one root.
+            let mut root = String::new();
+            for n in 1..count {
+                let text = if n == count - 1 {
+                    "pub from Prim.Axiom use Lem\nfrom Prim.Axiom use lem\npub it : Lem {0}\nit = lem\n"
+                } else {
+                    "abbrev pub T : Type 0\nT = Unit {0}\n"
+                };
+                root.push_str(&format!("pub mod Part{n}\n"));
+                files.add(&format!("Part{n}.antt"), text, n);
+            }
+            files.add("Lib.antt", &root, 0);
+            project.export(&path);
+            project.add_files(&path, files);
+            if allow {
+                project.accept_axiom(LEM);
+            }
+            let cache = std::env::temp_dir().join(format!("antt-roots-{}-{count}-{allow}", std::process::id()));
+            let result = antt_facade::check(project, cache.to_str().unwrap(), 2);
+            if result.is_accepted() {
+                assert!(allow, "{count} roots accepted an unlisted axiom");
+            } else {
+                let reason = result.error(0).message().to_owned();
+                assert!(!allow && reason.contains(LEM), "{count} roots: {reason}");
+            }
+        }
     }
 }
 
