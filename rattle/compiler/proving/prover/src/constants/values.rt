@@ -1,11 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: decode each declaration once when collecting a crate's constants.
 
 //! Which constants and statics have a value that proofs know.
 
 use crate::Contracts;
 use crate::constants::expressions::constants_in;
-use crate::headers::confinement::add_impls;
 use antt::Term;
 use base::{ItemId, Name};
 use codegen::{Named, Unit};
@@ -35,8 +35,6 @@ impl Computed {
     #[never_panics]
     pub fn new(mir: &Unit, built: Vec<(Elaborated, PackedDeclaration)>) -> Self {
         let (mut computed, mut values) = (Computed::none(), BTreeMap::new());
-        computed.statics = statics_in(mir);
-        add_impls(mir, &mut computed.impls);
         for (elaborated, value) in built {
             if let Some((id, _)) = elaborated.bodies().first() {
                 values.insert(*id, value);
@@ -45,10 +43,17 @@ impl Computed {
         }
 
         for it in mir.declarations() {
-            if let Declaration::Static(declaration) = it.item().get() {
-                let mut named = Vec::new();
-                goals::in_static(declaration, &mut named);
-                computed.mentions.insert(it.id(), named);
+            match it.item().get() {
+                Declaration::Static(declaration) => {
+                    computed.statics.push(it.clone());
+                    let mut named = Vec::new();
+                    goals::in_static(declaration, &mut named);
+                    computed.mentions.insert(it.id(), named);
+                }
+                Declaration::Impl(_) => {
+                    computed.impls.insert(it.id(), it.item().clone());
+                }
+                _ => {}
             }
         }
         for function in mir.functions() {
