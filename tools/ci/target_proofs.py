@@ -247,13 +247,22 @@ def select_theorems(made, root):
     try:
         with gzip.open(f"proofs-{MAKER}.json.gz", "rt", encoding="utf-8") as profile:
             steps = json.load(profile)["steps"]
-        costs = {path.split("/bin/", 1)[1]: seconds for path, seconds in steps.items() if "/bin/" in path}
+        costs = {}
+        for path, seconds in steps.items():
+            _, sep, label = path.partition("/bin/")
+            if sep:
+                # Two configurations for the same output give us no reliable cost for the entry in bazel-bin.
+                costs[label] = None if label in costs else seconds
         candidates = []
         for key, entry in made.items():
             step = entry.parent.relative_to(root).as_posix().removesuffix(".compiler-record")
-            cost = costs.get(step, 0)
-            if step.startswith("compiler/") and step.endswith(".theorem") and math.isfinite(cost) and cost > 0:
-                size = entry.stat().st_size
+            if not step.startswith("compiler/") or not step.endswith(".theorem"):
+                continue
+            cost = costs.get(step)
+            if type(cost) not in (int, float) or cost <= 0 or not math.isfinite(cost):
+                continue
+            size = entry.stat().st_size
+            if size:
                 candidates.append((-cost / size, step, key, size))
     except (OSError, EOFError, ValueError, TypeError, AttributeError, KeyError, OverflowError, zlib.error) as why:
         earlier.tell(f"Could not rank the compiler theorems. {why}")

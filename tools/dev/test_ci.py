@@ -2607,7 +2607,11 @@ esac
             for name, file in made.items():
                 file.parent.mkdir(parents=True)
                 file.write_bytes(cases[name])
-            for other in ("a.contracts.cache/a.contracts", "a.o"):  # AnTT's folder, and what no proof reads
+            for other in (
+                "a.contracts.cache/a.contracts",
+                "a.compiler-record/a.theorem",
+                "a.o",
+            ):  # AnTT's folder, and what no proof reads
                 (made["same"].parent / other).parent.mkdir(exist_ok=True)
                 (made["same"].parent / other).write_bytes(b"x")
             scratch = "/_tmp/" + "0a" * 16
