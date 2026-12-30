@@ -1,15 +1,11 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Compare proof alternatives on one ordinary runner.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
+  actions: read # to take a compiler that an earlier run built
   contents: read
 
 defaults:
@@ -17,36 +13,70 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  proofs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 345
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 9
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 37
 
-      - name: Get their compilers
+      - name: Build and verify both compilers
+        id: both
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        run: bash trial/job.sh compilers
+      - name: Keep the measurements for compilers
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: difference
-          path: difference
+          name: trial-398-compilers
+          path: times/compilers
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Check 20 fresh theorems with the direct return compiler
+        run: bash trial/job.sh treatment
+      - name: Keep the measurements for treatment
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: trial-398-treatment
+          path: times/treatment
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Repeat on the same sources with the earlier compiler
+        run: bash trial/job.sh control
+      - name: Keep the measurements for control
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: trial-398-control
+          path: times/control
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Verify tactic order, refusal and cache behavior
+        if: ${{ !cancelled() && steps.both.outcome == 'success' }}
+        run: bash trial/job.sh diagnostics
+      - name: Keep the measurements for diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: trial-398-diagnostics
+          path: times/diagnostics
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Alternate three answers under the same compiler
+        if: ${{ !cancelled() && steps.both.outcome == 'success' }}
+        run: bash trial/job.sh x64
+      - name: Keep the measurements for x64
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: trial-398-x64
+          path: times/x64
+          retention-days: 7
+          if-no-files-found: ignore
