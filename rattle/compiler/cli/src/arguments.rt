@@ -669,7 +669,7 @@ impl<'a> Arguments<'a> {
                 return Err(String::from("error: `theorem` takes `--holds-library` or `--if-io-tests`, and not both"));
             }
             // Refuse before an ordinary step clears the old theorem and its other files.
-            if std::env::consts::OS != "linux" {
+            if !std::env::consts::IS_LINUX {
                 return Err(String::from("error: `--holds-library` works only on Linux"));
             }
         }

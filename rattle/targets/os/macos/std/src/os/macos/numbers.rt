@@ -120,6 +120,7 @@ pub(crate) const IPV6_DROP_MEMBERSHIP: u32 = 13;
 // ---- For `env::consts`
 
 pub const OS: &str = "macos";
+pub const IS_LINUX: bool = false;
 pub const DLL_EXTENSION: &str = "dylib";
 pub const DLL_SUFFIX: &str = ".dylib";
 
