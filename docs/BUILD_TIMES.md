@@ -462,6 +462,51 @@ The build took 66 s less, a reduction of 4.5% in this pair. The resolver account
 
 We traced that difference to one of the seven library answers. In a separate comparison on the Mac, writing out the proof that `Take<R>::read_to_end` could call `append_rest` reduced elaboration from 2,431,969 steps to 83,127. Both answers took 872 kernel steps. But the theorem for `read_to_end` acquired 82 implicit parameters, growing from 3 parameters to 85 and from 959 bytes to 9,776. The other 167 theorems matched. We [restored the generated proof](https://github.com/bmarti44/rattled/commit/fef9eec531b21fde09bcb48be23704da8916706d) to keep the original three parameters. The Linux measurement includes the answer we dropped. It doesn't tell us how much the six remaining library edits save on their own.
 
+### Which proof searches should run first?
+
+[On a Xeon 6975P-C runner with four CPUs](https://github.com/bmarti44/rattled/actions/runs/52844880702) we built the theorems of ten crates and their test code twice. For a direct return, the usual order tries the facts at hand with `grind_qf` before applying a set of lemmas with `grind`. The [experimental compiler](https://github.com/bmarti44/rattled/commit/6a36081c96e56ea9381b63dfff9e490b7a2c8fc6) tried the lemmas first. We ran that compiler first, then the [earlier compiler](https://github.com/bmarti44/rattled/commit/afb2e1e40fac66827585d398d6d8a6ca4bd8d2c8). Both builds used the sources from the experimental commit. We turned tracing off, started with fresh output directories and used `--define=checked=off`. All 20 theorem commands ran in each build.
+
+| Time on the same machine | Facts first | Lemmas first |
+|---|---:|---:|
+| `x64_backend` theorem | 121.37 s | 52.94 s |
+| `simplify` theorem | 365.44 s | 378.65 s |
+| `proof_terms` theorem | 387.47 s | 376.71 s |
+| `resolve` theorem | 244.62 s | 246.39 s |
+| All 20 theorem commands, overlaps counted once | 1,988.61 s | 1,931.93 s |
+| Whole build, elapsed | 2,818.45 s | 2,791.75 s |
+| Whole build, processor time | 10,097.99 s | 9,913.97 s |
+
+In this pair `x64_backend` took 68 seconds less and `simplify` 13 seconds more. Across the build the largest resident set reported by `time` rose from 8.58 to 10.67 GiB. We [made the new order optional](https://github.com/bmarti44/rattled/commit/019ed19ed909efd38ae2bec5a45458cf9d69dfe1) and requested it in `x64_backend` alone. The times above are for the earlier experiment across all ten crates. The compilers differed. All 40 recorded contract files and 18 of the 30 theorem and typing files differed by hash. The [trial](https://github.com/bmarti44/rattled/blob/7bf997d1a80dd0a5b80c583339eeab4bfbafeba6/trial/job.sh) also ran seven tests of advice, refusals and proof reuse with the experimental compiler. All passed.
+
+In a separate step we alternated [three handwritten answers](https://github.com/bmarti44/rattled/commit/7239fbfd579ec51419fdb270205915e117827332) with the original answers using that same experimental compiler. We built `x64_backend` once, then edited, restored, edited and restored the files. Each of the five builds checked the theorem afresh. After the first build, the two original runs averaged 51.74 seconds in the theorem command and the two edited runs 51.45 seconds. The contract, theorem and typing files agreed byte for byte across all five builds.
+
+### How much did the simplifier searches cost?
+
+With an instrumented compiler on Apple Silicon, we ran the full set of `simplify` proofs on three workers. Both runs tried lemmas first for automatic direct returns. We compared the [earlier answers](https://github.com/bmarti44/rattled/tree/cccbba4b3e6e88d145f5d011c28282d1bad9674b/rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs) with [87 direct answers](https://github.com/bmarti44/rattled/commit/963e4006c22c5e853a5a040c710ab46f93a331aa). We called the successful tactic directly in 72 answers and supplied it for 15 goals previously answered by the compiler. Both runs checked 339,678 declarations with no reuse.
+
+| Work in the local trial | Original | Edited |
+|---|---:|---:|
+| Elaboration steps for the 87 answers | 151,814,835 | 15,977,404 |
+| Kernel steps for those answers | 281,029 | 281,029 |
+| Time in the AnTT check | 430.16 s | 343.68 s |
+| Rest of `theorem.prove` | 334.97 s | 336.73 s |
+| Whole command, processor time | 1,758.93 s | 1,680.99 s |
+| Whole command, elapsed | 771.13 s | 689.06 s |
+
+The checked bodies of all 87 answers matched. All 5,907 theorem signatures and their step counts agreed. Replacing the proof of `ssa-build-propose-requires` with the record of facts alone produced one type error there. The checker left that answer unadmitted. These were `theorem --trial` runs, which stop before writing a final theorem. AnTT warned that some workers had to wait for memory in both runs. It reported 595 MiB left in the first run and 795 MiB in the second when it issued the warning. Use the steps to assess the work saved and measure CI separately.
+
+### Where did the time go in `proof_terms`?
+
+On the same Mac we ran all the [proofs of `proof_terms`](https://github.com/bmarti44/rattled/tree/cccbba4b3e6e88d145f5d011c28282d1bad9674b/rattle/compiler/proving/proof-terms/proofs) with three workers and an empty cache. The trial took 842.74 s elapsed and 2,156.12 s of processor time. AnTT checked 250,247 declarations and reused none. It reported 838 MiB left when it warned that some workers had to wait for memory.
+
+| Time within the command | Elapsed |
+|---|---:|
+| Outside `theorem.prove` | 13.24 s |
+| Inside `theorem.prove`, outside the AnTT check | 556.43 s |
+| In the AnTT check | 273.07 s |
+
+The middle row includes generation and other work on either side of the check. On the workers, the three largest groups in the check were `needs.lemma` at 154 s, `needs.callee` at 86 s and `needs.cuts` at 69 s. Those times overlap. The [earlier Linux trial](#where-the-work-falls-across-nine-crates) had the same three groups at the top. There the AnTT check took 281 s of a 384 s command. The compiler builds, proof sources, processors and worker counts differed. Measure each phase on the machine of interest before using local results to estimate a saving in CI.
+
 ### Preparing the inputs and waiting for proofs
 
 In [two builds with the same compiler](https://github.com/bmarti44/rattled/actions/runs/52772622572), we asked for the theorems of `core`, `resolve` and the `rattle` command. The second build assembled the declared types once and enabled the index for large lists of AnTT inputs. The compiler timed both builds.
