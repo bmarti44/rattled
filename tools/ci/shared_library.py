@@ -54,7 +54,7 @@ def complete(run):
     path = f"runs/{run['id']}"
     info = json.loads(earlier.get(path))
     if not (
-        info["path"] == ".github/workflows/tests.yml"
+        info["path"].partition("@")[0] == ".github/workflows/tests.yml"
         and info["event"] == "workflow_dispatch"
         and info["head_sha"] == run["head_sha"]
         and info["head_branch"] == run["head_branch"]
@@ -74,25 +74,23 @@ def find():
             return
         # These notices live longer than the proofs. If the list is unavailable, use nothing.
         after = max((item["created_at"] for item in earlier.artifacts(STOP)), default="")
-    except kept_proofs.WRONG as why:
+        # Reserve lookups for main after a busy day of branch runs. Skip stale and overlarge copies before counting.
+        recent = [item for item in copies if item["created_at"] > after and item["size_in_bytes"] <= kept_proofs.MOST_BYTES]
+        others = sorted(recent[8:], key=lambda item: item["workflow_run"]["head_branch"] != "main")
+    except (*kept_proofs.WRONG, TypeError) as why:
         earlier.tell(f"No library to compare from main. Each part will check its own. {why}")
         return
-    # Bound the number of lookups, but keep one place for main itself even after a busy day of branch runs.
-    main = next((item for item in copies if item.get("workflow_run", {}).get("head_branch") == "main"), None)
-    choices = copies[:10]
-    if main and main not in choices:
-        choices[-1] = main
-    for item in choices:
+    for item in recent[:8] + others[:2]:
         try:
-            if item["created_at"] <= after or item["size_in_bytes"] > kept_proofs.MOST_BYTES:
+            if not complete(run := item["workflow_run"]):
                 continue
-            if complete(run := item["workflow_run"]):
-                picked = {"id": int(item["id"]), "digest": item["digest"], "run": int(run["id"])}
-                output("library", json.dumps(picked))
-                earlier.tell(f"Checking the library from run {run['id']} at {run['head_sha']} against fresh proofs of this commit.")
-                break
+            picked = {"id": int(item["id"]), "digest": item["digest"], "run": int(run["id"])}
         except kept_proofs.WRONG as why:
             earlier.tell(f"Couldn't check this copy, trying the next one. {why}")
+            continue
+        output("library", json.dumps(picked))
+        earlier.tell(f"Checking the library from run {run['id']} at {run['head_sha']} against fresh proofs of this commit.")
+        return
 
 
 def download(picked, folder):
@@ -134,32 +132,47 @@ def digest(file):
     return total.hexdigest()
 
 
+def record(folder, fresh):
+    """A reader reports just the steps it took. The maker must have made every step itself."""
+    [entry] = folder.iterdir()
+    if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name):
+        raise ValueError(f"unknown library record {entry}")
+    if fresh:
+        if entry.suffix != ".tar":
+            raise ValueError(f"the fresh build used a stored proof for {folder}")
+        return entry
+    if entry.suffix == ".taken":
+        return RATTLE / kept_proofs.KEPT / entry.with_suffix(".tar").name
+    return None
+
+
 def collect(part):
-    """Keep each step's input hash from checked.sh and the digest of its deterministic tar file."""
+    """Keep each step's input hash and archive digest, even when another step failed partway through."""
     root = RATTLE / "bazel-out"
     fresh = int(part) == MAKER
-    steps = {}
+    steps, errors = {}, []
     for folder in sorted(root.glob("*/bin/**/*.record")):
         if not folder.is_dir():
             continue
-        [entry] = folder.iterdir()
         step = str(Path(*folder.relative_to(root).parts[2:]))
-        if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name):
-            raise ValueError(f"unknown library record {entry}")
-        if fresh:
-            if entry.suffix != ".tar":
-                raise ValueError(f"part {part} used a stored proof for {folder}")
-        elif entry.suffix == ".taken":
-            entry = RATTLE / kept_proofs.KEPT / entry.with_suffix(".tar").name
-        else:
-            continue  # This part ran the step itself.
-        if step in steps:
-            raise ValueError(f"more than one configuration made {step}")
-        steps[step] = [entry.stem, digest(entry)]
+        try:
+            if entry := record(folder, fresh):
+                if step in steps:
+                    raise ValueError(f"more than one configuration made {step}")
+                steps[step] = [entry.stem, digest(entry)]
+        except (OSError, ValueError) as why:
+            if fresh:
+                raise
+            errors.append(why)
     if fresh and not steps:
         raise ValueError(f"part {part} did not record a fresh library")
-    Path(f"library-{part}.json").write_text(json.dumps(steps, sort_keys=True), encoding="utf-8")
+    report = Path(f"library-{part}.json")
+    temporary = report.with_suffix(".tmp")
+    temporary.write_text(json.dumps(steps, sort_keys=True), encoding="utf-8")
+    temporary.replace(report)
     earlier.tell(f"Part {part} {'checked' if fresh else 'took'} {len(steps)} library steps.")
+    if errors:
+        raise errors[0]  # A partial report may show a discrepancy, but can never earn a pass.
 
 
 def pack():
@@ -175,23 +188,33 @@ def pack():
 def compare(folder):
     """A failure may itself be due to a bad copy. Look for disagreements even if another report is missing."""
     folder = Path(folder)
-    reports = {int(file.stem.split("-")[1]): file for file in folder.glob("library-*.json")}
-    if MAKER not in reports:
+    reports, errors = {}, []
+    for file in sorted(folder.glob("library-*.json")):
+        try:
+            match = re.fullmatch(r"library-([1-9][0-9]*)\.json", file.name)
+            if not match:
+                raise ValueError(f"unexpected report {file.name}")
+            steps = json.loads(file.read_text(encoding="utf-8"))
+            if not isinstance(steps, dict):
+                raise ValueError(f"expected a list of steps by name in {file.name}")
+            reports[int(match[1])] = steps
+        except (OSError, ValueError) as why:
+            errors.append(why)
+    if not (made := reports.get(MAKER)):
         raise ValueError("no fresh library to compare with")
-    made = json.loads(reports[MAKER].read_text(encoding="utf-8"))
-    if not made:
-        raise ValueError("empty report for the fresh library")
     times = 0
-    for part, file in reports.items():
+    for part, taken in reports.items():
         if part == MAKER:
             continue
-        for step, item in json.loads(file.read_text(encoding="utf-8")).items():
+        for step, item in taken.items():
             if step not in made or item != made[step]:
                 why = f"part {part} took {step} but no fresh step matches it. Run all jobs again from scratch"
                 Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")
                 raise ValueError(why)
             times += 1
     # Check completeness after looking at all the available reports, including ones from failed test jobs.
+    if errors:
+        raise errors[0]
     [results] = folder.glob(f"results-{MAKER}-of-*.json")
     count = int(results.stem.rsplit("-", 1)[1])
     for part in range(1, count + 1):

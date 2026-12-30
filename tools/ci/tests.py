@@ -37,7 +37,8 @@ COMPILERS = tuple(f"//compiler/cli/{name}:{name}" for name in ("bootstrap", "rat
 VARIANTS = "//tests/programs:variants_test"
 OTHER_MODULE = "//tests/verdict:other_module_test"
 # These two need the individual .oantt files. A copy in build/checked contains only the step's results.
-NEED_MODULES = {VARIANTS, "//tests/verdict:names_test"}
+NAMES = "//tests/verdict:names_test"
+NEED_MODULES = {VARIANTS, NAMES}
 LONG = (
     VARIANTS,
     "//tests/verdict:command_test",
@@ -158,9 +159,13 @@ def compilers_below(labels):
     return query(f"set({' '.join(COMPILERS)}) intersect deps(set({' '.join(labels)}))")
 
 
-def apart(needed, parts):
+def apart(needed, parts, labels=()):
     """The sets of labels that are a part of their own. A single part has all, on one large machine."""
-    return [*needed.values(), *({test} for test in LONG)] if parts > 1 else []
+    if parts == 1:
+        return []
+    # Keep the two checks of individual .oantt files together. Only parts 4 and 7 need to build them.
+    groups = [{test, NAMES} if test == OTHER_MODULE and NAMES in labels else {test} for test in LONG]
+    return [*needed.values(), *groups]
 
 
 def part_of(weights, alone, part, parts):
@@ -186,12 +191,12 @@ def part_of(weights, alone, part, parts):
 def share_variants(labels):
     """Divide the longest test as ARM64 Linux does. In run 52660170513 it took 136 minutes, other_module just five.
 
-    Each has a part of its own. Only variants.sh reads VARIANTS. Its two halves use the same list of programs.
+    Only variants.sh reads VARIANTS. Its two halves use the same list of programs.
     """
     if labels == [VARIANTS]:
         return labels, "1/2"
-    if labels == [OTHER_MODULE]:
-        return [OTHER_MODULE, VARIANTS], "2/2"
+    if OTHER_MODULE in labels and set(labels) <= {OTHER_MODULE, NAMES}:
+        return [*labels, VARIANTS], "2/2"
     return labels, ""
 
 
@@ -402,7 +407,7 @@ def main(part, parts, *words):
         chosen, how = before_a_merge.choose(rules, parts), before_a_merge.EARLY
     else:
         needed = {} if named or is_whole else users(rules.keys())  # these queries go over all targets
-        chosen, how = rules if named else part_of(weights, apart(needed, int(parts)), int(part), int(parts)), ()
+        chosen, how = rules if named else part_of(weights, apart(needed, int(parts), rules), int(part), int(parts)), ()
         if not named and not is_whole:
             chosen, variants = share_variants(chosen)
             if variants:

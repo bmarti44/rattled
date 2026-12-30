@@ -6,16 +6,17 @@ These are the proofs of the logic and standard library, and the theorem step of 
     kept_proofs.py get     before Bazel: puts what was kept for this very compiler into rattle/build/checked
     kept_proofs.py pack    after Bazel: says what was taken and which run made it, and packs what this run made itself
 
-If that folder is there, tests.py has Bazel take each step's results from it, or make and record them if they are missing.
+When that folder exists, tests.py has Bazel take the results or make and record those missing.
+Tests of individual .oantt files need a fresh build.
 rattle/bazel/checked.sh names an entry by a hash of all that its step reads and of how the step runs. It refuses one that is
 damaged or another step's, and makes the step again. A step's results are proofs or what is built, and no test's pass.
 
 A run keeps only what it made. Compiler theorems have their own artifact so they can't crowd out the library. Neither
 artifact changes. GitHub says which run and commit made it. To make all entries worthless, raise the number in checked.sh.
 
-Only trials take the entries of other trials. A full run can share a library from a green run on main, under a
-different name, and compares every step it takes with fresh proofs (shared_library.py). verdict.sh and the recheck
-say `--define checked=off`, and a release records its proofs without taking any.
+Only trials take the entries of other trials. A full run can share a library from a green full run whose
+commit reached main, under a different name. It compares every step it takes with fresh proofs (shared_library.py).
+verdict.sh and the recheck say `--define checked=off`, and a release records its proofs without taking any.
 """
 
 import hashlib
@@ -107,11 +108,16 @@ def fetch(rattle, key, sizes):
 
 def get(rattle):
     """Never fails for what GitHub says or has, since a trial can make all of it itself."""
+    from tests import NEED_MODULES
+
     (rattle / KEPT).mkdir(parents=True)
     began, sizes, key = time.monotonic(), [], name(rattle)
     targets = os.environ.get("TARGETS", "").split()
     checked = (word for word in reversed(targets) if word.startswith("--define=checked="))
     mode = next(checked, "--define=checked=keep")
+    # These tests need every module. tests.py decides again after Bazel has expanded any patterns.
+    if not NEED_MODULES.isdisjoint(word.lstrip("@") for word in targets):
+        mode = "--define=checked=off"
     makers = fetch(rattle, key, sizes) if mode in ("--define=checked=keep", "--define=checked=take") else {}
     # This is a guess about what a target will build. Missing a theorem just means the trial makes it again.
     packages = (word.lstrip("@/") for word in targets)
