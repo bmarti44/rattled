@@ -361,9 +361,26 @@ For the resolver we [replaced 188 tactic lists](https://github.com/bmarti44/ratt
 
 The 187 declarations took 242,078,863 elaboration steps before the edit and 31,324,814 after it in both pairs. Kernel steps rose from 677,168 to 680,059. Only the 60 changed modules differed among the 117 compiled proof modules we compared. In a separate check, replacing the answer for the variants of `mark_default` with a hole gave one error at that hole.
 
-Elapsed time fell in both pairs. Other builds ran alongside these checks and the checker sometimes reported too little free memory to use all three workers. Processor time and peak memory moved in different directions between pairs. The local `--trial` command stops before writing the theorem. Measure the regular and test theorems separately on Linux before estimating the saving in CI.
+Elapsed time fell in both pairs. Other builds ran alongside these checks and the checker sometimes reported too little free memory to use all three workers. Processor time and peak memory moved in different directions between pairs. The local `--trial` command stops before writing the theorem.
 
 We also tried [seven library answers](https://github.com/bmarti44/rattled/commit/2a806c026ad4b39a9990f097d856e9f85dd28c6f) on the same Mac with one worker. The selection covered three functions, including the loops that convert byte slices to lower and upper case. It kept all 72 required obligations. Both runs checked 93,920 declarations afresh. Compared with [the first direct answers](https://github.com/bmarti44/rattled/blob/39a2c490669774baf7a179410f4efb780ef5367e/rattle/library/std/proofs/Text/ByRules.antt), using the length of the remaining slice explicitly reduced elaboration of the two loop proofs from 1,973,755 steps to 4,266 and from 1.439 s to 0.002 s. The other five answers took the same number of steps. Under different loads the whole commands took 222 s with the first answers and 301 s with the shorter ones. Replacing the lower case loop proof with a value of type `Unit` caused one error at that answer.
+
+### How much did direct answers save on Linux?
+
+[Two builds on one Xeon Platinum 8573C](https://github.com/bmarti44/rattled/actions/runs/52836499962) used the same four processors and the same compiler. We ran the [edited proofs](https://github.com/bmarti44/rattled/commit/8e1605049837f87a47af3bd532b607f7cf37d32e) first, then restored the 71 changed proof files from [the earlier commit](https://github.com/bmarti44/rattled/commit/6528550c5361a4780b53f854d0d0c274720cdc03). Each build had a new Bazel output directory. The [script](https://github.com/bmarti44/rattled/blob/ecd46186e34c0f0f8ccb1cf205317bdbe2223bcd/trial/job.sh) asked for `own_proofs` with `--define=checked=off --define=proof_times=off`. The Bazel profiles show a fresh subprocess for each theorem, including the three test theorems that wrote empty markers.
+
+| Time on the same machine | Earlier proofs | Edited proofs |
+|---|---:|---:|
+| `resolve` theorem | 407.30 s | 347.30 s |
+| `simplify` theorem | 525.22 s | 511.95 s |
+| `std` theorem | 236.01 s | 229.77 s |
+| Three test theorems in all | 3.42 s | 3.40 s |
+| Elapsed for the build, including prerequisites | 1,484.97 s | 1,418.64 s |
+| Processor time for the build | 5,359.03 s | 5,074.27 s |
+
+The build took 66 s less, a reduction of 4.5% in this pair. The resolver accounted for the largest change. One pair gives little precision for the smaller differences. The steps can overlap, and a full test run has many more steps. All 12 contract files matched by SHA-256, as did the three typing results and the theorem files except for `std.theorem`.
+
+We traced that difference to one of the seven library answers. In a separate comparison on the Mac, writing out the proof that `Take<R>::read_to_end` could call `append_rest` reduced elaboration from 2,431,969 steps to 83,127. Both answers took 872 kernel steps. But the theorem for `read_to_end` acquired 82 implicit parameters, growing from 3 parameters to 85 and from 959 bytes to 9,776. The other 167 theorems matched. We [restored the generated proof](https://github.com/bmarti44/rattled/commit/fef9eec531b21fde09bcb48be23704da8916706d) to keep the original three parameters. The Linux measurement includes the answer we dropped. It doesn't tell us how much the six remaining library edits save on their own.
 
 ### Preparing the inputs and waiting for proofs
 
