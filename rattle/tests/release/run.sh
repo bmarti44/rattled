@@ -530,7 +530,7 @@ if [ "$to" = moved ]; then
   fi
 elif [ "$to" = moved.7.partial ]; then
   if timeout 60 rattle-run --unproved --watch --output moved hello.rt > other.out 2> other.err ||
-      ! grep -qF 'using a numbered file' other.err; then
+      ! grep -qF 'using a numbered file for moved,' other.err; then
     echo "a session could use the other build's output as a temporary file"
     exit 1
   fi
