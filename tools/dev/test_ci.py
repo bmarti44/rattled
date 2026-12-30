@@ -1098,10 +1098,16 @@ class Scripts(unittest.TestCase):
             kept = projects.kept_results()["projects"]["x/y"]
             self.assertEqual(kept["seconds"], [80, 29])
             self.assertEqual(kept["retry seconds"], 2)
+            result.update({"upstream": {**built, **failed}, "upstream seconds": 81})
+            (run / "0.json").write_text(json.dumps(result))
+            self.keep(run, "3")
+            kept = projects.kept_results()["projects"]["x/y"]
+            self.assertEqual(kept["seconds"], [81, 29])
+            self.assertNotIn("retry seconds", kept)
             result.pop("kept")
             result.update({"again": "asked for", "upstream": built, "upstream seconds": 72})
             (run / "0.json").write_text(json.dumps(result))
-            self.keep(run, "3")
+            self.keep(run, "4")
             kept = projects.kept_results()["projects"]["x/y"]
             self.assertEqual(kept["seconds"], [72, 29])
             self.assertNotIn("retry seconds", kept)
@@ -2250,6 +2256,7 @@ esac
                 for text, setup, error in (
                     (template.replace(f"{key}=''", ""), "", b"install.sh"),
                     (template, "sha256sum() { echo bad; }\n", b"SHA-256"),
+                    (template, f"sha256sum() {{ echo {digest}; return 1; }}\n", b"SHA-256"),
                 ):
                     installer.write_text(text)
                     failed = subprocess.run(["bash", "-euc", setup + script, *args], cwd=folder, capture_output=True)
