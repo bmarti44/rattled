@@ -344,9 +344,26 @@ In [a second trace](https://github.com/bmarti44/rattled/actions/runs/52809047797
 | `grind (usual, common_steps)` | 172 | 139.65 s |
 | `grind (usual, elements)` | 4 | 19.23 s |
 
-At 188 sites the earlier choices took over a quarter of a second per site. Together they accounted for 164.45 s of the 169.55 s spent on failed attempts in these lists. Those intervals overlap across workers. To measure the benefit of giving the answer directly, time the whole theorem again with the edited proofs.
+At 188 sites the earlier choices took over a quarter of a second per site. Together they accounted for 164.45 s of the 169.55 s spent on failed attempts in these lists. Those intervals overlap across workers.
 
 Both `resolve` and `simplify` reported zero reused declarations during the trace. We rebuilt in a separate Bazel output directory on the same machine with tracing off. Bazel reused seven actions in each build. Its profiles show a fresh process for each theorem in each build. The compiler, 5,308 files for the backend logic and 12 outputs for the two crates matched by hash. Both builds used the original proofs.
+
+### Giving the successful answers directly
+
+For the resolver we [replaced 188 tactic lists](https://github.com/bmarti44/rattled/commit/adca90c24fc53f4c8aa702f5d19fce35754ab88b) with the answers that had worked at those sites. Two sites belonged to one declaration. We checked all 257 proof files on an Apple M1 with 16 GiB and three workers, in both orders. Each traced trial started with an empty cache and the same 6,051 dependency files. AnTT checked 217,166 declarations afresh each time.
+
+| Run order | Proofs | Elapsed | Processor time | Peak memory |
+|---|---|---:|---:|---:|
+| First pair, first | Original | 1,142 s | 1,946 s | 3,179 MiB |
+| First pair, second | Edited | 736 s | 1,670 s | 3,518 MiB |
+| Second pair, first | Edited | 780 s | 1,673 s | 2,783 MiB |
+| Second pair, second | Original | 949 s | 1,665 s | 3,671 MiB |
+
+The 187 declarations took 242,078,863 elaboration steps before the edit and 31,324,814 after it in both pairs. Kernel steps rose from 677,168 to 680,059. Only the 60 changed modules differed among the 117 compiled proof modules we compared. In a separate check, replacing the answer for the variants of `mark_default` with a hole gave one error at that hole.
+
+Elapsed time fell in both pairs. Other builds ran alongside these checks and the checker sometimes reported too little free memory to use all three workers. Processor time and peak memory moved in different directions between pairs. The local `--trial` command stops before writing the theorem. Measure the regular and test theorems separately on Linux before estimating the saving in CI.
+
+We also tried [seven library answers](https://github.com/bmarti44/rattled/commit/2a806c026ad4b39a9990f097d856e9f85dd28c6f) on the same Mac with one worker. The selection covered three functions, including the loops that convert byte slices to lower and upper case. It kept all 72 required obligations. Both runs checked 93,920 declarations afresh. Compared with [the first direct answers](https://github.com/bmarti44/rattled/blob/39a2c490669774baf7a179410f4efb780ef5367e/rattle/library/std/proofs/Text/ByRules.antt), using the length of the remaining slice explicitly reduced elaboration of the two loop proofs from 1,973,755 steps to 4,266 and from 1.439 s to 0.002 s. The other five answers took the same number of steps. Under different loads the whole commands took 222 s with the first answers and 301 s with the shorter ones. Replacing the lower case loop proof with a value of type `Unit` caused one error at that answer.
 
 ### Preparing the inputs and waiting for proofs
 
