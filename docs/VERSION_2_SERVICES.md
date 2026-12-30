@@ -4,6 +4,8 @@
 
 **Read [the five rules](VERSION_2_RULES.md) first.** This page is a design, too. Release 0.2.0 has proved `Shop::ask` with its four clauses in a development build, with `#[total]` where 2.0 needs no mark, and `opened`, `parsed`, the loops of `read` (into a `Vec`) and `converted` to end and not to panic. **Nobody has proved `kept` yet.** No compiler has seen the rest, and the outputs are made up.
 
+The examples use the provisional `#[uses]` notation from [Phase 12](VERSION_2.md#phase-12-answers-first). Phase 15 adds service execution and simulation. Phase 16 adds updates. The [target table](VERSION_2.md#service-and-update-evidence-by-target) distinguishes the Linux and macOS workloads and says which operations can have a verdict. The example's `quick` test measures the declared workload separately from the full service trial.
+
 ## Three rules
 
 6. **A service is a value and a few pure functions.** `std` owns its connections, threads and files. What may panic, loop, or isn't Rattle runs as a job, in a process of its own. A slow function holds up everybody. The state, a connection's part, requests and jobs derive `Data`, which includes `Drop`.

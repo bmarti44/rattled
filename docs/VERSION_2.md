@@ -4,13 +4,15 @@
 
 [The roadmap](../ROADMAP.md) leads to 1.0. **Nothing here starts before 1.0 is out.**
 
+**Design status.** Phase 12 decides how to write an effect and tests the need for a separate specification file. Until then `#[uses]` and the proposed `spec.toml` are working examples. The promises below apply whichever spelling wins. Releases go out in version order even where the implementation can proceed in parallel.
+
 **Read [the five rules](VERSION_2_RULES.md) first, and [the three for services](VERSION_2_SERVICES.md).** This page calls them by their numbers. [`spec.toml`](VERSION_2_SPEC.md) has a page, too.
 
 ## What 2.0 is
 
 Version 1.0 says that a program does what its contracts allow. **Rattled 2.0 is functional at its core, and strongly and statically typed. Each program has two parts that can't be mixed up: a pure one, which is proved, and a small one that touches the world, which the compiler tests hard by itself.** After each edit it says what is proved, tested, measured and still open. Services get new versions while they run, 100,000 open connections, and failures that stay where they happen.
 
-**Why a new major version:** rules 1 to 5 change what a program without marks means. `#[uses]` takes the place of `#[unconfined]`, and of `specs/Allows.antt` in users' crates. `#[total]` and `#[never_panics]` become the default and go. A tool moves old code over and lists what it can't move. The Rust dialect stays: it names its effects once at its root, rules 3 and 5 don't hold there, and the verdict's page calls it "not separated".
+**Why a new major version:** rules 1 to 5 change what a program without marks means. Explicit effects replace `#[unconfined]` and `specs/Allows.antt` in users' crates. `#[total]` and `#[never_panics]` become the default and go. A tool moves old code over and lists what it can't move. The Rust dialect stays: it names its effects once at its root, rules 3 and 5 don't hold there, and the verdict's page calls it "not separated".
 
 ## What 2.0 means
 
@@ -24,21 +26,23 @@ Version 1.0 says that a program does what its contracts allow. **Rattled 2.0 is 
 8. **One process holds 100,000 open connections** on x86-64 and ARM64 Linux, within a stated memory. On macOS it is 10,000, also during updates.
 9. **An update closes no connection, and no request is lost or carried out twice.** In the test no answer takes longer than 250 ms, with 100,000 connections and a state of 10 MB. A larger state takes longer, if the service allows it. What doesn't fit is refused. If Linux fails during the exchange, that is a crash, and condition 10 holds.
 10. **One failure stays one failure.** If a connection or a job fails, the others notice nothing. If the whole process ends, all connections are lost, and the replies on their way. A change that wasn't answered may have been made or not. If the state is kept on disk, no answered change is lost, and the first right answer comes within a second, if the disk works, old jobs are gone and the service is started again at once.
-11. **The bytes that have the verdict are the bytes that were tested,** and an installed release can build and update the example service.
+11. **The executable named in a verdict is the one used in native integration and long-running tests.** An installed release can build and update the example service. Record simulated tests separately against the intermediate code they exercised.
 
 ## The phases
 
 [The rules for a phase](../ROADMAP.md#phases) stay the same. Until Phase 17, a program writes `#[total]` where 2.0 needs no mark.
 
-| Phase | Needs first | Side by side with | Goes out as |
+| Phase | Can start after | Needed for release | Version |
 |---|---|---|---|
-| 12. Answers first | 1.0 | nothing | no release |
-| 13. Named effects | 12 | 14's first half, 15 | 1.1, beside `#[unconfined]` |
-| 14, first half. Contracts before code | 12 | 13, 15 | 1.2, as a choice |
-| 14, second half. Tests that make themselves | 13 and the first half | 15 | 1.3, as a choice |
-| 15. Services with 100,000 connections | 12, and the simulated disk for its exit test | 13, 14 | 1.4 |
-| 16. Hot updates | 15 | nothing | 1.5 |
-| 17. The new defaults, and proof that it is ready | all of them | nothing | 2.0 |
+| 12. Answer the design questions | 1.0 ships | Experiments below, published choices and updated examples | Design only |
+| 13. Named effects | 12 | Checked calls and effect proofs, alongside `#[unconfined]` | 1.1 |
+| 14a. Contracts before code | 12 | The chosen requirements format, evidence and change reports | 1.2, opt in |
+| 14b. Generated tests | 13 and 14a | Simulated files and disk failures, deterministic replay, generated and mutation tests | 1.3, opt in |
+| 15. Services | 12 for runtime experiments | 13's effects, 14b's replay and disk model, socket and job simulation, native service measurements | 1.4 |
+| 16. Hot updates | 15 | State conversion, replay of interrupted handovers, native update and recovery tests | 1.5 |
+| 17. Defaults and migration | All preceding phases | Migration of public projects, compatibility and the complete evidence report | 2.0 |
+
+Phases 14a and 14b are the two halves of Phase 14. Work on the runtime may proceed while the language and simulator are being built. Run the service exit tests only once the simulator can replay the same operations.
 
 ### Phase 12: Answers first
 
@@ -52,9 +56,11 @@ Version 1.0 says that a program does what its contracts allow. **Rattled 2.0 is 
 
 **Exit test:** each question has an answer with numbers. If neither form in step 2 gets to 80%, the page is rewritten and tried again. If "replaced" needs a new proof for threads, or the pause is over 250 ms for 10 MB, Phase 16 is planned again. If the disk keeps less than we assume, H4, H7 and H8 of Phase 15 change first.
 
+Record the choices before starting dependent work. Update the [rules](VERSION_2_RULES.md), [service examples](VERSION_2_SERVICES.md), Phase 13 call checks, library signatures, diagnostics and migration examples together. Apply the result of step 3 to Phase 14a and the [specification format](VERSION_2_SPEC.md). Recheck the examples with the chosen syntax. Record the macOS handover and recovery design separately from Linux's `execve` and file system assumptions.
+
 ### Phase 13: Named effects. Release 1.1
 
-1. **`#[uses(..)]`** is checked by the compiler at each call, also without proofs. An unused name is an error, and none stands for "everything". A closure or a `dyn` may use what its type or trait names. A `drop` counts where it happens. Refused are foreign code and the Rust dialect without names at their root, and effects in `async`.
+1. **Named effects** (shown here as `#[uses(..)]`) are checked by the compiler at each call, also without proofs. An unused name is an error, and none stands for "everything". A closure or a `dyn` may use what its type or trait names. A `drop` counts where it happens. Refused are foreign code and the Rust dialect without names at their root, and effects in `async`.
 2. **What no system call shows, only the compiler can find.** Refused in pure code are locks, atomics, statics that change, a value's address as a number, walking a `HashMap`, and what isn't part of a value, such as `capacity` and `try_reserve`. Separated code can't make a file or a socket from a bare number, nor read or write by one, as `io::read` and `os::linux::write` do.
 3. **Each function's theorem says that it makes only the system calls of its names,** and what the prover can't show is refused. `specs/Allows.antt` isn't built on, since what it doesn't mention may do anything.
 4. **Rule 3's check:** a function with effects has no operator that needs a proof (arithmetic, an index, a cast), and no loop in which nothing uses the world. A macro counts as what it becomes. What `std`'s macros add is exempt, not what the caller writes inside.
@@ -73,22 +79,28 @@ Version 1.0 says that a program does what its contracts allow. **Rattled 2.0 is 
    "None found in 300 tries" is never "none". `--accepts 'first([5, 5], 5) == Some(1)'` says accepted, refused or undecided, the first two only with a proof. An answer includes the changed state.
 3. **One answer after each edit,** also as data. A result from before the edit is marked as old. `--promises` prints each requirement beside its evidence: a clause as it was really proved, a test with its runs, a limit with its number and load, or "assumed". `--against COMMIT` shows changed clauses, what they newly allow, and inputs that `requires` newly forbids, or "unknown". Each example on our pages, and each check of the format, is tested once its feature is there.
 
+**Review of intent.** Hand an independent reader the requirements, examples and open questions together with `--promises`, `--against COMMIT` and the results of `--accepts` for disputed examples. Record decisions about each gap with the Phase 14a exit evidence. A tool can show what a contract allows. The reader decides whether that matches the request. The compiler has no reviewer scheduling role.
+
 **Exit test:** condition 4 holds. Each slip that we plant in a `spec.toml` is caught, and so is each unmet clause. Its error gives the corrected line, which removes it, or, where only the writer knows it, the field and what is missing. Of the public test files for TOML 1.0, those in our part are read as by Python 3.14, the invalid ones are refused, and the rest are called unsupported. `--against` lists 20 of 20 loosened contracts, and none of 20 harmless edits. `--accepts` gives the right one of its two firm answers in 100 cases that can be decided, and "undecided" in 10 that can't. An edit takes at most 20 ms longer.
 
 ### Phase 14, second half: Tests that make themselves. Release 1.3
 
-1. **A simulated system** in `rattle/compiler/interpreter`, for a list of `std`'s operations, each with the failures that it may have. The network and jobs come with Phase 15. The rest is reported as not simulated. A file's contents and name last separately, so a power cut can undo a rename whose folder wasn't synced. These runs are of MIR, not of the finished file.
+1. **A simulated system** in `rattle/compiler/interpreter`, for a list of `std`'s operations, each with the failures that it may have. The network and jobs come with Phase 15. The rest is reported as not simulated. A file's contents and name last separately, so a power cut can undo a rename whose folder wasn't synced. Record the source commit, compiler, target, options, digest of the intermediate representation (MIR) and replay choices. Only native tests can supply evidence about the executable's bytes.
 2. **Runs that make themselves.** Inputs come from the types and their promises, and the state of the system from the calls. Then each call fails in turn. A pure function runs twice, with other seeds, addresses and capacities. A `#[test]` may have arguments, which the compiler makes.
 3. **Planted faults show what nobody has said.** The compiler changes the program, as by ignoring an error or swapping two calls. If a run then ends differently and no test or contract notices, it shows both results, and refuses nothing.
 4. **A fault, a question or a gap.** What breaks a contract, a test or a rule is a fault. What only looks odd is a question: it failed and said nothing, a file stays open, or the result changes with the pieces in which the input comes. It comes ready for `spec.toml`, with its kept run. Without that file a test or a clause settles it. **An open question stops a verdict, and it is settled only while the run ends as somebody has called right.** A branch that no run reached is a gap in the tests, and asks nothing.
 5. **A run with a failure or a question is kept** as a short text in the repository, with its result and each choice by its meaning, and `--replay` shows it. One that no longer fits never passes as fixed.
 6. **Speed and size,** in three kinds that are never mixed. A **bound** is proved. A **count** is of one stated run: the steps and memory of each function and line, and how they grew over five sizes. Only a run with every choice fixed can fail a build by its count. A **time** is of one stated machine, so no verdict hangs on it. But a missed limit makes the command that measures fail, and stands as `MET`, `MISSED` or `NOT MEASURED` in the answer and on the verdict's page.
 
+**Scope of the 1.3 trial.** Choose and publish the ten programs and the branch denominator before measuring. Use programs whose external operations the 1.3 simulator covers. Publish unsupported operations and uncovered branches. Keep network and job workloads for Phase 15, where their failures can also be replayed. The planted faults, counts and questions in the exit test refer to the declared set.
+
 **When:** the proof first, then the runs, for about a second. A development build only warns.
 
 **Exit test:** conditions 5 and 6 hold, and 7 but for time. Of 100 questions, a stranger calls 80 worth an answer. Each failure repeats elsewhere. If the end of a settled run is changed, its question opens again. Planted pure functions whose result changes with a seed or an address are found. For 100,000 short programs of calls on each target, and 1,000 power cuts on Linux, the simulated system allows each real result, and refuses planted impossible ones. It finds that `rattle/tests/programs/replace` can leave an empty file and `replace/durable` can lose its rename, and nothing in a twin that also syncs the folder.
 
 ### Phase 15: Services with 100,000 connections. Release 1.4
+
+**First extend the simulator.** Add sockets, partial reads and writes, backpressure, timers, jobs and their exits to Phase 14b's disk and replay support. Compare the recorded traces with native runs on each target. Require replay to reproduce the observed reply order, saved state and failures before using it for the service and update tests.
 
 **A state on disk has a history, with eight rules,** also for Phase 16. We assume that what a sync reported stays on the disk, and that a write that is cut off damages only its own blocks.
 
@@ -110,10 +122,20 @@ Version 1.0 says that a program does what its contracts allow. **Rattled 2.0 is 
 7. **Response times:** `#[limit(replies = ..)]`. The time runs from the moment that was planned for a request to the end of its reply. **A wrong reply is a fault, however quick.** If the generator couldn't keep its pace, the run is invalid.
 8. **`pool.map`,** parallel work with pure closures, from `rattle/compiler/pool`. Proved today: if it ends, each output is right and in order. Until its end is proved, it needs `Threads`.
 
-**One workload for conditions 8 to 10:** a larger shop for these tests, with new things, deliveries, numbered sessions, jobs and long replies, 10 MB of state on disk and 100,000 clients. 5,000 requests a second come from changing clients. Half of them change something, one in 100 starts a job, and the state is written anew at least 10 times in an hour. The generator has its own control group. A model that shares no code with the shop follows the server's recorded order of events, checks every reply and accounts for every request.
+#### Service and update evidence by target
 
-**Exit test,** for each Linux target on one of GitHub's free machines (4 processors, 16 GB):
-- **An hour of it:** no connection closes, and no reply is wrong. The service takes less than 1 GB, with Linux's part, and 999 of 1,000 answers take at most 50 ms. In a burst, each client sends one request within a second, and all are answered within two. On macOS there are 10,000 clients.
+| Target | Open clients through the update | Native evidence | Verdict and recovery scope |
+|---|---:|---|---|
+| x86-64 Linux | 100,000 | Hour, burst, failures, long run and 20 updates | Check the program and conversion verdicts. Test Linux descriptor transfer and H1 to H8 separately. |
+| ARM64 Linux | 100,000 | Same workload on ARM64 | Check the ARM64 verdicts and the same recovery cases on that target. |
+| Apple Silicon macOS | 10,000 | Same application, traffic mix and update sequence, including half-sent replies | Test updates and jobs natively. Neither has a macOS verdict. Check recovery under the Mac design recorded in Phase 12. |
+
+**Workload for conditions 8 to 10.** Use the larger shop with new items, deliveries, numbered sessions, jobs and long replies, 10 MB of state on disk and the client count above. 5,000 requests a second come from changing clients. Half of them change something, one in 100 starts a job, and the state is written anew at least 10 times in an hour. The generator has its own control group. A model that shares no code with the shop follows the server's recorded order of events, checks every reply and accounts for every request.
+
+**Native timing check.** Record the runner model, operating system, processor count, memory, build options and executable SHA-256 with the workload, clock and repetitions. Run the declared `#[limit]` tests on the named machine in native CI. For [`quick`](VERSION_2_SERVICES.md#a-service-that-keeps-its-state) use the declared 1,000 clients, 1,000 requests per second and ten seconds. At least 99% of replies must arrive within 5 ms. An invalid load run must be repeated. A missing or missed required measurement blocks the performance claim. It cannot invalidate or establish a theorem. The clock calibration below tests the measuring tool separately.
+
+**Exit test.** Run the workload on both Linux targets on GitHub's ordinary machines (4 processors, 16 GB). Apply the client count above on macOS. Record its host and repeat the hour, burst and update timing checks there. Report platform-specific failures and recovery tests by target.
+- **An hour of it:** no connection closes, and no reply is wrong. The service takes less than 1 GB, with Linux's part, and 999 of 1,000 answers take at most 50 ms. In a burst, each client sends one request within a second, and all are answered within two.
 - **Killed 100 times,** between a change's sync and its reply, in H6, and at each step of a job. A start beside an old job ends at once. No answered change is lost, no numbered request is carried out twice, not even a late one, and no job stays unfinished. With a full file and an immediate start, the first right answer comes within a second. The simulated system cuts the power and fails the sync at each call, also in the middle of H6, with both files used before. On both sides of each exchange it does this: kill, start, answered change, power cut. Playing back with other capacities gives the same state.
 - **One failure in 1,000 connections,** 100 times of each kind: a client breaks off, sends half a request or too much, or takes no answers. A job panics, loops, uses up its stack or memory, sends too much, writes to a wrong address in C, or is killed. The other 999 see no closed connection, no wrong reply and none later than 250 ms, also with queues full both ways, the dearest request that the limits allow, and one byte from which `read` makes too much. The one whose job failed gets its error in time, and its next job succeeds, even after 1,000 bad ones. With all places for jobs taken, or no descriptor left, other requests are answered and `Finished` gets through.
 - **A full disk for 10 seconds** closes no connection, and all replies come once their changes are saved. An event that uses up the service's stack loses no answered change. The dearest clearing up, with clients to close and interrupted jobs, fits the real file's stack.
@@ -122,7 +144,7 @@ Version 1.0 says that a program does what its contracts allow. **Rattled 2.0 is 
 
 ### Phase 16: Hot updates. Release 1.5
 
-**The process replaces itself, by `execve`.** It keeps its number and connections, so systemd notices nothing.
+**Linux handover.** The process replaces itself by `execve` and keeps its number and connections. The following descriptor and `epoll` steps describe Linux. Test the macOS handover with the [same requests and update cases](#service-and-update-evidence-by-target), rebuilding `kqueue` registrations. Exercise failure and recovery against that system's own documented guarantees. Linux-specific failure injection is evidence only for Linux.
 
 1. **The last version's types.** A release copies `src/state.rt`, conversion included, to `src/state/v3.rt`, with its fields open to this crate. `read` and the types of connections, requests, jobs and results are in it too, and the types are converted likewise. That copy never changes, so an update over several versions chains proved steps.
 2. **The conversion** is an ordinary pure function from the old state to the new one. It names each old field, or drops it with `field: _`, and **`ensures kept` has to say what the new state keeps.** The compiler also changes each old field and shows what `kept` doesn't notice.
@@ -137,7 +159,7 @@ Version 1.0 says that a program does what its contracts allow. **Rattled 2.0 is 
 
 Going back is one more update.
 
-**Exit test:** condition 9 holds for 20 updates under Phase 15's workload. 10 convert the state, one over two versions. During each, 100 clients have sent half a request, 100 have got 17 bytes of a reply, requests wait, one job's result is half read, another has ended with output left, and 1,000 clients arrive. One update changes the form of replies and results. One that changes how a request ends is refused until that is called right. On macOS the same service runs with 10,000 clients.
+**Exit test:** condition 9 holds for 20 updates under Phase 15's workload. 10 convert the state, one over two versions. During each, 100 clients have sent half a request, 100 have got 17 bytes of a reply, requests wait, one job's result is half read, another has ended with output left, and 1,000 clients arrive. One update changes the form of replies and results. One that changes how a request ends is refused until that is called right. Apply the 250 ms ceiling for 10 MB and the no-loss and no-duplicate checks at each target's stated client count. Record the hashes of both executable versions and the result of each update, including refusals.
 - **A state of 100 MB** in a service that allows two seconds: no connection closes, and no answer takes longer.
 - **Refused with nobody noticing:** a state that can't be read, one that outgrew the limit since the rehearsal, a file for another processor, an update during another.
 - **An early failure:** the old version goes on and saves changes.
@@ -148,7 +170,7 @@ Going back is one more update.
 ### Phase 17: The new defaults, and proof that it is ready. Release 2.0
 
 1. **Rules 1, 3 and 5 become the default,** and the old marks go, with the tool that moves code over.
-2. **As [Phase 11](../ROADMAP.md#phase-11-proof-that-it-is-ready-for-production-release-10), with no other new features.** The conditions above go into [READY.md](READY.md) beside those of 1.0. All examples and checks of our pages run, and the long tests run the exact file that has the verdict. An installed release builds, proves and updates the example.
+2. **As [Phase 11](../ROADMAP.md#phase-11-proof-that-it-is-ready-for-production-release-10), with no other new features.** The conditions above go into [READY.md](READY.md) beside those of 1.0. Run all examples and checks in the guides. Bind each native test to the executable SHA-256, target and build settings. Where a verdict applies, match that digest before running the file. Keep the MIR replay evidence separate. Use the installed release to build and update the example on each named target and to prove it where supported.
 3. **An attack** on the promises: a hidden effect, an update that loses data, a test that is called a proof.
 
 **Exit test:** every condition holds. Otherwise what is ready goes out as one more 1.x.

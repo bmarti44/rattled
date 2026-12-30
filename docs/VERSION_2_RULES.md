@@ -4,6 +4,8 @@
 
 **This is a design for [version 2.0](VERSION_2.md), and none of it is built.** Release 0.2.0 has proved `first` and `lines` in a development build, with `#[total]` where 2.0 needs no mark. No compiler has seen the rest, and the outputs are made up. Services have [a second page](VERSION_2_SERVICES.md).
 
+**What is settled later.** [Phase 12](VERSION_2.md#phase-12-answers-first) compares the `#[uses]` notation below with explicit effect parameters. The chosen form must express the same restrictions. Update this page and the service examples together before Phase 13.
+
 ## Five rules
 
 Rattled 2.0 is functional at its core, and strongly and statically typed. What isn't said here looks like Rust.
