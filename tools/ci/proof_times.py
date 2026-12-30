@@ -14,7 +14,7 @@ from collections import Counter
 from heapq import heappush, heappushpop
 
 # Bazel can include the job or a timestamp before the line. Ignore other messages, even in a log of a failed build.
-START = re.compile(r"(?:^|\s)(rattle|antt)-time-v1 ")
+START = re.compile(r"(?:^|\s)(rattle|antt)-time-v1(?: |$)")
 # The first trial also wrote the process ID before the crate.
 PHASE = re.compile(r"(?:[0-9]{1,10} )?([A-Za-z0-9_-]{1,128}) ((?:contracts|theorem|verdict)\.[a-z]+) ([0-9]{1,39})")
 CHECK = re.compile(r"[0-9]{1,10} check ([0-9]{1,20}) ([0-9]{1,39})" + r" ([0-9]{1,20})" * 4)
@@ -35,7 +35,7 @@ def report(lines):
     work = {"module": [], "declaration": []}
     checks = wall = declarations = reused = elaborating = checking = bad = 0
     for line in lines:
-        if "-time-v1 " not in line or not (start := START.search(line)):
+        if "-time-v1" not in line or not (start := START.search(line)):
             continue
         row = line[start.end() :].rstrip()
         if start[1] == "rattle":
@@ -55,9 +55,9 @@ def report(lines):
             checking += kernel
             continue
         elif found := WORK.fullmatch(row):
-            kind, _, _, elab, kernel, module, name = found.groups()
+            kind, count, kept, elab, kernel, module, name = found.groups()
             label = module if kind == "module" else f"{module} / {name}"
-            consider(work[kind], (int(elab) + int(kernel), int(elab), int(kernel), label))
+            consider(work[kind], (int(elab) + int(kernel), int(elab), int(kernel), f"{kept}/{count}", label))
             continue
         bad += 1
 
@@ -73,13 +73,13 @@ def report(lines):
     if checks:
         out.append(f"AnTT checked modules {checks} times in {wall / 1e6:.3f} s summed across attempts inside proof steps.")
         out.append(f"{declarations} declarations reported, {reused} reused. Worker times overlap.")
-        out.append(f"Elaboration {elaborating / 1e6:.3f} s, kernel admission {checking / 1e6:.3f} s.")
+        out.append(f"Elaboration {elaborating / 1e6:.3f} s, kernel {checking / 1e6:.3f} s. Both can include loading.")
     for kind, rows in work.items():
         if rows:
-            out += [f"Slowest reported {kind}s by worker time", "  Total (s)     Elab (s)   Kernel (s)  Name"]
+            out += [f"Slowest reported {kind}s by worker time", "  Total (s)     Elab (s)   Kernel (s)  Reused/total  Name"]
             out.extend(
-                f"{total / 1e6:11.3f} {elab / 1e6:12.3f} {kernel / 1e6:12.3f}  {label}"
-                for total, elab, kernel, label in sorted(rows, reverse=True)
+                f"{total / 1e6:11.3f} {elab / 1e6:12.3f} {kernel / 1e6:12.3f}  {reuse:>12}  {label}"
+                for total, elab, kernel, reuse, label in sorted(rows, reverse=True)
             )
     return out, bad
 

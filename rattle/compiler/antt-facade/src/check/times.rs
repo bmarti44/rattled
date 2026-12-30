@@ -93,7 +93,10 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
     let mut total = Work::default();
     let mut modules = Slowest::default();
     let mut declarations = Slowest::default();
-    for module in &checked.modules {
+    // Elapsed includes opening unused modules and sometimes starting over.
+    // Neither appears in the final list of modules.
+    let first = checked.first_attempt.iter().flat_map(|a| &a.modules);
+    for module in first.chain(&checked.opened_for_nothing).chain(&checked.modules) {
         let mut work = Work::default();
         for decl in &module.decls {
             let w = Work {
