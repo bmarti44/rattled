@@ -88,6 +88,10 @@ impl Parked {
 /// its declarations into a new interface runs on its own. The lower steps and
 /// the texts and import paths of loaded modules must still be the same. A
 /// check listing all the texts it reads needs a fresh record of the headers.
+/// Give each check a fresh resolver. Keep the lower files, links and archives
+/// fixed from the start of loading until the check is done, including the time
+/// it spends waiting for the job. An archive of checked files and records must
+/// be the same object. Archives of parts alone may agree by their sums.
 ///
 /// # Errors
 /// As [`check_modules`].
@@ -208,6 +212,30 @@ fn differ(held: &CheckOptions, job: &CheckOptions) -> Option<&'static str> {
     all.into_iter().find(|it| it.1).map(|it| it.0)
 }
 
+/// A step's sum covers the parts and what they rest on. It says nothing
+/// about the checked files or records that a provider might also return.
+fn same_archives(
+    held: &CheckOptions,
+    job: &CheckOptions,
+    sums: &[(std::path::PathBuf, String)],
+) -> bool {
+    held.cache_below
+        .iter()
+        .zip(&job.cache_below)
+        .all(|(a, b)| match (&a.archive, &b.archive) {
+            (Some(was), Some(now)) => {
+                std::sync::Arc::ptr_eq(was, now)
+                    || (a.modules.is_empty()
+                        && a.under.is_empty()
+                        && sums
+                            .iter()
+                            .any(|(dir, _)| dir.as_os_str() == a.dir.as_os_str()))
+            }
+            (None, None) => true,
+            _ => false,
+        })
+}
+
 #[test]
 fn only_the_output_cache_can_move() {
     use crate::session::{Below, Cache};
@@ -244,6 +272,38 @@ fn only_the_output_cache_can_move() {
     assert_eq!(differ(&held, &changed), Some("lower steps"));
     job.cache = None;
     assert_eq!(differ(&held, &job), Some("use of a cache"));
+}
+
+#[test]
+fn a_sum_identifies_an_archive_of_parts_alone() {
+    use crate::session::{Archive, Below, FileBelow};
+    #[derive(Debug)]
+    struct Parts;
+    impl Archive for Parts {
+        fn open(&self, _: FileBelow<'_>) -> std::io::Result<(u64, Box<dyn std::io::Read + '_>)> {
+            unreachable!()
+        }
+        fn parts(&self) -> Vec<String> {
+            Vec::new()
+        }
+    }
+    let options = |modules| CheckOptions {
+        cache_below: vec![Below {
+            dir: "below".into(),
+            modules,
+            under: Vec::new(),
+            archive: Some(std::sync::Arc::new(Parts)),
+        }],
+        ..CheckOptions::on(antt_terms::StackBudget::UNLIMITED)
+    };
+    let held = options(Default::default());
+    assert!(same_archives(&held, &held.clone(), &[]));
+    let other = options(Default::default());
+    assert!(!same_archives(&held, &other, &[]));
+    let sums = [("below".into(), "sum".into())];
+    assert!(same_archives(&held, &other, &sums));
+    let with_files = || options(["Lib".into()].into());
+    assert!(!same_archives(&with_files(), &with_files(), &sums));
 }
 
 #[test]
@@ -386,7 +446,23 @@ impl<'a> Checking<'a, '_> {
         }
         // This is the one place where the host may take the check back before it ends.
         // Leave no borrow of the slot active while the host has it.
+        let relative = self
+            .opts
+            .cache_below
+            .iter()
+            .any(|it| it.archive.is_none() && it.dir.is_relative())
+            || self
+                .opts
+                .cache
+                .as_ref()
+                .is_some_and(|it| it.dir.is_relative());
+        let here = relative.then(std::env::current_dir);
         let job = std::future::poll_fn(|cx| parked.next.borrow_mut().as_mut().poll(cx)).await;
+        if let Some(at) = here
+            && !at.is_ok_and(|old| std::env::current_dir().is_ok_and(|now| old == now))
+        {
+            return Err(self.is_not_served("the job moved between directories".into()));
+        }
         self.takes(graph, parked, job)
     }
 
@@ -725,7 +801,10 @@ impl<'a> Checking<'a, '_> {
             })
         };
         let other = differ(held, &options).or_else(|| {
-            (sums(met.as_ref()) != sums(self.table.interfaces())).then_some("lower steps")
+            let files = met.as_ref().map_or(&[][..], |it| it.files.as_slice());
+            (sums(met.as_ref()) != sums(self.table.interfaces())
+                || !same_archives(held, &options, files))
+            .then_some("lower steps")
         });
         if let Some(what) = other {
             return Err(
