@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project to allow the system to limit a write to a prefix.
 
 -- What each read and write does to the claim.
 
@@ -9,10 +10,12 @@ from Prim.Native.Nat use ℕ
 use Rattle.claim.crate.needs
 from Rattle.claim.specs use Wrote
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.std.specs.Lemmas.Asked use asked_start
 from Rattle.std.specs.Lemmas.Claims use only_own
 from Rattle.std.specs.Lemmas.Io use
     append_assoc, is_a_read, read_transfers, take-drop, write_transfers
 from Rattle.std.specs.System.Io use Exchange, Writes, count_of
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
 from RattleStatements.Proofs.OwnCalls use own_steps
 from native.List use drop
 from std.List use List, Mem, [], mem-append_left, mem-append_right, mem-cons_self, ◌++◌, ◌∷◌
@@ -70,21 +73,22 @@ main-loop-rest-init known =
       (known.render.result, allowed, grind))
 
 -- A write moves some bytes from the rest to the output.
-advances : {rest : List ℕ} {before after : List Exchange} (write : Writes 1 rest before after)
+advances : (rest : List ℕ) {before after : List Exchange} (write : Writes 1 (asked_bytes rest) before after)
     → Wrote before rest
     → Wrote after (drop (count_of write.call) rest)
-advances write (input, _, (moved, last, was_made, is_end), allowed) = (input, _,
+advances rest write (input, _, (moved, last, was_made, is_end), allowed) = (input, _,
     (write_transfers moved write, last, subst (Mem last) write.is_next (mem-append_left _ was_made),
       is_end),
-    rw (append_assoc, take-drop) allowed)
+    rw (asked_start (count_of write.call) rest write.at_most, append_assoc, take-drop) allowed)
 
 pub main-write-count-always {𝓁} : needs.main-write-count-always-goal {𝓁}
 main-write-count-always known =
-    own_steps λ _ write. inr (_, advances write known.loop-rest.invariant)
+    own_steps λ _ write. inr (_, advances known.loop-rest.rest.now write known.loop-rest.invariant)
 
 pub main-loop-rest-preserved {𝓁} : needs.main-loop-rest-preserved-goal {𝓁}
 main-loop-rest-preserved known =
-    subst (Wrote _) grind (advances known.write-count.ensures.io.0 known.loop-rest.invariant)
+    subst (Wrote _) grind
+      (advances known.loop-rest.rest.now known.write-count.ensures.io.0 known.loop-rest.invariant)
 
 pub main-returns-else-write {𝓁} : needs.main-returns-else-write-goal {𝓁}
 main-returns-else-write known _ ends = rw (only_own ends) (record {
