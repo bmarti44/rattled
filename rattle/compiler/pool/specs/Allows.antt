@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project for a pool that will keep building.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -17,6 +18,7 @@ allowances = [
   ("chunk", allocations),
   ("chunk::impl-Drop-for-Chunk-a-T-F::drop", no_more),
   ("impl-Pool::alone", no_more),
+  ("impl-Pool::begin_session", no_more),
   ("impl-Pool::dismiss_workers", allocations),
   ("impl-Pool::frees_sooner", no_more),
   ("impl-Pool::set_brief", no_more),

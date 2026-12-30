@@ -81,27 +81,27 @@ impl Executable {
     ) -> Result<(), String> {
         self.check_needs_no_image(&objects)?;
 
-        // A Mac needs a new file, with a signature over every page. It can't use the room for patches.
-        if !IS_LINKERS {
+        let patchable = if IS_LINKERS {
+            let mut program = match self.take_patchable() {
+                Some(program) => program,
+                None => Program::new(arguments.crate_name, arguments.limits, arguments.runtime()),
+            };
+            match program.link_shared(objects, pool) {
+                Ok(update) => self.write(&update)?,
+                Err(error) => return Err(steps::link_error(arguments, &error)),
+            }
+            Some(program)
+        } else {
+            // A Mac needs a new file, with a signature over every page. It can't use the room for patches.
             let inputs = link::unshare(&objects).into_iter().map(|it| Input::Loaded(it)).collect();
             let program = steps::link_reached(arguments, inputs, pool)?;
             self.write(&Update::Whole(program))?;
-            self.published = fs::symlink_metadata(&self.path).ok().map(|it| FileStamp::of(&it));
-            return Ok(());
-        }
-
-        let mut program = match self.take_patchable() {
-            Some(program) => program,
-            None => Program::new(arguments.crate_name, arguments.limits, arguments.runtime()),
+            None
         };
-        match program.link_shared(objects, pool) {
-            Ok(update) => self.write(&update)?,
-            Err(error) => return Err(steps::link_error(arguments, &error)),
-        }
 
         let file = fs::symlink_metadata(&self.path);
         self.published = file.as_ref().ok().map(|it| FileStamp::of(it));
-        if let Some(stamp) = Stamp::of(file) {
+        if let (Some(program), Some(stamp)) = (patchable, Stamp::of(file)) {
             self.last = Some((program, stamp));
         }
         Ok(())
