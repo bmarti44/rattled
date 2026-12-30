@@ -30,11 +30,19 @@ def check(mode):
         expected.extend((label, "RattleLogic") for label in LOGIC)
     if mode == "keep":
         expected.append((LARGE, "RattleTheorem"))
+    if mode == "targets":
+        # Even a rule whose name ends in _verdict may have contracts and a theorem. Its verdict must run.
+        libraries = [CORE, LARGE, "//compiler/base/memo:memo"]
+        programs = [LARGE + "_verdict", "//tests/library/whole:whole"]
+        for label in libraries + programs:
+            expected.extend((label, "Rattle" + kind) for kind in ("Contracts", "Theorem"))
+        expected.extend((label, "RattleTyping") for label in libraries)
+        expected.extend((label + ".tests", "RattleTheorem") for label in (CORE, LARGE))
     if sorted(steps) != sorted(expected):
         sys.exit(f"error: checked={mode} expected {expected} to use checked.sh, got {steps}")
     print(f"checked={mode} uses checked.sh for {steps}")
 
 
 if __name__ == "__main__":
-    for choice in ("off", "keep", "record", "take", "share"):
+    for choice in ("off", "keep", "record", "take", "share", "targets"):
         check(choice)
