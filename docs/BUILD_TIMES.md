@@ -162,15 +162,15 @@ In those 21-part runs, even subtracting the measured time for contracts, typing 
 
 We [grouped the targets of seven jobs](https://github.com/bmarti44/rattled/actions/runs/52770125125) from the [ordinary 21-part run](https://github.com/bmarti44/rattled/actions/runs/52696929288) into three. Each job used the original compiler, four processors and fresh proofs. The trials ran all the tests in the original jobs with test caching off. They used different processor models. For part 16, the table uses [the trial with grouping alone](https://github.com/bmarti44/rattled/actions/runs/52781497471).
 
-| Old parts | New part | Sampled processor-seconds before | After | Longest old part | New elapsed | Tests | File hashes |
+| Old parts | New part | Bazel action processor-seconds before | After | Longest old part | New elapsed | Tests | File hashes |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 14–16 | 14 | 11,223 | 6,038 | 22.4 min | 33.4 min | 1,471 | 1,607 |
 | 17–18 | 15 | 14,537 | 9,996 | 40.2 min | 47.2 min | 996 | 1,299 |
 | 19–20 | 16 | 13,377 | 8,201 | 38.4 min | 40.2 min | 955 | 1,859 |
 
-All 5,999 target results and 4,765 recorded hashes matched, counting files separately in each job. The sampled work fell by 4.14 processor-hours (38%). The theorem actions alone went from 17,490 to 8,071 processor-seconds. Each new job took longer than the longest of the jobs it replaced. Finishing the whole run earlier depends on what can start sooner with four fewer jobs. Part 14 used up to 25.9 GiB of memory including swap. The large-values test in old part 16 already needed swap.
+All 5,999 target results matched. We combined the file lists of the old jobs in each group and compared them with the new job. All 4,765 entries matched, counting files separately in each new job. Bazel reported 4.14 fewer processor-hours across the actions (38%). The theorem actions alone went from 17,490 to 8,071 processor-seconds. Each new job took longer than the longest of the jobs it replaced. Finishing the whole run earlier depends on what can start sooner with four fewer jobs. Part 14 used up to 25.9 GiB of memory including swap. The large-values test in old part 16 already needed swap.
 
-[A separate build of part 16](https://github.com/bmarti44/rattled/actions/runs/52770125125/job/163332496808) also checked program variants together. It matched the same results and hashes and took 33.8 minutes and 6,690 processor-seconds. The subsequent independent comparison of 602 executables took another 24 minutes 51 seconds. The two builds ran on different processors.
+[A separate build of part 16](https://github.com/bmarti44/rattled/actions/runs/52770125125/job/163332496808) also checked program variants together. It matched the same results and hashes and took 33.8 minutes and 6,690 processor-seconds. Bazel took another 24 minutes 51 seconds to rebuild 602 executables independently. That time excludes setup and the byte comparison. The two builds ran on different processors.
 
 ## Sharing the library between test jobs
 
@@ -272,7 +272,7 @@ For these four theorems, AnTT took 867 of the 1,056 seconds summed over `theorem
 
 ### Preparing the inputs and waiting for proofs
 
-In [two builds with the same compiler](https://github.com/bmarti44/rattled/actions/runs/52772622572), we asked for the theorems of `core`, `resolve` and the `rattle` command. The second build assembled the declared types once and used an index when merging large lists of AnTT inputs. The compiler timed both builds.
+In [two builds with the same compiler](https://github.com/bmarti44/rattled/actions/runs/52772622572), we asked for the theorems of `core`, `resolve` and the `rattle` command. The second build assembled the declared types once and enabled the index for large lists of AnTT inputs. The compiler timed both builds.
 
 | Build | Elapsed | Assemble contracts, 217 actions | Prove contracts, 217 actions | Prove theorems, 3 actions |
 |---|---:|---:|---:|---:|
