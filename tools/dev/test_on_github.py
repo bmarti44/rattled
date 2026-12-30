@@ -368,13 +368,15 @@ class OnGithub(unittest.TestCase):
         found = self.found(failed(1, stack), summary("//a:y_test", "FAILED"))
         self.assertNotIn("== the first shard or run", self.shown(found))
         self.assertEqual(len(found["//a:y_test"]["stack"]), 25)
-        later = ["more from the harness"] * 50
+        later = ["more from the harness"] * 50 + ["error: the harness also failed"]
         found = self.found(failed(2, stack + later), failed(3, ["unrelated failure"] * 8), summary("//a:y_test", "FAILED"))
         shown = self.shown(found)
         self.assertIn("== shard 2", shown)
         self.assertIn("4200000 main", shown)
         self.assertIn(stack[-1], shown)
         self.assertNotIn("unrelated failure", shown)
+        self.assertNotIn(later[-1], shown)
+        self.assertIn(later[-1], found["//a:y_test"]["log"])
         self.assertIn("unrelated failure", found["//a:y_test"]["log"])
         self.assertEqual(len(found["//a:y_test"]["stack"]), 25)
 
