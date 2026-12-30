@@ -55,6 +55,18 @@ For the largest program, [a second trial](https://github.com/bmarti44/rattled/ac
 
 [The script](https://github.com/bmarti44/rattled/blob/630cb85db3b427da17e5d97d4dd3e4959c00c10d/trial/memory-pair.py) started four sessions, each starting its first build with the same source text and an empty disk cache for crates. The first and last used the default. Each time in this table is the median of ten edits, five in each of two sessions. When an edit put a value of the wrong type in a function, the median time to report it over ten attempts per setting was 358 ms by default and 4.4 ms with the program in memory.
 
+### A small program on two Macs
+
+In a [trial of the Mac linker](https://github.com/bmarti44/rattled/actions/runs/52672521586), [the test](https://github.com/bmarti44/rattled/blob/39765e2a5f09438ad54d6b8310564a793855cd96/trial/sizes.sh) changed one function three times in each of two sessions. Each time, it waited for `--watch` to report that it had built the program. These are medians from just before writing the edit until that reply, excluding the first build. Signature checks and running the programs came afterwards.
+
+| Setting without proofs | macOS 15 | macOS 26 |
+|---|---:|---:|
+| Keep the program in memory, `--disk-cache=auto` | 241 ms | 121 ms |
+| Keep the program in memory, `--disk-cache=on` | 86 ms | 132 ms |
+| Pass each build to a new process, `--session-memory=1` and `--disk-cache=auto` | 457 ms | 585 ms |
+
+All three ways produced 233,072-byte files. Each passed `codesign --verify --strict` and gave the same answer as a fresh build. The settings ran in the order shown. With six edits each the difference between the first two rows tells us little about which setting to use when there is room for the program.
+
 ### Checking the edit
 
 Blood has a separate `check` command. Rattled also writes the executable after a good edit. The second change below puts a value of the wrong type in a function. Both have to refuse it and point to the right line.
@@ -105,6 +117,22 @@ In [another trial](https://github.com/bmarti44/rattled/actions/runs/52656989039)
 | Private `XDG_CACHE_HOME` | 1.16 s | 0.88 s | 4.32 s | 4.21 s |
 
 In all 12 repeat runs with the cache on, the launcher reported loading the earlier proof cache. That message comes before the proof step and gives no count of the proofs used. Each program was byte for byte the same as with the cache off and printed the expected numbers. The times end before running the program. Creating the cache directory with mode `700` lets it work even where the parent would have given it group write access. An existing directory with such access still rules out reuse.
+
+### Two compiler crates on GitHub
+
+We asked for `//compiler/resolve:resolve_test` and `//compiler/typeck:typeck_test` with `--checked-by=main`. Both jobs ran both tests on an AMD EPYC 9V45. They used the same published compiler on separate machines. The second job fetched the first one's proof steps in two files, 454 MB for the logic and library and 66 MB for the compiler. Fetching and unpacking took 21 seconds, included below.
+
+| Job | Waiting for a machine | On the machine | Total |
+|---|---:|---:|---:|
+| [Make all 32 steps](https://github.com/bmarti44/rattled/actions/runs/52682571209) | 1 min 14 s | 16 min 45 s | 17 min 59 s |
+| [Take all 32 steps](https://github.com/bmarti44/rattled/actions/runs/52684974692) | 14 min 10 s | 2 min 49 s | 16 min 59 s |
+
+These trials answer an author. Using the published compiler leaves changes to the compiler itself untested. A full run and a release still check the proofs afresh.
+
+[Another trial](https://github.com/bmarti44/rattled/actions/runs/52679436684) on four processors of one AMD EPYC 9V74 measured the same targets after an edit. [The script](https://github.com/bmarti44/rattled/blob/40462e555b6d75795e3993004c691cb9bf011404/trial/selective-186.sh) cleared Bazel each time, ran both tests and compared their results and the SHA-256 hashes of 176 files, the theorems included. It made one archive on that machine. Packing took 12.7 seconds and unpacking 13.1, outside these times.
+
+- Making the proofs and keeping them took 1,192 seconds. Building again took 104. All 176 files matched.
+- Moving the proofs down one line in `resolve/proofs/Lib.antt` made the compiler prove `resolve` again. It took the theorem of `typeck` from disk. The build took 446 seconds, against 1,131 starting from nothing after the same edit. All 176 files matched again.
 
 ## Earlier comparison of 0.1.0 and Blood 0.0.25
 
