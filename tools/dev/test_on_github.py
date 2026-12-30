@@ -103,8 +103,6 @@ class OnGithub(unittest.TestCase):
         ):
             for part in range(1, 22):
                 self.assertFalse(upstream.main(str(part), "21"))
-            for setting in ("--test_env=VARIANTS", "--test_env=VARIANTS=1/3"):
-                self.assertIn("set VARIANTS themselves", upstream.main("4", "21", setting))
         self.assertEqual(sorted(chain.from_iterable(labels for labels, _ in runs)), sorted([*rules, variants]))
         self.assertEqual(
             [(labels, options) for labels, options in runs if options],
@@ -119,9 +117,16 @@ class OnGithub(unittest.TestCase):
         self.main(variants)
         self.assertFalse(any(word.startswith("--test_env=VARIANTS=") for word in self.ran.call_args[0][0]))
 
+    def test_only_named_targets_allow_a_choice_of_variants(self):
+        for part, parts in (("1", "1"), ("1", "21"), ("4", "21"), ("7", "21")):
+            for setting in ("--test_env=VARIANTS", "--test_env=VARIANTS=1/3"):
+                self.assertIn("set VARIANTS themselves", upstream.main(part, parts, setting))
+        self.main(upstream.VARIANTS, "--test_env=VARIANTS=1/3")
+        self.assertIn("--test_env=VARIANTS=1/3", self.ran.call_args[0][0])
+
     def test_both_halves_of_variants_must_run_and_pass(self):
         variants = upstream.VARIANTS
-        for first, second in (("FAILED", "PASSED"), ("PASSED", "FAILED"), ("NO RESULT", "PASSED")):
+        for first, second in (("FAILED", "PASSED"), ("PASSED", "FAILED"), ("NO RESULT", "PASSED"), ("PASSED", "NO RESULT")):
             for group in ("1/2", "2/2", None):
                 one = {variants: {"status": first, "variants": "1/2"}}
                 two = {upstream.OTHER_MODULE: {"status": "PASSED"}}
@@ -156,6 +161,32 @@ class OnGithub(unittest.TestCase):
         missing = {"variants": "1/2", "status": "NO RESULT"}
         self.assertEqual(upstream.both_variants([missing, {"variants": "2/2", "status": "FAILED"}])["status"], "FAILED")
         self.assertNotIn("seconds", upstream.both_variants([missing, two]))
+
+    def test_duplicate_halves_still_show_the_concrete_failure(self):
+        variants = upstream.VARIANTS
+        for number, status in enumerate(("FAILED", "NO RESULT"), 1):
+            result = {variants: {"status": status, "variants": "1/2"}}
+            (self.log.parent / f"results-{number}-of-2.json").write_text(json.dumps(result))
+        found, whole = upstream.gathered(self.log.parent)
+        self.assertFalse(whole)
+        self.assertEqual(found[variants]["status"], "FAILED")
+
+    def test_the_stack_of_a_split_test_fits_the_preview(self):
+        variants = upstream.VARIANTS
+        first = {"status": "FAILED", "variants": "1/2", "log": ["first"], "stack": [str(i) for i in range(25)]}
+        second = {"status": "TIMEOUT", "variants": "2/2", "log": ["second"]}
+        for number, half in enumerate((second, first), 1):
+            (self.log.parent / f"results-{number}-of-2.json").write_text(json.dumps({variants: half}))
+        found, whole = upstream.gathered(self.log.parent)
+        self.assertTrue(whole)
+        self.assertEqual(found[variants]["halves"], {"1/2": first, "2/2": second})
+        self.assertIn("second", found[variants]["log"])
+        found.update({f"//z:t{i}": {"status": "FAILED"} for i in range(8)})
+        lines = on_github.verdict(False, whole, found, "at abc", lambda: LOG, "test (4) failure")
+        # Running, Again and All of it are outside verdict().
+        self.assertEqual(len(lines) + 3, 40)
+        self.assertEqual(lines[-25], "== variants 1/2 (FAILED)")
+        self.assertEqual(lines[-6:], ["...", "20", "21", "22", "23", "24"])
 
     def test_whole_and_earlier_runs_have_one_variants_result(self):
         self.addCleanup(os.chdir, os.getcwd())
