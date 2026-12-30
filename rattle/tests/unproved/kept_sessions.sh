@@ -1203,7 +1203,8 @@ links_again() {
     at[app.private]='low::calls_missing()'
     rebuilt
     [[ ! -e with ]] || fail 'there is still a program after a link error'
-    grep -q 'no object defines .*missing' with.said || fail 'there is no link error'
+    # built compared just this edit's diagnostics with those of the fresh build.
+    grep -q 'no object defines .*missing' without.said || fail 'there is no link error'
 
     title='the undefined function is out of reach again'
     at[app.private]=$initial
