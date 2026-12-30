@@ -1,52 +1,39 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
+run-name: Replay 8,000 instructions checked on ARM64 against Sail
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
+  actions: read
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  diff:
+  sail:
+    if: startsWith(github.ref, 'refs/heads/trial/')
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Get the exact answers from both machines
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          set -euo pipefail
+          gh api repos/bmarti44/rattled/actions/artifacts/18237959185/zip > mac.zip
+          gh api repos/bmarti44/rattled/actions/artifacts/18234709333/zip > linux.zip
+          sha256sum -c - <<'SUMS'
+          bf65708b2c219624c47ab35ec7b1c6546771e7f38aaaa4bb15e192903c853f9b  mac.zip
+          cbb4143f3dad1e21fadd2d5459fde46c1aa9b687226de4fc79f0746892c56dcf  linux.zip
+          SUMS
+          for system in mac linux; do
+            unzip -p "$system.zip" states.txt > "$system.txt"
+            test "$(wc -l < "$system.txt")" = 4000
+          done
+      - name: Install the headers and libraries the Sail runtime needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install --yes --no-install-recommends libgmp-dev zlib1g-dev
+      - name: Compare the flags, stack pointer and integer registers with Sail
+        run: rattle/targets/cpu/arm64/model/tests/sail-cases.sh mac.txt linux.txt
