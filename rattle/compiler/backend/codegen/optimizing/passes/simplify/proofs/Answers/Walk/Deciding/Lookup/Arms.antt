@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Arms {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -21,5 +22,4 @@ WayIn f way n =
 pub walk-deciding-lookup-arms-given-loop-jumps-preserved :
     goal.walk-deciding-lookup-arms-given-loop-jumps-preserved-goal
 walk-deciding-lookup-arms-given-loop-jumps-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds

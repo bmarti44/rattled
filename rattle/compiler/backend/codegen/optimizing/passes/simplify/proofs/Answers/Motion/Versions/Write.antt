@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Write {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -28,8 +29,7 @@ motion-versions-write-below-overflow_sub-result known =
 pub motion-versions-write-end_by_count-returns :
     goal.motion-versions-write-end_by_count-returns-goal
 motion-versions-write-end_by_count-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub motion-versions-write-copy_block-end_like-requires :
     goal.motion-versions-write-copy_block-end_like-requires-goal
@@ -39,8 +39,7 @@ motion-versions-write-copy_block-end_like-requires known =
         (record { id = 0 }) known.element-blocks-list.is) in
     bridge.but known.element-blocks-list.value (
       simp same_0
-        (first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-            grind (usual, elements)),
+        (search bounds,
           refl))
 
 pub motion-versions-write-end_like-returns : goal.motion-versions-write-end_like-returns-goal
@@ -71,8 +70,7 @@ motion-versions-write-end_like-returns known =
 pub motion-versions-write-enough-end_by_count-requires :
     goal.motion-versions-write-enough-end_by_count-requires-goal
 motion-versions-write-enough-end_by_count-requires known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub motion-versions-write-impl-Copy-choose-enough-requires :
     goal.motion-versions-write-impl-Copy-choose-enough-requires-goal
@@ -84,11 +82,9 @@ pub motion-versions-write-impl-Copy-choose-returns :
     goal.motion-versions-write-impl-Copy-choose-returns-goal
 motion-versions-write-impl-Copy-choose-returns known = elim known.not-then-least-gt0.branch [
   | inl way ↦
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
   | inr way ↦
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
 ]
 
 pub motion-versions-write-impl-Copy-copy_block-start-requires :
@@ -103,8 +99,7 @@ motion-versions-write-impl-Copy-copy_block-loop-row-init known = record {
   starts = omega;
   stays = grind_qf;
   holds =
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements));
+      grind (usual, common_steps);
 }
 
 pub motion-versions-write-impl-Copy-first_block-start-requires :
@@ -131,8 +126,7 @@ motion-versions-write-impl-Copy-first_block-loop-row-init known = record {
           known.element-self-v-readable.value 0 known.element-self-v-readable.is) in
       bridge.but known.element-self-v-blocks-list.value (
         simp (same_0, same_1, same_2, known.known.is)
-          (first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-              grind (usual, elements)),
+          (search bounds,
             refl));
 }
 
@@ -153,14 +147,12 @@ motion-versions-write-impl-Copy-guard-loop-k-init known = elim known.if-in_place
   | inl way ↦ record {
     starts = omega;
     stays = grind_qf;
-    holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements));
+    holds = search bounds;
   }
   | inr way ↦ record {
     starts = omega;
     stays = grind_qf;
-    holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements));
+    holds = search bounds;
   }
 ]
 
@@ -327,8 +319,7 @@ motion-versions-write-impl-Copy-guard-loop-t-preserved known = elim known.if-is_
             bridge.but known.element-self-v-blocks-list.value (
               simp (same_0, same_1, known.known.is, way.mask.is, same_4, way.out-is, way.plan-is,
                   way.mask-is, way.block-is)
-                (first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-                    grind (usual, elements)),
+                (search bounds,
                   refl));
       })
   | inr way ↦
@@ -421,8 +412,7 @@ motion-versions-write-impl-Copy-guard-returns known = elim known.if-in_place.bra
       let t-holds = t-loop.holds in
       let t-starts = t-loop.starts in
       let t-stays = t-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
   | inr way ↦
       let k-loop = known.loop-k.invariant in
       let k-holds = k-loop.holds in
@@ -432,15 +422,13 @@ motion-versions-write-impl-Copy-guard-returns known = elim known.if-in_place.bra
       let t-holds = t-loop.holds in
       let t-starts = t-loop.starts in
       let t-stays = t-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
 ]
 
 pub motion-versions-write-impl-Copy-measure-returns :
     goal.motion-versions-write-impl-Copy-measure-returns-goal
 motion-versions-write-impl-Copy-measure-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub motion-versions-write-impl-Copy-slow_block-slow_rest-requires :
     goal.motion-versions-write-impl-Copy-slow_block-slow_rest-requires-goal
@@ -454,8 +442,7 @@ motion-versions-write-impl-Copy-slow_rest-loop-at-init known = record {
   starts = omega;
   stays = grind_qf;
   holds =
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements));
+      search bounds;
 }
 
 pub motion-versions-write-impl-Copy-test_before-measure-requires :
@@ -621,8 +608,7 @@ motion-versions-write-impl-Copy-test_before-loop-t-preserved known = elim known.
               bridge.but known.element-self-v-blocks-list.value (
                 simp (same_0, way.mask.is, same_2, same_3, way.out-is, way_2.out-is, way.plan-is,
                     way_2.plan-is, way.mask-is, way.block-is)
-                  (first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-                      grind (usual, elements)),
+                  (search bounds,
                     refl));
         })
     | inr way_2 ↦
@@ -647,8 +633,7 @@ motion-versions-write-impl-Copy-test_before-loop-t-preserved known = elim known.
               bridge.but known.element-self-v-blocks-list.value (
                 simp (same_0, way.mask.is, same_2, same_3, way.out-is, way_2.out-is, way.plan-is,
                     way_2.plan-is, way.mask-is, way.block-is)
-                  (first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-                      grind (usual, elements)),
+                  (search bounds,
                     refl));
         })
   ]
@@ -747,8 +732,7 @@ motion-versions-write-name_slow-loop-t-preserved known = elim known.if-is_some.b
         loops.ranged_at (known.loop-t.t + 1) (first_of (grind_qf, grind usual)) (record {
           starts = omega;
           stays = grind_qf;
-          holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-              grind (usual, elements));
+          holds = search bounds;
         })
     | inr way_2 ↦
         let t-loop = known.loop-t.invariant in
@@ -758,8 +742,7 @@ motion-versions-write-name_slow-loop-t-preserved known = elim known.if-is_some.b
         loops.ranged_at (known.loop-t.t + 1) (first_of (grind_qf, grind usual)) (record {
           starts = omega;
           stays = grind_qf;
-          holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-              grind (usual, elements));
+          holds = search bounds;
         })
   ]
   | inr way ↦
@@ -777,5 +760,4 @@ motion-versions-write-name_slow-loop-t-preserved known = elim known.if-is_some.b
 
 pub motion-versions-write-new_block-returns : goal.motion-versions-write-new_block-returns-goal
 motion-versions-write-new_block-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds

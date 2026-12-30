@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Clamped {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -160,7 +161,7 @@ walk-lanes-choosing-clamped-signed-returns-then-is_xor_of-2 known =
     let B = known.in_ok-blend.field-0 in
     let W = known.in_ok-wrapped.field-0 in
     let G = known.in_ok-wrong.field-0 in
-    let H : Held known.args.w.now known.args.line W G B = first_of (grind_qf, grind usual) in
+    let H : Held known.args.w.now known.args.line W G B = grind usual in
     offered known.args.w.now known.args.line VectorOp.SubClampedSigned B.w W.lhs W.rhs
       known.if_has-then-is_xor_of.result known.if_has-then-is_xor_of.ensures.value
       (signed_difference known.args.w.now known.args.line W G B H

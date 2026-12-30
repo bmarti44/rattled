@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Products {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -94,8 +95,7 @@ walk-words-products-is_low_half-returns known = elim known.after-match-def.branc
 pub walk-words-products-joined-returns-then-l-le4294967295 :
     goal.walk-words-products-joined-returns-then-l-le4294967295-goal
 walk-words-products-joined-returns-then-l-le4294967295 known =
-    first_of
-      (grind_qf, grind usual, search rules, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub walk-words-products-joined-returns : goal.walk-words-products-joined-returns-goal
 walk-words-products-joined-returns known = elim known.after-match-shifted.branch [

@@ -39,8 +39,7 @@ from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ssa-rename-impl-Renamer-add_phi-returns : goal.ssa-rename-impl-Renamer-add_phi-returns-goal
 ssa-rename-impl-Renamer-add_phi-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, elements)
 
 pub ssa-rename-impl-Renamer-enter_block-in_bounds-self-t-names :
     goal.ssa-rename-impl-Renamer-enter_block-in_bounds-self-t-names-goal

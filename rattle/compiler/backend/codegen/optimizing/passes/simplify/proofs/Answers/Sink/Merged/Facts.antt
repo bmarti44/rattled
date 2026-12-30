@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Facts {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -11,5 +12,4 @@ from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
 pub sink-merged-facts-impl-Plan-starts_with-returns :
     goal.sink-merged-facts-impl-Plan-starts_with-returns-goal
 sink-merged-facts-impl-Plan-starts_with-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)

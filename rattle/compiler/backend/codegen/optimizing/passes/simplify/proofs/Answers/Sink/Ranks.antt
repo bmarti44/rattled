@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Ranks {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -22,8 +23,7 @@ sink-ranks-gather-loop-row-preserved known =
     loops.ranged_at (known.loop-row.row + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = search bounds;
     })
 
 pub sink-ranks-lay_runs-in_bounds-f-insts-2 : goal.sink-ranks-lay_runs-in_bounds-f-insts-2-goal

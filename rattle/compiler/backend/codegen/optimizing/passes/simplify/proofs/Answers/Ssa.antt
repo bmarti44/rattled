@@ -125,6 +125,9 @@ ssa-build-enter_block-requires known =
         (row_in known.loop-i.r.analyses.now.graph gr.0.1 tp.0 tp.1) in
     bridge.but known.element-r-analyses-dom-preorder.value (simp same_0 ((inv₂.0, io), refl))
 
+pub ssa-build-propose-requires : goal.ssa-build-propose-requires-goal
+ssa-build-propose-requires known = grind usual
+
 pub ssa-build-propose_entry-start-requires : goal.ssa-build-propose_entry-start-requires-goal
 ssa-build-propose_entry-start-requires known =
     let n-loop = known.loop-n.invariant in
@@ -532,19 +535,16 @@ ssa-find_writers-loop-n-preserved known =
     loops.ranged_at (known.loop-n.n + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = search bounds;
     })
 
 pub ssa-impl-Tables-set_name-returns : goal.ssa-impl-Tables-set_name-returns-goal
 ssa-impl-Tables-set_name-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub ssa-impl-Tables-with_block-returns : goal.ssa-impl-Tables-with_block-returns-goal
 ssa-impl-Tables-with_block-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub ssa-note_word-note_writers-requires : goal.ssa-note_word-note_writers-requires-goal
 ssa-note_word-note_writers-requires known =
@@ -675,8 +675,7 @@ ssa-reset-loop-b-preserved known =
     loops.ranged_at (known.loop-b.b + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = search bounds;
     })
 
 pub ssa-find_frontiers-npreds-requires : goal.ssa-find_frontiers-npreds-requires-goal

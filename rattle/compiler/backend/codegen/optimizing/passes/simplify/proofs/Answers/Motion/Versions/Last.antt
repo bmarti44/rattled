@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Last {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -14,22 +15,19 @@ from std.Path use refl, sym
 pub motion-versions-last-write-name_set-requires :
     goal.motion-versions-last-write-name_set-requires-goal
 motion-versions-last-write-name_set-requires known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub motion-versions-last-write-loop-k-init : goal.motion-versions-last-write-loop-k-init-goal
 motion-versions-last-write-loop-k-init known = elim known.if-is_last.branch [
   | inl way ↦ record {
     starts = omega;
     stays = grind_qf;
-    holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements));
+    holds = search bounds;
   }
   | inr way ↦ record {
     starts = omega;
     stays = grind_qf;
-    holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements));
+    holds = search bounds;
   }
 ]
 
@@ -90,13 +88,11 @@ motion-versions-last-write-lead_on-requires known = elim known.if-is_last.branch
       let k-holds = k-loop.holds in
       let k-starts = k-loop.starts in
       let k-stays = k-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
   | inr way ↦
       let k-loop = known.loop-k.invariant in
       let k-holds = k-loop.holds in
       let k-starts = k-loop.starts in
       let k-stays = k-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
 ]

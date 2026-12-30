@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod WriteOne {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -19,8 +20,7 @@ motion-versions-write-write_one-name_set-requires known =
     let k-holds = k-loop.holds in
     let k-starts = k-loop.starts in
     let k-stays = k-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub motion-versions-write-write_one-name_set-2-requires :
     goal.motion-versions-write-write_one-name_set-2-requires-goal
@@ -29,8 +29,7 @@ motion-versions-write-write_one-name_set-2-requires known =
     let k-holds = k-loop.holds in
     let k-starts = k-loop.starts in
     let k-stays = k-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub motion-versions-write-write_one-name_set-3-requires :
     goal.motion-versions-write-write_one-name_set-3-requires-goal
@@ -39,8 +38,7 @@ motion-versions-write-write_one-name_set-3-requires known =
     let k-holds = k-loop.holds in
     let k-starts = k-loop.starts in
     let k-stays = k-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub motion-versions-write-write_one-name_arms-requires :
     goal.motion-versions-write-write_one-name_arms-requires-goal
@@ -49,8 +47,7 @@ motion-versions-write-write_one-name_arms-requires known =
     let k-holds = k-loop.holds in
     let k-starts = k-loop.starts in
     let k-stays = k-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub motion-versions-write-write_one-name_arms-then-in_place-requires :
     goal.motion-versions-write-write_one-name_arms-then-in_place-requires-goal
@@ -59,8 +56,7 @@ motion-versions-write-write_one-name_arms-then-in_place-requires known =
     let k-holds = k-loop.holds in
     let k-starts = k-loop.starts in
     let k-stays = k-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub motion-versions-write-write_one-name_slow-requires :
     goal.motion-versions-write-write_one-name_slow-requires-goal
@@ -75,8 +71,7 @@ motion-versions-write-write_one-name_slow-requires known = elim known.if-in_plac
           known.element-v-blocks-list.value (record { id = 0 }) known.element-v-blocks-list.is) in
       bridge.but known.element-v-blocks-list.value (
         simp (same_0, way.out-is, way.early-is)
-          (first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-              grind (usual, elements)),
+          (grind (usual, common_steps),
             refl))
   | inr way ↦
       let k-loop = known.loop-k.invariant in
@@ -88,8 +83,7 @@ motion-versions-write-write_one-name_slow-requires known = elim known.if-in_plac
           known.element-v-blocks-list.value (record { id = 0 }) known.element-v-blocks-list.is) in
       bridge.but known.element-v-blocks-list.value (
         simp (same_0, way.out-is, way.early-is)
-          (first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-              grind (usual, elements)),
+          (grind (usual, common_steps),
             refl))
 ]
 
@@ -108,8 +102,7 @@ motion-versions-write-write_one-lead_in-requires known = elim known.if-in_place-
       let k-holds = k-loop.holds in
       let k-starts = k-loop.starts in
       let k-stays = k-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
 ]
 
 pub motion-versions-write-write_one-choose-requires :
@@ -127,8 +120,7 @@ motion-versions-write-write_one-choose-requires known = elim known.if-in_place-2
       let k-holds = k-loop.holds in
       let k-starts = k-loop.starts in
       let k-stays = k-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
 ]
 
 pub motion-versions-write-write_one-guard-requires :
@@ -146,8 +138,7 @@ motion-versions-write-write_one-guard-requires known = elim known.if-in_place-2.
       let k-holds = k-loop.holds in
       let k-starts = k-loop.starts in
       let k-stays = k-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
 ]
 
 pub motion-versions-write-write_one-first_block-requires :
@@ -173,8 +164,7 @@ motion-versions-write-write_one-first_block-requires known = elim known.if-in_pl
       let k-2-holds = k-2-loop.holds in
       let k-2-starts = k-2-loop.starts in
       let k-2-stays = k-2-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
 ]
 
 pub motion-versions-write-write_one-copy_block-requires :
@@ -189,8 +179,7 @@ motion-versions-write-write_one-copy_block-requires known = elim known.if-has.br
       let k-2-holds = k-2-loop.holds in
       let k-2-starts = k-2-loop.starts in
       let k-2-stays = k-2-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
   | inr way ↦
       let k-loop = known.loop-k.invariant in
       let k-holds = k-loop.holds in
@@ -200,8 +189,7 @@ motion-versions-write-write_one-copy_block-requires known = elim known.if-has.br
       let k-2-holds = k-2-loop.holds in
       let k-2-starts = k-2-loop.starts in
       let k-2-stays = k-2-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
 ]
 
 pub motion-versions-write-write_one-slow_block-requires :
@@ -216,8 +204,7 @@ motion-versions-write-write_one-slow_block-requires known = elim known.if-has-2.
       let k-2-holds = k-2-loop.holds in
       let k-2-starts = k-2-loop.starts in
       let k-2-stays = k-2-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
   | inr way ↦
       let k-loop = known.loop-k.invariant in
       let k-holds = k-loop.holds in
@@ -227,6 +214,5 @@ motion-versions-write-write_one-slow_block-requires known = elim known.if-has-2.
       let k-2-holds = k-2-loop.holds in
       let k-2-starts = k-2-loop.starts in
       let k-2-stays = k-2-loop.stays in
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
 ]

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Hoist {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -91,11 +92,9 @@ motion-hoist-highest-loop-within-smaller known =
 pub motion-hoist-impl-Tables-append-returns : goal.motion-hoist-impl-Tables-append-returns-goal
 motion-hoist-impl-Tables-append-returns known = elim known.match-last.branch [
   | inl way ↦
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      search bounds
   | inr way ↦
-      first_of
-        (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+      grind (usual, common_steps)
 ]
 
 pub motion-hoist-may_leave-in_bounds-f-blocks : goal.motion-hoist-may_leave-in_bounds-f-blocks-goal

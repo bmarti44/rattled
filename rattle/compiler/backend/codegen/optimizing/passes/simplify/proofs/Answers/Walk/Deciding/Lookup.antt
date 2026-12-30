@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Apply the usual rules directly to selected goals.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Lookup {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -390,6 +391,22 @@ walk-deciding-lookup-propose_picks-propose_chain-requires known =
             Chain-fits w₀.f.now (out_of w₀) known.borrow-below.new _ _ (ok.names _ low) ff),
           refl))
 
+pub walk-deciding-lookup-propose_picks-returns-then-not-is_wanted :
+    goal.walk-deciding-lookup-propose_picks-returns-then-not-is_wanted-goal
+walk-deciding-lookup-propose_picks-returns-then-not-is_wanted known = grind usual
+
+pub walk-deciding-lookup-propose_picks-returns-then-starts_chain :
+    goal.walk-deciding-lookup-propose_picks-returns-then-starts_chain-goal
+walk-deciding-lookup-propose_picks-returns-then-starts_chain known = grind usual
+
+pub walk-deciding-lookup-propose_picks-returns-else-tested_by :
+    goal.walk-deciding-lookup-propose_picks-returns-else-tested_by-goal
+walk-deciding-lookup-propose_picks-returns-else-tested_by known = grind usual
+
+pub walk-deciding-lookup-propose_picks-returns-else-below :
+    goal.walk-deciding-lookup-propose_picks-returns-else-below-goal
+walk-deciding-lookup-propose_picks-returns-else-below known = grind usual
+
 pub walk-deciding-lookup-propose_picks-returns :
     goal.walk-deciding-lookup-propose_picks-returns-goal
 walk-deciding-lookup-propose_picks-returns known =
@@ -554,6 +571,10 @@ walk-deciding-lookup-settle_key-narrow-requires known =
                 (bridge.beside known.element-w-f-blocks.value known.reg-key.ensures.value)).0)
               (ok.names _ low)),
           refl))
+
+pub walk-deciding-lookup-settle_key-returns-else-term :
+    goal.walk-deciding-lookup-settle_key-returns-else-term-goal
+walk-deciding-lookup-settle_key-returns-else-term known = grind usual
 
 pub walk-deciding-lookup-settle_key-returns : goal.walk-deciding-lookup-settle_key-returns-goal
 walk-deciding-lookup-settle_key-returns known = elim known.after-match-found.branch [

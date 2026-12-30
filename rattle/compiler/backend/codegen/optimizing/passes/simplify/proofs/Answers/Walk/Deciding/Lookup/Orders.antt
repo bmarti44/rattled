@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Apply the usual rules directly to selected goals.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Orders {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -181,6 +182,10 @@ walk-deciding-lookup-orders-keep_tested-keep-2-requires known =
             (bridge.beside known.element-w-f-blocks.value known.in-Branch.is)).0)).0) in
     let k = known.keep.ensures.value in
     bridge.but known.element-w-f-blocks.value (simp same_0 ((k.0, rw (k.1.1, s.1) live.1.0), refl))
+
+pub walk-deciding-lookup-orders-keep_tested-returns-else-term :
+    goal.walk-deciding-lookup-orders-keep_tested-returns-else-term-goal
+walk-deciding-lookup-orders-keep_tested-returns-else-term known = grind usual
 
 pub walk-deciding-lookup-orders-keep_tested-returns :
     goal.walk-deciding-lookup-orders-keep_tested-returns-goal

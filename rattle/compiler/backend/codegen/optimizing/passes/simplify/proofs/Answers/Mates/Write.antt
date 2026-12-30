@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Write {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -54,5 +55,4 @@ mates-write-write_plain-reads-requires known =
 
 pub mates-write-write_plain-writes-requires : goal.mates-write-write_plain-writes-requires-goal
 mates-write-write_plain-writes-requires known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind usual

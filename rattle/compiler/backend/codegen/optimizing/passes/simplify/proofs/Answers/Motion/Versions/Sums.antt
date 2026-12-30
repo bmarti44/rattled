@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Sums {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -11,13 +12,11 @@ from std.Path use refl, sym
 
 pub motion-versions-sums-counting-returns : goal.motion-versions-sums-counting-returns-goal
 motion-versions-sums-counting-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub motion-versions-sums-testing-returns : goal.motion-versions-sums-testing-returns-goal
 motion-versions-sums-testing-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub motion-versions-sums-write-name_set-requires :
     goal.motion-versions-sums-write-name_set-requires-goal
@@ -26,8 +25,7 @@ motion-versions-sums-write-name_set-requires known =
     let k-holds = k-loop.holds in
     let k-starts = k-loop.starts in
     let k-stays = k-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub motion-versions-sums-write-counting-2-requires :
     goal.motion-versions-sums-write-counting-2-requires-goal
@@ -94,8 +92,7 @@ motion-versions-sums-write-lead_on-requires known =
     let k-2-holds = k-2-loop.holds in
     let k-2-starts = k-2-loop.starts in
     let k-2-stays = k-2-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub motion-versions-sums-write-enough-requires :
     goal.motion-versions-sums-write-enough-requires-goal

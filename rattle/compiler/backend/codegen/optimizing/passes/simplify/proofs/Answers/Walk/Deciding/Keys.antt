@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Apply the usual rules directly to selected goals.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Keys {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -25,6 +26,10 @@ from std.List use [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use none as None
 from std.Path use refl, ◌≡◌
+
+pub walk-deciding-keys-avoids-loop-counter-preserved :
+    goal.walk-deciding-keys-avoids-loop-counter-preserved-goal
+walk-deciding-keys-avoids-loop-counter-preserved known = grind usual
 
 pub walk-deciding-keys-avoids-returns-in-Imm : goal.walk-deciding-keys-avoids-returns-in-Imm-goal
 walk-deciding-keys-avoids-returns-in-Imm known =

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Merges {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -27,8 +28,7 @@ branches-merges-copy_picks-loop-counter-init known = record {
   starts = omega;
   stays = grind_qf;
   holds =
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements));
+      search bounds;
 }
 
 pub branches-merges-copy_picks-redirect-requires :
@@ -38,8 +38,7 @@ branches-merges-copy_picks-redirect-requires known =
     let counter-holds = counter-loop.holds in
     let counter-starts = counter-loop.starts in
     let counter-stays = counter-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub branches-merges-insert-redirect_arms-requires :
     goal.branches-merges-insert-redirect_arms-requires-goal

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Apply the usual rules directly to selected goals.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Entries {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -62,6 +63,18 @@ block_Grew f o o₁ o₂ o₃ o₄ l t r s h m op rs ec s₃ s₄ en =
     let e₄ = ends_stay o₂ o₃ e₃.0 e₂ in
     let e₅ = ends_close o₃ o₄ l r s₃ m en e₃.1 e₄ in
     record { sized = s₄; ends = e₅.0; blocks = omega (e₁.1, rs.1, e₃.0.1, e₅.1) }
+
+pub branches-entries-copy_block-edges-requires :
+    goal.branches-entries-copy_block-edges-requires-goal
+branches-entries-copy_block-edges-requires known = grind usual
+
+pub branches-entries-copy_block-edge-to-requires :
+    goal.branches-entries-copy_block-edge-to-requires-goal
+branches-entries-copy_block-edge-to-requires known = grind usual
+
+pub branches-entries-copy_block-copy_term-term-requires :
+    goal.branches-entries-copy_block-copy_term-term-requires-goal
+branches-entries-copy_block-copy_term-term-requires known = grind usual
 
 pub branches-entries-copy_block-loop-k-init : goal.branches-entries-copy_block-loop-k-init-goal
 branches-entries-copy_block-loop-k-init known = record {

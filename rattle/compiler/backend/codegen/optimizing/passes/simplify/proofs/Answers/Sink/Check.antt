@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Check {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -573,8 +574,7 @@ sink-check-is_listed-returns known =
 
 pub sink-check-leaves-returns : goal.sink-check-leaves-returns-goal
 sink-check-leaves-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind usual
 
 pub sink-check-passes-returns-in-Store : goal.sink-check-passes-returns-in-Store-goal
 sink-check-passes-returns-in-Store known t = (known.in-Load.w, known.in-Load.dst,
@@ -643,8 +643,7 @@ sink-check-pass-loop-k-preserved known = elim known.after-if-k-eq0.branch [
     | inl way_2 ↦ elim way_2.if-not-outlasts.branch [
       | inl way_3 ↦ first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
           grind (usual, elements))
-      | inr way_3 ↦ first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements))
+      | inr way_3 ↦ grind usual
     ]
     | inr way_2 ↦
         first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),

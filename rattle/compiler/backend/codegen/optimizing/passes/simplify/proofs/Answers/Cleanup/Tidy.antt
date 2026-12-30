@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Tidy {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -89,14 +90,12 @@ jump_ok f t c good short b to l e = elim (dec_lt b (length t.terms)) [
 
 pub cleanup-tidy-chain-in_bounds-t-merged : goal.cleanup-tidy-chain-in_bounds-t-merged-goal
 cleanup-tidy-chain-in_bounds-t-merged known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind usual
 
 pub cleanup-tidy-chain-copy_block-in-Jump-requires :
     goal.cleanup-tidy-chain-copy_block-in-Jump-requires-goal
 cleanup-tidy-chain-copy_block-in-Jump-requires known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind usual
 
 pub cleanup-tidy-chain-loop-t-preserved : goal.cleanup-tidy-chain-loop-t-preserved-goal
 cleanup-tidy-chain-loop-t-preserved known =
@@ -149,7 +148,7 @@ cleanup-tidy-chain-loop-t-preserved known =
 pub cleanup-tidy-chain-loop-t-smaller : goal.cleanup-tidy-chain-loop-t-smaller-goal
 cleanup-tidy-chain-loop-t-smaller known =
     total_falls known.args.g.now.rank known.in-Jump.to.id known.loop-t.b.id
-      (first_of (grind_qf, grind usual))
+      (grind usual)
 
 pub cleanup-tidy-chain-relabeled-term-requires :
     goal.cleanup-tidy-chain-relabeled-term-requires-goal
@@ -311,8 +310,7 @@ cleanup-tidy-forget-loop-b-preserved known =
     loops.ranged_at (known.loop-b.b + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = search bounds;
     })
 
 -- a jump goes where the function's blocks are

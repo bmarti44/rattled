@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Check {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -148,8 +149,7 @@ ssa-check-begin-loop-b-preserved known =
     loops.ranged_at (known.loop-b.b + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = search bounds;
     })
 
 pub ssa-check-begin-loop-r-preserved : goal.ssa-check-begin-loop-r-preserved-goal
@@ -246,8 +246,7 @@ ssa-check-begin-returns known =
     let r-holds = r-loop.holds in
     let r-starts = r-loop.starts in
     let r-stays = r-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 rank_is : (p : Part) → the_tag p ≡ rank_of p
 rank_is Part.Start = refl
