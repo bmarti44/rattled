@@ -70,11 +70,21 @@ MAC_VERDICT = {
     "macos / run-proved (macos-15)": {"Run the program with threads, if it is the file that has the verdict"},
     "macos / run-proved (macos-26)": {"Run the program with threads, if it is the file that has the verdict"},
 }
+ARM_RECHECK = {
+    "recheck-tools": {"Build the listing and the proof checkers from AnTT alone"},
+    **{
+        f"{job} (aarch64-{system})": {step}
+        for system in ("linux", "macos")
+        for job, step in (
+            ("prove-arm64", "Prove the smaller compiler and cat"),
+            ("recheck-arm64", "Recheck both proofs with both kernels and compare the executable"),
+        )
+    },
+}
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
 LATER = {
     3: ["Programs with threads have a verdict on macOS and ARM64 Linux only from a checkout (Phase 9)"],
-    4: ["A release's recheck doesn't cover ARM64 or macOS (Phases 7 and 8)"],
     5: [
         "The tests that run no program, such as those of proofs and errors, don't run on macOS (Phase 6)",
         "No compiler for ARM64 has the optimizing generator (Phase 10, step 1)",
@@ -127,6 +137,7 @@ class Run:
         self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
         self.wrong, self.archives, self.offline, self.fresh = [], {}, set(), set()
         self.mac_verdict, self.ordered, self.whole = set(), set(), set()
+        self.arm_recheck = set()
         self.proof_checks = []
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
@@ -158,6 +169,7 @@ class Run:
             }
 
         self.offline, self.mac_verdict = passed(TRIALS), passed(MAC_VERDICT)
+        self.arm_recheck = passed(ARM_RECHECK)
         if self.file == "tests.yml":
             self.proof_checks = [
                 {"job": job["name"], "step": step["name"], "conclusion": step["conclusion"]}
@@ -269,6 +281,7 @@ class Report:
                 kept["offline"] = sorted(run.offline)
                 kept["fresh"] = sorted(run.fresh)
                 kept["mac_verdict"] = sorted(run.mac_verdict)
+                kept["arm_recheck"] = sorted(run.arm_recheck)
                 kept["ordered"] = sorted(run.ordered)
                 kept["whole"] = sorted(run.whole)
             (run.folder / "run.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
@@ -660,6 +673,10 @@ class Report:
                 row.needs(run.jobs.get(job) == "success", f"The job `{job}` of {run.name} didn't pass")
             if all(run.jobs.get(job) == "success" for job in jobs):
                 row.facts.append("the recheck passed with both kernels on x86-64 Linux, and the files are signed")
+            for job in ARM_RECHECK:
+                row.needs(job in run.arm_recheck, f"{run.name} lacks the step of the ARM64 recheck in `{job}`")
+            if run.arm_recheck == ARM_RECHECK.keys():
+                row.facts.append("both kernels rechecked the small compiler and cat for ARM64 Linux and macOS on x86-64 Linux")
 
     def row_5(self, row):
         self.count(row, "tests on x86-64 Linux", self.tests(row), "")

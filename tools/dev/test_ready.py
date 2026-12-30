@@ -116,6 +116,7 @@ class Pretended:
         results = dict.fromkeys(targets, PASSED)
         proved = "pack-compiler (1),pack-compiler (2),pack-native (1),pack-native (2),pack-cross (1),pack-cross (2)"
         proved += ",read-twice,prove,recheck,draft,try (ubuntu-24.04)"
+        proved += "," + ",".join(ready.ARM_RECHECK)
         proved += ",pack-linux (1),pack-linux (2),macos / pack-macos (1),macos / pack-macos (2),pack-arm64 (1),pack-arm64 (2)"
         proved += ",try (ubuntu-22.04),try (ubuntu-24.04-arm),try (macos-15),try (macos-26)"
         self.artifacts, self.runs, self.jobs, self.logs = {}, {}, {}, {}
@@ -168,6 +169,8 @@ class Pretended:
                 job["steps"] = [{"name": ready.FRESH, "conclusion": "success"}]
             if job["name"].startswith("try "):
                 job["steps"] = [{"name": name, "conclusion": "success"} for name in sorted(ready.TRIALS[job["name"]])]
+            if job["name"] in ready.ARM_RECHECK:
+                job["steps"] = [{"name": name, "conclusion": "success"} for name in ready.ARM_RECHECK[job["name"]]]
             if job["name"] in ready.MAC_VERDICT:
                 job["steps"] = [{"name": name, "conclusion": "success"} for name in sorted(ready.MAC_VERDICT[job["name"]])]
         # What ran on main, and what has changed since. AnTT hadn't, so its tests didn't run on a Mac then.
@@ -314,8 +317,47 @@ class Ready(unittest.TestCase):
         # Whoever takes one away names the computation that replaces it.
         # on_mac reads the results for condition 2. Condition 5 still lacks tests that run no program.
         # For condition 3, mac_counter and arm_midpoint check two verdicts. The ordered compilers still need a checkout.
-        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {3: 1, 4: 1, 5: 2, 6: 1, 8: 2})
+        # For condition 4, row_4 now requires both ARM64 rechecks in the release itself.
+        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {3: 1, 5: 2, 6: 1, 8: 2})
         self.assertTrue(all("Phase" in one for troubles in missing.values() for one in troubles))
+
+    def test_each_arm_recheck_step_must_have_run_in_the_release(self):
+        jobs = ["recheck-tools", "prove-arm64", "recheck-arm64"]
+        expected = {f"{job} ({target})" for job in jobs[1:] for target in ("aarch64-linux", "aarch64-macos")}
+        self.assertEqual(ready.ARM_RECHECK.keys(), expected | {"recheck-tools"})
+        for name in ready.ARM_RECHECK:
+            for mode in ("skipped step", "failed job", "absent"):
+                with self.subTest(name=name, mode=mode):
+                    github = copy.deepcopy(self.good)
+                    item = next(job for job in github.jobs[RELEASE] if job["name"] == name)
+                    if mode == "skipped step":
+                        item["steps"][0]["conclusion"] = "skipped"
+                    elif mode == "failed job":
+                        item["conclusion"] = "failure"
+                    else:
+                        github.jobs[RELEASE].remove(item)
+                    missing, text = self.judged(github)
+                    self.assertTrue(any(name in why for why in missing[4]))
+                    self.assertNotIn("both kernels rechecked the small compiler and cat", text)
+
+    def test_the_arm_recheck_blocks_the_draft_and_builds_its_own_tools(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        tools, rest = workflow.split("\n  recheck-tools:\n")[1].split("\n  prove-arm64:\n")
+        prove, rest = rest.split("\n  recheck-arm64:\n")
+        check, draft = rest.split("\n  draft:\n")
+        for name, steps in ready.ARM_RECHECK.items():
+            job = {"prove-arm64": prove, "recheck-arm64": check, "recheck-tools": tools}[name.split()[0]]
+            for label in steps:
+                self.assertIn(f"- name: {label}\n", job)
+        self.assertNotIn("download-artifact", tools)
+        self.assertNotIn("get-compiler", tools + check)
+        self.assertIn("tools/ci/recheck tools ", tools)
+        for job, verb in [(prove, "prove"), (check, "check")]:
+            self.assertIn("target: [aarch64-linux, aarch64-macos]", job)
+            self.assertIn(f"tools/ci/recheck-arm64 {verb} ", job)
+            self.assertNotIn("continue-on-error", job)
+        self.assertIn("needs: [recheck-tools, prove-arm64]", check)
+        self.assertIn("needs: [try, same-compiler, read-twice, recheck, recheck-arm64]", draft)
 
     def test_both_linux_builds_have_to_finish_before_the_release_counts(self):
         for machine in (1, 2):
@@ -1116,6 +1158,7 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertEqual((release["ordered"], release["mac_verdict"]), ([ORDERED], sorted(ready.MAC_VERDICT)))
         self.assertEqual(counter, {"sha256": COUNTER, "status": "200", "verdict": threaded()["output"]})
         self.assertEqual(release["whole"], [ARM_COMPILER])
+        self.assertEqual(release["arm_recheck"], sorted(ready.ARM_RECHECK))
         self.assertEqual(guide, {"sha256": MIDPOINT, "source": GUIDE, "verdict": midpoint()["statement"]})
 
     def test_a_row_that_nothing_speaks_for_is_no_yes(self):

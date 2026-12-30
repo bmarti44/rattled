@@ -8,8 +8,10 @@
 # itself there. Neither takes native tools from an earlier run. Both may start with a published x86-64 compiler.
 # tools/ci/ready.py takes their results from this run.
 # One machine reads each AnTT library that we ship twice. Another machine proves the smaller compiler, and a large one of
-# our own rechecks that with both kernels. That isn't the compiler in the release, which no theorem covers. Only then are
-# the files signed and attached to a draft, for the last review. Publishing the draft changes no file.
+# our own rechecks that with both kernels. For each ARM64 target another pair proves and rechecks the smaller compiler
+# and cat. Both pairs take their checkers from a job that builds them from source with no Rattle compiler. No theorem
+# covers the compiler in the release. Only then are the files signed and attached to a draft, for the last review.
+# Publishing the draft changes no file.
 
 name: Release
 
@@ -459,8 +461,87 @@ jobs:
           name: recheck
           path: rattle/build/verified
 
+  recheck-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 24
+      - name: Build the listing and the proof checkers from AnTT alone
+        run: |
+          (cd antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
+          tools/ci/measure.py tools tools/ci/recheck tools "$RUNNER_TEMP/recheck-tools.tar.zst"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: recheck-tools
+          path: ${{ runner.temp }}/recheck-tools.tar.zst
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  prove-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux, aarch64-macos]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler .
+      - name: Prove the smaller compiler and cat
+        run: tools/ci/measure.py prove tools/ci/recheck-arm64 prove ${{ matrix.target }} "$RUNNER_TEMP/proofs"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: proofs-${{ matrix.target }}
+          path: ${{ runner.temp }}/proofs/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  recheck-arm64:
+    needs: [recheck-tools, prove-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux, aarch64-macos]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: recheck-tools
+          path: ${{ runner.temp }}/tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proofs-${{ matrix.target }}
+          path: ${{ runner.temp }}/proofs
+      - name: Recheck both proofs with both kernels and compare the executable
+        env:
+          PROCESS_MEMORY: 60GiB
+        run: |
+          tools/ci/measure.py recheck tools/ci/recheck-arm64 check ${{ matrix.target }} \
+            "$RUNNER_TEMP/proofs" "$RUNNER_TEMP/tools/recheck-tools.tar.zst"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: recheck-${{ matrix.target }}
+          path: rattle/build/${{ matrix.target }}/
+          if-no-files-found: error
+
   draft:
-    needs: [try, same-compiler, read-twice, recheck]
+    needs: [try, same-compiler, read-twice, recheck, recheck-arm64]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
