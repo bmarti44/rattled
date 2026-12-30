@@ -438,9 +438,9 @@ fn is_killed() {
 }
 
 /// The folders of sessions.
-fn left_beside() -> Vec<String> {
-    let names = in_temp("").read_dir().unwrap().map(|it| it.unwrap().file_name().into_string().unwrap());
-    names.filter(|it| it.contains(".session-")).collect()
+fn left_beside() -> Vec<std::ffi::OsString> {
+    let names = in_temp("").read_dir().unwrap().map(|it| it.unwrap().file_name());
+    names.filter(|it| it.to_string_lossy().contains(".session-")).collect()
 }
 
 const A_WHILE: Duration = Duration::from_secs(1);
