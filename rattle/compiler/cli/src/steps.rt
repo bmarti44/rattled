@@ -520,15 +520,20 @@ fn begin(
     session
 }
 
+fn source_root<'a>(arguments: &Arguments<'a>) -> Result<&'a str, String> {
+    let [root] = arguments.inputs.as_slice() else {
+        return Err(String::from("error: expected one source file"));
+    };
+    Ok(*root)
+}
+
 #[unconfined]
 pub fn read_sources(
     arguments: &Arguments<'_>,
     mut session: Session,
     pool: &Pool,
 ) -> Result<Session, String> {
-    let [root] = arguments.inputs.as_slice() else {
-        return Err(String::from("error: expected one source file"));
-    };
+    let root = source_root(arguments)?;
     let mut outcome = session.load(&Disk, root, pool);
     if outcome.is_ok() {
         outcome = session.load_asked(&Disk, root, pool);
@@ -547,6 +552,9 @@ fn read_interfaces(
     sums: &mut Vec<Summed>,
     pool: &Pool,
 ) -> Result<Vec<Interface>, String> {
+    // Reject the command before opening a dependency. A later request may
+    // reuse the interfaces, so read_sources checks that request too.
+    source_root(arguments)?;
     let mut interfaces = Vec::new();
     let outcomes = pool.map(&arguments.interfaces, |path| read_interface(path, decoding));
     for (outcome, path) in outcomes.into_iter().zip(&arguments.interfaces) {
