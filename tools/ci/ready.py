@@ -70,11 +70,12 @@ MAC_VERDICT = {
     "macos / run-proved (macos-15)": {"Run the program with threads, if it is the file that has the verdict"},
     "macos / run-proved (macos-26)": {"Run the program with threads, if it is the file that has the verdict"},
 }
+ARM_TARGETS = ("aarch64-linux", "aarch64-macos")
 ARM_RECHECK = {
     "recheck-tools": {"Build the listing and the proof checkers from AnTT alone"},
     **{
-        f"{job} (aarch64-{system})": {step}
-        for system in ("linux", "macos")
+        f"{job} ({target})": {step}
+        for target in ARM_TARGETS
         for job, step in (
             ("prove-arm64", "Prove the smaller compiler and cat"),
             ("recheck-arm64", "Recheck both proofs with both kernels and compare the executable"),
@@ -137,7 +138,7 @@ class Run:
         self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
         self.wrong, self.archives, self.offline, self.fresh = [], {}, set(), set()
         self.mac_verdict, self.ordered, self.whole = set(), set(), set()
-        self.arm_recheck = set()
+        self.arm_recheck, self.arm_files = set(), []
         self.proof_checks = []
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
@@ -225,6 +226,13 @@ class Run:
         for digest, name in re.findall(r"\b([0-9a-f]{64})  (rattled-\S+)\s*$", log, re.MULTILINE):
             self.archives.setdefault(name, set()).add(digest)
         self.built = set(re.findall(r"The compiler for commit ([0-9a-f]{40}), with inputs", log))
+        # The archive can have the same line in a step's log and the whole job's. Keep conflicting lines distinct.
+        if self.file == "release.yml":
+            marker = r"\bARM64 recheck (\S+) commit ([0-9a-f]{40}) verified ([0-9a-f]{64}) cat ([0-9a-f]{64})\s*$"
+            self.arm_files = [
+                {"target": target, "commit": sha, "verified": verified, "cat": program}
+                for target, sha, verified, program in sorted(set(re.findall(marker, log, re.MULTILINE)))
+            ]
 
     def download(self, name):
         found = self.artifacts.get(name)
@@ -282,6 +290,7 @@ class Report:
                 kept["fresh"] = sorted(run.fresh)
                 kept["mac_verdict"] = sorted(run.mac_verdict)
                 kept["arm_recheck"] = sorted(run.arm_recheck)
+                kept["arm_files"] = run.arm_files
                 kept["ordered"] = sorted(run.ordered)
                 kept["whole"] = sorted(run.whole)
             (run.folder / "run.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
@@ -675,8 +684,15 @@ class Report:
                 row.facts.append("the recheck passed with both kernels on x86-64 Linux, and the files are signed")
             for job in ARM_RECHECK:
                 row.needs(job in run.arm_recheck, f"{run.name} lacks the step of the ARM64 recheck in `{job}`")
-            if run.arm_recheck == ARM_RECHECK.keys():
-                row.facts.append("both kernels rechecked the small compiler and cat for ARM64 Linux and macOS on x86-64 Linux")
+            files = [(record["target"], record["commit"]) for record in run.arm_files]
+            identified = row.needs(
+                files == [(target, self.commit) for target in ARM_TARGETS],
+                f"{run.name} lacks unambiguous hashes of the rechecked compiler and cat for each ARM64 target at this commit",
+            )
+            if identified and run.arm_recheck == ARM_RECHECK.keys():
+                row.facts.append(
+                    "both kernels rechecked the small compiler and cat with plain loads for ARM64 Linux and macOS on x86-64 Linux"
+                )
 
     def row_5(self, row):
         self.count(row, "tests on x86-64 Linux", self.tests(row), "")

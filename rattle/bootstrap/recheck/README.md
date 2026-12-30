@@ -44,6 +44,12 @@ Step 3 takes as long as stage 1. With `KERNEL=both`, the last step takes 25 minu
 
 ## Programs for macOS and ARM64 Linux
 
+A [release](../../../.github/workflows/release.yml) runs [`recheck-arm64`](../../../tools/ci/recheck-arm64) for both targets with plain loads.
+One job makes the proofs of the small compiler and `cat` and the file of `cat`. Another runs [`recheck tools`](../../../tools/ci/recheck)
+to build AnTT and both kernels from source and make `listing` with the bootstrap scripts. Each recheck runs on a fresh x86-64 Linux machine,
+using the latter job's tools to read the sources and check both proofs. Bazel makes the compiler's source hash as described below.
+After comparing the program byte for byte, the recheck prints the target, commit and SHA-256 of both files for the release record.
+
 The small backend writes only for x86-64 Linux, so [`by-compiler/`](by-compiler) takes a proved compiler between. It is `verified` with the target's parts, runs on x86-64 Linux and writes for that target. The scripts take the target as an argument, `aarch64-macos` or `aarch64-linux`.
 
 For programs that can start threads, pass `--ordered` before the target to **both** scripts. Give them the proofs and MIR of the corresponding builds with `--define=loads=ordered`. For instance, [counter](claims/counter.antt) claims no IO, no panic, termination under the usual assumptions and status 200 on exit. It needs the compiler for ordered loads. The default remains plain. Keep the two compilers in separate folders. A mismatch in the compiler claim stops the recheck.
