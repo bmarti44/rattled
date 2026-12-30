@@ -372,7 +372,8 @@ def keep(folder, run):
         # the next fresh run, change of script or edit of the project.
         upstream, ours = (result[f"{side} seconds"] for side in SIDES)
         retry = {}
-        if result.get("again") == NOT_ALL and taken.get("BUILT") and "patched" not in result and "seconds" in old:
+        omitted = set(taken.get("BUILT", ())) - targets.keys()  # build_unknown can fall back to asking for everything
+        if result.get("again") == NOT_ALL and omitted and "patched" not in result and "seconds" in old:
             retry = {"retry seconds": upstream}
             upstream = old["seconds"][0]
         kept[result["repository"]] = {
