@@ -9,9 +9,8 @@ load("//tests:defs.bzl", "verdict_test")
 rattle_binary(
     name = "demo",
     fallback = False,
-    o3 = True,
+    baseline = True,
     processor = PROCESSOR,
-    whole_program = True,
     deps = [
         "//examples/ray_tracer/fast",
         "//examples/ray_tracer/optics",
