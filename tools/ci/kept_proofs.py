@@ -161,6 +161,9 @@ def pack(rattle):
     taken, made, compiler, again = defaultdict(set), {}, {}, set()
     for file in sorted(rattle.glob("bazel-out/*/bin/**/*.record/*")):
         step = str(file.parent.relative_to(rattle / "bazel-out")).split("/", 2)[2].removesuffix(".record")
+        # A killed step may have left a partial archive. Keep complete steps from the same trial.
+        if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", file.name) or not file.is_file():
+            continue
         if file.suffix == ".taken":
             taken[makers[file.stem]].add(step)
         else:

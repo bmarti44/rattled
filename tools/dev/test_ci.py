@@ -1684,6 +1684,11 @@ esac
                             record = rattle / f"bazel-out/k8/bin/{step}.record"
                             record.mkdir(parents=True)
                             (record / f"{key}.{word}").write_text(f"{step} of {number}")
+                    # A separate step may have been interrupted before it could publish its archive.
+                    unfinished = rattle / "bazel-out/k8/bin/library/unfinished.record"
+                    unfinished.mkdir(parents=True)
+                    (unfinished / "packing").write_bytes(b"partial")
+                    (unfinished / "unfinished.tar").write_bytes(b"partial")
                     kept_proofs.pack(rattle)
                 expected = ""
                 if "name" in saves and any(not step.startswith("compiler/") for _, step in made):

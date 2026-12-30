@@ -267,6 +267,19 @@ class SharedLibrary(unittest.TestCase):
             library.compare(".")
         self.assertTrue(Path(library.STOP + ".txt").exists())
 
+    def test_a_complete_report_still_establishes_a_missing_step_despite_a_partial_duplicate(self):
+        Path("library-4.json").write_text(json.dumps({"core": [KEY, KEY]}))
+        Path("library-4-partial.json").write_text("{}")
+        Path("library-1.json").write_text(json.dumps({"std": [KEY, KEY]}))
+        with self.assertRaisesRegex(ValueError, "part 1 took std"):
+            library.compare(".")
+        self.assertIn("part 1 took std", Path(library.STOP + ".txt").read_text())
+
+    def test_both_a_missing_fresh_report_and_a_bad_reader_are_reported(self):
+        Path("library-2.json").write_text("null")
+        with self.assertRaisesRegex(ValueError, "no fresh library.*expected steps by name in library-2"):
+            library.compare(".")
+
     def test_describe_an_unreadable_fresh_report(self):
         for name in ("library-4.json", "library-4-partial.json"):
             for contents in ("{", "null"):
