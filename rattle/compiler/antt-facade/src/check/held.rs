@@ -718,18 +718,33 @@ fn lock<T>(it: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 mod tests {
     use super::*;
     use antt_elab::session::LibraryChecked;
+    use std::hash::BuildHasher;
+    use std::hash::RandomState;
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            let id = RandomState::new().hash_one(std::process::id());
+            let dir = std::env::temp_dir().join(format!("antt-held-{id:016x}"));
+            std::fs::create_dir(&dir).unwrap();
+            Scratch(dir)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn names(it: &LibraryChecked) -> Vec<String> {
+        it.modules.iter().map(|m| m.name.clone()).collect()
+    }
 
     #[test]
     fn a_folder_can_be_loaded_before_the_job_names_its_own_library() {
-        struct Scratch(PathBuf);
-        impl Drop for Scratch {
-            fn drop(&mut self) {
-                _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let dir = std::env::temp_dir().join(format!("antt-folder-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
-        let scratch = Scratch(dir);
+        let scratch = Scratch::new();
         let root = &scratch.0;
         let logic = root.join("logic");
         let cache = root.join("cache");
@@ -763,15 +778,22 @@ mod tests {
             let mut run = Run::new(project, first, 1, stack)?;
             run.tells_what_came = true;
             let mut held = None;
-            let accepted = run.to_the_end(|attempt| held = attempt.checked.0.as_ref().unwrap().came.clone())?;
-            let held = held.unwrap();
+            let accepted = run.to_the_end(|attempt| {
+                let it = attempt.checked.0.as_ref().unwrap();
+                held = Some((it.came.clone().unwrap(), names(it), it.handed_back.clone()));
+            })?;
+            let (held, fresh, handed_back) = held.unwrap();
             assert!(held.modules.iter().any(|name| name == "Logic"));
             let loaded = Loaded::begin(&mut Shape::of(&second), loading, held).unwrap();
             let mut run = Run::new(second, resumed, 1, loaded.stack)?;
             let begun = run.begin().unwrap();
             let job = Job { roots: begun.roots, options: begun.options, resolver: begun.resolver };
             match loaded.check(job).unwrap() {
-                Served::Checked(it) => assert!(it.accepted()),
+                Served::Checked(it) => {
+                    assert!(it.accepted());
+                    assert_eq!(names(&it), fresh);
+                    assert_eq!(it.handed_back, handed_back);
+                }
                 Served::OnItsOwn(why) => panic!("{why}"),
             }
             Ok(accepted)
@@ -781,14 +803,6 @@ mod tests {
 
     #[test]
     fn an_interface_contributes_modules_to_load_before_the_next_job() {
-        struct Scratch(PathBuf);
-
-        impl Drop for Scratch {
-            fn drop(&mut self) {
-                _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-
         let add = |project: &mut Project, name: &str, text: &str| {
             let mut path = crate::Path::default();
             path.push(name);
@@ -797,9 +811,7 @@ mod tests {
             project.add_files(&path, files);
             project.export(&path);
         };
-        let root = std::env::temp_dir().join(format!("antt-what-came-{}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let scratch = Scratch(root);
+        let scratch = Scratch::new();
         let root = &scratch.0;
         let mut project = Project::default();
         add(&mut project, "Below", "from Prim.Native.Nat use ℕ\npub limit : ℕ\nlimit = 2\n");
@@ -862,7 +874,6 @@ mod tests {
                 Served::Checked(checked) => checked,
                 Served::OnItsOwn(why) => panic!("{why}"),
             };
-            let names = |it: &LibraryChecked| it.modules.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
             Run::new(fresh, separate, 1, stack)?.to_the_end(|attempt| {
                 let checked = attempt.checked.0.as_ref().unwrap();
                 assert_eq!(names(&after), names(checked));
