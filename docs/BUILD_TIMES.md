@@ -127,7 +127,7 @@ We asked for `//compiler/resolve:resolve_test` and `//compiler/typeck:typeck_tes
 | [Make all 32 eligible steps](https://github.com/bmarti44/rattled/actions/runs/52682571209) | 1 min 14 s | 16 min 45 s | 17 min 59 s |
 | [Take all 32 eligible steps](https://github.com/bmarti44/rattled/actions/runs/52684974692) | 14 min 10 s | 2 min 49 s | 16 min 59 s |
 
-These trials answer an author. Using the published compiler leaves changes to the compiler itself untested. The x86-64 parts of full runs check these compiler proofs afresh, as do releases.
+These trials answer an author. Using the published compiler leaves changes to the compiler itself untested. Full branch runs can take [compiler theorems](#compiler-theorems-on-x86-64) from a separate archive. Releases make them anew.
 
 [Another trial](https://github.com/bmarti44/rattled/actions/runs/52679436684) on four processors of one AMD EPYC 9V74 measured the same targets after an edit. [The script](https://github.com/bmarti44/rattled/blob/40462e555b6d75795e3993004c691cb9bf011404/trial/selective-186.sh) cleared Bazel each time, ran both tests and compared their results and the SHA-256 hashes of 176 files, the theorems included. It made one archive on that machine. Packing took 12.7 seconds and unpacking 13.1, outside these times.
 
@@ -177,6 +177,22 @@ All target results and file hashes agreed, including the theorems. Each second j
 | [Bazel's disk cache](https://github.com/bmarti44/rattled/actions/runs/52692050120), 589 hits | 9 min 55 s | 68 min 45 s |
 
 These are times for one job, with the same compiler. A change to the compiler leaves no hits in the proof archive. Release jobs and independent rechecks still build from scratch.
+
+## Compiler theorems on x86-64
+
+The [full test](WORKING.md#fast) can save one archive from part 2, which proves the whole compiler. Six parts can take its theorems on an ordinary branch. Each job still runs all its tests. Each step is keyed on the compiler, command and inputs, so changing the compiler itself costs a fresh run.
+
+We [made two parts from scratch](https://github.com/bmarti44/rattled/actions/runs/52720686028) and sent their results to other runners. The larger archives were separate for each part and included contracts and types. The smaller one held only selected compiler theorems from part 2. The times below cover running the part and restoring its archive, where applicable. They exclude the queue, compiler setup, upload and final comparisons. Theorem CPU counts only Bazel's theorem actions.
+
+| Part | Archive | Time | Theorem CPU | Steps taken | Fresh matches |
+|---|---|---:|---:|---:|---:|
+| 2 | None | 155 min 01 s | 6.00 h | 0 | — |
+| 2 | [5.99 GB](https://github.com/bmarti44/rattled/actions/runs/52745819668/job/163250164145) | 49 min 31 s | 0.73 h | 408 | 46 |
+| 2 | [1.25 GB](https://github.com/bmarti44/rattled/actions/runs/52751161346/job/163275236877) | 52 min 20 s | 0.99 h | 72 | 8 |
+| 12 | None | 105 min 10 s | 3.55 h | 0 | — |
+| 12 | [4.68 GB](https://github.com/bmarti44/rattled/actions/runs/52745819668/job/163250163732) | 57 min 29 s | 0.92 h | 1,867 | 208 |
+
+Every test result and file hash agreed, with 1,529 files in part 2 and 4,295 in part 12. The comparisons also rejected an altered sample hash. Part 2 ran on three different AMD EPYC models, so its times include differences between processors. The two part 12 machines had the same Xeon 6975P-C.
 
 ## Earlier comparison of 0.1.0 and Blood 0.0.25
 
