@@ -157,6 +157,8 @@ runs 3 "" "$note" rattle-run --unproved several
 echo 'pub fn one() -> u8 { 2 }' > several/low/lib=debug.rt
 printf 'low=low/lib=debug.rt\nmiddle=middle.rt,low\nas_named=src/main.rt,low,middle\n' > several/crates
 runs 5 "" "$note" rattle-run --unproved several
+printf 'low=low/lib.rt \n' > several/crates
+refuses 'there is no file several/low/lib.rt ' rattle-run --unproved several
 mv automatic several/crates
 runs 3 "" "$note" env XDG_CACHE_HOME= HOME="$PWD/home" "$(command -v rattle-run)" --unproved several
 if [ -e home/.cache ]; then fails "without the option, it keeps finished code"; fi

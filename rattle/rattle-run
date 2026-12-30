@@ -127,7 +127,7 @@ if [ -f "$program/crates" ]; then
     exit 2
   fi
   keep_source "$program/crates"
-  while read -r line || [ -n "$line" ]; do
+  while IFS= read -r line || [ -n "$line" ]; do
     [[ -n $line && $line != \#* ]] || continue
     if [[ ! $line =~ ^[[:alpha:]_][[:alnum:]_]*=[^,]+(,[[:alnum:]_]+)*$ ]]; then
       echo "error: $program/crates has the line \`$line\`, which isn't NAME=FILE,CRATE..." >&2
@@ -168,8 +168,7 @@ link_number() {
   stat -c '%d:%i' -- "$1" 2> /dev/null || stat -f '%d:%i' -- "$1"
 }
 keep_installation() {
-  local output=$1 it library_path destination parent number other
-  parent=$(dirname -- "$output")
+  local output=$1 it library_path destination number other
   # A broken link has no inode that -ef can compare.
   if [[ $parent -ef $build && (${output##*/} == rattle || ${output##*/} == rattle.dylib || ${output##*/} == release) ]] ||
     [[ -L $dylib && $parent -ef ${dylib%/*} && ${output##*/} == rattle.dylib ]]; then
@@ -287,9 +286,11 @@ claim() {
 }
 trap 'clean_up' EXIT
 if [ -n "$output" ]; then
-  for file in "${outputs[@]}"; do keep_installation "$file"; done
-  parent=$(dirname -- "$output")
+  # A command substitution would strip a newline at the end of the folder's name.
+  parent=.
+  if [[ $output == */* ]]; then parent=${output%/*}; parent=${parent:-/}; fi
   [[ $parent != -* ]] || parent=./$parent
+  for file in "${outputs[@]}"; do keep_installation "$file"; done
   [ -z "$watch" ] || staging_name
   for file in "${outputs[@]}"; do numbered_name "$file"; done
   claims=$(CDPATH='' cd -P -- "$parent" && mktemp -d -- ".rattle-run.claim.$$.XXXXXX")
@@ -413,7 +414,7 @@ of_library=$release/library
 # The last step renames the finished file in its own folder. A session does that itself.
 if [ -z "$watch" ]; then
   if [ -n "$output" ]; then
-    work=$(mktemp -d -- "$(dirname -- "$output")/.rattle-run.XXXXXX")
+    work=$(mktemp -d -- "${parent%/}/.rattle-run.XXXXXX")
   else
     work=$(mktemp -d)
   fi
