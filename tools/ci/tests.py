@@ -437,7 +437,7 @@ def main(part, parts, *words):
             options.append(mode)
     if has_antt and not os.environ.get("CHECKED_BY"):
         command.append("--//bazel:antt=//:build/antt")
-    if has_proofs and not os.environ.get("CHECKED_BY"):
+    if has_proofs and not mode and not os.environ.get("CHECKED_BY"):
         command.append("--define=checked=keep")
     memory = None
     if is_first or is_whole:

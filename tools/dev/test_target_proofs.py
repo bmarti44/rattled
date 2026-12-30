@@ -1,0 +1,241 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""What ARM64 proof jobs may share, what must run again, and when a difference stops sharing."""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/ci"))
+import earlier  # noqa: E402
+import shared_library as library  # noqa: E402
+import target_proofs as proofs  # noqa: E402
+
+T = "aarch64-macos", "plain"
+RUN = {"id": 8, "repository_id": 1, "head_repository_id": 1, "head_sha": "b" * 40, "head_branch": "work"}
+GOOD = dict(RUN, event="workflow_dispatch", path=".github/workflows/tests.yml", conclusion="success", run_attempt=1, run_number=49)
+ITEM = {"id": 77, "created_at": "2026-12-01T04:00:00Z", "workflow_run": RUN, "size_in_bytes": 1, "digest": "sha256:" + "b" * 64}
+
+
+def archive(files):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+class TargetProofs(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(tmp.name)
+        self.root = Path("rattle")
+        self.copies = self.root / "build/checked"
+        self.notice = Path("disagreement-aarch64-macos-plain.txt")
+        self.output = Path("outputs")
+        for patch in (
+            mock.patch.object(proofs, "RATTLE", self.root),
+            mock.patch.object(library, "RATTLE", self.root),
+            mock.patch.dict(
+                os.environ,
+                GITHUB_REPOSITORY="bmarti44/rattled",
+                GITHUB_OUTPUT=str(self.output),
+                GITHUB_SHA="a" * 40,
+                GITHUB_RUN_NUMBER="50",
+                GITHUB_STEP_SUMMARY="",
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            patch.__enter__()
+            self.addCleanup(patch.__exit__, None, None, None)
+        for file in ("build/rattle", "bazel/checked.sh"):
+            (self.root / file).parent.mkdir(parents=True)
+            (self.root / file).write_text(file)
+        self.entries = {f"{i:064x}.tar": str(i).encode() for i in range(27)}
+
+    def find(self, info=GOOD, commit=True, notices=None):
+        key = proofs.name(*T)
+        artifacts = {key: [ITEM], **(notices or {})}
+        with (
+            mock.patch.object(earlier, "artifacts", side_effect=lambda name: artifacts.get(name, [])),
+            mock.patch.object(
+                earlier,
+                "get",
+                side_effect=[json.dumps(info), json.dumps({"jobs": [{"name": "all tests", "conclusion": "success"}]})],
+            ),
+            mock.patch.object(library, "in_main", return_value=commit),
+        ):
+            return proofs.find(key)
+
+    def test_only_recent_green_full_runs_now_in_main(self):
+        self.assertEqual(self.find(), ITEM)
+        self.assertEqual(self.find({**GOOD, "run_number": 50 - proofs.WINDOW}), ITEM)
+        for bad in ({"run_attempt": 2}, {"conclusion": "failure"}, {"run_number": 50}, {"run_number": 50 - proofs.WINDOW - 1}):
+            self.assertIsNone(self.find({**GOOD, **bad}))
+        self.assertIsNone(self.find(commit=False))
+        self.assertNotEqual(proofs.name(*T), proofs.name(T[0], "ordered"))
+        self.assertNotEqual(proofs.name(*T), proofs.name("aarch64-linux", T[1]))
+
+    def test_stop_notices_cover_all_jobs_and_the_library(self):
+        self.assertIn(self.notice.stem, library.STOPS)
+        for key in library.STOPS:
+            self.assertIsNone(self.find(notices={key: [{"created_at": ITEM["created_at"]}]}))
+            self.assertEqual(ITEM, self.find(notices={key: [{"created_at": "2026-11-29T00:00:00Z"}]}))
+
+    def get(self, data, *, prepared=None):
+        item = {**ITEM, "size_in_bytes": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+
+        def write_zip(args, *, stdout, check):
+            self.assertEqual(args, ["gh", "api", "repos/bmarti44/rattled/actions/artifacts/77/zip"])
+            self.assertTrue(check)
+            stdout.write(data if prepared is None else prepared)
+
+        with (
+            mock.patch.object(proofs, "find", return_value=item),
+            mock.patch.object(proofs.subprocess, "run", side_effect=write_zip),
+        ):
+            proofs.get(*T)
+
+    def step(self, name, data=None):
+        folder = self.root / "bazel-bin" / "compiler" / name[:-4] / "crate.theorem.record"
+        folder.mkdir(parents=True, exist_ok=True)
+        file = folder / (name if data is not None else name[:-4] + ".taken")
+        file.write_bytes(data or b"")
+        return file
+
+    def ready(self):
+        self.get(archive(self.entries))
+        expected = json.loads((self.copies / "sample.json").read_text())
+        self.assertEqual(len(expected), 3)
+        self.assertEqual({p.name for p in self.copies.glob("*.tar")}, self.entries.keys() - expected.keys())
+        for name, data in self.entries.items():
+            if name in expected:
+                self.assertEqual(expected[name], hashlib.sha256(data).hexdigest())
+                self.step(name, data)
+            else:
+                self.assertEqual((self.copies / name).read_bytes(), data)
+                self.step(name)
+        return expected
+
+    def test_pack_only_the_steps_this_job_itself_made(self):
+        with mock.patch.object(proofs, "find", return_value=None):
+            proofs.get(*T)
+        for name, data in self.entries.items():
+            self.step(name, data)
+        proofs.compare(*T, "success")
+        self.assertEqual(self.output.read_text().strip(), "name=" + proofs.name(*T))
+        staged = self.root / proofs.FOLDER
+        self.assertEqual(self.entries, {p.name: p.read_bytes() for p in staged.iterdir()})
+
+    def test_a_job_using_earlier_proofs_cannot_publish_any(self):
+        self.ready()
+        proofs.compare(*T, "success")
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.root / proofs.FOLDER).exists())
+        self.assertFalse(self.notice.exists())
+
+    def test_no_success_without_records_even_on_a_cache_hit(self):
+        self.get(archive(self.entries))
+        with self.assertRaisesRegex(ValueError, "no fresh proofs"):
+            proofs.compare(*T, "success")
+        self.assertFalse(self.output.exists())
+
+    def test_differing_fresh_records_are_not_published(self):
+        key = next(iter(self.entries))
+        first = self.step(key, b"fresh")
+        another = first.parent.with_name("another.record")
+        another.mkdir()
+        (another / key).write_bytes(b"different")
+        with self.assertRaisesRegex(ValueError, "two fresh copies"):
+            proofs.compare(*T, "success")
+        self.assertIn(key, self.notice.read_text())
+        self.assertFalse(self.output.exists())
+
+    def test_a_taken_record_has_to_be_empty(self):
+        expected = self.ready()
+        name = next(iter(self.entries.keys() - expected.keys()))
+        self.step(name).write_bytes(b"partial")
+        with self.assertRaisesRegex(ValueError, "no matching source"):
+            proofs.compare(*T, "success")
+        self.assertFalse(self.output.exists())
+
+    def test_a_different_commit_changes_the_sample(self):
+        sample = self.ready()
+        other = Path("other")
+        other.mkdir()
+        path = Path("copy.zip")
+        path.write_bytes(archive(dict(reversed(list(self.entries.items())))))
+        proofs.unpack(path, other, os.environ["GITHUB_SHA"])
+        self.assertEqual(sample, json.loads((other / "sample.json").read_text()))
+        another = Path("another")
+        another.mkdir()
+        proofs.unpack(path, another, "f" * 40)
+        self.assertNotEqual(sample, json.loads((another / "sample.json").read_text()))
+
+    def test_report_disagreements_even_after_an_error_in_another_step(self):
+        sample = self.ready()
+        name = next(iter(sample))
+        self.step(name, b"different")
+        self.step("0" * 63 + "z.tar", b"incomplete")
+        with self.assertRaises(ValueError):
+            proofs.compare(*T, "failure")
+        self.assertIn(name, self.notice.read_text())
+        self.assertFalse(self.output.exists())
+
+    def test_no_reuse_without_any_fresh_comparison(self):
+        for key in self.ready():
+            file = self.step(key, b"")
+            file.unlink()
+            file.parent.rmdir()
+        with self.assertRaisesRegex(ValueError, "no fresh proof"):
+            proofs.compare(*T, "success")
+        self.assertFalse(self.notice.exists())
+        self.assertFalse(self.output.exists())
+
+    def test_failed_transfer_or_incomplete_archive_means_a_cold_build(self):
+        good = archive(self.entries)
+        for data, actual in (
+            (good, good[:40]),
+            (good, b"!" * len(good)),
+            (b"empty", None),
+            (archive({}), None),
+            (archive({**self.entries, "packing": b"partial"}), None),
+        ):
+            self.get(data, prepared=actual)
+            self.assertEqual(list(self.copies.iterdir()), [])
+            self.copies.rmdir()
+
+    def test_oversized_archive_and_partial_build_are_not_published(self):
+        with mock.patch.object(proofs, "LIMIT", 20):
+            self.get(archive(self.entries))
+            self.assertEqual(list(self.copies.iterdir()), [])
+            for name, data in self.entries.items():
+                self.step(name, data)
+            proofs.compare(*T, "success")
+        proofs.compare(*T, "failure")
+        self.assertFalse(self.output.exists())
+
+    def test_only_the_cross_proof_jobs_can_consume_target_archives(self):
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        first, _, jobs = workflow.partition("\n  arm64:\n")
+        targets, _, last = jobs.partition("\n  all-tests:\n")
+        self.assertNotIn("target_proofs.py", first + last)
+        self.assertIn("github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'", targets)
+        self.assertIn("actions: read", targets)
+        self.assertIn("if: ${{ !cancelled() && steps.earlier.outcome == 'success' }}", targets)
+        self.assertIn("target_proofs.py compare", targets)
+        self.assertIn("name: disagreement-${{ matrix.target }}-${{ matrix.loads }}", targets)
+        self.assertIn("--define=checked=targets --cache_test_results=no", targets)
+        for file in ("rattle/verdict.sh", "tools/ci/recheck", ".github/workflows/release.yml"):
+            self.assertNotIn("checked=targets", (ROOT / file).read_text())

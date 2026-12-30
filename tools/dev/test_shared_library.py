@@ -26,6 +26,7 @@ KEY = "4" * 64
 RUN = {"id": 13, "head_branch": "main", "head_sha": "4" * 40, "head_repository_id": 9, "repository_id": 9}
 GOOD = {**RUN, "path": ".github/workflows/tests.yml", "event": "workflow_dispatch", "run_attempt": 1, "conclusion": "success"}
 JOB = {"name": "all tests", "conclusion": "success"}
+NO_ARM_REPORTS = [[] for _ in library.STOPS[1:]]
 
 
 class SharedLibrary(unittest.TestCase):
@@ -96,7 +97,9 @@ class SharedLibrary(unittest.TestCase):
         stopped = {"created_at": "2026-12-01T05:00:00Z"}
         new = {**item, "id": 18, "created_at": "2026-12-01T05:00:01Z"}
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=[[item], [stopped], [item, new], [stopped]]),
+            mock.patch.object(
+                earlier, "artifacts", side_effect=[[item], [stopped], *NO_ARM_REPORTS, [item, new], [stopped], *NO_ARM_REPORTS]
+            ),
             mock.patch.object(library, "complete", return_value=True) as complete,
         ):
             library.find()
@@ -142,11 +145,11 @@ class SharedLibrary(unittest.TestCase):
         }
         self.output.write_text("")
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=[[item], []]) as kept,
+            mock.patch.object(earlier, "artifacts", side_effect=[[item], [], *NO_ARM_REPORTS]) as kept,
             mock.patch.object(library, "complete", return_value=True),
         ):
             library.find()
-            self.assertEqual(kept.call_args_list, [mock.call(name), mock.call(library.STOP)])
+            self.assertEqual(kept.call_args_list, [mock.call(name), *(mock.call(stop) for stop in library.STOPS)])
         picked = self.output.read_text().strip().removeprefix("library=")
         self.assertEqual(json.loads(picked), {"id": 1, "digest": item["digest"], "run": 13})
         self.output.write_text("")
@@ -170,7 +173,9 @@ class SharedLibrary(unittest.TestCase):
         with mock.patch.object(earlier, "artifacts", side_effect=OSError("offline")):
             library.find()
         with mock.patch.object(
-            earlier, "artifacts", side_effect=[[{"created_at": "2026-12-30T05:00:00Z", "size_in_bytes": 2**31}], []]
+            earlier,
+            "artifacts",
+            side_effect=[[{"created_at": "2026-12-30T05:00:00Z", "size_in_bytes": 2**31}], [], *NO_ARM_REPORTS],
         ):
             library.find()
         self.assertFalse(self.output.exists())
@@ -334,7 +339,7 @@ class SharedLibrary(unittest.TestCase):
         main = {"id": 99, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
         work = {**main, "id": 1, "workflow_run": {**RUN, "head_branch": "work"}}
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=[[work] * 12 + [main, {**main, "id": 100}], []]),
+            mock.patch.object(earlier, "artifacts", side_effect=[[work] * 12 + [main, {**main, "id": 100}], [], *NO_ARM_REPORTS]),
             mock.patch.object(library, "complete", side_effect=[OSError("unavailable")] + [False] * 7 + [True]) as complete,
         ):
             library.find()
@@ -352,7 +357,7 @@ class SharedLibrary(unittest.TestCase):
 
     def test_incomplete_artifact_metadata_leaves_the_build_alone(self):
         for data in ({"created_at": "2026-12-01T04:00:00Z"}, {"created_at": None}):
-            with self.subTest(data=data), mock.patch.object(earlier, "artifacts", side_effect=[[data], []]):
+            with self.subTest(data=data), mock.patch.object(earlier, "artifacts", side_effect=[[data], [], *NO_ARM_REPORTS]):
                 library.find()
             self.assertFalse(self.output.exists())
 
@@ -360,7 +365,7 @@ class SharedLibrary(unittest.TestCase):
         item = {"id": 17, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
         copies = [{**item, "digest": None}, {**item, "id": None}, item]
         with (
-            mock.patch.object(earlier, "artifacts", side_effect=[copies, []]),
+            mock.patch.object(earlier, "artifacts", side_effect=[copies, [], *NO_ARM_REPORTS]),
             mock.patch.object(library, "complete", return_value=True),
         ):
             library.find()
@@ -434,7 +439,7 @@ class SharedLibrary(unittest.TestCase):
         settings = dict(RATTLE=self.rattle, features=set, compilers_below=lambda _: [])
         for name in ("//tests/verdict:names_test", "//tests/programs:variants_test", "//other:other_test"):
             rules = {name: {"name": name, "ruleClass": "sh_test", "attribute": []}}
-            for requested in ("", "record", "share", "keep", "take"):
+            for requested in ("", "record", "share", "keep", "take", "targets"):
                 with (
                     self.subTest(name=name, requested=requested),
                     mock.patch.multiple(upstream, **settings, all_targets=mock.Mock(return_value=rules)),
@@ -450,7 +455,7 @@ class SharedLibrary(unittest.TestCase):
                     elif requested == "record":
                         self.assertEqual(choices, ["record"])
                     else:
-                        self.assertFalse({"share", "keep", "take"}.intersection(choices))
+                        self.assertFalse({"share", "keep", "take", "targets"}.intersection(choices))
 
     def test_restarting_a_job_replaces_its_own_outputs(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
