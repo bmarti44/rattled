@@ -376,10 +376,19 @@ END
   cp several/src/main.rt original.rt
   echo 'fn main() -> u8 { middle::two() + low::calls_missing() }' > saved && mv saved several/src/main.rt
   answers 2 failed
-  if [ -e built ] || ! grep -q 'no object defines .*missing' said; then fails "--watch: expected a missing definition"; fi
+  if [ -e built ] || ! grep -q 'no object defines .*missing' said; then
+    cp answers out
+    cp said err
+    fails "--watch: expected a missing definition"
+  fi
   mv original.rt several/src/main.rt
   answers 3 "built, not proved"
   ends TERM 143
+  if [ "$(wc -l < answers)" -ne 3 ]; then
+    cp answers out
+    cp said err
+    fails "--watch: extra answer after repairing a link"
+  fi
   runs 9 "" "" ./built
   /usr/bin/codesign --verify --strict built > out 2> err || fails "--watch: the signature after repairing a link"
 fi
