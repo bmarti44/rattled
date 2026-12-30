@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: explain_test, checks_test, same_bytes_test, permission_test, across_files_test,
 # each_crate_test, kept_crates_test, joined_cache_test, wide_cache_test, kept_sessions_test,
-# first_answer_test and past_memory_test are new.
+# first_answer_test and past_memory_test are new. pointers_test takes just the code of core.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -251,7 +251,7 @@ logic_test(
     name = "pointers_test",
     size = "small",
     compiler = "//bazel:rattle",
-    data = ["//library/core"],
+    data = [":core"],
     program = "pointers.sh",
     tags = [
         "runs_program",
