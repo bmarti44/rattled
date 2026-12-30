@@ -2115,7 +2115,9 @@ esac
 
         def said(workflow, action, field):
             text = re.sub(r"\$\{\{.*?\}\}", "0", (folder / workflow).read_text(encoding="utf-8"))
-            steps = [step.partition("with:")[2] for step in re.split(r"\n +- ", text) if f"actions/{action}-artifact@" in step]
+            # The name of the next job isn't another name on this job's last step.
+            parts = re.split(r"\n(?: +- |  [\w-]+:\n)", text)
+            steps = [step.partition("with:")[2] for step in parts if f"actions/{action}-artifact@" in step]
             values = [re.findall(rf"""\n +(?:{field}): ["']?([^"'#\n]*[^"'#\s])""", step) for step in steps]
             self.assertEqual({len(found) for found in values} - {1}, set(), f"{workflow}: not one {field} for each {action}")
             return [found[0] for found in values]
