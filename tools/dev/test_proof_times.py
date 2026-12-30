@@ -18,8 +18,8 @@ class Timings(unittest.TestCase):
             [
                 "INFO some other message",
                 "job 2026-12-01T00:00:00Z rattle-time-v1 2 core theorem.prove 5000000\n",
-                "rattle-time-v1 2 std theorem.prove 6000000",
-                "rattle-time-v1 2 std theorem.typed 2200000",
+                "rattle-time-v1 std theorem.prove 6000000",
+                "rattle-time-v1 std theorem.typed 2200000",
                 "antt-time-v1 2 check 4 4000000 10 1 6000000 5000000",
                 "antt-time-v1 2 check 2 1000000 5 2 1000000 200000",
                 "antt-time-v1 2 module 10 1 6000000 5000000 Cases -",

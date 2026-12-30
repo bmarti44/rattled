@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, a line for `main`,
 -- `--version`, a cache on the disk, a session's limit of memory, and a theorem step that runs again.
--- Copies of a process can run each step.
+-- Copies of a process can run each step. Optional timings read the clock and report to stderr.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -248,6 +248,8 @@ allowances = [
   ("proofs::step_from", unrestricted),
   ("proofs::steps", unrestricted),
   ("proofs::theorem", unrestricted),
+  ("proofs::times::impl-Times-a::start", calls_named [ "clock_gettime" ]),
+  ("proofs::times::impl-Times-a::took", calls_named [ "clock_gettime", "write" ]),
   ("proofs::typing", unrestricted),
   ("proofs::verdict", unrestricted),
   ("proofs::without_outputs", unrestricted),
