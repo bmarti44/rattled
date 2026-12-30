@@ -503,7 +503,11 @@ class TargetProofs(unittest.TestCase):
         self.assertIn("MODE: ${{ steps.tested.outputs.mode }}", comparing)
         self.assertIn('target_proofs.py compare x86_64 compiler "$TESTED" "$MODE"', comparing)
         self.assertNotIn("continue-on-error", comparing)
-        self.assertIn("name: disagreement-x86_64-compiler", comparing)
+        self.assertIn("name: disagreement-x86_64-compiler-${{ matrix.part }}", comparing)
+        self.assertIn("path: disagreement-x86_64-compiler.txt", comparing)
+        self.assertEqual(library.COMPILER_PARTS, (1, 2, 3, 9, 11, 12))
+        for part in library.COMPILER_PARTS:
+            self.assertIn(f"disagreement-x86_64-compiler-{part}", library.STOPS)
         self.assertIn("matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name", keeping)
         self.assertIn("path: rattle/build/target-proofs/*.tar", keeping)
 
