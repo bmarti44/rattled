@@ -41,7 +41,19 @@ The programs are generated from the same description. Each has to print the numb
 
 The new process with `--disk-cache=on` fills its cache on the build from scratch. The constant has 15 readers at the smallest size and 100 at the other sizes.
 
-**Memory explains the jump at the last size.** A session [changes how it builds](../rattle/docs/REFERENCE.md) when it reaches a quarter of available memory by default. It releases the program and uses a helper for each build. At 3,608,391 lines the session processes themselves peaked at 3.55 to 3.58 GiB and held at most 51 MiB at the ends of the edit series. These figures exclude helpers. The disk cache occupied about 1.3 GiB.
+**Memory explains the jump at the last size.** By default, a session [changes how it builds](../rattle/docs/REFERENCE.md) once it holds a quarter of the machine's memory or a quarter of the container's limit, whichever is smaller. It releases the program and uses a helper for each build. At 3,608,391 lines the session processes themselves peaked at 3.55 to 3.58 GiB and held at most 51 MiB at the ends of the edit series. These figures exclude helpers. The disk cache occupied about 1.3 GiB.
+
+### When there is room in memory
+
+For the largest program, [a second trial](https://github.com/bmarti44/rattled/actions/runs/52669582949) on four logical processors of a Xeon 6973P-C with a 14 GiB limit compared two settings for `--incremental`. With the default the session reached its threshold of 3,583 MiB, released the program and used the disk cache. With `--session-memory=11811160064` (11 GiB) it kept the program. It held 7.1 GiB between edits and peaked at 7.6 GiB. With the default the parent held at most 36 MiB between edits, excluding the processes it started.
+
+| Change | Until built, default | Until built, 11 GiB | Until run, default | Until run, 11 GiB |
+|---|---:|---:|---:|---:|
+| One line of a function | 3.11 s | 5.4 ms | 3.16 s | 62.4 ms |
+| Comment added at the top | 3.08 s | 7.6 ms | 3.13 s | 64.5 ms |
+| Shared constant | 10.11 s | 157.2 ms | 10.16 s | 214.3 ms |
+
+[The script](https://github.com/bmarti44/rattled/blob/630cb85db3b427da17e5d97d4dd3e4959c00c10d/trial/memory-pair.py) started four sessions, each with the same sources and an empty cache. The first and last used the default. Each time in this table is the median of ten edits, five in each of two sessions. When an edit put a value of the wrong type in a function, reporting it took 358 ms by default and 4.4 ms with the program in memory.
 
 ### Checking the edit
 
@@ -64,7 +76,35 @@ In [Blood's own repository](https://github.com/anomalyco/blood/tree/5e39bf1df33b
 
 ### A small function with a contract
 
-In a separate program, after a change to `midpoint`, Blood checked the text in 21 ms and built and ran the program with its run-time contract check in 154 ms. In new processes `rattle-run --only midpoint` took 1.33 s to prove the function, and proving and running the whole program took 5.04 s. With an incorrect body Blood stopped when it ran, and Rattled refused the proof. These trials used the earlier launcher. [The trial with the newer launcher](#separate-runs-of-the-first-program) counts which proofs it actually reused.
+In a separate program, after a change to `midpoint`, Blood checked the text in 21 ms and built and ran the program with its run-time contract check in 154 ms. In new processes `rattle-run --only midpoint` took 1.33 s to prove the function, and proving and running the whole program took 5.04 s. With an incorrect body Blood stopped when it ran, and Rattled refused the proof. These trials used the earlier launcher. [The trial with the newer launcher](#separate-runs-of-the-first-program) records whether it loaded the earlier proof cache.
+
+### Keeping proofs between edits
+
+In [a trial for 0.3](https://github.com/bmarti44/rattled/actions/runs/52653624052) we changed the body of one function four times after opening each program. We timed the proof step alone, with the compiler and library [packed from `9c64cf25fc`](https://github.com/bmarti44/rattled/commit/9c64cf25fc0b951322bf6d12f5b7c7332d98ebac). Each entry is the median of those four edits on the same x86-64 Linux machine, a Xeon 6975P-C with four processors.
+
+| Lines | Functions | Threads | Fresh process | Library in memory | Records per function |
+|---:|---:|---:|---:|---:|---:|
+| 91 | 11 | 4 | 1.640 s | 0.635 s | 1.449 s |
+| 1,153 | 80 | 4 | 4.138 s | 1.648 s | 2.338 s |
+| 11,305 | 737 | 4 | 23.057 s | 8.679 s | 5.736 s |
+| 91 | 11 | 1 | 2.711 s | 0.684 s | 2.071 s |
+| 1,153 | 80 | 1 | 8.760 s | 2.187 s | 2.945 s |
+| 11,305 | 737 | 1 | 59.853 s | 15.168 s | 7.814 s |
+
+Both sessions ran `rattle theorem --incremental`. With `--holds-library` each step ran in a copy of a process that held the library. That was fastest for the two smaller programs. Without it the compiler made the records of just the edited function again, which saved more time on the largest program. The first edit can still cost much more than the median. On 11,305 lines with four threads, the slowest of the four edits with records took 19.078 s. Even the smallest example missed the [goal of 0.2 s](../ROADMAP.md#faster-builds-release-03).
+
+[The comparison](https://github.com/bmarti44/rattled/blob/c52f6ca557d62ec9e7383a37514df5a44bb63e58/trial/forms.py) checked the six sequences of five texts above and 66 more texts, including changes of imports and an empty file at the start. On all 96, each session gave the same answer, diagnostics and theorem bytes as a fresh check, allowing for the names of their working folders. The 23 refusals left no theorem at the output.
+
+#### Separate runs of the first program
+
+In [another trial](https://github.com/bmarti44/rattled/actions/runs/52656989039) we changed a comment at the end of the file that defines `midpoint`. We used the same package with [a newer launcher](https://github.com/bmarti44/rattled/blob/79e765ac1cf3eb3ef458ce07291aaa393409d96e/rattle/rattle-run). Each time below is the median of three edits after the first build, in separate runs of `rattle-run` with `--disk-cache=off` and `--disk-cache=on`.
+
+| Where the cache goes | Prove `midpoint`, off | On | Prove and build the program, off | On |
+|---|---:|---:|---:|---:|
+| Default in the home folder | 1.15 s | 0.87 s | 4.31 s | 4.19 s |
+| Private `XDG_CACHE_HOME` | 1.16 s | 0.88 s | 4.32 s | 4.21 s |
+
+In all 12 repeat runs with the cache on, the launcher reported loading the earlier proof cache. That message comes before the proof step and gives no count of the proofs used. Each program was byte for byte the same as with the cache off and printed the expected numbers. The times end before running the program. Creating the cache directory with mode `700` lets it work even where the parent would have given it group write access. An existing directory with such access still rules out reuse.
 
 ## Earlier comparison of 0.1.0 and Blood 0.0.25
 
@@ -84,7 +124,7 @@ What the tables show, and what they don't:
 - **Rattled 0.1.0 against Blood 0.0.25.** Both have a newer release, which came out while the race ran: Rattled 0.2.0, and [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26), which has no daemon any more. The next race takes the newest of both.
 - **Both can keep a process running** from edit to edit. Rattled's session does with `--watch`, and Blood's daemon with `BLOOD_DAEMON=1`. The daemon was off by default, and [Blood's authors have removed it](https://github.com/anomalyco/blood/commit/d48df7b26b7d01000c6e78bdc3a676ca17904ba6) since. Without one, both start a new process for each command. Blood's finds its store on the disk, and Rattled's starts from nothing.
 
-## Until the new program has run
+### Until the new program has run
 
 Each time is a median. It starts when the edited file is closed, and ends when the new program has printed the right number. The fastest for each edit is bold.
 
@@ -117,7 +157,7 @@ Each time is a median. It starts when the edited file is closed, and ends when t
 
 One run of the program is part of each time. Alone, that takes up to 3 ms at the first three sizes, and 4 to 11 with Blood's own backend. At 3.6 million lines it takes 32.3 ms for Blood's program, and 52.1 for the one that Rattled's session writes.
 
-## Until it's checked
+### Until it's checked
 
 **This isn't the same work on both sides.** Rattled has no command that only checks, so its times include writing the program. Blood's don't.
 
@@ -155,7 +195,7 @@ Two of the bold times are close: the mistake at 100,000 lines, and the constant 
 
 ⁴ The session looks at the files that were edited last more often than at the others. So it notices a file's first edit later.
 
-## Memory
+### Memory
 
 | | | 1,000 lines | 10,000 | 100,000 | 3.6 million |
 |---|---|---|---|---|---|
@@ -170,7 +210,7 @@ Two of the bold times are close: the mistake at 100,000 lines, and the constant 
 - **The daemon's own numbers** are from after its builds. After its checks it held less, up to 0.2 GiB, but once 1.5 at 3.6 million lines.
 - **Blood's store** takes 0.1 to 0.2 GiB on the disk at the first three sizes, and 2.5 at 3.6 million lines. Rattled kept nothing on the disk here.
 
-## Where Blood is faster
+### Where Blood is faster
 
 - **Any check after an edit in a large program, if Rattled has no session running.** Also without its daemon, Blood is ahead from about 1,000 lines on for an added line, 3,300 for a function's body, 8,000 for a mistake and 19,000 for the constant. That is computed from the sizes on both sides of it. At 100,000 lines it's 3 to 18 times as fast, and at 3.6 million 44 to 159 times.
 - **Every check at 100,000 lines with its daemon, also against the session.** An added line takes 13.0 ms there, and 40.2 with Rattled. A function's body takes 21.3 against 33.4, the constant 72.2 against 81.8, and a mistake 35.9 against 39.3. Of these, only the added line is faster without the daemon too, with 23.4 ms.
@@ -178,7 +218,7 @@ Two of the bold times are close: the mistake at 100,000 lines, and the constant 
 - **Two builds at 100,000 lines with Blood's own backend,** against a new process of Rattled's. After an added line the program has run in 228 ms, or 163 with the daemon, and Rattled needs 413. For a function's body it's 396 ms with the daemon, against 410.
 - **Memory,** as the table above shows.
 
-## How the times grow
+### How the times grow
 
 - **Blood's check** grows slowly. For a function's body it goes from 30.9 ms to 104, and with the daemon from 17.2 to 71.9, while the program grows 3,400 times.
 - **Blood's time until the program has run** grows with the whole program. At 3.6 million lines its own profile shows that a build goes through 380,000 units of code to compile one.
@@ -196,7 +236,7 @@ Two of the bold times are close: the mistake at 100,000 lines, and the constant 
 
 This is `rattle build`. The short command `rattle-run --unproved` starts it, from release 0.3 on for [programs of several packages](../rattle/docs/RELEASE_ALONE.md#a-program-of-several-crates) too.
 
-## One function with a contract
+### One function with a contract
 
 **These are two promises, and not one race.** Blood has contracts too. [Its authors write](https://github.com/anomalyco/blood/blob/427981f4d5a53da52eaa1f70b75170bd23c2de46/.github/SECURITY.md?plain=1#L31): "`requires` and `ensures` are checked while the program runs. They are not proofs." Before a program runs, Blood checks types, ownership, which services a function uses, and ranges of whole numbers where a type asks for one. It may also [refuse a call](https://github.com/anomalyco/blood/blob/427981f4d5a53da52eaa1f70b75170bd23c2de46/skills/blood/references/language.md?plain=1#L184) whose number plainly breaks a `requires`. Rattled proves the contract for all values before the program runs.
 
@@ -211,35 +251,7 @@ If the body is wrong for some numbers, as `low / 2 + high / 2` is, Rattled refus
 
 To prove the function alone, we used a newer `rattle-run`, from the script's commit, with the compiler of 0.1.0. All other times of Rattled's are of the release as it is.
 
-## Keeping proofs between edits
-
-In [a trial for 0.3](https://github.com/bmarti44/rattled/actions/runs/52653624052) we changed the body of one function four times after opening each program. We timed the proof step alone, with the compiler and library [packed from `9c64cf25fc`](https://github.com/bmarti44/rattled/commit/9c64cf25fc0b951322bf6d12f5b7c7332d98ebac). Each entry is the median of those four edits on the same x86-64 Linux machine, a Xeon 6975P-C with four processors.
-
-| Lines | Functions | Threads | Fresh process | Library in memory | Records per function |
-|---:|---:|---:|---:|---:|---:|
-| 91 | 11 | 4 | 1.640 s | 0.635 s | 1.449 s |
-| 1,153 | 80 | 4 | 4.138 s | 1.648 s | 2.338 s |
-| 11,305 | 737 | 4 | 23.057 s | 8.679 s | 5.736 s |
-| 91 | 11 | 1 | 2.711 s | 0.684 s | 2.071 s |
-| 1,153 | 80 | 1 | 8.760 s | 2.187 s | 2.945 s |
-| 11,305 | 737 | 1 | 59.853 s | 15.168 s | 7.814 s |
-
-Both sessions ran `rattle theorem --incremental`. With `--holds-library` each step ran in a copy of a process that held the library. That was fastest for the two smaller programs. Without it the compiler made the records of just the edited function again, which saved more time on the largest program. The first edit can still cost much more than the median. On 11,305 lines with four threads, the slowest of the four edits with records took 19.078 s. Even the smallest example missed the [goal of 0.2 s](../ROADMAP.md#faster-builds-release-03).
-
-[The comparison](https://github.com/bmarti44/rattled/blob/c52f6ca557d62ec9e7383a37514df5a44bb63e58/trial/forms.py) checked the six sequences of five texts above and 66 more texts, including changes of imports and an empty file at the start. On all 96, each session gave the same answer, diagnostics and theorem bytes as a fresh check, allowing for the names of their working folders. The 23 refusals left no theorem at the output.
-
-### Separate runs of the first program
-
-In [another trial](https://github.com/bmarti44/rattled/actions/runs/52656989039) we changed a comment at the end of the file that defines `midpoint`. We used the same package with [a newer launcher](https://github.com/bmarti44/rattled/blob/79e765ac1cf3eb3ef458ce07291aaa393409d96e/rattle/rattle-run). Each time below is the median of three edits after the first build, in separate runs of `rattle-run` with `--disk-cache=off` and `--disk-cache=on`.
-
-| Where the cache goes | Prove `midpoint`, off | On | Prove and build the program, off | On |
-|---|---:|---:|---:|---:|
-| Default in the home folder | 1.15 s | 0.87 s | 4.31 s | 4.19 s |
-| Private `XDG_CACHE_HOME` | 1.16 s | 0.88 s | 4.32 s | 4.21 s |
-
-All 12 repeat runs with the cache on reported taking earlier proofs. Each program was byte for byte the same as with the cache off and printed the expected numbers. The times end before running the program. Creating the cache directory with mode `700` lets it work even where the parent would have given it group write access. An existing directory with such access still rules out reuse.
-
-## In Blood's own repository
+### In Blood's own repository
 
 The 0.2 seconds in Blood's README are about its own repository. So we edited that too, and ran `blood check FILE` for the edited file. It has 4,351,364 lines, with blank ones and comments. Each time is a median of 30 edits.
 
@@ -255,7 +267,7 @@ The 0.2 seconds in Blood's README are about its own repository. So we edited tha
 - **The first time,** with an empty store, takes `blood load --stage-only .` 17.0 s and then `blood check FILE` 80.8.
 - **`blood check` for everything** needed more than the 14 GiB of memory that a side may use, so we have no time for it.
 
-## How we measured
+### How we measured
 
 - **The program.** [One script](https://github.com/bmarti44/rattled/blob/f2909ed1c8f87df3b00800796f47072e1d11f769/trial/race.py) writes it in both languages, line by line, with the same numbers in it: loops over arrays, structs, enums, generic functions, constants, and calls between functions, files and packages. Its sizes are 1,055, 10,170, 100,549 and 3,608,391 lines without blanks and comments, and Blood's copies have up to 180 more. Blood's own `lint` finds nothing in its copy. We wrote the script, and Blood's authors haven't looked at it.
 - **The edits.** An edit of a body changes a number in it, at five places in turns. The script works out what the program has to print after each one. After an added line, a function that only moved has to name its new line when it stops, and on both sides it does.
@@ -266,7 +278,7 @@ The 0.2 seconds in Blood's README are about its own repository. So we edited tha
 - **The machine.** An AMD EPYC 7763 with 4 processors and 16 GB of memory. Neither side has a network.
 - **The log,** with the fastest and slowest sample of each row: [the job](https://github.com/bmarti44/rattled/actions/runs/52357576308).
 
-## What this doesn't show
+### What this doesn't show
 
 - **A real program of ours.** Only Blood has one here so far, its own repository. Rattled's own compiler would be the counterpart.
 - **A Mac,** and any other system than Linux.
