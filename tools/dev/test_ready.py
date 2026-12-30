@@ -693,6 +693,13 @@ class Ready(unittest.TestCase):
             ("a run that isn't there", nothing, {"runs": [*RUNS, 999]}, {0}, "no run 999"),
             ("two runs", lambda it: it.add(9, "tests", "all tests"), {"runs": [*RUNS, 9]}, tests, "2 runs of tests.yml"),
             ("a red run", change("runs", TESTS, conclusion="failure"), {}, tests, "is red: failure"),
+            (
+                "a library from main",
+                lambda it: it.jobs[TESTS][4]["steps"].append({"name": ready.SHARED, "conclusion": "success"}),
+                {},
+                tests,
+                "asked for earlier library proofs",
+            ),
             ("a run that goes on", change("runs", PROJECTS, status="in_progress", conclusion=None), {}, {8}, "hasn't finished"),
             ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {2, 3, 4, 5, 6, 9}, "another commit, dddddddddd"),
             ("another commit's night", change("runs", NIGHT, head_sha=OTHER), {}, {2, 7}, "another commit, dddddddddd"),
@@ -1036,7 +1043,7 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertNotIn("[51]", text)
 
     def test_the_steps_that_it_looks_for_have_their_names(self):
-        for file, name in (*(("tests.yml", it) for it in (ready.GATE, *ready.KEEPS)), ("compiler.yml", ready.SOURCE)):
+        for file, name in (*(("tests.yml", it) for it in (ready.GATE, ready.SHARED, *ready.KEEPS)), ("compiler.yml", ready.SOURCE)):
             text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
             self.assertEqual(text.count(f"      - name: {name}\n"), 1)
         text = (ROOT / ".github/workflows/faults.yml").read_text(encoding="utf-8")

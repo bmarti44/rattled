@@ -1590,7 +1590,7 @@ esac
                 hashes.append(subprocess.run([CI / "compiler-inputs"], cwd=folder, check=True, capture_output=True).stdout)
         self.assertEqual([it == hashes[0] for it in hashes], [True, True, True, False])
 
-    def test_only_a_run_of_named_targets_proves_with_what_was_kept(self):
+    def test_only_a_run_of_named_targets_automatically_uses_the_trial_folder(self):
         rule = {"name": "//a:a_test", "ruleClass": "a_test", "attribute": []}
         with tempfile.TemporaryDirectory() as folder:
             self.addCleanup(os.chdir, os.getcwd())
@@ -1839,7 +1839,7 @@ esac
             self.assertEqual(Path(error.exception.filename), root / "missing")
             self.assertEqual(set(root.iterdir()), {entry, binary})
 
-    def test_only_trials_take_kept_proofs(self):
+    def test_only_trials_ask_for_the_proofs_of_other_trials(self):
         root = CI.parents[1]
         workflows = {file.name: file.read_text(encoding="utf-8") for file in (root / ".github/workflows").glob("*.yml")}
         self.assertEqual([name for name, text in workflows.items() if "kept_proofs" in text], ["tests.yml"])

@@ -50,6 +50,7 @@ KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and 
 GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
 # The steps of tests.yml which it skips if it took a compiler, or an AnTT, that an earlier run finished.
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
+SHARED = "Take the library to compare with fresh proofs"
 SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
 FRESH = "Check that the release took nothing from earlier runs"  # in the two workflows that a release calls
 OFFLINE = {"Prove and run programs, with no network", "Prove and run the first guide's program, with no network"}
@@ -160,6 +161,11 @@ class Run:
             if len(kept) < len(KEEPS):
                 how = "doesn't say which compiler and AnTT it started with"
             self.wrong.append(f"{self.name} {how}. Start one on `main` or a tag")
+            return
+        if self.file == "tests.yml" and any(
+            step["name"] == SHARED and step["conclusion"] != "skipped" for job in jobs for step in job.get("steps", ())
+        ):
+            self.wrong.append(f"{self.name} asked for earlier library proofs. Start one on `main` or a tag")
             return
         self.source = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == SOURCE]
         # A run that was started again can have two artifacts of one name.

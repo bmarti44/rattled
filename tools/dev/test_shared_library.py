@@ -1,0 +1,246 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""A library shared between ordinary x86-64 jobs still needs an independent check of all steps taken."""
+
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/ci"))
+import earlier  # noqa: E402
+import shared_library as library  # noqa: E402
+
+KEY = "4" * 64
+RUN = {"id": 13, "head_branch": "main", "head_sha": "4" * 40, "head_repository_id": 9, "repository_id": 9}
+GOOD = {**RUN, "path": ".github/workflows/tests.yml", "event": "workflow_dispatch", "run_attempt": 1, "conclusion": "success"}
+JOB = {"name": "all tests", "conclusion": "success"}
+
+
+class SharedLibrary(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(work.name)
+        self.rattle = Path("rattle")
+        self.output = Path("outputs")
+        for patch in (
+            mock.patch.object(library, "RATTLE", self.rattle),
+            mock.patch.dict(
+                os.environ, GITHUB_OUTPUT=str(self.output), GITHUB_RUN_ATTEMPT="2", GITHUB_REPOSITORY="bmarti44/rattled"
+            ),
+            mock.patch.object(earlier, "tell"),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name in ("build/rattle", "bazel/checked.sh"):
+            file = self.rattle / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"first")
+        self.step = "library/core/core.theorem.record"
+        self.folder = self.rattle / "bazel-out/k8-fastbuild/bin" / self.step
+        self.folder.mkdir(parents=True)
+
+    def test_only_a_successful_full_run_on_main_counts(self):
+        def complete(origin=RUN, info=GOOD, jobs=(JOB,), ancestor=True):
+            with (
+                mock.patch.object(earlier, "get", side_effect=[json.dumps(info), json.dumps({"jobs": jobs})]),
+                mock.patch.object(library, "in_main", return_value=ancestor),
+            ):
+                return library.complete(origin)
+
+        self.assertTrue(complete())
+        self.assertFalse(complete(ancestor=False))
+        self.assertTrue(complete(origin={**RUN, "head_branch": "work"}, info={**GOOD, "head_branch": "work"}))
+        for change in ({"head_branch": "work"}, {"head_repository_id": 1}):
+            self.assertFalse(complete(origin={**RUN, **change}))
+        for change in (
+            {"path": ".github/workflows/release.yml"},
+            {"head_branch": "work"},
+            {"head_sha": "e" * 40},
+            {"event": "pull_request"},
+            {"run_attempt": 2},
+            {"conclusion": None},
+            {"conclusion": "failure"},
+        ):
+            self.assertFalse(complete(info={**GOOD, **change}))
+        for jobs in ([], [JOB, JOB], [{**JOB, "name": "trial"}], [{**JOB, "conclusion": "skipped"}]):
+            self.assertFalse(complete(jobs=jobs))
+
+    def test_main_must_contain_the_exact_commit_even_for_a_branch_called_main(self):
+        with mock.patch.object(
+            library.subprocess, "check_output", return_value=json.dumps({"merge_base_commit": {"sha": RUN["head_sha"]}})
+        ) as api:
+            self.assertTrue(library.in_main(RUN["head_sha"]))
+            api.assert_called_once_with(["gh", "api", f"repos/bmarti44/rattled/compare/{RUN['head_sha']}...main?per_page=1"])
+            self.assertFalse(library.in_main("1" * 40))
+            self.assertFalse(library.in_main("main"))
+            self.assertEqual(api.call_count, 2)
+
+    def test_a_disagreement_excludes_every_earlier_copy(self):
+        item = {"id": 17, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
+        stopped = {"created_at": "2026-12-01T05:00:00Z"}
+        new = {**item, "id": 18, "created_at": "2026-12-01T05:00:01Z"}
+        with (
+            mock.patch.object(earlier, "artifacts", side_effect=[[item], [stopped], [item, new], [stopped]]),
+            mock.patch.object(library, "complete", return_value=True) as complete,
+        ):
+            library.find()
+            complete.assert_not_called()
+            self.assertFalse(self.output.exists())
+            library.find()
+            complete.assert_called_once_with(RUN)
+            self.assertEqual(json.loads(self.output.read_text().removeprefix("library="))["id"], 18)
+
+    def test_one_zip_member_only_and_no_partial_copy(self):
+        for names in (["different"], ["checked.tar.zst", "other"], ["checked.tar.zst"]):
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as files:
+                for name in names:
+                    files.writestr(name, b"damaged")
+            data = archive.getvalue()
+            wanted = {"id": 2, "digest": "sha256:" + hashlib.sha256(data).hexdigest(), "run": 13}
+            with mock.patch.dict(os.environ, LIBRARY=json.dumps(wanted)), mock.patch.object(earlier, "get", return_value=data):
+                library.get()
+            self.assertFalse((self.rattle / "build/checked").exists())
+            self.assertFalse(self.output.exists())
+
+    def test_main_packs_and_a_branch_takes_the_same_library(self):
+        with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT="1"):
+            (self.folder / f"{KEY}.tar").write_bytes(b"one proof")
+            library.collect("4")
+        name = library.name()
+        self.assertEqual(self.output.read_text().strip(), "name=" + name)
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.write(self.rattle / library.FOLDER / "checked.tar.zst", "checked.tar.zst")
+        data = archive.getvalue()
+        item = {
+            "created_at": "2026-12-30T05:00:00Z",
+            "id": 1,
+            "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+            "size_in_bytes": len(data),
+            "workflow_run": RUN,
+        }
+        self.output.write_text("")
+        with (
+            mock.patch.object(earlier, "artifacts", side_effect=[[item], []]) as kept,
+            mock.patch.object(library, "complete", return_value=True),
+        ):
+            library.find()
+            self.assertEqual(kept.call_args_list, [mock.call(name), mock.call(library.STOP)])
+        picked = self.output.read_text().strip().removeprefix("library=")
+        self.assertEqual(json.loads(picked), {"id": 1, "digest": item["digest"], "run": 13})
+        self.output.write_text("")
+        folder = self.rattle / "build/checked"
+        with mock.patch.dict(os.environ, LIBRARY=picked):
+            with mock.patch.object(earlier, "get", return_value=data + b"x"):
+                library.get()
+                self.assertFalse(folder.exists())
+                self.assertEqual(self.output.read_text(), "")
+            with mock.patch.object(earlier, "get", return_value=data):
+                library.get()
+        self.assertEqual(self.output.read_text().strip(), "checked=share")
+        self.assertEqual((folder / f"{KEY}.tar").read_bytes(), b"one proof")
+        self.assertEqual(len(list(folder.iterdir())), 1)
+
+    def test_unavailable_or_oversize_library_is_a_clean_build(self):
+        with mock.patch.object(earlier, "artifacts", side_effect=OSError("offline")):
+            library.find()
+        with mock.patch.object(
+            earlier, "artifacts", side_effect=[[{"created_at": "2026-12-30T05:00:00Z", "size_in_bytes": 2**31}], []]
+        ):
+            library.find()
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.rattle / "build/checked").exists())
+
+    def test_every_step_taken_must_match_one_fresh_step_in_the_same_run(self):
+        path = self.folder / f"{KEY}.tar"
+        path.write_bytes(b"fresh")
+        for part in range(1, 5):
+            Path(f"results-{part}-of-4.json").write_text("{}")
+            library.collect(str(part))
+        self.assertFalse(self.output.exists())  # A second attempt never publishes a library.
+        library.compare(".")
+        taken = path.with_suffix(".taken")
+        path.unlink()
+        taken.touch()
+        with self.assertRaisesRegex(ValueError, "used a stored proof"):
+            library.collect("4")
+        stored = self.rattle / "build/checked" / path.name
+        stored.parent.mkdir()
+        with self.assertRaises(FileNotFoundError):
+            library.collect("1")
+        stored.write_bytes(b"fresh")
+        library.collect("1")
+        self.assertEqual(Path("library-1.json").read_text(), Path("library-4.json").read_text())
+        library.compare(".")
+        stored.write_bytes(b"different")
+        library.collect("1")
+        with self.assertRaisesRegex(ValueError, "no fresh step matches"):
+            library.compare(".")
+        stored.write_bytes(b"fresh")
+        other = path.with_name("7" * 64 + ".tar")
+        stored.rename(stored.with_name(other.name))
+        taken.rename(other.with_suffix(".taken"))
+        library.collect("1")
+        with self.assertRaisesRegex(ValueError, "no fresh step matches"):
+            library.compare(".")
+        Path("library-2.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            library.compare(".")
+        Path("results-2-of-4.json").unlink()
+        with self.assertRaisesRegex(ValueError, "missing results"):
+            library.compare(".")
+
+    def test_no_fresh_library_cannot_certify_a_result(self):
+        with self.assertRaisesRegex(ValueError, "no fresh library"):
+            library.compare(".")
+        with self.assertRaises(ValueError):
+            library.collect("4")  # empty record
+        self.folder.rmdir()
+        with self.assertRaisesRegex(ValueError, "did not record"):
+            library.collect("4")
+
+    def test_a_second_configuration_cannot_hide_a_step(self):
+        (self.folder / f"{KEY}.tar").write_bytes(b"fresh")
+        also = self.rattle / "bazel-out/other/bin" / self.step
+        also.mkdir(parents=True)
+        (also / f"{KEY}.tar").write_bytes(b"different")
+        with self.assertRaisesRegex(ValueError, "more than one configuration"):
+            library.collect("4")
+
+    def test_the_workflow_requires_the_comparison(self):
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        trial, _, others = workflow.partition("\n  compiler:\n")
+        self.assertNotIn("shared_library.py", trial)
+        parts = others.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
+        self.assertEqual(workflow.count("shared_library.py"), 5)
+        self.assertIn(
+            "!inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'", others
+        )
+        self.assertIn("library: ${{ steps.shared.outputs.library }}", others)
+        self.assertIn(
+            "needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,5,6,8]'), matrix.part)", parts
+        )
+        self.assertIn("matrix.part == 4 && github.ref_type == 'branch'", parts)
+        self.assertIn("&& 'record' || steps.shared.outputs.checked", parts)
+        self.assertIn("steps.proof_list.outputs.name && github.ref_type == 'branch' && github.run_attempt == 1", parts)
+        self.assertIn("library-*.json", parts)
+        final = others.partition("    name: all tests")[2]
+        compare = (
+            "if: ${{ !inputs.machine && github.ref_type == 'branch' }}\n"
+            "        run: python3 tools/ci/shared_library.py compare found"
+        )
+        self.assertLess(final.index(compare), final.index("tools/ci/tests.py rest found"))
+        self.assertIn("if: ${{ failure() && steps.comparison.outcome == 'failure' }}", final)
+        self.assertIn("name: " + library.STOP, final)
+        self.assertNotIn("continue-on-error", final)
