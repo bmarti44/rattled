@@ -309,6 +309,59 @@ fn a_sum_identifies_an_archive_of_parts_alone() {
 }
 
 #[test]
+fn a_readable_module_can_be_out_of_reach_as_a_root() {
+    use crate::session::{MemoryModules, ModuleText, Modules, check_modules};
+
+    // As with a project that has the library Other but does not depend on it.
+    struct Hidden(MemoryModules);
+    impl Modules for Hidden {
+        fn resolve(&mut self, from: Option<&str>, name: &str) -> Result<String, String> {
+            if from.is_none() && name == "Other" {
+                return Err("not a dependency".into());
+            }
+            self.0.resolve(from, name)
+        }
+
+        fn read(&mut self, name: &str) -> Result<ModuleText, String> {
+            self.0.read(name)
+        }
+    }
+    antt_terms::with_large_stack(|stack| {
+        let resolver = || {
+            let texts = [(
+                "Other".to_string(),
+                "pub A : Type 1\nA = Type 0\n".to_string(),
+            )];
+            let modules = Hidden(MemoryModules(texts.into_iter().collect()));
+            WithPlugins::new(Box::new(modules), Default::default()).expect("no plug-ins")
+        };
+        let options = CheckOptions {
+            session_wanted: false,
+            ..CheckOptions::on(stack)
+        };
+        let roots = vec!["Other".into()];
+        let fresh = check_modules(&roots, &mut resolver(), options.clone()).expect("checked");
+        assert!(!fresh.accepted());
+        let job = Job {
+            roots,
+            options: options.clone(),
+            resolver: resolver(),
+        };
+        let answer = now(check_after_loading(
+            ToLoad::default(),
+            resolver(),
+            options,
+            std::future::ready(job),
+        ))
+        .expect("checked");
+        match answer {
+            Served::Checked(it) => assert!(!it.accepted()),
+            Served::OnItsOwn(why) => assert!(why.contains("Other"), "{why}"),
+        }
+    });
+}
+
+#[test]
 fn a_loaded_import_must_still_have_the_same_text_and_visibility() {
     use crate::session::{Below, Cache, MemoryModules, check_modules};
 
@@ -459,6 +512,48 @@ fn a_loaded_import_must_still_have_the_same_text_and_visibility() {
             match ask(lower, header, name) {
                 Served::OnItsOwn(why) => assert!(why.contains("header"), "{why}"),
                 Served::Checked(it) => panic!("used the old header, accepted: {}", it.accepted()),
+            }
+        }
+        // Put two different checked files of Lib.Sub below an empty preload.
+        // When a library goes missing, a step's files go before plain files.
+        // The new lookup order must take effect even for an unrelated library.
+        use crate::plugin::Plugins;
+        let plain = cache("plain");
+        std::fs::create_dir(&plain.dir).unwrap();
+        std::fs::write(plain.path_of("Lib.Sub"), &earlier).unwrap();
+        let step = cache("below");
+        assert_ne!(earlier, std::fs::read(step.path_of("Lib.Sub")).unwrap());
+        std::fs::create_dir(step.dir.join(crate::session::below::CARRIED)).unwrap();
+        let both = |name| {
+            let mut opts = over(name);
+            let mut first = opts.cache_below[0].clone();
+            first.dir = plain.dir.clone();
+            opts.cache_below.insert(0, first);
+            opts
+        };
+        let with = |plugins| {
+            WithPlugins::new(Box::new(resolver(lower, public)), plugins).expect("in memory")
+        };
+        let absent = Plugins::none_over(Vec::new(), ["Other".to_string()].into());
+        for (loaded, later) in [
+            (Plugins::default(), absent.clone()),
+            (absent, Plugins::default()),
+        ] {
+            let job = Job {
+                roots: vec!["Main".into()],
+                options: both("own"),
+                resolver: with(later),
+            };
+            let answer = now(check_after_loading(
+                ToLoad::default(),
+                with(loaded),
+                both("empty"),
+                std::future::ready(job),
+            ))
+            .expect("checked");
+            match answer {
+                Served::Checked(_) => panic!("changed the libraries given by parts"),
+                Served::OnItsOwn(why) => assert!(why.contains("parts"), "{why}"),
             }
         }
     });
@@ -828,13 +923,26 @@ impl<'a> Checking<'a, '_> {
                 self.is_not_served(format!("the job has another {what} than what is loaded"))
             );
         }
+        // lies_over orders lower caches according to the modules given by
+        // parts. Replacing that list now cannot undo an earlier lookup.
+        if graph.not_at_hand.iter().ne(self.resolve.plugins().absent()) {
+            return Err(self.is_not_served("the job has other libraries given by parts".into()));
+        }
         // A lower module's turn has already ended. Its report as an import cannot
         // answer for its axioms as a root, nor can that turn be told to a new listener.
-        let whole = |it: &String| match before {
-            true => (self.resolve.resolve(None, it)).unwrap_or_else(|_| it.clone()),
-            false => it.clone(),
-        };
-        let whole = Vec::from_iter(job.roots.iter().map(whole));
+        // take_in_late visits whole names directly. A failed lookup must never
+        // turn the spelling of a root into permission to read that module.
+        let mut whole = Vec::with_capacity(job.roots.len());
+        for root in &job.roots {
+            if before {
+                let Ok(name) = self.resolve.resolve_or_why(None, root) else {
+                    return Err(self.is_not_served(format!("the job cannot resolve root {root}")));
+                };
+                whole.push(name);
+            } else {
+                whole.push(root.clone());
+            }
+        }
         if whole.iter().any(|name| graph.index.contains_key(name)) {
             return Err(self.is_not_served("the job asks for a loaded module as a root".into()));
         }
@@ -874,7 +982,6 @@ impl<'a> Checking<'a, '_> {
         prelude::tell_the_table(&mut self.table, opts);
         graph.asks_anew_what_is_passed_on(self.resolve, opts);
         graph.tree.lines_above_the_mounted(self.resolve);
-        graph.not_at_hand = self.resolve.plugins().absent().iter().cloned().collect();
         if !self.ranks.go_on_over(graph, self.resolve) {
             return Err(
                 self.is_not_served("a loaded module has another rank in the job's project".into())
@@ -894,7 +1001,6 @@ impl<'a> Checking<'a, '_> {
         drop(self.pool.exchange(pool));
 
         // ---- and its modules come as those of roots that waited do
-        // (a root that names nothing is refused by its own name)
         let late = [whole.clone(), Vec::new(), Vec::new()];
         graph.take_in_late(&late, self.resolve, self.artifacts);
         if let Some(own) = &opts.carry {
