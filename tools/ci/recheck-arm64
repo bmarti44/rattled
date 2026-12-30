@@ -11,9 +11,13 @@
 # that program with the file that came with the proofs. See rattle/bootstrap/recheck/README.md.
 
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit failglob
 export LC_ALL=C
 
+case "$#/${1-}" in
+  3/prove | 4/check) ;;
+  *) echo "usage: recheck-arm64 prove TARGET FOLDER | check TARGET FOLDER TOOLS" >&2; exit 2 ;;
+esac
 target=$2
 case "$target" in
   aarch64-macos | aarch64-linux) ;;
@@ -51,7 +55,9 @@ lay_out() {
   tree=$work/$name
   bootstrap/recheck/for-target.sh "$target" "$1" "$tree" plain
   if [ "$2" = "$compiler" ]; then
-    bazelisk build "${options[@]}" --define=library=linux //compiler/cli/source-hash:source
+    # The generated tables below this label need AnTT. Use the same one here and in generate_sources.
+    install "$ANTT" build/antt
+    bazelisk build "${options[@]}" --define=library=linux --//bazel:antt=//:build/antt //compiler/cli/source-hash:source
     bazelisk shutdown
     (
       cd "$tree/rattle"
@@ -101,9 +107,9 @@ case $1 in
     echo "== recheck cat for $target"
     lay_out "$system" "$program"
     COMPILER="$made" SAME_AS="$proofs/cat" bootstrap/recheck/by-compiler/recheck.sh "$target" cat "$made/cat" "${caches[@]}"
-    ;;
-  *)
-    echo "error: $1 is neither prove nor check" >&2
-    exit 2
+    commit=$(git rev-parse HEAD)
+    verified=$(sha256sum < "$made/verified")
+    cat_hash=$(sha256sum < "$made/cat")
+    echo "ARM64 recheck $target commit $commit verified ${verified%% *} cat ${cat_hash%% *}"
     ;;
 esac

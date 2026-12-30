@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the release recheck's choice of tools, targets, proofs and program, without a real compiler."""
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -39,6 +40,8 @@ class Recheck(unittest.TestCase):
         tool = self.root / "tools/ci" / SCRIPT.name
         tool.parent.mkdir(parents=True)
         shutil.copy(SCRIPT, tool)
+        self.commit = "d" * 40
+        script(self.root / "git", f'[[ "$*" = "rev-parse HEAD" ]] && echo {self.commit}\n')
         self.proofs = self.root / "proofs"
         self.proofs.mkdir()
         archive(
@@ -49,6 +52,8 @@ class Recheck(unittest.TestCase):
             """
 if [ "$1" = build ]; then
   [ "${!#}" = //compiler/cli/source-hash:source ]
+  [[ " $* " = *" --//bazel:antt=//:build/antt "* ]]
+  [ "$(cat build/antt)" = antt ]
   mkdir -p bazel-bin/compiler/cli/source-hash/src
   echo actual > bazel-bin/compiler/cli/source-hash/src/lib.rt
 fi
@@ -83,7 +88,7 @@ echo "$(cat layout):$2"
             both
             + """
 [ "$(cat "$MIR")" = "$1:linux:plain:targets/$1/verified" ]
-[ "$(cat "$3")" = "$1:verified:theorem" ]
+[ "$(cat "$3")" = "$1:verified:theorem" ] || { echo "wrong compiler proof" >&2; exit 1; }
 [ "$(cat "$4")" = "$1:verified:verdict" ]
 mkdir -p "$2"
 echo "$1" > "$2/verified"
@@ -97,7 +102,7 @@ echo "$1" > "$2/verified"
 [ "$(cat "$MIR")" = "$1:${1#*-}:plain:tests/programs/cat" ]
 [ "$(cat "$4")" = "$1:cat:theorem" ]
 [ "$(cat "$5")" = "$1:cat:verdict" ]
-cmp "$COMPILER/verified" "$SAME_AS"
+cmp "$COMPILER/verified" "$SAME_AS" || { echo "different program" >&2; exit 1; }
 cp "$SAME_AS" "$3"
 """,
         )
@@ -122,10 +127,18 @@ cp "$SAME_AS" "$3"
             self.assertEqual(done.returncode, 0, done.stderr)
             made = self.root / "rattle/build" / target / "cat"
             self.assertEqual(made.read_bytes(), program.read_bytes())
+            digest = hashlib.sha256(program.read_bytes()).hexdigest()
+            self.assertIn(f"ARM64 recheck {target} commit {self.commit} verified {digest} cat {digest}", done.stdout)
             made.unlink()
             write(program, "different\n")
-            self.assertNotEqual(self.check(target).returncode, 0)
+            mismatch = self.check(target)
+            self.assertNotEqual(mismatch.returncode, 0)
+            self.assertIn("different program", mismatch.stderr)
+            self.assertNotIn("ARM64 recheck ", mismatch.stdout)
             self.assertFalse(made.exists())
             other = "aarch64-linux" if target.endswith("macos") else "aarch64-macos"
             write(program, f"{other}\n")
-            self.assertNotEqual(self.check(other).returncode, 0)
+            wrong = self.check(other)
+            self.assertNotEqual(wrong.returncode, 0)
+            self.assertIn("wrong compiler proof", wrong.stderr)
+            self.assertNotIn("ARM64 recheck ", wrong.stdout)
