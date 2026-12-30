@@ -200,6 +200,10 @@ refused '`--holds-library` or `--tests`, and not both' --incremental --holds-lib
 refused '`--holds-library` or `--if-io-tests`, and not both' --incremental --holds-library --if-io-tests "$work/interface"
 refused '`--misplace` takes only `new:NAME`' --incremental --holds-library --misplace kept:sure
 
+# On Linux a path may take 4095 bytes. Let the lists fit, but leave no room for the session's own folder.
+printf -v spaces '%*s' "$((4064 - ${#work}))" ''
+work="$work${spaces// /\/}" refused "can't check the session folder" --incremental --holds-library
+
 # It must compare the directories the checker actually watches. Either side may name one through a link.
 mkdir -p "$work/logic/part" "$work/beside"
 ln -s logic/part "$work/alias"

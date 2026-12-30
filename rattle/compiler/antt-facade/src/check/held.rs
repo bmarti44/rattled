@@ -170,7 +170,7 @@ pub fn watch(path: &str) {
 
 /// Check the destination before the host clears it. The same directory may have many names.
 pub fn output_problem(output: &str) -> Names {
-    if let Err(why) = folders::base_for(output.as_ref()) {
+    if let Err(why) = folders::paths(output.as_ref()) {
         return Names(vec![why.to_string()]);
     }
     let mut held = lock(&HELD);
