@@ -247,12 +247,27 @@ fn only_the_output_cache_can_move() {
 }
 
 #[test]
-fn a_loaded_import_must_still_have_the_same_text() {
+fn a_loaded_import_must_still_have_the_same_text_and_visibility() {
     use crate::session::{Below, Cache, MemoryModules, check_modules};
 
     antt_terms::with_large_stack(|stack| {
-        let dir = std::env::temp_dir().join(format!("antt-resume-{}", std::process::id()));
+        struct Scratch(std::path::PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "antt-resume-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
         std::fs::create_dir(&dir).expect("new temporary folder");
+        let scratch = Scratch(dir);
+        let dir = &scratch.0;
         let cache = |name: &str| Cache {
             dir: dir.join(name),
             threads: 0,
@@ -262,53 +277,65 @@ fn a_loaded_import_must_still_have_the_same_text() {
             cache: Some(cache(name)),
             ..CheckOptions::on(stack)
         };
-        let resolver = |lower: &str| {
+        let public = Some("pub mod Sub\n");
+        let resolver = |lower: &str, header: Option<&str>| {
             let texts = [
-                ("Lib".to_string(), lower.to_string()),
+                ("Lib.Sub".to_string(), lower.to_string()),
                 (
                     "Main".to_string(),
-                    "from Lib use T\npub mine : Type 1\nmine = T\n".to_string(),
+                    "from Lib.Sub use T\npub mine : Type 1\nmine = T\n".to_string(),
                 ),
             ];
-            let modules = MemoryModules(texts.into_iter().collect());
+            let mut modules = MemoryModules(texts.into_iter().collect());
+            if let Some(src) = header {
+                modules.0.insert("Lib".into(), src.to_string());
+            }
             WithPlugins::new(Box::new(modules), Default::default()).expect("no plug-ins")
         };
         let lower = "pub T : Type 1\nT = Type 0\n";
-        let checked = check_modules(&["Lib".into()], &mut resolver(lower), options("below"))
-            .expect("checked");
+        let checked = check_modules(
+            &["Lib.Sub".into()],
+            &mut resolver(lower, public),
+            options("below"),
+        )
+        .expect("checked");
         assert!(checked.accepted());
         let over = |name: &str| CheckOptions {
             cache_below: vec![Below {
                 dir: cache("below").dir,
-                modules: ["Lib".into()].into(),
+                modules: ["Lib.Sub".into()].into(),
                 under: vec![],
                 archive: None,
             }],
             ..options(name)
         };
-        let ask = |src: &str, name: &str| {
+        let ask = |src: &str, header: Option<&str>, name: &str| {
             let job = Job {
                 roots: vec!["Main".into()],
                 options: over(name),
-                resolver: resolver(src),
+                resolver: resolver(src, header),
             };
             let hint = ToLoad {
-                modules: vec!["Lib".into()],
+                modules: vec!["Lib.Sub".into()],
                 ..Default::default()
             };
             now(check_after_loading(
                 hint,
-                resolver(lower),
+                resolver(lower, public),
                 over("loaded"),
                 std::future::ready(job),
             ))
             .expect("checked")
         };
-        match ask(lower, "same") {
+        match ask(lower, public, "same") {
             Served::Checked(it) => {
                 assert!(it.accepted());
-                let fresh = check_modules(&["Main".into()], &mut resolver(lower), over("separate"))
-                    .expect("checked");
+                let fresh = check_modules(
+                    &["Main".into()],
+                    &mut resolver(lower, public),
+                    over("separate"),
+                )
+                .expect("checked");
                 assert!(fresh.accepted());
                 assert!(it.imports == fresh.imports);
             }
@@ -316,15 +343,34 @@ fn a_loaded_import_must_still_have_the_same_text() {
         }
         let changed = "pub U : Type 1\nU = Type 0\n";
         assert!(
-            !check_modules(&["Main".into()], &mut resolver(changed), over("cold"))
-                .expect("checked")
-                .accepted()
+            !check_modules(
+                &["Main".into()],
+                &mut resolver(changed, public),
+                over("cold")
+            )
+            .expect("checked")
+            .accepted()
         );
-        let answer = ask(changed, "changed");
-        std::fs::remove_dir_all(dir).expect("clean up");
+        let answer = ask(changed, public, "changed");
         match answer {
-            Served::OnItsOwn(why) => assert!(why.contains("Lib"), "{why}"),
+            Served::OnItsOwn(why) => assert!(why.contains("Lib.Sub"), "{why}"),
             Served::Checked(it) => panic!("used the old text, accepted: {}", it.accepted()),
+        }
+        let private = Some("mod Sub\n");
+        assert!(
+            !check_modules(
+                &["Main".into()],
+                &mut resolver(lower, private),
+                over("private")
+            )
+            .expect("checked")
+            .accepted()
+        );
+        for (header, name) in [(private, "hidden"), (None, "given")] {
+            match ask(lower, header, name) {
+                Served::OnItsOwn(why) => assert!(why.contains("header"), "{why}"),
+                Served::Checked(it) => panic!("used the old header, accepted: {}", it.accepted()),
+            }
         }
     });
 }
@@ -650,6 +696,12 @@ impl<'a> Checking<'a, '_> {
                     module.text.name
                 )));
             }
+        }
+        if !graph
+            .tree
+            .still_has_headers(&mut job.resolver, |name| graph.index.contains_key(name))
+        {
+            return Err(self.is_not_served("the job has different module headers".into()));
         }
         self.resolve.is_replaced_by(job.resolver);
         if as_written(self.resolve) != before {
