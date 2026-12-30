@@ -48,6 +48,8 @@ written() {
 below=
 while read -r crate folder; do
   written "$crate" types
+  # A dash names a crate cited only for one of the types or constants written out above.
+  [ "$folder" != - ] || continue
   mkdir -p "$out/Rattle-$crate-specs"
   cp -rL "$root/$folder/specs" "$out/Rattle-$crate-specs/src"
   [ ! -d "$root/$folder/lemmas" ] || cp -rLT "$root/$folder/lemmas" "$out/Rattle-$crate-specs/src/Lemmas"
