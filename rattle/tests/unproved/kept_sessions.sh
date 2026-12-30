@@ -357,29 +357,53 @@ measure_small_build() {
     end
 }
 
-# Cross the 16 MiB margin without scaling the cost of parsing a comment with the size of the
-# compiler. Each case still requires the session to report that it reached the measured limit.
-comment_bytes=$((48 << 20))
+# Cross the 16 MiB margin with an edit of fixed size. A watch rereads a recent file.
+# Use more than 64 MiB so the heap won't keep that read's freed buffer for a later
+# allocation (library/heap/src/alloc/kept.rt). The test looks for a live copy.
+comment_bytes=$((72 << 20))
 large_comment() {
     printf '//'
     head -c "$comment_bytes" /dev/zero | tr '\0' ' '
     echo
 }
 
-# Once the session has given up the warm build, even one copy of the edit in memory
-# must fail this check. Count mapped files against the total, not against the edit.
+below_limit() {
+    awk -v limit="$number" '/^VmHWM:/ { peak = $2 * 1024 }
+        END { exit !(peak > 0 && peak < limit) }' "/proc/$server/status" &&
+        ! has_said 'this session has reached its limit'
+}
+
+# Count mapped files against the total. Even one copy of the edit in anonymous
+# memory or swap must fail the second check, both at handover and when idle.
 released_memory() {
     awk -v limit="$number" -v edit="$comment_bytes" -v cap="${1:-$comment_bytes}" '
+        BEGIN { peak = held = files = swapped = -1 }
         /^VmHWM:/ { peak = $2 * 1024 }
         /^VmRSS:/ { held = $2 * 1024 }
+        /^VmSwap:/ { swapped = $2 * 1024 }
         /^RssFile:/ { files = $2 * 1024 }
         END {
-            if (peak > limit && held > 0 && held < limit && files <= held &&
-                held - files < edit && held - files < cap) exit 0
-            print "peak", peak, "limit", limit, "held", held, "file-backed", files, "edit", edit, "cap", cap
+            total = held + swapped
+            if (peak > limit && held > 0 && swapped >= 0 && files >= 0 && files <= held &&
+                total < limit && total - files < edit && total - files < cap) exit 0
+            print "peak", peak, "limit", limit, "held", held, "swap", swapped, "file-backed", files, "edit", edit, "cap", cap
             exit 1
         }
     ' "/proc/$server/status"
+}
+
+# A reading during a watch poll can include the file just read. Let a poll finish
+# without sending any request. Fail if no reading shows that the memory went back.
+idle_memory() {
+    local tries=0
+    if [[ $way == --watch ]]; then
+        while ((tries < 50)); do
+            released_memory > /dev/null && return 0
+            [[ $(answer 0.1) == none ]] || fail 'it answered while idle'
+            tries=$((tries + 1))
+        done
+    fi
+    released_memory
 }
 
 meanwhile() {
@@ -433,6 +457,7 @@ meanwhile() {
     measure_small_build
     title='past the limit while the first answer waits for a line'
     hold_build --session-memory="$number"
+    below_limit || fail 'the first build reached the limit before the edit'
     cp with first
     cp low.rt small.rt
     { echo; large_comment; } >> low.rt
@@ -467,6 +492,7 @@ idle_limit() {
         built
         started 0
         before=$(does with)
+        below_limit || fail 'the small build reached the limit before the edit'
         if [[ $way == --watch ]]; then chmod 644 after-limit; fi
         cp app.rt longer
         { echo; large_comment; } >> longer
@@ -493,7 +519,7 @@ idle_limit() {
         fi
         until_it has_said 'this session has reached its limit'
         [[ $(answer 0.3) == none ]] || fail 'it answered without a request'
-        released_memory || fail 'the session did not cross the limit and release its memory while idle'
+        idle_memory || fail 'the session did not cross the limit and release its memory while idle'
         put low.txt 9
         if [[ $way == --incremental ]]; then echo >&"$input"; fi
         built
