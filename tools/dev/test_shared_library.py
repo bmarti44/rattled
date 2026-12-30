@@ -233,7 +233,36 @@ class SharedLibrary(unittest.TestCase):
         stored.write_bytes(b"from main")
         with self.assertRaises(ValueError):
             library.collect("1")
-        self.assertEqual(json.loads(Path("library-1.json").read_text()), {self.step: [KEY, library.digest(stored)]})
+        self.assertEqual(json.loads(Path("library-1-partial.json").read_text()), {self.step: [KEY, library.digest(stored)]})
+
+    def test_incomplete_fresh_build_can_show_a_disagreement_but_cannot_supply_a_library(self):
+        (self.folder / f"{KEY}.tar").write_bytes(b"fresh")
+        with self.assertRaisesRegex(ValueError, "did not finish"):
+            library.collect("4", "failure")
+        with self.assertRaises(FileNotFoundError):
+            library.pack()
+        self.assertFalse(self.output.exists())
+        reader = Path("library-1.json")
+        reader.write_text(json.dumps({"absent": [KEY, KEY]}))
+        with self.assertRaisesRegex(ValueError, "partial library report for part 4"):
+            library.compare(".")
+        notice = Path(library.STOP + ".txt")
+        self.assertFalse(notice.exists())
+        reader.write_text(json.dumps({self.step: [KEY, KEY]}))
+        with self.assertRaisesRegex(ValueError, "no fresh step matches"):
+            library.compare(".")
+        self.assertIn(self.step, notice.read_text())
+
+    def test_a_malformed_fresh_report_cannot_establish_a_missing_step(self):
+        Path("library-4.json").write_text(json.dumps({"broken": None}))
+        Path("library-2.json").write_text(json.dumps({"std": [KEY, KEY]}))
+        with self.assertRaisesRegex(ValueError, "invalid hashes"):
+            library.compare(".")
+        self.assertFalse(Path(library.STOP + ".txt").exists())
+        Path("library-4.json").write_text(json.dumps({"core": [KEY, KEY]}))
+        with self.assertRaisesRegex(ValueError, "part 2 took std"):
+            library.compare(".")
+        self.assertTrue(Path(library.STOP + ".txt").exists())
 
     def test_an_unreadable_report_cannot_hide_a_disagreement(self):
         Path("library-1.json").write_text("{")
@@ -401,10 +430,13 @@ class SharedLibrary(unittest.TestCase):
         )
         self.assertIn("matrix.part == 4 && github.ref_type == 'branch'", parts)
         self.assertIn("&& 'record' || steps.shared.outputs.checked", parts)
+        collecting = parts.partition("      - name: Record which library steps")[2].partition("      - name: Pack a copy")[0]
+        self.assertIn("steps.compiler.outcome == 'success' }}", collecting)
+        self.assertIn("TESTED: ${{ steps.tested.outcome }}", collecting)
+        self.assertIn('collect "$PART" "$TESTED"', collecting)
         self.assertIn(
-            "steps.compiler.outcome == 'success'\n              && (matrix.part != 4 || steps.tested.outcome == 'success')", parts
+            "matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1 && steps.tested.outcome == 'success'", parts
         )
-        self.assertIn("matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1", parts)
         self.assertIn("steps.packed.outcome == 'success' && steps.packed.outputs.name", parts)
         copying = parts.partition("      - name: Pack a copy")[2].partition("      - name: Keep the results")[0]
         self.assertEqual(copying.count("continue-on-error: true"), 2)

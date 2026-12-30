@@ -433,17 +433,16 @@ jobs:
           tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" ${CHECKED:+"--define=checked=$CHECKED"}
 
       - name: Record which library steps to compare
-        # A bad copy might itself make the test fail. Compare any steps it took with a successful fresh check.
-        if: >-
-          ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' && steps.compiler.outcome == 'success'
-              && (matrix.part != 4 || steps.tested.outcome == 'success') }}
+        # A test can fail after the library was built. Compare every pair we can still read.
+        if: ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' && steps.compiler.outcome == 'success' }}
         env:
           PART: ${{ matrix.part }}
-        run: python3 tools/ci/shared_library.py collect "$PART"
+          TESTED: ${{ steps.tested.outcome }}
+        run: python3 tools/ci/shared_library.py collect "$PART" "$TESTED"
 
       - name: Pack a copy of the fresh library for a future run
         id: packed
-        if: ${{ matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1 }}
+        if: ${{ matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1 && steps.tested.outcome == 'success' }}
         continue-on-error: true
         run: python3 tools/ci/shared_library.py pack
 
