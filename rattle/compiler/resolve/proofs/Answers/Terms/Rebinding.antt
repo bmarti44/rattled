@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Rebinding {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -33,8 +34,7 @@ terms-rebinding-impl-Rebinding-apply-loop-walk-preserved known = (grind, grind, 
 pub terms-rebinding-impl-Rebinding-apply-remake-copy-requires :
     terms-rebinding-impl-Rebinding-apply-remake-copy-requires-goal
 terms-rebinding-impl-Rebinding-apply-remake-copy-requires known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub terms-rebinding-impl-Rebinding-apply-loop-walk-preserved-2 :
     terms-rebinding-impl-Rebinding-apply-loop-walk-preserved-2-goal

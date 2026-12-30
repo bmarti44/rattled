@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Copied {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -61,10 +62,8 @@ pub scope-generics-copied-impl-Scope-a-copy_outlives-invariant_of-self :
     scope-generics-copied-impl-Scope-a-copy_outlives-invariant_of-self-goal
 scope-generics-copied-impl-Scope-a-copy_outlives-invariant_of-self known =
     elim known.match-outlives.branch [
-      | inl way ↦ first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements))
-      | inr way ↦ first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements))
+      | inl way ↦ grind (usual, common_steps)
+      | inr way ↦ grind (usual, common_steps)
     ]
 
 pub scope-generics-copied-impl-Scope-a-copy_parameter-unreachable!abort-allowed :

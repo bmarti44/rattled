@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Inferred {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -48,8 +49,7 @@ inferred-field_types-loop-field-preserved known =
     let field-item =
       loops.counted_item field-loop field-same field-steps known.in-Some-next.field-0.now in
     loops.counted_step field-loop field-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub inferred-field_types-loop-variant-preserved : inferred-field_types-loop-variant-preserved-goal
 inferred-field_types-loop-variant-preserved known =
@@ -112,8 +112,7 @@ inferred-ids_at-loop-index-preserved known =
 
 pub inferred-push_in_order-loop-stack-preserved : inferred-push_in_order-loop-stack-preserved-goal
 inferred-push_in_order-loop-stack-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub inferred-with_answers-loop-rule-preserved : inferred-with_answers-loop-rule-preserved-goal
 inferred-with_answers-loop-rule-preserved known =

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod TypeDefinition {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -35,34 +36,29 @@ headers-type_definition-assume_for_layout-loop-subject-preserved known =
     let subject-item =
       loops.counted_item subject-loop subject-same subject-steps known.in-Some.field-0.now in
     loops.counted_step subject-loop subject-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub headers-type_definition-impl-Variants-a-mark_default-returns-clause-variants :
     headers-type_definition-impl-Variants-a-mark_default-returns-clause-variants-goal
 headers-type_definition-impl-Variants-a-mark_default-returns-clause-variants known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, elements)
 
 pub headers-type_definition-impl-Variants-a-push-returns-in-Unit-clause-variants :
     headers-type_definition-impl-Variants-a-push-returns-in-Unit-clause-variants-goal
 headers-type_definition-impl-Variants-a-push-returns-in-Unit-clause-variants known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub headers-type_definition-impl-Variants-a-push-returns-clause-variants :
     headers-type_definition-impl-Variants-a-push-returns-clause-variants-goal
 headers-type_definition-impl-Variants-a-push-returns-clause-variants known =
     let wants_public-steps : known.loop-wants_public.wants_public-iterator ≡ [] =
       (rw known.in-None.is at known.next.ensures.value.lower).0 in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub headers-type_definition-impl-Variants-a-push_discriminant-returns-clause-has :
     headers-type_definition-impl-Variants-a-push_discriminant-returns-clause-has-goal
 headers-type_definition-impl-Variants-a-push_discriminant-returns-clause-has known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub headers-type_definition-keys_of-loop-path-preserved :
     headers-type_definition-keys_of-loop-path-preserved-goal
@@ -110,8 +106,7 @@ headers-type_definition-other_bounds-loop-subject-preserved known =
     let subject-item =
       loops.counted_item subject-loop subject-same subject-steps known.in-Some.field-0.now in
     loops.counted_step subject-loop subject-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub headers-type_definition-possible_keys-loop-bound-preserved :
     headers-type_definition-possible_keys-loop-bound-preserved-goal
@@ -132,5 +127,4 @@ headers-type_definition-possible_keys-loop-bound-preserved known =
 
 pub headers-type_definition-push_field-returns : headers-type_definition-push_field-returns-goal
 headers-type_definition-push_field-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)

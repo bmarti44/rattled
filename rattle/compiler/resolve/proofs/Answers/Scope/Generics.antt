@@ -27,15 +27,13 @@ from std.Path use ◌≡◌
 pub scope-generics-impl-Scope-a-add_default-invariant_of-self :
     scope-generics-impl-Scope-a-add_default-invariant_of-self-goal
 scope-generics-impl-Scope-a-add_default-invariant_of-self known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-generics-impl-Scope-a-assume_in_order-assume_in_rounds-else-assume_in_rounds-requires-clause-pending :
     scope-generics-impl-Scope-a-assume_in_order-assume_in_rounds-else-assume_in_rounds-requires-clause-pending-goal
 scope-generics-impl-Scope-a-assume_in_order-assume_in_rounds-else-assume_in_rounds-requires-clause-pending
       known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-generics-impl-Scope-a-assume_in_rounds-assume_outermost-requires-clause-subject :
     scope-generics-impl-Scope-a-assume_in_rounds-assume_outermost-requires-clause-subject-goal
@@ -67,8 +65,7 @@ scope-generics-impl-Scope-a-assume_in_rounds-loop-subject-preserved known =
     let subject-item =
       loops.counted_item subject-loop subject-same subject-steps known.in-Some.field-0.now in
     loops.counted_step subject-loop subject-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-generics-impl-Scope-a-assume_outlives-loop-index-preserved :
     scope-generics-impl-Scope-a-assume_outlives-loop-index-preserved-goal
@@ -80,16 +77,13 @@ scope-generics-impl-Scope-a-assume_outlives-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub scope-generics-push_all-returns : scope-generics-push_all-returns-goal
 scope-generics-push_all-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-generics-push_bound-returns : scope-generics-push_bound-returns-goal
 scope-generics-push_bound-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)

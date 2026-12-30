@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Arity {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -36,8 +37,7 @@ inferred-arity-are_in_scope-loop-it-preserved known =
     let it-test = loops.counted_inside it-loop it-same it-steps in
     let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
     loops.counted_step it-loop it-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub inferred-arity-are_on_parameters-loop-it-preserved :
     inferred-arity-are_on_parameters-loop-it-preserved-goal
@@ -51,8 +51,7 @@ inferred-arity-are_on_parameters-loop-it-preserved known =
     let it-test = loops.counted_inside it-loop it-same it-steps in
     let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
     loops.counted_step it-loop it-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub inferred-arity-bounds_in-returns : inferred-arity-bounds_in-returns-goal
 unfolding IsWhole
@@ -100,8 +99,7 @@ inferred-arity-has_its_bounds-loop-bound-preserved known =
     let bound-item =
       loops.counted_item bound-loop bound-same bound-steps known.in-Some.field-0.now in
     loops.counted_step bound-loop bound-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub inferred-arity-has_its_markers-loop-rule-preserved :
     inferred-arity-has_its_markers-loop-rule-preserved-goal
@@ -116,8 +114,7 @@ inferred-arity-has_its_markers-loop-rule-preserved known =
     let rule-test = loops.counted_inside rule-loop rule-same rule-steps in
     let rule-item = loops.counted_item rule-loop rule-same rule-steps known.in-Some.field-0.now in
     loops.counted_step rule-loop rule-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub inferred-arity-is_whole-returns : inferred-arity-is_whole-returns-goal
 unfolding IsWhole
@@ -141,6 +138,5 @@ inferred-arity-parameters_of-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })

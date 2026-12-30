@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Export {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -50,8 +51,7 @@ scope-generics-export-impl-Scope-a-export_defaults-loop-index-preserved known =
     let index-item =
       loops.counted_item index-loop index-same index-steps known.in-Some.field-0.now in
     loops.counted_step index-loop index-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-generics-export-impl-Scope-a-export_goals-intern-requires :
     scope-generics-export-impl-Scope-a-export_goals-intern-requires-goal
@@ -114,20 +114,17 @@ scope-generics-export-impl-Scope-a-export_outlives-loop-entry-preserved known =
     let entry-item =
       loops.counted_item entry-loop entry-same entry-steps known.in-Some.field-0.now in
     loops.counted_step entry-loop entry-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-generics-export-impl-Scope-a-export_parameter-returns-clause-has :
     scope-generics-export-impl-Scope-a-export_parameter-returns-clause-has-goal
 scope-generics-export-impl-Scope-a-export_parameter-returns-clause-has known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-generics-export-impl-Scope-a-export_parameter-returns-clause-names :
     scope-generics-export-impl-Scope-a-export_parameter-returns-clause-names-goal
 scope-generics-export-impl-Scope-a-export_parameter-returns-clause-names known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-generics-export-impl-Scope-a-export_with-loop-name-preserved :
     scope-generics-export-impl-Scope-a-export_with-loop-name-preserved-goal

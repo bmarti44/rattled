@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Nested {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -46,8 +47,7 @@ scope-bound-nested-impl-Scope-a-declare_own_types-own_projections-own-requires-c
     let subject-test = loops.counted_inside subject-loop subject-same subject-steps in
     let subject-item =
       loops.counted_item subject-loop subject-same subject-steps known.in-Some.field-0.now in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind usual
 
 pub scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-preserved :
     scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-preserved-goal

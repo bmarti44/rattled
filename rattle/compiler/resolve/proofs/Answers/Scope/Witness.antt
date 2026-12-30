@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Witness {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -74,8 +75,7 @@ scope-witness-fixed_parts-loop-part-preserved known =
     let part-test = loops.counted_inside part-loop part-same part-steps in
     let part-item = loops.counted_item part-loop part-same part-steps known.in-Some.field-0.now in
     loops.counted_step part-loop part-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-witness-fixed_witness-matches!head-requires :
     scope-witness-fixed_witness-matches!head-requires-goal
@@ -183,8 +183,7 @@ scope-witness-impl-Scope-a-facts_where-loop-fact-preserved known =
     let fact-test = loops.counted_inside fact-loop fact-same fact-steps in
     let fact-item = loops.counted_item fact-loop fact-same fact-steps known.in-Some.field-0.now in
     loops.counted_step fact-loop fact-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-witness-impl-Scope-a-normalize_after-loop-walk-init :
     scope-witness-impl-Scope-a-normalize_after-loop-walk-init-goal
@@ -194,8 +193,7 @@ scope-witness-impl-Scope-a-normalize_after-loop-walk-init known = (grind, grind,
 pub scope-witness-impl-Scope-a-normalize_after-normalize_head-requires-clause-inner :
     scope-witness-impl-Scope-a-normalize_after-normalize_head-requires-clause-inner-goal
 scope-witness-impl-Scope-a-normalize_after-normalize_head-requires-clause-inner known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-witness-impl-Scope-a-normalize_after-loop-walk-preserved :
     scope-witness-impl-Scope-a-normalize_after-loop-walk-preserved-goal
@@ -240,14 +238,12 @@ scope-witness-impl-Scope-a-normalize_after-loop-walk-preserved known =
 pub scope-witness-impl-Scope-a-push_goal-invariant_of-self :
     scope-witness-impl-Scope-a-push_goal-invariant_of-self-goal
 scope-witness-impl-Scope-a-push_goal-invariant_of-self known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-witness-impl-Scope-a-with_supertrait_impls-with_own_impl-requires-clause-inner :
     scope-witness-impl-Scope-a-with_supertrait_impls-with_own_impl-requires-clause-inner-goal
 scope-witness-impl-Scope-a-with_supertrait_impls-with_own_impl-requires-clause-inner known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-witness-is_generic-mentions_first-requires :
     scope-witness-is_generic-mentions_first-requires-goal

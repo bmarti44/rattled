@@ -730,14 +730,12 @@ definitions-members-impl-Scope-a-push_declared-loop-declared-preserved known =
 pub definitions-members-impl-Scope-a-push_method-returns :
     definitions-members-impl-Scope-a-push_method-returns-goal
 definitions-members-impl-Scope-a-push_method-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub definitions-members-impl-Scope-a-push_trait-returns :
     definitions-members-impl-Scope-a-push_trait-returns-goal
 definitions-members-impl-Scope-a-push_trait-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub definitions-members-impl-Scope-a-trait_assumed_by-are_same-requires :
     definitions-members-impl-Scope-a-trait_assumed_by-are_same-requires-goal
@@ -848,5 +846,4 @@ definitions-members-impl-Scope-a-traits_bounding-loop-fact-preserved known =
     let fact-item =
       loops.counted_item fact-loop fact-same fact-steps known.in-Some-next.field-0.now in
     loops.counted_step fact-loop fact-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Sharing {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -150,20 +151,17 @@ scope-bound-sharing-depends_on_bound-loop-walk-preserved known =
     let lifetime-steps : known.loop-lifetime.lifetime-iterator ≡ [] =
       (rw known.in-None-next.is at known.next-in-Some.ensures.value.lower).0 in
     let lifetime-test = loops.counted_ended lifetime-loop lifetime-same lifetime-steps in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-bound-sharing-impl-Scope-a-push_shared-returns-clause-has :
     scope-bound-sharing-impl-Scope-a-push_shared-returns-clause-has-goal
 scope-bound-sharing-impl-Scope-a-push_shared-returns-clause-has known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-bound-sharing-impl-Scope-a-push_shared_witness-returns-clause-has :
     scope-bound-sharing-impl-Scope-a-push_shared_witness-returns-clause-has-goal
 scope-bound-sharing-impl-Scope-a-push_shared_witness-returns-clause-has known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-bound-sharing-impl-Scope-a-sharing_facts-may_share-requires-clause-bound :
     scope-bound-sharing-impl-Scope-a-sharing_facts-may_share-requires-clause-bound-goal
@@ -193,14 +191,12 @@ scope-bound-sharing-impl-Scope-a-sharing_facts-loop-fact-preserved known =
     let fact-test = loops.counted_inside fact-loop fact-same fact-steps in
     let fact-item = loops.counted_item fact-loop fact-same fact-steps known.in-Some.field-0.now in
     loops.counted_step fact-loop fact-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-bound-sharing-impl-Scope-a-witness_bindings-loop-self-preserved-2 :
     scope-bound-sharing-impl-Scope-a-witness_bindings-loop-self-preserved-2-goal
 scope-bound-sharing-impl-Scope-a-witness_bindings-loop-self-preserved-2 known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-bound-sharing-nest-loop-position-preserved :
     scope-bound-sharing-nest-loop-position-preserved-goal
@@ -212,6 +208,5 @@ scope-bound-sharing-nest-loop-position-preserved known =
     loops.ranged_at (known.loop-position.position + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = search bounds;
     })

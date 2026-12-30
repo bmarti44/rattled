@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Interface {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -304,5 +305,4 @@ interface-push_mentions-loop-part-preserved known =
 
 pub interface-push_named-loop-walk-preserved : interface-push_named-loop-walk-preserved-goal
 interface-push_named-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)

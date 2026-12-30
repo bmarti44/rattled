@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Assumed {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -33,8 +34,7 @@ from std.Path use ◌≡◌
 pub scope-search-assumed-impl-Scope-a-after_supertrait-choose_assumed-requires-clause-about :
     scope-search-assumed-impl-Scope-a-after_supertrait-choose_assumed-requires-clause-about-goal
 scope-search-assumed-impl-Scope-a-after_supertrait-choose_assumed-requires-clause-about known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-search-assumed-impl-Scope-a-choose_assumed-is_same_bound-requires-clause-a :
     scope-search-assumed-impl-Scope-a-choose_assumed-is_same_bound-requires-clause-a-goal
@@ -112,8 +112,7 @@ facts_last _ _ _ _ grows are k default within =
 pub scope-search-assumed-impl-Scope-a-facts_toward-loop-self-preserved :
     scope-search-assumed-impl-Scope-a-facts_toward-loop-self-preserved-goal
 scope-search-assumed-impl-Scope-a-facts_toward-loop-self-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-search-assumed-impl-Scope-a-first_subject-child-copy-requires :
     scope-search-assumed-impl-Scope-a-first_subject-child-copy-requires-goal
@@ -151,14 +150,12 @@ scope-search-assumed-impl-Scope-a-first_subject-loop-earlier-preserved known =
 pub scope-search-assumed-impl-Scope-a-gather-returns-in_err-part_count-clause-about :
     scope-search-assumed-impl-Scope-a-gather-returns-in_err-part_count-clause-about-goal
 scope-search-assumed-impl-Scope-a-gather-returns-in_err-part_count-clause-about known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-search-assumed-impl-Scope-a-gather-loop-self-preserved :
     scope-search-assumed-impl-Scope-a-gather-loop-self-preserved-goal
 scope-search-assumed-impl-Scope-a-gather-loop-self-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-search-assumed-impl-Scope-a-push_parts-loop-index-preserved :
     scope-search-assumed-impl-Scope-a-push_parts-loop-index-preserved-goal
@@ -170,15 +167,13 @@ scope-search-assumed-impl-Scope-a-push_parts-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub scope-search-assumed-impl-Scope-a-push_supertraits-loop-about-preserved :
     scope-search-assumed-impl-Scope-a-push_supertraits-loop-about-preserved-goal
 scope-search-assumed-impl-Scope-a-push_supertraits-loop-about-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-search-assumed-impl-Scope-a-gather-part_count-part_count-requires :
     scope-search-assumed-impl-Scope-a-gather-part_count-part_count-requires-goal

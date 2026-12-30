@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Reduce {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -67,17 +68,14 @@ scope-reduce-has_rival-loop-other-preserved known =
 pub scope-reduce-impl-Scope-a-reduce-loop-walk-preserved :
     scope-reduce-impl-Scope-a-reduce-loop-walk-preserved-goal
 scope-reduce-impl-Scope-a-reduce-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-reduce-impl-Scope-check_within-loop-walk-preserved :
     scope-reduce-impl-Scope-check_within-loop-walk-preserved-goal
 scope-reduce-impl-Scope-check_within-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-reduce-replaced-rebuilt-requires-clause-children :
     scope-reduce-replaced-rebuilt-requires-clause-children-goal
 scope-reduce-replaced-rebuilt-requires-clause-children known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Family {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -36,14 +37,12 @@ from std.Path use ◌≡◌
 pub scope-family-are_rivals-are_all_same-requires-clause-a :
     scope-family-are_rivals-are_all_same-requires-clause-a-goal
 scope-family-are_rivals-are_all_same-requires-clause-a known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-family-are_rivals-are_all_same-requires-clause-b :
     scope-family-are_rivals-are_all_same-requires-clause-b-goal
 scope-family-are_rivals-are_all_same-requires-clause-b known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-family-check_binding-loop-lifetime-preserved :
     scope-family-check_binding-loop-lifetime-preserved-goal
@@ -83,8 +82,7 @@ scope-family-check_binding-add_bound_lifetimes-requires known =
     let argument-item =
       loops.counted_item argument-loop argument-same argument-steps
         known.in-Some-next.field-0.now in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-family-check_binding-loop-argument-preserved :
     scope-family-check_binding-loop-argument-preserved-goal
@@ -369,8 +367,7 @@ scope-family-impl-Scope-a-may_name_family-loop-fact-preserved known =
 pub scope-family-mentions_first-loop-walk-preserved :
     scope-family-mentions_first-loop-walk-preserved-goal
 scope-family-mentions_first-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-family-impl-Scope-a-assume_static_subjects-assume_if_static-requires-clause-subject :
     scope-family-impl-Scope-a-assume_static_subjects-assume_if_static-requires-clause-subject-goal
@@ -380,5 +377,4 @@ scope-family-impl-Scope-a-assume_static_subjects-assume_if_static-requires-claus
 pub scope-family-impl-Scope-a-assume_if_static-invariant_of-self :
     scope-family-impl-Scope-a-assume_if_static-invariant_of-self-goal
 scope-family-impl-Scope-a-assume_if_static-invariant_of-self known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)

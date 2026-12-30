@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Terms {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -36,8 +37,7 @@ from std.Path use ◌≡◌
 
 pub terms-add_item-returns : terms-add_item-returns-goal
 terms-add_item-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub terms-add_items-loop-item-preserved : terms-add_items-loop-item-preserved-goal
 terms-add_items-loop-item-preserved known =
@@ -59,8 +59,7 @@ terms-extend_from-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub terms-has_plain_arguments-loop-lifetime-preserved :
@@ -108,8 +107,7 @@ terms-has_plain_arguments-loop-argument-preserved known =
 pub terms-impl-Arguments-apply_at-apply_to_head-copy-requires-clause-parts :
     terms-impl-Arguments-apply_at-apply_to_head-copy-requires-clause-parts-goal
 terms-impl-Arguments-apply_at-apply_to_head-copy-requires-clause-parts known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub terms-impl-Arguments-apply_to_head-loop-lifetime-preserved :
     terms-impl-Arguments-apply_to_head-loop-lifetime-preserved-goal
@@ -196,24 +194,20 @@ terms-impl-Arguments-apply_to_trait-loop-part-preserved known =
     let part-test = loops.counted_inside part-loop part-same part-steps in
     let part-item = loops.counted_item part-loop part-same part-steps known.in-Some.field-0.now in
     loops.counted_step part-loop part-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub terms-impl-Arguments-of_trait-returns-clause-has :
     terms-impl-Arguments-of_trait-returns-clause-has-goal
 terms-impl-Arguments-of_trait-returns-clause-has known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub terms-impl-Arguments-push-returns : terms-impl-Arguments-push-returns-goal
 terms-impl-Arguments-push-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub terms-intern-add_with_levels-copy-requires : terms-intern-add_with_levels-copy-requires-goal
 terms-intern-add_with_levels-copy-requires known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub terms-intern_bound-intern-requires : terms-intern_bound-intern-requires-goal
 terms-intern_bound-intern-requires known =
@@ -241,13 +235,11 @@ terms-intern_bound-loop-part-preserved known =
     let part-test = loops.counted_inside part-loop part-same part-steps in
     let part-item = loops.counted_item part-loop part-same part-steps known.in-Some.field-0.now in
     loops.counted_step part-loop part-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub terms-names_level-loop-walk-preserved-2 : terms-names_level-loop-walk-preserved-2-goal
 terms-names_level-loop-walk-preserved-2 known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub terms-names_lifetime-loop-lifetime-preserved : terms-names_lifetime-loop-lifetime-preserved-goal
 terms-names_lifetime-loop-lifetime-preserved known =
@@ -275,8 +267,7 @@ terms-names_lifetime-loop-walk-preserved-2 known =
     let lifetime-steps : known.loop-lifetime.lifetime-iterator ≡ [] =
       (rw known.in-None-next.is at known.next-in-Some.ensures.value.lower).0 in
     let lifetime-test = loops.counted_ended lifetime-loop lifetime-same lifetime-steps in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub terms-sorted-returns : terms-sorted-returns-goal
 terms-sorted-returns known = λ table has.
@@ -288,8 +279,7 @@ terms-sorted-returns known = λ table has.
 
 pub terms-trait_arguments-returns : terms-trait_arguments-returns-goal
 terms-trait_arguments-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub terms-without_keys-loop-ty-preserved : terms-without_keys-loop-ty-preserved-goal
 terms-without_keys-loop-ty-preserved known =
@@ -302,5 +292,4 @@ terms-without_keys-loop-ty-preserved known =
     let ty-test = loops.counted_inside ty-loop ty-same ty-steps in
     let ty-item = loops.counted_item ty-loop ty-same ty-steps known.in-Some.field-0.now in
     loops.counted_step ty-loop ty-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))

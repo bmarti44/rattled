@@ -1,5 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Needed {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -166,8 +167,7 @@ scope-generics-needed-impl-Scope-a-assume_outliving-loop-walk-preserved known =
       | inr (inr (inl way)) ↦ rw (way.self-is, way.walk-is) (over, is_scope, rest)
       | inr (inr (inr way)) ↦
           let longer-holds = way.loop-longer.invariant.holds in
-          first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-            grind (usual, elements))
+          grind (usual, common_steps)
     ]
 
 pub scope-generics-needed-impl-Scope-a-assume_new-invariant_of-self :

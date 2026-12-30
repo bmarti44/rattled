@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Order {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -79,8 +80,7 @@ scope-bound-sharing-order-impl-Scope-a-take_followers-loop-name-preserved known 
     let name-item =
       loops.counted_item name-loop name-same name-steps known.in-Some-next.field-0.now in
     loops.counted_step name-loop name-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-bound-sharing-order-impl-Scope-a-take_followers-loop-subject-preserved :
     scope-bound-sharing-order-impl-Scope-a-take_followers-loop-subject-preserved-goal
@@ -205,8 +205,7 @@ scope-bound-sharing-order-impl-Scope-a-take_followers-may_be_same_subject-requir
     let other-test = loops.counted_inside other-loop other-same other-steps in
     let other-item =
       loops.counted_item other-loop other-same other-steps known.in-Some-next-3.field-0.now in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind usual
 
 pub scope-bound-sharing-order-impl-Scope-a-take_followers-may_be_same_subject-requires-clause-b :
     scope-bound-sharing-order-impl-Scope-a-take_followers-may_be_same_subject-requires-clause-b-goal
@@ -239,8 +238,7 @@ scope-bound-sharing-order-impl-Scope-a-take_followers-may_be_same_subject-requir
     let other-test = loops.counted_inside other-loop other-same other-steps in
     let other-item =
       loops.counted_item other-loop other-same other-steps known.in-Some-next-3.field-0.now in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind usual
 
 pub scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-preserved :
     scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-preserved-goal
@@ -306,5 +304,4 @@ scope-bound-sharing-order-impl-Scope-a-take_followers-loop-subject-2-preserved k
       (rw known.in-None-next-2.is at known.next-4.ensures.value.lower).0 in
     let other-test = loops.counted_ended other-loop other-same other-steps in
     loops.counted_step subject-2-loop subject-2-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))

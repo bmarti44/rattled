@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod DynType {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -68,8 +69,7 @@ scope-bound-dyn_type-impl-Scope-a-dyn_type-loop-trait_id-preserved known =
     let trait_id-item =
       loops.counted_item trait_id-loop trait_id-same trait_id-steps known.in-Some.field-0.now in
     loops.counted_step trait_id-loop trait_id-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-bound-dyn_type-impl-Scope-a-implicit_in_dyn-is_callable-requires :
     scope-bound-dyn_type-impl-Scope-a-implicit_in_dyn-is_callable-requires-goal
@@ -134,8 +134,7 @@ scope-bound-dyn_type-impl-Scope-a-in_dyn_order-loop-bound-preserved known =
     let bound-item =
       loops.counted_item bound-loop bound-same bound-steps known.in-Some.field-0.now in
     loops.counted_step bound-loop bound-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-bound-dyn_type-impl-Scope-a-misplaces_unconditional-is_callable-requires :
     scope-bound-dyn_type-impl-Scope-a-misplaces_unconditional-is_callable-requires-goal

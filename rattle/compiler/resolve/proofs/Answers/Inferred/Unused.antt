@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Unused {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -75,8 +76,7 @@ inferred-unused-push_lifetimes-loop-lifetime-preserved known =
 pub inferred-unused-push_slots-loop-walk-preserved :
     inferred-unused-push_slots-loop-walk-preserved-goal
 inferred-unused-push_slots-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub inferred-unused-remove_decided-remove_decided_by-requires :
     inferred-unused-remove_decided-remove_decided_by-requires-goal

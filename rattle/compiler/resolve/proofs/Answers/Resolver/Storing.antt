@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Storing {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -94,8 +95,7 @@ resolver-storing-impl-Resolver-s-add_each-loop-it-preserved known =
 pub resolver-storing-impl-Resolver-s-locate-returns-clause-keeps :
     resolver-storing-impl-Resolver-s-locate-returns-clause-keeps-goal
 resolver-storing-impl-Resolver-s-locate-returns-clause-keeps known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub resolver-storing-impl-Resolver-s-replace_each-present-requires :
     resolver-storing-impl-Resolver-s-replace_each-present-requires-goal

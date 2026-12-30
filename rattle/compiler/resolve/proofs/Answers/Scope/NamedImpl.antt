@@ -26,14 +26,12 @@ from std.Path use ◌≡◌
 
 pub scope-named_impl-add_name-returns : scope-named_impl-add_name-returns-goal
 scope-named_impl-add_name-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-named_impl-holds_witness-loop-walk-preserved :
     scope-named_impl-holds_witness-loop-walk-preserved-goal
 scope-named_impl-holds_witness-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-named_impl-impl-Scope-a-fact_with_member-loop-id-preserved :
     scope-named_impl-impl-Scope-a-fact_with_member-loop-id-preserved-goal
@@ -60,8 +58,7 @@ scope-named_impl-impl-Scope-a-set_own_name-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub scope-named_impl-impl-Scope-a-sole_impl-loop-id-preserved :
@@ -125,8 +122,7 @@ scope-named_impl-impl-Scope-a-term_of_name-loop-inner-preserved-2 known =
     let inner-item =
       loops.counted_item inner-loop inner-same inner-steps known.in-Some.field-0.now in
     loops.counted_step inner-loop inner-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      search bounds)
 
 pub scope-named_impl-impl-Scope-a-trait_of_own_impl-head-requires :
     scope-named_impl-impl-Scope-a-trait_of_own_impl-head-requires-goal

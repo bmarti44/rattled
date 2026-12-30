@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Index {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -20,14 +21,12 @@ from std.Path use ◌≡◌
 pub names-index-impl-Index-push_named-invariant_of-self :
     names-index-impl-Index-push_named-invariant_of-self-goal
 names-index-impl-Index-push_named-invariant_of-self known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub names-index-impl-Index-push_unnamed-invariant_of-self :
     names-index-impl-Index-push_unnamed-invariant_of-self-goal
 names-index-impl-Index-push_unnamed-invariant_of-self known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub names-index-impl-Names-all_from-loop-key-preserved :
     names-index-impl-Names-all_from-loop-key-preserved-goal
@@ -77,10 +76,8 @@ names-index-put-returns-clause-put known =
 
 pub names-index-put-returns-clause-others : names-index-put-returns-clause-others-goal
 names-index-put-returns-clause-others known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub names-index-shorten-returns-clause-others : names-index-shorten-returns-clause-others-goal
 names-index-shorten-returns-clause-others known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)

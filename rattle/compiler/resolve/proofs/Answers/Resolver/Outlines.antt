@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Outlines {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -57,8 +58,7 @@ resolver-outlines-functions_among-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub resolver-outlines-impl-Resolver-s-end_turn-take_outline-requires-clause-id :
@@ -128,8 +128,7 @@ resolver-outlines-impl-Resolver-s-try_outlines-end_turns-requires-clause-joins k
 pub resolver-outlines-impl-Resolver-s-try_outlines-returns-clause-stuck :
     resolver-outlines-impl-Resolver-s-try_outlines-returns-clause-stuck-goal
 resolver-outlines-impl-Resolver-s-try_outlines-returns-clause-stuck known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, elements)
 
 pub resolver-outlines-pending-loop-position-preserved-2 :
     resolver-outlines-pending-loop-position-preserved-2-goal
@@ -141,8 +140,7 @@ resolver-outlines-pending-loop-position-preserved-2 known =
     loops.ranged_at (known.loop-position.position + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub resolver-outlines-take_defined-loop-entry-preserved :
@@ -159,5 +157,4 @@ resolver-outlines-take_defined-loop-entry-preserved known =
     let entry-item =
       loops.counted_item entry-loop entry-same entry-steps known.in-Some.field-0.now in
     loops.counted_step entry-loop entry-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))

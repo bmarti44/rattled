@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Object {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -127,8 +128,7 @@ scope-object-impl-Scope-add_dyn_bound-loop-fact-preserved-2 known =
 pub scope-object-impl-Scope-list_in_dyn-returns-clause-listed :
     scope-object-impl-Scope-list_in_dyn-returns-clause-listed-goal
 scope-object-impl-Scope-list_in_dyn-returns-clause-listed known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-object-is_among-are_identical-requires-clause-left :
     scope-object-is_among-are_identical-requires-clause-left-goal

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Sizes {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -161,5 +162,4 @@ headers-sizes-push_wide-loop-form-preserved known =
 
 pub headers-sizes-wide_heads-loop-walk-preserved : headers-sizes-wide_heads-loop-walk-preserved-goal
 headers-sizes-wide_heads-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)

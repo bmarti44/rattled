@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Binders {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -32,8 +33,7 @@ scope-binders-arrows_up_to-loop-it-preserved known =
     let it-test = loops.counted_inside it-loop it-same it-steps in
     let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
     loops.counted_step it-loop it-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-binders-declared_up_to-loop-index-preserved :
     scope-binders-declared_up_to-loop-index-preserved-goal
@@ -45,15 +45,13 @@ scope-binders-declared_up_to-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub scope-binders-impl-Binders-a-declare_at-invariant_of-self :
     scope-binders-impl-Binders-a-declare_at-invariant_of-self-goal
 scope-binders-impl-Binders-a-declare_at-invariant_of-self known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-binders-impl-Binders-a-find-returns-then-eq :
     scope-binders-impl-Binders-a-find-returns-then-eq-goal
@@ -87,8 +85,7 @@ scope-binders-impl-Binders-a-find-loop-it-preserved known =
 pub scope-binders-impl-Binders-a-mention-invariant_of-self :
     scope-binders-impl-Binders-a-mention-invariant_of-self-goal
 scope-binders-impl-Binders-a-mention-invariant_of-self known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-binders-impl-Binders-a-only_input-overflow_sub-only :
     scope-binders-impl-Binders-a-only_input-overflow_sub-only-goal
@@ -122,8 +119,7 @@ scope-binders-impl-Binders-a-only_input-loop-it-preserved known =
 pub scope-binders-impl-Binders-a-start_arrow-invariant_of-self :
     scope-binders-impl-Binders-a-start_arrow-invariant_of-self-goal
 scope-binders-impl-Binders-a-start_arrow-invariant_of-self known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-binders-mentions_up_to-loop-it-preserved :
     scope-binders-mentions_up_to-loop-it-preserved-goal
@@ -137,5 +133,4 @@ scope-binders-mentions_up_to-loop-it-preserved known =
     let it-test = loops.counted_inside it-loop it-same it-steps in
     let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
     loops.counted_step it-loop it-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))

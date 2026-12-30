@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Returned {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -159,8 +160,7 @@ scope-returned-impl-Scope-a-add_parts_of-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub scope-returned-impl-Scope-a-assume_impls-assume_impl-requires-clause-names :
@@ -200,8 +200,7 @@ scope-returned-impl-Scope-a-close_all-loop-promise-preserved known =
     let promise-item =
       loops.counted_item promise-loop promise-same promise-steps known.in-Some.field-0.now in
     loops.counted_step promise-loop promise-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-returned-impl-Scope-a-is_in_a_bound-mentions-requires :
     scope-returned-impl-Scope-a-is_in_a_bound-mentions-requires-goal
@@ -358,8 +357,7 @@ scope-returned-impl-Scope-a-keep_captured-loop-lifetime-preserved known =
 pub scope-returned-impl-Scope-a-push_trait_bound-returns-clause-all :
     scope-returned-impl-Scope-a-push_trait_bound-returns-clause-all-goal
 scope-returned-impl-Scope-a-push_trait_bound-returns-clause-all known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-returned-impl-Scope-a-require_promised-require-requires-clause-bound :
     scope-returned-impl-Scope-a-require_promised-require-requires-clause-bound-goal
@@ -382,8 +380,7 @@ scope-returned-impl-Scope-a-require_promised-require-requires-clause-bound known
     let bound-test = loops.counted_inside bound-loop bound-same bound-steps in
     let bound-item =
       loops.counted_item bound-loop bound-same bound-steps known.in-Some.field-0.now in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind usual
 
 pub scope-returned-impl-Scope-a-require_promised-loop-bound-preserved :
     scope-returned-impl-Scope-a-require_promised-loop-bound-preserved-goal
@@ -413,8 +410,7 @@ scope-returned-impl-Scope-a-require_promised-loop-bound-preserved known =
 pub scope-returned-impl-Scope-a-take_unconditional-returns :
     scope-returned-impl-Scope-a-take_unconditional-returns-goal
 scope-returned-impl-Scope-a-take_unconditional-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-returned-impl-Scope-a-with_inherited-matches!head-requires :
     scope-returned-impl-Scope-a-with_inherited-matches!head-requires-goal
@@ -462,26 +458,21 @@ scope-returned-impl-Scope-a-with_inherited-loop-part-preserved known =
     let part-item =
       loops.counted_item part-loop part-same part-steps known.in-Some-next.field-0.now in
     loops.counted_step part-loop part-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub scope-returned-mark_first-returns : scope-returned-mark_first-returns-goal
 scope-returned-mark_first-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    search bounds
 
 pub scope-returned-mentions-loop-walk-init : scope-returned-mentions-loop-walk-init-goal
 scope-returned-mentions-loop-walk-init known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-returned-mentions-loop-walk-preserved : scope-returned-mentions-loop-walk-preserved-goal
 scope-returned-mentions-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-returned-take_bindings-returns-clause-bindings :
     scope-returned-take_bindings-returns-clause-bindings-goal
 scope-returned-take_bindings-returns-clause-bindings known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)

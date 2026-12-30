@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Capture {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -59,8 +60,7 @@ scope-capture-any_names_level-loop-ty-preserved known =
 pub scope-capture-bindings_of-loop-walk-preserved :
     scope-capture-bindings_of-loop-walk-preserved-goal
 scope-capture-bindings_of-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-capture-has_stray-loop-index-preserved : scope-capture-has_stray-loop-index-preserved-goal
 scope-capture-has_stray-loop-index-preserved generics known =
@@ -88,21 +88,18 @@ scope-capture-impl-Captured-arguments-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub scope-capture-impl-Captured-decides-loop-walk-preserved :
     scope-capture-impl-Captured-decides-loop-walk-preserved-goal
 scope-capture-impl-Captured-decides-loop-walk-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-capture-impl-Captured-decides_lifetimes-loop-walk-preserved-2 :
     scope-capture-impl-Captured-decides_lifetimes-loop-walk-preserved-2-goal
 scope-capture-impl-Captured-decides_lifetimes-loop-walk-preserved-2 known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-capture-impl-Captured-has_arguments_of-matches!head_at-requires :
     scope-capture-impl-Captured-has_arguments_of-matches!head_at-requires-goal
@@ -163,14 +160,12 @@ scope-capture-impl-Captured-over-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, common_steps);
     })
 
 pub scope-capture-impl-Captured-set-returns : scope-capture-impl-Captured-set-returns-goal
 scope-capture-impl-Captured-set-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub scope-capture-impl-Captured-term-returns-then-own-index :
     scope-capture-impl-Captured-term-returns-then-own-index-goal
@@ -227,6 +222,5 @@ scope-capture-written_method-loop-index-preserved known =
     loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
       starts = omega;
       stays = grind_qf;
-      holds = first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-          grind (usual, elements));
+      holds = grind (usual, elements);
     })

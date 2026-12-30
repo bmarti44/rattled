@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Marker {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -47,8 +48,7 @@ pub inferred-marker-best_rules-loop-lang-preserved :
 inferred-marker-best_rules-loop-lang-preserved known =
     let lang-steps : known.loop-lang.lang-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new =
       rw known.in-Some.is at known.next.ensures.value.lower in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub inferred-marker-impl-Walk-a-has_bound-head_at-requires :
     inferred-marker-impl-Walk-a-has_bound-head_at-requires-goal
@@ -86,8 +86,7 @@ inferred-marker-impl-Walk-a-has_bound-loop-bound-preserved known =
 pub inferred-marker-impl-Walk-a-require-returns-clause-conditions :
     inferred-marker-impl-Walk-a-require-returns-clause-conditions-goal
 inferred-marker-impl-Walk-a-require-returns-clause-conditions known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub inferred-marker-impl-Walk-a-require_all-require_field-requires-clause-has :
     inferred-marker-impl-Walk-a-require_all-require_field-requires-clause-has-goal
@@ -111,8 +110,7 @@ inferred-marker-impl-Walk-a-require_all-loop-field-preserved known =
 pub inferred-marker-impl-Walk-a-require_field-loop-required-preserved :
     inferred-marker-impl-Walk-a-require_field-loop-required-preserved-goal
 inferred-marker-impl-Walk-a-require_field-loop-required-preserved known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub inferred-marker-impl-Walk-a-require_conditions-is_declared-requires-clause-given :
     inferred-marker-impl-Walk-a-require_conditions-is_declared-requires-clause-given-goal
@@ -196,8 +194,7 @@ inferred-marker-impl-Walk-a-require_named-loop-index-preserved known =
 pub inferred-marker-impl-Walk-a-require_parts-returns :
     inferred-marker-impl-Walk-a-require_parts-returns-goal
 inferred-marker-impl-Walk-a-require_parts-returns known =
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind usual
 
 pub inferred-marker-is_simds_own-is_implied-requires :
     inferred-marker-is_simds_own-is_implied-requires-goal
@@ -256,8 +253,7 @@ inferred-marker-push_condition-returns-then-eq known =
     let index-holds = index-loop.holds in
     let index-starts = index-loop.starts in
     let index-stays = index-loop.stays in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+    grind (usual, common_steps)
 
 pub inferred-marker-rule_so_far-returns-then-eq : inferred-marker-rule_so_far-returns-then-eq-goal
 inferred-marker-rule_so_far-returns-then-eq known =
@@ -316,8 +312,7 @@ inferred-marker-rules_of-loop-rule-preserved known =
     let rule-test = loops.counted_inside rule-loop rule-same rule-steps in
     let rule-item = loops.counted_item rule-loop rule-same rule-steps known.in-Some.field-0.now in
     loops.counted_step rule-loop rule-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub inferred-marker-settled_rule-returns-then-eq : inferred-marker-settled_rule-returns-then-eq-goal
 inferred-marker-settled_rule-returns-then-eq known =

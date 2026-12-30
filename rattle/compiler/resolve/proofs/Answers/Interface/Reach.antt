@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project. Use the successful tactics directly in selected proofs.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Reach {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -27,8 +28,7 @@ interface-reach-impl-Search-a-add_runs-loop-parent-preserved known =
     let parent-item =
       loops.counted_item parent-loop parent-same parent-steps known.in-Some.field-0.now in
     loops.counted_step parent-loop parent-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
+      grind (usual, common_steps))
 
 pub interface-reach-push_hidden_impls-loop-part-preserved :
     interface-reach-push_hidden_impls-loop-part-preserved-goal
