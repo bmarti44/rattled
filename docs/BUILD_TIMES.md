@@ -127,7 +127,7 @@ We asked for `//compiler/resolve:resolve_test` and `//compiler/typeck:typeck_tes
 | [Make all 32 eligible steps](https://github.com/bmarti44/rattled/actions/runs/52682571209) | 1 min 14 s | 16 min 45 s | 17 min 59 s |
 | [Take all 32 eligible steps](https://github.com/bmarti44/rattled/actions/runs/52684974692) | 14 min 10 s | 2 min 49 s | 16 min 59 s |
 
-These trials answer an author. Using the published compiler leaves changes to the compiler itself untested. A full run and a release still check the proofs afresh.
+These trials answer an author. Using the published compiler leaves changes to the compiler itself untested. The x86-64 parts of full runs check these compiler proofs afresh, as do releases.
 
 [Another trial](https://github.com/bmarti44/rattled/actions/runs/52679436684) on four processors of one AMD EPYC 9V74 measured the same targets after an edit. [The script](https://github.com/bmarti44/rattled/blob/40462e555b6d75795e3993004c691cb9bf011404/trial/selective-186.sh) cleared Bazel each time, ran both tests and compared their results and the SHA-256 hashes of 176 files, the theorems included. It made one archive on that machine. Packing took 12.7 seconds and unpacking 13.1, outside these times.
 
@@ -144,6 +144,28 @@ These trials answer an author. Using the published compiler leaves changes to th
 | Group 9 of 18 of `variants_test` | Xeon 6975P-C | 359 s | 823 s | 94 |
 
 The results of the tests and the hashes of the files, including theorems, agreed. Waiting for the first machine would have cost more than either saving. Instead an ordinary branch run can use an earlier copy while part 4 checks the library afresh. [Two jobs in parallel](https://github.com/bmarti44/rattled/actions/runs/52697341791) tried the second row that way. All 23 steps taken matched the fresh ones on both the input key and the hash of the archive. The 94 files agreed again. Those jobs had different processors. The archive omits the standard-library crates' individual `.oantt` files. A [four-job trial](https://github.com/bmarti44/rattled/actions/runs/52705046663) compared all 23 steps that two compiler tests reused with a fresh build. The other two jobs ran `names_test` and part of `variants_test`. Both tests needed those files and made them from scratch, as they do in the full suite.
+
+## Moving a proof job to another machine
+
+A second run often gets an empty machine. We tried two ways to repeat the job that checks the compiler for macOS with plain loads. Each used four processors on x86-64 Linux. Each ran all 34 tests, built another 12 targets and compared the results and the SHA-256 of 716 files, including the theorems. They all agreed.
+
+| Files sent to the next machine | First job, including upload | Compressed size | Download alone | Second job, including download and comparison |
+|---|---:|---:|---:|---:|
+| [Proof steps](https://github.com/bmarti44/rattled/actions/runs/52700139609) | 73 min 08 s | 3.44 GB | 42 s | 15 min 56 s |
+| [Bazel's disk cache](https://github.com/bmarti44/rattled/actions/runs/52705867307) | 51 min 31 s | 9.32 GB | 453 s | 14 min 15 s |
+
+The first pair went from a Xeon Platinum 8573C to an EPYC 7763. The second went from a Xeon 6975P-C to a Xeon Platinum 8370C. The times include the rest of each job, excluding the queue. The machines differ too much for the gap between the rows to say which would run faster on the same machine.
+
+The smaller archive had 296 steps. The second machine repeated 25 of them, matched them to the earlier proofs and took the other 271. In the second pair Bazel reported 590 hits. We ran the tests twice on the second machine of that pair, first fetching only the outputs Bazel needed, then fetching all the outputs for comparison. We use the smaller kind of archive in [Tests](../.github/workflows/tests.yml). Each step has its own key, so the job can set aside a sample to prove again and always check the logic and run the verdict steps.
+
+**After an edit.** On a single machine we inserted a comment before the list in `resolve/proofs/Lib.antt`. We cleared Bazel between passes. The times here are for the test command, excluding packing and transfer. Each row used one machine for both passes. Again the statuses and the 716 files agreed.
+
+| What the same machine had after the edit | With earlier results | From scratch |
+|---|---:|---:|
+| [Proof steps](https://github.com/bmarti44/rattled/actions/runs/52691212796), 255 taken, 41 made, 40 compared with earlier copies | 15 min 23 s | 46 min 40 s |
+| [Bazel's disk cache](https://github.com/bmarti44/rattled/actions/runs/52692050120), 589 hits | 9 min 55 s | 68 min 45 s |
+
+These are times for one job, with the same compiler. A change to the compiler leaves no hits in the proof archive. Release jobs and independent rechecks still build from scratch.
 
 ## Earlier comparison of 0.1.0 and Blood 0.0.25
 
