@@ -141,11 +141,20 @@ pub fn from_held() -> usize {
 }
 
 /// What this process is to hold, and what it is made from.
-#[derive(Default)]
 struct Held {
     key: Key,
     problem: Option<String>,
     shape: Option<Shape>,
+}
+
+impl Default for Held {
+    /// Watch the running compiler even if the host checks an output before naming any other input.
+    fn default() -> Self {
+        let mut key = Key::default();
+        let own = std::env::current_exe().map_err(|why| why.to_string());
+        let problem = own.and_then(|it| key.add(&it)).err();
+        Self { key, problem, shape: None }
+    }
 }
 
 static HELD: Mutex<Option<Held>> = Mutex::new(None);
@@ -164,8 +173,8 @@ pub fn output_problem(output: &str) -> Names {
     if let Err(why) = folders::base_for(output.as_ref()) {
         return Names(vec![why.to_string()]);
     }
-    let held = lock(&HELD);
-    let Some(held) = held.as_ref() else { return Names(Vec::new()) };
+    let mut held = lock(&HELD);
+    let held = held.get_or_insert_default();
     if let Some(why) = &held.problem {
         return Names(vec![why.clone()]);
     }
@@ -180,21 +189,14 @@ fn hold(library: &mut Project) {
     if !was_looked || library.interfaces.iter().any(|(it, _)| it.was_found_damaged()) {
         library.problems.push(DAMAGED.to_string());
     }
-    let own = std::env::current_exe().map_err(|why| why.to_string());
-    let mut held = lock(&HELD);
-    let held = held.get_or_insert_default();
-    if let Err(why) = own.and_then(|it| held.key.add(&it)) {
-        held.problem.get_or_insert(why);
-    }
-    held.shape = Some(Shape::of(library));
+    lock(&HELD).get_or_insert_default().shape = Some(Shape::of(library));
 }
 
 /// The caller and the process's first thread wait for the one that serves. A process can serve only once.
 static WAITING: OnceLock<Vec<u32>> = OnceLock::new();
 static STARTED: AtomicBool = AtomicBool::new(false);
 
-/// Called from the thread that starts the host and waits for it. Joins any readers
-/// of the interfaces, and records the executable beside the other watched files.
+/// Called from the thread that starts the host and waits for it. Joins any readers of the interfaces.
 pub fn before_serving(library: &mut Project) {
     hold(library);
     prepare_process();

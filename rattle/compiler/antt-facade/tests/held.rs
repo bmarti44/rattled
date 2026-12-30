@@ -547,7 +547,17 @@ fn begin(checks: Vec<Check>, rounds: usize) {
         }
     }
 
+    let compiler = std::env::current_exe().unwrap();
+    let same = antt_facade::output_problem(&as_text(compiler.clone()));
+    assert_eq!(same.count(), 1);
+    assert!(same.get(0).contains("would overwrite an input"));
     antt_facade::watch(&as_text(in_temp("logic")));
+    let alias = in_temp("result.left_out");
+    std::os::unix::fs::symlink(compiler, &alias).unwrap();
+    let beside = antt_facade::output_problem(&as_text(in_temp("result")));
+    assert_eq!(beside.count(), 1);
+    assert!(beside.get(0).contains("would overwrite an input"));
+    std::fs::remove_file(alias).unwrap();
     let inside = antt_facade::output_problem(&as_text(in_temp("logic/result")));
     assert_eq!(inside.count(), 1);
     assert!(inside.get(0).contains("outside the library folders"));
