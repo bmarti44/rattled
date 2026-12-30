@@ -4,7 +4,7 @@
 # Changed by the Rattled project: a step can take its outputs if they are there and else make and pack them, and the hash
 # is of the compiler that runs, the command, the environment and this script too.
 
-# Takes BIN REPOSITORY COMPILER INPUTS OUTPUTS ENVIRONMENT COMMAND CHECKED RECORD ARGUMENT.., where INPUTS and OUTPUTS
+# Takes [--compress] BIN REPOSITORY COMPILER INPUTS OUTPUTS ENVIRONMENT COMMAND CHECKED RECORD ARGUMENT.., where INPUTS and OUTPUTS
 # list files. REPOSITORY is Bazel's name for this workspace, which is empty unless another module is the root. ENVIRONMENT
 # says what the rule sets, and Bazel gives a step nothing else.
 #
@@ -17,6 +17,13 @@
 set -euo pipefail
 shopt -s inherit_errexit
 export LC_ALL=C
+
+# ARM64 jobs move several GiB of proofs between machines. Compress one step at a time to bound the disk used.
+compression=()
+if [ "$1" = --compress ]; then
+  compression=(-I 'zstd -T1 -1')
+  shift
+fi
 
 bin=$1 repository=$2 compiler=$3 inputs=$4 outputs=$5 environment=$6 command=$7 checked=$8 record=$9
 shift 9
@@ -41,7 +48,14 @@ fi
 
 sums=$(xargs -d '\n' sha256sum -- < "$inputs")
 mapfile -t sums <<< "$sums"
-key=$({ sha256sum < "$0"; sha256sum < "$compiler"; portable "$environment" "$command" $# "$@"
+key=$({
+  sha256sum < "$0"
+  sha256sum < "$compiler"
+  if [ "${#compression[@]}" -gt 0 ]; then
+    portable "${compression[@]}"
+    sha256sum < "$(command -v zstd)"
+  fi
+  portable "$environment" "$command" $# "$@"
   portable "${sums[@]}" | sort -z; } | sha256sum)
 key=${key%% *}
 
@@ -102,7 +116,7 @@ trap 'rm -f "$record/packing"; rm -r "$last"' EXIT
 echo "$key" > "$last/key"
 # A failed test job can still compare the steps that finished. Publish each archive only once it is complete.
 entry=$record/packing
-tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,a-st --hard-dereference \
+tar "${compression[@]}" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,a-st --hard-dereference \
   -cf "$entry" -C "$bin" "${results[@]}" -C "$last" key
 has_only_files "$entry" || refuse "${results[0]} has a link or a special file"
 mv "$entry" "$record/$key.tar"
