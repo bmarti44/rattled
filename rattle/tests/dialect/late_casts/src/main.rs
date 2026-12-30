@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to check which cast borrows the value again.
 
 //! A cast takes either of its types from a later use.
 
@@ -58,7 +59,46 @@ fn functions() {
     assert!(both[0](4) == 8 && both[1](4) == 5);
 }
 
+// Which reference reaches the call between two casts? The generic function sees the difference,
+// even though the result at the binding is always a reference to the same byte.
+trait Depth {
+    fn depth() -> u8;
+}
+
+impl Depth for &u8 {
+    fn depth() -> u8 {
+        1
+    }
+}
+
+impl Depth for &&u8 {
+    fn depth() -> u8 {
+        2
+    }
+}
+
+impl Depth for &&&u8 {
+    fn depth() -> u8 {
+        3
+    }
+}
+
+fn seen<T: Depth>(value: T, expected: u8) -> T {
+    assert!(T::depth() == expected);
+    value
+}
+
+fn casts_around_a_call() {
+    let _: &u8 = seen(&&&1u8 as &_, 3) as &_;
+    let _: &u8 = seen(&&1u8 as &_, 2) as &_;
+    let _: &u8 = seen(&&&1u8 as &_, 3) as &u8;
+    let _: &u8 = seen(&&&1u8 as &_, 3) as _;
+    let _: &u8 = seen(&&&1u8 as &_, 1);
+    let _: &u8 = seen(&&&1u8 as &u8, 1) as &_;
+}
+
 fn main() {
+    casts_around_a_call();
     numbers();
     rarer_operands();
     functions();
