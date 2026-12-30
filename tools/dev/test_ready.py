@@ -162,6 +162,8 @@ class Pretended:
             }
         files = {"sums-2": {"SHA256SUMS": SUMS}, "threaded": threaded(), "arm64-midpoint": midpoint()}
         self.add(RELEASE, "release", proved, files | arm64)
+        for target in ready.ARM_TARGETS:
+            self.logs[RELEASE] += f"2027-01-01 ARM64 recheck {target} commit {COMMIT} verified {ARM_COMPILER} cat {MIDPOINT}\n"
         self.logs[RELEASE] += f"2027-01-01 {ORDERED}  rattle.ordered\n"
         self.logs[RELEASE] += f"2027-01-01 {ARM_COMPILER}  whole\n2027-01-01 {ARM_COMPILER}  build/whole\n"
         for job in self.jobs[RELEASE]:
@@ -340,6 +342,27 @@ class Ready(unittest.TestCase):
                     self.assertTrue(any(name in why for why in missing[4]))
                     self.assertNotIn("both kernels rechecked the small compiler and cat", text)
 
+    def test_the_arm_recheck_identifies_the_actual_compiler_and_program(self):
+        for target in ready.ARM_TARGETS:
+            record = f"ARM64 recheck {target} commit {COMMIT} verified {ARM_COMPILER} cat {MIDPOINT}"
+            for change in (
+                "",
+                record.replace(COMMIT, OTHER),
+                record.replace(MIDPOINT, "incomplete"),
+                record + "\n" + record.replace(ARM_COMPILER, COMPILER),
+                record + "\n" + record.replace(MIDPOINT, COUNTER),
+            ):
+                github = copy.deepcopy(self.good)
+                github.logs[RELEASE] = github.logs[RELEASE].replace(record, change)
+                missing, text = self.judged(github)
+                self.assertIn("lacks unambiguous hashes", missing[4][0])
+                self.assertNotIn("both kernels rechecked the small compiler and cat", text)
+            github = copy.deepcopy(self.good)
+            github.logs[RELEASE] += f"2027-01-01 {record}\n"
+            missing, text = self.judged(github)
+            self.assertNotIn(4, missing)
+            self.assertIn("both kernels rechecked the small compiler and cat with plain loads", text)
+
     def test_the_arm_recheck_blocks_the_draft_and_builds_its_own_tools(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         tools, rest = workflow.split("\n  recheck-tools:\n")[1].split("\n  prove-arm64:\n")
@@ -349,6 +372,7 @@ class Ready(unittest.TestCase):
             job = {"prove-arm64": prove, "recheck-arm64": check, "recheck-tools": tools}[name.split()[0]]
             for label in steps:
                 self.assertIn(f"- name: {label}\n", job)
+        self.assertNotIn("continue-on-error", tools)
         self.assertNotIn("download-artifact", tools)
         self.assertNotIn("get-compiler", tools + check)
         self.assertIn("tools/ci/recheck tools ", tools)
@@ -1159,6 +1183,10 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertEqual(counter, {"sha256": COUNTER, "status": "200", "verdict": threaded()["output"]})
         self.assertEqual(release["whole"], [ARM_COMPILER])
         self.assertEqual(release["arm_recheck"], sorted(ready.ARM_RECHECK))
+        self.assertEqual(
+            release["arm_files"],
+            [{"target": target, "commit": COMMIT, "verified": ARM_COMPILER, "cat": MIDPOINT} for target in ready.ARM_TARGETS],
+        )
         self.assertEqual(guide, {"sha256": MIDPOINT, "source": GUIDE, "verdict": midpoint()["statement"]})
 
     def test_a_row_that_nothing_speaks_for_is_no_yes(self):
