@@ -1067,7 +1067,10 @@ class Scripts(unittest.TestCase):
             before = projects.made_from(tree)
             with mock.patch.object(projects, "SERIAL", ("x/y",)):
                 after = projects.made_from(tree)
+            with mock.patch.object(projects, "build_unknown", projects.build):
+                with_another_query = projects.made_from(tree)
         self.assertNotEqual(before["script"], after["script"])
+        self.assertNotEqual(before["script"], with_another_query["script"])
 
     def test_what_was_killed_has_a_second_build(self):
         killed, left = "failed: (Killed)", "failed: (Exit 1)"
@@ -2218,11 +2221,15 @@ esac
             (root / "install.sh").write_text(installer, encoding="utf-8")
             for file in ("checked.tar.gz", "antt", "antt-core"):
                 (root / file).write_bytes(b"")
-                self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0)
+                failed = subprocess.run(command, cwd=root, capture_output=True)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn(file.encode(), failed.stderr)
                 self.assertFalse(sums.exists())
                 (root / file).write_bytes(b"program")
             (root / ".extra").touch()
-            self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0)
+            failed = subprocess.run(command, cwd=root, capture_output=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn(b".extra", failed.stderr)
             self.assertFalse(sums.exists())
 
     def test_the_same_antt_key_is_used_to_find_it_and_to_keep_it(self):

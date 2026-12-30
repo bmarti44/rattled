@@ -187,7 +187,13 @@ def fetch(project, folder):
 
 def made_from(upstream):
     """What decides what passes with upstream's compiler, but for the projects, GitHub's machine and projects.yml's limits."""
-    script = [*map(inspect.getsource, (bazel, build, fetch, results, all_events, lines_of)), WANTED, TRIES, MINUTES, SERIAL]
+    script = [
+        *map(inspect.getsource, (bazel, build, build_unknown, fetch, results, all_events, lines_of)),
+        WANTED,
+        TRIES,
+        MINUTES,
+        SERIAL,
+    ]
     return {
         "upstream": (upstream / ".git/HEAD").read_text(encoding="utf-8").strip(),
         "compiler": hashlib.sha256((upstream / "rattle/build/rattle").read_bytes()).hexdigest(),
