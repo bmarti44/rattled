@@ -1087,8 +1087,10 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
     def test_arm64_names_and_load_orders_match_the_full_workflow(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         job = workflow.split("\n  arm64:\n", 1)[1].split("\n    runs-on:", 1)[0]
-        self.assertIn("name: arm64 (${{ matrix.target }}, ${{ matrix.loads }} loads)", job)
-        matrix = re.findall(r"- target: aarch64-(\w+)\n +loads: (\w+)", job)
+        names = [line.partition("#")[0].strip() for line in job.splitlines() if line.strip().startswith("name:")]
+        self.assertEqual(names, ["name: arm64 (${{ matrix.target }}, ${{ matrix.loads }} loads)"])
+        matrix = re.findall(r"^ +- target: aarch64-(\w+)\n +loads: (\w+)$", job, re.MULTILINE)
+        self.assertEqual(len(matrix), len(re.findall(r"^ +- ", job, re.MULTILINE)))
         self.assertCountEqual(ready.ARM_BUILDS, matrix)
 
     def test_the_conditions_are_those_of_the_roadmap(self):

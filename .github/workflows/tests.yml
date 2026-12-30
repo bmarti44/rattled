@@ -744,9 +744,14 @@ jobs:
       - name: Look for this compiler's target proofs in a full run that reached main
         id: earlier
         if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        # Only a successful lookup enables checked=targets. If zstd is missing or GitHub stalls
+        # even before a download, run the normal proof job. The comparison below is mandatory on use.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/target_proofs.py get ${{ matrix.target }} ${{ matrix.loads }}
+        run: |
+          command -v zstd
+          timeout --kill-after=30s 15m python3 tools/ci/target_proofs.py get ${{ matrix.target }} ${{ matrix.loads }}
 
       - name: Prove
         id: prove
