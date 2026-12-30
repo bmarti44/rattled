@@ -1638,7 +1638,6 @@ esac
             job = re.split(r"^  [\w-]+:$", workflow.split(f"\n  {name}:\n")[1], maxsplit=1, flags=re.MULTILINE)[0]
             self.assertIn("profile-*.gz\n            proofs-*.json.gz", job, name)
 
-    @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
     def test_profiling_keeps_its_own_proofs(self):
         with tempfile.TemporaryDirectory() as folder:
             for file in ("build/rattle", "bazel/checked.sh"):
@@ -1657,6 +1656,7 @@ esac
             self.assertEqual(name(f"{on} {off}"), plain)
             self.assertEqual(name(f"{off}\t{on}"), plain + "-timed")
 
+    @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
     def test_a_trial_takes_the_proofs_that_an_earlier_one_kept(self):
         first, second, third = ("a" * 64, "b" * 64, "c" * 64)
         core, std, alloc = (f"library/{it}/{it}.theorem" for it in ("core", "std", "alloc"))
