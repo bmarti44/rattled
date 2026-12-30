@@ -113,7 +113,7 @@ class Watch:
                 f"in {self.spent:.0f} s of one processor, and hashed {said}, all in {time.monotonic() - began:.1f} s"
             )
         except Exception as error:  # it says nothing about the tests
-            print(f"What the proofs cost isn't recorded: {error!r}")
+            print(f"Compiler timing isn't recorded: {error!r}")
 
 
 def test_of(process):
