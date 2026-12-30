@@ -145,7 +145,7 @@ step theorem --contracts "$work/contracts"
 
 # The number of sources is known before any interface has to be opened.
 wrong_count() {
-  if run "$1" --interface "$work/missing.interface" "${@:2}" 2> "$work/errors" ||
+  if ! fails run "$1" --interface "$work/missing.interface" "${@:2}" ||
       ! grep -qF 'expected one source file' "$work/errors"; then
     cat "$work/errors"
     exit 1
