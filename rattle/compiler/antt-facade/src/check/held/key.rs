@@ -58,7 +58,9 @@ impl Key {
     /// The step folder beside the output would itself change a watched directory.
     /// Compare the directory itself, since the output may name it through a link.
     pub(super) fn watches_parent(&self, output: &Path) -> bool {
-        let Some(parent) = output.parent() else { return false };
+        // Append before finding the parent, exactly as when creating the step folder.
+        let next = super::folders::beside(output, ".session-");
+        let Some(parent) = next.parent() else { return false };
         let folder = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
         let Ok(it) = folder.metadata() else { return false };
         self.looked.iter().any(|(_, states)| {
@@ -225,7 +227,7 @@ mod tests {
         let mut key = Key::default();
         key.add(&folder.join("logic")).unwrap();
         assert!(!key.watches_parent(&folder.join("out")));
-        for output in ["logic/out", "logic/part/out", "other/out"] {
+        for output in ["logic/out", "logic/part/out", "other/out", "logic/", "logic/part///", "other/"] {
             assert!(key.watches_parent(&folder.join(output)));
         }
         std::fs::remove_dir_all(folder).unwrap();
