@@ -6,7 +6,8 @@
 
 With `--define checked=take`, each of their steps copies its outputs from build/checked, which is
 trusted. With `--define checked=record`, each runs as usual and also packs them. With `--define checked=keep`, each step
-takes them if they are there, and otherwise runs and packs them (../../tools/ci/kept_proofs.py). Otherwise this does nothing.
+takes them if they are there, and otherwise runs and packs them (../../tools/ci/kept_proofs.py). That mode also keeps
+the theorem step of a large compiler crate. Otherwise this does nothing.
 """
 
 CHECKED_ATTRIBUTES = {
@@ -22,12 +23,22 @@ def _is_released(label):
 def _as_file(ctx, files, **kwargs):
     return ctx.actions.args().add_all(files, **kwargs).use_param_file("%s", use_always = True).set_param_file_format("multiline")
 
-def actions_for(ctx):
+def actions_for(ctx, extension = None):
     """Gives `ctx.actions`, or a stand-in whose `run` and `run_shell` go through checked.sh."""
     mode = ctx.var.get("checked", "off")
     if mode not in ["off", "record", "take", "keep"]:
         fail("--define checked has to be off, record, take or keep")
-    if mode == "off" or not _is_released(ctx.label):
+    # A trial can keep the costliest step of a compiler crate. Check the contracts, types and verdict every time.
+    # A release still records only the logic and the standard library and takes nothing.
+    large = (
+        mode == "keep" and
+        extension == "theorem" and
+        ctx.attr.large and
+        ctx.label.repo_name == Label("//:checked").repo_name and
+        ctx.label.package.startswith("compiler/") and
+        not ctx.label.name.endswith(".tests")
+    )
+    if mode == "off" or not (large or _is_released(ctx.label)):
         return ctx.actions
 
     def run_shell(command, tools, arguments, inputs, outputs, progress_message, **kwargs):

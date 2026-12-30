@@ -179,7 +179,7 @@ def _run_step(ctx, step, arguments, inputs, other_outputs = [], extension = None
     # antt trusts the cache beside a step's output. Declaring it has Bazel empty it first.
     cache = ctx.actions.declare_directory(output.basename + ".cache")
     action = _prover_action(ctx, step, logic, output, ctx.attr.threads, arguments, [logic.checked] + inputs, other_outputs + [cache])
-    actions_for(ctx).run(executable = ctx.executable._rattle, **action)
+    actions_for(ctx, output.extension).run(executable = ctx.executable._rattle, **action)
     return output, cache
 
 def in_package(file):

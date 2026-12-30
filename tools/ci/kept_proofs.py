@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""A trial takes the proofs of the logic and the library that earlier ones made from exactly the same inputs.
+"""A trial can take proof steps that earlier trials made from the same inputs.
+
+These are the proofs of the logic and standard library, and the theorem step of a large compiler crate.
 
     kept_proofs.py get     before Bazel: puts what was kept for this very compiler into rattle/build/checked
     kept_proofs.py pack    after Bazel: says what was taken and which run made it, and packs what this run made itself
@@ -34,8 +36,10 @@ import earlier
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 KEPT, PACKED, MAKERS = "build/checked", "build/checked-proofs", "build/checked-makers.json"
 # Each run keeps only what it made, so the largest has most of what a trial needs, and the newest the rest. Fetching takes
-# time. All proofs of one compiler are 454 MB. Of the same entry the newest counts, since it was made again if one was damaged.
+# time. The logic and library alone took 454 MB. Of the same entry the newest counts, since it was made again if one was damaged.
 MOST, MOST_BYTES = 20, 1_000_000_000
+# Leave room for the zip that GitHub puts around the file.
+MOST_PACKED = MOST_BYTES - 1_000_000
 WRONG = (OSError, ValueError, KeyError, subprocess.CalledProcessError, tarfile.TarError, zipfile.BadZipFile)
 
 
@@ -101,6 +105,15 @@ def get(rattle):
     earlier.tell(f"Fetched {len(makers)} kept proofs for this compiler: {about}")
 
 
+def archive(path, made):
+    zstd = subprocess.Popen(["zstd", "-qfT0", "-o", path], stdin=subprocess.PIPE)
+    with zstd, tarfile.open(fileobj=zstd.stdin, mode="w|") as members:
+        for file_name, file in sorted(made.items()):
+            members.add(file, file_name, filter=plain)
+    if zstd.returncode:
+        raise SystemExit("error: zstd failed")
+
+
 def pack(rattle):
     makers = json.loads((rattle / MAKERS).read_text(encoding="utf-8"))
     taken, made, again = defaultdict(set), {}, set()
@@ -112,19 +125,24 @@ def pack(rattle):
             made[file.name] = file
             if file.stem in makers:
                 again.add(step)
-    count = f"Proofs of the logic and the library: {sum(map(len, taken.values()))} steps taken, {len(made)} made"
+    count = f"Proofs: {sum(map(len, taken.values()))} steps taken, {len(made)} made"
     earlier.tell(count, *(f"- from {maker}: {' '.join(sorted(steps))}" for maker, steps in sorted(taken.items())))
     if again:
         earlier.tell(f"- made again, since what was kept was refused: {' '.join(sorted(again))}")
     if not made:
         return
     (rattle / PACKED).mkdir()
-    zstd = subprocess.Popen(["zstd", "-qT0", "-o", rattle / PACKED / "checked.tar.zst"], stdin=subprocess.PIPE)
-    with zstd, tarfile.open(fileobj=zstd.stdin, mode="w|") as members:
-        for file_name, file in sorted(made.items()):
-            members.add(file, file_name, filter=plain)
-    if zstd.returncode:
-        raise SystemExit("error: zstd failed")
+    path = rattle / PACKED / "checked.tar.zst"
+    archive(path, made)
+    if path.stat().st_size > MOST_PACKED:
+        # One trial can ask for the whole compiler. Keep the logic and library in reach even then.
+        others = {key: file for key, file in made.items() if file.relative_to(rattle / "bazel-out").parts[2] != "compiler"}
+        if others and len(others) < len(made):
+            earlier.tell("The proofs together are too large. Keeping just the logic and library.")
+            archive(path, others)
+        if path.stat().st_size > MOST_PACKED:
+            earlier.tell("The proofs are too large for a trial to fetch. Keeping none.")
+            return
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"name={name(rattle)}\n")
 

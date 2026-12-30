@@ -109,7 +109,7 @@ jobs:
           path: rattle/build/antt
           retention-days: 7
 
-      - name: Get the library's proofs as an earlier run made them
+      - name: Get proof steps that earlier trials kept
         id: kept
         # With the first option nothing would read them, unless a later one takes that back.
         if: ${{ !contains(inputs.targets, '--define=checked=off') || contains(inputs.targets, '--define=checked=keep') }}
@@ -153,7 +153,7 @@ jobs:
         if: ${{ always() && steps.kept.outcome == 'success' }}
         run: tools/ci/kept_proofs.py pack
 
-      - name: Keep the library's proofs for later runs
+      - name: Keep new proof steps for later trials
         if: ${{ always() && steps.proofs.outputs.name }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
