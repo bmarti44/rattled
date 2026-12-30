@@ -18,6 +18,7 @@ from Rattle.assembler.specs.Lemmas.Labels use
     aimed_with, closes_label, complete_are_bound, empty_is_complete, open_is_unbound, opens_label,
     settles_bound_label
 from Rattle.assembler.specs.Lemmas.Lengths use is_brief, opcode_is_brief
+from Rattle.assembler.specs.Lemmas.Words use byte_limit
 from Rattle.assembler.specs.Lemmas.Symbols use
     appends_reference, field_is_last, valid_with_reference
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
@@ -107,6 +108,11 @@ assembler-impl-Assembler-emit-returns-clause-appends known = rw known.end-self (
         known.encode-is_supported.ensures.supported)
       (appends_instruction known.args.instruction known.encode-is_supported.ensures.fits
         known.invariant_of-self.invariant.0))
+
+pub assembler-impl-Assembler-emit-returns-clause-by_kind :
+    goal.assembler-impl-Assembler-emit-returns-clause-by_kind-goal
+assembler-impl-Assembler-emit-returns-clause-by_kind known =
+    grind (length-append, byte_limit known.args.instruction)
 
 pub assembler-impl-Assembler-emit-returns-clause-size :
     goal.assembler-impl-Assembler-emit-returns-clause-size-goal
