@@ -984,9 +984,11 @@ fn only_a_mount_the_import_can_reach_matters() {
         ..Default::default()
     };
     let was = mounts("Own.Child", "Old");
+    let alone = &["Lib".into()];
+    assert!(same_mounts("Lib", &Mounts::default(), &was, Some(alone)));
+    assert!(!same_mounts("Other", &Mounts::default(), &was, Some(alone)));
     let roots = &["Lib".into(), "Dep".into()];
-    assert!(same_mounts("Lib", &Mounts::default(), &was, Some(roots)));
-    assert!(!same_mounts("Other", &Mounts::default(), &was, Some(roots)));
+    assert!(!same_mounts("Lib", &Mounts::default(), &was, Some(roots)));
     assert!(same_mounts(
         "Lib",
         &was,

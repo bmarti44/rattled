@@ -756,6 +756,7 @@ mod tests {
             let mut files = crate::Files::default();
             files.add("Lib.antt", "from Logic use limit\nfrom Prim.Native.Nat use ℕ\npub n : ℕ\nn = limit\n", 0);
             project.add_files(&name, files);
+            project.export(&name);
             project
         };
         let (project, second) = (next(), next());
