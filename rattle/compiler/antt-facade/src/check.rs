@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
-// A process can hold what its checks load. Timings are optional diagnostics.
+// A process can hold what its checks load. Timings are optional diagnostics. Index the reports used to collect answers.
 
 //! Runs antt on a project.
 
@@ -10,6 +10,7 @@ mod filed;
 pub(crate) mod hashed;
 pub(crate) mod held;
 mod in_place;
+mod lookup;
 mod renames;
 mod times;
 
@@ -425,7 +426,13 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     filed.and_then(|it| it.were_taken(&checked.modules)).map_err(fail)?;
 
     // Only antt's verdict counts, so a failure that has no error above is still a failure.
-    let used = axioms_rested_on(roots.iter().filter_map(|root| checked.module(root)));
+    // A few linear scans cost less than hashing all the names.
+    let first = (roots.len() >= 64).then(|| lookup::first(&checked.modules));
+    let report = |name: &str| match &first {
+        Some(index) => index.get(name).copied(),
+        None => checked.module(name),
+    };
+    let used = axioms_rested_on(roots.iter().filter_map(|root| report(root)));
     let are_accepted = used.iter().all(|it| axioms.contains_key(it));
     let passes = |verdict| match verdict {
         Verdict::Accepted => true,
@@ -433,10 +440,11 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
         _ => false,
     };
     for root in roots {
-        if !checked.module(root).is_some_and(|it| passes(it.verdict())) {
+        if !report(root).is_some_and(|it| passes(it.verdict())) {
             return Err(fail(format!("antt didn't accept {root}")));
         }
     }
+    drop(first);
     if !checked.unusable.is_empty() || !passes(Verdict::of_file(&[], None, &checked.modules)) {
         return Err(fail("antt didn't accept the project".to_string()));
     }
@@ -448,16 +456,14 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     let items = KernelItems::of(&checked.globals);
     // Even a small module can need pieces for different universe bounds. Keep
     // those bounds, and ask for the definition under its actual name.
+    let pieces = std::cell::LazyCell::new(|| lookup::pieces(&checked.modules));
     let computed = wanted.iter().map(|(module, item)| {
         let direct = format!("{module}.{item}");
         if checked.globals.lookup(&direct).is_some() {
             return bytes_of(items, &direct);
         }
-        let mut names = checked
-            .modules
-            .iter()
-            .filter(|it| without_pieces(&it.name) == *module)
-            .map(|it| format!("{}.{item}", it.name))
+        let mut names = pieces.get(module).into_iter().flatten()
+            .map(|name| format!("{name}.{item}"))
             .filter(|name| checked.globals.lookup(name).is_some());
         let name = names.next()?;
         if names.next().is_some() {
@@ -467,8 +473,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     });
     let computed = computed.map(Option::unwrap_or_default).collect();
     let described = described.iter().map(|(library, item)| {
-        let pieces = checked.modules.iter().filter(|it| without_pieces(&it.name) == *library);
-        let names_there = pieces.map(|it| format!("{}.{item}", it.name));
+        let names_there = pieces.get(library).into_iter().flatten().map(|name| format!("{name}.{item}"));
         // Of an `abbrev` that leaves out some of its module's parameters, antt keeps the body in a second item.
         let both = names_there.flat_map(|name| [format!("{name}.@abbrev"), name]);
         let found = both.filter_map(|name| checked.globals.lookup(&name)).next();
@@ -476,6 +481,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
         Ok(names.put_in(without_pieces(&held)))
     });
     let described = described.collect::<Result<_, _>>().map_err(fail)?;
+    drop(pieces);
 
     let names = matches!(leaves, Leaves::Cache).then(|| checked.modules.iter().map(|it| it.name.clone()));
     let names = Vec::from_iter(names.into_iter().flatten());
