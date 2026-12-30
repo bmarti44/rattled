@@ -30,7 +30,12 @@ proofs=$(realpath -m "$3")
 if [ "$1" = check ]; then tools=$(realpath -m "$4"); fi
 cd "$(dirname "$0")/../../rattle"
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+clean() {
+  # The archives keep Bazel's read-only directories. Leave the caches linked from the packing tree alone.
+  find "$work" -type d ! -perm -200 -exec chmod u+w {} +
+  rm -rf -- "$work"
+}
+trap clean EXIT
 options=(--noshow_progress --define=target="$target" --define=loads=plain --define=checked=off)
 
 # pack LIBRARY FOLDER: follow just the caches of this proof, with the verdict last. The two builds use different
