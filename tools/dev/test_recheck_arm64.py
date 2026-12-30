@@ -107,9 +107,9 @@ cp "$SAME_AS" "$3"
 """,
         )
 
-    def check(self, target):
+    def check(self, target, tools="tools.tar.zst"):
         return subprocess.run(
-            ["bash", f"tools/ci/{SCRIPT.name}", "check", target, "proofs", "tools.tar.zst"],
+            ["bash", f"tools/ci/{SCRIPT.name}", "check", target, "proofs", tools],
             cwd=self.root,
             env={**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}"},
             text=True,
@@ -132,7 +132,10 @@ cp "$SAME_AS" "$3"
             expected = f"ARM64 recheck {target} commit {self.commit} verified {compiler} cat {digest}\n"
             self.assertIn(expected, done.stdout)
             self.assertEqual((made.parent / "record").read_text(), expected)
-            made.unlink()
+            self.assertNotEqual(self.check(target, "missing/tools.tar.zst").returncode, 0)
+            self.assertFalse((made.parent / "record").exists())
+            self.assertFalse(made.exists())
+            self.assertFalse((made.parent / "verified").exists())
             write(program, "different\n")
             mismatch = self.check(target)
             self.assertNotEqual(mismatch.returncode, 0)
