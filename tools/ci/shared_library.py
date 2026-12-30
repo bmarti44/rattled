@@ -130,17 +130,25 @@ def download(picked, folder):
     return path
 
 
+def destination(root):
+    """Under proof-lookup the parent alone moves the directory into the build, after the timeout ends."""
+    where = root / kept_proofs.KEPT
+    stage = os.environ.get("PROOF_STAGE")
+    return Path(stage) / where.name if stage else where
+
+
 def get():
     """No partial download goes into the build."""
     try:
         picked = json.loads(os.environ["LIBRARY"])
-        with tempfile.TemporaryDirectory(dir=os.environ.get("PROOF_STAGE", RATTLE / "build")) as work:
+        where = destination(RATTLE)
+        with tempfile.TemporaryDirectory(dir=where.parent) as work:
             folder = Path(work)
             archive = download(picked, folder)
             entries = folder / "entries"
             entries.mkdir()
             kept_proofs.unpack(archive, entries)
-            entries.rename(RATTLE / kept_proofs.KEPT)
+            entries.rename(where)
     except (*kept_proofs.WRONG, RuntimeError, EOFError) as why:
         earlier.tell(f"Couldn't take the earlier library. Checking it here. {why}")
         return

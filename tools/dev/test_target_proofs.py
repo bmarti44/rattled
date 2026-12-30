@@ -137,6 +137,14 @@ class TargetProofs(unittest.TestCase):
         ):
             proofs.get(*T)
 
+    def test_only_the_watchdog_can_publish_a_staged_target_lookup(self):
+        with tempfile.TemporaryDirectory(dir=self.copies.parent) as stage, mock.patch.dict(os.environ, PROOF_STAGE=stage):
+            self.get(archive(self.entries))
+            self.assertFalse(self.copies.exists())
+            pending = Path(stage) / "checked"
+            self.assertEqual(len(list(pending.glob("*.tar"))), 24)
+            self.assertEqual(len(json.loads((pending / "sample.json").read_text())), 3)
+
     def step(self, name, data=None):
         folder = self.root / "bazel-bin" / "compiler" / name[:-4] / "crate.theorem.record"
         folder.mkdir(parents=True, exist_ok=True)

@@ -113,12 +113,12 @@ def unpack(path, folder, commit):
 
 def get(target, loads):
     """A miss, a failed transfer or an incomplete archive means proving from scratch."""
-    where = RATTLE / kept_proofs.KEPT
+    where = library.destination(RATTLE)
     if where.exists() or where.is_symlink():
         raise ValueError(f"expected a clean proof job without {where}")
     try:
         if item := find(name(target, loads)):
-            with tempfile.TemporaryDirectory(dir=os.environ.get("PROOF_STAGE", where.parent)) as work:
+            with tempfile.TemporaryDirectory(dir=where.parent) as work:
                 path, proofs = Path(work, "download.zip"), Path(work, "proofs")
                 proofs.mkdir()
                 download(item, path)

@@ -165,6 +165,12 @@ class SharedLibrary(unittest.TestCase):
                     library.get()
                 self.assertFalse(folder.exists())
                 self.assertEqual(self.output.read_text(), "")
+                with tempfile.TemporaryDirectory(dir=folder.parent) as stage, mock.patch.dict(os.environ, PROOF_STAGE=stage):
+                    library.get()
+                    self.assertFalse(folder.exists())
+                    self.assertEqual((Path(stage) / "checked" / f"{KEY}.tar").read_bytes(), b"one proof")
+                    self.assertEqual(self.output.read_text().strip(), "checked=share")
+                    self.output.write_text("")
                 library.get()
         self.assertEqual(self.output.read_text().strip(), "checked=share")
         self.assertEqual((folder / f"{KEY}.tar").read_bytes(), b"one proof")
@@ -366,12 +372,15 @@ class SharedLibrary(unittest.TestCase):
 set -eu
 test "$1 $2 $3" = "--signal=INT --kill-after=30s 5m"
 echo partial > "$PROOF_STAGE/download.zip"
+mkdir "$PROOF_STAGE/checked"
+echo ready > "$PROOF_STAGE/checked/record"
 echo checked=share >> "$GITHUB_OUTPUT"
 exit "$4"
 """
         )
         watch.chmod(0o755)
         env = {**os.environ, "PATH": str(Path.cwd()) + os.pathsep + os.environ["PATH"]}
+        copies = self.rattle / "build/checked"
         for status, expected in ((124, 124), (137, 124), (1, 1), (0, 0)):
             with self.subTest(status=status):
                 process = subprocess.run(["bash", helper, "5m", str(status)], env=env, capture_output=True, text=True)
@@ -379,8 +388,18 @@ exit "$4"
                 self.assertEqual(list((self.rattle / "build").glob("lookup.*")), [])
                 if status:
                     self.assertFalse(self.output.exists())
+                    self.assertFalse(copies.exists())
                 else:
                     self.assertEqual(self.output.read_text(), "checked=share\n")
+                    self.assertEqual((copies / "record").read_text(), "ready\n")
+        self.output.unlink()
+        (copies / "record").write_text("original")
+        process = subprocess.run(["bash", helper, "5m", "0"], env=env, capture_output=True, text=True)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn("Expected a clean proof job", process.stderr)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(list(copies.iterdir()), [copies / "record"])
+        self.assertEqual((copies / "record").read_text(), "original")
 
     def test_check_other_copies_when_a_lookup_fails(self):
         main = {"id": 99, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
