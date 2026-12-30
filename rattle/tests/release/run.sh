@@ -298,8 +298,9 @@ if [ "$(uname -s)" = Darwin ]; then
   if rattle-run --unproved --disk-cache=off --output fresh several > out 2> err && [ -x fresh ]; then
     runs 9 "" "" ./fresh
     bytes=$(wc -c < fresh)
-    if [ "$(wc -c < built)" -gt "$((2 * bytes))" ]; then
-      fails "--watch: $(wc -c < built) bytes, though a fresh build needs only $bytes"
+    built_bytes=$(wc -c < built)
+    if [ "$built_bytes" -gt "$((2 * bytes))" ]; then
+      fails "--watch: $((built_bytes)) bytes, though a fresh build needs only $((bytes))"
     fi
   else
     fails "a fresh build beside the session"

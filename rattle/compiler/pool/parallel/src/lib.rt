@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits.
+// Changed by the Rattled project: it works on every target with 64 bits. A lone thread can drop values directly.
 
 //! Parallel forms of the cheap steps between passes, such as filtering a list or filling a table.
 //!
@@ -269,6 +269,9 @@ pub fn leave<T: Send + Drop>(pool: &Pool, values: Vec<T>)
 {
     if !pool.frees_sooner() {
         return std::mem::forget(values);
+    }
+    if pool.threads() == 1 {
+        return drop(values);
     }
     drop_all(pool, values);
 }

@@ -1187,6 +1187,33 @@ gone() {
     options=() at[low.more]= at[low.field]=second at[low.part]=1 at[low.text]=5 at[app.private]=1
 }
 
+# Only a Mac links just what the program reaches on every edit. Change only the caller.
+links_again() {
+    [[ $(uname -s) == Darwin ]] || return 0
+    local threads=1 way=--incremental
+    local before=${at[low.more]} initial=${at[app.private]}
+    title='an unused function on a Mac whose definition is missing'
+    at[low.more]='unsafe extern "Rattle" { pub safe fn missing() -> u8; }
+#[inline(never)] pub fn calls_missing() -> u8 { missing() }'
+    begin "$way" --disk-cache=off
+    built
+    [[ -x with ]] || fail 'there is no program before the edit'
+
+    title='the same function reached by an edit in another crate'
+    at[app.private]='low::calls_missing()'
+    rebuilt
+    [[ ! -e with ]] || fail 'there is still a program after a link error'
+    grep -q 'no object defines .*missing' with.said || fail 'there is no link error'
+
+    title='the undefined function is out of reach again'
+    at[app.private]=$initial
+    rebuilt
+    [[ -x with ]] || fail 'the program did not come back'
+    started 0
+    end
+    at[low.more]=$before
+}
+
 # How long the session has worked so far, in hundredths of a second.
 used() {
     if [[ -d /proc/self/task ]]; then awk '{ print $14 + $15 }' /proc/$server/stat
@@ -1595,7 +1622,7 @@ many_files() {
 }
 
 case ${!#} in
-    within) failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
+    within) links_again; failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
     first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
     past)
         past --watch empty
