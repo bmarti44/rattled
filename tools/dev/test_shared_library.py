@@ -300,6 +300,12 @@ class SharedLibrary(unittest.TestCase):
                         library.compare(".")
                     Path(name).unlink()
 
+    def test_a_readable_partial_report_keeps_the_name_of_the_failed_complete_one(self):
+        Path("library-4.json").write_text("{")
+        Path("library-4-partial.json").write_text(json.dumps({"core": [KEY, KEY]}))
+        with self.assertRaisesRegex(ValueError, "couldn't read library-4[.]json"):
+            library.compare(".")
+
     def test_a_malformed_fresh_report_cannot_establish_a_missing_step(self):
         Path("library-4.json").write_text(json.dumps({"broken": None}))
         Path("library-2.json").write_text(json.dumps({"std": [KEY, KEY]}))

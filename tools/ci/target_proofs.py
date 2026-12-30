@@ -16,7 +16,6 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-import zlib
 from pathlib import Path
 
 import earlier
@@ -26,6 +25,7 @@ import shared_library as library
 RATTLE = kept_proofs.RATTLE
 FOLDER = "build/target-proofs"
 LIMIT = 6_000_000_000
+DOWNLOAD_SECONDS = 600  # Leave time to prove everything if the transfer stalls.
 ZIP_RESERVE = 1_000_000
 WINDOW = 32
 PORTION = 10
@@ -54,6 +54,7 @@ def find(key):
                 item["created_at"] > after
                 and type(item["id"]) is int
                 and item["id"] > 0
+                and type(item["size_in_bytes"]) is int
                 and 0 < item["size_in_bytes"] <= LIMIT
                 and re.fullmatch("sha256:[0-9a-f]{64}", item["digest"])
             ):
@@ -72,7 +73,10 @@ def download(item, path):
     # A single zip can be several GiB. Stream it to disk, then check the digest before reading its entries.
     repo = os.environ["GITHUB_REPOSITORY"]
     with path.open("xb") as dest:
-        subprocess.run(["gh", "api", f"repos/{repo}/actions/artifacts/{int(item['id'])}/zip"], stdout=dest, check=True)
+        # On the Linux proof runner, bound what gh can write even if the transfer never reaches EOF.
+        limit = f"--fsize={item['size_in_bytes']}"
+        command = ["prlimit", limit, "--", "gh", "api", f"repos/{repo}/actions/artifacts/{int(item['id'])}/zip"]
+        subprocess.run(command, stdout=dest, check=True, timeout=DOWNLOAD_SECONDS)
     if path.stat().st_size != item["size_in_bytes"] or item["digest"] != "sha256:" + library.digest(path):
         raise ValueError("the size or SHA-256 of the proof archive differs from GitHub's")
 
@@ -130,7 +134,7 @@ def get(target, loads):
                 earlier.tell(f"Found {total} steps from run {made['id']} at {made['head_sha']}. Setting aside {count} to recheck.")
                 proofs.rename(where)
             return
-    except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, zlib.error) as why:
+    except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:
         earlier.tell(f"Could not use the earlier proofs. {why}")
     where.mkdir()
     earlier.tell("Checking all target proofs from scratch.")
@@ -187,15 +191,16 @@ def compare(target, loads, tested):
     if not made:
         raise ValueError("found no fresh proofs")
     if fresh:
-        pack(name(target, loads), made)
+        pack(target, loads, made)
 
 
-def pack(key, made):
+def pack(target, loads, made):
     """Stage only the files this job made. A partial copy must never be uploaded."""
     try:
         if sum(entry.stat().st_size for entry in made.values()) > LIMIT - ZIP_RESERVE:
             earlier.tell("Skipping the oversized proof archive.")
             return
+        key = name(target, loads)
         folder = RATTLE / FOLDER
         folder.mkdir()
         for filename, entry in made.items():

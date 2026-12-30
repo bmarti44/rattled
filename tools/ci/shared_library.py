@@ -256,7 +256,7 @@ def compare(folder):
             times += 1
     # Check completeness after looking at all the available reports, including ones from failed test jobs.
     if errors:
-        raise errors[0]
+        raise maker_error or errors[0]
     [results] = folder.glob(f"results-{MAKER}-of-*.json")
     count = int(results.stem.rsplit("-", 1)[1])
     for part in range(1, count + 1):
