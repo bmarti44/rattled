@@ -24,12 +24,16 @@ def check(mode):
     expected = []
     if mode == "take":
         expected = [(label, "RattleTake") for label in (CORE, CORE, CORE, CORE + ".tests", *LOGIC)]
-    elif mode in ("record", "keep", "share"):
+    elif mode in ("record", "keep", "share", "compiler+share"):
         expected = [(CORE, "Rattle" + kind) for kind in ("Contracts", "Theorem", "Typing")]
         expected.append((CORE + ".tests", "RattleTheorem"))
         expected.extend((label, "RattleLogic") for label in LOGIC)
     if mode == "keep":
         expected.append((LARGE, "RattleTheorem"))
+    if mode in ("compiler", "compiler+share"):
+        # The test and verdict targets may keep a theorem. The verdict itself still has to run.
+        for label in (LARGE, LARGE + ".tests", LARGE + "_verdict", "//compiler/base/memo:memo"):
+            expected.append((label, "RattleTheorem"))
     if mode == "targets":
         # Even a rule whose name ends in _verdict may have contracts and a theorem. Its verdict must run.
         libraries = [CORE, LARGE, "//compiler/base/memo:memo"]
@@ -49,5 +53,5 @@ if __name__ == "__main__":
     )
     if not missing.returncode or "--compress requires zstd" not in missing.stderr:
         sys.exit("error: a compressed proof step must report a missing zstd")
-    for choice in ("off", "keep", "record", "take", "share", "targets"):
+    for choice in ("off", "keep", "record", "take", "share", "targets", "compiler", "compiler+share"):
         check(choice)
