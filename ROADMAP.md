@@ -27,7 +27,7 @@ Work can overlap. Publish each version after its predecessor. [Phase evidence](#
 | [1.0](#phase-11-proof-that-it-is-ready-for-production-release-10) | Production within the stated scope | Close all [nine conditions](#what-10-means), including outstanding Phase 6 checks. |
 | [1.1 through 1.5, then 2.0](docs/VERSION_2.md#the-phases) | Effects, contracts, generated tests, services, updates, then new defaults | After 1.0, Phase 12 settles the design. Phases 13 to 16 deliver the opt-in features. Phase 17 tests migration and makes the new defaults standard. |
 
-**Work being tried for later releases.** The [branch proof caches](docs/WORKING.md#fast), independent ARM64 release rechecks, comparison with Sail and broader ordered-load tests have separate trials. The trial results below cannot qualify a release. Follow the workflows on the frozen commit, including every required recheck there. The withdrawn candidate predates the two ARM64 release rechecks.
+**Evidence for 0.3.** The [branch proof caches](docs/WORKING.md#fast) speed up development. The release workflow requires fresh proofs and [independent rechecks](rattle/bootstrap/recheck/README.md#programs-for-macos-and-arm64-linux) of the small compiler and `cat` with plain loads for both ARM64 targets. The withdrawn candidate predates these two rechecks. Trials of the caches, the comparison with Sail and the ordered-load tests below cannot qualify a release. Run every required check on the frozen commit.
 
 ## What 1.0 means
 
