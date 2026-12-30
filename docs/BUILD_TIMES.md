@@ -156,16 +156,19 @@ In those 21-part runs, even subtracting the measured time for contracts, typing 
 
 **Time waiting for a runner.** Follow the compiler, the last part and the final result in the two runs above. From each job's creation to its start those three waits added up to 14 min 40 s and 20 min 27 s. In a [repeat during the release checks](https://github.com/bmarti44/rattled/actions/runs/52729479256) on December 30, twelve parts were still queued after 163 minutes. That wait overlaps work in other jobs. Record both the waits and the work before attributing improvements to a cache.
 
-In two later 21-part runs, part 2 checked the whole compiler and finished last. The wait starts when GitHub created that job. Its run time includes setup and uploads. The last column covers the entire workflow, starting at dispatch and including the final job.
+In two later 21-part runs, part 2 checked the whole compiler and was the last numbered job to finish. The other jobs ran alongside it. These four consecutive intervals add up to the time from dispatch to the final result.
 
-| Branch run | Part 2 wait | Part 2 run time | All tests |
-|---|---:|---:|---:|
-| [ARM64 test repair](https://github.com/bmarti44/rattled/actions/runs/52761602609) | 64 min 40 s | 138 min 23 s | 3 h 41 min 13 s |
-| [Inference repair](https://github.com/bmarti44/rattled/actions/runs/52768169404) | 75 min 39 s | 145 min 02 s | 3 h 48 min 46 s |
+| Elapsed (h:mm:ss) | [ARM64 test repair](https://github.com/bmarti44/rattled/actions/runs/52761602609) | [Inference repair](https://github.com/bmarti44/rattled/actions/runs/52768169404) |
+|---|---:|---:|
+| Dispatch to creation of part 2 | 0:08:32 | 0:07:40 |
+| Part 2 waiting for a runner | 1:04:40 | 1:15:39 |
+| Part 2 running | 2:18:23 | 2:25:02 |
+| Part 2 finished to final result | 0:09:38 | 0:00:25 |
+| **All tests** | **3:41:13** | **3:48:46** |
 
 For the inference repair, the 21 parts reported 52.5 processor-hours in Bazel actions, 28.2 of them in theorem actions. In [part 2](https://github.com/bmarti44/rattled/actions/runs/52768169404/job/163330411153), 21,778 of 27,795 processor-seconds went to theorems.
 
-**What if the theorems took no time?** Part 2 on its own would still need about 27 min 21 s and 28 min 37 s respectively, even with perfect use of its four cores. Here are the processor-seconds outside the 226 theorem actions in each job.
+**Inside part 2.** For the inference repair, the 226 theorem actions used the equivalent of about 91 minutes on four fully occupied cores. The work below accounts for another 28 min 37 s at that rate. Both estimates describe work within the 2 h 25 min 02 s job. The difference includes time when fewer than four cores were busy and steps with no processor measurements.
 
 | Work in part 2 | ARM64 test repair | Inference repair |
 |---|---:|---:|
@@ -397,6 +400,8 @@ Elapsed time fell in both pairs. Other builds ran alongside these checks and the
 We also tried [seven library answers](https://github.com/bmarti44/rattled/commit/2a806c026ad4b39a9990f097d856e9f85dd28c6f) on the same Mac with one worker. The selection covered three functions, including the loops that convert byte slices to lower and upper case. It kept all 72 required obligations. Both runs checked 93,920 declarations afresh. Compared with [the first direct answers](https://github.com/bmarti44/rattled/blob/39a2c490669774baf7a179410f4efb780ef5367e/rattle/library/std/proofs/Text/ByRules.antt), using the length of the remaining slice explicitly reduced elaboration of the two loop proofs from 1,973,755 steps to 4,266 and from 1.439 s to 0.002 s. The other five answers took the same number of steps. Under different loads the whole commands took 222 s with the first answers and 301 s with the shorter ones. Replacing the lower case loop proof with a value of type `Unit` caused one error at that answer.
 
 ### How much did direct answers save on Linux?
+
+This separate benchmark built the proofs of three crates and their tests, six theorem actions in all. With prerequisites, it took 24 min 45 s before the edits and 23 min 39 s after them. The [full runs above](#the-full-run-and-the-merge-check) predate the edits. We have yet to measure their effect on a full run.
 
 [Two builds on one Xeon Platinum 8573C](https://github.com/bmarti44/rattled/actions/runs/52836499962) used the same four processors and the same compiler. We ran the [edited proofs](https://github.com/bmarti44/rattled/commit/8e1605049837f87a47af3bd532b607f7cf37d32e) first, then restored the 71 changed proof files from [the earlier commit](https://github.com/bmarti44/rattled/commit/6528550c5361a4780b53f854d0d0c274720cdc03). Each build had a new Bazel output directory. The [script](https://github.com/bmarti44/rattled/blob/ecd46186e34c0f0f8ccb1cf205317bdbe2223bcd/trial/job.sh) asked for `own_proofs` with `--define=checked=off --define=proof_times=off`. The Bazel profiles show a fresh subprocess for each theorem, including the three test theorems that wrote empty markers.
 
