@@ -85,6 +85,10 @@ echo "$(cat layout):$2"
 [[ $WORK = "$TMPDIR/"* ]]
 mkdir "$WORK"
 echo "$WORK" >> "$LOCATIONS"
+mkdir "$WORK/part.cache"
+touch "$WORK/part.cache/answer.oantt"
+chmod 555 "$WORK/part.cache"
+ln -s "$LINKED" "$WORK/linked"
 """
         script(
             here / "by-compiler/compiler.sh",
@@ -117,6 +121,8 @@ cp "$SAME_AS" "$3"
             env={
                 **os.environ,
                 "PATH": f"{self.root}:{os.environ['PATH']}",
+                "TMPDIR": str(self.root),
+                "LINKED": str(self.root / "linked"),
                 "WORK": str(self.root),
                 "LOCATIONS": str(self.root / "locations"),
             },
@@ -125,6 +131,9 @@ cp "$SAME_AS" "$3"
         )
 
     def test_each_target_needs_its_own_proofs_and_matching_program(self):
+        linked = self.root / "linked"
+        linked.mkdir(mode=0o555)
+        self.addCleanup(linked.chmod, 0o755)
         for target in ("aarch64-macos", "aarch64-linux"):
             for name in ("verified", "cat"):
                 files = {f"{i}-{part}": f"{target}:{name}:{part}" for i, part in enumerate(("theorem", "verdict"))}
@@ -137,7 +146,8 @@ cp "$SAME_AS" "$3"
             self.assertEqual(made.read_bytes(), program.read_bytes())
             locations = (self.root / "locations").read_text().splitlines()[-2:]
             self.assertEqual(len(set(locations)), 2)
-            self.assertFalse(any(Path(location).exists() for location in locations))
+            self.assertFalse(any(Path(location).parent.exists() for location in locations))
+            self.assertEqual(linked.stat().st_mode & 0o200, 0)
             digest = hashlib.sha256(program.read_bytes()).hexdigest()
             compiler = hashlib.sha256(f"verified {target}\n".encode()).hexdigest()
             expected = f"ARM64 recheck {target} commit {self.commit} verified {compiler} cat {digest}\n"
