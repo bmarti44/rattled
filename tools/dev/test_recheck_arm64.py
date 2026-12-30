@@ -133,7 +133,6 @@ cp "$SAME_AS" "$3"
             self.assertIn(expected, done.stdout)
             self.assertEqual((made.parent / "record").read_text(), expected)
             made.unlink()
-            (made.parent / "record").unlink()
             write(program, "different\n")
             mismatch = self.check(target)
             self.assertNotEqual(mismatch.returncode, 0)

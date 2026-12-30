@@ -32,6 +32,7 @@ import sys
 import tempfile
 import traceback
 import zipfile
+import zlib
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
@@ -123,9 +124,32 @@ class GitHub:
         pages = json.loads(self.bytes(path, "--paginate", "--slurp"))
         return [one for page in pages for one in (page[key] if key else page)]
 
-    def log(self, run):
-        with zipfile.ZipFile(io.BytesIO(self.bytes(f"actions/runs/{run}/logs"))) as file:
+    def log(self, run, attempt=None):
+        which = f"/attempts/{attempt}" if attempt else ""
+        with zipfile.ZipFile(io.BytesIO(self.bytes(f"actions/runs/{run}{which}/logs"))) as file:
             return "\n".join(file.read(name).decode(errors="replace") for name in file.namelist())
+
+
+def only_draft_again(first, latest):
+    """GitHub gives a carried job a new id and attempt number but keeps its start and end times."""
+
+    def work(jobs):
+        return Counter(
+            (job["name"], "skipped", None, None)
+            if job["conclusion"] == "skipped"
+            else (job["name"], job["conclusion"], job.get("started_at"), job.get("completed_at"))
+            for job in jobs
+            if job["name"] != "draft"
+        )
+
+    before = work(first)
+    return (
+        [job["conclusion"] for job in first if job["name"] == "draft"] in (["failure"], ["cancelled"], ["timed_out"])
+        and [job["conclusion"] for job in latest if job["name"] == "draft"] == ["success"]
+        and bool(before)
+        and before == work(latest)
+        and all(status == "skipped" or (status == "success" and start and end) for _, status, start, end in before)
+    )
 
 
 class Run:
@@ -138,7 +162,7 @@ class Run:
         self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
         self.wrong, self.archives, self.offline, self.fresh = [], {}, set(), set()
         self.mac_verdict, self.ordered, self.whole = set(), set(), set()
-        self.arm_recheck, self.arm_files = set(), []
+        self.arm_recheck, self.arm_files, self.log_attempts = set(), [], []
         self.proof_checks = []
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
@@ -216,6 +240,14 @@ class Run:
                     return
         try:
             log = github.log(number)
+            self.log_attempts.append(self.attempt)
+            # A retry's log omits the jobs that passed before. Recover the release hashes only if the builds,
+            # rechecks and tests are exactly the ones from the first attempt. Keep any conflicting hashes too.
+            if self.file == "release.yml" and self.attempt > 1:
+                first = github.all(f"actions/runs/{number}/attempts/1/jobs", "jobs")
+                if only_draft_again(first, jobs):
+                    log += "\n" + github.log(number, 1)
+                    self.log_attempts.insert(0, 1)
         except Gone:
             self.wrong.append(f"{self.name} has no log any more")
             return
@@ -244,7 +276,7 @@ class Run:
                 record = f"ARM64 recheck {target} commit {commit} verified {verified} cat {program}\n"
                 if archive.read("record") == record.encode():
                     self.arm_files.append({"target": target, "commit": commit, "verified": verified, "cat": program})
-        except (Gone, zipfile.BadZipFile):
+        except (Gone, zipfile.BadZipFile, zlib.error, EOFError):
             return  # Condition 4 requires an exact record from each job.
 
     def download(self, name):
@@ -304,6 +336,7 @@ class Report:
                 kept["mac_verdict"] = sorted(run.mac_verdict)
                 kept["arm_recheck"] = sorted(run.arm_recheck)
                 kept["arm_files"] = run.arm_files
+                kept["log_attempts"] = run.log_attempts
                 kept["ordered"] = sorted(run.ordered)
                 kept["whole"] = sorted(run.whole)
             (run.folder / "run.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
