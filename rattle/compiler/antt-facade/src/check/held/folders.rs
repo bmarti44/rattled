@@ -34,7 +34,7 @@ pub(super) struct Folders {
 }
 
 /// `PATH.session-PROCESS-` begins the name.
-fn beside(output: &Path, more: &str) -> PathBuf {
+pub(super) fn beside(output: &Path, more: &str) -> PathBuf {
     let mut name = output.as_os_str().to_owned();
     name.push(more);
     name.into()
