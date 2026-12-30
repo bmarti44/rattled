@@ -68,10 +68,11 @@ pub(super) fn paths(output: &Path) -> Result<(Option<PathBuf>, PathBuf)> {
     let own = if let Some(base) = &base { base.join(own) } else { own };
     // Ask about the list both before and after the cache moves. A long basename is shortened only in the private folder.
     let private = own.join(format!("step-{}", super::MOST_STEPS)).join(CACHE);
-    for folder in [private, beside(output, ".cache")] {
-        folder.join(LIST).try_exists().map_err(|why| {
-            Error::new(why.kind(), format!("can't check the session folder beside {}: {why}", output.display()))
-        })?;
+    for (what, folder) in [("session folder", private), ("published cache", beside(output, ".cache"))] {
+        folder
+            .join(LIST)
+            .try_exists()
+            .map_err(|why| Error::new(why.kind(), format!("can't check the {what} at {}: {why}", folder.display())))?;
     }
     Ok((base, own))
 }
@@ -338,15 +339,17 @@ mod tests {
             assert_eq!(paths(&output).unwrap_err().kind(), ErrorKind::InvalidFilename);
         }
         let base = std::env::current_dir().unwrap();
-        let relative = PathBuf::from(format!("{}out", "./".repeat((LIMIT - base.as_os_str().len() - 55) / 2)));
+        let extra = LIMIT.saturating_sub(base.as_os_str().len() + 55);
+        let relative = PathBuf::from(format!("{}out", "./".repeat(extra / 2)));
         assert_eq!(paths(&relative).unwrap_err().kind(), ErrorKind::InvalidFilename);
     }
 
     #[test]
     fn a_published_cache_must_still_have_room_for_each_file() {
         let root = std::env::temp_dir().join(format!("held-{:016x}", RandomState::new().hash_one(std::process::id())));
+        let extra = LIMIT.checked_sub(root.as_os_str().len() + 240 + 32).expect("need a shorter temporary directory");
+        let lead = "./".repeat(extra / 2);
         fs::create_dir(&root).unwrap();
-        let lead = "./".repeat((LIMIT - root.as_os_str().len() - 240 - 32) / 2);
         let output = root.join(format!("{lead}{}", "a".repeat(240)));
         let folders = Folders::beside(output.to_str().unwrap(), true).unwrap();
         let step = folders.for_step(1).unwrap();

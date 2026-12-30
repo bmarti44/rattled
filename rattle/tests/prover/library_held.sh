@@ -200,6 +200,11 @@ refused '`--holds-library` or `--tests`, and not both' --incremental --holds-lib
 refused '`--holds-library` or `--if-io-tests`, and not both' --incremental --holds-library --if-io-tests "$work/interface"
 refused '`--misplace` takes only `new:NAME`' --incremental --holds-library --misplace kept:sure
 
+echo previous > "$work/old.theorem.cache"
+refused "can't check the published cache at $work/old.theorem.cache" --incremental --holds-library
+[[ $(< "$work/old.theorem.cache") == previous ]] || wrong "removed a file in the way of the cache"
+rm "$work/old.theorem.cache"
+
 # Let the lists fit, but leave no room for the session's own folder. The limit counts bytes.
 long_output() {
   local LC_ALL=C limit spaces suffix
