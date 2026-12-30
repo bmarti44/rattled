@@ -1,35 +1,14 @@
-# Compare Blood 0.0.26 with two Linux builds of the same Rattled trial, on one machine.
-# Blood's compiler is outside code. So this job has no secrets, a token that can only read, and a checkout without that
-# token. Blood is held to two hashes, and both sides run as a user of their own, who has no network, no way to sudo, an
-# empty environment and no right to look into the runner's home. Nothing that this user can write is run or uploaded
-# afterwards.
-
+# By the Rattled project. Compare session sizes for the compiler of trial 107.
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: Rounds, edits in a round, and the sizes in lines. One with a plus is halved until it fits. "claim" is Blood's own repository.
-        default: "3 5 1000"
-
 permissions:
-  contents: read
   actions: read
-
-defaults:
-  run:
-    shell: bash
-
+  contents: read
 jobs:
   race:
     runs-on: ubuntu-24.04
-    timeout-minutes: 355
-    env:
-      BLOOD_COMMIT: 5e39bf1df33b6f948a10ad29dc8060682bf0233d
-      BLOOD_VERSION: 0.0.26
-      BLOOD_INSTALLER: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
-      BLOOD_ARCHIVE: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+    timeout-minutes: 90
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,34 +36,13 @@ jobs:
           ~/.local/bin/rattle --version
           rm -r packed-1 packed-2 for-linux-1 for-linux-2
 
-      - name: Get Blood's release, and hold it to its hashes
+      - name: Prepare the isolated benchmark
         run: |
-          sudo install -d -o "$USER" /opt/race /opt/race/blood
-          cd /opt/race/blood
-          archive=blood-$BLOOD_VERSION-linux-x86_64.tar.gz
-          get() { curl -fsSL --proto '=https' --retry 3 --max-time 300 -o "$1" "$2"; }
-          get install.sh "https://raw.githubusercontent.com/anomalyco/blood/$BLOOD_COMMIT/tools/install/install.sh"
-          get "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
-          echo "$BLOOD_ARCHIVE  $archive" > SHA256SUMS.txt
-          echo "$BLOOD_INSTALLER  install.sh" | sha256sum --check --strict - SHA256SUMS.txt
-
-      - name: Get Blood's sources of that release, for the row on what it says of itself
-        if: contains(inputs.target, 'claim')
-        run: |
-          git init -q /opt/race/own
-          cd /opt/race/own
-          # Nothing of theirs may start here: no hook, no filter.
-          git fetch -q --depth 1 https://github.com/anomalyco/blood "$BLOOD_COMMIT"
-          git -c core.hooksPath=/dev/null -c filter.lfs.smudge= -c filter.lfs.process= -c filter.lfs.required=false checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$BLOOD_COMMIT"
-          rm -rf .git
-
-      - name: Make the user who runs both, and give each side its files
-        run: |
+          sudo install -d -o "$USER" /opt/race
           sudo useradd --create-home --shell /bin/bash racer
           sudo chmod 750 "$HOME"
           mv "$(realpath ~/.local/share/rattled/current)" /opt/race/rattled
-          cp trial/race.py /opt/race/
+          cp trial/memory-pair.py trial/race.py /opt/race/
           sudo chown -R root:root /opt/race
           sudo chmod -R a+rX,go-w /opt/race
           lscpu | grep -E 'Model name|^CPU\(s\)'
@@ -92,12 +50,8 @@ jobs:
           df -h /
           clang --version | head -1
 
-      - name: Race
-        env:
-          TARGET: ${{ inputs.target }}
+      - name: Repeat the edits with each memory budget
         run: |
-          # As in projects.yml: a service of its own user, who can write only to its home. The limit on memory leaves enough
-          # for GitHub's agent, and ends only the process that reaches it. Nothing swaps, since that would be another race.
           racer() {
             sudo systemd-run --quiet --wait --pipe --collect --unit=racer --uid=racer --working-directory=/opt/race \
               --property=MemoryMax=14G --property=MemorySwapMax=0 --property=OOMPolicy=continue \
@@ -106,37 +60,5 @@ jobs:
               --property=TemporaryFileSystem=/dev/shm:mode=1777 --property=ReadOnlyPaths=/run --property=KillSignal=SIGKILL \
               /usr/bin/env -i HOME=/home/racer PATH=/usr/bin:/bin LANG=C.UTF-8 "$@"
           }
-          # What the two programs say can't be a command for GitHub.
           echo "::stop-commands::$(uuidgen)"
-          racer sh -ec 'id
-            if sudo -n true 2> /dev/null; then echo "it has sudo"; exit 1; fi
-            if ls /home/runner 2> /dev/null; then echo "it can look into the home of the runner"; exit 1; fi
-            if curl -s --max-time 5 https://github.com > /dev/null; then echo "it has a network"; exit 1; fi
-            if touch /opt/race/it 2> /dev/null; then echo "it can write beside its home"; exit 1; fi
-            echo "no sudo, no way into the home of the runner, no network, and only its own home to write to"'
-          racer sh blood/install.sh --version "$BLOOD_VERSION" \
-            --archive "/opt/race/blood/blood-$BLOOD_VERSION-linux-x86_64.tar.gz" --checksums /opt/race/blood/SHA256SUMS.txt
-
-          read -ra target <<< "$TARGET"
-          once=1 failed=
-          for lines in "${target[@]:2}"; do
-            if [ "$lines" = claim ]; then
-              echo "==================== one line in Blood's own repository"
-              racer CLAIM=/opt/race/own LIMIT=900 python3 -I -u race.py /opt/race/rattled/rattle /home/racer/.blood/bin/blood \
-                /home/racer/race 0 "${target[@]:0:2}" || failed=1
-              continue
-            fi
-            while true; do
-              echo "==================== $lines lines"
-              status=0
-              racer ONCE=$once LIMIT=1200 python3 -I -u race.py /opt/race/rattled/rattle /home/racer/.blood/bin/blood \
-                /home/racer/race "${lines%+}" "${target[@]:0:2}" || status=$?
-              once=0
-              # A size with a plus is the largest. It's halved until both sides can build it.
-              [[ $status = 3 && $lines = *+ && ${lines%+} -gt 200000 ]] || break
-              lines=$((${lines%+} / 2))+
-            done
-            [ $status = 0 ] || failed=1
-          done
-          sudo dmesg | grep -i 'out of memory' || true
-          exit ${failed:-0}
+          racer LIMIT=600 python3 -I -u memory-pair.py /opt/race/rattled/rattle /dev/null /home/racer/race 3600000 1 5
