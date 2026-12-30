@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/ci/tests.py puts each target into one part and records each failure. ./dev test shows the first."""
+"""tools/ci/tests.py divides the tests over the machines and records each failure. ./dev test shows the first."""
 
 import contextlib
 import importlib
@@ -80,6 +80,54 @@ class OnGithub(unittest.TestCase):
             self.assertEqual(sorted(chain(*found)), sorted(weights))
             self.assertEqual([part for part in found if len(part) == 1], [[test] for test in upstream.LONG])
             self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
+
+    def test_two_machines_share_variants_and_run_all_other_targets_once(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.log.parent)
+        rules = dict.fromkeys((*upstream.COMPILERS, *upstream.LONG, *(f"//p{i}:test" for i in range(60))), rule("_run_test"))
+        users = {compiler: {compiler} for compiler in upstream.COMPILERS}
+        variants, other = upstream.VARIANTS, upstream.OTHER_MODULE
+        runs = []
+
+        def bazel(command, **_):
+            labels = Path("targets").read_text().split()
+            runs.append((labels, [word for word in command if word.startswith("--test_env=VARIANTS=")]))
+            Path("events.json").write_text("\n".join(json.dumps(summary(label)) for label in labels))
+            return mock.Mock(returncode=0)
+
+        with (
+            mock.patch.multiple(upstream, all_targets=lambda _: rules, features=set, users=lambda _: users),
+            mock.patch.object(upstream.subprocess, "run", bazel),
+            mock.patch.object(upstream.proof_costs, "Watch", return_value=None),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            for part in range(1, 22):
+                self.assertFalse(upstream.main(str(part), "21"))
+        self.assertEqual(sorted(chain.from_iterable(labels for labels, _ in runs)), sorted([*rules, variants]))
+        self.assertEqual(
+            [(labels, options) for labels, options in runs if options],
+            [([variants], ["--test_env=VARIANTS=1/2"]), ([other, variants], ["--test_env=VARIANTS=2/2"])],
+        )
+        found, whole = upstream.gathered(".")
+        self.assertTrue(whole)
+        self.assertEqual(found.keys(), rules.keys())
+        self.main(variants)
+        self.assertFalse(any(word.startswith("--test_env=VARIANTS=") for word in self.ran.call_args[0][0]))
+
+    def test_both_halves_of_variants_must_run_and_pass(self):
+        variants = upstream.VARIANTS
+        for first, second in (("FAILED", "PASSED"), ("PASSED", "FAILED")):
+            for group in ("1/2", "2/2", None):
+                one = {variants: {"status": first, "variants": "1/2"}}
+                two = {upstream.OTHER_MODULE: {"status": "PASSED"}}
+                if group:
+                    two[variants] = {"status": second, "variants": group}
+                for part, result in enumerate((one, two), 1):
+                    (self.log.parent / f"results-{part}-of-2.json").write_text(json.dumps(result))
+                found, whole = upstream.gathered(self.log.parent)
+                self.assertEqual(whole, group == "2/2")
+                if whole:
+                    self.assertEqual(found[variants]["status"], "FAILED")
 
     def test_one_bazel_with_everything_misses_no_target(self):
         self.addCleanup(os.chdir, os.getcwd())

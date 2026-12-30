@@ -34,9 +34,14 @@ WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
 # But some are a part of their own: each of these tests runs for up to an hour with nothing beside it, and to prove a whole
 # compiler takes one of GitHub's machines two hours and 71 GB of disk.
 COMPILERS = tuple(f"//compiler/cli/{name}:{name}" for name in ("bootstrap", "rattle", "verified"))
+VARIANTS = "//tests/programs:variants_test"
+OTHER_MODULE = "//tests/verdict:other_module_test"
 LONG = (
-    "//tests/programs:variants_test",
-    *(f"//tests/verdict:{name}_test" for name in ("command", "first_program", "other_module", "programs")),
+    VARIANTS,
+    "//tests/verdict:command_test",
+    "//tests/verdict:first_program_test",
+    OTHER_MODULE,
+    "//tests/verdict:programs_test",
 )
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
@@ -176,6 +181,18 @@ def part_of(weights, alone, part, parts):
     return chosen
 
 
+def share_variants(labels):
+    """Divide the longest test as ARM64 Linux does. In run 52660170513 it took 136 minutes, other_module just five.
+
+    Each has a part of its own. Only variants.sh reads VARIANTS. Its two halves use the same list of programs.
+    """
+    if labels == [VARIANTS]:
+        return labels, "1/2"
+    if labels == [OTHER_MODULE]:
+        return [OTHER_MODULE, VARIANTS], "2/2"
+    return labels, ""
+
+
 def results(events, targets, ended):
     """The status of each target, from Bazel's file of events, and each build that failed.
 
@@ -277,6 +294,11 @@ def gathered(folder):
     files = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("results-*-of-*.json")}
     parts = max((int(name.rpartition("-")[2]) for name in files), default=0)
     whole = parts and all(files.get(f"results-{part}-of-{parts}") for part in range(1, parts + 1))
+    # Earlier runs and a single large machine have one result for the whole test. When two parts share it, require
+    # both halves before reporting one result for the target. The worse of the two still counts below.
+    halves = [part[VARIANTS].get("variants") for part in files.values() if VARIANTS in part]
+    if len(halves) > 1 or any(halves):
+        whole = whole and Counter(halves) == {"1/2": 1, "2/2": 1}
     # The last word counts: a failure before a pass, one with a log before one without, and either before no run.
     found = [each for part in files.values() for each in part.items()]
     found.sort(key=lambda each: (each[1]["status"] != NOT_RUN, not is_good(each[1]), bool(each[1].get("log"))))
@@ -338,6 +360,7 @@ def main(part, parts, *words):
     if not named and (gone := {*COMPILERS, *LONG} - rules.keys()):
         return f"error: {min(gone)} is no target any more\n  Correct COMPILERS or LONG in tools/ci/tests.py"
     is_first, is_whole = part == "first", not named and parts in (1, "1")
+    variants = ""
     if is_first:
         import before_a_merge  # which imports this
 
@@ -345,6 +368,10 @@ def main(part, parts, *words):
     else:
         needed = {} if named or is_whole else users(rules.keys())  # these queries go over all targets
         chosen, how = rules if named else part_of(weights, apart(needed, int(parts)), int(part), int(parts)), ()
+        if not named and not is_whole:
+            chosen, variants = share_variants(chosen)
+            if variants:
+                options.append(f"--test_env=VARIANTS={variants}")
     targets = {label: hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
         lacks = f"error: this machine has no AVX-512, which {next(it for it in targets if targets[it] == NOT_RUN)} needs"
@@ -386,6 +413,8 @@ def main(part, parts, *words):
         watch = None
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
+    if variants:
+        found[VARIANTS]["variants"] = variants
     Path("first.json" if is_first else f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = before_a_merge.said(found, json.loads(Path(before_a_merge.LATER).read_text())) if is_first else report(found)
     lines[0] += "".join(f", with {option}" for option in options)
