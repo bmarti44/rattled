@@ -2094,10 +2094,10 @@ impl Tree {
         }
         // After the graph has taken a text, its header can still be among
         // the reads below. A plug-in may state one without either record.
+        let read =
+            std::collections::BTreeSet::from_iter(self.read.iter().map(|header| &header.name));
         if self.headers.sorted().any(|(name, _)| {
-            !has_body(name)
-                && !self.texts.contains_key(name)
-                && !self.read.iter().any(|header| header.name == *name)
+            !has_body(name) && !self.texts.contains_key(name) && !read.contains(name)
         }) {
             return false;
         }
