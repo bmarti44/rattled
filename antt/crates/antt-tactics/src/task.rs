@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 
 //! A task into a machine of its own, and the answer out of it.
 
@@ -160,7 +161,10 @@ impl Tactics<'_> {
             left_out: &left_out,
         };
         let row = if tried { around.row() } else { None };
+        let mut cycle = antt_refiner::trace_trial::Span::begin("initial",row.unwrap_or(0),0,0,
+            call.2,&code.0.name,u32::from(run.advice) + 2*u32::from(run.raised));
         let mut said = self.once(call, code, (task, row, run), (around, &moved));
+        cycle.answer(&said);
         let looked = |no: &c::No| no.looked && no.code != TOO_DEEP;
         if let Said::No(no) = &said.said
             && (looked(no) || left_out.get())
@@ -172,7 +176,10 @@ impl Tactics<'_> {
             (run.second, run.raised) = (true, looked(no));
             // (each run has the limit to itself)
             around.advice_took(said.steps);
+            let mut cycle = antt_refiner::trace_trial::Span::begin("second",row.unwrap_or(0),0,0,
+                call.2,&code.0.name,u32::from(run.advice) + 2*u32::from(run.raised));
             let again = self.once(call, code, (task, None, run), (around, &moved));
+            cycle.answer(&again);
             let first = std::mem::replace(&mut said, again);
             // (if the last tries don't serve, the first refusal stands: it tells of the steps that were asked for)
             if !(run.raised || moved.get()) && matches!(said.said, Said::No(_)) {
@@ -186,7 +193,10 @@ impl Tactics<'_> {
             && !moved.get()
         {
             (run.advice, run.refused) = (true, true);
+            let mut cycle = antt_refiner::trace_trial::Span::begin("advice",row.unwrap_or(0),0,0,
+                call.2,&code.0.name,u32::from(run.advice) + 2*u32::from(run.raised));
             let advised = self.once(call, code, (task, None, run), (around, &moved));
+            cycle.answer(&advised);
             around.advice_took(advised.steps);
             said = said.with_the_words_of(advised);
         }

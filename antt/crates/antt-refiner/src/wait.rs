@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 
 //! What waits, and what wakes it: problems, the runs that they guard, stand-ins, trials and the horizon.
 
@@ -1614,13 +1615,17 @@ impl El<'_, '_> {
         speaks: Speaks,
         go: impl FnOnce(&mut El<'_, '_>, When) -> Res<Out> + 'static,
     ) -> Res<Out> {
+        let mut timeline = crate::trace_trial::Span::begin("waiting",0,0,0,at,"wait",0);
         let Some(on) = self.open_in(&until) else {
+            timeline.finish("immediate",0);
             return go(self, When::Ready);
         };
         let (b, out) = self.stand_in(cx, ty, at);
         let unread = self.reads() == Reads::Nothing;
         let text = (self.told.in_hand).filter(|_| self.ambient(cx).compared > 0);
+        timeline.phase("deferred");
         let go = Box::new(move |el: &mut El<'_, '_>, when| {
+            timeline.finish(if when==When::Ready {"resumed"} else {"last"},0);
             let before = text.and_then(|e| Some((e, el.open_before_a_late_text(cx, e)?)));
             let out = go(el, when)?;
             before.map_or(Ok(()), |(e, it)| el.no_subject_has_left(cx, e, it))?;
