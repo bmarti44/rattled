@@ -446,11 +446,14 @@ class TargetProofs(unittest.TestCase):
     def test_each_key_is_due_three_times_before_expiry_even_if_some_other_runs_are_trials(self):
         for count in (1, 5, 31, 32, 33, 80, 322):
             names = [f"{i:064x}.tar" for i in range(count)]
-            due = {name: 0 for name in names}
-            for number in range(173, 205):
-                for key in proofs.sampled(names, f"{number:040x}", number):
-                    due[key] += 1
-            self.assertGreaterEqual(min(due.values()), 3)
+            # Assign each visit its run, independently of the commit's extra choices.
+            visits = [[] for _ in range(32)]
+            for i, key in enumerate(names * 3, start=1):
+                visits[(32 * i - 1) // (3 * count)].append(key)
+            for start in (1, 32, 173):
+                for number in range(start, start + 32):
+                    sample = proofs.sampled(names, f"{number:040x}", number)
+                    self.assertTrue(set(visits[(number - 1) % 32]) <= sample, (count, number))
 
     def test_the_rotation_withholds_each_key_from_the_actual_archive(self):
         path = Path("copy.zip")
