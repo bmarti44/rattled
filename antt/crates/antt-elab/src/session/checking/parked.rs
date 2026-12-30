@@ -770,7 +770,10 @@ impl DepModule {
         // A part has no text. Its interface is compared by sum in takes.
         // A new text would take precedence over the part in a fresh check.
         if self.is_part() {
-            return after.plugins().lack(name) && after.read(name).is_err();
+            return after.plugins().lack(name)
+                && !after.wants_its_text(name)
+                && after.read(name).is_err()
+                && before.children_given(name) == after.children_given(name);
         }
         let Ok(new) = after.read(name) else {
             return false;
@@ -785,13 +788,93 @@ impl DepModule {
         {
             return false;
         }
-        let (was, now) = (before.mounts(name), after.mounts(name));
-        was.top == now.top
-            && was.children == now.children
-            && was.of == now.of
-            && before.may_begin_with(name) == after.may_begin_with(name)
+        let roots = before.may_begin_with(name);
+        roots == after.may_begin_with(name)
+            && same_mounts(
+                name,
+                &before.mounts(name),
+                &after.mounts(name),
+                roots.as_deref(),
+            )
             && before.children_given(name) == after.children_given(name)
     }
+}
+
+/// The table of child mounts is shared by the whole project, including the
+/// library that is only being handed to the checker now. Follow the mounts
+/// from the roots that the loaded module can name, even through other mounts.
+fn same_mounts(
+    name: &str,
+    was: &antt_text::show::Mounts,
+    now: &antt_text::show::Mounts,
+    roots: Option<&[String]>,
+) -> bool {
+    use antt_text::show::first_name;
+
+    // ProjectModules returns the empty default until there is a mount
+    // anywhere in the project. The folder is still the same library.
+    let owner = first_name(name);
+    let from = if was.of.is_empty() { owner } else { &was.of };
+    let to = if now.of.is_empty() { owner } else { &now.of };
+    if from != to || was.top != now.top {
+        return false;
+    }
+    if was.children == now.children {
+        return true;
+    }
+    let Some(roots) = roots else { return false };
+    let mut seen = std::collections::BTreeSet::from_iter(roots.iter().map(String::as_str));
+    seen.insert(from);
+    seen.extend(was.top.iter().map(|(_, lib)| lib.as_str()));
+    loop {
+        let old = seen.len();
+        for (child, lib) in was.children.iter() {
+            if seen.contains(first_name(child)) {
+                seen.insert(lib);
+            }
+        }
+        if old == seen.len() {
+            break;
+        }
+    }
+    let reachable = |pair: &&(String, String)| seen.contains(first_name(&pair.0));
+    was.children
+        .iter()
+        .filter(reachable)
+        .eq(now.children.iter().filter(reachable))
+}
+
+#[test]
+fn only_a_mount_the_import_can_reach_matters() {
+    use antt_text::show::Mounts;
+    let mounts = |last: &str, to: &str| Mounts {
+        of: "Lib".into(),
+        children: [("Dep.Sub".into(), "Child".into()), (last.into(), to.into())].into(),
+        ..Default::default()
+    };
+    let was = mounts("Own.Child", "Old");
+    let roots = &["Lib".into(), "Dep".into()];
+    assert!(same_mounts("Lib", &Mounts::default(), &was, Some(roots)));
+    assert!(!same_mounts("Other", &Mounts::default(), &was, Some(roots)));
+    assert!(same_mounts(
+        "Lib",
+        &was,
+        &mounts("Own.Child", "New"),
+        Some(roots)
+    ));
+    assert!(!same_mounts("Lib", &was, &mounts("Own.Child", "New"), None));
+    assert!(!same_mounts(
+        "Lib",
+        &was,
+        &mounts("Child.Sub", "New"),
+        Some(roots)
+    ));
+    assert!(!same_mounts(
+        "Lib",
+        &mounts("Child.Sub", "Old"),
+        &was,
+        Some(roots)
+    ));
 }
 
 impl DepGraph {
