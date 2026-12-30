@@ -1,0 +1,113 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""Distinguish work by a proof command from waiting for resources."""
+
+import contextlib
+import gzip
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/ci"))
+import theorem_times as times
+
+
+def event(kind, name, start, end, thread=1, process=1):
+    return dict(cat=kind, name=name, ph="X", ts=start, dur=end - start, tid=thread, pid=process)
+
+
+def action(label, start, end, thread=1):
+    return event("action processing", f"Checking the theorem of {label}", start, end, thread) | {
+        "args": {"mnemonic": "RattleTheorem"}
+    }
+
+
+def run(start, end, thread=1, process=1):
+    return event("general information", "subprocess.run", start, end, thread, process)
+
+
+class TheoremTimes(unittest.TestCase):
+    def test_enclosing_action_and_thread(self):
+        a = action("//pkg:a", 10, 100)
+        events = [
+            run(25, 95),
+            run(25, 45, thread=2),
+            run(25, 45, process=2),
+            run(25, 101),
+            run(9, 50),
+            run(100, 105),
+            run(106, 112) | {"ph": "B"},
+            event("action resource lock", "Acquiring resources for: " + a["name"], 10, 25),
+            event("action resource lock", "Acquiring resources for: unrelated", 15, 29),
+            a,
+            action("//pkg:b", 100, 115),
+        ]
+        self.assertEqual(list(times.commands(events)), [("//pkg:a", (25, 95), 15, 90), ("//pkg:b", (100, 105), 0, 15)])
+
+    def test_misses_and_retries_do_not_count_as_one(self):
+        events = [action("//pkg:a", 10, 20), action("//pkg:b", 20, 50), run(21, 34), run(34, 49)]
+        with self.assertRaisesRegex(ValueError, "single recorded subprocess"):
+            times.report(events)
+        lines = times.report([*events, action("//pkg:c", 50, 100), run(50, 100)])
+        self.assertIn("1 of 3", lines[0])
+        self.assertTrue(lines[-1].endswith("//pkg:c"))
+
+    def test_elapsed_counts_overlaps_once_and_reorders_by_cpu(self):
+        events = [
+            action("//abc:a", 0, 10_000_000),
+            action("//abc:b", 4_000_000, 12_000_000, 2),
+            run(3_000_000, 9_000_000),
+            run(7_000_000, 11_000_000, 2),
+        ]
+        lines = times.report(events)
+        self.assertIn("8.000 s", lines[1])
+        self.assertEqual(lines[-2].split(), ["6.000", "-", "0.000", "10.000", "//abc:a"])
+        costs = {"bazel-out/k8-fastbuild/bin/abc/a.theorem": 7.5, "bazel-out/k8-fastbuild/bin/abc/b.theorem": 9.5}
+        lines = times.report(events, costs, top=1)
+        self.assertIn("8.000 s", lines[1])
+        self.assertEqual(lines[-1].split(), ["4.000", "9.5", "0.000", "8.000", "//abc:b"])
+        self.assertNotIn("//abc:a", "\n".join(lines))
+
+    def test_ambiguous_and_unrelated_samples(self):
+        a = "bazel-out/k8/bin/cli/cmd/cmd.crate.theorem"
+        b = "bazel-out/k8/bin/cli/cmd/cmd.tests.theorem"
+        steps = {
+            a: 75,
+            a.replace("k8", "arm"): 35,
+            b: 0.5,
+            b + ".cache": 700,
+            b.replace(".theorem", ".typing"): 59,
+            "other/" + b: 23,
+        }
+        self.assertEqual(times.samples(steps), {"//cli/cmd:cmd.tests": 0.5})
+        events = [action("//cli/cmd:cmd.tests", 0, 20), run(1, 15), action("//cli/cmd:cmd.tests", 30, 45), run(32, 41)]
+        self.assertEqual(times.report(events, steps)[-1].split()[1], "-")
+
+    def test_gzip_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            profile, costs = Path(d, "profile-2.gz"), Path(d, "proofs-2.json.gz")
+            with gzip.open(profile, "wt") as f:
+                json.dump({"traceEvents": [action("//pkg:a", 0, 20), run(10, 20)]}, f)
+            with gzip.open(costs, "wt") as f:
+                json.dump({"steps": {"bazel-out/k8/bin/pkg/a.theorem": 5.2}}, f)
+            text = io.StringIO()
+            with patch.object(sys, "argv", ["times", str(profile), "--proofs", str(costs)]), contextlib.redirect_stdout(text):
+                times.main()
+            self.assertIn("5.2", text.getvalue())
+            self.assertIn("//pkg:a", text.getvalue())
+            profile.write_bytes(b"bad data")
+            with (
+                patch.object(sys, "argv", ["times", str(profile)]),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as status,
+            ):
+                times.main()
+            self.assertEqual(status.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

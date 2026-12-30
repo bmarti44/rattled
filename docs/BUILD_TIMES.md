@@ -136,7 +136,7 @@ These trials answer an author. Using the published compiler leaves changes to th
 
 ## The full run and the merge check
 
-Measure from dispatch to the indicated result, including queue time. The [merge rules](WORKING.md#fast) depend on the kind of run.
+Compare each job from runner start to finish. Report the wait for a runner separately. For the whole build, follow the longest chain of dependent jobs and count each job's running time once. The historical totals below also show how long the author waited from dispatch, including queues. The [merge rules](WORKING.md#fast) depend on the kind of run.
 
 | Run | What finished | Elapsed |
 |---|---|---:|
@@ -156,7 +156,7 @@ In those 21-part runs, even subtracting the measured time for contracts, typing 
 
 **Time waiting for a runner.** Follow the compiler, the last part and the final result in the two runs above. From each job's creation to its start those three waits added up to 14 min 40 s and 20 min 27 s. In a [repeat during the release checks](https://github.com/bmarti44/rattled/actions/runs/52729479256) on December 30, twelve parts were still queued after 163 minutes. That wait overlaps work in other jobs. Record both the waits and the work before attributing improvements to a cache.
 
-In two later 21-part runs, part 2 checked the whole compiler and was the last numbered job to finish. The other jobs ran alongside it. These four consecutive intervals add up to the time from dispatch to the final result.
+In two later 21-part runs, part 2 checked the whole compiler and was the last numbered job to finish. Other jobs could overlap the intervals shown. These four consecutive intervals add up to the time from dispatch to the final result.
 
 | Elapsed (h:mm:ss) | [ARM64 test repair](https://github.com/bmarti44/rattled/actions/runs/52761602609) | [Inference repair](https://github.com/bmarti44/rattled/actions/runs/52768169404) |
 |---|---:|---:|
@@ -181,6 +181,16 @@ For the inference repair, the 21 parts reported 52.5 processor-hours in Bazel ac
 | **Total outside theorem actions** | 6,563.5 | 6,869.3 |
 
 We took the processor times for each kind of action from Bazel's report for each job. The totals omitted the compiler verdict, so we added the sampled processor time for that one step. The estimate leaves out the queue, setup, idle time and any other steps without processor times. For the inference repair, 20 minutes on four cores would allow 4,800 processor-seconds for the entire job. Checks of contracts and the Rust build alone took 4,663.
+
+The profile for the inference repair shows at least one theorem command running for **1 h 44 min 41 s** of part 2's 2 h 25 min 02 s. That counts all 226 commands, counting simultaneous work once. A command can use fewer than four cores. This explains why the elapsed time with a theorem running exceeds the 91 minutes at full utilization.
+
+| Most expensive theorem commands in part 2 | Sampled processor-seconds | Seconds running | Seconds waiting for resources in Bazel |
+|---|---:|---:|---:|
+| `simplify` | 2,217.2 | 611.85 | 4.76 |
+| `proof_terms` | 2,121.0 | 596.28 | 0.96 |
+| `resolve` | 1,683.5 | 459.32 | 1.64 |
+
+These three accounted for about 28% of all theorem processor time. [Read the profile](#where-a-proof-spends-its-time) to find the largest costs after an edit.
 
 **Selected compiler proofs.** In [a cold trial](https://github.com/bmarti44/rattled/actions/runs/52720686028), 204 proof files common to parts 2 and 12 agreed byte for byte. Ranking by sampled processor time per compressed byte selected 80 of 212 compiler theorems in 1.25 GB. They accounted for 17,818 of 18,743 processor-seconds in the sample. The [runs with that selection](#compiler-theorems-on-x86-64) finished 102 min 41 s sooner in part 2 and 39 min 06 s sooner in part 12. Part 2 used different processor models, so the comparison includes their speed difference. The release repeats the proofs from scratch.
 
@@ -260,6 +270,14 @@ We [made two parts from scratch](https://github.com/bmarti44/rattled/actions/run
 Every test result and file hash agreed, with 1,529 files in part 2 and 4,295 in part 12. The comparisons also rejected an altered sample hash. Part 2 ran on three different AMD EPYC models, so its times include differences between processors. All three machines for part 12 had the same Xeon 6975P-C. Sharing the 1.25 GB archive cost that part 8 min 35 s over its own archive and saved 39 min 06 s over a fresh run.
 
 ## Where a proof spends its time
+
+Start with the files that a test job already keeps. Use the profile and processor samples from **the same job and part**. From the repository root, with the two downloaded files in the current directory, run
+
+```sh
+python3 tools/ci/theorem_times.py profile-2.gz --proofs proofs-2.json.gz
+```
+
+The report ranks theorem commands by sampled processor time. Without `--proofs` it ranks by elapsed command time. Each action includes the time waiting for Bazel resources, running the command and handling its files. A zero in the wait column means the profile recorded no such wait. The reader counts an action only if it can match a single subprocess on the same thread inside that action. A short command can fall between samples. An incomplete profile can omit entire actions. An archive lookup can run a command too, so check which proofs were taken before comparing fresh work.
 
 Run a named test on a commit with timing support. Use `--define=checked=off` for fresh proofs. A trial that keeps timed proofs uses separate archives so they do not displace ordinary proofs. Read the log from the root of the checkout, replacing `RUN` with the run number.
 
