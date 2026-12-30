@@ -21,7 +21,7 @@ defaults:
 jobs:
   proofs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 315
+    timeout-minutes: 350
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,11 +30,24 @@ jobs:
 
       - run: tools/ci/make-room 32
 
-      - name: Time the first stage from a clean checkout
+      - name: Prepare the toolchain
         run: |
           lscpu | grep -E 'Model name|^CPU\(s\):'
           (cd antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
-          tools/ci/measure.py bootstrap rattle/bootstrap.sh
-      - name: Separate setup from evaluation
-        if: always()
-        run: python3 trial/nf-collect.py
+      - name: Build the first compiler with the current batches
+        run: |
+          JOBS=3 /usr/bin/time -f 'CURRENT %e %U %S %M' tools/ci/measure.py bootstrap rattle/bootstrap.sh
+          python3 trial/nf-collect.py
+          cp rattle/build/stage1/by-antt "$RUNNER_TEMP/expected"
+          wc -l rattle/build/stage1/by-antt.work/{batches,errors} || true
+      - name: Raise the limit for a batch of MIR and compare the compiler byte for byte
+        run: |
+          f=rattle/reference/stage0/src/Lib.antt
+          test "$(grep -c 'so_far + weight first < 24000' "$f")" -eq 1
+          sed -i 's/so_far + weight first < 24000/so_far + weight first < 60000/' "$f"
+          git diff -- "$f"
+          JOBS=3 /usr/bin/time -f 'TRIAL %e %U %S %M' tools/ci/measure.py bootstrap rattle/bootstrap.sh
+          python3 trial/nf-collect.py
+          wc -l rattle/build/stage1/by-antt.work/{batches,errors} || true
+          cmp "$RUNNER_TEMP/expected" rattle/build/stage1/by-antt
+          echo "Both stage 1 compilers have exactly the same bytes"
