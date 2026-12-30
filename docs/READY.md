@@ -25,7 +25,7 @@ The claim is about programs that a release's own compiler built, on the systems 
 
 They are those of [the roadmap](../ROADMAP.md#what-10-means), word for word. Each says whether its evidence is a proof, a test or a measurement. A test shows that something held where we looked, and no more.
 
-Only a green run of the exact released commit using the compiler built from source counts in this report. A [0.x release](WORKING.md#how-a-release-is-made) can cite some earlier runs with matching inputs in its notes. Those runs cannot fill a row here. A successful report job can record unmet conditions.
+Supply only green runs of the exact release commit using the compiler built from source. In addition, condition 5 finds the latest native repeats on `main` itself. Those can use an earlier commit if the tested paths and native workflows still match. A [0.x release](WORKING.md#how-a-release-is-made) can cite some earlier runs with matching inputs in its notes. Those runs cannot fill a row here. A successful report job can record unmet conditions.
 
 ### 1
 
@@ -78,15 +78,15 @@ Every test that applies to a target passes on it, also with the optimizing gener
 
 It installs with one command, and the published download has been tested.
 
-- **Evidence:** tests. Three Linux systems and two versions of macOS install the release and then prove and run programs offline, including [the first guide's program](../rattle/docs/FIRST_PROGRAM.md). On x86-64 and ARM64 Linux the trials also follow that guide to its verdict. The draft has files with the same hashes.
-- **After publication**, [Published](../.github/workflows/published.yml) verifies the public assets and tries the installer from the public URL on Debian 13, Fedora 43 and Ubuntu 24.04, each on x86-64 and ARM64 Linux. The signed report describes the draft. Keep the link to [the tagged run](https://github.com/bmarti44/rattled/actions/workflows/published.yml) with the release. Check the Apple Silicon download separately. The 1.0 installation evidence requires a Mac with System Integrity Protection enabled.
+- **Evidence:** tests. Three Linux systems and two versions of macOS install the release and then prove and run programs offline, including [the first guide's program](../rattle/docs/FIRST_PROGRAM.md). On x86-64 and ARM64 Linux the trials also follow that guide to its verdict. The draft has files with the same hashes. Before publishing 1.0, install the signed draft on Apple Silicon with System Integrity Protection enabled and record the result.
+- **After publication**, [Published](../.github/workflows/published.yml) verifies the public assets and tries the installer from the public URL on Debian 13, Fedora 43 and Ubuntu 24.04, each on x86-64 and ARM64 Linux. The signed report describes the draft. Keep the link to [the tagged run](https://github.com/bmarti44/rattled/actions/workflows/published.yml) with the release. Check the public Apple Silicon download separately on a Mac with System Integrity Protection enabled.
 - **Check it:** [the README's command](../README.md#install)
 
 ### 7
 
 Random testing of the release candidate has finished as many comparisons as 30 nights need, by the minimum for a night that Phase 2 set, without a new silent failure. The nights may run side by side, each with new programs, since those find mistakes and the date doesn't.
 
-- **Evidence:** at least 9,000,000 comparisons from fresh qualifying runs on the frozen compiler. Each full-length run checks for 300,000 comparisons and the minimum for each fault category. The report also accepts qualifying shorter runs. It pools the results and checks fault coverage again on the combined set. A rerun draws the same programs and earns no credit. The separate native optimizer tests in Phase 10 do not contribute to this total.
+- **Evidence:** measurements. Require at least 9,000,000 fresh comparisons on the frozen compiler. Each full-length run checks for 300,000 comparisons and the required coverage of each fault category. Shorter qualifying runs can contribute. The report pools the credited results and checks one night's fault minima against that pool. A rerun draws the same programs and earns no credit. The separate native optimizer tests in Phase 10 do not contribute to this total.
 - **It doesn't show** more than that our compiler agrees with Rust's and with itself on such programs. It runs on x86-64 Linux alone.
 - **Check it:** `gh workflow run random-tests.yml` in a fork. Each run draws new programs.
 
@@ -94,7 +94,7 @@ Random testing of the release candidate has finished as many comparisons as 30 n
 
 Public Rattle programs work as they do with upstream's compiler, except for breaking changes that we want. For those, the way to adapt is written down and tested.
 
-- **Evidence:** tests. [A list of public projects](../tools/ci/projects.json) is built with ours and compared with upstream's compiler, of which [what passed](../tools/ci/projects-upstream.json) is kept from an earlier run. The list names what may differ, and why.
+- **Evidence:** tests. [A list of public projects](../tools/ci/projects.json) is built with ours and compared with upstream's compiler, of which [what passed](../tools/ci/projects-upstream.json) is kept from an earlier run. The list names what may differ, and why. Before 1.0 compare the projects on both ARM64 systems and document and test how users can adapt to each intentional break.
 - **It doesn't show** that a project is right, only that nothing is lost. The projects' own code runs there, so it could change its own results.
 - **Check it:** `gh workflow run projects.yml` in a fork
 

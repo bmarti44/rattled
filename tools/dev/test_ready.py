@@ -336,6 +336,7 @@ class Ready(unittest.TestCase):
         missing, text = self.judged(github)
         self.assertEqual(missing, {})
         self.assertIn("as fast as light", text)
+        self.assertIn("| 7 | measurements |", text)  # a comma in a count must not cut this off
         self.assertIn("- **A1:** A limit", text)
         self.assertNotIn("](../", text)
         twice = "12 jobs of macos.yml passed both in Run 3 (release.yml) and in run 70 (macos.yml) on main"

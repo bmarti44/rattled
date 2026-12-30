@@ -4,7 +4,7 @@
 
 **Read [the five rules](VERSION_2_RULES.md) first.** This page is a design, too. Release 0.2.0 has proved `Shop::ask` with its four clauses in a development build, with `#[total]` where 2.0 needs no mark, and `opened`, `parsed`, the loops of `read` (into a `Vec`) and `converted` to end and not to panic. **Nobody has proved `kept` yet.** No compiler has seen the rest, and the outputs are made up.
 
-The examples use the provisional `#[uses]` notation from [Phase 12](VERSION_2.md#phase-12-answers-first). Phase 15 adds service execution and simulation. Phase 16 adds updates. The [target table](VERSION_2.md#service-and-update-evidence-by-target) distinguishes the Linux and macOS workloads and says which operations can have a verdict. The example's `quick` test measures the declared workload separately from the full service trial. The `spec.toml` examples also depend on Phase 12's choice of requirements format. Revise them together with [the specification](VERSION_2_SPEC.md) before Phase 14a.
+The examples use the provisional `#[uses]` notation from [Phase 12](VERSION_2.md#phase-12-answers-first). Phase 15 adds service execution and simulation. Phase 16 adds updates. The [target table](VERSION_2.md#service-and-update-evidence-by-target) distinguishes the Linux and macOS workloads and says which operations can have a verdict. The example's `quick` test measures the declared workload separately from the full service trial. The shop's reference to `spec.toml` depends on Phase 12's choice of requirements format. Revise it alongside [the specification](VERSION_2_SPEC.md) and [the examples](VERSION_2_RULES.md) before Phase 14a.
 
 ## Three rules
 
