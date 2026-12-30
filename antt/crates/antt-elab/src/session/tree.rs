@@ -2051,6 +2051,56 @@ impl Tree {
         resolve: &mut Resolve<'_>,
         has_body: impl Fn(&str) -> bool,
     ) -> bool {
+        // A previous miss can hide a parent that the job supplies. Parts
+        // can even provide children through that miss.
+        for (name, old) in self.lines.mods.sorted() {
+            if old.is_ok() || has_body(name) || self.texts.contains_key(name) {
+                continue;
+            }
+            if !resolve.named_whole(name).is_ok_and(|it| it == *name)
+                || resolve.children_given(name).is_some()
+                || text_of(name, resolve).is_ok()
+                || resolve.wants_its_text(name)
+            {
+                return false;
+            }
+        }
+        for (name, _) in self.lines.with_parts.sorted() {
+            if !resolve.plugins().lack(name) || !self.lines.mods.contains_key(name) {
+                return false;
+            }
+        }
+        // A search for public imports may have read a text before anyone
+        // asked for its children. The graph can still take that text.
+        for (name, (old, look)) in self.texts.sorted() {
+            if has_body(name) {
+                continue;
+            }
+            if !resolve.named_whole(name).is_ok_and(|it| it == *name) {
+                return false;
+            }
+            let Ok(new) = resolve.read(name) else {
+                return false;
+            };
+            if new.name != old.name
+                || new.path != old.path
+                || new.library != old.library
+                || old.plugin.as_ref().map(|p| p.built.is_some())
+                    != new.plugin.as_ref().map(|p| p.built.is_some())
+                || new.source_hash() != look.hash
+            {
+                return false;
+            }
+        }
+        // After the graph has taken a text, its header can still be among
+        // the reads below. A plug-in may state one without either record.
+        if self.headers.sorted().any(|(name, _)| {
+            !has_body(name)
+                && !self.texts.contains_key(name)
+                && !self.read.iter().any(|header| header.name == *name)
+        }) {
+            return false;
+        }
         for header in &self.read {
             let name = &header.name;
             if has_body(name) {
@@ -2060,6 +2110,9 @@ impl Tree {
                 || resolve.children_given(name).is_some()
             {
                 return false;
+            }
+            if self.texts.contains_key(name) {
+                continue;
             }
             let Ok(text) = resolve.read(name) else {
                 return false;
@@ -2089,6 +2142,18 @@ impl Tree {
             }
         }
         true
+    }
+
+    /// These shortcuts remember paths through the previous project's mounts.
+    /// Even the same folder may belong to a larger project now.
+    pub(super) fn forget_paths(&mut self) {
+        self.came_to = Default::default();
+        self.came_in_public = Default::default();
+        self.last_writer = None;
+        self.reached = Default::default();
+        self.children_at_hand = Default::default();
+        self.show_no_row = Default::default();
+        self.keep_no_rows();
     }
 
     /// The text that stands in the graph for the module `name`, which the resolver cannot
@@ -3398,6 +3463,22 @@ mod tests {
         let copy = kept.clone();
         held(&kept.ahead.0).insert(path.into(), Some(("old".into(), String::new(), None)));
         assert!(kept.read(path).is_ok() && copy.read(path).is_err());
+    }
+
+    #[test]
+    fn a_parent_missing_at_loading_may_be_given_by_the_job() {
+        use crate::session::{MemoryModules, NoModules};
+        let mut tree = Tree::new(antt_terms::StackBudget::UNLIMITED);
+        assert!(tree.children_stated("App", &mut NoModules).is_err());
+        assert!(tree.still_has_headers(&mut NoModules, |_| false));
+        for (name, source) in [("App", "pub mod Alias\n"), ("App.Alias", "")] {
+            let mut job = MemoryModules(
+                [(name.to_string(), source.to_string())]
+                    .into_iter()
+                    .collect(),
+            );
+            assert!(!tree.still_has_headers(&mut job, |_| false), "{name}");
+        }
     }
 
     /// That one module has come to a private one does not let another come there.
