@@ -119,6 +119,7 @@ pub(crate) const IPV6_DROP_MEMBERSHIP: u32 = 21;
 // ---- For `env::consts`
 
 pub const OS: &str = "linux";
+pub const IS_LINUX: bool = true;
 pub const DLL_EXTENSION: &str = "so";
 pub const DLL_SUFFIX: &str = ".so";
 
