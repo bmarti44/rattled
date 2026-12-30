@@ -14,7 +14,7 @@ from Rattle.codegen.specs.Crate use Crate
 from Rattle.codegen.specs.Merged use code_of
 from Rattle.encoding.specs.File use read_file
 from Rattle.executable_file.specs.File use IsFileFor
-from Rattle.macos_program.specs.Lemmas.Theorem use is-compiled
+from Rattle.macos_program.specs.Lemmas.WithThreads use is-compiled-with-threads
 from Rattle.plain_build.specs.Builds use Builds
 use Rattle.verified.crate.needs {𝓁} as goal
 from Rattle.verified.specs.Compiling {𝓁} use Compiles, IsUsual, mir_file
@@ -39,7 +39,7 @@ compiles {hints} {limits} {main} {crates} {config} is_mir is_usual built is_file
   is_mir = is_mir;
   config = config;
   is_usual = is_usual;
-  is_compiled = λ closed has_main. is-compiled built closed is_file refl has_main;
+  is_compiled = λ closed _. is-compiled-with-threads built closed refl is_file;
 }
 
 pub back-run-returns : goal.back-run-returns-goal
