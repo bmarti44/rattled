@@ -389,6 +389,17 @@ class OnGithub(unittest.TestCase):
         self.assertNotIn("4300000 elsewhere", shown)
         self.assertIn(second[1], found["//a:y_test"]["log"])
 
+        # The short preview starts with the stack. The saved log still has its usual context.
+        lines = ["error: could not build the first program", *second]
+        found = self.found(failed(1, lines), summary("//a:y_test", "FAILED"))
+        self.assertEqual(found["//a:y_test"]["log"], lines)
+        self.assertEqual(found["//a:y_test"]["stack"], second)
+        for count in (50, 250):
+            after = [f"also failed at {i}" for i in range(count)]
+            found = self.found(failed(1, second + after), summary("//a:y_test", "FAILED"))
+            self.assertEqual(found["//a:y_test"]["log"], second + after[-157:])
+            self.assertEqual(found["//a:y_test"]["stack"], second)
+
         # A passing stack check can be followed by a failure of the program.
         lines = [stack[0], "  500 main", *later, "the program failed"]
         found = self.found(failed(1, lines), summary("//a:y_test", "FAILED"))
