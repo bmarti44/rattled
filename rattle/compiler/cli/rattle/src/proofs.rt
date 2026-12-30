@@ -603,11 +603,13 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     );
     let Ok(thread) = thread else {
         antt::stop_serving();
-        _ = KEPT.lock().take();
+        let kept = KEPT.lock().take();
+        drop(kept);
         return Err(String::from("error: can't start a thread to hold the library"));
     };
     let (result, unsaid) = thread.join();
-    _ = KEPT.lock().take();
+    let kept = KEPT.lock().take();
+    drop(kept);
     if unsaid {
         clear_failed(arguments, &result)?;
     }
