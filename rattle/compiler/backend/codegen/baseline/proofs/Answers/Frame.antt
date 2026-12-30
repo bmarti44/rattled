@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project to prove returns from the local facts.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Frame {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -78,6 +79,10 @@ frame-impl-Frame-a-add_all-loop-ty-preserved known =
           (rw known.in_ok-add.is at (rw known.is_away.is at known.add.ensures)).layouts
           ∙ known.loop-ty.invariant.layouts;
     }
+
+pub frame-impl-Frame-a-add_all-returns-clause-homes :
+    goal.frame-impl-Frame-a-add_all-returns-clause-homes-goal
+frame-impl-Frame-a-add_all-returns-clause-homes known = grind_qf
 
 pub frame-impl-Frame-a-add_spares-returns-clause-homes :
     goal.frame-impl-Frame-a-add_spares-returns-clause-homes-goal

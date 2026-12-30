@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project to use the usual rules on branch returns.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Long {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -37,6 +38,10 @@ long-impl-Codegen-a-clear_below-returns known = elim known.after-match-op.branch
 pub long-impl-Codegen-a-load_long-returns-clause-emits :
     goal.long-impl-Codegen-a-load_long-returns-clause-emits-goal
 long-impl-Codegen-a-load_long-returns-clause-emits known = grind (usual, appending)
+
+pub long-impl-Codegen-a-load_long-returns-in-Some-clause-emits :
+    goal.long-impl-Codegen-a-load_long-returns-in-Some-clause-emits-goal
+long-impl-Codegen-a-load_long-returns-in-Some-clause-emits known = grind usual
 
 pub long-impl-Codegen-a-narrow_long-returns : goal.long-impl-Codegen-a-narrow_long-returns-goal
 long-impl-Codegen-a-narrow_long-returns known = grind (usual, appending)

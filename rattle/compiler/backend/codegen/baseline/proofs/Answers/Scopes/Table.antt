@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project to prove returns from the local facts.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Table {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -71,3 +72,6 @@ scopes-table-require_first-loop-local-preserved known =
             rw (homes.each _ _ (rw known.in_ok-home.is at known.home-home.ensures).found).1 at
               (rw known.in_ok-require.is at known.require.ensures.value));
     })
+
+pub scopes-table-require_first-returns : goal.scopes-table-require_first-returns-goal
+scopes-table-require_first-returns known = grind_qf
