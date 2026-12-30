@@ -310,7 +310,8 @@ def main(part, parts, *words):
     if os.environ.get("CHECKED_BY") and not named:
         return "error: main's compiler checks only the targets that you name"
     # Only `keep` records which proofs came from another run. The author's report needs that record.
-    if os.environ.get("CHECKED_BY") and "--define=checked=take" in options:
+    mode = next((word for word in reversed(options) if word.startswith("--define=checked=")), None)
+    if os.environ.get("CHECKED_BY") and mode == "--define=checked=take":
         return "error: --checked-by=main needs a record of reused proofs. Use --define=checked=keep or --define=checked=off"
     if os.environ.get("CHECKED_BY") and any(word.partition("=")[0] == "--output_groups" for word in options):
         return "error: --checked-by=main needs the default output groups. Try without --output_groups"
@@ -374,7 +375,6 @@ def main(part, parts, *words):
     if os.environ.get("CHECKED_BY"):
         # A Bazel config can select another compiler or take proofs without saying which it took.
         command.append("--symlink_prefix=bazel-")  # fixed_compiler.py reads bazel-bin
-        mode = next((word for word in reversed(options) if word.startswith("--define=checked=")), None)
         command.append(mode or ("--define=checked=keep" if has_proofs else "--define=checked=off"))
         command.append("--//bazel:antt=//:build/antt" if has_antt else "--//bazel:antt=@antt_src//:antt")
         command.append("--//bazel:rattle=//:bootstrapped")

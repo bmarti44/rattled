@@ -1785,8 +1785,9 @@ esac
         take = f"{targets} --define=checked=take"
         self.assertEqual(trial(2, targets=take)[0], {first: f"{core} of 1"})
         self.assertEqual(trial(2, targets=f"--define=checked=off {take}")[0], {first: f"{core} of 1"})
-        for pattern in (f"{take} --define=checked=keep", "@//compiler/resolve:resolve_test", "..."):
+        for pattern in (f"{take} --define=checked=keep", "@//compiler/resolve:resolve_test", "...", "//targets/example:proofs"):
             self.assertEqual(trial(2, targets=pattern)[0].keys(), {first, second})
+        self.assertEqual(trial(2, targets="//targets/example:other")[0].keys(), {first})
         self.assertEqual(trial(2, targets=targets, silent="-compiler&per_page=100")[0], {first: f"{core} of 1"})
         there, said = trial(2, taken=[(second, theorem)], targets=targets)
         self.assertEqual(there, {first: f"{core} of 1", second: f"{theorem} of 1"})
@@ -2627,7 +2628,7 @@ esac
                 return json.loads(gzip.decompress(Path(folder, name).read_bytes())), said.getvalue()
 
             found, said = recorded()
-            self.assertIn("Recorded the processor time of 2 proof steps and of those of 3 tests", said)
+            self.assertIn("Recorded the processor time of 2 compiler steps and of steps in 3 tests", said)
             self.assertEqual(found["steps"], {"a.contracts": 1.5, "a.verdict": 4.0})
             self.assertEqual(found["together"], {"a.verdict": ["a.baseline.verdict", "a.o3.verdict"]})
             # The two checks of 4 ticks each would both disappear if rounded separately.
