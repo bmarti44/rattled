@@ -237,7 +237,7 @@ pub(super) async fn elaborate_graph(
         entry_unused: Vec::new(),
         told: 0,
         told_begun: Set::default(),
-        spent: (cache_debug && walks).then(TimeSpent::new),
+        spent: ((cache_debug && walks) || std::env::var_os("RATTLED_PROOF_TIMES").as_deref() == Some(std::ffi::OsStr::new("1"))).then(TimeSpent::new),
         texts: crate::hash::Texts::default(),
     };
     if it.walks {
@@ -4540,11 +4540,21 @@ impl<'a> Checking<'a, '_> {
         {
             graph.tree.holds_its_rows_to(table, self.resolve);
         }
-        if let Some(spent) = self.spent.take().filter(|_| self.out_of_order) {
+        if let Some(mut spent) = self.spent.take() {
+            if std::env::var_os("RATTLED_PROOF_TIMES").as_deref() == Some(std::ffi::OsStr::new("1")) {
+                spent.now_on(SpentOn::Choosing);
+                let [choose, wait, judge, begin, close, lines, file] = spent.all.map(|(t, _)| t.as_micros());
+                crate::report::say(format_args!(
+                    "coordinator-v1 {} {} {} {choose} {wait} {judge} {begin} {close} {lines} {file}",
+                    std::process::id(), self.out_of_order as u8, self.walks as u8
+                ));
+            }
+            if self.cache_debug && self.out_of_order {
             crate::report::say(format_args!(
                 "antt: cache: the time of the thread that chooses, and how often it turned to each thing: {}",
                 spent.said()
             ));
+            }
         }
         let follows = !matches!(self.road, Road::Named(_, told) if told.has_handed_over());
         if follows {
@@ -4609,7 +4619,7 @@ impl<'a> Checking<'a, '_> {
     }
 
     fn tells_how_the_terms_came(&self, graph: &DepGraph, loader: Option<&crate::by_need::Loader>) {
-        if self.cache_debug && self.artifacts.is_some() {
+        if (self.cache_debug || std::env::var_os("RATTLED_PROOF_TIMES").as_deref() == Some(std::ffi::OsStr::new("1"))) && self.artifacts.is_some() {
             let by_need = loader.map_or_else(Default::default, ByNeedTold::of);
             let (modules, items, nodes) = graph.told.whole.get();
             crate::report::say(format_args!(
