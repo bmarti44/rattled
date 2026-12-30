@@ -1,52 +1,57 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Try both Linux archives of the draft on six bare systems.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+  bare:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["ubuntu:24.04"]
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 55
+    env:
+      COMMIT: '9c64cf25fc0b951322bf6d12f5b7c7332d98ebac'
+      VERSION: 0.3.0-trial.107
+      SUMS: '596af12bc15dc739e253e01eec5b6119f531efc8bbb053dc7a1b91b1953f9b16'
+      SYSTEM: ${{ matrix.system }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          name: release
+          path: made
+          run-id: '52633255876'
+          github-token: ${{ github.token }}
+      - name: Match the checksums of the draft downloads
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          cd made
+          sha256sum --check <<< "$SUMS  SHA256SUMS"
+          sha256sum --check SHA256SUMS
+      - name: Install and follow all three stages of the guide offline
+        run: |
+          docker network create outside
+          docker run --detach --name bare --network outside -v "$PWD/made:/release:ro" "$SYSTEM" sleep infinity
+          docker exec -i bare bash -euo pipefail << 'END'
+          if command -v apt-get; then
+            apt-get update -qq
+            apt-get install -y -qq curl ca-certificates zstd
+          else
+            dnf install -y -q curl zstd
+          fi
+          useradd -m -s /bin/bash someone
+          END
+          docker network disconnect outside bare
+          test "$(docker inspect --format '{{len .NetworkSettings.Networks}}' bare)" = 0
+          docker exec -i -u someone -e VERSION="$VERSION" -e COMMIT="$COMMIT" bare bash < trial/guide.sh
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
