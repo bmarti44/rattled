@@ -14,6 +14,10 @@ on:
       minutes:
         description: How many minutes to compare
         default: "30"
+      sail:
+        description: Also compare integer instructions with the Armv9.4-A model in Sail
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,6 +59,17 @@ jobs:
         env:
           MINUTES: ${{ inputs.minutes || '5' }}
         run: python3 -B "$TESTS"/compare.py antt/target/release/antt --minutes "$MINUTES" --keep differ.json
+      - name: Keep processor answers that AnTT checked for the comparison with Sail
+        if: inputs.sail
+        run: python3 -B "$TESTS"/sail_cases.py record antt/target/release/antt states.txt "$GITHUB_RUN_ID"
+      - if: inputs.sail
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: states-${{ matrix.machine }}
+          path: states.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
       - name: Keep the cases that differ
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -62,3 +77,21 @@ jobs:
           name: differ-${{ matrix.machine }}
           path: differ.json
           if-no-files-found: ignore
+
+  sail:
+    if: inputs.sail
+    needs: compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: states-*
+          path: samples
+      - name: Compare the flags, stack pointer and integer registers with Sail
+        run: |
+          rattle/targets/cpu/arm64/model/tests/sail-cases.sh \
+            samples/states-macos-15/states.txt samples/states-ubuntu-24.04-arm/states.txt
