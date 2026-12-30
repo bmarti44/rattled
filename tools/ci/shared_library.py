@@ -151,16 +151,17 @@ def collect(part, tested="success"):
     """Keep each step's input hash and archive digest, even when another step failed partway through."""
     root = RATTLE / "bazel-out"
     fresh = int(part) == MAKER
-    steps, errors = {}, []
+    steps, errors, seen = {}, [], set()
     for folder in sorted(root.glob("*/bin/**/*.record")):
         if not folder.is_dir():
             continue
         step = str(Path(*folder.relative_to(root).parts[2:]))
         try:
             if entry := record(folder, fresh):
-                if step in steps:
-                    steps[step] = None
+                if step in seen:
+                    steps.pop(step, None)
                     raise ValueError(f"more than one configuration made {step}")
+                seen.add(step)
                 steps[step] = [entry.stem, digest(entry)]
         except (OSError, ValueError) as why:
             errors.append(why)
@@ -195,20 +196,23 @@ def compare(folder):
     """A failure may itself be due to a bad copy. Look for disagreements even if another report is missing."""
     folder = Path(folder)
     reports, errors, partial = {}, [], set()
-    for file in sorted(folder.glob("library-*.json")):
+    # A complete report takes precedence for comparisons. A duplicate still fails the run.
+    files = sorted(folder.glob("library-*.json"), key=lambda f: (f.name.endswith("-partial.json"), f.name))
+    for file in files:
         try:
             match = re.fullmatch(r"library-([1-9][0-9]*)(-partial)?\.json", file.name)
             if not match:
                 raise ValueError(f"unexpected report {file.name}")
             part = int(match[1])
             if part in reports:
-                raise ValueError(f"more than one library report for part {part}")
-            if match[2]:
                 partial.add(part)
-                errors.append(ValueError(f"partial library report for part {part}"))
+                raise ValueError(f"more than one library report for part {part}")
             steps = json.loads(file.read_text(encoding="utf-8"))
             if not isinstance(steps, dict):
                 raise ValueError(f"expected steps by name in {file.name}")
+            if match[2]:
+                partial.add(part)
+                errors.append(ValueError(f"partial library report for part {part}"))
             for step, pair in steps.items():
                 if not (
                     isinstance(pair, list)
@@ -220,8 +224,13 @@ def compare(folder):
                     steps[step] = None
             reports[part] = steps
         except (OSError, ValueError) as why:
-            errors.append(why)
+            if file.name in (f"library-{MAKER}.json", f"library-{MAKER}-partial.json") and MAKER not in reports:
+                errors.insert(0, ValueError(f"couldn't read {file.name}: {why}"))
+            else:
+                errors.append(why)
     if not (made := reports.get(MAKER)):
+        if errors:
+            raise errors[0]
         raise ValueError("no fresh library to compare with")
     times = 0
     for part, taken in reports.items():

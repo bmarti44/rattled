@@ -253,6 +253,29 @@ class SharedLibrary(unittest.TestCase):
             library.compare(".")
         self.assertIn(self.step, notice.read_text())
 
+    def test_a_duplicate_cannot_hide_the_complete_fresh_report(self):
+        standard = {"example": [KEY, KEY]}
+        Path("library-4-partial.json").write_text(json.dumps(standard))
+        Path("library-4.json").write_text(json.dumps(standard))
+        Path("library-1.json").write_text(json.dumps(standard))
+        with self.assertRaisesRegex(ValueError, "more than one library report"):
+            library.compare(".")
+        self.assertFalse(Path(library.STOP + ".txt").exists())
+        Path("library-1.json").write_text(json.dumps({"example": [KEY, "b" * 64]}))
+        Path("library-4-partial.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "part 1 took example"):
+            library.compare(".")
+        self.assertTrue(Path(library.STOP + ".txt").exists())
+
+    def test_describe_an_unreadable_fresh_report(self):
+        for name in ("library-4.json", "library-4-partial.json"):
+            for contents in ("{", "null"):
+                with self.subTest(name=name, contents=contents):
+                    Path(name).write_text(contents)
+                    with self.assertRaisesRegex(ValueError, f"couldn't read {name}"):
+                        library.compare(".")
+                    Path(name).unlink()
+
     def test_a_malformed_fresh_report_cannot_establish_a_missing_step(self):
         Path("library-4.json").write_text(json.dumps({"broken": None}))
         Path("library-2.json").write_text(json.dumps({"std": [KEY, KEY]}))
@@ -346,6 +369,7 @@ class SharedLibrary(unittest.TestCase):
         (also / f"{KEY}.tar").write_bytes(b"different")
         with self.assertRaisesRegex(ValueError, "more than one configuration"):
             library.collect("4")
+        self.assertFalse(list(Path().glob("library-*.json")))
 
     def test_a_missing_last_part_is_detected(self):
         for i in range(1, 5):
@@ -414,6 +438,11 @@ class SharedLibrary(unittest.TestCase):
                         self.assertEqual(choices, ["record"])
                     else:
                         self.assertFalse({"share", "keep", "take"}.intersection(choices))
+
+    def test_restarting_a_job_replaces_its_own_outputs(self):
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        for name in ("compiler", "part-1", "part-${{ matrix.part }}"):
+            self.assertEqual(workflow.count(f"name: {name}\n          overwrite: true\n          path: |"), 1)
 
     def test_the_workflow_requires_the_comparison(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()

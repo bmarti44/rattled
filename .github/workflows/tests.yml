@@ -142,6 +142,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: part-1
+          overwrite: true
           path: |
             checked-by.txt
             results-*.json
@@ -276,6 +277,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: compiler
+          overwrite: true
           path: |
             rattle/build/rattle
             rattle/build/antt
@@ -461,7 +463,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
+          # Only this job writes this part. An older attempt's artifact can have a higher ID (run 52710258181).
           name: part-${{ matrix.part }}
+          overwrite: true
           path: |
             results-*.json
             part-*.json
