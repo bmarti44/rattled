@@ -118,7 +118,7 @@ def get(target, loads):
         raise ValueError(f"expected a clean proof job without {where}")
     try:
         if item := find(name(target, loads)):
-            with tempfile.TemporaryDirectory(dir=where.parent) as work:
+            with tempfile.TemporaryDirectory(dir=os.environ.get("PROOF_STAGE", where.parent)) as work:
                 path, proofs = Path(work, "download.zip"), Path(work, "proofs")
                 proofs.mkdir()
                 download(item, path)
@@ -150,15 +150,18 @@ def compare(target, loads, tested):
             if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name) or entry.is_symlink() or not entry.is_file():
                 raise ValueError(f"invalid target proof record in {folder}")
             key = entry.with_suffix(".tar").name
+            source = where / key
+            if source.is_symlink() or (source.exists() and (not source.is_file() or not source.stat().st_size)):
+                raise ValueError(f"invalid earlier proof for {folder}")
             if entry.suffix == ".taken":
-                if fresh or key in expected or not (where / key).is_file() or (where / key).is_symlink() or entry.stat().st_size:
+                if fresh or key in expected or not source.is_file() or entry.stat().st_size:
                     raise ValueError(f"no matching source for {folder}")
                 taken.add(key)
                 continue
             # A refused entry can leave a fresh result as well. Compare that one too.
             want = expected.get(key)
-            if not fresh and (where / key).is_file():
-                want = library.digest(where / key)
+            if not fresh and source.is_file():
+                want = library.digest(source)
             if key in made and library.digest(entry) != library.digest(made[key]):
                 why = f"two fresh copies differ for {key}"
                 notice.write_text(why + "\n", encoding="utf-8")

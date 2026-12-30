@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -347,6 +348,40 @@ class SharedLibrary(unittest.TestCase):
             library.compare(".")
         self.assertTrue(Path(library.STOP + ".txt").exists())
 
+    def test_malformed_older_metadata_cannot_hide_a_usable_new_copy(self):
+        item = {"id": 17, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
+        copies = [item] * 8 + [{**item, "workflow_run": {"id": 9}}]
+        with (
+            mock.patch.object(earlier, "artifacts", side_effect=[copies, [], *NO_ARM_REPORTS]),
+            mock.patch.object(library, "complete", return_value=True),
+        ):
+            library.find()
+        self.assertEqual(json.loads(self.output.read_text().removeprefix("library="))["id"], 17)
+
+    def test_a_forced_timeout_discards_the_download_and_its_step_output(self):
+        helper = ROOT / "tools/ci/proof-lookup"
+        watch = Path("timeout")
+        watch.write_text(
+            """#!/bin/bash
+set -eu
+test "$1 $2 $3" = "--signal=INT --kill-after=30s 5m"
+echo partial > "$PROOF_STAGE/download.zip"
+echo checked=share >> "$GITHUB_OUTPUT"
+exit "$4"
+"""
+        )
+        watch.chmod(0o755)
+        env = {**os.environ, "PATH": str(Path.cwd()) + os.pathsep + os.environ["PATH"]}
+        for status, expected in ((124, 124), (137, 124), (1, 1), (0, 0)):
+            with self.subTest(status=status):
+                process = subprocess.run(["bash", helper, "5m", str(status)], env=env, capture_output=True, text=True)
+                self.assertEqual(process.returncode, expected, process.stderr)
+                self.assertEqual(list((self.rattle / "build").glob("lookup.*")), [])
+                if status:
+                    self.assertFalse(self.output.exists())
+                else:
+                    self.assertEqual(self.output.read_text(), "checked=share\n")
+
     def test_check_other_copies_when_a_lookup_fails(self):
         main = {"id": 99, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
         work = {**main, "id": 1, "workflow_run": {**RUN, "head_branch": "work"}}
@@ -518,12 +553,12 @@ class SharedLibrary(unittest.TestCase):
         self.assertIn("matrix.part == 4 && github.ref_type == 'branch'", parts)
         self.assertIn("&& 'record' || steps.shared.outputs.checked", parts)
         for job, command in (
-            (others, "3m python3 tools/ci/shared_library.py find"),
+            (others.split("\n  test:\n", 1)[0], "3m python3 tools/ci/shared_library.py find"),
             (parts, "5m python3 tools/ci/shared_library.py get"),
         ):
             lookup = job.split("id: shared", 1)[1].split("      - name:", 1)[0]
             self.assertNotIn("continue-on-error:", lookup)
-            self.assertIn("timeout --signal=INT --kill-after=30s " + command + ' || test "$?" = 124', lookup)
+            self.assertIn("tools/ci/proof-lookup " + command + ' || test "$?" = 124', lookup)
         collecting = parts.partition("      - name: Record which library steps")[2].partition("      - name: Pack a copy")[0]
         self.assertIn("steps.compiler.outcome == 'success' }}", collecting)
         self.assertIn("TESTED: ${{ steps.tested.outcome }}", collecting)

@@ -79,6 +79,7 @@ def usable(item, after, limit):
     try:
         return (
             item["created_at"] > after
+            and isinstance(item["workflow_run"]["head_branch"], str)
             and type(item["id"]) is int
             and item["id"] > 0
             and type(item["size_in_bytes"]) is int
@@ -133,14 +134,14 @@ def get():
     """No partial download goes into the build."""
     try:
         picked = json.loads(os.environ["LIBRARY"])
-        with tempfile.TemporaryDirectory(dir=RATTLE / "build") as work:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("PROOF_STAGE", RATTLE / "build")) as work:
             folder = Path(work)
             archive = download(picked, folder)
             entries = folder / "entries"
             entries.mkdir()
             kept_proofs.unpack(archive, entries)
             entries.rename(RATTLE / kept_proofs.KEPT)
-    except kept_proofs.WRONG as why:
+    except (*kept_proofs.WRONG, RuntimeError, EOFError) as why:
         earlier.tell(f"Couldn't take the earlier library. Checking it here. {why}")
         return
     output("checked", "share")

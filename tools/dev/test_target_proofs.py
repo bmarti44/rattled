@@ -200,6 +200,21 @@ class TargetProofs(unittest.TestCase):
             proofs.compare(*T, "success")
         self.assertFalse(self.output.exists())
 
+    def test_a_stored_proof_must_be_a_regular_nonempty_file(self):
+        expected = self.ready()
+        name = next(iter(self.entries.keys() - expected.keys()))
+        source = self.copies / name
+        another = source.with_suffix(".copy")
+        source.rename(another)
+        source.symlink_to(another.name)
+        with self.assertRaisesRegex(ValueError, "invalid earlier proof"):
+            proofs.compare(*T, "success")
+        source.unlink()
+        source.touch()
+        with self.assertRaisesRegex(ValueError, "invalid earlier proof"):
+            proofs.compare(*T, "success")
+        self.assertFalse(self.output.exists())
+
     def test_a_different_commit_changes_the_sample(self):
         sample = self.ready()
         other = Path("other")
@@ -320,14 +335,13 @@ class TargetProofs(unittest.TestCase):
         first, _, jobs = workflow.partition("\n  arm64:\n")
         targets, _, last = jobs.partition("\n  all-tests:\n")
         self.assertNotIn("target_proofs.py", first + last)
+        self.assertNotIn("checked=targets", first + last)
         self.assertIn("actions: read", targets)
         lookup, proving = targets.split("      - name: Prove\n", 1)
-        lookup = lookup.split("id: earlier", 1)[1]
+        lookup = lookup.split("id: earlier", 1)[1].split("      - name:", 1)[0]
         self.assertIn("if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}", lookup)
         self.assertIn("continue-on-error: true", lookup)
-        self.assertIn(
-            "command -v zstd\n          timeout --signal=INT --kill-after=30s 15m python3 tools/ci/target_proofs.py get", lookup
-        )
+        self.assertIn("command -v zstd\n          tools/ci/proof-lookup 15m python3 tools/ci/target_proofs.py get", lookup)
         self.assertIn("EARLIER: ${{ steps.earlier.outcome }}", proving)
         self.assertIn('if [ "$EARLIER" = success ]; then\n            options+=(--define=checked=targets', proving)
         self.assertIn("options+=(--define=checked=off)", proving.split("else", 1)[1].split("fi\n", 1)[0])
