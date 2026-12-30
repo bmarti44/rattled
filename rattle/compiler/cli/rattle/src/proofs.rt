@@ -525,13 +525,14 @@ fn check_anew(
         records.check_misplaced(false)?;
         return disk::write(arguments.output, &[]);
     }
-    if arguments.misplaced.is_empty()
-        && arguments.tests == Tests::Kept
-        && !crate::testing::has_test_code(arguments, pool)?
-    {
-        return disk::write(arguments.output, &[]);
-    }
     let mut times = Times::start(arguments.crate_name);
+    if arguments.misplaced.is_empty() && arguments.tests == Tests::Kept {
+        let has_tests = crate::testing::has_test_code(arguments, pool)?;
+        times.took("theorem.tests");
+        if !has_tests {
+            return disk::write(arguments.output, &[]);
+        }
+    }
     let (prover, known) = start(arguments)?;
     let below = read_below(arguments, pool)?;
     let session = begin_over(arguments, &below);
