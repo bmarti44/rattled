@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# proof-lookup DURATION COMMAND... runs an optional lookup on a Linux proof runner.
+# Keep its staging files on the build filesystem for the final rename. Let the caller clean them
+# up even if the lookup needs SIGKILL. Only a successful lookup can supply a step output.
+set -euo pipefail
+stage=$(mktemp -d "$PWD/rattle/build/lookup.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+export PROOF_STAGE=$stage
+status=0
+GITHUB_OUTPUT=$stage/output timeout --signal=INT --kill-after=30s "$@" || status=$?
+case $status in
+  0) if [ -s "$stage/output" ]; then cat "$stage/output" >> "$GITHUB_OUTPUT"; fi ;;
+  124|137)
+    echo "Proof lookup stopped with status $status. Checking from scratch."
+    exit 124 ;;
+  *) exit "$status" ;;
+esac
