@@ -3,7 +3,7 @@
 -- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures
 -- in constants, casts to a pointer with `_`, `?Sized` parameters that are passed on, and borrowed
 -- constants that raw pointers are made from, an impl with a name is used only where the name is
--- written, and a search for text or a slice behind a type.
+-- written, and searches for text, slices and unresolved types behind references.
 
 mod invariants {𝓁} where
 pub mod Tree
@@ -202,6 +202,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Operators.Discriminants {𝓁} u
 pub from Rattle.typeck.crate.invariants.Checker.Operators {𝓁} use
     checker-operators-impl-Checker-src-is_path, checker-operators-impl-Checker-src-stays_put
 pub from Rattle.typeck.crate.invariants.Checker.Operators.LateCasts {𝓁} use
+    checker-operators-late_casts-impl-Checker-waits_for_pointee,
     checker-operators-late_casts-impl-Checker-settle_casts,
     checker-operators-late_casts-impl-Checker-report_open_pointers,
     checker-operators-late_casts-impl-Checker-settle_open_pointers,

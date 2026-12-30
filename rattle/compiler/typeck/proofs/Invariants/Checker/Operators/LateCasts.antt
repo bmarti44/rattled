@@ -1,13 +1,19 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: casts to a pointer with `_`.
+-- Changed by the Rattled project for casts with `_` and nested references.
 
 from RattleGenerated.Prelude use ThisTarget
 mod LateCasts {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.typeck.crate.given {𝓁} as goal
-from Rattle.typeck.specs.Ids use Grows
+from Rattle.typeck.specs.Ids use Grows, HasTy
+
+abbrev pub checker-operators-late_casts-impl-Checker-waits_for_pointee :
+    goal.checker-operators-late_casts-impl-Checker-waits_for_pointee-given {0}
+checker-operators-late_casts-impl-Checker-waits_for_pointee = record {
+  loop-self = λ now. HasTy now.self.now.cx now.ty;
+}
 
 abbrev pub checker-operators-late_casts-impl-Checker-settle_casts :
     goal.checker-operators-late_casts-impl-Checker-settle_casts-given {0}
