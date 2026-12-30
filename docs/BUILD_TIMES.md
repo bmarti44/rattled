@@ -163,7 +163,21 @@ In two later 21-part runs, part 2 checked the whole compiler and finished last. 
 | [ARM64 test repair](https://github.com/bmarti44/rattled/actions/runs/52761602609) | 64 min 40 s | 138 min 23 s | 3 h 41 min 13 s |
 | [Inference repair](https://github.com/bmarti44/rattled/actions/runs/52768169404) | 75 min 39 s | 145 min 02 s | 3 h 48 min 46 s |
 
-For the inference repair, the 21 parts reported 52.5 processor-hours in Bazel actions, 28.2 of them in theorem actions. In [part 2](https://github.com/bmarti44/rattled/actions/runs/52768169404/job/163330411153), 21,778 of 27,795 processor-seconds went to theorems. The remaining 6,017 seconds alone would take 25 minutes on four cores even with perfect scheduling. That count leaves out the final compiler verdict, which the action totals omitted. Reaching 20 minutes also requires cutting work outside the theorems or moving it off the longest job.
+For the inference repair, the 21 parts reported 52.5 processor-hours in Bazel actions, 28.2 of them in theorem actions. In [part 2](https://github.com/bmarti44/rattled/actions/runs/52768169404/job/163330411153), 21,778 of 27,795 processor-seconds went to theorems.
+
+**What if the theorems took no time?** Part 2 on its own would still need about 27 min 21 s and 28 min 37 s respectively, even with perfect use of its four cores. Here are the processor-seconds outside the 226 theorem actions in each job.
+
+| Work in part 2 | ARM64 test repair | Inference repair |
+|---|---:|---:|
+| Checking contracts | 2,843.5 | 2,926.1 |
+| Compiling Rust | 1,825.1 | 1,736.7 |
+| Checking types | 725.9 | 730.4 |
+| Checking the logic | 438.3 | 435.3 |
+| Other actions with processor times | 115.7 | 188.5 |
+| Checking the compiler verdict, sampled | 615.0 | 852.3 |
+| **Total outside theorem actions** | 6,563.5 | 6,869.3 |
+
+We took the processor times for each kind of action from Bazel's report for each job. The totals omitted the compiler verdict, so we added the sampled processor time for that one step. The estimate leaves out the queue, setup, idle time and any other steps without processor times. For the inference repair, 20 minutes on four cores would allow 4,800 processor-seconds for the entire job. Checks of contracts and the Rust build alone took 4,663.
 
 **Selected compiler proofs.** In [a cold trial](https://github.com/bmarti44/rattled/actions/runs/52720686028), 204 proof files common to parts 2 and 12 agreed byte for byte. Ranking by sampled processor time per compressed byte selected 80 of 212 compiler theorems in 1.25 GB. They accounted for 17,818 of 18,743 processor-seconds in the sample. The [runs with that selection](#compiler-theorems-on-x86-64) finished 102 min 41 s sooner in part 2 and 39 min 06 s sooner in part 12. Part 2 used different processor models, so the comparison includes their speed difference. The release repeats the proofs from scratch.
 
