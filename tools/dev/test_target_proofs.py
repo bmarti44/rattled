@@ -1,8 +1,9 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""What ARM64 proof jobs may share, what must run again, and when a difference stops sharing."""
+"""What cross builds and x86-64 test parts may share, what must run again, and when a difference stops sharing."""
 
 import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -121,7 +122,7 @@ class TargetProofs(unittest.TestCase):
             self.assertIsNone(proofs.find(key))
             self.assertEqual(check.call_count, proofs.WINDOW)
 
-    def get(self, data, *, prepared=None):
+    def get(self, data, *, prepared=None, pair=T):
         item = {**ITEM, "size_in_bytes": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
 
         def write_zip(args, *, stdout, check, timeout):
@@ -135,7 +136,7 @@ class TargetProofs(unittest.TestCase):
             mock.patch.object(proofs, "find", return_value=item),
             mock.patch.object(proofs.subprocess, "run", side_effect=write_zip),
         ):
-            proofs.get(*T)
+            proofs.get(*pair)
 
     def test_only_the_watchdog_can_publish_a_staged_target_lookup(self):
         with tempfile.TemporaryDirectory(dir=self.copies.parent) as stage, mock.patch.dict(os.environ, PROOF_STAGE=stage):
@@ -145,8 +146,9 @@ class TargetProofs(unittest.TestCase):
             self.assertEqual(len(list(pending.glob("*.tar"))), 24)
             self.assertEqual(len(json.loads((pending / "sample.json").read_text())), 3)
 
-    def step(self, name, data=None):
-        folder = self.root / "bazel-bin" / "compiler" / name[:-4] / "crate.theorem.record"
+    def step(self, name, data=None, *, compiler=False):
+        suffix = "compiler-record" if compiler else "record"
+        folder = self.root / "bazel-bin" / "compiler" / name[:-4] / f"crate.theorem.{suffix}"
         folder.mkdir(parents=True, exist_ok=True)
         file = folder / (name if data is not None else name[:-4] + ".taken")
         file.write_bytes(data or b"")
@@ -165,6 +167,71 @@ class TargetProofs(unittest.TestCase):
                 self.assertEqual((self.copies / name).read_bytes(), data)
                 self.step(name)
         return expected
+
+    def test_the_compiler_and_library_stay_separate_and_check_a_fresh_sample(self):
+        self.assertNotEqual(proofs.name(*proofs.COMPILER), proofs.name(*T))
+        self.assertIn("disagreement-x86_64-compiler", library.STOPS)
+        self.copies.mkdir()
+        (self.copies / "sample.json").write_text("invalid")
+        self.step("wrong.tar")
+        with mock.patch.dict(os.environ, PART="12"):
+            self.get(archive(self.entries), pair=proofs.COMPILER)
+            where = self.root / proofs.THEOREMS
+            expected = json.loads((where / "sample.json").read_text())
+            self.assertEqual(len(expected), 3)
+            self.assertEqual(self.output.read_text(), "checked=compiler\n")
+            self.output.unlink()
+            for key, data in self.entries.items():
+                self.assertEqual((where / key).exists(), key not in expected)
+                self.step(key, data if key in expected else None, compiler=True)
+            proofs.compare(*proofs.COMPILER, "success")
+            self.assertFalse(self.output.exists())
+            self.assertFalse((self.root / proofs.FOLDER).exists())
+            self.step(next(iter(expected)), b"wrong", compiler=True)
+            with self.assertRaisesRegex(ValueError, "differs from the earlier proof"):
+                proofs.compare(*proofs.COMPILER, "failure")
+            self.assertTrue(Path("disagreement-x86_64-compiler.txt").exists())
+
+    def test_only_the_full_compiler_can_save_the_selected_theorems(self):
+        with mock.patch.object(proofs, "find", return_value=None):
+            with mock.patch.dict(os.environ, PART="3"):
+                proofs.get(*proofs.COMPILER)
+                self.assertFalse(self.output.exists())
+                self.assertFalse((self.root / proofs.THEOREMS).exists())
+            with mock.patch.dict(os.environ, PART="2"):
+                proofs.get(*proofs.COMPILER)
+                self.assertEqual(self.output.read_text(), "checked=compiler\n")
+        self.output.unlink()
+        paths, steps = [], {}
+        for i, (size, cpu) in enumerate([(4, 9), (3, 8), (1, 1), (2, 0), (1, None)]):
+            entry = self.step(f"{i:064x}.tar", bytes(size), compiler=True)
+            paths.append(entry)
+            if cpu is not None:
+                label = entry.parent.relative_to(self.root / "bazel-bin").as_posix().removesuffix(".compiler-record")
+                steps["bazel-out/k8-fastbuild/bin/" + label] = cpu
+        with mock.patch.dict(os.environ, PART="2"), mock.patch.object(proofs, "THEOREM_BYTES", proofs.ZIP_RESERVE + 4):
+            proofs.compare(*proofs.COMPILER, "success")
+            self.assertFalse(self.output.exists())  # missing profile
+            profile = Path("proofs-2.json.gz")
+            profile.write_bytes(b"bad")
+            proofs.compare(*proofs.COMPILER, "success")
+            self.assertFalse(self.output.exists())
+            profile.write_bytes(gzip.compress(json.dumps({"steps": steps}).encode()))
+            proofs.compare(*proofs.COMPILER, "failure")
+            self.assertFalse(self.output.exists())
+            with mock.patch.dict(os.environ, PART="9"), self.assertRaisesRegex(ValueError, "only the full compiler"):
+                proofs.compare(*proofs.COMPILER, "success")
+            proofs.compare(*proofs.COMPILER, "success")
+            self.assertEqual(self.output.read_text().strip(), f"name={proofs.name(*proofs.COMPILER)}")
+            self.assertEqual({file.name for file in (self.root / proofs.FOLDER).iterdir()}, {paths[1].name, paths[2].name})
+
+    def test_a_partial_compiler_download_cannot_enable_reuse_in_a_reader(self):
+        with mock.patch.dict(os.environ, PART="1"):
+            self.get(archive(self.entries), prepared=b"short", pair=proofs.COMPILER)
+            self.assertFalse(self.output.exists())
+            self.assertFalse((self.root / proofs.THEOREMS).exists())
+            with self.assertRaisesRegex(ValueError, "missing compiler proof folder"):
+                proofs.compare(*proofs.COMPILER, "success")
 
     def test_pack_only_the_steps_this_job_itself_made(self):
         with mock.patch.object(proofs, "find", return_value=None):

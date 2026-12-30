@@ -401,6 +401,22 @@ exit "$4"
         self.assertEqual(list(copies.iterdir()), [copies / "record"])
         self.assertEqual((copies / "record").read_text(), "original")
 
+        # A second lookup can publish just compiler theorems without disturbing the first one.
+        watch.write_text(
+            watch.read_text()
+            .replace("PROOF_STAGE/checked", "PROOF_STAGE/compiler-theorems")
+            .replace("checked=share", "checked=compiler")
+        )
+        other = self.rattle / "build/compiler-theorems"
+        for status, expected in ((137, 124), (0, 0)):
+            process = subprocess.run(["bash", helper, "5m", str(status)], env=env, capture_output=True, text=True)
+            self.assertEqual(process.returncode, expected, process.stderr)
+            self.assertEqual((copies / "record").read_text(), "original")
+            self.assertEqual(other.exists(), status == 0)
+            self.assertEqual(self.output.exists(), status == 0)
+        self.assertEqual((other / "record").read_text(), "ready\n")
+        self.assertEqual(self.output.read_text(), "checked=compiler\n")
+
     def test_check_other_copies_when_a_lookup_fails(self):
         main = {"id": 99, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
         work = {**main, "id": 1, "workflow_run": {**RUN, "head_branch": "work"}}
