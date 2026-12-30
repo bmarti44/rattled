@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 
 //! antt's surface language. The specification is `docs/elaborator/` (its `README.md` indexes
 //! the chapters; "spec §2.2" in this crate's comments means a section there, and section
@@ -82,6 +83,7 @@ pub mod scope;
 #[doc(hidden)]
 pub mod second_reading;
 pub mod session;
+pub use antt_refiner::trial_attempts;
 pub mod shared;
 mod sparse;
 pub mod tactic;

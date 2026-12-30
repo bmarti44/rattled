@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 // Changed by the Rattled project: a call that chooses a value for others is noted.
 
 //! A tactic's call (s4 §4.13): what is read when it is met, when it is made, and what becomes of its answer.
@@ -1472,7 +1473,16 @@ impl El<'_, '_> {
             ended: Vec::new(),
             refusal: None,
         };
+        let started=crate::trial_attempts::begin();
         let answer = tactics.run(tree, met.call, task, &mut here);
+        if let Some(began)=started {
+            let elapsed=began.elapsed().as_micros();
+            let result=match &answer.said {
+                Said::Term(_)=>"term",Said::No(_)=>"no",Said::Limit(_)=>"limit",Said::Declined(_)=>"declined"
+            };
+            crate::trial_attempts::took(tree, met.e, &met.tactic(here.el).name,"call",
+              met.row.unwrap_or(0),usize::from(met.row.is_some()),0,result,(0,None,elapsed),answer.steps);
+        }
         here.el.tasks.calls.push((Some(met.e), answer.steps));
         let asked = [here.asked, here.looked];
         (answer, asked, here.refusal, here.checked)

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 
 //! The calls of a row, in turn.
 
@@ -19,6 +20,8 @@ use std::rc::Rc;
 
 /// A row on its way.
 struct Turns {
+    started: Option<std::time::Instant>,
+    paused: Option<std::time::Instant>,
     cx: Cx,
     e: TmId,
     goal: Goal,
@@ -71,6 +74,7 @@ impl El<'_, '_> {
         let calls = self.calls_of_a_row(e, reserve.is_some())?;
         let more = |it: &(TmId, CallId, bool)| !self.lists_names_alone(it.1);
         let row = Turns {
+            started: None, paused: None,
             cx,
             e,
             goal,
@@ -274,6 +278,8 @@ impl El<'_, '_> {
     }
 
     fn read_and_make(&mut self, mut row: Box<Turns>) -> Res<Turn> {
+        row.started=crate::trial_attempts::begin();
+        row.paused=None;
         let form = |t| matches!(self.tree[t], Text::Unfold(..));
         let holds_a_form = self.group_holds(crate::text::UNFOLD)
             && self.find_text(row.calls[row.next].0, form).is_some();
@@ -286,6 +292,7 @@ impl El<'_, '_> {
             return self.make_in_a_row(row, &met, When::Ready);
         };
         row.withdraws = None;
+        row.paused=crate::trial_attempts::begin();
         let (ty, number) = (row.goal.ty, row.number);
         let go = move |el: &mut El, met: &Rc<Met>, when| {
             row.since = el.mark();
@@ -302,10 +309,22 @@ impl El<'_, '_> {
         let (calls, served) = (self.tasks.lists[k].begun.calls, self.tasks.served.len());
         let (mut told, met_later) = (self.calls_that_are_told(calls), self.matches.calls_met());
         // (the entries of a call that is gone past end as dropped text)
-        let came = match self.is_gone_past(met) {
-            true => Came::Unmade,
-            false => self.in_these_lists(k, |el| el.make(met, when))?,
+        let start_make = crate::trial_attempts::begin();
+        let attempt = match self.is_gone_past(met) {
+            true => Ok(Came::Unmade),
+            false => self.in_these_lists(k, |el| el.make(met, when)),
         };
+        if let (Some(read), Some(start)) = (row.started, start_make) {
+            let elapsed=start.elapsed().as_micros();
+            let time_reading=row.paused.unwrap_or(start).saturating_duration_since(read).as_micros();
+            let parked=row.paused.map(|it|start.saturating_duration_since(it).as_micros());
+            let result=match &attempt {
+                Ok(Came::Term(_, _))=>"term", Ok(Came::Unmade)=>"unmade",Ok(Came::No(_))=>"no",Err(_)=>"error"
+            };
+            crate::trial_attempts::took(self.tree,met.e,&met.tactic(self).name,"row",
+                row.number,row.next+1,row.calls.len(),result,(time_reading,parked,elapsed),0);
+        }
+        let came = attempt?;
         let (by, heard) = match (came, self.first_no(k).cloned()) {
             (Came::Term(out, ty), _) => return self.has_served(row, met, (out, ty)),
             (_, Some(first)) if self.have_decided_outside(k) => {

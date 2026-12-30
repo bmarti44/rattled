@@ -1,5 +1,6 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 
 //! Report what AnTT already counted, once per attempt. Durations from concurrent
 //! workers overlap. Never use them to decide what to admit or what to keep.
@@ -134,6 +135,7 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
     );
     let _ = modules.write(&mut out, pid, "module");
     let _ = declarations.write(&mut out, pid, "declaration");
+    antt_elab::trial_attempts::report(&mut out, pid);
     let _ = std::io::stderr().write_all(&out);
 }
 

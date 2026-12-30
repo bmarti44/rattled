@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// By the Rattled project. Time individual tactic attempts in this trial.
 
 //! The core of the elaborator (docs/elaborator/crates.md): from the tree of a group to the parts that the kernel is given, or to a
 //! refusal as data.
@@ -171,5 +172,77 @@ impl El<'_, '_> {
             },
             _ => out,
         }
+    }
+}
+
+// Trial instrumentation by the Rattled project. The caller and its tactic
+// can contain other calls, so elapsed times are inclusive and never added.
+pub mod trial_attempts {
+    use std::collections::BTreeMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Instant;
+    use antt_tree::syntax::{Tree, TmId};
+
+    type Key = (&'static str, String, usize, usize, &'static str);
+    // count, reading, suspended, making, slowest make, calls resumed
+    type Stats = [u128; 6];
+    #[derive(Default)]
+    struct StatsForCheck {
+        stats: BTreeMap<Key, Stats>,
+        slow: Vec<(u128, String)>,
+        focus: Vec<String>,
+        dropped: usize,
+    }
+    static STATS: Mutex<Option<StatsForCheck>> = Mutex::new(None);
+
+    pub(crate) fn begin() -> Option<Instant> {
+        static ON: OnceLock<bool> = OnceLock::new();
+        ON.get_or_init(|| std::env::var_os("RATTLED_PROOF_TIMES").is_some_and(|p|p=="1"))
+          .then(Instant::now)
+    }
+    fn word(text: &str) -> String {
+        text.chars().take(170).map(|c| if c.is_ascii_alphanumeric() || matches!(c,'_'|'.'|'-'){c}else{'?'}).collect()
+    }
+    pub(crate) fn took(tree: &Tree, node: TmId, name: &str, kind: &'static str,
+        row: u32, nth: usize, count: usize, result: &'static str,
+        cost: (u128, Option<u128>, u128), steps: u64) {
+        let (reading, parked, elapsed) = cost;
+        let key = (kind,word(name),nth,count,result);
+        let group = tree.name(tree[tree.root()].name.name);
+        let focus = [
+           "values-known-product-overflow_sub-zeros","scope-bound-sharing-fixed-impl-Scope-a-bound_on_fixed-new-bound",
+           "headers-type_definition-impl-Variants-a-mark_default-returns","scope-capture-written_method-loop-index",
+           "Proceeds-dispatch","Proceeds-vdsoBody","Proceeds-doSyscall","slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_",
+           "io-adapters-impl-Read-for-Take-R-read_to_end-append_rest",
+        ].iter().any(|&p|group.contains(p));
+        let Ok(mut lock) = STATS.lock() else { return };
+        let stats = lock.get_or_insert_with(StatsForCheck::default);
+        if stats.stats.len()<1024 || stats.stats.contains_key(&key) {
+            let [n,r,w,t,high,resumed]=stats.stats.entry(key).or_default();
+            *n+=1; *r+=reading; *w+=parked.unwrap_or(0); *t+=elapsed;
+            *high=(*high).max(elapsed); *resumed+=u128::from(parked.is_some());
+        } else {stats.dropped+=1;}
+        if focus || (elapsed >= 10000 && (stats.slow.len()<36 || stats.slow.last().is_some_and(|it|elapsed>it.0))) {
+            let at=tree.at(node);
+            let line=format!("{kind} {} {row} {nth} {count} {result} {reading} {} {elapsed} {steps} {} {} {}",
+                word(name),parked.unwrap_or(0),at.start,at.end,word(group));
+            if focus && stats.focus.len()<128 {stats.focus.push(line);}
+            else {
+                let k=stats.slow.partition_point(|it|it.0>=elapsed);
+                if k<36 {stats.slow.insert(k,(elapsed,line));stats.slow.truncate(36);}
+            }
+        }
+    }
+    pub fn report(out: &mut Vec<u8>, pid:u32) {
+        use std::io::Write;
+        let Ok(mut lock) = STATS.lock() else { return };
+        let Some(measured)=lock.take() else {return};
+        drop(lock);
+        let _=writeln!(out,"attempt-v1 {pid} count {} {} {} {}",measured.stats.len(),measured.dropped,measured.slow.len(),measured.focus.len());
+        for ((kind,name,index,len,result),[n,r,w,t,high,resumed]) in measured.stats {
+            let _=writeln!(out,"attempt-v1 {pid} sum {kind} {name} {index} {len} {result} {n} {r} {w} {t} {high} {resumed}");
+        }
+        for (_,line) in measured.slow {let _=writeln!(out,"attempt-v1 {pid} slow {line}");}
+        for line in measured.focus {let _=writeln!(out,"attempt-v1 {pid} focus {line}");}
     }
 }
