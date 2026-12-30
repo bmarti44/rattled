@@ -159,12 +159,12 @@ def compilers_below(labels):
     return query(f"set({' '.join(COMPILERS)}) intersect deps(set({' '.join(labels)}))")
 
 
-def apart(needed, parts, labels=()):
+def apart(needed, parts):
     """The sets of labels that are a part of their own. A single part has all, on one large machine."""
     if parts == 1:
         return []
     # Keep the two checks of individual .oantt files together. Only parts 4 and 7 need to build them.
-    groups = [{test, NAMES} if test == OTHER_MODULE and NAMES in labels else {test} for test in LONG]
+    groups = [{test, NAMES} if test == OTHER_MODULE else {test} for test in LONG]
     return [*needed.values(), *groups]
 
 
@@ -397,8 +397,8 @@ def main(part, parts, *words):
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     if named and len(compilers_below(rules)) > 1:  # Each is made from its theorem, so no option helps.
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
-    if not named and (gone := {*COMPILERS, *LONG} - rules.keys()):
-        return f"error: {min(gone)} is no target any more\n  Correct COMPILERS or LONG in tools/ci/tests.py"
+    if not named and (gone := {*COMPILERS, *LONG, *NEED_MODULES} - rules.keys()):
+        return f"error: {min(gone)} is no target any more\n  Correct COMPILERS, LONG or NEED_MODULES in tools/ci/tests.py"
     is_first, is_whole = part == "first", not named and parts in (1, "1")
     variants = ""
     if is_first:
@@ -407,7 +407,7 @@ def main(part, parts, *words):
         chosen, how = before_a_merge.choose(rules, parts), before_a_merge.EARLY
     else:
         needed = {} if named or is_whole else users(rules.keys())  # these queries go over all targets
-        chosen, how = rules if named else part_of(weights, apart(needed, int(parts), rules), int(part), int(parts)), ()
+        chosen, how = rules if named else part_of(weights, apart(needed, int(parts)), int(part), int(parts)), ()
         if not named and not is_whole:
             chosen, variants = share_variants(chosen)
             if variants:

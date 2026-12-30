@@ -1598,7 +1598,7 @@ esac
             Path("build").mkdir()
             Path("build/antt").touch()
             Path("build/checked").mkdir()
-            changed = {"RATTLE": Path(folder), "COMPILERS": (), "LONG": (), "features": set}
+            changed = {"RATTLE": Path(folder), "COMPILERS": (), "LONG": (), "NEED_MODULES": set(), "features": set}
             changed["compilers_below"] = lambda _: []
             changed["all_targets"] = lambda _: {rule["name"]: rule}
             for part, named in ((1, []), (1, [rule["name"]]), ("rest", [rule["name"]])):
@@ -1815,12 +1815,12 @@ esac
         with mock.patch.object(kept_proofs, "MOST_PACKED", size):
             # The compiler artifact fits exactly. The larger library artifact exceeds the limit.
             _, said = trial(2, made=[(first, core), (third, std), (second, theorem)], saves=("compiler",))
-            self.assertEqual(said.count("too large for a trial to fetch"), 1)
+            self.assertEqual(said.count("too large for another job to fetch"), 1)
         with mock.patch.object(kept_proofs, "MOST_PACKED", size - 1):
             trial(2, made=[(second, theorem)], saves=())
         with mock.patch.object(kept_proofs, "MOST_PACKED", 0):
             _, said = trial(3, made=[(first, core), (second, theorem)], saves=())
-            self.assertEqual(said.count("too large for a trial to fetch"), 2)
+            self.assertEqual(said.count("too large for another job to fetch"), 2)
         self.assertEqual(len(kept), 3)
 
     def test_a_failed_compressor_does_not_leave_a_proof_archive(self):
@@ -1847,6 +1847,7 @@ esac
         trial = workflows["tests.yml"].partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
         self.assertEqual([step in trial for step in steps], [True, True])
         self.assertIn("TARGETS: ${{ inputs.targets }}", steps[0])
+        self.assertIn("CHECKED_BY: ${{ steps.build.outputs.checked_by }}", steps[0])
         self.assertNotIn("if:", steps[0])  # The script decides what to take, including after a second --define.
         self.assertIn("if: ${{ always() && steps.proofs.outputs.compiler }}", trial)
         self.assertIn("name: ${{ steps.proofs.outputs.compiler }}\n          path: rattle/build/checked-compiler\n", trial)

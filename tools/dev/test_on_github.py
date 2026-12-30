@@ -66,19 +66,24 @@ class OnGithub(unittest.TestCase):
                 self.assertEqual(sum(not folder.isdisjoint(part) for part in found), 1, "a folder was cut in two")
         with self.assertRaisesRegex(SystemExit, "too few"):
             upstream.part_of(WEIGHTS, alone, 1, 3)
-        rules = {label: rule("_run_test") for label in [*upstream.COMPILERS, *upstream.LONG][:-1]}
-        with mock.patch.multiple(upstream, all_targets=lambda named: rules, features=set, query=lambda _: []):
-            self.assertIn(f"{upstream.LONG[-1]} is no target any more", upstream.main(1, 20))
+        for missing in (upstream.LONG[-1], upstream.NAMES):
+            required = {*upstream.COMPILERS, *upstream.LONG, *upstream.NEED_MODULES}
+            rules = {label: rule("_run_test") for label in required - {missing}}
+            with mock.patch.multiple(upstream, all_targets=mock.Mock(return_value=rules), features=set, query=lambda _: []):
+                self.assertIn(f"{missing} is no target any more", upstream.main(1, 20))
 
     def test_one_large_machine_runs_every_test_once(self):
         needed = {compiler: {compiler, f"{compiler}_verdict_test"} for compiler in upstream.COMPILERS}
-        weights = WEIGHTS | dict.fromkeys(chain(upstream.LONG, *needed.values()), 60)
+        weights = WEIGHTS | dict.fromkeys(chain(upstream.LONG, [upstream.NAMES], *needed.values()), 60)
         self.assertEqual(upstream.part_of(weights, upstream.apart(needed, 1), 1, 1), sorted(weights))
         for parts in (21, 40):
             alone = upstream.apart(needed, parts)
             found = [upstream.part_of(weights, alone, part, parts) for part in range(1, parts + 1)]
             self.assertEqual(sorted(chain(*found)), sorted(weights))
-            self.assertEqual([part for part in found if len(part) == 1], [[test] for test in upstream.LONG])
+            self.assertEqual(
+                [part for part in found if len(part) == 1], [[test] for test in upstream.LONG if test != upstream.OTHER_MODULE]
+            )
+            self.assertIn(sorted([upstream.NAMES, upstream.OTHER_MODULE]), found)
             self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
 
     def test_two_machines_share_variants_and_run_all_other_targets_once(self):
@@ -194,7 +199,13 @@ class OnGithub(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.log.parent)
         variants = upstream.VARIANTS
-        known = {"all_targets": lambda _: {variants: rule("_run_test")}, "features": set, "COMPILERS": (), "LONG": (variants,)}
+        known = {
+            "all_targets": lambda _: {variants: rule("_run_test")},
+            "features": set,
+            "COMPILERS": (),
+            "LONG": (variants,),
+            "NEED_MODULES": {variants},
+        }
         with (
             mock.patch.multiple(upstream, **known),
             mock.patch.object(upstream.sandboxes, "for_machine", return_value=None),
@@ -216,7 +227,14 @@ class OnGithub(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.log.parent)
         rules = {label: rule("_run_test") for label in ("//a:x_test", "//b:y_test")}
-        known = {"all_targets": lambda _: rules, "features": set, "query": lambda _: [], "COMPILERS": (), "LONG": ()}
+        known = {
+            "all_targets": lambda _: rules,
+            "features": set,
+            "query": lambda _: [],
+            "COMPILERS": (),
+            "LONG": (),
+            "NEED_MODULES": set(),
+        }
         for parts, ran, sandbox in (
             (1, ["//a:x_test", "//b:y_test"], IN_MEMORY),
             (1, ["//a:x_test"], None),
@@ -738,7 +756,14 @@ class BeforeAMerge(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         os.chdir(folder.name)
         rules = {label: rule("_run_test") for label in ("//a:x_test", "//b:y_test")}
-        known = {"all_targets": lambda _: rules, "features": set, "query": lambda _: [], "COMPILERS": (), "LONG": ()}
+        known = {
+            "all_targets": lambda _: rules,
+            "features": set,
+            "query": lambda _: [],
+            "COMPILERS": (),
+            "LONG": (),
+            "NEED_MODULES": set(),
+        }
         commands = []
 
         def choose(_, base):
