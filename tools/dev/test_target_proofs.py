@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -191,6 +192,83 @@ class TargetProofs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs from the earlier proof"):
                 proofs.compare(*proofs.COMPILER, "failure")
             self.assertTrue(Path("disagreement-x86_64-compiler.txt").exists())
+
+    def missed_sample(self):
+        with mock.patch.dict(os.environ, PART="12"):
+            self.get(archive(self.entries), pair=proofs.COMPILER)
+        self.output.unlink()
+        targets = Path("targets")
+        targets.write_text("//compiler/resolve:resolve\\n")
+        where = self.root / proofs.THEOREMS
+        key = next(where.glob("*.tar")).name
+        return key, self.step(key, compiler=True)
+
+    def test_check_one_actual_hit_when_the_sample_missed_every_theorem_in_this_part(self):
+        key, taken = self.missed_sample()
+
+        def build(command, *, cwd):
+            self.assertEqual(cwd, self.root)
+            self.assertEqual(command[:2], ["bazelisk", "build"])
+            self.assertIn("--define=checked=compiler+share", command)
+            self.assertIn(f"--target_pattern_file={Path('targets').resolve()}", command)
+            where = self.root / proofs.THEOREMS
+            self.assertFalse((where / key).exists())
+            self.assertEqual(json.loads((where / "sample.json").read_text())[key], hashlib.sha256(self.entries[key]).hexdigest())
+            taken.unlink()
+            self.step(key, self.entries[key], compiler=True)
+            return subprocess.CompletedProcess(command, 0)
+
+        with mock.patch.object(proofs.subprocess, "run", side_effect=build) as run:
+            proofs.compare(*proofs.COMPILER, "failure", "compiler+share")
+            run.assert_not_called()
+            proofs.compare(*proofs.COMPILER, "success", "compiler+share")
+            self.assertEqual(run.call_count, 1)
+        self.assertFalse(self.output.exists())
+
+    def test_a_second_build_must_make_the_proof_it_was_asked_for(self):
+        key, taken = self.missed_sample()
+
+        def wrong(command, *, cwd):
+            self.assertIn("--define=checked=compiler", command)
+            taken.unlink()
+            taken.parent.rmdir()
+            other = next(k for k in json.loads((self.root / proofs.THEOREMS / "sample.json").read_text()) if k != key)
+            self.step(other, self.entries[other], compiler=True)
+            return subprocess.CompletedProcess(command, 0)
+
+        with (
+            mock.patch.object(proofs.subprocess, "run", side_effect=wrong),
+            self.assertRaisesRegex(ValueError, "requested theorem"),
+        ):
+            proofs.compare(*proofs.COMPILER, "success", "compiler")
+        self.assertFalse(self.output.exists())
+
+    def test_a_different_answer_in_the_second_build_also_stops_sharing(self):
+        key, taken = self.missed_sample()
+
+        def wrong(command, *, cwd):
+            taken.unlink()
+            self.step(key, b"different", compiler=True)
+            return subprocess.CompletedProcess(command, 1)
+
+        with mock.patch.object(proofs.subprocess, "run", side_effect=wrong), self.assertRaisesRegex(ValueError, "differs"):
+            proofs.compare(*proofs.COMPILER, "success", "compiler")
+        self.assertIn(key, Path("disagreement-x86_64-compiler.txt").read_text())
+        self.assertFalse(self.output.exists())
+
+    def test_an_unsuccessful_rebuild_cannot_validate_the_initial_run(self):
+        key, taken = self.missed_sample()
+
+        def unsuccessful(command, *, cwd):
+            taken.unlink()
+            self.step(key, self.entries[key], compiler=True)
+            return subprocess.CompletedProcess(command, 1)
+
+        with (
+            mock.patch.object(proofs.subprocess, "run", side_effect=unsuccessful),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            proofs.compare(*proofs.COMPILER, "success", "compiler")
 
     def test_only_the_full_compiler_can_save_the_selected_theorems(self):
         with mock.patch.object(proofs, "find", return_value=None):
@@ -421,7 +499,9 @@ class TargetProofs(unittest.TestCase):
         self.assertIn(
             "!cancelled() && steps.theorems.outcome == 'success' && steps.theorems.outputs.checked == 'compiler'", comparing
         )
-        self.assertIn('target_proofs.py compare x86_64 compiler "$TESTED"', comparing)
+        self.assertIn('echo "mode=$CHECKED" >> "$GITHUB_OUTPUT"', test)
+        self.assertIn("MODE: ${{ steps.tested.outputs.mode }}", comparing)
+        self.assertIn('target_proofs.py compare x86_64 compiler "$TESTED" "$MODE"', comparing)
         self.assertNotIn("continue-on-error", comparing)
         self.assertIn("name: disagreement-x86_64-compiler", comparing)
         self.assertIn("matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name", keeping)
