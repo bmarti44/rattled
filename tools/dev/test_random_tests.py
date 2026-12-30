@@ -786,10 +786,18 @@ show(&Probe(&r).is_reference()); show(&r); }
             ours.replace("(3, 3)", "(4, 3)"),
             ours + "more\n",
         )
+        for value in (0, 1, 255, 256):
+            given = source.replace("3..=3u8", f"{value}..={value}u8")
+            result = ours.replace("3", str(value))
+            oracle = result.replace(f"({value}, {value})", f"({value}, {value - 1})")
+            want = "RT24" if 1 <= value <= 255 else ""
+            self.assertEqual(random_tests.explain(given, result, oracle), want)
         for bad in ("2..=3u8", "3..=4u8", "3..3u8"):
             self.assertEqual(random_tests.explain(source.replace("3..=3u8", bad), ours, rust), "")
         for bad in ("x.next()", "x.nth_back(1)", "x.next_back(); x = 1..=3u8"):
             self.assertEqual(random_tests.explain(source.replace("x.next_back()", bad), ours, rust), "")
+            dead, _, live = source.rpartition("x.next_back()")
+            self.assertEqual(random_tests.explain(dead + bad + live, ours, rust), "")
         self.assertEqual(random_tests.explain(source.replace("into_inner", "clone"), ours, rust), "")
         self.assertEqual(random_tests.explain(source, ours, rust.replace("(3, 2)", "(3, 1)")), "")
         self.assertEqual(random_tests.explain(source, rust, ours), "")
