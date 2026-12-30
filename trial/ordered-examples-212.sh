@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# By the Rattled project. Compare both target compilers on every program refused for starting threads.
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+export LC_ALL=C
+case $1 in aarch64-linux|aarch64-macos) ;; *) exit 2 ;; esac
+tools/ci/use-antt
+sha256sum rattle/build/rattle
+# Stop when both compilers that run on x86-64 have been made. There is no native compiler in this trial.
+file=rattle/targets/aarch64-linux/tests/whole.sh
+grep -qx 'compiler build/rattle' "$file"
+bash -c "$(sed '/^compiler build\/rattle$/q' "$file")" "$file" "$1"
+sha256sum rattle/build/rattle{,.ordered}
+rattle/build/rattle --version
+rattle/build/rattle.ordered --version
+mkdir -p answers
+python3 -u - "$1" <<'PY'
+import os, re, sys, time
+from pathlib import Path
+sys.path.insert(0,str(Path('rattle/targets').resolve()))
+import verdicts as v
+target=sys.argv[1]
+about=(v.RATTLE / "targets" / target / "verdict.txt").read_text()
+def options(key):
+    return re.search("^"+key+": (.*)$",about,re.MULTILINE)[1].split()
+base=options("options")+["--define=checked=off"]
+ordered=base+options("options with ordered loads")
+assert target in v.said(v.COMPILER,"--version")
+to_check=["//examples/ray_tracer/claim:claim","//tests/programs/reopen:reopen"]
+found=dict.fromkeys(to_check,"not checked")
+ordinary=v.COMPILER.with_name("rattle.plain")
+alternative=v.COMPILER.with_name("rattle.ordered")
+start=time.time()
+os.replace(v.COMPILER,ordinary)
+try:
+    os.replace(alternative,v.COMPILER)
+    try:
+        assert target in v.said(v.COMPILER,"--version")
+        v.ask(ordered,found)
+    finally:
+        os.replace(v.COMPILER,alternative)
+finally:
+    os.replace(ordinary,v.COMPILER)
+    v.write_answers("answers/ordered.tsv",found)
+assert sorted(found)==to_check
+bad={k:s for k,s in found.items() if s is not None}
+print("ORDERED",target,len(found)-len(bad),"of",len(found),"elapsed",round(time.time()-start))
+for label,why in bad.items():print("NO ANSWER",label,why[:400])
+print("Only the separate verdict.sh invocation checks the proof with both kernels.")
+if bad:sys.exit(1)
+PY
