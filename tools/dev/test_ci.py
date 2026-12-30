@@ -1784,6 +1784,7 @@ esac
             self.assertEqual(trial(2, targets=f"{targets} --define=checked={mode}")[0], {})
         take = f"{targets} --define=checked=take"
         self.assertEqual(trial(2, targets=take)[0], {first: f"{core} of 1"})
+        self.assertEqual(trial(2, targets=f"--define=checked=off {take}")[0], {first: f"{core} of 1"})
         for pattern in (f"{take} --define=checked=keep", "@//compiler/resolve:resolve_test", "..."):
             self.assertEqual(trial(2, targets=pattern)[0].keys(), {first, second})
         self.assertEqual(trial(2, targets=targets, silent="-compiler&per_page=100")[0], {first: f"{core} of 1"})
@@ -1824,8 +1825,10 @@ esac
             with mock.patch.dict(os.environ, PATH=folder), self.assertRaisesRegex(SystemExit, "zstd failed"):
                 kept_proofs.archive(out, {"key.tar": entry}, "name", "key")
             self.assertFalse(out.exists())
-            with self.assertRaises(FileNotFoundError):
+            binary.write_text('#!/bin/sh\nexec /bin/cat > "$3"\n')
+            with mock.patch.dict(os.environ, PATH=folder), self.assertRaises(FileNotFoundError) as error:
                 kept_proofs.archive(out, {"key.tar": root / "missing"}, "name", "key")
+            self.assertEqual(Path(error.exception.filename), root / "missing")
             self.assertEqual(set(root.iterdir()), {entry, binary})
 
     def test_only_trials_take_kept_proofs(self):
@@ -1836,6 +1839,7 @@ esac
         trial = workflows["tests.yml"].partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
         self.assertEqual([step in trial for step in steps], [True, True])
         self.assertIn("TARGETS: ${{ inputs.targets }}", steps[0])
+        self.assertNotIn("if:", steps[0])  # The script decides what to take, including after a second --define.
         self.assertIn("if: ${{ always() && steps.proofs.outputs.compiler }}", trial)
         self.assertIn("name: ${{ steps.proofs.outputs.compiler }}\n          path: rattle/build/checked-compiler\n", trial)
         self.assertIn("    if: ${{ inputs.targets }}\n", trial.partition("    steps:\n")[0])
