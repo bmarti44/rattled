@@ -206,7 +206,7 @@ def results(events, targets, ended):
                     lines = lines_of(output)
                     if before and (first := each.get("stack")) and not first[0].startswith("== "):
                         each["stack"] = ["== the first shard or run", *stack_report(first, 24, 5)]
-                    stack = stack_report(lines, 160, 40)
+                    stack = stack_report(lines, 160, 40, keep_later=True)
                     if stack and "stack" not in each:
                         # Show the first overflow. Keep every failure in the combined log.
                         each["stack"] = head + stack_report(stack, 25 - len(head), 5)
@@ -217,7 +217,7 @@ def results(events, targets, ended):
     return found
 
 
-def stack_report(lines, limit, tail):
+def stack_report(lines, limit, tail, *, keep_later=False):
     """Keep the outer frames and the reason for the last stack failure, even on a long path."""
     note = "note: the deepest stack, with the bytes from each call down:"
     end = None
@@ -225,9 +225,13 @@ def stack_report(lines, limit, tail):
         if lines[start].startswith("error: the deepest stack is over "):
             end = start + 1
         elif lines[start] == note and end is not None:
+            # Another failure after the stack belongs in the saved log. The short
+            # preview always ends with the reason the stack was too large.
+            later = lines[max(end, len(lines) - 40) :] if keep_later else []
+            limit -= len(later)
             if end - start <= limit:
-                return lines[start:end]
-            return [*lines[start : start + limit - tail - 1], "...", *lines[end - tail : end]]
+                return lines[start:end] + later
+            return [*lines[start : start + limit - tail - 1], "...", *lines[end - tail : end], *later]
     return []
 
 
