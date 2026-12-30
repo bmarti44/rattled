@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project for local measurements only.
 
 //! How a call of a key fits a term: at its top as the term is written, and below that up to terms that are alike.
 
@@ -299,6 +300,7 @@ impl Search<'_, '_, '_> {
     }
 
     fn a_comparison(&mut self, it: &Fitting) -> Try {
+        super::traffic::count(41, 1); // comparisons
         let more = 1 + it.way.len() as u64 / 64;
         let before = self.used.matches / 4;
         self.used.matches += more;
@@ -311,6 +313,7 @@ impl Search<'_, '_, '_> {
 
     /// Goes through the tasks, the last first. Where a part has several ways, each is followed to its end.
     fn fit(&mut self, it: &mut Fitting, mut todo: Vec<Task>) -> Try {
+        let _observe_phase = super::traffic::phase(5); // fit
         self.probe();
         while let Some(task) = todo.pop() {
             self.a_comparison(it)?;
@@ -383,6 +386,8 @@ impl Search<'_, '_, '_> {
                 true => vec![p],
                 false => self.forms_of_a_part(p),
             };
+            super::traffic::count(42, 1); // forms
+            super::traffic::count(43, u64::from(forms.len() == 1)); // forms_one
             if forms.len() > 1 {
                 it.spelled.0.insert(p);
                 it.spelled.1.push(p);
@@ -626,6 +631,8 @@ impl Search<'_, '_, '_> {
             class.retain(|&it| self.node(it).chain < 2 || self.fields(it).is_empty());
         }
         // (the term itself and the earliest, so that what a class gains does not feed the key forever)
+        super::traffic::count(44, 1); // ways
+        super::traffic::count(45, u64::from(class.len() == 1)); // ways_one
         class.sort_unstable_by_key(|&it| (it != first, it));
         for u in class {
             let its = self.top(u);
@@ -644,6 +651,8 @@ impl Search<'_, '_, '_> {
                 continue;
             }
             let parts = Vec::from_iter(self.kids(u).iter().map(|&it| self.root_alike(it)));
+            super::traffic::count(46, 1); // signatures
+            super::traffic::count(47, u64::from(!parts.is_empty())); // signatures_nonempty
             if parts.is_empty() || !had.contains(&parts) {
                 if all.len() == WAYS {
                     self.cut(Count::Ways);

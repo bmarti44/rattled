@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project for local measurements only.
 // Changed by the Rattled project: two literals that differ are apart.
 
 //! Which terms are equal in the case at hand, and why.
@@ -68,6 +69,8 @@ impl Classes {
     /// The class of the root `gone` enters that of the root `stays`. Gives the terms that have moved.
     fn unite(&mut self, gone: N, stays: N) -> Vec<N> {
         let all = Vec::from_iter(self.all(gone));
+        super::traffic::count(25, 1); // join
+        super::traffic::count(26, u64::from(all.len() == 1)); // join_one
         all.iter().for_each(|it| self.root.set(it.0, stays.0 + 1));
         let [x, y] = [gone, stays].map(|it| or_itself(self.next.get(it.0), it).0 + 1);
         self.next.set(gone.0, y);
@@ -190,7 +193,9 @@ impl Search<'_, '_, '_> {
 
     /// Puts the term and its parts into the graph, where congruence reaches them.
     pub fn add(&mut self, n: N) {
+        super::traffic::count(20, 1); // add
         if self.is(n, ADDED) {
+            super::traffic::count(21, 1); // added
             return;
         }
         let mut todo = vec![(n, false)];
@@ -228,6 +233,8 @@ impl Search<'_, '_, '_> {
     /// Brings the term into sight, with the parts that [`Search::counts`].
     pub fn see(&mut self, n: N) {
         self.add(n);
+        super::traffic::count(22, 1); // see
+        super::traffic::count(23, u64::from(self.equal.state.get(n.0) & SEEN != 0)); // seen
         let mut todo = vec![n];
         while let Some(n) = todo.pop() {
             if self.is(n, SEEN) {
@@ -282,7 +289,11 @@ impl Search<'_, '_, '_> {
 
     /// The terms that are the same as it, itself first.
     pub fn class(&self, n: N) -> Vec<N> {
-        self.paid(self.equal.same.all(n))
+        let class = self.paid(self.equal.same.all(n));
+        super::traffic::count(27, 1); // class
+        super::traffic::count(28, u64::from(class.len() == 1)); // class_one
+        super::traffic::count(29, class.len() as u64); // class_terms
+        class
     }
 
     /// No other term is alike.
@@ -296,7 +307,11 @@ impl Search<'_, '_, '_> {
     }
 
     pub fn class_alike(&self, n: N) -> Vec<N> {
-        self.paid(self.equal.alike.all(n))
+        let class = self.paid(self.equal.alike.all(n));
+        super::traffic::count(27, 1); // class
+        super::traffic::count(28, u64::from(class.len() == 1)); // class_one
+        super::traffic::count(29, class.len() as u64); // class_terms
+        class
     }
 
     /// The terms in the graph of which this term is a part, once for each place; the last added first.
@@ -401,6 +416,7 @@ impl Search<'_, '_, '_> {
 
     /// The same, but no further than until these two are the same.
     pub fn follow_until(&mut self, wanted: Option<(N, N)>) -> Try {
+        let _observe_phase = super::traffic::phase(3); // follow
         self.computed.began = self.equal.computed;
         while self.clash().is_none() && !wanted.is_some_and(|(a, b)| self.same(a, b)) {
             let read = self.terms.counted / READ;
@@ -482,6 +498,7 @@ impl Search<'_, '_, '_> {
 
     /// Files the term under its fingerprint, and compares it with those that are there.
     fn file(&mut self, n: N) {
+        super::traffic::count(24, 1); // file
         if self.kids(n).is_empty() {
             return;
         }

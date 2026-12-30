@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project for local measurements only.
 // Changed by the Rattled project: rules on denials are taken at what is denied.
 
 //! One search: what its work costs, its tries, and the order of its means within a case. The *late* means come in stages, and
@@ -149,9 +150,12 @@ macro_rules! each_part {
 
 impl<'a, 'h> Search<'_, 'a, 'h> {
     pub fn mark(&self) -> Mark {
+        let _observe_phase = super::traffic::phase(0); // mark
         self.owes(6);
         let mut all = Marks::with_capacity(96);
         each_part!(self, mark, &mut all);
+        super::traffic::count(18, all.len() as u64); // mark_words
+        super::traffic::count(19, all.capacity() as u64); // mark_capacity
         Mark {
             cx: self.cx,
             brought: self.terms.brought,
@@ -160,6 +164,7 @@ impl<'a, 'h> Search<'_, 'a, 'h> {
     }
 
     pub fn back(&mut self, to: &Mark) {
+        let _observe_phase = super::traffic::phase(1); // back
         let mut from = &to.all[..];
         each_part!(self, back, &mut from);
         (self.cx, self.terms.brought) = (to.cx, to.brought);
@@ -286,6 +291,7 @@ impl<'a, 'h> Search<'_, 'a, 'h> {
 
     /// Runs equations, computation and arithmetic until none of them has anything to add.
     pub fn settle(&mut self) -> Try {
+        let _observe_phase = super::traffic::phase(2); // settle
         loop {
             self.follow()?;
             if self.clash().is_some()

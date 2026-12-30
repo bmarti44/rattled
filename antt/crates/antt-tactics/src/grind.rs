@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project for local measurements only.
 // Changed by the Rattled project: the rank of a variable among the values of a refusal is public.
 
 //! `grind` and `grind_qf` (s4 §4.13): one search over equality, arithmetic on ℕ, cases and instances of lemmas.
@@ -13,6 +14,204 @@
 //! case. A term is *in sight* once the case counts it among those that lemmas, splits and arithmetic may use. *The values* are
 //! numbers that satisfy all constraints known in the case. A *try* is work on a share of the steps whose failure does not end the
 //! search. A *count* is a limit, of steps, splits, instances and the like (told.rs).
+
+// Local observations only. No diagnostics or decisions read these counters.
+mod traffic {
+    use super::Search;
+    use std::cell::RefCell;
+    use std::time::Instant;
+
+    #[inline]
+    fn enabled() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("RATTLED_PROOF_TIMES").is_some_and(|v| v == "1"))
+    }
+
+    const WORK: usize = 51;
+    const PHASES: usize = 8;
+    const LABELS: [&str; 10] = [
+        "ground",
+        "full",
+        "subsearch",
+        "product-qf",
+        "product-grind",
+        "product-search",
+        "product-other",
+        "variants",
+        "sharing",
+        "capture",
+    ];
+    type Record = [u64; WORK];
+
+    #[derive(Clone, Copy)]
+    struct Active {
+        record: Record,
+        depth: [u32; PHASES],
+    }
+    const EMPTY: Active = Active {
+        record: [0; WORK],
+        depth: [0; PHASES],
+    };
+
+    std::thread_local! {
+        static ACTIVE: RefCell<Active> = const { RefCell::new(EMPTY) };
+        static WORKER: RefCell<Worker> = RefCell::new(Worker::new());
+    }
+
+    #[inline]
+    pub(super) fn count(index: usize, amount: u64) {
+        if enabled() {
+            ACTIVE.with_borrow_mut(|a| a.record[index] += amount);
+        }
+    }
+
+    pub(super) struct Timer {
+        slot: usize,
+        start: Option<Instant>,
+    }
+
+    // The outermost interval for each phase includes its own recursive calls.
+    pub(super) fn phase(slot: usize) -> Option<Timer> {
+        if !enabled() {
+            return None;
+        }
+        let outer = ACTIVE.with_borrow_mut(|active| {
+            active.record[2 + 2 * slot] += 1;
+            active.depth[slot] += 1;
+            active.depth[slot] == 1
+        });
+        Some(Timer {
+            slot,
+            start: outer.then(Instant::now),
+        })
+    }
+
+    impl Drop for Timer {
+        fn drop(&mut self) {
+            let ns = self
+                .start
+                .map_or(0, |start| start.elapsed().as_nanos() as u64);
+            ACTIVE.with_borrow_mut(|active| {
+                active.depth[self.slot] -= 1;
+                active.record[3 + 2 * self.slot] += ns;
+            });
+        }
+    }
+
+    struct Worker {
+        id: std::thread::ThreadId,
+        totals: [Record; LABELS.len()],
+    }
+
+    impl Worker {
+        fn new() -> Self {
+            let it = Self {
+                id: std::thread::current().id(),
+                totals: [[0; WORK]; LABELS.len()],
+            };
+            it.write("begin");
+            it
+        }
+
+        fn write(&self, message: &str) {
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "grind-work-v1 {} {:?} {message}",
+                std::process::id(),
+                self.id
+            );
+        }
+
+        fn add(&mut self, slot: usize, record: &Record) {
+            for (a, b) in self.totals[slot].iter_mut().zip(record) {
+                *a += *b;
+            }
+        }
+    }
+
+    impl Drop for Worker {
+        fn drop(&mut self) {
+            let mut written = 0;
+            for (label, record) in LABELS.into_iter().zip(&self.totals) {
+                if record[0] != 0 {
+                    let fields = record
+                        .iter()
+                        .map(u64::to_string)
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    self.write(&format!("{label} {fields}"));
+                    written += 1;
+                }
+            }
+            self.write(&format!("end {written}"));
+        }
+    }
+
+    pub(super) struct Watch {
+        before: Active,
+        began: Instant,
+        mode: usize,
+        focus: Option<usize>,
+    }
+
+    pub(super) fn watch(search: &Search<'_, '_, '_>) -> Option<Watch> {
+        if !enabled() {
+            return None;
+        }
+        WORKER.with(|_| ());
+        let tree = search.tc.tree;
+        let name = if tree.decls() == 0 {
+            ""
+        } else {
+            tree.name(tree[tree.root()].name.name)
+        };
+        let at = search.tc.at;
+        let focus = match name {
+            "values-known-product-overflow_sub-zeros" => Some(match (at.start, at.end) {
+                (1874, 1882) => 3,
+                (1884, 1895) => 4,
+                (1897, 1910) => 5,
+                _ => 6,
+            }),
+            "headers-type_definition-impl-Variants-a-mark_default-returns-clause-variants" => {
+                Some(7)
+            }
+            "scope-bound-sharing-fixed-impl-Scope-a-bound_on_fixed-new-bound-requires" => Some(8),
+            "scope-capture-written_method-loop-index-preserved" => Some(9),
+            _ => None,
+        };
+        let mode = if search.call.for_search {
+            2
+        } else if search.ground {
+            0
+        } else {
+            1
+        };
+        let before = ACTIVE.with(|cell| cell.replace(EMPTY));
+        Some(Watch {
+            before,
+            began: Instant::now(),
+            mode,
+            focus,
+        })
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            let ns = self.began.elapsed().as_nanos() as u64;
+            let mut sample = ACTIVE.with(|cell| cell.replace(self.before)).record;
+            sample[0] = 1;
+            sample[1] = ns;
+            WORKER.with_borrow_mut(|worker| {
+                worker.add(self.mode, &sample);
+                if let Some(focus) = self.focus {
+                    worker.add(focus, &sample);
+                }
+            });
+        }
+    }
+}
 
 mod anew;
 mod asked;
@@ -237,6 +436,7 @@ impl<'c, 'a, 'h> Search<'c, 'a, 'h> {
 
     /// A term of the goal, not yet checked.
     fn run(&mut self) -> Try<(proof::P, Tm)> {
+        let _observe_run = traffic::watch(self);
         self.terms.brought.by_the_text = true;
         self.hurries = self.where_nothing_waits();
         let goal = self.stated(self.call.goal);

@@ -4,6 +4,8 @@
 //! Report what AnTT already counted, once per attempt. Durations from concurrent
 //! workers overlap. Never use them to decide what to admit or what to keep.
 
+mod families;
+
 use std::io::Write;
 use std::time::Instant;
 
@@ -134,6 +136,14 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
     );
     let _ = modules.write(&mut out, pid, "module");
     let _ = declarations.write(&mut out, pid, "declaration");
+    let _ = families::write(
+        &mut out,
+        pid,
+        total,
+        first,
+        &checked.opened_for_nothing,
+        &checked.modules,
+    );
     let _ = std::io::stderr().write_all(&out);
 }
 

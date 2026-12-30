@@ -3,6 +3,7 @@
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
 // A process can hold what its checks load. Timings are optional diagnostics. Index the reports used to collect answers.
+// Measure the work around ordinary theorem checks separately from check_modules.
 
 //! Runs antt on a project.
 
@@ -12,6 +13,7 @@ pub(crate) mod held;
 mod in_place;
 mod lookup;
 mod renames;
+pub(crate) mod setup;
 mod times;
 
 use std::collections::BTreeMap;
@@ -168,11 +170,12 @@ pub(crate) fn load(
 }
 
 fn run(
-    project: Project,
+    mut project: Project,
     cache: PathBuf,
     threads: usize,
     stack: StackBudget,
 ) -> Result<Accepted, Vec<Error>> {
+    project.setup.ordinary();
     Run::new(project, cache, threads, stack)?.to_the_end(|_| {})
 }
 
@@ -246,8 +249,10 @@ impl Run {
 
         // antt wouldn't miss a lost definition that nothing cites, such as a description's check.
         let undivided = definition_count(&project.libraries);
+        project.setup.mark("inspect");
         let floors = project.divide(threads);
         take_items_directly(&mut project);
+        project.setup.mark("divide");
         let interfaces = std::mem::take(&mut project.interfaces);
         let looking_for_damage = std::mem::take(&mut project.looking_for_damage);
 
@@ -296,13 +301,15 @@ impl Run {
         Begun::new(&mut self.project, options).map_err(fail)
     }
 
-    fn end(&self, begun: Begun) -> Result<Attempt, Vec<Error>> {
+    fn end(&mut self, begun: Begun) -> Result<Attempt, Vec<Error>> {
         let Begun { mut attempt, roots, mut resolver, options } = begun;
+        self.project.setup.mark("prepare");
         let timing = times::start();
         let checked = check_modules(&roots, &mut resolver, options);
         if let (Some(began), Ok(done)) = (timing, &checked) {
             times::report(began, done, self.threads);
         }
+        self.project.setup.resume();
         drop(resolver);
         attempt.checked = FreedAside(Some(checked.map_err(|it| fail(it.to_string()))?));
         self.noted(attempt)
@@ -362,6 +369,7 @@ impl Run {
 }
 
 fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
+    let once = run.attempts.len() == 1;
     let Run { mut project, cache, stack, filed, floors, interfaces, .. } = run;
     let hashed = project.hashed.clone();
     let intact = || match interfaces.iter().any(|(it, _)| it.was_found_damaged()) {
@@ -492,10 +500,11 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     let read = table.0.as_ref().and_then(Table::interfaces);
     let read = || read.ok_or_else(|| fail("antt kept no record of the check".to_string()));
     let with_own = |name: &str, wrote: &[u8], read| records.encode_with(record(name, wrote, read));
+    project.setup.mark("accept");
     let interface = match leaves {
         Leaves::Interface(name) => {
             let (all, read) = (with_passed_on(parts, &interfaces).map_err(fail)?, read()?);
-            encode_interface(all, (&floors, &homes), |hash| with_own(&name, hash, read))
+            encode_interface(all, (&floors, &homes), |hash| with_own(&name, hash, read), &mut project.setup)
         }
         Leaves::Cache => {
             // A build may check several sets of folders, so each is named by its sum.
@@ -510,6 +519,10 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     };
 
     intact()?;
+    if once {
+        project.setup.mark("seal");
+        project.setup.report();
+    }
     Ok(Accepted {
         interface,
         computed,

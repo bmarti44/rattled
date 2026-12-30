@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to time copying and hashing separately during theorem checks.
 
 //! What a check exports: its exported libraries, without opaque bodies, and what they mention of the
 //! others, but for those that later checks share.
@@ -89,6 +90,7 @@ pub(crate) fn encode_interface(
     parts: Parts<'_>,
     (floors, homes): (&Floors, &str),
     records: impl Fn(&[u8]) -> Vec<u8>,
+    setup: &mut crate::check::setup::Setup,
 ) -> Vec<u8> {
     let mut head = (floors.encode() + homes + "\0").into_bytes();
     head.extend((parts.len() as u64).to_le_bytes());
@@ -104,7 +106,9 @@ pub(crate) fn encode_interface(
     let start = records(&[0; HASH_LENGTH]).len() + 2 * NUMBER_LENGTH + head.len() + 8 * sums.len();
     let mut all = vec![0; start + length + HASH_LENGTH];
     let (body, last) = all[start..].split_at_mut(length);
+    setup.mark("pack");
     move_parts(parts, body);
+    setup.mark("copy");
 
     let mut hashes = vec![[0; HASH_LENGTH]; length.div_ceil(SHARE)];
     let wanted = sums.chunks_mut(SHARE / BLOCK).zip(&mut hashes);
@@ -121,6 +125,7 @@ pub(crate) fn encode_interface(
     hash.bytes(hashes.as_flattened());
     let (hash, head_length) = (hash.finish().0, in_hexadecimal(head.len() as u64));
     last.copy_from_slice(&hash);
+    setup.mark("hash");
 
     let sum = in_hexadecimal(checksum(&[head_length.as_bytes(), &head, &hash]));
     let before = [records(&hash), sum.into(), head_length.into(), head];

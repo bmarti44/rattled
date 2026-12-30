@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project for local measurements only.
 
 //! Where and when lemmas are taken, and how often.
 //!
@@ -575,6 +576,7 @@ impl Search<'_, '_, '_> {
 
     /// Tries all keys in use on the terms that are fresh to them. What it finds does not feed the round itself.
     fn a_round(&mut self, goal: Goal, near: bool) -> Try<bool> {
+        let _observe_phase = super::traffic::phase(4); // round
         let near = near.then_some(goal.part);
         self.of_instances.at_the_goal = false;
         if self.lemmas.all.is_empty() {
@@ -722,6 +724,7 @@ impl Search<'_, '_, '_> {
         since: Option<u32>,
         near: Option<&Set<N>>,
     ) -> Try<(Vec<Fit>, bool)> {
+        super::traffic::count(48, 1); // fresh_fits
         if key.calls.is_empty() {
             let fit = since
                 .is_none()
@@ -1064,6 +1067,7 @@ impl Search<'_, '_, '_> {
         fit: &Fit,
         counted: bool,
     ) -> Try<Option<bool>> {
+        let _observe_phase = super::traffic::phase(7); // take
         let seen = self.equal.seen.len();
         if !self.is_due(key, lemma, fit) {
             return Ok(Some(self.equal.seen.len() > seen));

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project for local measurements only.
 
 //! From a value to its term. The reading is a loop, so no depth of value fills the stack.
 
@@ -140,10 +141,13 @@ impl Search<'_, '_, '_> {
 
     /// `most`: the steps in which each part has to come to its head form, or else is left unread.
     fn read_within(&mut self, v: Val, place: Place, most: Option<u64>) -> N {
+        super::traffic::count(30, 1); // read
         self.probe();
         if let Some(&known) = self.terms.read.get(&v) {
             return known;
         }
+        let _observe_phase = super::traffic::phase(6); // read_miss
+        let mut first_request = true;
         let first = Ask {
             v,
             place,
@@ -161,7 +165,15 @@ impl Search<'_, '_, '_> {
                 Work::Read(_) if !self.tc.m.meter.may_nest(work.len() as u32) => {
                     antt_values::limit::limit(antt_values::Limit::Nesting)
                 }
-                Work::Read(ask) => done.extend(self.begin(ask, &mut work)),
+                Work::Read(ask) => {
+                    let part = self.begin(ask, &mut work);
+                    if first_request {
+                        first_request = false;
+                        super::traffic::count(31, u64::from(work.is_empty() && part.is_some())); // read_direct
+                        super::traffic::count(32, u64::from(!work.is_empty())); // read_more
+                    }
+                    done.extend(part);
+                }
                 Work::Make(it) => {
                     let from = done.len() - it.parts;
                     let n = self.finish(&it, &done[from..]);

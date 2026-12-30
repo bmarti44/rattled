@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe definitions and hold back libraries. Private modules that an
-// interface cannot name can be divided in libraries of their own.
+// interface cannot name can be divided in libraries of their own. Time how long it takes to prepare a theorem.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -79,6 +79,7 @@ pub(crate) const DAMAGED: &str = "an interface is damaged";
 
 #[derive(Default)]
 pub struct Project {
+    pub(crate) setup: crate::check::setup::Setup,
     pub(crate) folders: Vec<(String, PathBuf)>,
     pub(crate) hashed: Hashed,
     /// The folders' modules that are checked even if nothing imports them.
@@ -208,6 +209,7 @@ impl Project {
         let interface = Arc::new(head.over(stored));
         self.looking_for_damage.extend(interface.look_for_damage());
         self.interfaces.push((interface, is_passed_on));
+        self.setup.loaded();
     }
 
     fn add_head(
@@ -242,6 +244,7 @@ impl Project {
 
     /// Adds a library that an author wrote.
     pub fn add_files(&mut self, path: &Path, files: Files) {
+        self.setup.delivery();
         for suffix in files.duplicates() {
             self.problems
                 .push(format!("two files define `{path}{suffix}`"));
@@ -262,6 +265,7 @@ impl Project {
     /// Says that an author's item `f` in `written` has the type `f` + `suffix` in `generated`, and so
     /// its bound on the level.
     pub fn type_by(&mut self, written: Path, generated: Path, suffix: &str) {
+        self.setup.invariants();
         self.typed_by.push(TypedBy {
             written,
             generated,
@@ -271,6 +275,7 @@ impl Project {
 
     /// Adds a library of one generated module.
     pub fn add_module(&mut self, path: &Path, mut module: Module) {
+        self.setup.delivery();
         if !module.passes_on_only_names() {
             self.problems
                 .push(format!("{path} may only pass on items by their names"));

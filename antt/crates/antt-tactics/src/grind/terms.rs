@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project for local measurements only.
 
 //! Values as terms: a graph with one node for each head over given parts. How a value is read does not depend on the case, so the
 //! table lasts for the search. A lemma's keys are terms too, with *holes* for its variables.
@@ -218,7 +219,12 @@ impl<'h> Search<'_, '_, 'h> {
 
     /// The parts of two terms, place by place.
     pub fn side_by_side(&self, a: N, b: N) -> Vec<(N, N)> {
-        Vec::from_iter((self.kids(a).iter().copied()).zip(self.kids(b).iter().copied()))
+        let pairs =
+            Vec::from_iter((self.kids(a).iter().copied()).zip(self.kids(b).iter().copied()));
+        super::traffic::count(38, 1); // pairs
+        super::traffic::count(39, u64::from(matches!(pairs.len(), 1 | 2))); // pairs_small
+        super::traffic::count(40, pairs.len() as u64); // pairs_total
+        pairs
     }
 
     #[inline]
@@ -246,6 +252,7 @@ impl<'h> Search<'_, '_, 'h> {
 
     /// The node of this head over these parts. `val` is a head form of it, and `shown` that with calls folded.
     pub(super) fn node_of(&mut self, head: Head, kids: &[N], [val, shown]: [Val; 2], ty: Val) -> N {
+        super::traffic::count(33, 1); // node
         let mut h = antt_values::hash::Words::default();
         (head, kids).hash(&mut h);
         let (hash, text) = (h.finish(), self.terms.brought.by_the_text);
@@ -297,6 +304,7 @@ impl<'h> Search<'_, '_, 'h> {
             || self.has_a_pattern_level(head);
         let Brought { chain, tall, .. } = self.terms.brought;
         self.pay_for(head, holes);
+        super::traffic::count(34, 1); // node_new
         let n = N(self.terms.nodes.len() as u32);
         let from = self.terms.kids.len() as u32;
         let needs = self.needed_for(names);
@@ -546,11 +554,14 @@ impl<'h> Search<'_, '_, 'h> {
 
     /// The function under all applications, and the arguments.
     pub fn spine(&self, mut n: N) -> (N, Vec<N>) {
+        super::traffic::count(35, 1); // spine
         let mut args = Vec::new();
         while self.head(n) == Head::App {
             args.push(self.kid(n, 1));
             n = self.kid(n, 0);
         }
+        super::traffic::count(36, u64::from(!args.is_empty())); // spine_nonempty
+        super::traffic::count(37, args.len() as u64); // spine_args
         args.reverse();
         self.owes(1);
         (n, args)
@@ -732,6 +743,8 @@ impl<'h> Search<'_, '_, 'h> {
 
     /// A text whose free variables, in their order, have these values.
     pub(super) fn filled(&mut self, t: Tm, parts: &[Val]) -> Val {
+        super::traffic::count(49, 1); // substitution
+        super::traffic::count(50, parts.len() as u64); // substitution_parts
         let mut env = vec![Val::STAR; self.tc.m.terms.loose(t) as usize];
         for (x, &v) in self.tc.m.free(t, false).zip(parts) {
             let at = env.len() - 1 - x as usize;
