@@ -129,6 +129,9 @@ impl Inputs {
 
     #[never_panics]
     pub fn add_all_antt_files(&mut self, others: &[Inputs]) {
+        if others.iter().all(|other| other.antt_files.is_empty()) {
+            return;
+        }
         // Each dependency lists its own dependencies again. Index both fields, so two
         // versions of a path still reach the check. Never iterate the set to write files.
         let mut added = Vec::new();
