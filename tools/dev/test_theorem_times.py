@@ -83,9 +83,28 @@ class TheoremTimes(unittest.TestCase):
             b.replace(".theorem", ".typing"): 59,
             "other/" + b: 23,
         }
-        self.assertEqual(times.samples(steps), {"//cli/cmd:cmd.tests": 0.5})
+        labels = {"//cli/cmd:cmd.crate": 1, "//cli/cmd:cmd.tests": 1}
+        self.assertEqual(times.samples(steps, labels), {"//cli/cmd:cmd.crate": None, "//cli/cmd:cmd.tests": 0.5})
         events = [action("//cli/cmd:cmd.tests", 0, 20), run(1, 15), action("//cli/cmd:cmd.tests", 30, 45), run(32, 41)]
         self.assertEqual(times.report(events, steps)[-1].split()[1], "-")
+
+    def test_root_slashes_and_coverage(self):
+        events = [action("//:root", 0, 20), run(1, 9), action("//a:b/c", 30, 50), run(32, 49)]
+        steps = {"bazel-out/k8/bin/root.theorem": 2, "bazel-out/k8/bin/a/b/c.theorem": 4}
+        self.assertEqual(times.report(events, steps)[-2].split()[-1], "//a:b/c")
+        events.extend([action("//a/b:c", 50, 80), run(54, 65)])
+        rows = times.report(events, steps, reported=4)
+        self.assertIn("reported 4 theorem actions", "\n".join(rows))
+        self.assertIn("CPU samples for 1 of 3", "\n".join(rows))
+        self.assertEqual([r.split()[1] for r in rows[-3:]], ["2.0", "-", "-"])
+
+    def test_malformed_measurements(self):
+        for events in ({}, [None], [123], ["bad"], []):
+            with self.subTest(events=events), self.assertRaises(ValueError):
+                times.report(events)
+        for steps in ([], {"bazel-out/k8/bin/a.theorem": -1}, {"bazel-out/k8/bin/a.theorem": float("nan")}):
+            with self.subTest(steps=steps), self.assertRaises(ValueError):
+                times.report([action("//:a", 0, 10), run(2, 8)], steps)
 
     def test_gzip_files(self):
         with tempfile.TemporaryDirectory() as d:

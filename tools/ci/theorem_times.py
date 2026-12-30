@@ -12,22 +12,32 @@ A command may itself restore earlier work. Check the archive report before calli
 import argparse
 import gzip
 import json
+import math
 import re
+import zlib
 from bisect import bisect_left
 from collections import Counter, defaultdict
 
 THEOREM = re.compile(r"Checking the theorem of (//[^:\s]*:[^:\s]+)")
-OUTPUT = re.compile(r"bazel-out/[^/]+/bin/(.*)/([^/]+)\.theorem")
+OUTPUT = re.compile(r"bazel-out/[^/]+/bin/(.+)\.theorem")
 
 
-def samples(steps):
-    """One sample total per output. Omit names that occur in more than one configuration."""
-    by_label = defaultdict(list)
+def samples(steps, labels):
+    """Omit ambiguous joins. Both //a:b/c and //a/b:c write a/b/c.theorem."""
+    paths = {}
+    for label, count in labels.items():
+        if label:
+            package, target = label[2:].split(":")
+            path = f"{package}/{target}" if package else target
+            paths[path] = label if count == 1 and path not in paths else None
+    by_label = {}
     for path, cpu in steps.items():
         match = OUTPUT.fullmatch(path)
-        if match and isinstance(cpu, (int, float)) and cpu >= 0:
-            by_label[f"//{match[1]}:{match[2]}"].append(cpu)
-    return {label: times[0] for label, times in by_label.items() if len(times) == 1}
+        if match and (label := paths.get(match[1])):
+            if type(cpu) not in (int, float) or not math.isfinite(cpu) or cpu < 0:
+                raise ValueError(f"Invalid processor sample for {label}")
+            by_label[label] = cpu if label not in by_label else None
+    return by_label
 
 
 def occupied(intervals):
@@ -40,8 +50,12 @@ def occupied(intervals):
 
 
 def commands(events):
+    if not isinstance(events, list):
+        raise ValueError("Expected a list of profile events")
     actions, inside = [], defaultdict(list)
     for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("Expected a profile event")
         if event.get("ph") != "X":
             continue
         kind = event.get("cat")
@@ -70,32 +84,37 @@ def commands(events):
         yield label[1] if label else None, runs[0] if len(runs) == 1 else None, occupied(waits), end - start
 
 
-def report(events, steps=None, top=10):
+def report(events, steps=None, top=10, reported=None):
     rows = list(commands(events))
     if not rows:
         raise ValueError("No RattleTheorem actions in the profile")
-    cpu = samples(steps or {})
+    if steps is not None and not isinstance(steps, dict):
+        raise ValueError("Expected an output-to-processor-time map")
     labels = Counter(label for label, *_ in rows)
+    cpu = samples(steps or {}, labels)
     spans, ranked = [], []
     for label, span, wait, action in rows:
         if not label or not span:
             continue
         spans.append(span)
         elapsed = span[1] - span[0]
-        cost = cpu.get(label) if labels[label] == 1 else None
-        ranked.append((label, elapsed, cost, wait, action))
+        ranked.append((label, elapsed, cpu.get(label), wait, action))
     if not ranked:
         raise ValueError("No named theorem action has a single recorded subprocess")
-    by_cpu = any(cost is not None for _, _, cost, _, _ in ranked)
+    sampled = sum(cost is not None for _, _, cost, _, _ in ranked)
     ranked.sort(key=lambda r: (r[2] if r[2] is not None else -1, r[1]), reverse=True)
     lines = [
         f"Matched {len(ranked)} of {len(rows)} theorem actions to one command each.",
         f"At least one matched command ran for {occupied(spans) / 1e6:.3f} s in all, counting overlaps once.",
         "Seconds. Action includes the command and any recorded wait for resources.",
     ]
+    if reported is not None and reported != len(rows):
+        lines.append(f"Bazel's aggregate reported {reported} theorem actions. The profile contains {len(rows)}.")
     if steps is not None:
-        lines.append("Processor seconds are sampled. A dash means no unique sample.")
-    lines.append("Ranked by " + ("sampled processor time." if by_cpu else "command time."))
+        lines.append(
+            f"Matched CPU samples for {sampled} of {len(ranked)} commands. Unsampled commands follow in command time order."
+        )
+    lines.append("Ranked by " + ("sampled processor time." if sampled else "command time."))
     lines.append("   Command        CPU       Wait     Action  Target")
     for label, elapsed, cost, wait, action in ranked[:top]:
         amount = "-" if cost is None else f"{cost:.1f}"
@@ -112,13 +131,20 @@ def main():
     if args.top < 1:
         parser.error("--top must be positive")
     try:
-        steps = None
+        steps = reported = None
         if args.proofs:
             with gzip.open(args.proofs) as f:
-                steps = json.load(f)["steps"]
+                costs = json.load(f)
+            steps = costs["steps"]
+            if not isinstance(steps, dict):
+                raise ValueError("Expected processor samples by output")
+            if "RattleTheorem" in costs.get("kinds", {}):
+                reported, _ = costs["kinds"]["RattleTheorem"]
+                if type(reported) is not int or reported < 0:
+                    raise ValueError("Invalid theorem count")
         with gzip.open(args.profile) as f:
-            print("\n".join(report(json.load(f)["traceEvents"], steps, args.top)))
-    except (OSError, EOFError, KeyError, ValueError, TypeError) as error:
+            print("\n".join(report(json.load(f)["traceEvents"], steps, args.top, reported)))
+    except (OSError, EOFError, KeyError, ValueError, TypeError, AttributeError, OverflowError, zlib.error) as error:
         parser.error(str(error))
 
 
