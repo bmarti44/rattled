@@ -1,0 +1,6 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a file from the compiler for aarch64-macos with ordered loads has to meet.
+pub from MacosThreads.Claim use MeetsClaim
+pub from MacosThreads.Proofs.Claim use IsCompiledFrom, correct_meets_claim

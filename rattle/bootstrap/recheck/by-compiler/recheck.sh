@@ -2,7 +2,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# recheck.sh TARGET PROGRAM OUTPUT CACHE...: makes an executable for this target that meets ../claims/PROGRAM.antt.
+# recheck.sh [--ordered] TARGET PROGRAM OUTPUT CACHE...: makes an executable for this target that meets ../claims/PROGRAM.antt.
 #
 # COMPILER is the folder that compiler.sh left for the same target. The other variables are as for ../recheck.sh, and MIR
 # has to be set, since the compiler reads that file. SAME_AS names the executable that `rattle` made with the verdict. If that
@@ -17,6 +17,11 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 here=$(realpath "$(dirname "$(realpath "$0")")/..") root=$(realpath "$here/../..")
+loads=plain
+if [ "$1" = --ordered ]; then
+  loads=ordered
+  shift
+fi
 target_name=$1 system=${1#*-} program=$2 output=$(realpath -- "$3") caches=()
 for cache in "${@:4}"; do caches+=("$(realpath "$cache")"); done
 verdict=${caches[-1]}
@@ -28,7 +33,7 @@ source "$here/session.sh"
 prepare
 work=${WORK:-$(mktemp -d)}
 
-"$here/for-target.sh" "$target_name" "$system" "$work/laid"
+"$here/for-target.sh" "$target_name" "$system" "$work/laid" "$loads"
 tree=$work/laid/rattle
 
 session "$work/program"
@@ -40,11 +45,13 @@ read_theorem
 mkdir compiler
 "$tree/bootstrap/recheck/claim.sh" verified compiler
 {
-  mounts "$tree/logic/generated" "$tree/targets/os/$system/process"
+  mounts "$tree/logic/generated" "$tree/targets/os/$system/process" "$tree/targets/os/$system/threads"
   # The compiler's crates, as its claim has them.
   grep -oE '"Rattle\.[^"]*": "/[^"]*"' compiler/Claim/antt-project.json | sed 's/$/,/'
 } | project Build src > antt-project.json
-printf 'pub mod %s\n' Terms Loaded Crates Main Result All > src/Lib.antt
+printf 'pub mod %s\n' Terms Loaded Crates Main Execution Result All > src/Lib.antt
+# Use the theorem for this order directly. A different order in Compiles will fail to type check.
+cp "$here/by-compiler/$target_name.$loads.antt" src/Execution.antt
 cp "$here/by-compiler/$target_name.antt" src/Result.antt
 mir_as_modules
 main_module
@@ -81,4 +88,4 @@ cmp made "$same_as" >&2 || { echo "error: rattle made another executable of this
 chmod +x made
 mv made "$output"
 sha256sum "$output"
-echo "what $here/by-compiler/$target_name.antt says of $here/claims/$program.antt holds of $output"
+echo "what $here/by-compiler/$target_name.antt with $loads loads says of $here/claims/$program.antt holds of $output"
