@@ -62,19 +62,37 @@ So a later commit can use the compiler of an earlier one. Then the recheck of a 
 
 `for-target.sh` lays out the tree as it is for a target, since these scripts know only the shared folders. For the programs that it names, `layout.py` compares the libraries, crates and files that they take there with what Bazel builds for that target. It can't compare the sources that a rule makes, and fails on one that it doesn't know.
 
-**The compiler's MIR needs one file from Bazel.** In the `rattle` folder use the same target and load order as for the proof of `verified`. Its library is Linux's even when it writes for macOS. These commands select macOS with ordered loads. Change `ordered` to `plain` for the ordinary compiler or `aarch64-macos` to `aarch64-linux` for Linux.
+**The compiler's MIR needs one file from Bazel.** The small compiler runs on Linux even when it writes macOS programs. Its MIR, its proof and the source hash must agree on the target, the Linux library and the load order. For example, after the bootstrap and the build of `build/listing` above, run this in Bash in `rattle` on x86-64 Linux. It selects macOS with ordered loads. Set `loads=plain` for the ordinary compiler or `target=aarch64-linux` for Linux.
 
-```sh
+```bash
+set -euo pipefail
+checkout=$PWD
 target=aarch64-macos
 loads=ordered
+folder=targets/$target/verified
 tree=$(mktemp -d)
 bootstrap/recheck/for-target.sh "$target" linux "$tree" "$loads"
-bazel build --define=target="$target" --define=library=linux --define=loads="$loads" //compiler/cli/source-hash:source
+options=(--define=target="$target" --define=library=linux --define=loads="$loads" --define=checked=off)
+bazel build "${options[@]}" --output_groups=+verdict "//$folder:verified" //compiler/cli/source-hash:source
+bin=$(realpath bazel-bin)
+(
+  cd "$tree/rattle"
+  source bootstrap/steps.sh
+  PATH="$checkout/build/cargo/release:$PATH" generate_sources
+  cp "$bin/compiler/cli/source-hash/src/lib.rt" build/compiler/cli/source-hash/src/lib.rt
+  bootstrap/recheck/mir.sh "$checkout/build/listing" "$folder" > "$tree/verified.mir"
+  BIN="$bin" bootstrap/recheck/caches.sh "$folder" > "$tree/caches"
+)
+order=()
+if [ "$loads" = ordered ]; then order=(--ordered); fi
+mapfile -t caches < "$tree/caches"
+MIR="$tree/verified.mir" LISTING="$checkout/build/listing" RUN_UNDER='' KERNEL=both \
+  bootstrap/recheck/by-compiler/compiler.sh "${order[@]}" "$target" "$tree/compiler" "${caches[@]}"
 ```
 
-Run `generate_sources` of `bootstrap/steps.sh` in `"$tree/rattle"`. Then copy the original checkout's `bazel-bin/compiler/cli/source-hash/src/lib.rt` over `"$tree/rattle/build/compiler/cli/source-hash/src/lib.rt"` and run `mir.sh` in that tree. For the program itself use its own system's library and the same load order.
-
 The file has one constant, a hash of the compiler's sources and of their names. Bazel keeps a target's own files under other names than that tree, so the two hashes differ, and the proof is of MIR with Bazel's. The compiler puts it into the files that its steps leave for each other, and refuses those of another version. `verified` uses only its streams, as it claims, and so neither writes nor reads such a file. Nobody has to trust the constant: the kernels check the proof of the very MIR that the compiler is made from, whatever it says there. With a wrong one the recheck fails.
+
+For a program such as `counter`, lay out a second tree with `for-target.sh "$target" "${target#*-}" "$other" "$loads"`, where `other` is a new folder. Run its `mir.sh` with `"$checkout/build/listing"` and `tests/programs/counter`. The program needs neither `generate_sources` nor the compiler's source hash. Use the program build's own `bazel-bin` for `BIN` with `caches.sh` and its executable for `SAME_AS`. Give `by-compiler/recheck.sh` the program's MIR and caches, `COMPILER="$tree/compiler"` and the matching load order.
 
 **This trusts more than a recheck for x86-64 Linux.** The kernels check the proof of the small compiler, and that compiler then ran once to make this file. That run is trusted to go as the models of x86-64 and Linux say. For x86-64 Linux, AnTT computes each byte of the file itself. The comparison with `rattle`'s file is a second witness for that run, and no proof. Both compilers have the same source for that part, so an error in the source would show in neither.
 
