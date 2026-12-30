@@ -408,6 +408,18 @@ class Ready(unittest.TestCase):
                 self.assertIn("lacks unambiguous hashes", missing[4][0])
                 self.assertNotIn("both kernels rechecked the small compiler and cat", text)
 
+    def test_an_unreadable_release_log_is_reported_as_missing(self):
+        github = copy.deepcopy(self.good)
+
+        def logs(number, attempt=None):
+            if number == RELEASE:
+                raise NotImplementedError("unknown zip method")
+            return self.good.log(number, attempt)
+
+        with mock.patch.object(github, "log", side_effect=logs):
+            missing, _ = self.judged(github)
+        self.assertIn("lacks a readable log", missing[4][0])
+
     def test_a_damaged_arm_archive_does_not_count_as_a_recheck(self):
         github = copy.deepcopy(self.good)
         name = "recheck-aarch64-macos"
@@ -422,7 +434,7 @@ class Ready(unittest.TestCase):
                 run = ready.Run.__new__(ready.Run)
                 run.arm_files = []
                 with mock.patch.object(run, "download", side_effect=problem("incomplete")):
-                    run.read_recheck("aarch64-linux", COMMIT)
+                    run.read_recheck("aarch64-linux", COMMIT, {})
                 self.assertFalse(run.arm_files)
 
     def test_a_draft_only_retry_uses_the_original_build_logs_and_rechecked_files(self):
@@ -1318,7 +1330,21 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertEqual(release["arm_recheck"], sorted(ready.ARM_RECHECK))
         self.assertEqual(
             release["arm_files"],
-            [{"target": target, "commit": COMMIT, "verified": VERIFIED, "cat": CAT} for target in ready.ARM_TARGETS],
+            [
+                {
+                    "target": target,
+                    "commit": COMMIT,
+                    "verified": VERIFIED,
+                    "cat": CAT,
+                    "job": {
+                        "name": f"recheck-arm64 ({target})",
+                        "started_at": "2027-01-01T00:00:00Z",
+                        "completed_at": "2027-01-01T01:00:00Z",
+                    },
+                    "upload": {"id": f"{RELEASE}:recheck-{target}", "created_at": "2027-01-01T00:30:00Z"},
+                }
+                for target in ready.ARM_TARGETS
+            ],
         )
         self.assertEqual(guide, {"sha256": MIDPOINT, "source": GUIDE, "verdict": midpoint()["statement"]})
 

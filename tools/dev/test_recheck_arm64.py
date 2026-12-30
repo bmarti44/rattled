@@ -82,6 +82,9 @@ echo "$(cat layout):$2"
 [ "$(cat "$ANTT")" = antt ] && [ "$(cat "$ANTT_CORE")" = core ] || exit 3
 [ "$KERNEL" = both ]
 [ "$RUN_UNDER" = '' ]
+[[ $WORK = "$TMPDIR/"* ]]
+mkdir "$WORK"
+echo "$WORK" >> "$LOCATIONS"
 """
         script(
             here / "by-compiler/compiler.sh",
@@ -111,7 +114,12 @@ cp "$SAME_AS" "$3"
         return subprocess.run(
             ["bash", f"tools/ci/{SCRIPT.name}", "check", target, "proofs", tools],
             cwd=self.root,
-            env={**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}"},
+            env={
+                **os.environ,
+                "PATH": f"{self.root}:{os.environ['PATH']}",
+                "WORK": str(self.root),
+                "LOCATIONS": str(self.root / "locations"),
+            },
             text=True,
             capture_output=True,
         )
@@ -127,12 +135,18 @@ cp "$SAME_AS" "$3"
             self.assertEqual(done.returncode, 0, done.stderr)
             made = self.root / "rattle/build" / target / "cat"
             self.assertEqual(made.read_bytes(), program.read_bytes())
+            locations = (self.root / "locations").read_text().splitlines()[-2:]
+            self.assertEqual(len(set(locations)), 2)
+            self.assertFalse(any(Path(location).exists() for location in locations))
             digest = hashlib.sha256(program.read_bytes()).hexdigest()
             compiler = hashlib.sha256(f"verified {target}\n".encode()).hexdigest()
             expected = f"ARM64 recheck {target} commit {self.commit} verified {compiler} cat {digest}\n"
             self.assertIn(expected, done.stdout)
             self.assertEqual((made.parent / "record").read_text(), expected)
+            (made.parent / "verified.compiles").touch()
+            (made.parent / "verified.sha256").touch()
             self.assertNotEqual(self.check(target, "missing/tools.tar.zst").returncode, 0)
+            self.assertFalse(list(made.parent.glob("verified.*")))
             self.assertFalse((made.parent / "record").exists())
             self.assertFalse(made.exists())
             self.assertFalse((made.parent / "verified").exists())

@@ -92,7 +92,7 @@ case $1 in
     ;;
   check)
     made=$PWD/build/$target
-    rm -f "$made/record" "$made/verified" "$made/cat"
+    rm -f "$made/record" "$made"/verified{,.sha256,.compiles} "$made/cat"
     mkdir -p build
     tar -C build --zstd -xf "$tools" listing cargo/release/{antt,antt-core}
     bin=$PWD/build/cargo/release
@@ -103,11 +103,12 @@ case $1 in
 
     echo "== recheck the compiler for $target"
     lay_out linux "$compiler"
-    bootstrap/recheck/by-compiler/compiler.sh "$target" "$made" "${caches[@]}"
+    TMPDIR="$work" WORK="$work/compiler" bootstrap/recheck/by-compiler/compiler.sh "$target" "$made" "${caches[@]}"
 
     echo "== recheck cat for $target"
     lay_out "$system" "$program"
-    COMPILER="$made" SAME_AS="$proofs/cat" bootstrap/recheck/by-compiler/recheck.sh "$target" cat "$made/cat" "${caches[@]}"
+    TMPDIR="$work" WORK="$work/program" COMPILER="$made" SAME_AS="$proofs/cat" \
+      bootstrap/recheck/by-compiler/recheck.sh "$target" cat "$made/cat" "${caches[@]}"
     commit=$(git rev-parse HEAD)
     verified=$(sha256sum < "$made/verified")
     cat_hash=$(sha256sum < "$made/cat")
