@@ -1,52 +1,140 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Check that every test job gets the files from this attempt.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
+  actions: read
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  compiler:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 10
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Make small stand-ins for the files of this attempt
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          mkdir -p rattle/build
+          echo "$GITHUB_RUN_ATTEMPT" > rattle/build/rattle
+          if [[ $GITHUB_RUN_ATTEMPT == 1 ]]; then echo first > rattle/build/antt; fi
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+      - name: Hand the compiler to the other jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: compiler
+          overwrite: true
+          path: |
+            rattle/build/rattle
+            rattle/build/antt
+          retention-days: 7
+
+      # Later runs find these by their names, which have a hash of the sources.
+  test:
+    needs: compiler
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Get the comparison scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the files of this attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: compiler
+      - name: Check their contents and the archive writer
+        run: |
+          test "$(cat compiler/rattle)" = "$GITHUB_RUN_ATTEMPT"
+          if [[ $GITHUB_RUN_ATTEMPT == 1 ]]; then test -s compiler/antt; else test ! -e compiler/antt; fi
+          cd rattle
+          tests/config/checked.sh
+      - name: Leave one report per job
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          key=$(printf '%064d' 7)
+          root=rattle/bazel-out/k8-fastbuild/bin/library/core/core.theorem.record
+          mkdir -p "$root" rattle/build/checked
+          if [[ $PART == 4 ]]; then
+            echo "$GITHUB_RUN_ATTEMPT" > "$root/$key.tar"
+          else
+            touch "$root/$key.taken"
+            echo "$GITHUB_RUN_ATTEMPT" > "rattle/build/checked/$key.tar"
+          fi
+          echo "$GITHUB_RUN_ATTEMPT" > "results-$PART-of-4.json"
+          python3 tools/ci/shared_library.py collect "$PART" success
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: part-${{ matrix.part }}
+          overwrite: true
+          path: |
+            results-*.json
+            part-*.json
+            library-*.json
+            profile-*.gz
+            proofs-*.json.gz
+
+  all-tests:
+    name: all tests
+    if: ${{ !cancelled() }} # so a whole run that failed is red, and only a small one skips this
+    needs: [test]
+    runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
+    timeout-minutes: 90
+    steps:
+      - name: Fail unless each job that this one needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+
+      # An earlier proof might be why a part failed. Collect the reports even after the first step fails.
+      - name: Get the commit
+        id: checkout
+        if: >-
+          ${{ !cancelled() && (success() || (github.ref_type == 'branch' && needs.test.result != 'skipped')) }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the results
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: part-[0-9]* # so not what this job kept, if it is started again
+          path: found
+          merge-multiple: true
+
+      # Even on a rerun, check the reports of all parts, including those that already passed.
+      - name: Require a fresh match for each library step taken
+        id: comparison
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.ref_type == 'branch' }}
+        run: python3 tools/ci/shared_library.py compare found
+
+      - name: Stop reusing earlier libraries if the comparison failed
+        if: ${{ failure() && steps.comparison.outcome == 'failure' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: expected-disagreement
+          # Only an actual disagreement leaves this file. A missing report still fails the run.
+          path: library-disagreement.txt
+          retention-days: 1
+          if-no-files-found: ignore
+
+
+      - name: Check the report from each attempt
+        if: ${{ !cancelled() }}
+        run: |
+          cat found/results-*.json
+          for part in 1 2 3 4; do test "$(cat found/results-$part-of-4.json)" = "$GITHUB_RUN_ATTEMPT"; done
+          test ! -e library-disagreement.txt
