@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # antt-gate              says whether AnTT's own gate, .github/workflows/antt.yml, has to run for the commit that is checked out:
 #                        it writes `needed=true` or `needed=`, and as `main` the commit of main that it compared with
-# antt-gate MAIN SAID    asks again, of that same commit of main, and fails if the gate had to run and SAID isn't `true`
+# antt-gate MAIN RAN     asks again, of that same commit of main, and fails if the gate had to run and RAN isn't `true`
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 #
@@ -11,7 +11,8 @@
 
 set -euo pipefail
 
-# All that the gate's outcome depends on. Of tests.yml that is only the job that calls it.
+# All that the gate's outcome depends on. Of tests.yml that is only the job that calls it. Nothing of this may reach main without a
+# run of all tests, so TESTED in tools/dev/merge.py has it too.
 reads=(.cargo Cargo.toml antt tools/ci/{antt-gate,ledger.py,make-room,measure.py} .github/workflows/antt.yml)
 call() { git show "$1:.github/workflows/tests.yml" | sed -n '/^  antt:$/,/^$/p'; }
 
@@ -38,7 +39,7 @@ else
   echo "AnTT's gate needn't run: all that it reads is as in ${main:0:9} of main"
 fi
 if [ $# = 2 ] && [ "$needed" ] && [ "$2" != true ]; then
-  echo "error: it didn't run. It said '$2' when it was asked whether it had to"
+  echo "error: it didn't run, or not all of it. Asked whether each of its jobs had run, it said '$2'"
   exit 1
 fi
 printf '%s\n' "needed=$needed" "main=$main" >> "$GITHUB_OUTPUT"
