@@ -1,0 +1,7 @@
+[package]
+name = "replay"
+edition.workspace = true
+publish = false
+[dependencies]
+antt-judge = { path = "../kernels/judge" }
+libc.workspace = true

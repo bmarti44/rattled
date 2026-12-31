@@ -1,0 +1,44 @@
+diff --git a/antt/kernels/judge/src/machine.rs b/antt/kernels/judge/src/machine.rs
+index 0d3b571..0cfbd74 100644
+--- a/antt/kernels/judge/src/machine.rs
++++ b/antt/kernels/judge/src/machine.rs
+@@ -272,6 +272,8 @@ pub struct Machine<'h> {
+     pub(crate) text: Room<'h>,
+     /// its first free place
+     code: usize,
++    /// up to where its pages may hold what earlier tasks wrote
++    written: usize,
+     pub(crate) charged: usize,
+     /// the values of closed texts and of constants
+     pub(crate) closed_values: Exact<2>,
+@@ -374,6 +376,7 @@ impl<'h> Machine<'h> {
+             r: Default::default(),
+             text: memory.code.room(),
+             code: 0,
++            written: 0,
+             charged: 0,
+             closed_values: Exact::new(),
+             joined: Exact::new(),
+@@ -423,7 +426,8 @@ impl<'h> Machine<'h> {
+     /// The words of heap and tables that it holds beyond what a small task needs.
+     pub fn kept(&self) -> usize {
+         let rows = |table: &Table| (1usize << table.most).saturating_sub(4 << NEAR);
+-        self.committed.saturating_sub(USUAL) + rows(&self.far) + rows(&self.hot)
++        let code = self.written.saturating_sub(USUAL / 8);
++        self.committed.saturating_sub(USUAL) + rows(&self.far) + rows(&self.hot) + code
+     }
+ 
+     /// Forgets the last task, and gives those back.
+@@ -457,7 +461,11 @@ impl<'h> Machine<'h> {
+             self.entries = Grown::default();
+         }
+         release(&self.stack.all()[(self.context + USUAL / 8).min(self.high)..self.high]);
+-        release(&self.text.all()[(USUAL / 8).min(self.code)..self.code]);
++        // (what stays is never read: each place is written before it is named, as below this mark all along)
++        let mark = if words == USUAL { USUAL / 8 } else { IDLE / 32 };
++        let written = self.written.max(self.code);
++        self.written = mark.min(written);
++        release(&self.text.all()[self.written..written]);
+         self.lowered.reset();
+         self.ends[0].0 += std::mem::take(&mut self.charged);
+         self.code = 0;

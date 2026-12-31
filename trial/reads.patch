@@ -1,0 +1,52 @@
+diff --git a/antt/kernels/judge/src/reads.rs b/antt/kernels/judge/src/reads.rs
+index f2a0933..4de16f8 100644
+--- a/antt/kernels/judge/src/reads.rs
++++ b/antt/kernels/judge/src/reads.rs
+@@ -49,9 +49,14 @@ fn told(read: u32) -> u32 {
+ struct Marks {
+     /// an item's id plus one, and what was read of it; a power of two, at most half of them taken
+     rows: Vec<[u32; 2]>,
++    /// Empty. A table that grows moves into its room, so that no task has to ask for that again.
++    spare: Vec<[u32; 2]>,
+     items: Vec<u32>,
+ }
+ 
++/// The rows whose room is kept between tasks.
++const ROOM: usize = 1 << 16;
++
+ /// Items, each above the six bits of what was read of it.
+ pub type Noted = Box<[u32]>;
+ const _: () = assert!(MAX_ROWS <= 1 << 26);
+@@ -86,14 +91,14 @@ impl Marks {
+         }
+         self.rows[at] = [id + 1, read | bits];
+         if was == 0 && 2 * self.items.len() > self.rows.len() {
+-            let wider = vec![[0; 2]; 4 * self.rows.len()];
+-            for row in std::mem::replace(&mut self.rows, wider)
+-                .into_iter()
+-                .filter(|row| row[0] != 0)
+-            {
++            let mut wider = std::mem::take(&mut self.spare);
++            wider.resize(4 * self.rows.len(), [0; 2]);
++            let mut old = std::mem::replace(&mut self.rows, wider);
++            for row in old.drain(..).filter(|row| row[0] != 0) {
+                 let at = self.row(row[0] - 1);
+                 self.rows[at] = row;
+             }
++            self.spare = old;
+         }
+         bits & !read
+     }
+@@ -124,9 +129,10 @@ impl Reads {
+         let it = self.0.get_mut();
+         if !it.items.is_empty() || it.rows.is_empty() {
+             it.items.clear();
+-            it.items.shrink_to(1 << 12);
++            it.items.shrink_to(ROOM / 2);
+             it.rows.clear();
+-            it.rows.shrink_to(1 << 12);
++            it.rows.shrink_to(ROOM);
++            it.spare.shrink_to(ROOM);
+             it.rows.resize(128, [0; 2]);
+         }
+     }

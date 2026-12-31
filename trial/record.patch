@@ -1,0 +1,128 @@
+diff --git a/antt/kernels/judge/src/door.rs b/antt/kernels/judge/src/door.rs
+index 626765f..d72f726 100644
+--- a/antt/kernels/judge/src/door.rs
++++ b/antt/kernels/judge/src/door.rs
+@@ -17,7 +17,7 @@ use std::sync::atomic::Ordering::{Acquire, Relaxed};
+ use std::sync::{Arc, Mutex};
+ 
+ /// One for a session. (None: it could not begin, and every frame meets the limit of memory.)
+-pub struct Kernel(Option<Arc<Session>>);
++pub struct Kernel(Option<Arc<Session>>, u32);
+ 
+ /// It may outlive the borrow of its kernel.
+ pub struct Door {
+@@ -27,6 +27,8 @@ pub struct Door {
+     shut: bool,
+     /// where the hand lies that it used last, which its core may still have in its cache
+     last: usize,
++    /// RECORDER: its number
++    number: u32,
+ }
+ 
+ struct Session {
+@@ -97,7 +99,7 @@ impl Session {
+ 
+ impl Kernel {
+     pub fn open() -> Kernel {
+-        Kernel(within(Session::begin).ok().map(Arc::new))
++        Kernel(within(Session::begin).ok().map(Arc::new), crate::record::opened())
+     }
+ 
+     pub fn connect(&self) -> Door {
+@@ -106,6 +108,7 @@ impl Kernel {
+             told: Told::default(),
+             shut: false,
+             last: 0,
++            number: crate::record::connected(self.1),
+         }
+     }
+ }
+@@ -114,6 +117,15 @@ impl Door {
+     /// Runs on the caller's thread, and does not go below the address `floor` of its stack (0: no limit).
+     /// `false`: the bytes are no frame, or the kernel broke; the door is not used again. It never unwinds.
+     pub fn exchange(&mut self, frame: &[u8], floor: usize, answer: &mut Vec<u8>) -> bool {
++        let (from, before) = (answer.len(), crate::record::now());
++        let room = if floor == 0 { u64::MAX } else { stack_address().saturating_sub(floor) as u64 };
++        let stands = self.exchange_as_it_was(frame, floor, answer);
++        let took = crate::record::now() - before;
++        crate::record::exchanged(self.number, room, took, frame, stands, &answer[from..]);
++        stands
++    }
++
++    fn exchange_as_it_was(&mut self, frame: &[u8], floor: usize, answer: &mut Vec<u8>) -> bool {
+         let Some(session) = self.session.as_deref() else {
+             answer.extend([3, Limit::Memory as u8, 0, 0, 0, 0, 0, 0, 0]);
+             return true;
+diff --git a/antt/kernels/judge/src/lib.rs b/antt/kernels/judge/src/lib.rs
+index 5365599..22aaecd 100644
+--- a/antt/kernels/judge/src/lib.rs
++++ b/antt/kernels/judge/src/lib.rs
+@@ -41,3 +41,6 @@ mod value;
+ 
+ pub use door::{Door, Kernel};
+ pub use native::operations;
++
++#[allow(warnings, clippy::all)]
++mod record;
+diff --git b/antt/kernels/judge/src/record.rs b/antt/kernels/judge/src/record.rs
+new file mode 100644
+index 0000000..b419870
+--- /dev/null
++++ b/antt/kernels/judge/src/record.rs
+@@ -0,0 +1,56 @@
++//! RECORDER, for the lab alone: every exchange goes to $ANTT_RECORD.<pid>, in the order in which they ended.
++//! A record is written before `exchange` returns, so whatever a frame rests on stands before it in the file.
++use std::fs::File;
++use std::io::Write;
++use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++use std::sync::{LazyLock, Mutex};
++
++static TO: LazyLock<Option<Mutex<File>>> = LazyLock::new(|| {
++    let at = std::env::var("ANTT_RECORD").ok()?;
++    let to = File::create_new(format!("{at}.{}", std::process::id())).expect("a new record");
++    Some(Mutex::new(to))
++});
++static KERNELS: AtomicU32 = AtomicU32::new(0);
++static DOORS: AtomicU32 = AtomicU32::new(0);
++
++fn write(parts: &[&[u8]]) {
++    if let Some(to) = &*TO {
++        to.lock().expect("the record").write_all(&parts.concat()).expect("the record");
++    }
++}
++
++pub fn now() -> u64 {
++    if TO.is_none() {
++        return 0;
++    }
++    // (on Linux what this thread has computed, so that waiting for a processor doesn't count)
++    #[cfg(target_os = "linux")]
++    {
++        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
++        // SAFETY: it writes to `t` alone.
++        #[allow(unsafe_code)]
++        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
++        return t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64;
++    }
++    std::time::Instant::now().duration_since(*BEGAN).as_nanos() as u64
++}
++static BEGAN: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
++
++pub fn opened() -> u32 {
++    let k = KERNELS.fetch_add(1, Relaxed);
++    write(&[b"K", &k.to_le_bytes()]);
++    k
++}
++
++pub fn connected(kernel: u32) -> u32 {
++    let d = DOORS.fetch_add(1, Relaxed);
++    write(&[b"D", &d.to_le_bytes(), &kernel.to_le_bytes()]);
++    d
++}
++
++pub fn exchanged(door: u32, room: u64, took: u64, frame: &[u8], stands: bool, answer: &[u8]) {
++    if TO.is_some() {
++        let n = |n: usize| (n as u32).to_le_bytes();
++        write(&[b"X", &door.to_le_bytes(), &room.to_le_bytes(), &took.to_le_bytes(), &n(frame.len()), frame, &[u8::from(stands)], &n(answer.len()), answer]);
++    }
++}
