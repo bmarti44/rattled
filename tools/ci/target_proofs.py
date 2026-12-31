@@ -161,7 +161,7 @@ def get(target, loads):
             return
     except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:
         earlier.tell(f"Could not use the earlier proofs. {why}")
-    earlier.tell("Checking all target proofs from scratch.")
+    earlier.tell("Taking no target proofs from an earlier run.")
     if compiler and os.environ["PART"] != MAKER:
         return
     where.mkdir()

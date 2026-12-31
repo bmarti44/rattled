@@ -14,8 +14,10 @@ the two jobs in run 52993165883. It only says who makes what. checked.sh finds a
 
 One job makes such a step from scratch. The other takes it, except for a tenth of what it was offered, which it makes again.
 The commit and the number of the run choose the tenth. The last job is red unless the maker's own report has the bytes that
-were taken, and each step of the tenth came out the same in both jobs. So a wrong file outside the tenth goes unseen. If a job
-began a step that it was offered and didn't end it, whatever the reason, that is a disagreement like two different files.
+were taken, and at least a tenth of the offered steps that a job used came out the same in both jobs. So a wrong file outside
+the tenth goes unseen. If a job began a step that it was offered and didn't end it, whatever the reason, that is a disagreement
+like two different files. A step that has another key here was offered in vain. The last job names each, since the table is wrong
+then.
 
 A job does this only if the parts of the run share too (shares.py), and if it found no archive of an earlier run
 (target_proofs.py). Only in the first attempt are steps handed over. If the other job isn't running, is late or gives a damaged
@@ -155,7 +157,8 @@ def report(target, loads, tested, shared=""):
         data, files = {"part": name, "whole": tested == "success", "errors": [], **nothing}, {}
     data["shared"] = bool(shared)
     Path(f"loads-{name}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
-    earlier.tell(f"{target}, {loads} loads. Made {len(data['made'])} steps and took {len(data['taken'])} from the other job.")
+    counts = f"Made {len(data['made'])} steps and took {len(data['taken'])} from the other job." if shared else "Shared nothing."
+    earlier.tell(f"{target}, {loads} loads. {counts}")
     if errors := data["errors"]:
         raise ValueError(f"{name}: {errors[0]}")
     # A later run takes nothing from a second attempt (shared_library.complete), and nothing from a run that isn't green.
@@ -185,6 +188,12 @@ def faults(name, data, makers):
     return found, both
 
 
+def astray(data):
+    """The steps that a job was offered, and that it neither took nor made with the maker's key."""
+    offered = data["offered"].items() if data["whole"] else ()
+    return sorted(step for step, key in offered if not any(key in data[part].get(step, ()) for part in ("taken", "made")))
+
+
 def compare(folder):
     """If two files differ, `reported` leaves the notice. So look for that before saying that a report is missing."""
     makers, _, reports, errors = shares.reported(folder, "loads")
@@ -197,10 +206,13 @@ def compare(folder):
     took = 0
     for name, data in reports.items():
         try:
-            found, both = faults(name, data, makers)
+            (found, both), vain = faults(name, data, makers), astray(data)
         except (ValueError, KeyError, TypeError, AttributeError) as why:
-            found, both = [f"unreadable report of {name}. {why!r}"], ()
+            found, both, vain = [f"unreadable report of {name}. {why!r}"], (), ()
         errors += found
+        if vain:
+            what = f"{name} neither took these from {JOBS[name]} nor made them with the same key"
+            print(f"::warning::{what}. Take their crates out of {TABLE.name}: {', '.join(vain)}")
         took += len(data["taken"])
         if data["taken"]:
             earlier.tell(f"{name} took {len(data['taken'])} steps, and made {len(both)} again with equal bytes.")
