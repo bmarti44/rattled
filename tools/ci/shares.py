@@ -358,13 +358,14 @@ def lacking(part, made, taken):
 
 def report(part, tested):
     """Also after a failure, since a partial report can still show that two copies differ. It never counts as a whole one."""
-    made, taken, errors = {}, {}, []
+    made, taken, differs, errors = {}, {}, {}, []
     for step, folder in records():
         try:
             key, was_taken, source = entry_of(step, folder)
             digest = library.digest(source)
-            # Two configurations can make the same step with the same key. The report has room for one of the two files.
+            # Two configurations can make the same step with the same key. If the files differ, `compare` leaves a notice.
             if (taken if was_taken else made).setdefault(step, {}).setdefault(key, digest) != digest:
+                differs.setdefault(step, {})[key] = digest
                 raise ValueError(f"two configurations have different files for {step} with the key {key}")
         except (OSError, ValueError) as why:
             errors.append(str(why))
@@ -377,6 +378,7 @@ def report(part, tested):
         "whole": tested == "success" and not errors,
         "made": made,
         "taken": taken,
+        "differs": differs,  # the second file, where there are two for one key
         "errors": errors,
     }
     Path(f"steps-{part}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
@@ -395,15 +397,15 @@ def compare(folder):
             part = int(file.stem.removeprefix("steps-"))
             if data["part"] != part:
                 raise ValueError("another part's report")
-            for name in ("made", "taken"):
+            for name in ("made", "taken", "differs"):
                 for step, keys in data[name].items():
                     for key, digest in keys.items():
                         if not (STEP.fullmatch(step) and HASH.fullmatch(key) and HASH.fullmatch(digest)):
                             raise ValueError(f"invalid hashes for {step}")
-                        if name == "made":
-                            makers.setdefault((step, key), {}).setdefault(digest, set()).add(part)
-                        else:
+                        if name == "taken":
                             taken.append((step, key, digest, part))
+                        else:
+                            makers.setdefault((step, key), {}).setdefault(digest, set()).add(part)
             reports[part] = data["whole"]
             if data["whole"] is not True:
                 errors.append(f"part {part} has no whole report")
@@ -417,7 +419,10 @@ def compare(folder):
     for (step, key), digests in sorted(makers.items()):
         if len(digests) > 1:
             disagree(f"parts {sorted(set().union(*digests.values()))} made different files for {step} with the key {key}")
+    handed = {}
     for step, key, digest, part in taken:
+        if handed.setdefault((step, key), digest) != digest:  # which shows even if no maker left a report
+            disagree(f"part {part} took another {step} than a part before it, with the key {key}")
         copies = makers.get((step, key), {})
         if copies and digest not in copies:
             disagree(f"part {part} took another {step} than was made, with the key {key}")

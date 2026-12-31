@@ -399,6 +399,14 @@ class Report(Case):
         data = self.report(fault=f"part 3: two configurations have different files for {OTHER_STEP} with the key {KEY}")
         self.assertFalse(data["whole"])
         self.assertEqual(set(data["made"]), {STEP, OTHER_STEP})
+        self.assertEqual({next(iter(data[it][OTHER_STEP].values())) for it in ("made", "differs")}, {sha(b"proof"), sha(b"other")})
+        # Every other part has the first of the two files, so only this report can tell the last job.
+        for part, first in ((1, data["made"][OTHER_STEP]), (2, data["made"][OTHER_STEP])):
+            others = {"part": part, "whole": True, "made": {OTHER_STEP: first}, "taken": {}, "differs": {}, "errors": []}
+            Path(f"steps-{part}.json").write_text(json.dumps(others))
+        with self.assertRaisesRegex(ValueError, f"made different files for {OTHER_STEP}"):
+            shares.compare(".")
+        self.assertIn(OTHER_STEP, Path(f"{library.STOP}.txt").read_text())
 
     def test_two_configurations_can_have_different_keys(self):
         self.record()
@@ -611,7 +619,8 @@ class Compare(Case):
 
     def setUp(self):
         super().setUp()
-        self.reports = {part: {"part": part, "whole": True, "made": {}, "taken": {}, "errors": []} for part in (1, 2, 3, 4)}
+        empty = {"whole": True, "made": {}, "taken": {}, "differs": {}, "errors": []}
+        self.reports = {part: json.loads(json.dumps(empty | {"part": part})) for part in (1, 2, 3, 4)}
         for part, name in ((1, "made"), (2, "made"), (3, "taken"), (4, "taken")):
             self.reports[part][name] = {STEP: {KEY: sha(b"proof")}}
 
@@ -677,6 +686,12 @@ class Compare(Case):
         self.reports[1]["whole"] = False
         del self.reports[2]
         self.refused("took another", notice=True)
+
+    def test_two_parts_that_took_different_files_though_no_maker_left_a_report(self):
+        del self.reports[1], self.reports[2]
+        self.refused("two parts have to make with this key, not 0")
+        self.reports[4]["taken"] = {STEP: {KEY: sha(b"other")}}
+        self.refused("part 4 took another", notice=True)
 
     def test_a_step_that_only_one_part_made(self):
         self.reports[2]["made"] = {}

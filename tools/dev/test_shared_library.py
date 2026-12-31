@@ -528,10 +528,19 @@ exit "$4"
         (self.folder / f"{KEY}.tar").write_bytes(b"fresh")
         also = self.rattle / "bazel-out/other/bin" / self.step
         also.mkdir(parents=True)
+        (also / f"{KEY}.tar").write_bytes(b"fresh")
+        with self.assertRaisesRegex(ValueError, "more than one configuration"):
+            library.collect("4")
+        with self.assertRaisesRegex(ValueError, "no fresh library"):
+            library.compare(".")
+        self.assertFalse(Path(f"{library.STOP}.txt").exists(), "the files are equal")
         (also / f"{KEY}.tar").write_bytes(b"different")
         with self.assertRaisesRegex(ValueError, "more than one configuration"):
             library.collect("4")
-        self.assertFalse(list(Path().glob("library-*.json")))
+        self.assertEqual([file.name for file in Path().glob("library-*.json")], ["library-4-partial.json"])
+        with self.assertRaisesRegex(ValueError, f"part 4 has two different files for {self.step}"):
+            library.compare(".")
+        self.assertTrue(Path(f"{library.STOP}.txt").exists())
 
     def test_a_missing_last_part_is_detected(self):
         for i in range(1, 5):
