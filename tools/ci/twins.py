@@ -38,7 +38,8 @@ KEPT = Path("twins-kept").resolve()
 # In run 52993165883 the sample would have cost 16.5 of the 130 processor minutes that shared steps save, by the times of its steps.
 SAMPLE = 20
 CLI = "rattle/compiler/cli"
-# What decides which executable a shared step writes where: whole files, or the functions named. A test looks for others.
+# What decides which executable a shared step writes where: whole files, or the functions named. A test follows the calls from `run`
+# through these four files to find the functions. It can't tell what other files do.
 MODE = {
     "rattle/bazel/BUILD.bazel": (),
     "rattle/bazel/choice.bzl": (),
@@ -47,10 +48,23 @@ MODE = {
     "rattle/tests/defs.bzl": (),
     f"{CLI}/rattle/src/config.rt": (),
     f"{CLI}/rattle/src/main.rt": ("run",),
-    f"{CLI}/rattle/src/proofs.rt": ("verdict", "without_outputs", "write_lists"),
+    f"{CLI}/rattle/src/proofs.rt": ("list_axioms", "verdict", "without_outputs", "write_lists"),
     f"{CLI}/rattle/src/proved.rt": (),
-    f"{CLI}/src/arguments.rt": ("check_own", "check_twins", "words_of_each"),
-    f"{CLI}/src/disk.rt": ("begin_executable", "end_executable", "remove_old_output"),
+    f"{CLI}/src/arguments.rt": ("check_own", "check_twins", "takes_no_value", "words_of_each"),
+    f"{CLI}/src/disk.rt": (
+        "axioms_beside",
+        "begin_executable",
+        "begin_numbered",
+        "create_executable",
+        "end_executable",
+        "identity",
+        "is_same_file",
+        "left_out_beside",
+        "numbered_path",
+        "remove_old",
+        "remove_old_output",
+        "split",
+    ),
     "tools/ci/twins.py": (),
 }
 
