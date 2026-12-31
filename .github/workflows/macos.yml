@@ -312,6 +312,45 @@ jobs:
             rattle/build/hello
             rattle/build/whole
 
+  # AnTT for a Mac, for all jobs there that need it. That is beside the jobs that the tests wait for.
+  compile-antt:
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      actions: read # to find what an earlier run compiled
+      contents: read
+    outputs:
+      name: ${{ steps.kept.outcome == 'success' && (steps.earlier.outputs.name || steps.made.outputs.name) || '' }}
+      files: ${{ steps.earlier.outputs.files || steps.made.outputs.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for one that an earlier run compiled
+        id: earlier
+        if: env.MODE
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/kept_antt.py find
+      # If this fails, each job that needs AnTT compiles its own.
+      - name: Compile it
+        id: made
+        if: ${{ !steps.earlier.outputs.name }}
+        continue-on-error: true
+        timeout-minutes: 45
+        run: tools/ci/kept_antt.py make
+      - name: Keep it for this run and later ones
+        id: kept
+        if: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
+          path: rattle/build/kept-antt
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+
   # Its library, which takes half an hour. Then the compiler can work on a Mac.
   library:
     needs: whole
@@ -321,7 +360,6 @@ jobs:
       actions: read # to find what an earlier run made
       contents: read
     outputs:
-      antt: ${{ steps.library.outputs.antt }}
       sha256: ${{ steps.library.outputs.sha256 }}
       taken: ${{ steps.library.outputs.taken }}
     steps:
@@ -334,16 +372,12 @@ jobs:
           path: rattle/build
       - name: Show the machine
         run: sw_vers; sysctl -n hw.ncpu hw.memsize; df -h .
-      - name: Build the library, or take it from a run that built it from the same with the same tools. So with AnTT
+      - name: Build the library, or take it from a run that built it from the same with the same tools
         id: library
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mac_inputs() {
-            { tools/ci/compiler-inputs "$1" && xcodebuild -version; } | git hash-object --stdin | cut -c 1-16
-          }
-          antt=$(mac_inputs antt)
-          image=$(mac_inputs image)
+          image=$({ tools/ci/compiler-inputs image && xcodebuild -version; } | git hash-object --stdin | cut -c 1-16)
           key=$({
             echo "$image" &&
               git rev-parse HEAD:rattle/targets/aarch64-macos/tests/whole.sh &&
@@ -355,14 +389,12 @@ jobs:
           else
             time rattle/targets/aarch64-macos/tests/whole.sh library
           fi
-          [ ! "$MODE" ] || tools/ci/earlier.py "antt-aarch64-macos-$antt" rattle/build antt || true
           sha256=$(shasum -a 256 < rattle/build/rattle.dylib | cut -d ' ' -f 1)
-          printf '%s\n' "key=$key" "antt=$antt" "sha256=$sha256" | tee -a "$GITHUB_OUTPUT"
+          printf '%s\n' "key=$key" "sha256=$sha256" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: library
           path: |
-            rattle/build/antt
             rattle/build/rattle
             rattle/build/rattle.dylib
             rattle/build/hello
@@ -441,7 +473,7 @@ jobs:
           retention-days: 3
 
   itself:
-    needs: library
+    needs: [library, compile-antt]
     runs-on: macos-15
     timeout-minutes: 180
     steps:
@@ -454,21 +486,13 @@ jobs:
           path: rattle/build
       - name: Start it
         run: chmod +x rattle/build/rattle && rattle/build/rattle --version
-      - name: Build AnTT, and compare it with the one that the tests take from an earlier run, if they do
-        run: |
-          own=rattle/bazel-bin/external/+antt_src+antt_src/antt taken=rattle/build/antt
-          (cd rattle && time bazelisk build --noshow_progress //bazel:antt)
-          shasum -a 256 "$own"
-          if [ -f "$taken" ]; then
-            cmp "$own" "$taken"
-            echo "Built again, AnTT for a Mac has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Keep AnTT for later runs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: antt-aarch64-macos-${{ needs.library.outputs.antt }}
-          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
-          retention-days: 7
+      - name: Build AnTT
+        working-directory: rattle
+        run: time bazelisk build --noshow_progress @antt_src//:antt
+      - name: Compare it with the one that the tests take
+        env:
+          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+        run: tools/ci/kept_antt.py compare
       - name: Build and run a program, which has to be the same file as on Linux
         working-directory: rattle
         run: |
@@ -556,7 +580,7 @@ jobs:
 
   # The tests of our own that run a program.
   tests:
-    needs: library
+    needs: [library, compile-antt]
     strategy:
       fail-fast: false
       matrix:
@@ -571,12 +595,22 @@ jobs:
         with:
           name: library
           path: rattle/build
+      - name: Get AnTT as one job compiled it
+        if: ${{ needs.compile-antt.outputs.name }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compile-antt.outputs.name }}
+          path: rattle/build/kept-antt
+      - name: Put it where Bazel finds it, or compile it here
+        env:
+          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+        run: tools/ci/kept_antt.py take
       - name: Run the tests
         env:
           PART: ${{ matrix.part }}
         run: |
           chmod +x rattle/build/rattle
-          tools/ci/use-antt
           echo "NAME=${PART//[ \/]/-}" >> "$GITHUB_ENV"
           read -ra words <<< "$PART"
           rattle/targets/aarch64-linux/tests/run.py "${words[@]}"

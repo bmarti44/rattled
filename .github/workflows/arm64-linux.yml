@@ -8,9 +8,9 @@
 #
 # The first job takes what earlier runs built from the same inputs, if there is any: our compiler, the prover's image and
 # AnTT, which the run of all tests keeps (tools/ci/kept_antt.py). Then `same-compiler` makes all of it again beside the tests,
-# from what is published and the commit alone, and `itself` makes AnTT for ARM64. The run is red if one byte differs. A release,
-# a run with `from_nothing` and a second attempt skip the earlier runs' artifacts. The x86-64 compiler and image can still
-# come from the published toolchain.
+# from what is published and the commit alone. AnTT for ARM64 comes from the job `compile-antt`, or an earlier run's, and `itself`
+# compiles that again. The run is red if one byte differs. A release, a run with `from_nothing` and a second attempt skip the
+# earlier runs' artifacts. The x86-64 compiler and image can still come from the published toolchain.
 #
 # Nothing waits for it: `./dev merge` starts it on main, and each release has one.
 
@@ -55,9 +55,7 @@ jobs:
     outputs:
       mode: ${{ steps.build.outputs.mode }}
       built_with: ${{ steps.build.outputs.built_with }}
-      antt: ${{ steps.build.outputs.antt }}
       sums: ${{ steps.whole.outputs.sums }}
-      arm_antt: ${{ steps.whole.outputs.arm_antt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,21 +69,18 @@ jobs:
         run: |
           tools/ci/get-compiler . "$MODE"
           cd rattle/build
-          antt=$(../../tools/ci/compiler-inputs antt)
           # What builds the images: that script, with Cargo and with these rules of Bazel's.
           image=$(../../tools/ci/compiler-inputs image)
           image=$image-$(git hash-object "../$TESTS/whole.sh" ../bazel/foreign.bzl ../compiler/{antt,cli/rattle}/BUILD.bazel |
             git hash-object --stdin | cut -c 1-16)
-          mkdir -p for-arm64 earlier/{x86-64,arm64}
+          mkdir -p earlier/{x86-64,arm64}
           if [ "$MODE" ]; then
-            ../../tools/ci/earlier.py "antt-aarch64-linux-$antt" for-arm64 antt || true
             for processor in x86-64 arm64; do
               ../../tools/ci/earlier.py "image-$processor-$image" earlier/$processor image antt.shims rattle.imports || true
             done
           fi
           {
             echo "mode=$MODE"
-            echo "antt=$antt"
             echo "image=$image"
             [ ! -f built-with ] || echo "built_with=$(< built-with)"
           } >> "$GITHUB_OUTPUT"
@@ -121,10 +116,6 @@ jobs:
           install ../bazel-bin/external/+antt_src+antt_src/antt antt # for the job `verdicts`
           sha256sum antt image rattle whole whole.ordered >> made/sums
           { echo "sums<<END"; cat made/sums; echo "END"; } | tee -a "$GITHUB_OUTPUT"
-          # The job `itself` makes this one again on ARM64. The sums above are for `same-compiler` on x86-64.
-          if [ -f for-arm64/antt ]; then
-            sha256sum for-arm64/antt | sed 's/^/arm_antt=/' >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: compiler-for-arm64
@@ -132,7 +123,6 @@ jobs:
             rattle/build/image
             rattle/build/whole
             rattle/build/whole.ordered
-            rattle/build/for-arm64/antt
           if-no-files-found: error
       # The same compiler as a program for x86-64. Not in the other one, whose machines can't start it.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -155,6 +145,45 @@ jobs:
         with:
           name: image-x86-64-${{ steps.build.outputs.image }}
           path: rattle/build/images/x86-64
+          retention-days: 7
+          if-no-files-found: error
+
+  # AnTT for ARM64, for all jobs there that need it. That is beside the job above, which takes longer.
+  compile-antt:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      actions: read # to find what an earlier run compiled
+      contents: read
+    outputs:
+      name: ${{ steps.kept.outcome == 'success' && (steps.earlier.outputs.name || steps.made.outputs.name) || '' }}
+      files: ${{ steps.earlier.outputs.files || steps.made.outputs.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for one that an earlier run compiled
+        id: earlier
+        if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && !inputs.from_nothing }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/kept_antt.py find
+      # If this fails, each job that needs AnTT compiles its own.
+      - name: Compile it
+        id: made
+        if: ${{ !steps.earlier.outputs.name }}
+        continue-on-error: true
+        timeout-minutes: 45
+        run: tools/ci/kept_antt.py make
+      - name: Keep it for this run and later ones
+        id: kept
+        if: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
+          path: rattle/build/kept-antt
+          overwrite: true
           retention-days: 7
           if-no-files-found: error
 
@@ -246,7 +275,7 @@ jobs:
           test "$PARTS" = success
 
   itself:
-    needs: compiler
+    needs: [compiler, compile-antt]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -260,18 +289,6 @@ jobs:
           name: compiler-for-arm64
           path: rattle/build
       - run: cd rattle/build && sha256sum --check --ignore-missing <<< "$SUMS"
-      - &check-antt
-        name: Check AnTT for ARM64 from an earlier run, if any
-        working-directory: rattle/build
-        env:
-          ARM_ANTT: ${{ needs.compiler.outputs.arm_antt }}
-        run: |
-          if [ -n "$ARM_ANTT" ]; then
-            sha256sum --check <<< "$ARM_ANTT"
-          elif [ -e for-arm64/antt ]; then
-            echo "error: AnTT for ARM64 came without its checksum"
-            exit 1
-          fi
       - name: Show the machine
         run: uname -r; getconf PAGESIZE; lscpu
       - name: Have the compiler build itself, and Bazel build AnTT
@@ -281,21 +298,10 @@ jobs:
           bazelisk build --noshow_progress --norun_validations "//$TESTS:rattle.whole" "//$TESTS/hello:hello.baseline"
           sha256sum build/whole "bazel-bin/$TESTS/rattle.whole"
           cmp build/whole "bazel-bin/$TESTS/rattle.whole"
-      - name: Compare AnTT with the one that the tests take from an earlier run, if they do
-        run: |
-          own=rattle/bazel-bin/external/+antt_src+antt_src/antt taken=rattle/build/for-arm64/antt
-          sha256sum "$own"
-          if [ -f "$taken" ]; then
-            cmp "$own" "$taken"
-            echo "Built again, AnTT has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Keep AnTT for later runs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: antt-aarch64-linux-${{ needs.compiler.outputs.antt }}
-          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
-          retention-days: 7
-          if-no-files-found: error
+      - name: Compare AnTT with the one that the tests take
+        env:
+          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+        run: tools/ci/kept_antt.py compare
       - name: See that another module can use it
         if: ${{ !cancelled() }}
         working-directory: rattle/tests/outside
@@ -316,7 +322,7 @@ jobs:
         run: targets/os/linux/process/tests/start.py "bazel-bin/$TESTS/hello/hello.baseline"
 
   tests:
-    needs: compiler
+    needs: [compiler, compile-antt]
     strategy:
       fail-fast: false
       matrix:
@@ -352,12 +358,18 @@ jobs:
           name: compiler-for-arm64
           path: rattle/build
       - run: cd rattle/build && sha256sum --check --ignore-missing <<< "$SUMS"
-      - *check-antt
-      - name: Take AnTT from an earlier run, if there is one
-        run: |
-          [ ! -f rattle/build/for-arm64/antt ] || install rattle/build/for-arm64/antt rattle/build/antt
-          tools/ci/use-antt
       - run: tools/ci/make-room 32
+      - name: Get AnTT as one job compiled it
+        if: ${{ needs.compile-antt.outputs.name }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compile-antt.outputs.name }}
+          path: rattle/build/kept-antt
+      - name: Put it where Bazel finds it, or compile it here
+        env:
+          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+        run: tools/ci/kept_antt.py take
       # Ubuntu's handler reads all of a program that crashes, and with no limit the first stack is as large as the memory.
       - name: Turn off core dumps
         run: sudo sysctl kernel.core_pattern=core

@@ -2165,36 +2165,42 @@ esac
         self.assertIn('get-compiler . "" "$LAST"', again)
         for takes in ("earlier.py", "download-artifact", "use-antt", "kept_antt.py"):
             self.assertNotIn(takes, again)
-        self.assertEqual([job for job in jobs if re.search(r"earlier\.py|kept_antt\.py", jobs[job])], ["compiler"])
-        self.assertIn("        if: ${{ steps.build.outputs.mode }}\n", jobs["compiler"].partition("        id: earlier\n")[2][:80])
+        takes = [job for job in jobs if re.search(r"earlier\.py|kept_antt\.py find", jobs[job])]
+        self.assertEqual(takes, ["compiler", "compile-antt"])
         # Both add up the same files, and all jobs that run them compare.
         files = "sha256sum antt image rattle whole whole.ordered"
         self.assertTrue(files in again and files in jobs["compiler"])
         for job in ("verdicts", "itself", "tests"):
             self.assertIn('sha256sum --check --ignore-missing <<< "$SUMS"', jobs[job])
-        self.assertIn("sha256sum for-arm64/antt | sed 's/^/arm_antt=/'", jobs["compiler"])
-        self.assertIn("arm_antt: ${{ steps.whole.outputs.arm_antt }}", jobs["compiler"])
-        self.assertIn("ARM_ANTT: ${{ needs.compiler.outputs.arm_antt }}", jobs["itself"])
-        self.assertIn('cmp "$own" "$taken"', jobs["itself"])
-        self.assertLess(jobs["tests"].index("- *check-antt"), jobs["tests"].index("install rattle/build/for-arm64/antt"))
 
-    @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
-    def test_the_parts_check_the_same_antt_as_the_job_that_rebuilds_it(self):
-        text = (CI.parents[1] / ".github/workflows/arm64-linux.yml").read_text(encoding="utf-8")
-        step = text.partition("      - &check-antt\n")[2].partition("        run: |\n")[2].partition("      - ")[0]
-        with tempfile.TemporaryDirectory() as folder:
-            antt = Path(folder, "for-arm64/antt")
-            antt.parent.mkdir()
-            right = f"{hashlib.sha256(b'antt').hexdigest()}  for-arm64/antt"
-            cases = [(None, "", True), (None, right, False), (b"antt", right, True), (b"other", right, False), (b"antt", "", False)]
-            for data, checksum, passes in cases:
-                if data is None:
-                    antt.unlink(missing_ok=True)
-                else:
-                    antt.write_bytes(data)
-                env = {"PATH": os.environ["PATH"], "ARM_ANTT": checksum}
-                done = subprocess.run(["bash", "-eo", "pipefail", "-c", step], cwd=folder, env=env, capture_output=True)
-                self.assertEqual(done.returncode == 0, passes, (data, checksum))
+    def test_the_native_parts_take_the_antt_that_another_job_compiles_again(self):
+        for file, first, before in (
+            ("arm64-linux", "${{ github.run_attempt == 1 && github.ref_type == 'branch' && !inputs.from_nothing }}", "compiler"),
+            ("macos", "env.MODE", "library"),  # the last lines here have its value
+        ):
+            with self.subTest(file):
+                text = (CI.parents[1] / f".github/workflows/{file}.yml").read_text(encoding="utf-8")
+                jobs = dict(re.findall(r"^  ([\w-]+):\n((?:(?!  [\w-]+:\n).*\n)*)", text.partition("\njobs:\n")[2], re.MULTILINE))
+                antt, again, tests = (jobs[name] for name in ("compile-antt", "itself", "tests"))
+                # The x86-64 machine's own copy too, only in a run that then makes everything again.
+                mode = r"if: \$\{\{ steps\.(get|build)\.outputs\.mode \}\}"
+                find = r"(?:.*\n){2}        run: tools/ci/kept_antt.py find\n"
+                self.assertRegex(jobs["compiler"], rf"        id: earlier\n        {mode}\n{find}")
+                self.assertIn(f"        id: earlier\n        if: {first}\n", antt)
+                self.assertIn("        if: ${{ !steps.earlier.outputs.name }}\n", antt)
+                self.assertEqual(re.findall(r"kept_antt.py (\w+)$", antt, re.MULTILINE), ["find", "make"])
+                machine = re.search(r"^    runs-on: (.*)$", antt, re.MULTILINE)[1]
+                for job in (again, tests):
+                    self.assertIn(f"    needs: [{before}, compile-antt]\n", job)
+                    self.assertIn(f"    runs-on: {machine}\n", job)
+                    self.assertIn("FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}\n", job)
+                self.assertEqual(re.findall(r"kept_antt.py (\w+)$", again, re.MULTILINE), ["compare"])
+                self.assertNotRegex(again, "kept-antt|use-antt")
+                self.assertLess(again.index("bazelisk build"), again.index("kept_antt.py compare"))
+                self.assertEqual(re.findall(r"kept_antt.py (\w+)$", tests, re.MULTILINE), ["take"])
+                self.assertLess(tests.index("kept_antt.py take"), re.search(r'/run\.py"? "\$\{words', tests).start())
+        mode = "${{ github.run_attempt == 1 && github.ref_type == 'branch' && !inputs.from_nothing && 'finished' || '' }}"
+        self.assertIn(f"  MODE: {mode}\n", text.partition("\njobs:\n")[0])
 
     def test_the_answers_are_read_even_when_a_part_failed(self):
         for workflow, before, parts in (
@@ -2479,17 +2485,12 @@ esac
         self.assertEqual(tests.count("image=$(tools/ci/compiler-inputs image)"), 2)
         self.assertEqual(tests.count('=parts-$image"'), 2)
         self.assertEqual(tests.count("name: ${{ steps.build.outputs.parts }}"), 2)
-        for kind in ("antt", "image"):
-            self.assertIn(f"{kind}=$(../../tools/ci/compiler-inputs {kind})", arm)
-            self.assertIn(f"{kind}=$(mac_inputs {kind})", mac)
-        # kept_antt.py makes the name of AnTT for x86-64, and says it to the step that keeps it.
+        self.assertIn("image=$(../../tools/ci/compiler-inputs image)", arm)
+        self.assertIn("image=$({ tools/ci/compiler-inputs image && xcodebuild -version; }", mac)
+        # kept_antt.py makes the name of AnTT for each system, and says it to the step that keeps it.
         for workflow in (tests, arm, mac):
             self.assertIn("run: tools/ci/kept_antt.py find\n", workflow)
-            self.assertNotIn('earlier.py "antt-$antt"', workflow)
-        self.assertIn("name: antt-aarch64-linux-${{ needs.compiler.outputs.antt }}", arm)
-        self.assertIn("name: antt-aarch64-macos-${{ needs.library.outputs.antt }}", mac)
-        for system, workflow in (("linux", arm), ("macos", mac)):
-            self.assertIn(f'earlier.py "antt-aarch64-{system}-$antt"', workflow)
+            self.assertNotRegex(workflow, r"earlier\.py \"antt-|compiler-inputs antt")
         script = (CI / "get-compiler").read_text(encoding="utf-8")
         self.assertIn('antt=$("$tools/compiler-inputs" antt)', script)
         self.assertIn('earlier "antt-$antt"', script)
