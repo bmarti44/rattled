@@ -66,6 +66,7 @@ Paths are from AnTT's folder. What AnTT has today is in `docs/overview.md`.
   that slice, which it mounts (`port/seplogic/README.md`).
 - `tools/par-tests/` — runs the workspace's test programs side by side for `devloop.sh`, which `cargo test` runs in a row
   (its header says what it does as cargo does and what otherwise).
+  `long-tests.txt` there names the programs that run in pieces, by the names of their tests, and `starts.py` divides everything between machines.
   `times.py` there says at the end of each run of the gate which steps, builds, programs and single tests took the longest.
 - `tools/private-exposure/` — the gate's warn-only audit of private names (those without `pub`) that `pub` signatures mention
   (its docstring says why that matters and how it counts).

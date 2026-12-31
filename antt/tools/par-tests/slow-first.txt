@@ -1,12 +1,12 @@
 # The slowest test programs, slowest first, each with its seconds on one of GitHub's Linux machines with 4 processors, where two
-# run at a time: the mean of the full runs 52916903613 and 52930074350. par_tests.py starts these first, in this order, and gives
-# each share of --share about as many seconds. A Mac takes other times, so there the shares differ more.
+# run at a time: the mean of the full runs 52916903613 and 52930074350. A program that long-tests.txt names has here the seconds of
+# the tests that it doesn't name. par_tests.py starts the slowest first, and gives each share of --share about as much to do. A Mac
+# takes other times, so there the shares differ more.
 # The list only orders and divides the work. A program that takes over a third of the whole run and is missing here costs time
 # and nothing else, and the tool names it at the end of its run. A name that no program has any more does nothing.
-# To correct it, take the lines `program` from the artifacts antt-times-1 and antt-times-2 of a run of Tests.
-3991 antt-elab:antt_elab (unit tests)
+# To correct it, add up the lines `program` in the artifacts antt-gate-1 and antt-gate-2 of a run of Tests.
+6137 antt-elab:antt_elab (unit tests)
 2276 antt:incremental_oracle
-2146 antt-elab:antt_elab (unit tests) --ignored
 1722 antt:walks_oracle
 422 antt:parallel_oracle
 330 antt:one_session_oracle

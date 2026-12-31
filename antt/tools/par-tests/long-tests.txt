@@ -1,0 +1,7 @@
+# Programs that par_tests.py runs in pieces, each under a line '[PROGRAM]' with its longest tests: seconds, how many processors
+# the test can keep busy, and its name. Each of these is a start of its own. The program's other tests go to a few piles, and take
+# the seconds that slow-first.txt gives the program.
+# The list only orders and divides the work. What runs is what the program lists, so a test that is missing here still runs, in a
+# pile, and a name that no test has any more does nothing.
+
+[antt-elab:antt_elab (unit tests)]

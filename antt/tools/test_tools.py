@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Tests of the tools and scripts here that have no cases of their own. devloop.sh runs them. They need no antt."""
 
+import math
 import os
+import random
 import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ANTT = Path(__file__).resolve().parents[1]
 
@@ -117,6 +122,139 @@ exit $STATUS
                 shutil.copytree(ANTT / "tools", tools, ignore=shutil.ignore_patterns("__pycache__"))
                 self.run_tool(tools / tool, *arguments, PYTHONDONTWRITEBYTECODE="")
                 self.assertEqual(list(tools.rglob("__pycache__")), [])
+
+
+class Shares(unittest.TestCase):
+    """What par_tests.py starts on each of several machines (tools/par-tests/starts.py)."""
+
+    def setUp(self):
+        self.starts = runpy.run_path(str(ANTT / "tools/par-tests/starts.py"))
+        self.programs = [
+            {"name": f"p:{name}", "shown": f"tests/{name}.rs", "rerun": f"-p p --test {name}"} for name in ("large", *"abcdef")
+        ]
+        # a package's library and its program may have one name
+        self.programs.append({"name": "p:a", "shown": "src/main.rs", "rerun": "-p p --bin a"})
+        self.wanted = {"p:large": {f"t::{number}" for number in range(97)}}
+        self.longest = {"": [], "p:large": [(90, 1, "t::9"), (30, 8, "t::96"), (50, 1, "t::gone")]}
+        self.seconds = {"p:large": 200, "p:b": 60, "p:c": 11}
+
+    def shares(self, parts, programs=None):
+        """Each share's starts, and its account."""
+        everything = self.starts["of_all"](programs or self.programs, self.seconds, self.longest, self.wanted, parts, 4)
+        shares = self.starts["divided"](everything, parts)
+        accounts = [self.starts["account"](everything, mine, self.wanted, part, parts) for part, mine in enumerate(shares, 1)]
+        return shares, accounts
+
+    def test_each_program_and_test_is_in_one_share(self):
+        for parts in range(1, 9):
+            with self.subTest(parts=parts):
+                shares, accounts = self.shares(parts)
+                starts = [start for share in shares for start in share]
+                tests = [test for start in starts if "of" in start for test in start["tests"]]
+                self.assertEqual(sorted(tests), sorted(self.wanted["p:large"]))
+                whole = [(start["name"], start["shown"]) for start in starts if "of" not in start]
+                self.assertEqual(sorted(whole), sorted((it["name"], it["shown"]) for it in self.programs[1:]))
+                self.assertEqual(self.starts["missing"](accounts), [])
+                self.assertEqual(len({start["name"] + start["shown"] for start in starts}), len(starts))
+
+    def test_a_piece_is_given_the_tests_that_are_counted_for_it(self):
+        (share,), _ = self.shares(1)
+        for start in (it for it in share if "of" in it):
+            self.assertEqual(start["arguments"], ["--include-ignored", "--exact", *start["tests"]])
+        alone = {start["tests"][0]: start for start in share if "of" in start and len(start["tests"]) == 1}
+        self.assertEqual({test: (it["seconds"], it["threads"]) for test, it in alone.items()}, {"t::9": (90, 1), "t::96": (30, 4)})
+        self.assertEqual(alone["t::9"]["rerun"], "-p p --test large -- --include-ignored --exact t::9")
+
+    def test_the_order_in_which_cargo_lists_the_programs_does_not_matter(self):
+        right, draw = self.shares(3), random.Random(1)
+        for _ in range(20):
+            self.assertEqual(self.shares(3, draw.sample(self.programs, len(self.programs))), right)
+
+    def test_no_share_has_more_to_do_than_another_by_more_than_one_start(self):
+        for parts in (2, 3, 5):
+            work = [[start["seconds"] * start["threads"] for start in share] for share in self.shares(parts)[0]]
+            self.assertLessEqual(max(map(sum, work)) - min(map(sum, work)), max(map(max, work)))
+            self.assertTrue(all(share == sorted(share, key=lambda it: -it["seconds"]) for share in self.shares(parts)[0]))
+
+    def test_the_accounts_show_what_ran_twice_or_not_at_all(self):
+        def spoil(change):
+            _, accounts = self.shares(3)
+            change(accounts)
+            return " ".join(self.starts["missing"](accounts))
+
+        def move(name, test, to):
+            """Takes the test out of its share, and puts it into those named by `to`."""
+
+            def change(accounts):
+                for it in accounts:
+                    it["here"][name] = [other for other in it["here"][name] if other != test] + [test] * (it["share"][0] in to)
+
+            return change
+
+        def rename(accounts):
+            move("p:large", "t::5", ())(accounts)
+            move("p:large", "t::new", (1,))(accounts)
+
+        def other_tests(accounts):
+            accounts[1]["all"]["p:large"] = [1, "0"]
+
+        program = "p:b (tests/b.rs)"
+        for change, said in (
+            (move("p:large", "t::5", ()), "tests of p:large: 97 were to run, and the shares name 96"),
+            (move("p:large", "t::5", (1, 2)), "tests of p:large in more than one share: t::5"),
+            (move("p:large", "t::new", (1,)), "tests of p:large: 97 were to run, and the shares name 98"),
+            (rename, "tests of p:large: 97 were to run, and the shares name 97, which aren't those"),
+            (move("", program, ()), "programs: 7 were to run, and the shares name 6"),
+            (move("", program, (2, 3)), f"programs in more than one share: {program}"),
+            (lambda accounts: accounts.pop(), "aren't the shares 1 to 3: 1/3, 2/3"),
+            (lambda accounts: accounts.append(accounts[0]), "aren't the shares 1 to 3"),
+            (lambda accounts: accounts.clear(), "there is no account"),
+            (other_tests, "didn't divide the same"),
+        ):
+            with self.subTest(said):
+                self.assertIn(said, spoil(change))
+        self.assertEqual(spoil(move("p:large", "t::5", (1,))), "")
+
+    def test_the_starts_fill_the_places_and_always_come_to_an_end(self):
+        folder = ANTT / "tools/par-tests"
+        with mock.patch.object(sys, "path", [str(folder), *sys.path]):
+            run = runpy.run_path(str(folder / "par_tests.py"))["side_by_side"]
+        lock, busy, most, draw = threading.Lock(), 0, 0, random.Random(1)
+
+        def work(start):
+            nonlocal busy, most
+            with lock:
+                busy += min(start["threads"], 8)
+                most = max(most, busy)
+            time.sleep(start["seconds"])
+            with lock:
+                busy -= min(start["threads"], 8)
+            return start["name"]
+
+        starts = [{"name": n, "threads": draw.choice([1, 2, 4, 8, 64]), "seconds": draw.random() / 100} for n in range(60)]
+        self.assertEqual(sorted(run(starts, 8, work)), list(range(60)))
+        self.assertEqual((busy, most), (0, 8))
+        # One that fits nowhere is an error. It once made the tool wait for nothing, over and over.
+        with self.assertRaisesRegex(RuntimeError, "8 of 8 places are free, and nothing runs"):
+            list(run([{"threads": math.nan}], 8, work))
+        with self.assertRaisesRegex(OSError, "no room"):
+            list(run(starts, 8, mock.Mock(side_effect=OSError("no room"))))
+
+    def test_the_lists_of_times_are_read(self):
+        folder = ANTT / "tools/par-tests"
+        programs = self.starts["table"](folder / "slow-first.txt", 2)
+        longest = self.starts["table"](folder / "long-tests.txt", 3)
+        self.assertEqual((list(programs), longest[""]), ([""], []))
+        for name, rows in ("slow-first.txt", programs[""]), *longest.items():
+            with self.subTest(name):
+                self.assertEqual(len({row[-1] for row in rows}), len(rows))
+        self.assertLessEqual(set(longest) - {""}, {name for _, name in programs[""]})
+        with tempfile.TemporaryDirectory() as at:
+            file = Path(at, "list")
+            for line in ("12", "x a", "1 a b", "1.5 2 a"):
+                file.write_text(line + "\n")
+                with self.subTest(line), self.assertRaisesRegex(ValueError, "list:1: it takes 2 number"):
+                    self.starts["table"](file, 3)
 
 
 if __name__ == "__main__":

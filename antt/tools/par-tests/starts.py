@@ -1,0 +1,131 @@
+"""What par_tests.py starts, and in which share: each program once, or a large one in pieces, by the names of its tests.
+
+A program that long-tests.txt names is cut. Each test that stands there under its name is a start of its own, and the others go by
+turns to a few piles, each a start too. All other programs are one start each, with one more for the ignored tests that they are to
+run. A start is one of the dicts that `par_tests.py build` writes for a program, with
+    name       which start it is, for people, and unlike any other's
+    of         the name of the program, if this is a piece of it
+    arguments  what the program is given
+    tests      the names of the tests that it has to run, if that is known. par_tests.py holds the program's own log to it
+    seconds    how long it takes, by slow-first.txt or long-tests.txt, or 3 if it stands in neither
+    threads    how many of the machine's processors it can keep busy
+
+`account` says what a share was given out of what, and `missing` holds the accounts of all shares together.
+"""
+
+import hashlib
+import json
+
+UNKNOWN = 3  # seconds
+PILES = 2  # for each share: the smaller they are, the more evenly they fill the shares
+
+
+def table(path, columns):
+    """The lines of the file under each line '[PROGRAM]', split into so many columns. Those above the first are under ''."""
+    found = {"": []}
+    name = ""
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            name = line[1:-1]
+            found.setdefault(name, [])
+        elif line and not line.startswith("#"):
+            words = line.split(maxsplit=columns - 1)
+            if len(words) != columns or not all(word.isdecimal() for word in words[:-1]):
+                raise ValueError(f"{path}:{number}: it takes {columns - 1} number(s) and a name")
+            found[name].append((*map(int, words[:-1]), words[-1]))
+    return found
+
+
+def in_pieces(program, wanted, longest, seconds, piles, processors):
+    """The starts of a program that is cut. Together they run each test of `wanted` once."""
+    known = {test: (its_seconds, threads) for its_seconds, threads, test in longest if test in wanted}
+    others = sorted(set(wanted) - set(known))
+    given = [(test, [test], *known[test]) for test in known]
+    deals = [others[first::piles] for first in range(piles)]
+    given += [
+        (f"pile {number} of {piles}", tests, seconds / piles, min(processors, len(tests)))
+        for number, tests in enumerate(deals, 1)
+        if tests
+    ]
+    return [
+        dict(
+            program,
+            of=program["name"],
+            name=f"{program['name']} {which}",
+            shown=f"{program['shown']} {which}",
+            # (with --exact a name is matched whole, so it can't also match a longer one that contains it)
+            arguments=["--include-ignored", "--exact", *tests],
+            tests=tests,
+            seconds=its_seconds,
+            threads=min(processors, threads),
+            rerun=f"{program['rerun']} -- --include-ignored --exact {tests[0]}" if len(tests) == 1 else program["rerun"],
+        )
+        for which, tests, its_seconds, threads in given
+    ]
+
+
+def of_all(programs, seconds, longest, wanted, parts, processors):
+    """Every start of the whole run. `wanted`: the names of the tests to run, for each program that is cut."""
+    found = []
+    for program in programs:
+        name = program["name"]
+        its_seconds = seconds.get(name, UNKNOWN)
+        if name in wanted:
+            found += in_pieces(program, wanted[name], longest[name], its_seconds, PILES * parts, processors)
+        else:
+            found.append(dict(program, seconds=its_seconds, threads=processors))
+    return found
+
+
+def divided(starts, parts):
+    """The starts of each share, those that take longest first. Each goes where the machine has the least to do until then.
+
+    The order in which cargo listed the programs plays no part, since it differs from machine to machine."""
+    shares, work = [[] for _ in range(parts)], [0] * parts
+    for start in sorted(starts, key=lambda s: (-s["seconds"] * s["threads"], s["name"], s["shown"])):
+        to = work.index(min(work))
+        work[to] += start["seconds"] * start["threads"]
+        shares[to].append(start)
+    return [sorted(share, key=lambda s: (-s["seconds"], s["name"], s["shown"])) for share in shares]
+
+
+def account(starts, mine, wanted, part, parts):
+    """What this share was given, and a digest of all that the shares have to run together."""
+    whole = [f"{s['name']} ({s['shown']})" for s in starts if "of" not in s]
+    everything = {"": whole, **wanted}
+    here = {name: [] for name in everything}
+    for start in mine:
+        if "of" in start:
+            here[start["of"]] += start["tests"]
+        else:
+            here[""].append(f"{start['name']} ({start['shown']})")
+    return {
+        "share": [part, parts],
+        "all": {name: [len(names), digest(names)] for name, names in everything.items()},
+        "here": {name: sorted(names) for name, names in here.items()},
+    }
+
+
+def digest(names):
+    return hashlib.sha256(json.dumps(sorted(names)).encode()).hexdigest()
+
+
+def missing(accounts):
+    """What is wrong with the accounts of all shares: nothing if each program and test was given to exactly one."""
+    if not accounts:
+        return ["there is no account"]
+    parts, everything = accounts[0]["share"][1], accounts[0]["all"]
+    wrong = []
+    if sorted(a["share"] for a in accounts) != [[part, parts] for part in range(1, parts + 1)]:
+        wrong.append(f"these aren't the shares 1 to {parts}: " + ", ".join("{}/{}".format(*a["share"]) for a in accounts))
+    if any(a["all"] != everything for a in accounts):
+        wrong.append("the shares didn't divide the same programs and tests")
+    for name, (count, sum_of_names) in everything.items():
+        ran = [test for a in accounts for test in a["here"].get(name, [])]
+        what = f"tests of {name}" if name else "programs"
+        if twice := sorted({test for test in ran if ran.count(test) > 1}) if len(set(ran)) != len(ran) else []:
+            wrong.append(f"{what} in more than one share: " + " ".join(twice[:20]))
+        if (len(set(ran)), digest(set(ran))) != (count, sum_of_names):
+            wrong.append(f"{what}: {count} were to run, and the shares name {len(set(ran))}, which aren't those")
+    return wrong
