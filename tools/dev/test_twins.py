@@ -19,6 +19,17 @@ import twins
 
 ROOT = Path(__file__).resolve().parents[2]
 LEVELS = {"sort": [".baseline"], "words": [".baseline"], "cat": [".baseline", ".o3", ".o3_crates"]}
+# What `run` calls, directly or not, in the files whose functions MODE names, and what can't mix up two executables.
+APART = {
+    "main.rt": {"asks_for", "print", "version", "words"},  # before the words are divided
+    "proofs.rt": {
+        *("check_output", "conditional_verdict", "contracts", "logic", "theorem", "typing"),  # other steps, which refuse `--each`
+        *("note_limits", "note_loads", "note_processor", "note_space", "note_target"),  # about the one program
+        *("read_theorems", "start", "without_sources"),
+    },
+    "arguments.rt": {"level", "may_read", "parse", "runtime", "wants_notes"},  # one executable's own, as in a step of its own
+    "disk.rt": {"cannot", "damaged", "note", "read", "write"},  # one file's bytes, or a message
+}
 OPTIONS = ["--jobs=HOST_CPUS*2", "--define=begun=/begun", "--define=twins=together", "--define=checked=run"]
 
 
@@ -269,6 +280,19 @@ class Mode(unittest.TestCase):
             ("rattle/bazel/proofs.bzl", "    if twins:\n", "    if twins and True:\n", "rattle/bazel/proofs.bzl"),
             (f"{cli}/rattle/src/proofs.rt", 'times.took("verdict.write");\n', "", "`verdict` in"),
             (f"{cli}/src/arguments.rt", "all.push(shared.clone());", "all.push(Vec::new());", "`words_of_each` in"),
+            (
+                f"{cli}/src/disk.rt",
+                "let partial = numbered_path(path, number);",
+                "let partial = numbered_path(path, 0);",
+                "`begin_numbered` in",
+            ),
+            (f"{cli}/src/disk.rt", 'format!("{path}.{number}.partial")', 'format!("{path}.partial")', "`numbered_path` in"),
+            (
+                f"{cli}/rattle/src/proofs.rt",
+                "disk::axioms_beside(it.output), list",
+                "disk::axioms_beside(all[0].output), list",
+                "`list_axioms` in",
+            ),
             (f"{cli}/rattle/src/proved.rt", "for (arguments, bytes) in &built", "for (arguments, bytes) in built", "proved.rt"),
         ):
             output, said = self.edited(file, old, new)
@@ -285,8 +309,43 @@ class Mode(unittest.TestCase):
             self.assertEqual(output, "twins=all\n")
             self.assertIn("couldn't be compared with main's", said)
 
-    def test_no_other_code_has_to_do_with_shared_steps(self):
-        """If this fails, name the new function or file in MODE in tools/ci/twins.py, or here if it can't mix up executables."""
+    def test_each_function_on_the_way_to_an_executable_is_named(self):
+        """If this fails, name the function in MODE in tools/ci/twins.py, or in APART above if it can't mix up two executables.
+
+        This follows the calls from `run` and from the Rattle files that MODE has whole, but only into the four files whose
+        functions it names. It doesn't know what a function does.
+        """
+        code = {it: re.sub(r'"(?:\\[\s\S]|[^"\\])*"|//.*', "", (ROOT / it).read_text()) for it in twins.MODE if it.endswith(".rt")}
+        named = {Path(file).name: (file, names) for file, names in twins.MODE.items() if names}
+        texts = {it: code[file] for it, (file, _) in named.items()}
+        known = {it: set(re.findall(r"^ *(?:pub(?:\(crate\))? )?fn (\w+)", text, re.MULTILINE)) for it, text in texts.items()}
+
+        def called(text, file=None):
+            for owner, name in re.findall(r"(\w+::|\.|)\b([a-z_]\w*)(?=\(|::<|\))", text):
+                for its in [it for it in known if name in known[it]]:
+                    of_module = owner == f"{Path(its).stem}::"
+                    of_arguments = its == "arguments.rt" and owner in (".", "Arguments::")
+                    if of_module or of_arguments or (not owner and (its == file or name not in known.get(file, ()))):
+                        yield its, name
+
+        waiting = [("main.rt", "run")]
+        for file, text in code.items():
+            waiting += [] if twins.MODE[file] else called(text)
+        found = {file: set() for file in named}
+        while waiting:
+            file, name = waiting.pop()
+            if name not in found[file]:
+                found[file].add(name)
+                if name not in APART[file]:
+                    waiting += called(twins.function(texts[file], name), file)
+        self.assertEqual({file: names - APART[file] for file, names in found.items()}, {it: {*named[it][1]} for it in named})
+        self.assertEqual({file: APART[file] - names for file, names in found.items()}, {it: set() for it in named})
+
+    def test_no_other_code_speaks_of_shared_steps(self):
+        """If this fails, name the new function or file in MODE in tools/ci/twins.py, or here if it can't mix up executables.
+
+        It finds only lines with one of the words below, in the command line's code and in Bazel's rules.
+        """
         apart = {"pub has_twins: bool,", "has_twins: false,", "--each                    begin the options of one of several"}
         others = set()
         for folder, ending in (("rattle/compiler/cli", "rt"), ("rattle/bazel", "bzl"), ("rattle/bazel", "bazel")):
@@ -297,9 +356,8 @@ class Mode(unittest.TestCase):
                     continue
                 for name in names or ():
                     text = text.replace(twins.function(text, name), "")
-                lines = [
-                    line.strip() for line in text.splitlines() if re.search(r"has_twins|check_twins\(|\btwins?\b|--each", line)
-                ]
+                words = r"has_twins|check_twins\(|\btwins?\b|--each|&\[&?Arguments"  # the last is how a function gets several
+                lines = [line.strip() for line in text.splitlines() if re.search(words, line)]
                 others |= {f"{file}: {line}" for line in lines if not line.startswith("//") and not line.startswith(tuple(apart))}
         self.assertEqual(others, set())
 
