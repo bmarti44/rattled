@@ -110,7 +110,8 @@ def allowed():
 
 
 def prove(part, parts):
-    build(part, mine(part, parts), *tests.PLACES, tests.shared(), early=EARLY.get(int(part), []))
+    # The options are those of the tests, or Bazel would analyse everything again.
+    build(part, mine(part, parts), *tests.PLACES, tests.shared(), tests.TOGETHER, early=EARLY.get(int(part), []))
 
 
 def build(name, labels, *options, early=()):
