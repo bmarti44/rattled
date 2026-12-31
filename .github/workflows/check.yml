@@ -76,6 +76,13 @@ jobs:
           rustup toolchain install --profile minimal "$rust"
           RUSTUP_TOOLCHAIN=$rust tools/ci/library_methods.py
 
+      # AnTT's own gate runs them too, but only in a full run. They need zstd and Python 3.11, which the machine has.
+      - name: Test the tools of AnTT's gate, if they change
+        run: |
+          git diff --quiet origin/main...HEAD -- antt/devloop.sh antt/tools && exit
+          python3 -B antt/tools/test_tools.py
+          python3 -B antt/tools/par-tests/par_tests.py --cases
+
       - name: Test the tools, if they or the pages that a test compares change
         run: |
           git diff --quiet origin/main...HEAD -- dev tools .github ROADMAP.md docs/READY.md docs/known-problems.csv \
