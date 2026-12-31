@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is here can be hashed.
+// Changed by the Rattled project: what is here can be hashed, and nothing looks for opaque types where there are none.
 
 //! Which opaque types each goal mentions.
 //!
@@ -13,7 +13,7 @@ use base::{ItemId, Name};
 use statements::opaque_types_under;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use types::{Item, Level};
+use types::{Item, ItemRef, KindRef, Level};
 
 /// A future's type.
 #[derive(Clone, Drop)]
@@ -81,6 +81,18 @@ impl OwnOpaque {
     }
 }
 
+/// Whether one of these is a type that [`statements::is_opaque`] holds for.
+pub(super) fn is_any_opaque(items: &[ItemRef<'_>]) -> bool {
+    for &item in items {
+        if let KindRef::Type(ty) = item.kind()
+            && statements::is_future(ty)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 impl<'a> Plan<'a> {
     pub fn opaque_type_of(&self, id: ItemId) -> Option<Opaque> {
         Some(Opaque::of(statements::opaque_type_of(self.closed.find(id)?)?.item()))
@@ -93,6 +105,9 @@ impl<'a> Plan<'a> {
     /// The opaque types with no further levels that these uses mention.
     pub fn opaque_in(&self, uses: &[Use]) -> Vec<Opaque> {
         let mut found = Vec::new();
+        if !self.has_opaque {
+            return found;
+        }
         for it in uses {
             let Some(item) = self.closed.find(it.id()) else {
                 continue;
@@ -109,6 +124,9 @@ impl<'a> Plan<'a> {
     /// Those with further levels that a function uses, as its goals or this instance of it do.
     pub fn opaque_asked_by(&self, function: &Planned, linked: Option<Instance>) -> Vec<Opaque> {
         let mut found = Vec::new();
+        if !self.has_opaque {
+            return found;
+        }
         for it in function.asked() {
             if statements::is_opaque(self.items, it.item)
                 && let Some(item) = self.closed.find(it.item)
@@ -124,7 +142,9 @@ impl<'a> Plan<'a> {
     /// The results of impls' methods that a function's own contract mentions.
     pub fn results_under(&self, function: ItemId) -> Vec<Opaque> {
         let mut found = Vec::new();
-        if let Some(item) = self.closed.find(function) {
+        if self.has_opaque
+            && let Some(item) = self.closed.find(function)
+        {
             let results = item.impl_results();
             for opaque in opaque_types_under(self.summaries, item) {
                 if results.iter().any(|it| it.id() == opaque.id()) {
