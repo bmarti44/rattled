@@ -41,6 +41,15 @@ def last_disagreement():
     return max((item["created_at"] for notice in STOPS for item in earlier.artifacts(notice, complete=True)), default="")
 
 
+def settled():
+    """Fail if any attempt of this run left a notice. GitHub lists the artifacts of all attempts, also those of a job that ran
+    again since, and expired ones. Without a complete list there is no answer, and that fails too."""
+    kept = earlier.listing(f"runs/{int(os.environ['GITHUB_RUN_ID'])}/artifacts?per_page=100", "artifacts")
+    if notices := sorted({item["name"] for item in kept if "disagreement" in item["name"]}):
+        raise ValueError(f"an earlier attempt left {', '.join(notices)}. Run all jobs again from scratch, not only the failed ones")
+    earlier.tell("No earlier attempt of this run found a disagreement.")
+
+
 def name():
     return "library-" + kept_proofs.name(RATTLE)
 
@@ -306,4 +315,5 @@ def compare(folder):
 
 if __name__ == "__main__":
     _, action, *args = sys.argv
-    {"find": find, "get": get, "collect": collect, "pack": pack, "compare": compare}[action](*args)
+    actions = {"find": find, "get": get, "collect": collect, "pack": pack, "settled": settled, "compare": compare}
+    actions[action](*args)
