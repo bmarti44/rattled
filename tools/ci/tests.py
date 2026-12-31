@@ -77,10 +77,11 @@ TOGETHER = "--define=twins=together"
 # In a large run Bazel starts every test itself. Let it make the links in the sandbox or when a local step asks for them.
 # In the first part of run 52473874447 it spent 53 overlapping step minutes making links outside the sandboxes too.
 ON_DEMAND = "--nobuild_runfile_links"
-# A step asks Bazel for as many processors as it can use at its best. A large crate's theorem asks for five and kept 1.6 busy on
-# average in run 52916903613, so on a machine with four nothing ran beside it. With twice as many places to give out, and as many
-# jobs, part 2 of 17 proved and tested in 59.0 and 55.9 minutes instead of 64.9 and 66.0 on one machine (run 52952426572), with the
-# same results, step keys and hashes. What Bazel gives out of the memory stays as it was.
+# A step asks Bazel for as many processors as it can use at its best, so a theorem that asks for five ran alone on a machine with
+# four. The largest crates' keep 3.6 of them busy (run 52916903613), but most that ask for five are smaller and keep about one.
+# With twice as many places to give out, and as many jobs, part 2 of 17 proved and tested in 59.0 and 55.9 minutes instead of 64.9
+# and 66.0 on one machine (run 52952426572), with the same results and step keys, and the same hashes for the 1,127 files that each
+# run had time to hash. Bazel gives out memory as before, so the largest theorems still run alone.
 PLACES = ("--jobs=HOST_CPUS*2", "--local_resources=cpu=HOST_CPUS*2")
 EVERYTHING = (
     PIPELINED,
