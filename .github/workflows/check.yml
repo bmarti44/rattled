@@ -48,6 +48,7 @@ jobs:
           read=(rattle/bazel/{BUILD.bazel,checked.bzl,checked.sh,proofs.bzl,rules.bzl} tools/dev/check_kept.py)
           read+=(rattle/{BUILD.bazel,.bazelversion,.bazelrc,MODULE.bazel,MODULE.bazel.lock} tools/dev/pinned.py)
           read+=(rattle/{compiler/resolve,compiler/base/memo,library/core,tests/library/whole}/BUILD.bazel)
+          read+=(tools/ci/kept_proofs.py)
           git diff --quiet origin/main...HEAD -- "${read[@]}" || python3 -B tools/dev/check_kept.py
 
       # It needs a scope of systemd's and sudo, which a Mac lacks.
