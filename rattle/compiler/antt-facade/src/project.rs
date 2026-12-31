@@ -18,6 +18,7 @@ use antt_elab::session::RestedOn;
 use crate::check::hashed::Hashed;
 use crate::check::hashed::Texts;
 use crate::check::BUILT_IN;
+use crate::check::question::both;
 use crate::floors::Floors;
 use crate::floors::TypedBy;
 use crate::handles::Handles;
@@ -198,7 +199,7 @@ impl Project {
         if !self.records.take_from(records).is_empty() || is_cut {
             return self.problems.push(DAMAGED.to_string());
         }
-        let Some(stored) = Stored::open(path, start, length) else {
+        let Some(stored) = Stored::open(path, start, length, both::is_on()) else {
             return self.problems.push(DAMAGED.to_string());
         };
         let Some(head) = self.add_head(&stored, Some(checksum), is_shared, is_passed_on) else {

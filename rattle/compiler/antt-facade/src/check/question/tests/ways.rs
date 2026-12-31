@@ -4,9 +4,13 @@
 //! Asks antt both ways. Most tests change one thing, and show what comes of it.
 
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::Arc;
 
+use antt_elab::session::Archive;
+use antt_elab::session::FileBelow;
 use antt_terms::StackBudget;
 
 use crate::check::question::Places;
@@ -20,10 +24,14 @@ use crate::check::question::own::Own;
 use crate::check::question::tests::Build;
 use crate::check::question::tests::IS_SMALL;
 use crate::check::question::tests::path;
+use crate::check::FAULT;
 use crate::check::report_of;
 use crate::check::run;
+use crate::interface::Head;
+use crate::interface::Stored;
 use crate::library::Files;
 use crate::project::Project;
+use crate::report::Error;
 use crate::report::Report;
 
 const IS_BELOW: &str = "from Logic.Limit use limit
@@ -116,7 +124,7 @@ fn asking_both_ways_changes_neither_the_answer_nor_the_files() {
         for first in [false, true] {
             let own = format!("{name}-{first}");
             let report = both_ways(project(), &build.place(&own), 2, |_| first).unwrap();
-            assert_eq!(difference(&today, &report), None, "{own}");
+            assert_eq!(difference(&today, &report, (&build.place(name), &build.place(&own))), None, "{own}");
             assert!(build.files_in(name) == build.files_in(&own), "{own}");
         }
     }
@@ -256,6 +264,37 @@ fn any_difference_is_an_error() {
     differs(IS_SMALL, &longer, "files", "they leave different files Own.oantt");
 }
 
+/// An error can name the folder in which the step writes, and each way has its own. Nothing else in it may differ.
+#[test]
+fn each_way_may_name_its_own_folder_and_no_other() {
+    let build = with_logic("named");
+    for first in [false, true] {
+        let own = build.place(&format!("own-{first}"));
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join(FAULT), "").unwrap();
+        let report = both_ways(build.over("checked", IS_SMALL), &own, 2, |_| first).unwrap();
+        assert!(first_error(&report).1.ends_with(&format!("; remove {}", own.display())));
+    }
+
+    let folders = (Path::new("out/x.cache"), Path::new("out/x.cache.by-bytes-7-0"));
+    let refused = |error: Error| Report(Err(vec![error]));
+    let today = refused(Error::without_location("can't use out/x.cache/run-0: no room".to_string()));
+    let is_same = |other: Error| difference(&today, &refused(other), folders).is_none();
+    assert!(is_same(Error::without_location("can't use out/x.cache.by-bytes-7-0/run-0: no room".to_string())));
+    for other in [
+        "can't use out/x.cache.by-bytes-7-0/run-0: no rooms",
+        "can't see out/x.cache.by-bytes-7-0/run-0: no room",
+        "can't use out/x.cache.by-bytes-7-0/run-1: no room",
+        "can't use out/x.cache.by-bytes-7-1/run-0: no room",
+        "can't use out/y.cache/run-0: no room",
+        "can't use /run-0: no room",
+        "can't use run-0: no room in out/x.cache.by-bytes-7-0",
+    ] {
+        assert!(!is_same(Error::without_location(other.to_string())), "{other}");
+    }
+    assert!(!is_same(Error::in_file(1, 0..1, "can't use out/x.cache.by-bytes-7-0/run-0: no room")));
+}
+
 /// Today antt trusts a checked file whose own sums are right, and one that isn't right it checks again.
 #[test]
 fn a_checked_folder_that_is_not_as_listed_makes_the_two_differ() {
@@ -319,6 +358,36 @@ fn an_interface_in_anothers_place_is_found_out() {
     assert_eq!(why, "the bytes of a question lack some of the project's `interfaces`");
 }
 
+/// Those who look for damage read all of it once. What others read counts apart, and without the variable nobody takes the time.
+#[test]
+fn an_interface_knows_what_was_read_of_it() {
+    let build = with_logic("times");
+    let bytes = interface_of(&build, IS_SMALL, "low");
+    let file = build.place("low-file");
+    fs::write(&file, &bytes).unwrap();
+    let start = crate::records::records_length(&bytes);
+    let opened = |is_timed: bool| {
+        let stored = Stored::open(file.to_str().unwrap(), start as u64, (bytes.len() - start) as u64, is_timed).unwrap();
+        let (head, ..) = Head::read(&stored, None).unwrap();
+        Arc::new(head.over(stored))
+    };
+    assert!(opened(false).times().is_none());
+
+    let interface = opened(true);
+    interface.look_for_damage().unwrap().join().unwrap();
+    let modules = Vec::from_iter(interface.parts().map(|it| it.0));
+    let length = |module: &String| interface.open(FileBelow::Part(module)).unwrap().0;
+    let all = modules.iter().map(length).sum::<u64>();
+    let [looking, reading] = interface.times().unwrap().so_far();
+    assert_eq!((looking[0], reading), (all, [0; 3]));
+    assert!(looking[1] > 0 && looking[2] > 0);
+
+    interface.open(FileBelow::Part(&modules[0])).unwrap().1.read_to_end(&mut Vec::new()).unwrap();
+    let [again, reading] = interface.times().unwrap().so_far();
+    assert_eq!(again, looking);
+    assert!(reading[0] >= length(&modules[0]) && reading[1] > 0 && reading[2] > 0);
+}
+
 /// They change no question. With a small stack, antt may reach its limit, but then it does so both ways.
 #[test]
 fn threads_and_stacks_change_no_yes() {
@@ -341,7 +410,7 @@ fn threads_and_stacks_change_no_yes() {
         let (question, places) = taken_apart(&build.over("checked", &deep));
         let today = with_stack(build.over("checked", &deep), &format!("stack-{size}"), size << 20);
         let by_bytes = with_stack(question.project(places).ok().unwrap(), &format!("stack-{size}-bytes"), size << 20);
-        assert_eq!(difference(&today, &by_bytes), None, "{size}");
+        assert_eq!(difference(&today, &by_bytes, (&build.place(""), &build.place(""))), None, "{size}");
         accepted.push(today.is_accepted());
     }
     assert!(accepted.is_sorted() && accepted[5], "{accepted:?}");
