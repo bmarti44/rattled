@@ -1482,6 +1482,9 @@ esac
             for name in ("rattle-run", "verdict.sh", "bootstrap/seed", "**/tests/**", "bootstrap/recheck/**"):
                 self.assertLess(filters.index("rattle/**"), filters.index(f"!rattle/{name}"))
             self.assertLess(filters.index("antt/**"), filters.index("!**.md"))
+            self.assertLess(filters.index("rattle/**"), filters.index("!rattle/**.bzl"))
+            for name in ("antt_src", "rust"):
+                self.assertLess(filters.index("!rattle/**.bzl"), filters.index(f"rattle/bazel/{name}.bzl"))
             for subtree in ("crates", "kernels"):
                 for name in ("src", "prelude"):
                     self.assertLess(filters.index("!**.md"), filters.index(f"antt/{subtree}/**/{name}/**"))
@@ -1492,12 +1495,20 @@ esac
                 "rattle/bootstrap/recheck/BUILD.bazel",
                 "rattle/tests/library/BUILD.bazel",
                 "rattle/compiler/cli/tests/recursion/BUILD.bazel",
+                "rattle/bazel/logic.bzl",
+                "rattle/targets/all.bzl",
             ):
                 edit(name)
                 self.assertEqual(inputs(""), compiler, name)
                 self.assertEqual(inputs("image"), image, name)
                 self.assertEqual(inputs("antt"), antt, name)
-            for name in ("rattle/compiler/rattle-run", "rattle/verdictXsh", "rattle/compiler/cli/rattle/src/lib.rt"):
+            for name in (
+                "rattle/compiler/rattle-run",
+                "rattle/verdictXsh",
+                "rattle/compiler/cli/rattle/src/lib.rt",
+                "rattle/bazel/BUILD.bazel",
+                "rattle/bazel/logicXbzl",
+            ):
                 edit(name)
                 self.assertNotEqual(inputs(""), compiler, name)
                 compiler = inputs("")
@@ -1512,6 +1523,7 @@ esac
                 "antt/crates/antt-elab/prelude/generate.py",
                 "antt/kernels/judge/src/nested/tool.sh",
                 "antt/Cargo.lock",
+                "antt/tools/rules.bzl",
                 ".cargo/config.toml",
                 "rattle/.bazelrc",
                 "rattle/bazel/antt.BUILD.bazel",
@@ -2657,6 +2669,25 @@ esac
             for named in re.findall(r'(?:\binclude\w*!\(\s*|\bpath\s*=\s*)"(.*?)"', text):
                 place = os.path.normpath(os.path.join(os.path.dirname(file), named))
                 self.assertIsNone(left_out.match(place), f"{file} reads {place}")
+
+    def test_the_bootstrap_names_no_rules_that_the_compilers_hash_leaves_out(self):
+        left_out = re.compile("".join(re.findall(r"left_out\+?='(.*)'", (CI / "compiler-inputs").read_text())))
+        listed = [
+            "git",
+            "ls-files",
+            *(f"rattle/*{kind}" for kind in (".sh", ".py", ".rs")),
+            "tools/ci/get-compiler",
+            "tools/ci/earlier.py",
+        ]
+        files = subprocess.run(listed, cwd=CI.parents[1], check=True, capture_output=True, text=True).stdout.split()
+        self.assertIn("rattle/bootstrap/steps.sh", files)
+        named = set()
+        for file in files:
+            if not left_out.match(file):
+                lines = (CI.parents[1] / file).read_text(encoding="utf-8").splitlines()
+                code = "\n".join(line for line in lines if not line.lstrip().startswith(("#", "//")))
+                named |= {(file, name) for name in re.findall(r"[^\s\"'()=]*\.bzl", code)}
+        self.assertEqual({name for _, name in named}, {"bazel/rust.bzl"}, sorted(named))
 
     def test_what_proofs_cost(self):
         header, mark = b"rattle 00aa proof\n\x03" + b"\0" * 9 + b"zzstd 12\n\0", b"--@ kernel antt/1.2.3/src-12.bid-ab\n"

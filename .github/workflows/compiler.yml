@@ -29,6 +29,7 @@ on:
     # Match the omissions of tools/ci/compiler-inputs. These files still run with that compiler.
     paths: ["antt/**", "x86-model/**", "rattle/**", ".cargo/**", "!rattle/docs/**", "!rattle/examples/**", "!rattle/**/tests/**",
       "!rattle/bootstrap/recheck/**", "!rattle/bootstrap/seed", "!rattle/rattle-run", "!rattle/verdict.sh", "!**.md",
+      "!rattle/**.bzl", rattle/bazel/antt_src.bzl, rattle/bazel/rust.bzl,
       "antt/crates/**/src/**", "antt/crates/**/prelude/**", "antt/kernels/**/src/**", "antt/kernels/**/prelude/**",
       tools/ci/compiler-inputs, tools/ci/get-compiler, tools/ci/earlier.py]
   schedule:

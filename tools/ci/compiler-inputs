@@ -50,9 +50,12 @@ if [ "${1:-}" = image ] || [ "${1:-}" = antt ]; then
   left_out+='|antt/(docs|fixtures|lib|port)/|antt/.*\.(py|sh)$'
 fi
 # antt-elab/build.rs stamps everything under src and prelude, whatever the extension.
+# The bootstrap doesn't use Bazel. Of the files with Bazel's rules it reads only rust.bzl, for the flags. antt_src.bzl counts for
+# AnTT as Bazel builds it, so it counts here too: whatever changes that hash changes the compiler's.
 files=$(git -c core.quotePath=false ls-tree -r HEAD -- "${paths[@]}" |
   LEFT_OUT="$left_out" awk -F '\t' '
     $2 == "rattle/antt/lib" || $2 == "rattle/antt/port" { next }
+    $2 ~ /^rattle\/.*\.bzl$/ && $2 !~ /^rattle\/bazel\/(antt_src|rust)\.bzl$/ { next }
     $2 ~ /^antt\/(crates|kernels)\/.*\/(src|prelude)\// || $2 !~ ("^(" ENVIRON["LEFT_OUT"] ")")')
 {
   echo "$files"
