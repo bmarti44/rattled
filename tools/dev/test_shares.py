@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -526,6 +527,50 @@ class Wiring(Case):
         report = json.loads(Path("steps-3.json").read_text())
         self.assertTrue(report["whole"], report["errors"])
         self.assertEqual(len(report["made"]), 3 * len(plan))
+
+    def commands(self, part):
+        """What Bazel is asked for this part's share and for its tests, by the workflow's own lines and variables."""
+        text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        parts = text.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
+        test = parts.partition("      - name: Test\n")[2].partition("\n      - ")[0].partition("        run: |\n")[2]
+        said = "sudo() { :; }\nmeasure() { printf '%s\\n' \"$@\"; }\n" + test.replace("tools/ci/measure.py", "measure")
+        variables = {"PATH": os.environ["PATH"], "PART": str(part), "PARTS": "17", "CHECKED": "run", "THEOREMS": "false"}
+        ran = subprocess.run(["bash", "-euc", said], env=variables, capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(ran[:4], [f"part-{part}", "tools/ci/tests.py", str(part), "17"])
+        tests, ready = shares.tests, mock.Mock(return_value=mock.Mock(returncode=0))
+        labels = tests.NEED_MODULES if part in shares.ALONE else {"//a:a_test"}
+        known = {*tests.COMPILERS, *tests.LONG, *tests.NEED_MODULES, *labels}
+        rules = {it: {"name": it, "ruleClass": "sh_test", "attribute": []} for it in known}
+        settings = {"RATTLE": self.rattle, "features": set, "all_targets": lambda _: rules, "users": lambda _: {}}
+        settings |= {"group_of": lambda *_, **__: labels, "query": lambda *_, **__: shares.mine(part, 17)}
+        with (
+            mock.patch.object(shares, "table", REAL_TABLE),
+            mock.patch.multiple(tests, **settings),
+            mock.patch.object(shares.subprocess, "run", ready),
+        ):
+            shares.main("prove", str(part), "17")
+            share = [call.args[0] for call in ready.call_args_list if "build" in call.args[0]]
+            ready.reset_mock()
+            tests.main(*ran[2:])
+        [tested] = [call.args[0] for call in ready.call_args_list if "test" in call.args[0]]
+        return share, tested
+
+    def test_all_parts_ask_for_the_same_settings_as_whoever_hands_them_a_step(self):
+        """A setting of only one side gives a step another key. Then nobody finds it, and each part proves it again."""
+        for asked, more in (("on", ["--define=proof_times=on"]), ("", [])):
+            for part in range(1, 18):
+                with self.subTest(asked=asked, part=part), mock.patch.dict(os.environ, PROOF_TIMES=asked):
+                    share, tested = self.commands(part)
+                    self.assertEqual(len(share), int(part not in shares.ALONE))
+                    for command in (*share, tested):
+                        self.assertEqual([it for it in command if "define" in it], [shares.MODE, *more])
+        # The variable is the whole job's, whichever attempt it is, and measure.py's sudo passes it on.
+        text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        parts = text.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
+        self.assertEqual(parts.count("PROOF_TIMES"), 1)
+        self.assertIn("\n    env:\n      PROOF_TIMES: ${{ inputs.proof_times }}\n", parts.partition("\n    steps:\n")[0])
+        with mock.patch.object(measure, "memory_kib", return_value={"MemTotal": 16 * 2**20}), measure.fenced("part-1", []) as words:
+            self.assertEqual(words[:2], ["sudo", "--preserve-env"])
 
     def test_tests_that_need_module_files_never_run_beside_taken_steps(self):
         tests = shares.tests
