@@ -8,7 +8,7 @@
 //! second attempt can hide that. Where they can't be compared, only the mark says so.
 //!
 //! Both share the process. antt and its kernels keep some tables for as long as it lives, and the first way could leave something
-//! there that the second one needs. So a tenth of the questions go through the bytes first, and another tenth on each turn.
+//! there that the second one needs. So half of the questions go through the bytes first, and the other half on the other turn.
 
 use std::ffi::OsStr;
 use std::fmt::Display;
@@ -27,26 +27,40 @@ use crate::check::run;
 use crate::project::DAMAGED;
 use crate::project::Project;
 use crate::report::Accepted;
+use crate::report::Error;
 use crate::report::Report;
 
 /// The variable that turns this on. All that it can add to a check is work, and an end if the two ways differ.
 const TURN: &str = "RATTLED_BOTH_WAYS";
 
-pub(in crate::check) fn turn() -> Option<u8> {
+/// Which half of the questions goes through the bytes first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::check) enum Turn {
+    Even,
+    Odd,
+}
+
+pub(in crate::check) fn turn() -> Option<Turn> {
     turn_in(&std::env::var_os(TURN)?)
 }
 
-/// Bazel's rules let through only a digit. Whatever else is there by accident means the first turn.
-fn turn_in(given: &OsStr) -> Option<u8> {
+/// Bazel's rules let through only 0 and 1. Whatever else is there by accident means the first of them.
+fn turn_in(given: &OsStr) -> Option<Turn> {
     match given.as_encoded_bytes() {
         [] => None,
-        [digit @ b'0'..=b'9'] => Some(digit - b'0'),
-        _ => Some(0),
+        [b'1'] => Some(Turn::Odd),
+        _ => Some(Turn::Even),
     }
 }
 
-pub(in crate::check) fn check(project: Project, folder: PathBuf, threads: usize, turn: u8) -> Report {
-    let asked = both_ways(project, &folder, threads, |it| it.name.0[0] % 10 == turn);
+impl Turn {
+    fn has_first(self, question: &Question) -> bool {
+        (question.name.0[0] % 2 == 1) == (self == Turn::Odd)
+    }
+}
+
+pub(in crate::check) fn check(project: Project, folder: PathBuf, threads: usize, turn: Turn) -> Report {
+    let asked = both_ways(project, &folder, threads, |it| turn.has_first(it));
     asked.unwrap_or_else(|why| crate::stacks::end(&why))
 }
 
@@ -116,7 +130,10 @@ pub(super) fn compared(
         let began = Instant::now();
         let report = ask(project, second, threads);
         by_bytes.extend([took("by-bytes", began)].into_iter().chain(peak("after-by-bytes")));
-        Ok::<_, String>(report)
+        // An error can name the folder in which antt writes, and that is a place.
+        let [from, to] = [second, folder].map(|it| it.display().to_string());
+        let renamed = |errors: Vec<Error>| errors.iter().map(|it| it.naming(&from, &to)).collect();
+        Ok::<_, String>(Report(report.0.map_err(renamed)))
     };
     let (report, other) = match by_bytes_first {
         true => {
@@ -146,12 +163,12 @@ pub(super) fn compared(
     }
 }
 
-fn ask(project: Project, folder: &Path, threads: usize) -> Report {
+pub(super) fn ask(project: Project, folder: &Path, threads: usize) -> Report {
     let folder = folder.to_path_buf();
     report_of(move |stack| run(project, folder, threads, stack))
 }
 
-fn difference(today: &Report, by_bytes: &Report) -> Option<String> {
+pub(super) fn difference(today: &Report, by_bytes: &Report) -> Option<String> {
     match (&today.0, &by_bytes.0) {
         (Ok(one), Ok(other)) => {
             let Accepted { interface, computed, described } = one;
@@ -187,6 +204,7 @@ fn difference_in_files(today: &Path, by_bytes: &Path) -> io::Result<Option<Strin
 
 /// A new folder beside this one, with the same files. Whether antt keeps records can hang on what its folder has.
 fn copy_of(folder: &Path) -> io::Result<PathBuf> {
+    let files = files_below(folder)?;
     let name = folder.file_name().ok_or(io::ErrorKind::InvalidFilename)?.to_string_lossy();
     std::fs::create_dir_all(folder.parent().unwrap_or(folder))?;
     let copy = (0..u32::MAX).find_map(|number| {
@@ -197,12 +215,15 @@ fn copy_of(folder: &Path) -> io::Result<PathBuf> {
         }
     });
     let copy = copy.ok_or(io::ErrorKind::StorageFull)??;
-    for place in files_below(folder)? {
-        let to = copy.join(&place);
+    let is_copied = files.iter().try_for_each(|place| {
+        let to = copy.join(place);
         std::fs::create_dir_all(to.parent().unwrap_or(&copy))?;
-        std::fs::copy(folder.join(&place), to)?;
+        std::fs::copy(folder.join(place), to).map(drop)
+    });
+    if is_copied.is_err() {
+        _ = std::fs::remove_dir_all(&copy);
     }
-    Ok(copy)
+    is_copied.map(|()| copy)
 }
 
 fn took(what: &str, began: Instant) -> String {
@@ -223,4 +244,16 @@ fn cannot<E: Display>(what: &str, folder: &Path) -> impl FnOnce(E) -> String {
 
 fn no_mark(error: io::Error) -> String {
     format!("can't leave a mark: {error}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn any_value_turns_it_on_and_only_1_is_the_other_turn() {
+        let turns = ["", "0", "1", "2", "10", "yes", "off"].map(|it| turn_in(it.as_ref()));
+        let even = Some(Turn::Even);
+        assert_eq!(turns, [None, even, Some(Turn::Odd), even, even, even, even]);
+    }
 }

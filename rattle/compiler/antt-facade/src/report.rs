@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and refuses a
 // value that a tactic chooses in `specs/` and a name with two meanings, but not in `lemmas/`.
-// An error's words depend on whether the compiler wrote what is at fault. `misread` is new.
+// An error's words depend on whether the compiler wrote what is at fault. `misread` and `Error::naming` are new.
 
 //! The result of a check.
 
@@ -135,6 +135,14 @@ impl Error {
             range: Some(range),
             is_undefined: false,
             message: message.to_string(),
+        }
+    }
+
+    /// The same with each `from` in its message written as `to`.
+    pub(crate) fn naming(&self, from: &str, to: &str) -> Error {
+        Error {
+            message: self.message.replace(from, to),
+            ..self.clone()
         }
     }
 
