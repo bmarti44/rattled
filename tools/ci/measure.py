@@ -8,7 +8,8 @@ included, and with each peak comes the process that had the most. It looks every
 end of each part, so a shorter peak can be missed. Disk is what is in use above the least so far. While
 make-room still deletes, what the command writes stays partly hidden. It also keeps the largest proof of
 the whole run, which may come while the machine has room. Last it says how long tasks of the whole machine
-had to wait for the processors, the disk or memory, as the kernel counts it. The result goes to NAME.json
+had to wait for the processors, the disk or memory, as the kernel counts it. It names the processor, since the same work
+can take half as long again on another of GitHub's machines. The result goes to NAME.json
 and, on GitHub, to the run's summary. costs-NAME.json.gz has what used the processors (ledger.py). If proof steps
 say where their time went, times-NAME.log.gz has those lines (proof_ranking.py).
 
@@ -87,6 +88,20 @@ def fenced(name, command):
             restored = subprocess.run(["sudo", "systemctl", "set-property", "--runtime", unit, "CPUWeight=100"])
             if restored.returncode:
                 print(f"Could not restore the usual share for {unit}. Bazel may already have stopped", flush=True)
+
+
+def processor(file="/proc/cpuinfo"):
+    """What the kernel says of the first processor. ARM64 has no name there, only numbers, so then it's all but the long lists."""
+    try:
+        first = Path(file).read_text(encoding="utf-8", errors="replace").strip().partition("\n\n")[0]
+    except OSError:
+        first = ""
+    says = {key.strip(): " ".join(value.split()) for key, _, value in (line.partition(":") for line in first.splitlines())}
+    if says.get("model name"):
+        more = {"cpu MHz": "{} MHz", "cache size": "{} cache"}
+        return ", ".join([says["model name"], *(form.format(says[key]) for key, form in more.items() if says.get(key))])
+    lists = ("processor", "flags", "Features", "bugs")
+    return ", ".join(f"{key} {value}" for key, value in says.items() if value and key not in lists) or "unknown"
 
 
 def disk_gib():
@@ -189,6 +204,7 @@ def main():
         "name": name,
         "exit_status": status,
         "processors": os.cpu_count(),
+        "processor": processor(),
         "minutes": round((time.monotonic() - started) / 60, 1),
         "memory_gib": max(part["memory_gib"] for part in parts),
         "disk_gib": max(part["disk_gib"] for part in parts),
@@ -203,6 +219,8 @@ def main():
     table = "\n".join(
         [
             f"### {name}: exit status {status}, {result['processors']} processors",
+            "",
+            f"The first processor: {result['processor']}",
             "",
             "| Part | Minutes | Memory and swap, GiB | Disk, GiB | The largest process then |",
             "|---|---|---|---|---|",

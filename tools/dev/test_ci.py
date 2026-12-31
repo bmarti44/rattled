@@ -435,6 +435,26 @@ class Scripts(unittest.TestCase):
                 meter.sample()
         self.assertEqual(meter.parts[0]["disk_gib"], 8.5)
 
+    def test_which_processor_it_was(self):
+        """Two runs' times say little without it."""
+        name = "AMD EPYC 7763 64-Core Processor"
+        x86 = (
+            f"processor\t: 0\nmodel\t\t: 1\nmodel name\t: {name}\ncpu MHz\t\t: 2445.424\ncache size\t: 512 KB\nflags\t\t: fpu vme\n"
+        )
+        arm = "processor\t: 0\nBogoMIPS\t: 50.00\nFeatures\t: fp asimd\nCPU implementer\t: 0x41\nCPU part\t: 0xd49\n"
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, "cpuinfo")
+            for text, said in (
+                (x86 + "\n" + x86.replace("7763", "9V74"), f"{name}, 2445.424 MHz, 512 KB cache"),
+                (f"model name\t: {name}\n", name),
+                (arm + "\n" + arm, "BogoMIPS 50.00, CPU implementer 0x41, CPU part 0xd49"),
+                ("processor\t: 0\nno colon\nmodel name\t:\n", "unknown"),
+                ("", "unknown"),
+            ):
+                file.write_text(text)
+                self.assertEqual(measure.processor(file), said)
+            self.assertEqual(measure.processor(Path(folder, "none")), "unknown")
+
     def test_how_long_tasks_waited(self):
         line = "{} avg10=0.00 avg60=1.25 avg300=0.40 total={}\n"
         with tempfile.TemporaryDirectory() as folder:

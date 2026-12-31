@@ -326,11 +326,14 @@ class LedgerTest(unittest.TestCase):
                 with (
                     self.subTest(works=works),
                     mock.patch.object(ledger, "Ledger", ledger.Ledger if works else mock.Mock(side_effect=OSError("planted"))),
-                    contextlib.redirect_stdout(io.StringIO()),
+                    mock.patch.object(measure, "processor", return_value="A B, 2 MHz"),
+                    contextlib.redirect_stdout(io.StringIO()) as said,
                     self.assertRaises(SystemExit) as end,
                 ):
                     measure.main()
                 self.assertEqual(end.exception.code, 3)
+                self.assertEqual(json.loads(Path("part-1.json").read_text())["processor"], "A B, 2 MHz")
+                self.assertIn("\n\nThe first processor: A B, 2 MHz\n\n| Part |", said.getvalue())
                 file = self.folder / "costs-part-1.json.gz"
                 self.assertEqual(file.exists(), works)
                 if works:
