@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: `--pool ²` is called incorrectly, and no crash. `--share` runs a part of the programs,
-# with about as many seconds as any other.
+# with about as many seconds as any other. `--times` keeps the time of each build and test.
 
 """Runs the workspace's test programs side by side instead of one after another.
 
@@ -10,8 +10,9 @@
 241 of them that print their time took 46 minutes so, on a machine whose 76 processors stood mostly idle. All 245,
 sixteen at a time, took nine and a half.
 
-    par_tests.py build LIST [--skip PACKAGE:TARGET]... -- SCOPE...       build the programs, write what to run to LIST
-    par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N]
+    par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE...
+                                                                         build the programs, write what to run to LIST
+    par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--times FILE]
                                                                          run them, --pool at a time
     par_tests.py --cases                                                 test this tool on stand-ins; builds nothing
 
@@ -47,11 +48,15 @@ and a program with no name under it.
 each of them once. In the order in which they start, each program goes to the share with the fewest seconds until then. A
 program that isn't in slow-first.txt counts as 3 seconds.
 
+--times adds lines to FILE, as times.py beside this tool describes them: how long each crate took to compile, each program to
+run and each single test. Without it nothing is measured. A program with 'harness = false' has no single tests that it could tell.
+
 Exit status: 0, every program passed, at once or in that second run. 1, at least one failed. 2, nothing can be said: wrong usage, the build
 failed, a --skip or a line of FILE names nothing, or there is no program to run.
 """
 
 import concurrent.futures
+import functools
 import json
 import os
 import pathlib
@@ -70,8 +75,41 @@ def stop(words):
     sys.exit(2)
 
 
-def choose(artifacts, names, skips):
-    """The programs to run, from cargo's JSON messages, and the skips that met none. 'names' maps a manifest's path to its package's name."""
+def note(file, *fields):
+    """One more line for times.py. A single write, since devloop.sh's lanes add theirs meanwhile."""
+    if file:
+        with open(file, "a", encoding="utf-8") as out:
+            out.write("\t".join(str(f) for f in fields) + "\n")
+
+
+def note_units(file, report):
+    """What cargo's own report of a build says of each crate, for people alone: if cargo writes it otherwise some day, the build still counts."""
+    try:
+        text = pathlib.Path(report).read_text(encoding="utf-8")
+        units = json.loads(re.search(r"(?s)const UNIT_DATA = (\[.*?\n\]);", text)[1])
+        rows = [
+            (u["start"], u["duration"], "%s%s" % (u["name"], u["target"]))
+            for u in units
+        ]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print("   the build's times are not known: %s cannot be read: %r" % (report, e))
+        return
+    for row in rows:
+        note(file, "unit", *row)
+
+
+def without_harness(manifest):
+    """The targets of a package that are programs of their own, and know none of the options of Rust's test programs."""
+    import tomllib  # only a build needs it, and an old Python has none
+
+    told = tomllib.loads(pathlib.Path(manifest).read_text(encoding="utf-8"))
+    targets = [t for kind in ("test", "bin") for t in told.get(kind, [])]
+    return {t["name"] for t in targets if t.get("harness") is False}
+
+
+def choose(artifacts, names, skips, bare=lambda manifest: ()):
+    """The programs to run, from cargo's JSON messages, and the skips that met none. 'names' maps a manifest's path to its package's name,
+    and 'bare' to its targets without a harness."""
     programs, met = [], set()
     for m in artifacts:
         if (
@@ -103,6 +141,7 @@ def choose(artifacts, names, skips):
                 ),
                 "program": m["executable"],
                 "folder": folder,
+                "harness": target["name"] not in bare(m["manifest_path"]),
             }
         )
     unmet = sorted(set(skips) - met)
@@ -110,13 +149,16 @@ def choose(artifacts, names, skips):
 
 
 def build(argv):
+    usage = "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE..."
     if "--" not in argv or not argv or argv[0].startswith("-"):
-        stop("usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... -- SCOPE...")
+        stop(usage)
     cut = argv.index("--")
     out, options, scope = argv[0], argv[1:cut], argv[cut + 1 :]
-    if len(options) % 2 or any(o != "--skip" for o in options[::2]) or not scope:
-        stop("usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... -- SCOPE...")
-    skips = options[1::2]
+    if len(options) % 2 or set(options[::2]) - {"--skip", "--times"} or not scope:
+        stop(usage)
+    pairs = list(zip(options[::2], options[1::2], strict=True))
+    skips = [value for option, value in pairs if option == "--skip"]
+    times = dict(pairs).get("--times")
     meta = subprocess.run(
         ["cargo", "metadata", "--no-deps", "--format-version", "1"],
         stdout=subprocess.PIPE,
@@ -124,7 +166,8 @@ def build(argv):
     )
     if meta.returncode != 0:
         stop("'cargo metadata' failed")
-    names = {p["manifest_path"]: p["name"] for p in json.loads(meta.stdout)["packages"]}
+    meta = json.loads(meta.stdout)
+    names = {p["manifest_path"]: p["name"] for p in meta["packages"]}
     # (the compiler's own messages go to the terminal as always; only the list of what was built is read)
     made = subprocess.run(
         [
@@ -133,16 +176,20 @@ def build(argv):
             *scope,
             "--no-run",
             "--message-format=json-render-diagnostics",
+            *(["--timings"] if times else []),
         ],
         stdout=subprocess.PIPE,
         text=True,
     )
     if made.returncode != 0:
         stop("the test programs did not build: cargo's messages are above")
+    if times:
+        note_units(times, meta["target_directory"] + "/cargo-timings/cargo-timing.html")
     programs, unmet = choose(
         [json.loads(l) for l in made.stdout.splitlines() if l.startswith("{")],
         names,
         skips,
+        functools.cache(without_harness),
     )
     if unmet:
         stop(
@@ -208,12 +255,26 @@ def second_run(p, status, said):
     return dict(p, arguments=arguments, shown=p["shown"] + ", again", again=list(told))
 
 
-def run_one(p):
+def told_of(log):
+    """The name and the seconds of each test that a program's own log names. One that was left out as ignored has no seconds."""
+    try:
+        text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return re.findall(r"(?m)^(?:ok|failed).* (\S+) <([\d.]+)s>$", text)
+
+
+def run_one(p, times=None):
     env = dict(os.environ, CARGO_MANIFEST_DIR=p["folder"])
+    command, log = [p["program"], *p.get("arguments", [])], None
+    if times and p.get("harness"):
+        # (what a test's threads and children print can stand in the middle of the program's own lines, but not in this file)
+        log = tempfile.NamedTemporaryFile(prefix="par-tests-")
+        command += ["-Zunstable-options", "--report-time", "--logfile", log.name]
     start = time.monotonic()
     try:
-        done = subprocess.run(
-            [p["program"], *p.get("arguments", [])],
+        child = subprocess.Popen(
+            command,
             cwd=p["folder"],
             env=env,
             stdin=subprocess.DEVNULL,
@@ -222,12 +283,18 @@ def run_one(p):
         )
     except OSError as e:
         return p, 127, "it could not be started: %s\n" % e, 0.0
-    return (
-        p,
-        done.returncode,
-        done.stdout.decode("utf8", "replace"),
-        time.monotonic() - start,
-    )
+    with child:
+        said = child.stdout.read().decode("utf8", "replace")
+        # (as wait does, but it also gives the processor seconds, with those of all that the program started and waited for)
+        _, status, used = os.wait4(child.pid, 0)
+        child.returncode = os.waitstatus_to_exitcode(status)
+    took = time.monotonic() - start
+    note(times, "program", round(took, 2), round(used.ru_utime + used.ru_stime, 2), p["name"])
+    if log:
+        for name, seconds in told_of(log.name):
+            note(times, "test", seconds, p["name"], name)
+        log.close()
+    return p, child.returncode, said, took
 
 
 def sections(path):
@@ -305,12 +372,12 @@ def ignored_tests(programs, path):
 
 
 def run(argv):
-    usage = "usage: par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N]"
+    usage = "usage: par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--times FILE]"
     if not argv or len(argv) % 2 == 0:
         stop(usage)
     options = dict(zip(argv[1::2], argv[2::2], strict=False))
     if (
-        set(options) - {"--pool", "--ignored", "--without", "--share"}
+        set(options) - {"--pool", "--ignored", "--without", "--share", "--times"}
         or {"--ignored", "--without"} <= set(options)
         or len(options) != len(argv) // 2
     ):
@@ -323,7 +390,7 @@ def run(argv):
     share = re.fullmatch(r"([1-9])/([1-9])", options.get("--share", "1/1"))
     if not share or share[1] > share[2]:
         stop(usage)
-    pool = int(options.get("--pool") or pool_that_fits())
+    pool, times = int(options.get("--pool") or pool_that_fits()), options.get("--times")
     try:
         programs = json.loads(pathlib.Path(argv[0]).read_text())
     except (OSError, ValueError) as e:
@@ -368,13 +435,13 @@ def run(argv):
 
     with concurrent.futures.ThreadPoolExecutor(pool) as workers:
         for job in concurrent.futures.as_completed(
-            [workers.submit(run_one, p) for p in ordered]
+            [workers.submit(run_one, p, times) for p in ordered]
         ):
             p, status, said, seconds = job.result()
             took[p["name"]] = round(seconds, 1)
             tell(p, status, said)
     for p in again:
-        _, status, said, _ = run_one(p)
+        _, status, said, _ = run_one(p, times)
         # (a name that the program does not know would run nothing)
         if "ok. %d passed;" % len(p["again"]) not in said:
             status = status or 1
@@ -455,6 +522,27 @@ def cases():
         after = stand_in("after", "sleep 0.3; echo ran-after-the-failure")
         s, o = outcome([ok])
         expect("one passing program: status 0", s == 0)
+        times = pathlib.Path(d) / "times.tsv"
+        logs = stand_in(
+            "logs",
+            'echo "given: $*"; while [ "$1" ] && [ "$1" != --logfile ]; do shift; done; '
+            '[ ! "$1" ] || printf "ok m::a <1.5s>\\nignored m::b\\nfailed: no\\nreason m::c <0.250s>\\n" > "$2"',
+        )
+        s, o = outcome([dict(logs, harness=True), ok], "--times", str(times))
+        kept = [line.split("\t") for line in times.read_text().splitlines()]
+        expect(
+            "--times keeps each program's seconds, and those of each test that ran",
+            s == 0
+            and sorted(k[-1] for k in kept if k[0] == "program") == ["p:logs", "p:ok"]
+            and all(float(n) >= 0 for k in kept for n in k[1:-2])
+            and [k for k in kept if k[0] == "test"] == [["test", "1.5", "p:logs", "m::a"]],
+        )
+        expect(
+            "a program without a harness gets no option of Rust's, and nor does any without --times",
+            "given: -Zunstable-options --report-time --logfile" in o
+            and "given: \n" in outcome([dict(logs, harness=False)], "--times", str(times))[1]
+            and "given: \n" in outcome([dict(logs, harness=True)])[1],
+        )
         expect(
             "it runs in its package's folder, which CARGO_MANIFEST_DIR names",
             "in %s at %s" % (os.path.realpath(d), d) in o,
@@ -709,5 +797,5 @@ if __name__ == "__main__":
         run(sys.argv[2:])
     else:
         stop(
-            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] | --cases"
+            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--times FILE] | --cases"
         )
