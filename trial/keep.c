@@ -1,6 +1,6 @@
 /* By the Rattled project. SPDX-License-Identifier: Apache-2.0
-   A library that DYLD_INSERT_LIBRARIES loads into the step. If the step crashes, it writes the registers of all threads and all memory
-   that the process may have written to the file KEEP_AT, and then lets the crash go on as it would have.
+   A library that DYLD_INSERT_LIBRARIES loads into the step. If the step crashes, it writes the registers of all threads, with the
+   vector registers, and all memory that the process may have written to the file KEEP_AT, and then lets the crash go on as it would have.
    The file: lines of text up to one that says "memory", then for each region a line "START SIZE KEPT" in hexadecimal and KEPT bytes. */
 #include <fcntl.h>
 #include <mach-o/dyld.h>
@@ -25,6 +25,14 @@ static void show(int file, const char *name, const arm_thread_state64_t *of) {
     dprintf(file, "\n");
 }
 
+/* Each vector register as 32 digits, the upper half first. */
+static void show_vectors(int file, const char *name, const arm_neon_state64_t *of) {
+    dprintf(file, "%s-vectors fpsr %x fpcr %x", name, of->__fpsr, of->__fpcr);
+    for (int index = 0; index < 32; index++)
+        dprintf(file, " v%d %016llx%016llx", index, (unsigned long long)(of->__v[index] >> 64), (unsigned long long)of->__v[index]);
+    dprintf(file, "\n");
+}
+
 static void keep(int number, siginfo_t *info, void *context) {
     if (atomic_exchange(&has_begun, 1)) for (;;) pause(); /* another thread's crash is being kept */
     int file = open(at, O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -32,6 +40,7 @@ static void keep(int number, siginfo_t *info, void *context) {
     dprintf(file, "signal %d code %d address %llx esr %x far %llx\n", number, info->si_code, (unsigned long long)info->si_addr,
             was->uc_mcontext->__es.__esr, was->uc_mcontext->__es.__far);
     show(file, "crashed", &was->uc_mcontext->__ss);
+    show_vectors(file, "crashed", &was->uc_mcontext->__ns);
     mach_port_t me = pthread_mach_thread_np(pthread_self());
     thread_act_array_t threads;
     mach_msg_type_number_t count = 0;
@@ -41,8 +50,12 @@ static void keep(int number, siginfo_t *info, void *context) {
     for (unsigned index = 0; index < count; index++) {
         arm_thread_state64_t state;
         mach_msg_type_number_t size = ARM_THREAD_STATE64_COUNT;
-        if (threads[index] != me && !thread_get_state(threads[index], ARM_THREAD_STATE64, (thread_state_t)&state, &size))
-            show(file, "other", &state);
+        if (threads[index] == me || thread_get_state(threads[index], ARM_THREAD_STATE64, (thread_state_t)&state, &size)) continue;
+        show(file, "other", &state);
+        arm_neon_state64_t vectors;
+        size = ARM_NEON_STATE64_COUNT;
+        if (thread_get_state(threads[index], ARM_NEON_STATE64, (thread_state_t)&vectors, &size)) dprintf(file, "other-vectors unknown\n");
+        else show_vectors(file, "other", &vectors);
     }
     for (unsigned index = 0; index < _dyld_image_count() && index < 2000; index++)
         dprintf(file, "image %llx %s\n", (unsigned long long)_dyld_get_image_header(index), _dyld_get_image_name(index));

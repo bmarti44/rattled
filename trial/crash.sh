@@ -22,8 +22,8 @@ clean=(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin)
 "${clean[@]}" "$out/sig" || echo "The crasher ended with $?"
 if [ "$mode" = kept ]; then
     env -i HOME="$HOME" DYLD_INSERT_LIBRARIES="$out/keep.dylib" KEEP_AT="$out/sig.core" "$out/sig" || true
-    if [ "$(tail -c 4 "$out/sig.core")" != end ]; then echo "RESULT RED: the crasher's memory wasn't kept, so nothing was run"; exit 1; fi
-    LC_ALL=C head -2 "$out/sig.core"; rm "$out/sig.core"
+    python3 -I trial/known.py "$out/sig.core" || { echo "RESULT RED: not all of the crasher was kept, so nothing was run"; exit 1; }
+    LC_ALL=C head -3 "$out/sig.core"; rm "$out/sig.core"
 fi
 if [ "$mode" = watched ]; then
     DevToolsSecurity -status || true
