@@ -13,7 +13,7 @@ sixteen at a time, took nine and a half.
     par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE...
                                                                          build the programs, write what to run to LIST
     par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE]
-                                                                         run them, --pool at a time
+                                                                         run them, at most --pool at a time
     par_tests.py account FILE...                                         say whether the shares ran everything once
     par_tests.py --cases                                                 test this tool on stand-ins; builds nothing
 
@@ -30,7 +30,8 @@ Otherwise than under cargo: every program runs, also after one has failed, and t
 together at the end. A program's output is printed when it ends, so the order differs from run to run. The
 programs named in slow-first.txt, beside this file, start first, the longest before the others. That list only orders the work.
 If it is out of date the run takes longer and says so; nothing is skipped.
-Unless told, 16 run at a time, or fewer on a small machine: half as many as it has processors or GiB of free memory.
+They start while the threads that slow-first.txt and long-tests.txt give them are together no more than twice the machine's processors.
+Unless told, at most 16 run at a time, or half as many as the machine has GiB of free memory.
 An assertion that bounds a time or needs free memory may say '[needs a calm machine]' in its message. If a program fails in
 such assertions alone, those tests run once more after all programs have ended, one at a time, and that run decides.
 Not run here: doc-tests, which are not programs. 'cargo test --doc' runs those.
@@ -77,6 +78,7 @@ import starts  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 CALM = "[needs a calm machine]"
+PLACES = 2  # for each processor. A program takes as many as it has threads
 
 
 def stop(words):
@@ -229,6 +231,8 @@ def processors():
 
 
 def pool_that_fits():
+    """How many programs may run at a time: each can take some 2 GiB."""
+
     def read(file, pattern):
         try:
             return int(re.search(pattern, pathlib.Path(file).read_text())[1])
@@ -236,14 +240,15 @@ def pool_that_fits():
             return None
 
     free = read("/proc/meminfo", r"MemAvailable: +(\d+)")
-    free = 1 << 40 if free is None else free << 10
+    # (a Mac has no such file, and here only says how much it has in all)
+    free = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") if free is None else free << 10
     # (a container may have less than the machine)
     limit = read("/sys/fs/cgroup/memory.max", r"(\d+)")
     if limit:
         free = min(
             free, limit - (read("/sys/fs/cgroup/memory.stat", r"anon (\d+)") or 0)
         )
-    return max(1, min(16, processors() // 2, free >> 31))
+    return max(1, min(16, free >> 31))
 
 
 def second_run(p, status, said):
@@ -332,12 +337,13 @@ def run_one(p, times=None):
     return p, status, said, took
 
 
-def side_by_side(given, places, work):
-    """Yields what `work` says of each start, as they end. They begin in their order, each once so many places are free as it has threads."""
+def side_by_side(given, places, most, work):
+    """Yields what `work` says of each start, as they end. They begin in their order, each once so many places are free as it has threads,
+    and never more than `most` at a time."""
     waiting, running, free = list(given), {}, places
     with concurrent.futures.ThreadPoolExecutor(places) as workers:
         while waiting or running:
-            while waiting and min(waiting[0]["threads"], places) <= free:
+            while waiting and len(running) < most and min(waiting[0]["threads"], places) <= free:
                 p = waiting.pop(0)
                 takes = min(p["threads"], places)
                 free -= takes
@@ -551,7 +557,7 @@ def run(argv):
         sys.stdout.flush()
 
     for p, status, said, its_seconds in side_by_side(
-        ordered, pool * processors(), lambda p: run_one(p, times)
+        ordered, PLACES * processors(), pool, lambda p: run_one(p, times)
     ):
         took[p["name"]] = round(its_seconds, 1)
         tell(p, status, said)
@@ -565,7 +571,7 @@ def run(argv):
     wall = time.monotonic() - began
     slowest = sorted(took.items(), key=lambda x: -x[1])
     print(
-        "   %d test programs, %d at a time: %.0f s by the clock; their own times add up to %.0f s"
+        "   %d test programs, at most %d at a time: %.0f s by the clock; their own times add up to %.0f s"
         % (len(ordered), pool, wall, sum(took.values()))
     )
     print("   the longest: " + "; ".join("%s %.0f s" % x for x in slowest[:5]))
@@ -673,6 +679,27 @@ def cases():
             "error: test failed, to rerun pass `-p p --test bad`" in o,
         )
         expect("the others still run", "ran-after-the-failure" in o)
+        # Each says when it begins and ends, so the file shows how many ran at a time. One that the lists don't name takes all processors,
+        # so twice as many places as processors are room for two of those, and for more of one thread each.
+        at_a_time = pathlib.Path(d) / "at-a-time"
+        begins = stand_in("begins", 'echo 1 >> "%s"; sleep 0.3; echo -1 >> "%s"' % (at_a_time, at_a_time))
+        cut = starts.table(HERE / "long-tests.txt", 3)
+        narrow = [name for name, (_, threads) in slow_first() if threads == 1 and name not in cut]
+        few = [dict(begins, name=name) for name in narrow[:6]]
+        wide = [dict(begins, name="p:wide-%d" % k) for k in range(6)]
+
+        def most(programs, *more):
+            at_a_time.write_text("")
+            s, _ = outcome(programs, *more)
+            now, reached = 0, 0
+            for step in at_a_time.read_text().split():
+                now += int(step)
+                reached = max(reached, now)
+            return s, reached
+
+        expect("--pool 1 runs one at a time", len(few) > 2 and most(few, "--pool", "1") == (0, 1))
+        expect("--pool 2 runs no more than two at a time", most(few, "--pool", "2") == (0, min(2, PLACES * processors())))
+        expect("two that use all processors run at a time, and no third", most(wide, "--pool", "6") == (0, 2))
         # (each share gets the list in another order, as from another machine; a package's library and its program may
         # have one name)
         library, main = (
