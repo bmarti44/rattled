@@ -18,6 +18,7 @@ CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.append(str(CI))
 import earlier  # noqa: E402
 import kept_antt  # noqa: E402
+import shared_library  # noqa: E402
 
 BIN, HOST = "k8-fastbuild/bin/external", "k8-opt-exec/bin/external"
 PROGRAM = f"{BIN}/+antt_src+antt_src/antt"
@@ -311,11 +312,38 @@ class KeptAntt(unittest.TestCase):
             self.assertEqual((self.root / name / "rattle/build/kept-antt").exists(), bool(outputs), said)
             return outputs
 
-        self.assertEqual(found("whole"), {"name": "antt-key", "key": "key", "files": files})
+        self.assertEqual(found("whole"), {"name": "antt-key", "key": "key", "files": files, "settled": ""})
         self.assertEqual(found("damaged", lambda folder: os.truncate(folder / "antt.tar", 5000)), {})
         self.assertEqual(found("program", lambda folder: (folder / "files").unlink()), {})
         self.assertEqual(found("outside", repository=2), {})
         self.assertEqual(found("digest", digest="sha256:0"), {})
+
+    def test_a_copy_that_a_run_in_main_compared_comes_first(self):
+        folder, _ = self.made()
+        for case, whole, action, wanted in (
+            ("the newest", {20, 19}, "settled", ("20", "20")),
+            ("the tenth", {11}, "settled", ("11", "11")),
+            ("one behind more than it asks about", {10}, "settled", ("20", "")),
+            ("none", set(), "settled", ("20", "")),
+            ("a trial", {11}, "find", ("20", "")),
+        ):
+            with self.subTest(case):
+                taken = []
+
+                def fetch(artifact, target, taken=taken):
+                    taken.append(str(artifact["workflow_run"]["id"]))
+                    target.mkdir(parents=True, exist_ok=True)
+                    for file in folder.iterdir():
+                        (target / file.name).write_bytes(file.read_bytes())
+
+                copies = [{"workflow_run": {"id": number}} for number in range(20, 0, -1)]
+                with (
+                    mock.patch.object(earlier, "artifacts", lambda name, copies=copies: copies),
+                    mock.patch.object(earlier, "fetch", fetch),
+                    mock.patch.object(shared_library, "complete", lambda run, whole=whole: run["id"] in whole),
+                ):
+                    _, outputs, _ = self.job(f"job-{case}", action)
+                self.assertEqual((*taken, outputs["settled"]), wanted)
 
     def test_a_large_machine_gets_only_the_program(self):
         folder, files = self.made()

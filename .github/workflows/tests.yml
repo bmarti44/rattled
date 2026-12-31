@@ -13,7 +13,8 @@
 # One job hands AnTT to all others as Bazel compiles it, the program and the libraries that the compiler links. It takes what an
 # earlier run compiled from the same sources, or compiles them itself, and on main and tags it always does. On another machine
 # macos-std compiles it from the commit before it downloads anything, and compares every file (tools/ci/kept_antt.py).
-# The last job and a merge wait for that too.
+# The last job and a merge wait for that too. A branch's run leaves this out if a full run has done it with the same files in the
+# last week, passed, and has its commit in main.
 #
 # With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
 # machine of our own. It has a runner with that label for each of these four jobs. tools/ci/own-machine
@@ -322,8 +323,10 @@ jobs:
     outputs:
       name: >-
         ${{ steps.kept.outcome == 'success' && steps.made.outputs.name
-            || steps.again.outcome == 'success' && steps.earlier.outputs.name || '' }}
+            || steps.again.outcome == 'success' && (steps.earlier.outputs.settled && 'settled-antt' || steps.earlier.outputs.name)
+            || '' }}
       files: ${{ steps.made.outputs.files || steps.earlier.outputs.files }}
+      settled: ${{ steps.earlier.outputs.settled }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -337,7 +340,7 @@ jobs:
         if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/ci/kept_antt.py find
+        run: tools/ci/kept_antt.py settled
 
       - name: Compile it
         id: made
@@ -359,16 +362,17 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      - name: Keep the earlier one for another week
+      # For another week too, but only if this run compares it again. Later runs look for no settled-antt.
+      - name: Hand on the earlier one
         id: again
         if: ${{ steps.earlier.outputs.name }}
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ steps.earlier.outputs.name }}
+          name: ${{ steps.earlier.outputs.settled && 'settled-antt' || steps.earlier.outputs.name }}
           path: rattle/build/kept-antt
           overwrite: true
-          retention-days: 7
+          retention-days: ${{ steps.earlier.outputs.settled && 1 || 7 }}
           if-no-files-found: error
 
   # Makes the compiler again from what is published and the commit alone. It never runs beside the tests, which run
@@ -817,6 +821,7 @@ jobs:
       # This independent rebuild needs the four processors while the other machine is making the compiler.
       # Finish it before fetching or running anything from another job. A merge waits for the comparison step.
       - name: Make AnTT again
+        if: ${{ !needs.compile-antt.outputs.settled }}
         run: |
           unset GH_TOKEN
           cd rattle
@@ -825,7 +830,25 @@ jobs:
       - name: Compare AnTT with the one that the tests run with
         env:
           FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
-        run: tools/ci/kept_antt.py compare
+          SETTLED: ${{ needs.compile-antt.outputs.settled }}
+        run: |
+          [ "$SETTLED" ] || exec tools/ci/kept_antt.py compare
+          echo "Run $SETTLED compiled AnTT again and got the same files. It passed, and main has its commit" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Get AnTT if it wasn't compiled here
+        if: ${{ needs.compile-antt.outputs.settled && needs.compile-antt.outputs.name }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compile-antt.outputs.name }}
+          path: rattle/build/kept-antt
+
+      - name: Put it where Bazel finds it, or compile it here
+        if: ${{ needs.compile-antt.outputs.settled }}
+        env:
+          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+        run: tools/ci/kept_antt.py take
 
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
