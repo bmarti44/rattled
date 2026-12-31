@@ -110,6 +110,17 @@ def night():
     return [[topic, dict.fromkeys(random_tests.ways_to_run(topic), count), reasons, []] for topic in topics]
 
 
+def kept_by_the_last_job():
+    """The files in each artifact of the last job of tests.yml, by the artifact's name."""
+    text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  all-tests:\n")[2]
+    found = {}
+    for part in re.split(r"\n {6}- ", re.split(r"\n {2}\w", text)[0]):
+        if "actions/upload-artifact@" in part:
+            path = re.search(r"\n {10}path: (?:\|((?:\n {12}.*)+)|(.*))", part)
+            found[re.search(r"\n {10}name: (.*)", part)[1]] = (path[1] or path[2]).split()
+    return found
+
+
 class Pretended:
     """GitHub, where everything is as it has to be."""
 
@@ -328,6 +339,17 @@ class Ready(unittest.TestCase):
     def test_avx512_retries_belong_to_the_last_job(self):
         github = copy.deepcopy(self.good)
         github.artifacts[TESTS]["part-rest"] = {"results-rest-of-1.json": github.artifacts[TESTS]["part-2"]["results-2-of-2.json"]}
+        missing, _ = self.judged(github)
+        self.assertEqual(missing, {})
+
+    def test_a_last_job_that_ran_no_tests(self):
+        """It has no results then, and whatever else it keeps can't count as a part without any."""
+        kept = kept_by_the_last_job()
+        self.assertIn("part-rest", kept)
+        github = copy.deepcopy(self.good)
+        for name, files in kept.items():
+            if others := {file: "" for file in files if not file.startswith("results-")}:
+                github.artifacts[TESTS][name] = others
         missing, _ = self.judged(github)
         self.assertEqual(missing, {})
 

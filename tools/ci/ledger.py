@@ -365,12 +365,12 @@ class Ledger:
         }
 
 
-def begin(name):
+def begin(name, proc="/proc"):
     """The ledger of the command that starts now, or nothing where the kernel doesn't say what each process used."""
-    if not os.path.exists("/proc/stat"):
+    if not os.path.exists(f"{proc}/stat"):
         return None
     try:
-        ledger = Ledger(name)
+        ledger = Ledger(name, proc)
         ledger.thread.start()
         return ledger
     except Exception as error:

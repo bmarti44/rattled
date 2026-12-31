@@ -273,18 +273,18 @@ Every test result and file hash agreed, with 1,529 files in part 2 and 4,295 in 
 
 ## What costs the most in a full run
 
-The last job of a [full run](WORKING.md#fast) ranks everything that ran, over all its jobs, by processor time. The run's page shows the 30 costliest steps, tests and programs with the cost of making each once and how often it was made. Below them it shows what stays unexplained, and what each job's processors did while they weren't busy. Pick the next thing to make faster from there. `costs.json` in the artifact `part-rest` has all of it, for a comparison with another run.
+The last job of a [full run](WORKING.md#fast) ranks everything that ran, over all its jobs, by processor time. The run's page shows the 30 costliest steps, tests and programs with the cost of making each once and how often it was made. Below them it shows what stays unexplained, and what each job's processors did while they weren't busy. Pick the next thing to make faster from there.
 
 | Column or line | What it says |
 |---|---|
 | Processor minutes | A step that keeps three processors busy for a minute costs three. |
-| Made | How often it ran, over all jobs. A second making in another job is work that jobs could hand each other. |
+| Made | How often it ran, over all jobs and for all targets. A step for ARM64 or macOS has the same name as the one for x86-64. Only another making for the same target is work that jobs could hand each other. |
 | Idle while a step waited | Something could have run, but other steps held the memory or the processors that it asks for. |
 | Unexplained | What the kernel says that the processors did, less all that the table names. |
 
 `measure.py` keeps a ledger for each command that it runs, `costs-NAME.json.gz`. It looks at all processes every 2 seconds and gives what each used to its step, test or program. A Bazel that a test starts counts for that test, which Bazel's own figures leave out. When a process ends, Linux adds its whole time to its parent's, so what it used after the last look counts too. If several children of one process end between two looks, their last seconds are split by what each used just before. The ledger says in the job's log what it cost itself.
 
-To rank an earlier run, or one whose last job didn't get that far, run
+To get all of it as `costs.json`, for a comparison with another run, or to rank a run whose last job didn't get that far, run
 
 ```sh
 gh run download RUN --dir costs --pattern first --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'

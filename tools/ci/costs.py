@@ -121,7 +121,7 @@ class Command:
     def __init__(self, name, began, seconds, processors, busy):
         self.name, self.began, self.seconds, self.processors, self.busy = name, began, seconds, processors, busy
         self.items, self.others, self.kinds, self.inside = [], Counter(), {}, {}
-        self.series, self.waited, self.ledger, self.profile = [], [], False, False
+        self.series, self.waited, self.ledger, self.profile, self.faults = [], [], False, False, (0, "")
 
     def known(self):
         return sum(seconds for *_, seconds in self.items) + sum(self.others.values())
@@ -141,7 +141,8 @@ def from_ledger(file):
     it.items += [(label, "TestRunner", number, seconds) for label, (number, seconds, _) in kept["tests"].items()]
     it.items += [(name, "a program", number, seconds) for name, (number, seconds) in kept["programs"].items()]
     it.others, it.inside = Counter(kept["others"]), {label: inside for label, (_, _, inside) in kept["tests"].items()}
-    it.ledger, at = True, kept["began"]
+    count, last = kept.get("failed_looks", it.faults)
+    it.ledger, it.faults, at = True, (int(count), str(last)), kept["began"]
     for after, busy in kept["looks"]:
         it.series.append((at, kept["began"] + after, busy))
         at = kept["began"] + after
@@ -190,7 +191,7 @@ def job(folder, problems):
     def tried(read, file):
         try:
             return read(file)
-        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, zlib.error) as error:
+        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, zlib.error, EOFError) as error:
             problems.append(f"{folder.name}/{file.name} is no use: {str(error)[:100]}")
             return None
 
@@ -217,6 +218,9 @@ def job(folder, problems):
         command.kinds, command.profile = proofs["kinds"] if proofs else {}, True
         command.waited = [(began + start, began + end) for start, end in waits(happened)]
     for command in found:
+        count, last = command.faults
+        if count:
+            problems.append(f"{folder.name}: {count} looks of the ledger of {command.name} failed, the last with {last}")
         if not command.profile and any(kind not in ("a program", "TestRunner") for _, kind, *_ in command.items):
             problems.append(
                 f"{folder.name}: no profile says when a step of {command.name} waited, so that counts as idle otherwise"
@@ -275,6 +279,8 @@ def of_github(file, problems):
     try:
         listed = [json.loads(line) for line in file.read_text().splitlines()]
         done = [it for it in listed if it["conclusion"] not in (None, "skipped")]
+        if not done:
+            raise ValueError("it names no job that has ended")
         return {it["name"]: (*at(it), [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]]) for it in done}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         problems.append(f"What GitHub says about the jobs is no use: {str(error)[:100]}")
@@ -328,7 +334,9 @@ def account(name, commands, said):
     if said:
         start, end, steps = said
         row["minutes"], row["outside"] = (end - start) / 60, (end - start - seconds) / 60
-        rest = [(b - a, step) for step, a, b in steps if not any(a - 1 <= it.began <= b + 1 for it in commands)]
+        # GitHub gives whole seconds, and one step begins when the last ends. So a command's step is the last that had begun.
+        own = {max((n for n, (_, a, _) in enumerate(steps) if a <= it.began + 1), default=None) for it in commands}
+        rest = [(b - a, step) for n, (step, a, b) in enumerate(steps) if n not in own]
         if rest and max(rest)[0] >= 60:
             row["longest"] = f"{max(rest)[1]}, {max(rest)[0] / 60:.0f}"
     known = [it for it in commands if it.busy is not None]
@@ -404,6 +412,9 @@ def the_costliest(kept):
         lines.append(
             f"Of {commands - exact} of the {commands} commands only Bazel's figures by kind of step are known. This splits them."
         )
+    ended = [row for row in kept["jobs"] if row["minutes"] is not None]
+    if missing := [row["job"] for row in ended if not row["measured"]]:
+        lines.append(f"Nothing was measured in {len(missing)} of the {len(ended)} jobs that had ended: {', '.join(missing)}.")
     return [*lines, "", *table(["", "What", "Kind", "Processor minutes", "Share of all", "Made", "Each", "Jobs"], rows)]
 
 

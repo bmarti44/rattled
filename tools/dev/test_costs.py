@@ -103,6 +103,7 @@ class ReportTest(unittest.TestCase):
         self.assertIn("| 1 | `library/core/core.theorem` | RattleTheorem | 0.7 | 44.4% | 2 | 0.3 | 2 |", page)
         self.assertIn("Inside `//tests/programs:variants_test`, processor minutes: `hello` 0.1, `bash` 0.0", page)
         self.assertNotIn("only Bazel's figures", page)
+        self.assertIn("Nothing was measured in 1 of the 2 jobs that had ended: model.", page)
         [arm, antt, model, test] = [
             next(row for row in kept["jobs"] if row["job"].startswith(it)) for it in ("arm", "antt", "mod", "te")
         ]
@@ -135,6 +136,38 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(kept["jobs"][1]["waiting"], round(10 * 3 / 8 / 60, 1))
         no_profile = "first: no profile says when a step of part-first waited, so that counts as idle otherwise"
         self.assertEqual(kept["problems"], [no_profile])
+
+    def test_the_longest_step_outside(self):
+        """GitHub gives whole seconds, so a ledger can seem to begin in the step before its own."""
+
+        def at(second):
+            return f"1970-01-01T00:{second // 60:02}:{second % 60:02}Z"
+
+        steps, start = [], 600
+        for name, seconds in (("Take", 400), ("Prove", 90), ("Wait", 300), ("Get ready", 0), ("Test", 100), ("Keep", 5)):
+            steps.append({"name": name, "started_at": at(start), "completed_at": at(start + seconds)})
+            start += seconds
+        jobs = [{"name": "test (1)", "conclusion": "success", "started_at": at(600), "completed_at": at(start), "steps": steps}]
+        for late in (-0.4, 0, 0.6, 0.9, 30):
+            for number, began in (("prove-1", 1000), ("part-1", 1390)):
+                self.keep(
+                    f"part-1/costs-{number}.json.gz", book(name=number, began=began + late, seconds=50, programs={"a": [1, 1]})
+                )
+            kept, _ = self.report(jobs)
+            self.assertEqual(kept["jobs"][0]["longest"], "Take, 7", late)
+
+    def test_what_is_missing_is_named(self):
+        self.keep("part-1/costs-part-1.json.gz", book(programs={"a": [1, 9]}, failed_looks=[3, "OSError('planted')"]))
+        at = {"steps": [], "started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:20:00Z"}
+        ended = [{"name": f"test ({part})", "conclusion": "success", **at} for part in (1, 2, 3)]
+        failed = "part-1: 3 looks of the ledger of part-1 failed, the last with OSError('planted')"
+        kept, page = self.report([*ended, {"name": "arm64", "conclusion": "skipped", **at}])
+        self.assertEqual(kept["problems"], [failed])
+        self.assertIn("Nothing was measured in 2 of the 3 jobs that had ended: test (2), test (3).", page)
+        for jobs in ([], [{"name": "all tests", "conclusion": None, **at}]):
+            kept, _ = self.report(jobs)
+            no_jobs = "What GitHub says about the jobs is no use: it names no job that has ended"
+            self.assertEqual(kept["problems"], [no_jobs, failed])
 
     def test_idle(self):
         looks = [(0, 2, 8), (2, 4, 2), (4, 6, 1), (6, 8, 0), (8, 8, 0), (8, 10, 9)]
@@ -230,11 +263,15 @@ class ReportTest(unittest.TestCase):
             "part": packed({"version": 1}),
             "words": packed(book(busy="many")),
             "steps": packed(book(steps={"a": [1]})),
+            "looks": packed(book(failed_looks=3)),
         }
         for name, content in bad.items():
             self.keep(f"part-2/costs-{name}.json.gz", content)
             if name != "part":
                 self.keep(f"part-2/profile-{name}.gz", content)
+        # Half a file is all that a full disk leaves.
+        self.keep("part-4/profile-4.gz", profile())
+        self.keep("part-4/proofs-4.json.gz", packed({"kinds": {}, "steps": {}, "tests": {}})[:-20])
         # One that is good but for its samples.
         self.without_ledger()
         self.keep("part-3/proofs-3.json.gz", b"no gzip")
@@ -245,6 +282,7 @@ class ReportTest(unittest.TestCase):
         for name in bad:
             self.assertIn(f"part-2/costs-{name}.json.gz is no use", page)
         self.assertIn("part-3/proofs-3.json.gz is no use", page)
+        self.assertIn("part-4/proofs-4.json.gz is no use: Compressed file ended", page)
         self.assertIn("part-3/profile-3.gz: nothing says what each step used, so all of it is unexplained", page)
 
     def test_the_programs_of_variants_test(self):
@@ -275,7 +313,7 @@ class ReportTest(unittest.TestCase):
             kept, page = self.report(jobs)
             self.assertEqual((kept["seconds"], kept["items"], kept["jobs"]), (0, [], []))
             self.assertIn("No job left anything to rank", page)
-            self.assertEqual("What GitHub says about the jobs is no use" in page, jobs in ("no json", "[]", "{}"))
+            self.assertEqual("What GitHub says about the jobs is no use" in page, jobs is not None)
 
     def test_the_page_has_the_costliest(self):
         steps = {f"a/{number}|.theorem": [1, number, "RattleTheorem"] for number in range(1, 101)}

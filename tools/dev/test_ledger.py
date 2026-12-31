@@ -11,11 +11,13 @@ import shutil
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import ledger
+import measure
 
 SECOND = 100  # ticks
 SCRATCH = "0a" * 16
@@ -304,6 +306,38 @@ class LedgerTest(unittest.TestCase):
         (self.folder / "proc/504").mkdir()
         (self.folder / "proc/504/stat").write_text("504 (a")
         self.assertEqual(self.finish(book)["programs"], {"a": [2, 0], "b) (": [1, 0]})
+
+    def test_measure_keeps_a_ledger_with_several_looks(self):
+        warnings.simplefilter("ignore", ResourceWarning)  # measure.py leaves its pipe to the end of the program
+        begin, here = ledger.begin, os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(self.folder)
+        command = ["measure.py", "part-1", sys.executable, "-c", "import time; time.sleep(0.5); raise SystemExit(3)"]
+        with (
+            mock.patch.object(ledger, "EVERY", 0.01),
+            mock.patch.object(ledger, "begin", lambda name: begin(name, self.folder / "proc")),
+            mock.patch.object(measure, "fenced", lambda name, words: contextlib.nullcontext(words)),
+            mock.patch.object(measure, "used_gib", return_value=1.0),
+            mock.patch.object(measure, "processes", return_value=[]),
+            mock.patch.object(sys, "argv", command),
+            mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}),
+        ):
+            for works in (True, False):
+                with (
+                    self.subTest(works=works),
+                    mock.patch.object(ledger, "Ledger", ledger.Ledger if works else mock.Mock(side_effect=OSError("planted"))),
+                    contextlib.redirect_stdout(io.StringIO()),
+                    self.assertRaises(SystemExit) as end,
+                ):
+                    measure.main()
+                self.assertEqual(end.exception.code, 3)
+                file = self.folder / "costs-part-1.json.gz"
+                self.assertEqual(file.exists(), works)
+                if works:
+                    kept = json.loads(gzip.decompress(file.read_bytes()))
+                    self.assertGreater(len(kept["looks"]), 2)  # one is the last, which needs no thread
+                    self.assertEqual((kept["name"], kept["failed_looks"]), ("part-1", [0, ""]))
+                    file.unlink()
 
     def test_begin(self):
         with contextlib.redirect_stdout(io.StringIO()) as said, mock.patch.object(os.path, "exists", return_value=False):
