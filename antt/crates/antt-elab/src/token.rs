@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a generated name is looked for from the last one back.
 
 //! Tokens and the lexer (spec §2.1).
 //!
@@ -533,6 +534,24 @@ pub(crate) struct Piece {
     generated_before: u32,
 }
 
+/// The place of `t` in `table`, which is in rising order of its tokens.
+///
+/// It is searched from the end back, in steps that double. A front end makes a name for each binder of a module, and nearly always
+/// what is asked for belongs to the group in hand, whose names are the last. A search from the middle reads
+/// memory that nothing else has touched for a while.
+pub(crate) fn place_among(table: &[GeneratedTok], t: TokIx) -> Option<usize> {
+    let (mut to, mut reach) = (table.len(), 1);
+    // (all from `to` on are above `t`)
+    while let Some(at) = table.len().checked_sub(reach)
+        && table[at].tok > t
+    {
+        (to, reach) = (at, 2 * reach);
+    }
+    let from = table.len().saturating_sub(reach);
+    let n = table[from..to].binary_search_by_key(&t, |g| g.tok).ok()?;
+    Some(from + n)
+}
+
 impl Tokens {
     /// The line map of `src`, the text of these tokens. It is made once, since each refusal that names a place asks for it.
     pub(crate) fn lines(&self, src: &str) -> std::sync::Arc<crate::span::LineMap> {
@@ -835,7 +854,7 @@ impl Tokens {
         if table.is_empty() {
             return None;
         }
-        let n = table.binary_search_by_key(&t, |g| g.tok).ok()?;
+        let n = place_among(table, t)?;
         Some((before + n as u32, &table[n]))
     }
 
