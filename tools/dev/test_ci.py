@@ -2073,6 +2073,9 @@ esac
     def test_only_trials_ask_for_the_proofs_of_other_trials(self):
         root = CI.parents[1]
         workflows = {file.name: file.read_text(encoding="utf-8") for file in (root / ".github/workflows").glob("*.yml")}
+        # Check only asks whether the file changed.
+        named = [line.strip() for line in workflows.pop("check.yml").splitlines() if "kept_proofs" in line]
+        self.assertEqual(named, ["read+=(tools/ci/kept_proofs.py)"])
         self.assertEqual([name for name, text in workflows.items() if "kept_proofs" in text], ["tests.yml"])
         steps = [step for step in workflows["tests.yml"].split("\n\n") if "kept_proofs" in step]
         trial = workflows["tests.yml"].partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
