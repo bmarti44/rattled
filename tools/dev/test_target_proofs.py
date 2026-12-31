@@ -400,7 +400,10 @@ class TargetProofs(unittest.TestCase):
 
                 with (
                     mock.patch.object(proofs.subprocess, "run", side_effect=stopped),
-                    self.assertRaises(ValueError if began else subprocess.CalledProcessError),
+                    # The empty record beside the mark is no second fault.
+                    self.assertRaisesRegex(ValueError, "^1 bad proof records. .* began with the key .* proved before")
+                    if began
+                    else self.assertRaises(subprocess.CalledProcessError),
                 ):
                     proofs.compare(*proofs.COMPILER, "success", "compiler")
                 self.assertEqual(Path("disagreement-x86_64-compiler.txt").exists(), began)
@@ -649,6 +652,14 @@ class TargetProofs(unittest.TestCase):
         self.begin(first)
         self.begin(first, ended=True)
         self.unended(first, result="success")
+
+    def test_a_second_attempt_proves_what_no_earlier_run_did(self):
+        self.ready()
+        name = "f" * 64 + ".tar"
+        self.step(name, b"fresh")
+        self.begin(name)
+        self.begin(name, ended=True)
+        self.unended(name, result="success")
 
     def test_a_step_of_the_tenth_whose_record_got_lost_is_no_answer_either(self):
         first, *_ = self.ready()
