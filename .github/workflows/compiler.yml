@@ -138,7 +138,8 @@ jobs:
           echo "$sum  rattle  $COMMIT" > "$pack.sha256"
           # What get-compiler can use again.
           "$GITHUB_WORKSPACE/tools/ci/compiler-inputs" image > inputs
-          tar --transform 's|.*/||' -c inputs stage2/{antt.shims,rattle.imports} cargo/release/antt \
+          "$GITHUB_WORKSPACE/tools/ci/compiler-inputs" wide > ./wide
+          tar --transform 's|.*/||' -c inputs wide stage2/{antt.shims,rattle.imports} cargo/release/antt \
             cargo/x86_64-unknown-linux-musl/release/image | zstd -19 -T0 > "$pack.kept.tar.zst"
           if [ "$START" = source ]; then
             seed=$(sha256sum < stage1/bootstrap | cut -d ' ' -f 1)

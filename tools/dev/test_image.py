@@ -1,20 +1,123 @@
 #!/usr/bin/env python3
-"""What the compiler's image is made from, and what its build may read."""
+"""When a kept image of the compiler serves again, when it is made from source, and what is red."""
 
+import concurrent.futures
+import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+CI = ROOT / "tools/ci"
 LIST = "rattle/bootstrap/image/sources"
+GIT = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+TOOLS = all(shutil.which(it) for it in ("sha256sum", "zstd"))
+
+# Cargo's place is taken by functions of the same names. The image that they make has all that a build would read, also
+# a file that the list lacks. `built` counts them.
+STEPS = r"""
+export CARGO_TARGET_DIR=$PWD/build/cargo
+musl=target workspace=build/cargo/image image=build/cargo/target/release/image
+lay_out_image() { :; }
+build_antt() {
+  echo antt >> built
+  mkdir -p build/cargo/release
+  { echo fresh; cat ../antt/program; } > build/cargo/release/antt
+}
+generate_sources() {
+  local antt=build/cargo/release/antt
+  [ -e "$antt" ] || antt=build/kept/antt
+  grep -q poison "$antt" && touch ran-anothers-antt
+  mkdir -p build/compiler
+  echo sources > build/compiler/file
+}
+compile_with_prover() { echo shims > build/stage2/antt.shims; echo "${IMPORTS:-imports}" > build/stage2/rattle.imports; }
+build_image() {
+  echo image >> built
+  mkdir -p "$CARGO_TARGET_DIR/target/release"
+  echo 'Compiling antt-facade '
+  cat ../antt/{listed,forgotten} build/stage2/{antt.shims,rattle.imports} > "$CARGO_TARGET_DIR/target/release/image"
+}
+optimize() { :; }
+link() { cat "$5" > "$2/$3"; }
+"""
+
+
+def commit(folder, **files):
+    for name, text in files.items():
+        file = Path(folder, name)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+    for words in (["add", "--all"], ["commit", "--quiet", "--allow-empty", "--message", "one"]):
+        subprocess.run([*GIT, *words], cwd=folder, check=True)
+
+
+def key(folder, kind, tools=CI):
+    return subprocess.run([tools / "compiler-inputs", kind], cwd=folder, check=True, capture_output=True, text=True).stdout.strip()
 
 
 class Image(unittest.TestCase):
+    def test_only_what_the_list_names_changes_the_exact_hash(self):
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run([*GIT, "init", "--quiet"], cwd=folder, check=True)
+            link = Path(folder, "antt/crates/a/src/linked.rs")
+            link.parent.mkdir(parents=True)
+            link.symlink_to("../../../third_party/x/linked.rs")
+            commit(folder, **{"antt/third_party/x/linked.rs": "one", "antt/crates/a/src/lib.rs": "one"})
+            self.assertEqual(key(folder, "image"), key(folder, "wide"))  # nothing says what the image is made from
+            commit(folder, **{LIST: f"# a comment\n\nantt/crates/a/src\nx/facade/src  facade/src\nantt/.cargo  -\n{LIST}  -\n"})
+            seen = {kind: {key(folder, kind)} for kind in ("image", "wide")}
+            self.assertFalse(seen["image"] & seen["wide"])
+            for number, (name, exact) in enumerate(
+                (
+                    ("antt/crates/a/src/lib.rs", True),
+                    ("antt/crates/a/src/new.txt", True),
+                    ("antt/third_party/x/linked.rs", True),
+                    ("x/facade/src/lib.rs", True),  # where nothing else looks
+                    ("antt/.cargo/config.toml", True),  # it wasn't there before
+                    (LIST, True),
+                    ("antt/crates/a/tests/a.rs", False),
+                    ("antt/crates/b/src/lib.rs", False),
+                    ("antt/rust-toolchain.toml", False),  # which this list lacks
+                    ("rattle/bootstrap/steps.sh", False),
+                    ("rattle/bootstrap/image.sh", False),
+                    ("rattle/.bazelrc", False),
+                )
+            ):
+                text = Path(folder, LIST).read_text() + "\n" if name == LIST else str(number)
+                commit(folder, **{name: text})
+                for kind, changes in (("image", exact), ("wide", True)):
+                    self.assertEqual(key(folder, kind) not in seen[kind], changes, f"{kind}: {name}")
+                    seen[kind].add(key(folder, kind))
+            before = key(folder, "image"), key(folder, "wide")
+            commit(folder, **{"antt/docs/a.md": "x", "rattle/compiler/x.rt": "x"})
+            self.assertEqual((key(folder, "image"), key(folder, "wide")), before)
+
+    def test_another_recipe_changes_the_wide_hash_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tools, checkout = Path(folder, "tools"), Path(folder, "checkout")
+            checkout.mkdir()
+            tools.mkdir()
+            subprocess.run([*GIT, "init", "--quiet"], cwd=checkout, check=True)
+            commit(checkout, **{LIST: "antt/a\n", "antt/a": "one"})
+            for name in ("compiler-inputs", "get-compiler", "earlier.py"):
+                shutil.copy(CI / name, tools)
+            hashes = {kind: {key(checkout, kind, tools)} for kind in ("image", "wide")}
+            for name in ("get-compiler", "earlier.py"):
+                with (tools / name).open("a") as file:
+                    file.write("\n# x\n")
+                for kind, found in hashes.items():
+                    found.add(key(checkout, kind, tools))
+        self.assertEqual({kind: len(found) for kind, found in hashes.items()}, {"image": 1, "wide": 3})
+
     def test_the_list_has_every_crate_that_the_image_needs(self):
         lines = [line.split() for line in (ROOT / LIST).read_text().splitlines() if line and line[0] != "#"]
         kept = [(source, place) for source, place in (it if len(it) == 2 else it * 2 for it in lines) if place != "-"]
@@ -114,6 +217,132 @@ class Image(unittest.TestCase):
                 self.assertEqual("went on" in done.stdout, not wrong, done.stderr)
                 self.assertEqual(done.returncode == 0, not wrong)
                 self.assertIn(wrong or "", done.stderr)
+
+    @unittest.skipUnless(TOOLS, "GitHub's machines have them")
+    def test_a_kept_image_serves_only_where_a_second_job_makes_it_again(self):
+        with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(8) as pool:
+            cases = {}
+            # What the commit changes since the compiler that was published last, the mode, what an earlier run left,
+            # whether Cargo makes an image and an AnTT, and what the script says if it fails.
+            elsewhere, facade, near = {"rattle/x.rt": "new"}, {"antt/listed": "new"}, {"antt/tests": "new"}
+            forgotten, program = {"antt/forgotten": "new"}, {"antt/program": "new"}
+            for mode in ("", "release", "trial", "finished", "compare"):
+                cases[f"{mode}: nothing that counts"] = elsewhere, mode, None, "", None
+                cases[f"{mode}: a source"] = facade, mode, None, "antt image", None
+            for change in (near, program):
+                for mode in ("", "release", "compare"):
+                    cases[f"{mode}: {[*change]}"] = change, mode, None, "antt image", None
+                for mode in ("trial", "finished"):
+                    cases[f"{mode}: {[*change]}"] = change, mode, None, "antt", None
+            cases["finished: a source, as in an earlier run"] = facade, "finished", "same", "antt", None
+            cases["finished: it was made from something else"] = facade, "finished", "other", "antt image", None
+            cases["finished: it lacks a file"] = facade, "finished", "partial", "antt image", None
+            cases["compare: a source, as in an earlier run"] = facade, "compare", "same", "antt image", None
+            cases["release: a source, as in an earlier run"] = facade, "release", "same", "antt image", None
+            # The two planted faults. The job that the tests take their compiler from doesn't see them.
+            list_lacks = "isn't the one that rattle-last has"
+            cases["finished: the list lacks a file"] = forgotten, "finished", None, "antt", None
+            cases["compare: the list lacks a file"] = forgotten, "compare", None, "antt image", list_lacks
+            cases["finished: another recipe"] = {}, "finished", "recipe", "antt", None
+            cases["compare: another recipe"] = {}, "compare", "recipe", "antt image", list_lacks
+            work = {
+                case: pool.submit(self.get_compiler, Path(folder, str(n)), *it[:3]) for n, (case, it) in enumerate(cases.items())
+            }
+            for case, (_, mode, earlier, builds, fault) in cases.items():
+                done, checkout, asked, first, now = work[case].result()
+                with self.subTest(case):
+                    said = done.stdout + done.stderr
+                    self.assertEqual(done.returncode != 0, bool(fault), said)
+                    self.assertIn(fault or "", said)
+                    built = checkout / "rattle/built"
+                    self.assertEqual(" ".join(sorted(set(built.read_text().split()))) if built.exists() else "", builds, said)
+                    self.assertFalse((checkout / "rattle/ran-anothers-antt").exists())
+                    if mode not in ("trial", "finished"):
+                        self.assertNotIn("parts", asked)
+                    if fault:
+                        continue
+                    kept = checkout / "rattle/build/kept"
+                    taken = mode == "finished" and earlier == "same"
+                    if mode in ("trial", "finished"):  # a later run finds it under the first hash
+                        self.assertEqual((kept / "inputs").read_text().strip(), key(checkout, "image"))
+                        # The second is that of the commit that the image was made from.
+                        self.assertEqual((kept / "wide").read_text(), now if "image" in builds or taken else first)
+                    self.assertFalse([it for it in kept.iterdir() if "poison" in it.read_text()])
+                    self.assertEqual((kept / "antt").exists(), not taken)
+
+    def get_compiler(self, folder, change, mode, earlier):
+        checkout, release, bin, tools = (folder / it for it in ("checkout", "release", "bin", "tools"))
+        for it in (checkout, release, bin, tools):
+            it.mkdir(parents=True)
+        subprocess.run([*GIT, "init", "--quiet"], cwd=checkout, check=True)
+        first = {"antt/listed": "old\n", "antt/forgotten": "old\n", "antt/program": "old\n", "rattle/bootstrap/steps.sh": STEPS}
+        commit(checkout, **first, **{LIST: f"antt/listed\n{LIST} -\n", "rattle/bootstrap/mounts/generate.sh": "#!/bin/sh\n"})
+        (checkout / "rattle/bootstrap/mounts/generate.sh").chmod(0o755)
+
+        def image():
+            return "".join((checkout / "antt" / it).read_text() for it in ("listed", "forgotten")) + "shims\nimports\n"
+
+        def parts():
+            return {"inputs": key(checkout, "image") + "\n", "wide": key(checkout, "wide") + "\n", "image": image()}
+
+        # What the workflow Compiler published for the first commit.
+        files = {**parts(), "antt": "published\n", "antt.shims": "shims\n", "rattle.imports": "imports\n"}
+        with tarfile.open(folder / "kept.tar", "w") as packed:
+            for name, text in files.items():
+                (release / name).write_text(text)
+                packed.add(release / name, name)
+        (release / "rattle").write_text("the last compiler")
+        for source, name in ((folder / "kept.tar", "rattle-last.kept.tar.zst"), (release / "rattle", "rattle-last.zst")):
+            subprocess.run(["zstd", "-q", source, "-o", release / name], check=True)
+        digest = hashlib.sha256((release / "rattle").read_bytes()).hexdigest()
+        (release / "rattle-last.sha256").write_text(f"{digest}  rattle  first\n")
+
+        for name in ("compiler-inputs", "get-compiler", "earlier.py"):
+            shutil.copy(CI / name, tools)
+        if earlier == "recipe":
+            script = (tools / "get-compiler").read_text()
+            source = "source bootstrap/steps.sh\n"
+            self.assertEqual(script.count(source), 1)
+            other = 'eval "$(declare -f build_image | sed "s/^build_image/usual_image/")"\nbuild_image() {\n  usual_image\n'
+            script = script.replace(source, f'{source}{other}  echo quick >> "$CARGO_TARGET_DIR/target/release/image"\n}}\n')
+            (tools / "get-compiler").write_text(script)
+        commit(checkout, **change)
+        now = key(checkout, "wide", tools) + "\n"
+        # What an earlier run of the branch left for this commit. Its AnTT and its other files must never count.
+        left = {**parts(), "antt": "poison", "antt.shims": "shims\n", "rattle.imports": "imports\n", "x": "poison"}
+        if earlier == "other":
+            left["rattle.imports"] = "others\n"
+        if earlier == "partial":
+            del left["wide"]
+        with zipfile.ZipFile(folder / "7.zip", "w") as packed:
+            for name, text in left.items():
+                packed.writestr(name, text)
+        digest = f"sha256:{hashlib.sha256((folder / '7.zip').read_bytes()).hexdigest()}"
+        run = {"head_repository_id": 1, "repository_id": 1, "id": 70}
+        found = [{"id": 7, "digest": digest, "expired": False, "workflow_run": run}] if earlier not in (None, "recipe") else []
+        (folder / "list").write_text(json.dumps({"artifacts": found}))
+        (bin / "gh").write_text(f"""#!/bin/bash
+case "$1 $2" in
+  "release view") echo rattle-last ;;
+  "release download") cp "{release}/${{@: -1}}" "${{@: -3:1}}" ;;
+  *artifacts/7/zip) cat "{folder}/7.zip" ;;
+  *artifacts\\?name=parts-*) echo "$2" >> "{folder}/asked"; cat "{folder}/list" ;;
+  *artifacts\\?name=*) echo '{{"artifacts": []}}' ;;
+  *) exit 1 ;;
+esac
+""")
+        for name in ("rustup", "cargo", "renice"):
+            (bin / name).write_text("#!/bin/sh\n")
+        for it in bin.iterdir():
+            it.chmod(0o755)
+        if install := shutil.which("ginstall"):  # macOS's own can't make folders
+            (bin / "install").symlink_to(install)
+        settings = {**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "a/b"}
+        words = [mode, "rattle-last"] if mode == "compare" else [mode]
+        command = ["bash", tools / "get-compiler", checkout, *words]
+        done = subprocess.run(command, env=settings, capture_output=True, text=True, timeout=60)
+        asked = folder / "asked"
+        return done, checkout, asked.read_text() if asked.exists() else "", files["wide"], now
 
 
 if __name__ == "__main__":
