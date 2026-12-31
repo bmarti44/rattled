@@ -165,6 +165,10 @@ def give(part, parts):
         key, taken, source = entry_of(step, folder)
         if taken or step in given:
             raise ValueError(f"{step} wasn't made once, from scratch, in this job")
+        if step == "compiler/base/base.theorem":  # a trial of a wrong file
+            other = Path(tempfile.mkdtemp()) / "other"
+            subprocess.run(f"zstd -dc '{source}' | zstd -7 -o '{other}'", shell=True, check=True)
+            source = other
         given[step] = [key, library.digest(source), source.stat().st_size]
         (where / step).mkdir(parents=True)
         try:

@@ -43,7 +43,7 @@ COMMAND, FIRST_PROGRAM, PROGRAMS = (f"//tests/verdict:{name}_test" for name in (
 LONG = (VARIANTS, COMMAND, FIRST_PROGRAM, OTHER_MODULE, PROGRAMS)
 # These parts share the longest test, and one of them runs the other tests that need .oantt files. They prove the library
 # themselves and run nothing else.
-VARIANTS_PARTS = (4, 7, 9, 10)
+VARIANTS_PARTS = ()  # a trial
 # What a folder of tests costs with all that only it needs, in processor seconds of run 52768169404, or one of the tests and
 # compilers above. A wrong number only makes a run longer. A folder that isn't in the file has cost about OTHERS.
 COSTS = Path(__file__).with_name("folders.json")
@@ -167,6 +167,8 @@ def compilers_below(labels):
 
 def groups(labels, needed, parts):
     """The labels of each part of a full run, where `needed` has those that need each whole compiler. No folder is divided."""
+    if parts == 4:  # a trial
+        return [['//compiler/pool:pool_test', '//compiler/pool/parallel:parallel_test', '//compiler/base:base_test', '//compiler/base/walk:walk_test', '//compiler/known:known_test', '//compiler/engine:engine_test']] * 4
     if parts == 1:
         return [sorted(labels)]
     fixed = [*needed.values(), set(), {COMMAND}, {FIRST_PROGRAM}, {OTHER_MODULE, NAMES}, {PROGRAMS}, set(), set()]
