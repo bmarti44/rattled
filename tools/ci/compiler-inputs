@@ -44,7 +44,7 @@ done
 if [ "${1:-}" = image ] || [ "${1:-}" = antt ]; then
   paths=(.cargo antt)
   if [ "$1" = image ]; then
-    paths+=(rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
+    paths+=(rattle/bootstrap/{for-musl.sh,image,image.sh,steps.sh} rattle/compiler/antt-facade)
   fi
   paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
   left_out+='|antt/(docs|fixtures|lib|port)/|antt/.*\.(py|sh)$'
