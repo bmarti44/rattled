@@ -50,6 +50,12 @@ jobs:
           read+=(rattle/{compiler/resolve,compiler/base/memo,library/core,tests/library/whole}/BUILD.bazel)
           git diff --quiet origin/main...HEAD -- "${read[@]}" || python3 -B tools/dev/check_kept.py
 
+      # It needs a scope of systemd's and sudo, which a Mac lacks.
+      - name: Test that Bazel's steps get the limit on memory that protects GitHub's agent
+        run: |
+          read=(tools/ci/{measure,ledger}.py tools/dev/{check_limit,pinned}.py rattle/.bazelversion .github/workflows/check.yml)
+          git diff --quiet origin/main...HEAD -- "${read[@]}" || python3 -B tools/dev/check_limit.py
+
       # Bazel runs this one and the next too, but only in a full run. A Mac lacks the tools for them.
       - name: Test how a proof step packs its files and takes them again
         working-directory: rattle
