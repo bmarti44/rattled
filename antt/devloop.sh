@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the folder mathlib/ is gone, it runs tools/test_tools.py, Miri's
 # records hold the key that miri.sh gives, antt-meter's tests run in a release build too, and --part
-# runs one of several parts of a whole run. The read-only checks overlap the builds.
+# runs one of several parts of a whole run. The read-only checks overlap the builds. A run ends with where its time went.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -102,7 +102,22 @@ if [[ -n "$PART" && ( "$PARTS" -lt 3 || "$PART" -gt "$PARTS" ) ]]; then
 fi
 if [[ -n "$CRATE" ]]; then SCOPE=(-p "$CRATE"); else SCOPE=(--workspace); fi
 rm -rf "${ANTT_CACHE_DIR}"
-echo "== build dirs: ${ISOLATED}"
+
+# When each step and each cargo command began, and in which lane ("Lanes" below). par_tests.py adds how long each build and
+# test took. The run ends with the longest of them, also if it fails, and the file stays for whoever wants the rest.
+TIMES="$ISOLATED/times.tsv"
+mkdir -p "$ISOLATED"
+: >"$TIMES"
+began() { printf 'step\t%s\t%s\t%s\n' "$EPOCHREALTIME" "${LANE:-foreground}" "$1" >>"$TIMES"; }
+step() {
+  echo "== $1"
+  began "$1"
+}
+cargo() {
+  began "cargo $*"
+  command cargo "$@"
+}
+step "build dirs: ${ISOLATED}"
 
 # The steps for a change to a kernel: the whole run has them, and a --landing run of the workspace when --kernel says so.
 OF_A_KERNEL=""
@@ -132,9 +147,18 @@ declare -A LANE_PID=()
 lane() {
   mkdir -p "$ISOLATED"
   # shellcheck disable=SC2030 # LANE is meant for the lane's shell alone
-  ( set -euo pipefail; LANE=$1; "$2" ) >"$ISOLATED/lane-$1.out" 2>&1 </dev/null &
+  ( set -euo pipefail; LANE=$1; trap lane_ended EXIT; "$2" ) >"$ISOLATED/lane-$1.out" 2>&1 </dev/null &
   LANE_PID[$1]=$!
 }
+# Notes when the lane ended, and the processor time of all that it ran.
+lane_ended() {
+  local user system
+  # (its second line is of the children; in a pipe or $(...) it would be of another shell, which has none)
+  times >"$ISOLATED/lane-$LANE.cpu"
+  { read -r _; read -r user system; } <"$ISOLATED/lane-$LANE.cpu"
+  printf 'end\t%s\t%s\t%s\t%s\n' "$EPOCHREALTIME" "$LANE" "$(in_seconds "$user")" "$(in_seconds "$system")" >>"$TIMES"
+}
+in_seconds() { awk -F '[ms]' '{ print $1 * 60 + $2 }' <<<"$1"; }
 # Called first in a lane: gives its cargo directories of its own, so that it waits for no other's lock.
 apart() {
   # shellcheck disable=SC2031 # this runs in the lane's shell, where LANE is set
@@ -147,6 +171,7 @@ apart_and_small() {
 }
 join() {
   local status=0
+  began "(waits for the lane $1)"
   wait "${LANE_PID[$1]}" || status=$?
   unset "LANE_PID[$1]"
   cat "$ISOLATED/lane-$1.out"
@@ -182,9 +207,15 @@ end_lanes() {
     fi
   done
 }
+where_the_time_went() {
+  LANE=foreground
+  lane_ended || true
+  echo "== where the time went (all of it: $TIMES)"
+  python3 tools/par-tests/times.py "$TIMES" || true
+}
 # shellcheck source=/dev/null
 source tools/workspace/own-workspace.sh
-trap 'trap "" INT TERM; end_lanes; leave_own_workspace' EXIT
+trap 'trap "" INT TERM; end_lanes; leave_own_workspace; where_the_time_went' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 own_workspace
@@ -192,11 +223,11 @@ own_workspace
 # Cargo can write to the tree here. Finish before the first reader starts.
 prepare_sources() {
 if [[ -n "${FMT_CHECK:-}" ]]; then
-  echo "== Cargo.lock fits the manifests"
+  step "Cargo.lock fits the manifests"
   cargo fetch --locked
 fi
 
-echo "== fmt${FMT_CHECK:+ (check only)}"
+step "fmt${FMT_CHECK:+ (check only)}"
 FMT_ARGS=()
 [[ -n "${FMT_CHECK:-}" ]] && FMT_ARGS=(--check)
 if [[ -n "$CRATE" ]]; then
@@ -208,14 +239,14 @@ fi
 
 # What only reads the sources, and the tools' own tests. Of several parts, the first has it all.
 of_the_sources() {
-echo "== docs/debug-only-checks.md matches the debug_assert and debug_assertions lines in the crates' sources (tools/debug-only-places/places.py)"
+step "docs/debug-only-checks.md matches the debug_assert and debug_assertions lines in the crates' sources (tools/debug-only-places/places.py)"
 # A check that runs only with debug assertions guards nothing in a release build, so
 # docs/debug-only-checks.md gives each debug_assert! or cfg(debug_assertions) a reason to stay.
 # It builds nothing, so it stands early. --cases tests the tool itself first.
 python3 tools/debug-only-places/places.py --cases
 python3 tools/debug-only-places/places.py --check
 
-echo "== docs/elaborator/codes/ is what the sources declare (tools/codes-page/codes.py)"
+step "docs/elaborator/codes/ is what the sources declare (tools/codes-page/codes.py)"
 # The catalog of the codes of antt's findings, and of the types of their fields, is made from the declarations, doc
 # comments and all. A change that adds or rewords a finding, or a type that `shaped!` declares, makes it anew:
 # python3 tools/codes-page/codes.py --write
@@ -224,55 +255,56 @@ echo "== docs/elaborator/codes/ is what the sources declare (tools/codes-page/co
 python3 tools/codes-page/codes.py --cases
 python3 tools/codes-page/codes.py --check
 
-echo "== the editor's grammar matches the table of words, and reads the table's samples as the lexer does (tools/words/words.py)"
+step "the editor's grammar matches the table of words, and reads the table's samples as the lexer does (tools/words/words.py)"
 # The Python tools read the same table, and a unit test checks it against the lexer. This step builds nothing, so it runs early.
 python3 tools/words/words.py --check
 
-echo "== the spelling is American (tools/american/american.py)"
+step "the spelling is American (tools/american/american.py)"
 python3 tools/american/american.py --check
 
-echo "== the tool that holds a floor under how deep a text may nest passes its own cases (tools/nesting-floor/floor.py --cases)"
+step "the tool that holds a floor under how deep a text may nest passes its own cases (tools/nesting-floor/floor.py --cases)"
 # Stand-ins for antt show that the tool tells an antt that ran out of stack from one that stopped for
 # another reason, and from a program that is not antt. It builds nothing, so it stands early. The floor
 # itself is asked among the tests (crates/antt/tests/nesting_floor_tool.rs), of the build under test.
 python3 tools/nesting-floor/floor.py --cases
 
-echo "== the tool that runs the test programs side by side passes its own cases (tools/par-tests/par_tests.py --cases)"
+step "the tool that runs the test programs side by side passes its own cases (tools/par-tests/par_tests.py --cases)"
 # Stand-ins for test programs show that a failure, a signal and a program that cannot be started each fail
 # the run, and that the other programs still run. It builds nothing, so it stands early.
 python3 tools/par-tests/par_tests.py --cases
+python3 tools/par-tests/times.py --cases
 
-echo "== the tool that pastes antt's prints back into the text passes its own cases (tools/paste-back/paste_back.py --cases)"
+step "the tool that pastes antt's prints back into the text passes its own cases (tools/paste-back/paste_back.py --cases)"
 # Texts written into the tool show that it finds a file's definitions, clauses and places for holes. A stand-in for
 # antt shows that it tells whose print a refusal is about. It builds nothing and runs no antt, so it stands early.
 python3 tools/paste-back/paste_back.py --cases
 
-echo "== the faults that tools/statement-faults plants still fit this tree, and its table is whole (tools/statement-faults/run.py --self-test)"
+step "the faults that tools/statement-faults plants still fit this tree, and its table is whole (tools/statement-faults/run.py --self-test)"
 # A whole run of the tool, which is no part of this gate, plants faults in a copy of the elaborator, each at a line
 # that it finds by the line's text. A change that rewords such a line hears of it here: the tool's README says what
 # to do then. This step builds nothing and runs no antt, so it stands early.
 python3 tools/statement-faults/run.py --self-test
 
-echo "== the faults that tools/match-faults plants still fit this tree, and its table is whole (tools/match-faults/run.py --self-test)"
+step "the faults that tools/match-faults plants still fit this tree, and its table is whole (tools/match-faults/run.py --self-test)"
 # As the step above, for the compiler of matches (crates/antt-matches and the part of antt-elab that calls it).
 python3 tools/match-faults/run.py --self-test
 
-echo "== the tool that compares two builds on sketches passes its own cases (tools/sketch-sweep/sweep.py --cases)"
+step "the tool that compares two builds on sketches passes its own cases (tools/sketch-sweep/sweep.py --cases)"
 # Texts written into the tool show that it finds a file's clauses and makes each a hole. Made-up reports and stand-ins
 # for antt show that it sees and names each kind of difference. It builds nothing and runs no antt, so it stands early.
 python3 tools/sketch-sweep/sweep.py --cases
 
-echo "== the tool that makes long mismatches passes its own cases (tools/long-mismatches/long_mismatches.py --cases)"
+step "the tool that makes long mismatches passes its own cases (tools/long-mismatches/long_mismatches.py --cases)"
 # A text written into the tool shows that it plants each kind of slip. Made-up messages show that it tells a refusal that shows
 # where its two sides differ from one that cuts the place away. It builds nothing and runs no antt, so it stands early.
 python3 tools/long-mismatches/long_mismatches.py --cases
 
-echo "== the tool that runs right texts under ladders of limits passes its own cases (tools/limit-ladder/limit_ladder.py --cases)"
+step "the tool that runs right texts under ladders of limits passes its own cases (tools/limit-ladder/limit_ladder.py --cases)"
 # Stand-ins for antt show that it fails where a right text is called refused, and that each of its controls fails a sweep
 # that checked nothing: a ladder that was never met, a wrong text that is not counted. It builds nothing and runs no antt, so it stands early.
 python3 tools/limit-ladder/limit_ladder.py --cases
 
-echo "== no \`use\` path below a library's root begins with a module of the library's top (tools/own-library-paths/own_library_paths.py)"
+step "no \`use\` path below a library's root begins with a module of the library's top (tools/own-library-paths/own_library_paths.py)"
 # A path's first name is to be looked up in the scope of the module that writes it, where a module at the top
 # of the library is not in scope. The tool prints each line that is to change; without --check it rewrites them. It reads the texts of the
 # libraries that project files declare, and no text inside a Rust test. It builds nothing, so it stands early. --cases tests the tool first.
@@ -281,7 +313,7 @@ OURS=()
 for it in */; do [[ $it == target/ ]] || OURS+=("$it"); done
 python3 tools/own-library-paths/own_library_paths.py --check --beside port/cubical cubical port/cubical/overrides "${OURS[@]}"
 
-echo "== the tools and scripts that have no cases of their own pass their tests (tools/test_tools.py)"
+step "the tools and scripts that have no cases of their own pass their tests (tools/test_tools.py)"
 python3 tools/test_tools.py
 }
 if [[ -z "$PART" || "$PART" == 1 ]]; then
@@ -298,7 +330,7 @@ if [[ -n "$LANDING" ]]; then
   done
 fi
 the_tests() {
-  echo "== test${APPLIES:+ (--landing: without ${APPLIES[*]})}"
+  step "test${APPLIES:+ (--landing: without ${APPLIES[*]})}"
   # A test that bears this reason and is missing from the list would run in no gate.
   local marked listed
   marked=$(grep -RF '#[ignore = "a minute or more: devloop.sh runs it without --landing"]' crates/antt-elab/src | wc -l) || true
@@ -308,12 +340,12 @@ the_tests() {
     exit 1
   fi
   # At most sixteen programs at a time: several gates may share a machine. DEVLOOP_TEST_POOL overrides.
-  python3 tools/par-tests/par_tests.py run "$ISOLATED/test-programs.json" ${DEVLOOP_TEST_POOL:+--pool "$DEVLOOP_TEST_POOL"} \
+  python3 tools/par-tests/par_tests.py run "$ISOLATED/test-programs.json" --times "$TIMES" ${DEVLOOP_TEST_POOL:+--pool "$DEVLOOP_TEST_POOL"} \
     ${ELAB_CUT:+--without tools/par-tests/landing-skip-tests.txt} \
     ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt} ${PART:+--share "$PART/$((PARTS - 1))"}
 }
 the_recursion_audit() {
-  echo "== every recursion checks the stack budget, is a loop, or is excused with a reason (tools/recursion-audit)"
+  step "every recursion checks the stack budget, is a loop, or is excused with a reason (tools/recursion-audit)"
   # A stack overflow aborts the process. The tool reads the call graph of the kernels that ship and of the crates
   # that read or elaborate what a user writes, as the compiler resolved it. It fails on a cycle that passes through no function that checks
   # the stack budget and none that tools/recursion-audit/allowed.txt excuses, on a function that checks only
@@ -324,29 +356,29 @@ the_recursion_audit() {
 
 clippy() {
   apart
-  echo "== clippy (-D warnings)"
+  step "clippy (-D warnings)"
   cargo clippy "${SCOPE[@]}" --all-targets -- -D warnings
   if [[ -n "$OF_A_KERNEL" ]]; then
-    echo "== the build in which the proved kernel checks again compiles (cargo clippy --config tools/cfg/recheck.toml)"
+    step "the build in which the proved kernel checks again compiles (cargo clippy --config tools/cfg/recheck.toml)"
     cargo clippy -p antt-elab --config tools/cfg/recheck.toml --lib -- -D warnings
   fi
 }
 audit_of_comparisons() {
   apart_and_small
-  echo "== clippy, the fixtures and the ports with the audit of comparisons (tools/cfg/audit-comparisons.toml)"
+  step "clippy, the fixtures and the ports with the audit of comparisons (tools/cfg/audit-comparisons.toml)"
   cargo clippy -p antt-values -p antt-refiner -p antt-elab --config tools/cfg/audit-comparisons.toml --all-targets -- -D warnings
   cargo test -p antt --config tools/cfg/audit-comparisons.toml --test fixture_gate --test port_gate
 }
 audit_of_the_read_back() {
   apart_and_small
-  echo "== clippy, the tests of the elaborator's crates, the fixtures and the ports with the audit of the read-back (tools/cfg/audit-read-back.toml)"
+  step "clippy, the tests of the elaborator's crates, the fixtures and the ports with the audit of the read-back (tools/cfg/audit-read-back.toml)"
   cargo clippy -p antt-values -p antt-refiner -p antt-tactics -p antt-elab --config tools/cfg/audit-read-back.toml --all-targets -- -D warnings
   cargo test -p antt-values -p antt-refiner -p antt-tactics --config tools/cfg/audit-read-back.toml
   cargo test -p antt --config tools/cfg/audit-read-back.toml --test fixture_gate --test port_gate
 }
 the_second_reading() {
   apart_and_small
-  echo "== clippy, and the controls of the second reading (tools/cfg/second-reading.toml)"
+  step "clippy, and the controls of the second reading (tools/cfg/second-reading.toml)"
   cargo clippy -p antt-matches -p antt-elab --config tools/cfg/second-reading.toml --lib -- -D warnings
   cargo build -p antt --config tools/cfg/second-reading.toml
   python3 tools/second-reading/run.py "$CARGO_TARGET_DIR/debug/antt" "$CARGO_TARGET_DIR/second-reading"
@@ -355,15 +387,15 @@ the_second_reading() {
 the_judges_builds() {
   apart_and_small
   for build in plain-way lower-at-once any-unix; do
-    echo "== antt-judge's tests with tools/cfg/$build.toml (docs/kernel/judge.md)"
+    step "antt-judge's tests with tools/cfg/$build.toml (docs/kernel/judge.md)"
     cargo test -p antt-judge --config "tools/cfg/$build.toml"
   done
-  echo "== antt-values' tests with tools/cfg/any-unix.toml"
+  step "antt-values' tests with tools/cfg/any-unix.toml"
   cargo test -p antt-values --config tools/cfg/any-unix.toml
 }
 # (in the main directories: cargo locks each profile by itself, and the foreground builds no release profile)
 the_release_profile() {
-  echo "== the release profile compiles (cargo check --release)"
+  step "the release profile compiles (cargo check --release)"
   # clippy and the tests compile with debug assertions on, and what people run and time is a release build.
   cargo check "${SCOPE[@]}" --release
 
@@ -373,18 +405,18 @@ the_release_profile() {
     # No other step denies warnings with debug assertions off.
     AS_RATTLE=(cargo clippy --release -p antt-appendvec -p antt-bytes -p antt-formats -p antt-ide -p antt-judge -p antt-terms -p antt-matches -p antt-text
       -p antt-tree -p antt-values -p antt-refiner -p antt-tactics -p antt-elab --lib -- -D warnings)
-    echo "== the crates that Rattle links compile as Rattle builds them, without a warning (${AS_RATTLE[*]})"
+    step "the crates that Rattle links compile as Rattle builds them, without a warning (${AS_RATTLE[*]})"
     "${AS_RATTLE[@]}"
   fi
 
   if [[ -z "$CRATE" || "$CRATE" == antt-meter ]]; then
     # An optimized build may leave out memory that a test only fills.
-    echo "== antt-meter's tests in a release build (cargo test --release)"
+    step "antt-meter's tests in a release build (cargo test --release)"
     cargo test --release -p antt-meter --lib
   fi
 
   if [[ -n "$API_MISUSE" ]]; then
-    echo "== the tests of API misuse again, with debug assertions off (cargo test --release)"
+    step "the tests of API misuse again, with debug assertions off (cargo test --release)"
     cargo test --release -p antt-text --test antt_text_doors
   fi
 }
@@ -411,13 +443,13 @@ if [[ -z "$PART" || "$PART" == 1 ]]; then
   lane recursion-audit the_recursion_audit
 fi
 
-echo "== the test programs are built (tools/par-tests/par_tests.py build); the long steps run in the background and are reported further down"
+step "the test programs are built (tools/par-tests/par_tests.py build); the long steps run in the background and are reported further down"
 # Every target of the packages in scope but those that --landing leaves out, so that a test file added
 # tomorrow runs without anyone listing it. An entry of LANDING_SKIP that names no test target (renamed,
 # removed) fails here rather than quietly skipping nothing.
 SKIPS=()
 for s in "${APPLIES[@]}"; do SKIPS+=(--skip "$s"); done
-python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" "${SKIPS[@]}" -- "${SCOPE[@]}"
+python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" --times "$TIMES" "${SKIPS[@]}" -- "${SCOPE[@]}"
 if [[ -z "$PART" || "$PART" == 1 ]]; then join sources; fi
 lane tests the_tests
 if [[ -n "$PART" && "$PART" != 1 ]]; then
@@ -450,7 +482,7 @@ case "$HAS_LIB" in
     ;;
 esac
 
-echo "== antt-appendvec, antt-judge's raw.rs and the proved kernel's heaps (unsafe code that verdicts rest on) are unchanged since Miri last passed them (miri-checked in each crate; docs/parallelism.md 'Tested how')"
+step "antt-appendvec, antt-judge's raw.rs and the proved kernel's heaps (unsafe code that verdicts rest on) are unchanged since Miri last passed them (miri-checked in each crate; docs/parallelism.md 'Tested how')"
 # Miri is not run here: it needs the toolchain's rust-src component, and with that present rustc
 # embeds other source paths in every crate it builds — not something to add to a toolchain whose
 # binaries are timed. So the gate holds the crate to the state Miri last passed: miri.sh, run
@@ -476,7 +508,7 @@ for crate in crates/antt-appendvec kernels/judge kernels/proved; do
   echo "   ok — $(sed -n 2p "$crate/miri-checked")"
 done
 
-echo "== antt-terms links antt-appendvec, and libc beneath it for mmap, and nothing else"
+step "antt-terms links antt-appendvec, and libc beneath it for mmap, and nothing else"
 # Normal and build edges at ANY depth: what is compiled into, or generates, the crate that admits items —
 # antt-appendvec (the arena's storage, the only unsafe code that it depends on) and, through it,
 # libc (the calls crates/antt-appendvec/src/reserve.rs makes) are the recorded exceptions;
@@ -491,7 +523,7 @@ if [[ "$KDEPS" != "antt-appendvec antt-terms libc " ]]; then
 fi
 echo "   ok"
 
-echo "== antt-judge links no other crate of antt, and keeps no global state (docs/kernel/judge.md)"
+step "antt-judge links no other crate of antt, and keeps no global state (docs/kernel/judge.md)"
 JDEPS=$(cargo tree -p antt-judge -e normal,build --depth 1 --prefix none --target all | awk 'NF { print $1 }' | sort -u | tr '\n' ' ')
 if [[ "$JDEPS" != "antt-judge libc num-bigint " ]]; then
   echo "kernels/judge MAY DEPEND ON libc AND num-bigint ALONE, so that it shares no code with the kernels that it is compared with. Found: $JDEPS"
@@ -503,7 +535,7 @@ if grep -RnE '(^|[^'"'"'[:alnum:]_])static[[:space:]]+(mut[[:space:]]+)?[A-Z_]+[
 fi
 echo "   ok"
 
-echo "== the proved kernel links no other crate of antt, and keeps two global values, both of the process (docs/kernel/proved.md)"
+step "the proved kernel links no other crate of antt, and keeps two global values, both of the process (docs/kernel/proved.md)"
 PDEPS=$(cargo tree -p antt-proved -e normal,build --depth 2 --no-dedupe --prefix none --target all | awk 'NF { print $1 }' | LC_ALL=C sort -u | tr '\n' ' ')
 if [[ "$PDEPS" != "antt-proved antt-proved-kernel antt-proved-store antt-proved-wide num-bigint " ]]; then
   echo "THE FOUR CRATES IN kernels/proved MAY DEPEND ON ONE ANOTHER AND ON num-bigint ALONE, since the proof trusts whatever they link. Found: $PDEPS"
@@ -516,7 +548,7 @@ if [[ "$STATICS" != "pub(super) static MOVES: [bool; 256] static HEAPS: AtomicUs
 fi
 echo "   ok"
 
-echo "== antt-bytes, antt-formats and the elaborator's four crates link what their page says, and keep no global state (docs/elaborator/crates.md)"
+step "antt-bytes, antt-formats and the elaborator's four crates link what their page says, and keep no global state (docs/elaborator/crates.md)"
 while read -r crate may; do
   DEPS=$(cargo tree -p "$crate" -e normal,build --depth 1 --prefix none --target all | awk 'NR > 1 && NF { print $1 }' | LC_ALL=C sort -u | paste -sd ' ')
   if [[ "$DEPS" != "$may" ]]; then
@@ -537,7 +569,7 @@ antt-values libc num-bigint
 CRATES
 echo "   ok"
 
-echo "== no address is taken without a reason"
+step "no address is taken without a reason"
 # (freed memory is used again, so a table that outlives what it points at finds another thing, in some runs; raw.rs holds the unsafe code)
 mapfile -t KERNELS < <(find kernels -type d -name src)
 TAKEN=$(grep -RnE -B1 --include='*.rs' 'as_ptr\(|\.addr\(\)|ptr::from_(ref|mut)|\*(const|mut) ' "${KERNELS[@]}" crates/antt-{matches,refiner,tactics,tree,values}/src)
@@ -549,7 +581,7 @@ if [[ -n "$UNEXPLAINED" ]]; then
 fi
 echo "   ok"
 
-echo "== antt-core links no elaborator (docs/core-checker.md)"
+step "antt-core links no elaborator (docs/core-checker.md)"
 CORE_DEPS=$(cargo tree -p antt-core -e normal,build --prefix none --target all)
 if grep -E '^antt-(elab|formats|matches|refiner|tactics|tree|values) ' <<<"$CORE_DEPS" || grep -RlE 'antt_(elab|matches|refiner|tactics|tree|values)' crates/antt-core/tests/core crates/antt-core/tests/common; then
   echo "crates/antt-core MAY NOT DEPEND ON THE ELABORATOR, other than in tests/with_elab: it exists so that a verdict need not rest on it (docs/core-checker.md)."
@@ -557,7 +589,7 @@ if grep -E '^antt-(elab|formats|matches|refiner|tactics|tree|values) ' <<<"$CORE
 fi
 echo "   ok"
 
-echo "== each library and program forbids unsafe code, but for six"
+step "each library and program forbids unsafe code, but for six"
 MAY="crates/antt-appendvec/src/lib.rs kernels/judge/src/lib.rs crates/antt-process-sys/src/lib.rs crates/antt-values/src/lib.rs kernels/proved/src/lib.rs kernels/proved/store/src/lib.rs "
 FORBID='^#!\[forbid(unsafe_code)\]$'
 MAY=$(xargs -n 1 <<<"$MAY" | LC_ALL=C sort | tr '\n' ' ')
@@ -593,7 +625,7 @@ if [[ "$FOUND" != "kernels/proved/src/lib.rs:2 kernels/proved/store/src/life.rs:
 fi
 echo "   ok"
 
-echo "== dependency allowlist (Cargo.toml [workspace.dependencies] — additions are recorded decisions)"
+step "dependency allowlist (Cargo.toml [workspace.dependencies] — additions are recorded decisions)"
 # Direct dependencies (--depth 1) of every member, all edge kinds. Members and the keys of the
 # root [workspace.dependencies] table pass; anything else fails. The table is read from
 # Cargo.toml itself so there is no second list to keep in sync. --no-dedupe is load-bearing:
@@ -618,7 +650,7 @@ if [[ -n "$VIOLATIONS" ]]; then
 fi
 echo "   ok"
 
-echo "== trusted admission is granted in three places (antt-terms trust.rs: under crates/ only antt-elab's cache_grant and session/kernel.rs, and antt-core's lib.rs, make the grant)"
+step "trusted admission is granted in three places (antt-terms trust.rs: under crates/ only antt-elab's cache_grant and session/kernel.rs, and antt-core's lib.rs, make the grant)"
 # TrustedAdmission::granted_by_the_user() is the leave to put UNCHECKED items into a session
 # (what antt check takes from its cache; docs/packaging.md §4.3a). Under crates/, tests aside, it is
 # made in cache_grant of crates/antt-elab/src/artifact.rs, and in session/kernel.rs and antt-core's lib.rs to put a kernel behind a session; a fourth call site there
@@ -634,7 +666,7 @@ if [[ $(printf '%s\n' "$GRANTS" | cut -d: -f1 | sort | tr '\n' ' ') != "crates/a
 fi
 echo "   ok"
 
-echo "== orphan modules (a src/*.rs file that no 'mod' declares is silently not compiled)"
+step "orphan modules (a src/*.rs file that no 'mod' declares is silently not compiled)"
 # For each src/**/X.rs under crates/ and kernels/ other than lib/main/mod and src/bin/*: some candidate parent
 # — lib.rs, main.rs or mod.rs in the same directory, or <dir>.rs beside the directory (the
 # non-mod.rs layout), or a file there that lib.rs takes by #[path] — must declare 'mod X;', or take the file in by include!. An undeclared file compiles to nothing and its
@@ -655,20 +687,20 @@ done < <(find crates kernels -path '*/src/*' -name '*.rs' -print0)
 [[ $fail -eq 0 ]] || exit 1
 echo "   ok"
 
-echo "== the generators below join broken lines rightly (tools/unbroken/unbroken.py --cases)"
+step "the generators below join broken lines rightly (tools/unbroken/unbroken.py --cases)"
 python3 tools/unbroken/unbroken.py --cases
 
-echo "== lib/native's Laws.antt and Nat.antt are the tool's output (tools/carry-nat/carry_nat.py --check)"
+step "lib/native's Laws.antt and Nat.antt are the tool's output (tools/carry-nat/carry_nat.py --check)"
 # Both are written whole from the signatures of lib/src/Nat.antt (tools/carry-nat/README.md).
 # The tool names the file that differs from what it would write.
 python3 tools/carry-nat/carry_nat.py --check
 
-echo "== lib/native-text's TextLaws.antt and TextLemmas.antt are the tool's output (tools/carry-text/carry_text.py --check)"
+step "lib/native-text's TextLaws.antt and TextLemmas.antt are the tool's output (tools/carry-text/carry_text.py --check)"
 # Both are written whole from the signatures of lib/src/List.antt (tools/carry-text/README.md).
 # The tool names the file that differs from what it would write.
 python3 tools/carry-text/carry_text.py --check
 
-echo "== the table of invisible characters is the tool's output (tools/invisible-characters/invisible_characters.py --check)"
+step "the table of invisible characters is the tool's output (tools/invisible-characters/invisible_characters.py --check)"
 # crates/antt-text/src/invisible_table.rs is generated from the Unicode data named in
 # tools/invisible-characters/README.md. The tool says what to do if the table was edited by hand,
 # or if this machine's Python carries another Unicode version.
@@ -677,7 +709,7 @@ echo "   ok"
 
 join recursion-audit
 
-echo "== private names in public signatures (tools/private-exposure; warn-only)"
+step "private names in public signatures (tools/private-exposure; warn-only)"
 # Why it matters and how it counts: the tool's docstring. Warn-only: what it finds never fails the
 # gate (--strict is for after the ports are cleaned up); the self-test, and a crash of the tool, do
 # fail it, being about the tool rather than the tree. The table lists the modules where a law
@@ -685,7 +717,7 @@ echo "== private names in public signatures (tools/private-exposure; warn-only)"
 python3 tools/private-exposure/private_exposure.py --self-test
 python3 tools/private-exposure/private_exposure.py lib/src port/seplogic/src port/collections/src
 
-echo "== the tool that mends private names in public types (tools/shown-private): its self-test"
+step "the tool that mends private names in public types (tools/shown-private): its self-test"
 python3 tools/shown-private/migrate.py --self-test
 
 join tests

@@ -639,6 +639,16 @@ jobs:
           (cd antt && rustup toolchain install)
           tools/ci/measure.py antt antt/devloop.sh ${{ matrix.part != 'all' && format('--part={0}', matrix.part) || '' }}
 
+      # The end of that step's log names the slowest. This has all: each step, build, test program and single test.
+      - name: Keep where the time went
+        if: ${{ always() && steps.gate.outputs.needed }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-times-${{ matrix.part }}
+          path: ~/.cache/antt-devloop/*/times.tsv
+          overwrite: true
+          retention-days: 30
+
   model:
     if: ${{ !inputs.targets && !inputs.checked_by }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
