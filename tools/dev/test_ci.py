@@ -2258,26 +2258,50 @@ esac
         self.assertEqual([file.name for file in scripts if not os.access(file, os.X_OK)], [])
         self.assertIn(CI / "before_a_merge.py", scripts)
 
-    def test_the_last_job_adds_up_what_the_parts_of_antts_gate_ran(self):
-        text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        gate, last = (re.split(r"\n\n  \b", text.partition(f"\n  {job}:\n")[2])[0] for job in ("antt", "all-tests"))
-        self.assertIn("          name: antt-gate-${{ matrix.part }}\n", gate)
-        self.assertIn("            ~/.cache/antt-devloop/*/account.json\n", gate)
-        self.assertIn("    outputs:\n      needed: ${{ steps.gate.outputs.needed }}\n", gate)
-        steps = [step for step in last.split("\n      - ") if "gate" in step]
-        self.assertEqual(len(steps), 2)
-        for step, does in zip(steps, ("pattern: antt-gate-*\n", "par_tests.py account gate/*/account.json")):
-            self.assertIn("\n        if: ${{ needs.antt.outputs.needed && !inputs.machine }}\n", step)
+    def test_the_last_job_adds_up_what_the_machines_of_antts_gate_ran(self):
+        folder = CI.parents[1] / ".github/workflows"
+        gate, text = ((folder / name).read_text(encoding="utf-8") for name in ("antt.yml", "tests.yml"))
+        # On GitHub's machines each of the three keeps its account, and a large machine keeps the one of all.
+        self.assertEqual(re.findall(r"\n          name: (antt-gate-.*)", gate), ["antt-gate-all", "antt-gate-${{ matrix.part }}"])
+        self.assertEqual(gate.count("~/.cache/antt-devloop/*/account.json\n"), 2)
+        last = text.partition("\n  all-tests:\n")[2]
+        asks, gets, adds_up = steps = [step for step in last.split("\n      - ") if "gate" in step]
+        self.assertEqual(sorted(steps, key=last.index), steps)
+        # The first step asks in each run. If it had a condition, the gate could be left out and nobody would notice.
+        self.assertNotIn("\n        if: ", asks)
+        self.assertIn('run: tools/ci/antt-gate "$MAIN" "$SAID"\n', asks)
+        for name, output in (("MAIN", "main"), ("SAID", "needed")):
+            self.assertIn(f"\n          {name}: ${{{{ needs.antt.outputs.{output} }}}}\n", asks)
+        for step, does in (gets, "pattern: antt-gate-*\n"), (adds_up, 'par_tests.py account "${accounts[@]}"'):
+            self.assertIn("\n        if: ${{ steps.gate.outputs.needed }}\n", step)
             self.assertIn(does, step)
+        script = textwrap.dedent(adds_up.partition("        run: |\n")[2].partition("\n\n")[0])
+        account = {"all": {"": [1, hashlib.sha256(b'["a"]').hexdigest()]}, "here": {"": ["a"]}, "share": [1, 1]}
+        with tempfile.TemporaryDirectory() as at:
+            (Path(at) / "antt").symlink_to(CI.parents[1] / "antt")
+            for files, status in (
+                ([], 1),
+                (["account.json"], 0),
+                (["1/account.json"], 0),
+                (["1/account.json", "2/account.json"], 1),
+            ):
+                shutil.rmtree(Path(at, "gate"), ignore_errors=True)
+                Path(at, "gate").mkdir()
+                for file in files:
+                    Path(at, "gate", file).parent.mkdir(exist_ok=True)
+                    Path(at, "gate", file).write_text(json.dumps(account))
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, capture_output=True, text=True)
+                self.assertEqual(done.returncode, status, (files, done.stdout, done.stderr))
 
-    def test_antts_gate_runs_again_once_main_has_the_commit(self):
-        """./dev merge moves main to a commit whose run still goes, and a job of it may start again after that."""
-        workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        step = workflow.partition("        id: gate\n        run: |\n")[2].partition("\n\n")[0]
+    def test_antts_gate_runs_if_what_it_reads_has_changed(self):
+        """./dev merge moves main to a commit whose run still goes, and a job of it may start again after that. The last job
+        asks again whether the gate had to run, and is red if it had to and didn't."""
+        workflow = ".github/workflows/tests.yml"
+        text = (CI.parents[1] / workflow).read_text(encoding="utf-8")
+        call = re.search(r"\n  antt:\n(    .*\n)+\n", text)[0]
+        self.assertIn("\n    uses: ./.github/workflows/antt.yml\n", call)
         with tempfile.TemporaryDirectory() as folder:
-            script, output = Path(folder) / "gate.sh", Path(folder) / "output"
-            script.write_text(textwrap.dedent(step), encoding="utf-8")
-            root = Path(folder) / "repository"
+            output, root = Path(folder) / "output", Path(folder) / "repository"
             root.mkdir()
 
             def git(*words):
@@ -2285,39 +2309,68 @@ esac
                 command = ["git", *names, *words]
                 return subprocess.run(command, cwd=root, check=True, capture_output=True, text=True).stdout.strip()
 
-            def commit(file):
+            def commit(file, content=None):
                 (root / file).parent.mkdir(parents=True, exist_ok=True)
-                (root / file).write_text((root / file).read_text() + "x" if (root / file).exists() else "")
+                before = (root / file).read_text() if (root / file).exists() else ""
+                (root / file).write_text(before + "x" if content is None else content)
                 git("add", ".")
                 git("commit", "--quiet", "--message", "a")
                 return git("rev-parse", "HEAD")
 
-            git("init", "--quiet", "--initial-branch=work")
-            for file in (
-                "antt/a",
-                "rattle/a",
-                "tools/ci/make-room",
-                "tools/ci/measure.py",
-                "tools/ci/ledger.py",
-                ".github/workflows/tests.yml",
-            ):
-                first = commit(file)
-            changed = commit("antt/a")
-            later = commit("rattle/a")
-            for main, head, name, needed in (
-                (first, changed, "work", True),
-                (changed, later, "work", False),  # AnTT is main's
-                (changed, changed, "work", True),  # after the merge, or on a branch that has nothing new
-                (later, changed, "work", True),  # and main went on
-                (later, later, "main", True),
-            ):
+            def ask(main, head, *words, name="work", kind="branch"):
+                """The script's status and what it wrote, with main and the checkout at these commits."""
                 git("update-ref", "refs/remotes/origin/main", main)
                 git("checkout", "--quiet", "--detach", head)
                 output.write_text("")
-                environment = {"PATH": os.environ["PATH"], "GITHUB_REF_NAME": name, "GITHUB_REF_TYPE": "branch"}
+                environment = {"PATH": os.environ["PATH"], "GITHUB_REF_NAME": name, "GITHUB_REF_TYPE": kind}
                 environment["GITHUB_OUTPUT"] = str(output)
-                subprocess.run(["bash", "-eo", "pipefail", str(script)], cwd=root, check=True, env=environment)
-                self.assertEqual(output.read_text(), "needed=true\n" if needed else "", (main, head, name))
+                done = subprocess.run([CI / "antt-gate", *words], cwd=root, env=environment, capture_output=True, text=True)
+                return done.returncode, dict(line.split("=") for line in output.read_text().splitlines())
+
+            git("init", "--quiet", "--initial-branch=work")
+            commit(workflow, text)
+            first = commit("antt/a")
+            changed = commit("antt/a")
+            later = commit("rattle/a")
+            for main, head, name, kind, needed in (
+                (first, changed, "work", "branch", True),
+                (changed, later, "work", "branch", False),  # AnTT is main's
+                (changed, changed, "work", "branch", True),  # after the merge, or on a branch that has nothing new
+                (later, changed, "work", "branch", True),  # and main went on
+                (later, later, "main", "branch", True),
+                (changed, later, "main", "branch", True),  # and main has moved meanwhile
+                (changed, later, "v1", "tag", True),
+            ):
+                with self.subTest(main=main, head=head, name=name):
+                    ran = {"needed": "true" if needed else "", "main": main}
+                    self.assertEqual(ask(main, head, name=name, kind=kind), (0, ran))
+                    self.assertEqual(ask(main, head, main, ran["needed"], name=name, kind=kind), (0, ran))
+                    # The fault: the gate didn't run, whatever it had to.
+                    status, _ = ask(main, head, main, "", name=name, kind=kind)
+                    self.assertEqual(status, int(needed))
+            # A gate that wasn't needed stays so if main gets this commit before the last job asks, and one that says nothing of
+            # main, or names a commit that main never had, is no answer.
+            self.assertEqual(ask(later, later, changed, ""), (0, {"needed": "", "main": changed}))
+            self.assertEqual(ask(first, changed, "", "")[0], 1)
+            self.assertEqual(ask(first, changed, "", "true")[0], 1)
+            self.assertEqual(ask(first, changed, changed, "")[0], 1)
+            self.assertEqual(ask(first, changed, first)[0], 1)
+            # Each thing that it reads, and what it doesn't.
+            for file, needed in (
+                *((f"tools/ci/{name}", True) for name in ("antt-gate", "ledger.py", "make-room", "measure.py")),
+                (".github/workflows/antt.yml", True),
+                (".cargo/config.toml", True),
+                ("Cargo.toml", True),
+                ("tools/ci/tests.py", False),
+                ("tools/antt/a", False),
+                (workflow, False),
+            ):
+                with self.subTest(file):
+                    git("checkout", "--quiet", "--detach", later)
+                    self.assertEqual(ask(later, commit(file))[1]["needed"], "true" if needed else "")
+            for content in (text.replace(call, call.replace("inputs.machine", "''")), text.replace(call, "\n"), "jobs:\n"):
+                git("checkout", "--quiet", "--detach", later)
+                self.assertEqual(ask(later, commit(workflow, content))[1]["needed"], "true")
 
     def test_the_reference_checks_share_nothing_but_the_completed_antt(self):
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
@@ -2345,9 +2398,11 @@ esac
     def test_a_large_machine_runs_all_tests_in_one_bazel(self):
         root = CI.parents[1]
         jobs = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  compiler:\n")[2]
-        self.assertEqual(re.findall(r"part: .*inputs\.machine && '(.*?)'", jobs), ["[1]", '["all"]'])
+        gate = (root / ".github/workflows/antt.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"part: .*inputs\.machine && '(.*?)'", jobs + gate), ["[1]", '["all"]'])
         # Each takes a runner of its own, and with too few of them the run would wait for hours.
-        self.assertEqual(jobs.count("    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}\n"), 4)
+        self.assertEqual((jobs + gate).count("    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}\n"), 4)
+        self.assertIn("\n    with:\n      machine: ${{ inputs.machine }}\n", jobs)
         self.assertIn("has four jobs\n", (CI / "own-machine").read_text(encoding="utf-8"))
         # One Bazel would run those with this tag one by one, once all others have ended. What a test reserves can keep it alone
         # on a small machine: Bazel gives two thirds of the memory, there 10.7 GB, and starts one that wants more by itself.
@@ -2399,6 +2454,11 @@ esac
             for one in any_of:
                 taken = {name for name in names if fnmatch.fnmatch(name, one)}
                 self.assertTrue(taken and taken <= set(allowed), f"{workflow} takes {taken} by {one} in {pattern}")
+        # tests.yml calls one too, whose files have names that none of its own begins like.
+        own = (folder / "tests.yml").read_text(encoding="utf-8")
+        self.assertEqual(set(said("antt.yml", "download", "name|pattern")), {"antt-programs"})
+        self.assertEqual([name for name in said("antt.yml", "upload", "name") if not re.match("(costs-)?antt-", name)], [])
+        self.assertEqual(re.findall(r"\n          name: (?:costs-)?antt-.*", own), [])
 
     def test_the_release_parts_only_need_their_own_rust_targets(self):
         text = (CI / "pack-release").read_text(encoding="utf-8")

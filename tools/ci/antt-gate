@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# antt-gate              says whether AnTT's own gate, .github/workflows/antt.yml, has to run for the commit that is checked out:
+#                        it writes `needed=true` or `needed=`, and as `main` the commit of main that it compared with
+# antt-gate MAIN SAID    asks again, of that same commit of main, and fails if the gate had to run and SAID isn't `true`
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+#
+# The gate asks before its machines start. The last job of tests.yml asks again, since it alone says that all is green: a gate
+# that didn't run looks like one that wasn't needed. Main may have moved meanwhile, so it compares with the commit that the gate
+# had. The checkout needs main's history and its own.
+
+set -euo pipefail
+
+# All that the gate's outcome depends on. Of tests.yml that is only the job that calls it.
+reads=(.cargo Cargo.toml antt tools/ci/{antt-gate,ledger.py,make-room,measure.py} .github/workflows/antt.yml)
+call() { git show "$1:.github/workflows/tests.yml" | sed -n '/^  antt:$/,/^$/p'; }
+
+if [ $# = 0 ]; then
+  main=$(git rev-parse origin/main)
+elif [ $# = 2 ] && [[ $1 =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$1" origin/main; then
+  main=$1
+else
+  echo "error: AnTT's gate didn't say which commit of main it compared with, but '${1:-}'. So nothing shows whether it had to run"
+  exit 1
+fi
+
+# A release's evidence comes from main or from a tag, and there nothing is left out. Nor is it once main has this commit, as when
+# a job is started again after the merge: main's gate is then this one.
+needed=true
+if [ "$GITHUB_REF_NAME" != main ] && [ "$GITHUB_REF_TYPE" != tag ] && ! git merge-base --is-ancestor HEAD "$main"; then
+  here=$(call HEAD) there=$(call "$main")
+  if [ "$here" ] && [ "$here" = "$there" ] && git diff --quiet "$main" HEAD -- "${reads[@]}"; then needed=; fi
+fi
+
+if [ "$needed" ]; then
+  echo "AnTT's gate has to run: what it reads isn't as in ${main:0:9} of main, or this is main or a tag"
+else
+  echo "AnTT's gate needn't run: all that it reads is as in ${main:0:9} of main"
+fi
+if [ $# = 2 ] && [ "$needed" ] && [ "$2" != true ]; then
+  echo "error: it didn't run. It said '$2' when it was asked whether it had to"
+  exit 1
+fi
+printf '%s\n' "needed=$needed" "main=$main" >> "$GITHUB_OUTPUT"
