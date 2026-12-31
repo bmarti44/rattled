@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an interface gives the hash that it states.
 
 //! What a check exports: its exported libraries, without opaque bodies, and what they mention of the
 //! others, but for those that later checks share.
@@ -31,6 +32,7 @@ use antt_elab::session::Archive;
 use antt_elab::session::FileBelow;
 use antt_elab::session::Lent;
 use antt_text::checksum::Xxh64;
+use antt_text::hash::Digest;
 use antt_text::hash::Sha256;
 use antt_text::show::first_name;
 
@@ -293,6 +295,11 @@ enum Body {
 }
 
 impl Interface {
+    /// The SHA-256 that ends it. Its checksums tie that to the rest, but nobody has compared it.
+    pub(crate) fn stated_hash(&self) -> Digest {
+        Digest(self.head.hash)
+    }
+
     pub(crate) fn parts(&self) -> impl Iterator<Item = (String, Part<'_>)> {
         let places = self.head.places.iter();
         places.map(|(module, at)| (module.clone(), Part::PassedOn(self, at.clone())))

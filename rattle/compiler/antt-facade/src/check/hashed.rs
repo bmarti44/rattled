@@ -24,7 +24,7 @@ use antt_text::show::Mounts;
 use crate::check::question::folder::Folder;
 
 /// A library's files, one after another.
-#[derive(PartialEq)]
+#[derive(Hash, PartialEq)]
 pub(crate) struct Texts {
     all: String,
     modules: BTreeMap<String, Range<usize>>,
@@ -62,7 +62,7 @@ pub(crate) struct Hashed {
     /// The caches of earlier checks that antt reads by the list in each, and not as folders.
     pub(crate) caches: BTreeMap<PathBuf, Arc<Folder>>,
     /// The first module whose file has changed. antt may go on without one, so this fails the check.
-    changed: Arc<OnceLock<String>>,
+    pub(super) changed: Arc<OnceLock<String>>,
 }
 
 impl Hashed {

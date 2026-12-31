@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a panic, a full memory or a refused thread ends the process with an error, and
-// a check that is under way can be watched.
+// Changed by the Rattled project: a panic, a full memory, a refused thread or two different answers end the process with an
+// error, and a check that is under way can be watched.
 
 //! Runs antt on threads that have a large stack. Those of its parser stay until a check begins, since starting
 //! one costs more than parsing most texts does.
@@ -106,7 +106,7 @@ fn end_without_thread(why: &std::io::Error) -> ! {
     ))
 }
 
-fn end(message: &str) -> ! {
+pub(crate) fn end(message: &str) -> ! {
     // Nobody is left to tell if this fails.
     _ = writeln!(std::io::stderr(), "error: {message}");
     antt_process_sys::exit_now(1)
