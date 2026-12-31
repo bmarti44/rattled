@@ -65,14 +65,17 @@ finished() {
   recent "$with" && touch build/taken
 }
 
-# earlier_image: takes the image that an earlier run made from just this, with what that was, and nothing else of that run.
+# earlier_image: takes the image that an earlier run made from just this, also by the wide hash, with what that was, and nothing
+# else of that run. The AnTT that this job has goes beside it, since a later run looks for both under this name.
 earlier_image() {
   local files=(image inputs wide antt.shims rattle.imports)
   rm -rf build/earlier
   mkdir build/earlier
   "$tools/earlier.py" "parts-$(< build/inputs)" build/earlier "${files[@]}" || return
+  cmp build/earlier/wide build/wide || return
   rm -rf build/kept
   mv build/earlier build/kept
+  cp build/cargo/release/antt build/kept
 }
 
 # The checksum is uploaded last, so a compiler that has one is complete.

@@ -238,6 +238,7 @@ class Image(unittest.TestCase):
                     cases[f"{mode}: {[*change]}"] = change, mode, None, "antt", None
             cases["finished: a source, as in an earlier run"] = facade, "finished", "same", "antt", None
             cases["finished: it was made from something else"] = facade, "finished", "other", "antt image", None
+            cases["finished: a source, and something near it has changed since"] = facade, "finished", "near", "antt image", None
             cases["finished: it lacks a file"] = facade, "finished", "partial", "antt image", None
             cases["compare: a source, as in an earlier run"] = facade, "compare", "same", "antt image", None
             cases["release: a source, as in an earlier run"] = facade, "release", "same", "antt image", None
@@ -270,13 +271,14 @@ class Image(unittest.TestCase):
                     if fault:
                         continue
                     kept = checkout / "rattle/build/kept"
-                    taken = mode == "finished" and earlier == "same"
                     if mode in ("trial", "finished"):  # a later run finds it under the first hash
                         self.assertEqual((kept / "inputs").read_text().strip(), key(checkout, "image"))
-                        # The second is that of the commit that the image was made from.
-                        self.assertEqual((kept / "wide").read_text(), now if "image" in builds or taken else first)
+                        # The second is that of the commit that the image was made from, and the program goes with it.
+                        own = "image" in builds or (mode == "finished" and earlier == "same")
+                        self.assertEqual((kept / "wide").read_text(), now if own else first)
+                        self.assertEqual((kept / "antt").read_text().split()[0], "fresh" if own else "published")
                     self.assertFalse([it for it in kept.iterdir() if "poison" in it.read_text()])
-                    self.assertEqual((kept / "antt").exists(), not taken)
+                    self.assertTrue((kept / "antt").exists())
 
     def get_compiler(self, folder, change, mode, earlier):
         checkout, release, bin, tools = (folder / it for it in ("checkout", "release", "bin", "tools"))
@@ -321,6 +323,8 @@ class Image(unittest.TestCase):
         left = {**parts(), "antt": "poison", "antt.shims": "shims\n", "rattle.imports": "imports\n", "x": "poison"}
         if earlier == "other":
             left["rattle.imports"] = "others\n"
+        if earlier == "near":
+            left["wide"] = "0" * 16 + "\n"
         if earlier == "partial":
             del left["wide"]
         with zipfile.ZipFile(folder / "7.zip", "w") as packed:
@@ -328,7 +332,11 @@ class Image(unittest.TestCase):
                 packed.writestr(name, text)
         digest = f"sha256:{hashlib.sha256((folder / '7.zip').read_bytes()).hexdigest()}"
         run = {"head_repository_id": 1, "repository_id": 1, "id": 70}
-        found = [{"id": 7, "digest": digest, "expired": False, "workflow_run": run}] if earlier not in (None, "recipe", "others") else []
+        found = (
+            [{"id": 7, "digest": digest, "expired": False, "workflow_run": run}]
+            if earlier not in (None, "recipe", "others")
+            else []
+        )
         (folder / "list").write_text(json.dumps({"artifacts": found}))
         (bin / "gh").write_text(f"""#!/bin/bash
 case "$1 $2" in
