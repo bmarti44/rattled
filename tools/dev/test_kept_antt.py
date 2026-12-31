@@ -216,6 +216,7 @@ class KeptAntt(unittest.TestCase):
             "no record": again(lambda members: [it for it in members if "action_cache.blaze" not in it[0].name]),
             "a proof beside them": more(f"{kept_antt.OUTPUTS}/k8-fastbuild/bin/library/core/core.theorem"),
             "a file elsewhere": more("../../x"),
+            "a name that would be a command of GitHub's": more("x\n::error::x"),
             "a folder in place of a file": kind(LIBRARY, tarfile.DIRTYPE),
             "a link in place of a file": kind(LIBRARY, tarfile.SYMTYPE),
             "a longer list with its file": longer_list,
@@ -228,6 +229,7 @@ class KeptAntt(unittest.TestCase):
                 said, _, failed = self.job(name, "take", files)
                 self.assertIsNone(failed)
                 self.assertIn("This job compiles AnTT itself", said)
+                self.assertNotIn("\n::", said)
                 self.assertIn("the same bytes in all 4 files", said)
                 self.assertEqual(self.asked(name).count("build"), 1)
                 self.assertEqual(self.tree(name), BUILT)
