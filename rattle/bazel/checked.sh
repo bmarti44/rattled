@@ -65,12 +65,14 @@ bin+=${repository:+/external/$repository}
 mapfile -t results < "$outputs"
 results=("${results[@]#"$bin/"}")
 
-# has_only_files ENTRY: only files and folders, with names that stay below the folder that they are unpacked in.
+# has_only_files ENTRY: only files and folders, with names that stay below the folder that they are unpacked in, and one hash.
+# An entry can be large, so this lists it once. A line that it can't read counts as a link. Owners are shown as numbers, since
+# a name could look like the columns after it.
 has_only_files() {
-  local members names
-  members=$(tar "${reading[@]}" -tvf "$1") || refuse "$1 is damaged"
-  names=$(tar "${reading[@]}" --absolute-names -tf "$1") || refuse "$1 is damaged"
-  ! grep -q '^[^-d]' <<< "$members" && ! grep -qE '^/|(^|/)\.\.(/|$)' <<< "$names"
+  local members columns='^[-d][^ ]{9} +[0-9]+/[0-9]+ +[0-9]+ [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} '
+  members=$(tar "${reading[@]}" --numeric-owner --absolute-names -tvf "$1") || refuse "$1 is damaged"
+  [ "$(grep -cE "${columns}key\$" <<< "$members")" = 1 ] || refuse "$1 is damaged"
+  ! grep -qvE "$columns" <<< "$members" && ! grep -qE "$columns(/|(.*/)?\.\.(/|\$))" <<< "$members"
 }
 
 # refuse MESSAGE
@@ -82,12 +84,12 @@ refuse() {
 # take ENTRY: runs in a subshell, since a refusal ends it.
 take() (
   has_only_files "$1" || refuse "$1 has a link, a special file or a name that leaves its folder"
-  [ "$(tar "${reading[@]}" -xOf "$1" key)" = "$key" ] || refuse "$1 is damaged"
-  # What was unpacked is checked again, before it gets its place.
+  # What was unpacked is checked again, and whose it is, before it gets its place.
   taken=$(mktemp -d -p "$bin")
   trap 'rm -rf "$taken"' EXIT
-  tar "${reading[@]}" --no-same-owner --no-same-permissions -mxf "$1" -C "$taken" "${results[@]}" || refuse "$1 is damaged"
+  tar "${reading[@]}" --no-same-owner --no-same-permissions -mxf "$1" -C "$taken" "${results[@]}" key || refuse "$1 is damaged"
   [ -z "$(find "$taken" ! -type d ! \( -type f -links 1 \))" ] || refuse "$1 hides a link or a special file"
+  [ "$(< "$taken/key")" = "$key" ] || refuse "$1 is damaged"
   for result in "${results[@]}"; do
     rm -rf "${bin:?}/$result" && mv "$taken/$result" "$bin/$result" || exit 2
   done

@@ -90,6 +90,34 @@ planted --transform "s|^|$PWD/escaped/|" new
 planted --transform 's|^link|out/link|S' --transform 's|^new|out/link/escaped|' link new
 planted --transform 's|^|out/|' new hard
 planted --transform 's|^/dev|out|' /dev/null
+planted --transform 's|^new|../new|' new
+planted --transform 's|^new|out/..|' new
+
+# A listing shows the owner before the name. This owner is called like the columns between them, so a name could seem harmless.
+owner='0/0 1 1970-01-01 00:00 x'
+tar --format=ustar --absolute-names --transform 's|^|/|' -cf forged new
+put() { dd of=forged bs=1 seek="$1" conv=notrunc status=none; }
+printf %s "$owner" | put 265
+printf '%8s' '' | put 148
+printf '%06o\0 ' "$(head -c 512 forged | od -An -v -tu1 | awk '{ for (i = 1; i <= NF; i++) sum += $i } END { print sum }')" | put 148
+tar --absolute-names -tvf forged | grep -qF " $owner/"
+cp whole "$entry"
+tar -Af "$entry" forged
+refuses 'a link' take false step
+[ ! -e bin/out ]
+
+# An entry has one hash, and that is a file. Of two hashes only the last would be unpacked.
+mkdir same linked
+basename "$entry" .tar > same/key
+ln -s ../same/key linked/key
+cp whole "$entry"
+tar -rf "$entry" -C same key
+refuses damaged take false step
+makes_again damaged step
+cp whole "$entry"
+tar --delete -f "$entry" key
+tar -rf "$entry" -C linked key
+refuses damaged take false step
 
 # What was unpacked is checked too. This stand-in leaves a link there.
 tar() {

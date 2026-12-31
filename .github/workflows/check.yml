@@ -50,7 +50,11 @@ jobs:
           read+=(rattle/{compiler/resolve,compiler/base/memo,library/core,tests/library/whole}/BUILD.bazel)
           git diff --quiet origin/main...HEAD -- "${read[@]}" || python3 -B tools/dev/check_kept.py
 
-      # Bazel runs it too, but only in a full run. A Mac lacks the tools for it.
+      # Bazel runs this one and the next too, but only in a full run. A Mac lacks the tools for them.
+      - name: Test how a proof step packs its files and takes them again
+        working-directory: rattle
+        run: git diff --quiet origin/main...HEAD -- {bazel,tests/config}/checked.sh || bash tests/config/checked.sh
+
       - name: Test that no spec names a module of a crate's lemmas/, if something in rattle/ changes
         working-directory: rattle
         run: git diff --quiet origin/main...HEAD -- . || bash compiler/lemmas_test.sh
