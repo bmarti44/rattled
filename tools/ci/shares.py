@@ -1,6 +1,6 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""The test jobs of a branch run prove the crates that several of them need twice in all, and hand each other the results.
+"""The test jobs of a branch run prove large crates that several of them need twice or three times in all, and hand them on.
 
     shares.py allowed              in the job before them, says whether this run may
     shares.py prove PART PARTS     proves this part's share, before any test runs on the machine
@@ -9,9 +9,11 @@
     shares.py report PART TESTED   writes steps-PART.json, with the hash of each step that the part made or took
     shares.py compare FOLDER       in the last job, compares the reports of all parts
 
-Two different parts prove each of these crates from scratch, and the others may take either copy. The last job is red unless
-both copies and all that was taken have equal bytes. checked.sh finds a step only under its key, which covers the compiler,
-the command, the environment and every input. A part never takes a step of its own share, and is red if it can't make one.
+Two or three different parts prove each crate in shares.json from scratch, and the others may take any copy. The last job is
+red unless all copies and all that was taken have equal bytes. shares.json has the crates that at least two parts need and
+whose theorem took 10 processor seconds or more. What isn't in it, each part makes itself. checked.sh finds
+a step only under its key, which covers the compiler, the command, the environment and every input. A part never takes a step
+of its own share, and is red if it can't make one.
 
 Only a branch other than main does this, on GitHub's own machines, and only in the first attempt are steps handed over. A part
 that runs again proves its share and reports again, but makes all else itself. main, tags, releases and trials never share.
@@ -327,7 +329,7 @@ def collect(labels, makers, folder, until):
         # An archive may be missing from the list for a moment after its upload has ended. So look once more before leaving.
         hope = any(other in busy and tried[other] < TRIES for label in labels for other in makers[label])
         hopeless = 0 if hope else hopeless + 1
-        if hopeless == 2 or time.monotonic() > until:
+        if not labels or hopeless == 2 or time.monotonic() > until:
             return
         time.sleep(EVERY)
 
@@ -374,6 +376,8 @@ def compare(folder):
     """Look at every report before saying that one is missing, since only a difference leaves the notice."""
     folder = Path(folder)
     makers, taken, errors, reports = {}, [], [], {}
+    if (notice := folder / f"{library.STOP}.txt").is_file():
+        errors.append(f"an earlier attempt found a disagreement, {notice.read_text(encoding='utf-8').strip()}")
     for file in sorted(folder.glob("steps-*.json")):
         try:
             data = json.loads(file.read_text(encoding="utf-8"))

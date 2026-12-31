@@ -219,7 +219,7 @@ All 5,999 target results matched. We combined the file lists of the old jobs in 
 | `resolve`, `typeck`, `library_held`, `cat` | EPYC 7763 | 942 s | 1,602 s | 183 |
 | Group 9 of 18 of `variants_test` | Xeon 6975P-C | 359 s | 823 s | 94 |
 
-The results of the tests and the hashes of the files, including theorems, agreed. Waiting for the first machine would have cost more than either saving. Instead an ordinary branch run can use an earlier copy while part 4 checks the library afresh. [Two jobs in parallel](https://github.com/bmarti44/rattled/actions/runs/52697341791) tried the second row that way. All 23 steps taken matched the fresh ones on both the input key and the hash of the archive. The 94 files agreed again. Those jobs had different processors. The archive omits the standard-library crates' individual `.oantt` files. A [four-job trial](https://github.com/bmarti44/rattled/actions/runs/52705046663) compared all 23 steps that two compiler tests reused with a fresh build. The other two jobs ran `names_test` and part of `variants_test`. Both tests needed those files and made them from scratch, as they do in the full suite.
+The results of the tests and the hashes of the files, including theorems, agreed. Waiting for the first machine would have cost more than either saving. Instead an ordinary branch run could use an earlier copy while part 4 checked the library afresh. It still does if its parts [hand each other nothing](WORKING.md#fast). [Two jobs in parallel](https://github.com/bmarti44/rattled/actions/runs/52697341791) tried the second row that way. All 23 steps taken matched the fresh ones on both the input key and the hash of the archive. The 94 files agreed again. Those jobs had different processors. The archive omits the standard-library crates' individual `.oantt` files. A [four-job trial](https://github.com/bmarti44/rattled/actions/runs/52705046663) compared all 23 steps that two compiler tests reused with a fresh build. The other two jobs ran `names_test` and part of `variants_test`. Both tests needed those files and made them from scratch, as they do in the full suite.
 
 ## Moving a proof job to another machine
 
@@ -256,7 +256,7 @@ These are times for one job, with the same compiler. A change to the compiler le
 
 ## Compiler theorems on x86-64
 
-The [full test](WORKING.md#fast) can save one archive from part 2, which proves the whole compiler. Six parts can take its theorems on an ordinary branch. Each job still runs all its tests. Each step is keyed on the compiler, command and inputs, so changing the compiler itself costs a fresh run.
+The [full test](WORKING.md#fast) can save one archive from part 2, which proves the whole compiler. Four parts can take its theorems on an ordinary branch whose parts [hand each other nothing](WORKING.md#fast). Each job still runs all its tests. Each step is keyed on the compiler, command and inputs, so changing the compiler itself costs a fresh run.
 
 We [made two parts from scratch](https://github.com/bmarti44/rattled/actions/runs/52720686028) and sent their results to other runners. The larger archives were separate for each part and included contracts and types. The smaller one held only selected compiler theorems from part 2. The times below cover running the part and restoring its archive, where applicable. They exclude the queue, compiler setup, upload and final comparisons. Theorem CPU counts only Bazel's theorem actions.
 

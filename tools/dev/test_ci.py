@@ -1642,7 +1642,9 @@ esac
         workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         for name in ("trial", "test", "macos-std", "arm64"):
             job = re.split(r"^  [\w-]+:$", workflow.split(f"\n  {name}:\n")[1], maxsplit=1, flags=re.MULTILINE)[0]
-            self.assertIn("profile-*.gz\n            proofs-*.json.gz", job, name)
+            # The last job unpacks what all numbered parts keep into one folder, so each of them names its own files.
+            part = "${{ matrix.part }}" if name == "test" else "*"
+            self.assertIn(f"profile-{part}.gz\n            proofs-{part}.json.gz", job, name)
 
     def test_profiling_keeps_its_own_proofs(self):
         with tempfile.TemporaryDirectory() as folder:

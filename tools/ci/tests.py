@@ -41,7 +41,7 @@ NAMES = "//tests/verdict:names_test"
 NEED_MODULES = {VARIANTS, NAMES}
 COMMAND, FIRST_PROGRAM, PROGRAMS = (f"//tests/verdict:{name}_test" for name in ("command", "first_program", "programs"))
 LONG = (VARIANTS, COMMAND, FIRST_PROGRAM, OTHER_MODULE, PROGRAMS)
-# These parts share the longest test, and one of them runs the other tests that need .oantt files. They prove the library
+# These parts share the longest test, and one of them also runs `NAMES` and `OTHER_MODULE`. They prove the library
 # themselves and run nothing else.
 VARIANTS_PARTS = (4, 7, 9, 10)
 # What a folder of tests costs with all that only it needs, in processor seconds of run 52768169404, or one of the tests and

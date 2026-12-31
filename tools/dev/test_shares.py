@@ -205,6 +205,7 @@ class Take(Case):
     def test_a_step_goes_into_a_folder_of_its_own(self):
         self.zip()
         self.assertEqual(self.take(), [f"{STEP}/{KEY}.tar"])
+        shares.time.sleep.assert_not_called()  # all has arrived, so there is nothing to wait for
 
     def test_nothing_is_put_beside_a_step_that_this_part_made(self):
         self.zip()
@@ -429,13 +430,21 @@ class Workflow(unittest.TestCase):
             re.findall(r"(?ms)^  ([a-z0-9-]+):\n(.*?)(?=^  (?:# .*\n  )*[a-z0-9-]+:\n|\Z)", self.text.partition("\njobs:\n")[2])
         )
         self.assertLessEqual({"compiler", "test", "all-tests"}, set(jobs))
-        self.assertEqual(jobs["all-tests"].count("needs.compiler.outputs.sharing"), 2)
+        self.assertEqual(jobs["all-tests"].count("needs.compiler.outputs.sharing"), 3)
         for name, job in jobs.items():
             for step in re.findall(r"steps\.([a-z_-]+)\.", job):
                 self.assertEqual(job.count(f"\n        id: {step}\n"), 1, f"{name}: {step}")
             for other, output in re.findall(r"needs\.([a-z-]+)\.outputs\.(\w+)", job):
                 self.assertRegex(jobs[other].partition("    steps:\n")[0], rf"(?m)^      {output}: ", f"{name}: {other}.{output}")
-        self.assertIn("            steps-*.json\n", self.step(self.parts, "Keep the results"))
+        kept = self.step(self.parts, "Keep the results")
+        for name in ("results-N-of-*.json", "part-N.json", "library-N.json", "steps-N.json", "prove-N.json"):
+            self.assertIn(f"            {name.replace('N', '${{ matrix.part }}')}\n", kept)
+        # A part that could bring a file by a pattern alone could bring another part's.
+        self.assertNotRegex(kept, r"\n {12}[a-z-]+\*")
+        again = self.step(self.after, "Look for a disagreement in an earlier attempt")
+        self.assertIn("needs.compiler.outputs.sharing && github.run_attempt != 1", again)
+        self.assertIn("          pattern: library-disagreement ", again)
+        self.assertIn("          path: found\n", again)
         self.assertIn(
             "steps.shares.outcome == 'failure'", self.step(self.after, "Stop reusing earlier libraries if the comparison failed")
         )
@@ -522,6 +531,42 @@ class Compare(Case):
         self.reports[3]["taken"], self.reports[4]["taken"] = {}, {}
         self.compare()
         self.assertIn("::warning::No part of this run took", self.said.getvalue())
+
+    def test_a_difference_ends_the_command_red(self):
+        """`main` goes on without `prove`, `give` or `take`, but never without the comparison or a part's report."""
+        self.reports[2]["made"][STEP][KEY] = sha(b"other")
+        with tempfile.TemporaryDirectory() as folder:
+            for part, report in self.reports.items():
+                Path(folder, f"steps-{part}.json").write_text(json.dumps(report))
+            Path(folder, "results-1-of-4.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                shares.main("compare", folder)
+        Path("share-3.json").write_text(json.dumps({"labels": [], "status": 1}))
+        with self.assertRaises(ValueError):
+            shares.main("report", "3", "success")
+
+    def test_two_makers_that_differ_though_nobody_took_it(self):
+        self.reports[3]["taken"] = self.reports[4]["taken"] = {}
+        self.reports[2]["made"][STEP][KEY] = sha(b"other")
+        self.refused("made different files", notice=True)
+
+    def test_a_maker_with_another_key_is_no_second_copy(self):
+        self.reports[2]["made"] = {STEP: {OTHER: sha(b"proof")}}
+        self.refused("two parts have to make with this key, not 1")
+
+    def test_only_the_last_part_left_no_report(self):
+        del self.reports[4]
+        self.refused("not of 1 to 4")
+
+    def test_a_disagreement_stays_when_its_maker_runs_again(self):
+        self.compare()
+        with tempfile.TemporaryDirectory() as folder:
+            for part, report in self.reports.items():
+                Path(folder, f"steps-{part}.json").write_text(json.dumps(report))
+            Path(folder, "results-1-of-4.json").write_text("{}")
+            Path(folder, f"{shares.library.STOP}.txt").write_text("parts [1, 2] made different files\n")
+            with self.assertRaisesRegex(ValueError, "earlier attempt found a disagreement, parts .1, 2. made different"):
+                shares.compare(folder)
 
     def test_two_makers_that_differ(self):
         self.reports[2]["made"][STEP][KEY] = sha(b"other")

@@ -670,7 +670,8 @@ exit "$4"
         self.assertEqual(copying.count("continue-on-error: true"), 2)
         self.assertNotIn("continue-on-error", parts.partition("      - name: Pack a copy")[0])
         self.assertLess(parts.index("shared_library.py collect"), parts.index("shared_library.py pack"))
-        self.assertIn("library-*.json", parts)
+        for name in ("library-${{ matrix.part }}.json", "library-${{ matrix.part }}-partial.json"):
+            self.assertIn(f"            {name}\n", parts)
         final = others.partition("    name: all tests")[2]
         # A run whose jobs hand each other steps has the second comparison in place of the first. Each branch run has one.
         ready = "${{ !cancelled() && steps.checkout.outcome == 'success' && "

@@ -269,7 +269,7 @@ jobs:
             echo "antt=$digest" >> "$GITHUB_OUTPUT"
           fi
 
-      # Two of the test jobs prove each crate that several of them need, and the others take it (tools/ci/shares.py). This
+      # Two or three of the test jobs prove each crate in shares.json, and the others take it (tools/ci/shares.py). This
       # output stays if single jobs are started again. Then those prove their share again too, but take nothing.
       - name: Have the test jobs hand each other proofs, unless two differed lately
         id: sharing
@@ -473,12 +473,12 @@ jobs:
           LIBRARY: ${{ needs.compiler.outputs.library }}
         run: tools/ci/proof-lookup 5m python3 tools/ci/shared_library.py get || test "$?" = 124
 
-      # These six repeat much of part 2's compiler. On a miss only part 2 prepares a new copy.
+      # These four repeat much of part 2's compiler. On a miss only part 2 prepares a new copy.
       - name: Look for compiler theorems from a full run that reached main
         id: theorems
         if: >-
           ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch'
-              && github.ref_name != 'main' && contains(fromJSON('[1,2,3,9,11,12]'), matrix.part)
+              && github.ref_name != 'main' && contains(fromJSON('[1,2,3,12]'), matrix.part)
               && !env.SHARING }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -568,16 +568,19 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           # Only this job writes this part. An older attempt's artifact can have a higher ID (run 52710258181).
+          # Each file by its own name, since the last job unpacks all parts into one folder. So none brings another's report.
           name: part-${{ matrix.part }}
           overwrite: true
           path: |
-            results-*.json
-            part-*.json
-            library-*.json
-            steps-*.json
-            prove-*.json
-            profile-*.gz
-            proofs-*.json.gz
+            results-${{ matrix.part }}-of-*.json
+            part-${{ matrix.part }}.json
+            library-${{ matrix.part }}.json
+            library-${{ matrix.part }}-partial.json
+            steps-${{ matrix.part }}.json
+            prove-${{ matrix.part }}.json
+            profile-share-${{ matrix.part }}.gz
+            profile-${{ matrix.part }}.gz
+            proofs-${{ matrix.part }}.json.gz
 
       - name: Keep the selected compiler theorems for the next branch
         if: ${{ matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name }}
@@ -960,6 +963,16 @@ jobs:
           ${{ !cancelled() && steps.checkout.outcome == 'success' && !inputs.machine && github.ref_type == 'branch'
               && !needs.compiler.outputs.sharing }}
         run: python3 tools/ci/shared_library.py compare found
+
+      # A difference doesn't go away because the job that made one of the files ran again.
+      - name: Look for a disagreement in an earlier attempt
+        if: >-
+          ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing && github.run_attempt != 1 }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: library-disagreement # a pattern, so that it's no error if there is none
+          path: found
+          merge-multiple: true
 
       - name: Require two equal copies made in this run for each step taken
         id: shares
