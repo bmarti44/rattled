@@ -1,0 +1,121 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""What a failed job on a Mac says of crashes: the compiler's own come first and whole, however many other programs crashed."""
+
+import contextlib
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "rattle/targets/aarch64-macos/tests"))
+import crashes  # noqa: E402
+
+
+def report(path, threads=1, crashed=0):
+    said = {
+        "procPath": path,
+        "exception": {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV", "subtype": "KERN_INVALID_ADDRESS at 0x10"},
+        "vmRegionInfo": "0x10 is not in any region.",
+        "faultingThread": crashed,
+        "usedImages": [{"name": path.rpartition("/")[2]}],
+        "threads": [{"frames": [{"imageIndex": 0, "imageOffset": 1000 * number + 7}]} for number in range(threads)],
+    }
+    said["threads"][crashed]["threadState"] = {"far": {"value": 16}}
+    return json.dumps({"app_name": path.rpartition("/")[2]}) + "\n" + json.dumps(said, indent=1)
+
+
+class CrashesTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.reports, self.kept = Path(folder.name) / "reports", Path(folder.name) / "kept/here"
+        self.reports.mkdir()
+
+    def add(self, name, content, age=0):
+        path = self.reports / name
+        path.write_text(content, encoding="utf-8")
+        at = Path(crashes.__file__).stat().st_mtime + 60 - age
+        os.utime(path, (at, at))
+        return path
+
+    def said(self, *folder):
+        said = io.StringIO()
+        with (
+            mock.patch.object(crashes, "FOLDERS", (self.reports,)),
+            mock.patch.object(crashes.time, "sleep"),
+            contextlib.redirect_stdout(said),
+        ):
+            crashes.main(*folder)
+        return said.getvalue()
+
+    def add_others(self):
+        """What run 53007285221 had: 30 reports of other programs, whose names all come before the compiler's."""
+        for number in range(18):
+            self.add(f"overflow-2026-12-31-1000{number:02}.ips", report("/private/var/folders/x/overflow"))
+        for number in range(12):
+            self.add(f"bash-2026-12-31-1000{number:02}.ips", report("/bin/bash"))
+
+    def test_the_compiler_is_first_and_whole_behind_thirty_others(self):
+        self.add_others()
+        own = self.add("rattle-2026-12-31-100100.ips", report("/Users/USER/*/rattle", threads=11, crashed=4))
+        said = self.said(self.kept)
+        self.assertTrue(
+            said.startswith("31 reports of crashes in this job\n== rattle-2026-12-31-100100.ips, the compiler itself\n"), said[:200]
+        )
+        own_part = said.split("\n== ")[1]
+        for part in ("KERN_INVALID_ADDRESS at 0x10", "is not in any region", "registers: {'far': {'value': 16}}"):
+            self.assertIn(part, own_part)
+        self.assertEqual(re.findall(r"^thread (\d+)", own_part, re.M), ["4", "0", "1", "2", "3", "5", "6", "7", "8", "9", "10"])
+        self.assertIn("thread 4, which crashed\n  rattle  +4007\n", own_part)
+        self.assertEqual([it.name for it in self.kept.iterdir()], [own.name])
+        self.assertEqual((self.kept / own.name).read_bytes(), own.read_bytes())
+
+    def test_the_others_still_come_in_their_order_and_number(self):
+        self.add_others()
+        for second in range(14):  # more of the compiler's than there may be of others
+            self.add(f"rattle-2026-12-31-1001{second:02}.ips", report("/Users/USER/*/rattle"))
+        said = self.said()
+        self.assertEqual(said.count(", the compiler itself"), 14)
+        self.assertEqual(said.count("\n== bash-"), 12)
+        self.assertNotIn("== overflow-", said)
+        self.assertTrue(said.endswith("and 18 of /private/var/folders/x/overflow\n"), said[-200:])
+
+    def test_a_damaged_report_of_the_compiler_is_kept(self):
+        own = self.add("rattle-2026-12-31-100100.ips", report("/Users/USER/*/rattle")[:300])
+        said = self.said(self.kept)
+        self.assertIn(f"{own.name}: can't be read", said)
+        self.assertEqual([it.name for it in self.kept.iterdir()], [own.name])
+
+    def test_an_older_report_and_another_program_are_not_kept(self):
+        self.add("rattle-2026-12-30-100100.ips", report("/Users/USER/*/rattle"), age=3600)
+        self.add("rattled-2026-12-31-100100.ips", report("/Users/USER/*/rattled"))
+        said = self.said(self.kept)
+        self.assertTrue(said.startswith("1 reports"), said[:100])
+        self.assertNotIn("the compiler itself", said)
+        self.assertFalse(self.kept.exists())
+
+    def test_each_job_that_runs_the_compiler_on_a_mac_uploads_its_reports(self):
+        workflow = (ROOT / ".github/workflows/macos.yml").read_text(encoding="utf-8")
+        jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:    .*\n|\n|  #.*\n)+)", workflow, re.M))
+        for job in ("itself", "check-compiler", "tests"):
+            with self.subTest(job=job):
+                steps = jobs[job].split("\n      - ")
+                at = next(number for number, step in enumerate(steps) if '"$CRASHES" "$RUNNER_TEMP/crashes"' in step)
+                for wanted in (
+                    "if: failure()",
+                    "uses: actions/upload-artifact@",
+                    "path: ${{ runner.temp }}/crashes",
+                    "if-no-files-found: ignore",
+                ):
+                    self.assertIn(wanted, steps[at + 1])
+
+
+if __name__ == "__main__":
+    unittest.main()
