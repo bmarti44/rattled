@@ -10,7 +10,7 @@ use std::io::Write;
 
 use antt_elab::session::{DeclReport, ModuleReport};
 
-use super::{Work, label};
+use super::{Work, label, tactics};
 
 // See goals/src/library.rt and proof-terms/src/{builder/merging,certificate/entry}.rt.
 // A piece or a layer is part of its parent library.
@@ -106,14 +106,15 @@ impl Row {
 
 /// Emit a bounded block only for checks that contain generated obligations.
 /// Put the totals in the header so a reader can detect a partial or mixed block.
-pub(super) fn write(
+/// Returns the calls of tactics in the same declarations, for rows of their own.
+pub(super) fn write<'a>(
     out: &mut dyn Write,
     pid: u32,
     total: Work,
-    first: &[ModuleReport],
-    unused: &[ModuleReport],
-    current: &[ModuleReport],
-) -> std::io::Result<()> {
+    first: &'a [ModuleReport],
+    unused: &'a [ModuleReport],
+    current: &'a [ModuleReport],
+) -> std::io::Result<Option<tactics::Calls<'a>>> {
     // An abandoned attempt may list even files it never opened.
     let attempted = first.iter().filter(|m| !m.decls.is_empty());
     let mut owners = current.iter().chain(attempted).filter_map(|module| {
@@ -129,11 +130,12 @@ pub(super) fn write(
         .then_some(owner)
     });
     let Some(owner) = owners.next() else {
-        return Ok(());
+        return Ok(None);
     };
     // Avoid charging several crates to whichever happened to come first.
     let mixed = owners.any(|name| name != owner);
     let mut rows = BTreeMap::<&str, Row>::new();
+    let mut calls = tactics::Calls::default();
     for (parts, fixed) in [
         (first, Some("abandoned")),
         (unused, Some("unused")),
@@ -146,11 +148,12 @@ pub(super) fn write(
             for d in &module.decls {
                 let key = fixed.unwrap_or_else(|| family(part, &d.name));
                 rows.entry(key).or_default().add(d);
+                calls.add(key, &module.name, d);
             }
         }
     }
     if rows.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     writeln!(
         out,
@@ -179,7 +182,8 @@ pub(super) fn write(
             r.metas
         )?;
     }
-    writeln!(out, "proof-family-v1 {pid} end")
+    writeln!(out, "proof-family-v1 {pid} end")?;
+    Ok(Some(calls))
 }
 
 #[cfg(test)]

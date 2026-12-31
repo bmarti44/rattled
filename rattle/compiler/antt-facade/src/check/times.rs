@@ -5,6 +5,7 @@
 //! workers overlap. Never use them to decide what to admit or what to keep.
 
 mod families;
+mod tactics;
 
 use std::io::Write;
 use std::time::Instant;
@@ -136,7 +137,7 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
     );
     let _ = modules.write(&mut out, pid, "module");
     let _ = declarations.write(&mut out, pid, "declaration");
-    let _ = families::write(
+    let families = families::write(
         &mut out,
         pid,
         total,
@@ -144,6 +145,9 @@ pub(super) fn report(began: Instant, checked: &LibraryChecked, threads: usize) {
         &checked.opened_for_nothing,
         &checked.modules,
     );
+    if let Ok(Some(calls)) = families {
+        let _ = calls.write(&mut out, pid);
+    }
     let _ = std::io::stderr().write_all(&out);
 }
 
