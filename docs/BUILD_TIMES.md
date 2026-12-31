@@ -524,6 +524,20 @@ That is the part of `theorem.prove` outside the AnTT check. The three whole comm
 
 O3 made the five objects take 19.2 to 19.5 s longer, and about 41 seconds of processor time more. The trial measured that with a script of its own, which compiled just these five and linked. We haven't measured a whole stage 3, where other crates compile beside them. [`get-compiler`](../tools/ci/get-compiler) now builds the five at O3 for every run but a release, whose own compiler is at O3 throughout. A full branch run can build that stage twice.
 
+### How much does it save to list a function's uses without their terms?
+
+A crate's plan lists what each of its functions uses. It also wrote the term of every call, and then threw the terms away. Now it leaves them out, and finds just once what an item offers to all of its callers. We measured this [on an EPYC 7763 runner with four CPUs](https://github.com/bmarti44/rattled/actions/runs/52962505539). Both compilers had the five crates at O3. The order was before, after, after, before, and these are the means:
+
+| | Before | After | Change |
+|---|---:|---:|---:|
+| `proof_terms`, generation and setup | 106.2 s | 91.3 s | -14% |
+| The same in processor time | 338.5 s | 290.7 s | -14% |
+| `proof_terms`, the whole command | 552.1 s | 538.5 s | -2% |
+| `resolve`, generation and setup | 56.0 s | 51.6 s | -8% |
+| The same in processor time | 183.2 s | 173.3 s | -5% |
+
+For the whole command of `resolve`, the noise was too large to tell. All 25,106 files of the contracts and theorems were the same, and so were the 335 of six small crates with futures. Don't compare this table with the one above. With the same compiler, generation and setup took 16 to 28% longer on this runner.
+
 ### Preparing the inputs and waiting for proofs
 
 In [two builds with the same compiler](https://github.com/bmarti44/rattled/actions/runs/52772622572), we asked for the theorems of `core`, `resolve` and the `rattle` command. The second build assembled the declared types once and enabled the index for large lists of AnTT inputs. The compiler timed both builds.
