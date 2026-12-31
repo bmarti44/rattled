@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a clause's variables have plain, new names, it calls no tactic, and each term sees its instances.
+// Each group is given away, so that antt makes no copy of it.
 
 //! Replays a generated module into antt's builder.
 
@@ -216,7 +217,7 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
             .collect();
 
         let minted = match self.block(cycle, &declared) {
-            Ok(built) => self.filling.submit_ahead(&self.names, &built).minted,
+            Ok(built) => self.filling.give_ahead(&self.names, built).minted,
             Err(refusal) => {
                 let names = declared.iter().flat_map(Declaring::all);
                 let names = Vec::from_iter(names.map(|(_, it)| it.clone()));

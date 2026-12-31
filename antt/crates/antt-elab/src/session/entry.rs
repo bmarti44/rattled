@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a host can ask for plain names of variables, and a field of `ModuleExports` is new.
+// Changed by the Rattled project: a host can ask for plain names of variables, a field of `ModuleExports` is new, and a host can
+// give a group away, which then isn't copied.
 
 //! The session's entry below the parser: a module is opened with its import lines, its declaration
 //! groups are submitted one at a time, and it is finished into the report `antt check` prints.
@@ -23,6 +24,7 @@
 //! so there is none to look for (the modules it imports are loaded and cached under the caller's
 //! options, as a file's imports are).
 
+use super::admit::Handed;
 use super::{
     Builtins, CheckOptions, DeclReport, DepGraph, Elaborated, Elaborating, EntryTables,
     ModuleOrigin, ModuleReport, Prelude, PreludeError, Resolve, SessionRefused, TestFault,
@@ -112,6 +114,10 @@ impl<'t> Built<'t> {
     pub fn derives_nothing(mut self) -> Built<'t> {
         self.group.ast.derive_nothing();
         self
+    }
+
+    pub(super) fn scoped_mut(&mut self) -> &mut Scoped {
+        &mut self.group
     }
 
     /// A group antt's own scope checker made, to submit to `entry` (the tests drive an entry with it).
@@ -4048,8 +4054,35 @@ impl<'t> Entry<'t> {
         group: &Built<'t>,
         verdict_is_wanted: bool,
     ) -> Submitted<'t> {
+        let bug = group.of_another(&self.identity);
+        self.submit_handed(names, Handed::Lent(group.scoped()), bug, verdict_is_wanted)
+    }
+
+    /// [`Entry::submit_so`], for a caller that has no more use for the group: antt writes into it what it would write into a copy. A
+    /// print shows the group as the host made it, so an entry with a print makes that copy all the same.
+    pub(crate) fn give(
+        &mut self,
+        names: &NameTable<'_, 't>,
+        mut group: Built<'t>,
+        verdict_is_wanted: bool,
+    ) -> Submitted<'t> {
+        let bug = group.of_another(&self.identity);
+        let handed = match self.printing.is_some() {
+            true => Handed::Lent(group.scoped()),
+            false => Handed::Given(group.scoped_mut()),
+        };
+        self.submit_handed(names, handed, bug, verdict_is_wanted)
+    }
+
+    fn submit_handed(
+        &mut self,
+        names: &NameTable<'_, 't>,
+        mut group: Handed<'_>,
+        bug: Option<ScopeError>,
+        verdict_is_wanted: bool,
+    ) -> Submitted<'t> {
         self.hears_of_tickets(names.toks());
-        if let Some(bug) = group.of_another(&self.identity) {
+        if let Some(bug) = bug {
             return self.refused_whole(bug);
         }
         let before = self.admit.decls.len();
@@ -4121,7 +4154,8 @@ impl<'t> Entry<'t> {
                     checked = check(self);
                 }
                 let table = &mut self.scope_globals;
-                let admitted = admit_checked(&mut self.admit, tk, table, scoped, checked);
+                let admitted = admit_checked(&mut self.admit, tk, table, group.again(), checked);
+                let scoped = group.scoped();
                 // (With no report there was nowhere to say it: the next group's report says it, as in a file. What a telescope drew
                 // waits for the next group under its block, which has it in its own arena.)
                 match self.admit.decls.len() == before {
@@ -4734,13 +4768,14 @@ fn admit_checked(
     admit: &mut Elaborating,
     tk: Toks<'_>,
     table: &mut GlobalTable,
-    group: &Scoped,
+    mut handed: Handed<'_>,
     checked: Result<Fine, ScopeError>,
 ) -> (
     Vec<(crate::token::TokIx, crate::ast::GlobalId)>,
     Option<ScopeError>,
 ) {
     let mut header = None;
+    let group = handed.scoped();
     if let Ok((binders, _)) = &checked {
         leave_out_what_it_takes(admit, tk, group);
         header = tell_of_its_terms(admit, tk, group);
@@ -4749,8 +4784,9 @@ fn admit_checked(
     admit.group_is_built = true;
     let admitted = checked.map(|(_, walked)| {
         admit.next_walked = Some(walked);
-        admit.admit(tk, table, group)
+        admit.admit_handed(tk, table, handed.again())
     });
+    let group = handed.scoped();
     if let Some(header) = header {
         admit.table.header_back(header);
     }
@@ -5269,6 +5305,16 @@ pub struct Minted<'t> {
     pub minted: Vec<(NameRef<'t>, crate::ast::GlobalId)>,
     pub generated: Vec<(crate::names::GeneratedRef<'t>, crate::ast::GlobalId)>,
     pub refused: Option<ScopeError>,
+}
+
+impl<'t> From<Submitted<'t>> for Minted<'t> {
+    fn from(it: Submitted<'t>) -> Minted<'t> {
+        Minted {
+            minted: it.minted,
+            generated: it.generated,
+            refused: it.refused,
+        }
+    }
 }
 
 /// What the loader tells the scope checker that reads the `use` lines of a module whose lines are data ([`Entry::bring`]): that part of
