@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import unittest
 from collections import Counter
-from itertools import chain, permutations
+from itertools import chain, permutations, product
 from pathlib import Path
 from unittest import mock
 
@@ -73,7 +73,7 @@ class OnGithub(unittest.TestCase):
             with mock.patch.multiple(upstream, all_targets=mock.Mock(return_value=rules), features=set, query=lambda _: []):
                 self.assertIn(f"{missing} is no target any more", upstream.main(1, 20))
 
-    def grouped(self, folders, parts=17, costs=None):
+    def grouped(self, folders, parts=17, costs=None, sharing=True):
         """The parts of a full run with these folders of three targets each, besides the compilers and the longest tests."""
         needed = {compiler: {compiler, f"{compiler}_verdict_test"} for compiler in upstream.COMPILERS}
         labels = {f"{folder}:{name}_test" for folder in folders for name in "xyz"}
@@ -81,7 +81,7 @@ class OnGithub(unittest.TestCase):
         costs_file = self.log.parent / "folders.json"
         costs_file.write_text(json.dumps(costs or {}))
         with mock.patch.object(upstream, "COSTS", costs_file):
-            found = upstream.groups(labels, needed, parts)
+            found = upstream.groups(labels, needed, parts, sharing)
         self.assertEqual(Counter(chain(*found)), Counter(labels) + Counter({upstream.VARIANTS: 3} if parts > 1 else {}))
         self.assertEqual(len(found), parts)
         for folder in folders:
@@ -95,14 +95,39 @@ class OnGithub(unittest.TestCase):
         self.assertEqual(len(self.grouped(folders, 1)), 1)
         for parts in (11, 17, 40):
             for costs in ({}, {folder: i * i % 900 for i, folder in enumerate(folders)}, {"//gone": 10**6}, {folders[3]: 10**6}):
-                for some in (folders, folders[:1], []):
-                    found = self.grouped(some, parts, costs)
+                for some, sharing in product((folders, folders[:1], []), (True, False)):
+                    found = self.grouped(some, parts, costs, sharing)
                     self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
         with self.assertRaisesRegex(SystemExit, "too few"):
             self.grouped(folders, 10)
         for n in (0, 18):
             with self.assertRaisesRegex(SystemExit, f"part {n} is outside 1 to 17"):
-                upstream.group_of([], {}, n, 17)
+                upstream.group_of([], {}, n, 17, True)
+
+    def test_without_sharing_a_whole_compiler_leaves_no_room_for_other_folders(self):
+        folders = [f"//p{i:03}" for i in range(400)]
+        whole = [{compiler, f"{compiler}_verdict_test"} for compiler in upstream.COMPILERS]
+        self.assertEqual([set(part) for part in self.grouped(folders, sharing=False)[:3]], whole)
+        for part, its in zip(self.grouped(folders)[:3], whole, strict=True):
+            self.assertLess(its, set(part))
+
+    def test_the_parts_with_a_whole_compiler_get_more_disk_and_less_swap(self):
+        workflow = (upstream.RATTLE.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        parts = [n for n, part in enumerate(self.grouped([]), 1) if not set(part).isdisjoint(upstream.COMPILERS)]
+        parts = json.dumps(parts, separators=(",", ":"))
+        self.assertIn(f"make-room ${{{{ contains(fromJSON('{parts}'), matrix.part) && 16 || 32 }}}}", workflow)
+
+    def test_only_the_mode_of_a_sharing_run_gives_its_groups(self):
+        rules = dict.fromkeys([*upstream.COMPILERS, *upstream.LONG, *upstream.NEED_MODULES], rule("_run_test"))
+        for flags, sharing in (([upstream.SHARING], True), ([], False), (["--define=checked=share"], False)):
+            chosen = mock.Mock(side_effect=InterruptedError)
+            with (
+                self.subTest(flags=flags),
+                mock.patch.multiple(upstream, all_targets=lambda _: rules, features=set, users=lambda _: {}, group_of=chosen),
+                self.assertRaises(InterruptedError),
+            ):
+                upstream.main("2", "17", *flags)
+            self.assertEqual(chosen.call_args.args[2:], (2, 17, sharing))
 
     def test_what_needs_a_machine_of_its_own_has_one(self):
         found = self.grouped([f"//p{i:03}" for i in range(50)])
@@ -281,7 +306,7 @@ class OnGithub(unittest.TestCase):
             "COMPILERS": (),
             "LONG": (),
             "NEED_MODULES": set(),
-            "groups": lambda labels, _, parts: [sorted(labels)] if parts == 1 else [[label] for label in sorted(labels)],
+            "groups": lambda labels, _, parts, sharing: [sorted(labels)] if parts == 1 else [[label] for label in sorted(labels)],
         }
         for parts, ran, sandbox in (
             (1, ["//a:x_test", "//b:y_test"], IN_MEMORY),

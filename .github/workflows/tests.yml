@@ -390,8 +390,10 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ inputs.machine && '0' || '1' }} # to see what changed since main
 
+      # Parts 1 to 3 prove a whole compiler and used at most 15 GB of memory and swap. If one is started again alone, it takes
+      # nothing from other parts and needs the disk instead: part 2 filled all 82 GB beside 32 GB of swap in run 52930074350.
       - if: ${{ !inputs.machine }}
-        run: tools/ci/make-room 32
+        run: tools/ci/make-room ${{ contains(fromJSON('[1,2,3]'), matrix.part) && 16 || 32 }}
 
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

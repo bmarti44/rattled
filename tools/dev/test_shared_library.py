@@ -545,7 +545,7 @@ exit "$4"
     def test_the_maker_and_the_other_parts_with_variants_skip_the_download(self):
         needed = {name: {name} for name in upstream.COMPILERS}
         every = {*upstream.COMPILERS, *upstream.LONG, *upstream.NEED_MODULES}
-        labels = dict(enumerate(upstream.groups(every, needed, 17), 1))
+        labels = dict(enumerate(upstream.groups(every, needed, 17, sharing=False), 1))
         self.assertEqual(labels[library.MAKER], [upstream.VARIANTS])
         self.assertEqual(library.MAKER, 4)
         self.assertCountEqual(labels[7], [upstream.OTHER_MODULE, upstream.NAMES, upstream.VARIANTS])

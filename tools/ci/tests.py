@@ -165,8 +165,12 @@ def compilers_below(labels):
     return query(f"set({' '.join(COMPILERS)}) intersect deps(set({' '.join(labels)}))")
 
 
-def groups(labels, needed, parts):
-    """The labels of each part of a full run, where `needed` has those that need each whole compiler. No folder is divided."""
+def groups(labels, needed, parts, sharing):
+    """The labels of each part of a full run, where `needed` has those that need each whole compiler. No folder is divided.
+
+    If the parts don't share proofs, one that proves a whole compiler gets nothing else. In run 52768169404 part 2 filled 73 GB
+    that way, and in run 52930074350, with more folders, all 82 GB of its machine.
+    """
     if parts == 1:
         return [sorted(labels)]
     fixed = [*needed.values(), set(), {COMMAND}, {FIRST_PROGRAM}, {OTHER_MODULE, NAMES}, {PROGRAMS}, set(), set()]
@@ -178,7 +182,7 @@ def groups(labels, needed, parts):
     load = {
         part: sum(costs.get(label, 0) for label in its) if part <= len(fixed) else START
         for part, its in enumerate(found, 1)
-        if part not in VARIANTS_PARTS
+        if part not in VARIANTS_PARTS and (sharing or part > len(needed))
     }
 
     def add(part, name):
@@ -204,10 +208,10 @@ def groups(labels, needed, parts):
     return found
 
 
-def group_of(labels, needed, part, parts):
+def group_of(labels, needed, part, parts, sharing):
     if not 1 <= part <= parts:
         raise SystemExit(f"error: part {part} is outside 1 to {parts}")
-    return groups(labels, needed, parts)[part - 1]
+    return groups(labels, needed, parts, sharing)[part - 1]
 
 
 def part_of(weights, alone, part, parts):
@@ -234,9 +238,9 @@ def part_of(weights, alone, part, parts):
 
 
 def labels_of(part, parts):
-    """What this part of a full run builds and tests."""
+    """What this part of a full run builds and tests if the parts share proofs."""
     labels = all_targets([]).keys()
-    return group_of(labels, users(labels), part, parts)
+    return group_of(labels, users(labels), part, parts, sharing=True)
 
 
 def variants_of(part):
@@ -453,7 +457,7 @@ def main(part, parts, *words):
         chosen, how = before_a_merge.choose(rules, parts), before_a_merge.EARLY
     else:
         needed = {} if named or is_whole else users(rules.keys())  # these queries go over all targets
-        chosen, how = rules if named else group_of(rules.keys(), needed, int(part), int(parts)), ()
+        chosen, how = rules if named else group_of(rules.keys(), needed, int(part), int(parts), mode == SHARING), ()
         if not named and not is_whole:
             variants = variants_of(int(part))
             if variants:
