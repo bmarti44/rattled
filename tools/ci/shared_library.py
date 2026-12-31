@@ -184,7 +184,7 @@ def digest(file):
 
 def record(folder, fresh):
     """A reader reports just the steps it took. The maker must have made every step itself."""
-    [entry] = folder.iterdir()
+    entry = kept_proofs.only(folder)
     if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name) or entry.is_symlink() or not entry.is_file():
         raise ValueError(f"unknown library record {entry}")
     if (entry.suffix == ".taken") != (entry.stat().st_size == 0):
@@ -219,6 +219,8 @@ def collect(part, tested="success"):
         errors.append(why)
     for folder in recorded:
         step = str(Path(*folder.relative_to(root).parts[2:]))
+        if step in more[UNENDED] and kept_proofs.unfinished(folder):
+            continue
         try:
             if not (entry := record(folder, fresh)):
                 [own] = folder.iterdir()

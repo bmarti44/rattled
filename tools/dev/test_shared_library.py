@@ -277,7 +277,7 @@ class SharedLibrary(unittest.TestCase):
         """The report of a part that made this step, took it, or began it and didn't end it, with this key. Without any of
         these something before the step failed."""
         shutil.rmtree(self.folder, ignore_errors=True)
-        if made or taken:
+        if made or taken or began:  # Bazel makes the folder before the step runs, and leaves it there if that fails
             self.folder.mkdir()
         copies, marks = self.rattle / "build/checked", self.rattle / kept_proofs.BEGUN
         for folder in (copies, marks):
@@ -324,6 +324,14 @@ class SharedLibrary(unittest.TestCase):
                 if notice:
                     said = Path(f"{library.STOP}.txt").read_text()
                     self.assertRegex(said, f"began library/core/core.theorem.record and didn't end it, but .* its key {KEY}\n")
+
+    def test_an_empty_record_without_a_mark_is_a_fault(self):
+        for part in ("1", "4"):
+            self.collected(part, began=KEY)
+            for mark in (self.rattle / kept_proofs.BEGUN).iterdir():
+                mark.unlink()
+            with self.assertRaisesRegex(ValueError, "expected one file in .*library/core/core.theorem.record, not 0"):
+                library.collect(part)
 
     def test_a_list_that_nobody_can_read_hides_no_other(self):
         self.collected("1", began=KEY, stored=KEY)

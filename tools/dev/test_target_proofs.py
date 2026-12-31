@@ -257,9 +257,12 @@ class TargetProofs(unittest.TestCase):
         mark = marks / f"{name[:-4]}.{len([*marks.iterdir()]):08}{'.ended' if ended else ''}"
         mark.write_text(f"{step or f'compiler/{name[:-4]}/crate.theorem'}\n")
 
-    def lost(self, name):
-        """Bazel deletes what a step wrote that didn't end well."""
-        shutil.rmtree(self.root / "bazel-bin/compiler" / name[:-4])
+    def lost(self, name, began=True):
+        """Of a step that didn't end well Bazel leaves the folder that it had made for the record. One that never began has none."""
+        folder = self.root / "bazel-bin/compiler" / name[:-4]
+        shutil.rmtree(folder)
+        if began:
+            (folder / "crate.theorem.record").mkdir(parents=True)
 
     def ready(self):
         self.get(archive(self.entries))
@@ -391,6 +394,7 @@ class TargetProofs(unittest.TestCase):
                     self.assertLessEqual({f"--define=begun={marks}", f"--sandbox_writable_path={marks}"}, {*command})
                     shutil.rmtree(taken.parent)
                     if began:
+                        taken.parent.mkdir()
                         self.begin(key)
                     return subprocess.CompletedProcess(command, 124)
 
@@ -619,8 +623,10 @@ class TargetProofs(unittest.TestCase):
         self.assertIn(name, self.notice.read_text())
         self.assertFalse(self.output.exists())
 
-    def unended(self, name, *, result="failure", notice=True):
-        with self.assertRaisesRegex(ValueError, f"{name[:-4]} and didn't end{', but it was proved before' if notice else ''}"):
+    def unended(self, name, *, result="failure", notice=True, count=1):
+        # The mark says all. An empty record beside it is no fault of its own.
+        end = f"{name[:-4]} and didn't end{', but it was proved before' if notice else ''}"
+        with self.assertRaisesRegex(ValueError, f"^{count} bad proof records. .* {end}"):
             proofs.compare(*T, result)
         self.assertEqual(self.notice.exists(), notice)
         self.assertFalse(self.output.exists())
@@ -633,7 +639,7 @@ class TargetProofs(unittest.TestCase):
         self.lost(first)
         # An older version of it was refused as well. That one has no earlier answer, and doesn't hide this one.
         self.begin("0" * 60 + "beef.tar")
-        self.unended(first)
+        self.unended(first, count=2)
         self.assertRegex(self.notice.read_text(), f"^compiler/.*/crate.theorem began with the key {first[:-4]} and didn't end")
         self.assertEqual(self.offered(), [True] * 3)
         self.assertEqual(self.offered(stop=self.notice), [False] * 3)
@@ -660,13 +666,18 @@ class TargetProofs(unittest.TestCase):
     def test_a_step_that_no_earlier_run_proved_leaves_no_notice(self):
         """So a proof that this commit breaks doesn't stop other runs. It has a key of its own."""
         self.ready()
-        self.begin("f" * 64 + ".tar")
-        self.unended("f" * 64 + ".tar", notice=False)
+        name = "f" * 64 + ".tar"
+        self.step(name)
+        self.lost(name)
+        with self.assertRaisesRegex(ValueError, "^1 bad proof records. expected one file in .*crate.theorem.record, not 0"):
+            proofs.compare(*T, "failure")
+        self.begin(name)
+        self.unended(name, notice=False)
 
     def test_a_step_of_the_tenth_that_never_began_leaves_no_notice(self):
         """Something before it failed, and that turns the job red. Or no target needs it any more, and all is well."""
         first, *others = self.ready()
-        self.lost(first)
+        self.lost(first, began=False)
         for name in others:
             self.begin(name, ended=True)
         for result in ("failure", "success"):
