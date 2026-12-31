@@ -243,13 +243,15 @@ class KeptAntt(unittest.TestCase):
 
     def test_a_job_that_has_built_something_leaves_its_files(self):
         folder, files = self.made()
-        self.job("part", "make")
-        (self.root / "part/base" / kept_antt.OUTPUTS / "own").write_text("own")
         self.give("other", folder)
-        (self.root / "other/base/action_cache").mkdir(parents=True)
+        own = self.root / "other/base" / kept_antt.OUTPUTS / "own"
+        for file in (own, self.root / "other/base/action_cache/own"):
+            file.parent.mkdir(parents=True)
+            file.write_text("own")
         said, _, _ = self.job("other", "take", files)
         self.assertIn("Bazel has built something here already", said)
-        self.assertEqual((self.root / "part/base" / kept_antt.OUTPUTS / "own").read_text(), "own")
+        self.assertEqual(own.read_text(), "own")
+        self.assertEqual((self.root / "other/base/action_cache/own").read_text(), "own")
 
     def test_without_a_name_each_job_compiles_its_own(self):
         self.assertIn("No job handed AnTT over", self.job("part", "take")[0])
