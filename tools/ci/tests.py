@@ -545,8 +545,8 @@ def main(part, parts, *words):
     except (OSError, RuntimeError) as error:
         print(f"Can't start timing the compiler: {error!r}")
         watch = None
-    # The job may take 350 minutes. A sharing one can be at it for 85 when this begins.
-    limit = "240m" if mode == SHARING else "320m"
+    # The job may take 350 minutes. A sharing one can be at it for 100 when this begins.
+    limit = "225m" if mode == SHARING else "320m"
     ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
     if variants:

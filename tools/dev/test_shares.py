@@ -16,11 +16,13 @@ import tempfile
 import unittest
 import zipfile
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
+import arm64_shares  # noqa: E402
 import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
 import measure  # noqa: E402
@@ -241,7 +243,8 @@ class Take(Case):
         with (
             mock.patch.object(shares, "needed", return_value={CRATE}),
             mock.patch.object(shares, "plan", return_value={1: list(own), 2: [CRATE], 3: [CRATE]}),
-            mock.patch.object(shares, "running", return_value=set(going)),
+            mock.patch.object(shares, "running", return_value=dict.fromkeys(going, 0)),
+            mock.patch.object(shares, "costs", return_value={CRATE: 10**5}),  # so it is worth any wait
             mock.patch.object(shares.time, "monotonic", side_effect=lambda: next(clock)),
             mock.patch.object(earlier, "listing", side_effect=[OSError("refused")] * refusals + [items] * 99) as looks,
             mock.patch.object(target_proofs, "download", side_effect=download) as downloaded,
@@ -374,13 +377,115 @@ class Take(Case):
 
     def test_who_may_still_hand_something_over(self):
         def job(name, status="in_progress", handed="queued"):
-            return {"name": name, "status": status, "steps": [{"name": shares.HANDING, "status": handed}]}
+            steps = [{"name": shares.HANDING, "status": handed}]
+            return {"name": name, "status": status, "started_at": "1970-01-01T00:01:00Z", "steps": steps}
 
         jobs = [job("test (1)"), job("test (2)", handed="completed"), job("test (3)", "queued"), job("test (4)", "completed")]
-        jobs += [job("arm64 (5)"), {"name": "test (16)", "status": "in_progress"}]
-        with mock.patch.object(earlier, "listing", return_value=jobs):
-            self.assertEqual(shares.running({f"test ({part})": part for part in range(1, 18)}), {1, 16})
-            self.assertEqual(shares.running({"test (1)": "one", "test (2)": "two"}, "another step"), {"one", "two"})
+        jobs += [job("arm64 (5)"), {"name": "test (16)", "status": "in_progress", "started_at": "1970-01-01T00:02:00Z"}]
+        with mock.patch.object(earlier, "listing", return_value=jobs), mock.patch.object(shares.time, "time", return_value=300):
+            self.assertEqual(shares.running({f"test ({part})": part for part in range(1, 18)}), {1: 240, 16: 180})
+            self.assertEqual(shares.running({"test (1)": "one", "test (2)": "two"}, "another step"), {"one": 240, "two": 240})
+
+
+class Waiting(Case):
+    """How long part 1 waits for parts 2 to 5, on a clock of its own. It counts minutes from when part 1 begins to wait."""
+
+    def job(self, began, handed=None, ended=None):
+        """When a machine took the job, when it has handed over, and when GitHub says that it has ended."""
+        return began, handed, ended
+
+    def wait(self, jobs, crates):
+        """`crates` has the minutes that part 1 needs for each crate, and its makers. Returns the minutes and what it took."""
+        now, start = [0], 1_000_000_000  # seconds
+        makers = {label: set(its) for label, (_, its) in crates.items()}
+        there, self.looks = set(), 0
+
+        def reached(minute):
+            return minute is not None and now[0] >= minute * 60
+
+        def listing(path, kind):
+            if kind == "artifacts":
+                handed = [part for part, (_, handed, _) in jobs.items() if reached(handed)]
+                return [{"name": f"steps-{part}", "workflow_run": {"id": 7}, "part": part} for part in handed]
+            self.looks += 1
+            found = []
+            for part, (began, handed, ended) in jobs.items():
+                status = "completed" if reached(ended) else "in_progress" if reached(began) else "queued"
+                step = {"name": shares.HANDING, "status": "completed" if reached(handed) else "queued"}
+                since = datetime.fromtimestamp(start + (began if reached(began) else 0) * 60, UTC)
+                found.append({"name": f"test ({part})", "status": status, "started_at": since.isoformat(), "steps": [step]})
+            return found
+
+        def download(item, _):
+            there.update(label for label, its in makers.items() if item["part"] in its)
+
+        with (
+            mock.patch.object(shares, "costs", return_value={label: minutes * 60 * 4 for label, (minutes, _) in crates.items()}),
+            mock.patch.object(shares.os, "cpu_count", return_value=4),
+            mock.patch.object(shares.time, "time", side_effect=lambda: start + now[0]),
+            mock.patch.object(shares.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(shares.time, "sleep", side_effect=lambda seconds: now.__setitem__(0, now[0] + seconds)),
+            mock.patch.object(earlier, "listing", side_effect=listing),
+            mock.patch.object(library, "usable", return_value=True),
+            mock.patch.object(target_proofs, "download", side_effect=download),
+            mock.patch.object(shares, "unpack"),
+            mock.patch.object(shares, "arrived", side_effect=lambda _, label: label in there),
+        ):
+            shares.collect(set(crates), makers, Path("steps"), shares.MOST_WAIT)
+        return now[0] / 60, there
+
+    def test_a_maker_that_is_expected_soon(self):
+        self.assertEqual(self.wait({2: self.job(-15, 6)}, {"a": (10, [2])}), (6, {"a"}))
+
+    def test_a_maker_that_is_expected_after_this_part_could_have_made_it(self):
+        self.assertEqual(self.wait({2: self.job(-5, 6)}, {"a": (10, [2])}), (1, set()))
+
+    def test_small_crates_count_together(self):
+        jobs = {2: self.job(-15, 5), 3: self.job(-14, 6)}
+        crates = {name: (1, [2 + number % 2]) for number, name in enumerate("abcdefgh")}
+        self.assertEqual(self.wait(jobs, crates), (6, set(crates)))
+        self.assertEqual(self.wait(jobs, {name: crates[name] for name in "abcd"}), (1, set()))
+
+    def test_what_is_far_off_adds_nothing_to_what_is_near(self):
+        jobs = {2: self.job(-15, 5), 3: self.job(0, 20)}
+        self.assertEqual(self.wait(jobs, {"a": (1, [2]), "b": (3, [3])}), (1, set()))
+
+    def test_the_maker_that_began_first_counts(self):
+        self.assertEqual(self.wait({2: self.job(-1), 3: self.job(-15, 5)}, {"a": (6, [2, 3])}), (5, {"a"}))
+
+    def test_a_maker_that_is_late(self):
+        self.assertEqual(self.wait({2: self.job(-20, 9)}, {"a": (10, [2])}), (9, {"a"}))
+        self.assertEqual(self.wait({2: self.job(-20, 9)}, {"a": (0.9, [2])}), (1, set()), "a look takes a minute itself")
+
+    def test_a_maker_that_dies(self):
+        minutes, taken = self.wait({2: self.job(-10, ended=3)}, {"a": (1000, [2])})
+        self.assertEqual((minutes, taken), (4, set()), "one more look after GitHub says so")
+
+    def test_a_maker_that_dies_while_the_other_one_works(self):
+        jobs = {2: self.job(-15, ended=2), 3: self.job(-10, 9)}
+        self.assertEqual(self.wait(jobs, {"a": (1000, [2, 3])}), (9, {"a"}))
+
+    def test_a_maker_that_never_started(self):
+        self.assertEqual(self.wait({2: self.job(10**6)}, {"a": (1000, [2])}), (1, set()))
+
+    def test_a_maker_whose_machine_is_gone(self):
+        """GitHub calls its job running for a long time, and then ends it."""
+        for given_up, longest in ((7, 8), (None, 19)):
+            with self.subTest(given_up=given_up):
+                minutes, taken = self.wait({2: self.job(-12, ended=given_up)}, {"a": (1000, [2])})
+                self.assertEqual((minutes, taken), (longest, set()))
+
+    def test_makers_that_are_lost_one_after_the_other(self):
+        jobs = {2: self.job(-9), 3: self.job(5), 4: self.job(15), 5: self.job(25)}
+        minutes, taken = self.wait(jobs, {name: (1000, [part]) for name, part in zip("abcd", jobs)})
+        self.assertEqual(taken, set())
+        self.assertLessEqual(minutes, shares.MOST_WAIT / 60 + 1)
+
+    def test_the_limit_of_the_step_leaves_time_to_fetch_the_last_archive(self):
+        steps = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        for script, most in (("shares.py", shares.MOST_WAIT), ("arm64_shares.py", arm64_shares.MOST_WAIT)):
+            [limit] = re.findall(rf"--kill-after=1m (\d+)m\s+python3 tools/ci/{script} take", steps)
+            self.assertGreaterEqual(int(limit), most / 60 + 5, script)
 
 
 class Report(Case):

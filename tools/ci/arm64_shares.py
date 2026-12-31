@@ -46,6 +46,7 @@ TARGETS, LOADS = ("aarch64-linux", "aarch64-macos"), ("plain", "ordered")
 OTHER = dict(zip(LOADS, reversed(LOADS)))
 JOBS = {f"{target}-{loads}": f"{target}-{OTHER[loads]}" for target in TARGETS for loads in LOADS}  # each with its other one
 KINDS = ("typing", "theorem")  # each job makes all contracts, since everything else waits for them
+MOST_WAIT = 15 * 60  # The four jobs begin together, and a half takes about as long to make as this.
 HANDING = "Hand it to the job with the other loads"  # the step of tests.yml after which a job has nothing more to give
 
 
@@ -82,7 +83,7 @@ def tenth(offered):
     return target_proofs.sampled(offered, os.environ["GITHUB_SHA"], int(os.environ["GITHUB_RUN_NUMBER"]))
 
 
-def take(target, loads, most=shares.MOST_WAIT):
+def take(target, loads, most=MOST_WAIT):
     """Wait for the other job's half, but never for long. All that arrives appears to Bazel at once."""
     began = time.monotonic()
     with tempfile.TemporaryDirectory(dir=shares.RATTLE / "build") as work:

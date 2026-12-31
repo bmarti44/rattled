@@ -5,7 +5,7 @@
     shares.py allowed              in the job before them, says whether this run may
     shares.py prove PART PARTS     proves this part's share, before any test runs on the machine
     shares.py give PART PARTS      packs those steps for the other parts
-    shares.py take PART PARTS      waits for what this part's tests need from the others
+    shares.py take PART PARTS      waits for what this part's tests need from the others, if that is quicker than making it
     shares.py report PART TESTED   writes steps-PART.json, with the hash of each step that the part made or took
     shares.py compare FOLDER       in the last job, compares the reports of all parts
 
@@ -33,6 +33,7 @@ import tempfile
 import time
 import zipfile
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 import earlier
@@ -56,7 +57,10 @@ ALONE = tests.VARIANTS_PARTS
 EARLY = {tests.LONELY_PART: [f"{tests.LONELY}:large_code{name}_test" for name in ("", ".baseline", "_optimized")]}
 EVERY = 60  # seconds. All jobs of the repository together may ask GitHub 1,000 times an hour.
 TIMES, TRIES = 3, 2  # how often GitHub may refuse its lists, and how often to fetch one archive
-MOST_WAIT = 15 * 60
+# A maker has handed over its share about USUAL after its job began: 16 to 29 minutes in runs 52993165883 and 53013757558, half
+# of them within 20. One that needs longer than MOST_WAIT is taken for lost. GitHub calls a job whose machine is gone running
+# for up to half an hour. No part waits longer than that either.
+USUAL, MOST_WAIT = 20 * 60, 30 * 60
 MOST_BYTES = 8_000_000_000  # of one part's steps
 STEP = re.compile(r"((?:[\w+-][\w.+-]*/)+[\w+-][\w.+-]*)\.(contracts|typing|theorem)")
 HASH = re.compile("[0-9a-f]{64}")
@@ -278,18 +282,39 @@ def needed(part, parts):
 
 
 def running(makers, handing=HANDING):
-    """Those that may still hand something over, out of makers by the names of their jobs. One that waits for a machine may
-    start hours later, so it isn't here. `handing` is the step after which a job has nothing more to give."""
+    """Those that may still hand something over, out of makers by the names of their jobs, with the seconds since each began.
+
+    One that waits for a machine may start hours later, so it isn't here. `handing` is the step after which a job has nothing
+    more to give.
+    """
     run = int(os.environ["GITHUB_RUN_ID"])
     jobs = earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs")
     going = [job for job in jobs if job["status"] == "in_progress"]
     done = {"name": handing, "status": "completed"}
     going = [job for job in going if not any(done.items() <= step.items() for step in job.get("steps", ()))]
-    return {makers[job["name"]] for job in going if job["name"] in makers}
+    began = {makers[job["name"]]: datetime.fromisoformat(job["started_at"]) for job in going if job["name"] in makers}
+    return {maker: time.time() - when.timestamp() for maker, when in began.items()}
+
+
+def worth_waiting(labels, makers, busy):
+    """Whether some of these crates should be here before this part could have proved them itself.
+
+    Its processors are idle meanwhile. In run 53013757558 three parts waited 13 to 16 minutes for one crate that takes less than
+    a minute. A maker that is late may hand over any moment, until it is taken for lost.
+    """
+    seconds, saved, due = costs(), 0, {}
+    for label in labels:
+        if ages := [busy[maker] for maker in makers[label] if busy.get(maker, MOST_WAIT) < MOST_WAIT]:
+            due[label] = max(USUAL - max(ages), EVERY)
+    for label in sorted(due, key=due.get):  # by then this one is here too, with all before it
+        saved += seconds[label] / os.cpu_count()
+        if due[label] <= saved:
+            return True
+    return False
 
 
 def take(part, parts, most=MOST_WAIT):
-    """Wait for the other parts' steps, but never for long. All that arrives appears to Bazel at once."""
+    """Wait for the other parts' steps while that is quicker than making them. All that arrives appears to Bazel at once."""
     part, parts, began = int(part), int(parts), time.monotonic()
     if part in ALONE:
         return
@@ -349,8 +374,8 @@ def collect(labels, makers, folder, until):
                 path.unlink(missing_ok=True)
             labels = {label for label in labels if not arrived(folder, label)}
         # An archive may be missing from the list for a moment after its upload has ended. So look once more before leaving.
-        hope = any(other in busy and tried[other] < TRIES for label in labels for other in makers[label])
-        hopeless = 0 if hope else hopeless + 1
+        busy = {other: age for other, age in busy.items() if tried[other] < TRIES}
+        hopeless = 0 if worth_waiting(labels, makers, busy) else hopeless + 1
         if not labels or hopeless == 2 or time.monotonic() > until:
             return
         time.sleep(EVERY)
