@@ -13,7 +13,7 @@
 #   ./devloop.sh --landing --kernel   # the same, and the steps for a change to a kernel
 #   ./devloop.sh antt-terms   # one crate (--landing applies to it too)
 #   ./devloop.sh --part=K/N   # part K of the whole run, for N machines, from 3 to 9: the last has the audit builds (AUDITS
-#                              # below), and the others share the test programs. The first has all other steps too.
+#                              # below), and the others share the test programs, a large one by the names of its tests. The first has all other steps too.
 #                              # --part=K is K/3
 #   FMT_CHECK=1 ./devloop.sh   # reviewers: check formatting and Cargo.lock instead of rewriting them
 #
@@ -339,10 +339,11 @@ the_tests() {
     echo "$marked tests of antt-elab are ignored as 'devloop.sh runs it without --landing', and tools/par-tests/landing-skip-tests.txt names $listed. Add the missing name or the missing #[ignore]."
     exit 1
   fi
+  # Of several parts, each writes which tests it was given. `par_tests.py account` holds all of them together.
   # At most sixteen programs at a time: several gates may share a machine. DEVLOOP_TEST_POOL overrides.
   python3 tools/par-tests/par_tests.py run "$ISOLATED/test-programs.json" --times "$TIMES" ${DEVLOOP_TEST_POOL:+--pool "$DEVLOOP_TEST_POOL"} \
     ${ELAB_CUT:+--without tools/par-tests/landing-skip-tests.txt} \
-    ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt} ${PART:+--share "$PART/$((PARTS - 1))"}
+    ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt} ${PART:+--share "$PART/$((PARTS - 1))" --account "$ISOLATED/account.json"}
 }
 the_recursion_audit() {
   step "every recursion checks the stack budget, is a loop, or is excused with a reason (tools/recursion-audit)"

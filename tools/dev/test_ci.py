@@ -2258,6 +2258,18 @@ esac
         self.assertEqual([file.name for file in scripts if not os.access(file, os.X_OK)], [])
         self.assertIn(CI / "before_a_merge.py", scripts)
 
+    def test_the_last_job_adds_up_what_the_parts_of_antts_gate_ran(self):
+        text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        gate, last = (re.split(r"\n\n  \b", text.partition(f"\n  {job}:\n")[2])[0] for job in ("antt", "all-tests"))
+        self.assertIn("          name: antt-gate-${{ matrix.part }}\n", gate)
+        self.assertIn("            ~/.cache/antt-devloop/*/account.json\n", gate)
+        self.assertIn("    outputs:\n      needed: ${{ steps.gate.outputs.needed }}\n", gate)
+        steps = [step for step in last.split("\n      - ") if "gate" in step]
+        self.assertEqual(len(steps), 2)
+        for step, does in zip(steps, ("pattern: antt-gate-*\n", "par_tests.py account gate/*/account.json")):
+            self.assertIn("\n        if: ${{ needs.antt.outputs.needed && !inputs.machine }}\n", step)
+            self.assertIn(does, step)
+
     def test_antts_gate_runs_again_once_main_has_the_commit(self):
         """./dev merge moves main to a commit whose run still goes, and a job of it may start again after that."""
         workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
