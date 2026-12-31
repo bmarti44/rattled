@@ -24,6 +24,7 @@ import sys
 import zlib
 from bisect import bisect_right
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
@@ -228,6 +229,12 @@ def job(folder, problems):
     return found
 
 
+def read(folder):
+    """The same in a process of its own, with what is no use."""
+    problems = []
+    return job(folder, problems), problems
+
+
 # ---- The report
 
 
@@ -347,15 +354,16 @@ def account(name, commands, said):
     return row
 
 
-def report(folder, jobs_file=None):
-    """All there is to know, for costs.json, and the lines for the page."""
+def report(folder, jobs_file=None, each=map):
+    """All there is to know, for costs.json, and the lines for the page. `each` reads the folders, in their order."""
     problems, github = [], {}
     if jobs_file:
         github = of_github(jobs_file, problems)
     folders = sorted(it for it in folder.iterdir() if it.is_dir()) if folder.is_dir() else []
     jobs = defaultdict(list)
-    for it in folders:
-        if commands := job(it, problems):
+    for it, (commands, bad) in zip(folders, each(read, folders)):
+        problems += bad
+        if commands:
             jobs[called(it.name)] += commands
     commands = [it for each in jobs.values() for it in each]
     items, others = ranking(jobs), Counter()
@@ -485,7 +493,8 @@ def page(kept):
 
 
 def main(folder, jobs_file=None):
-    kept, lines = report(Path(folder), Path(jobs_file) if jobs_file else None)
+    with ProcessPoolExecutor() as pool:  # most of the time goes into reading Bazel's profiles
+        kept, lines = report(Path(folder), Path(jobs_file) if jobs_file else None, pool.map)
     Path("costs.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
     print("\n".join(lines))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

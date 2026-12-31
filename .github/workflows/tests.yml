@@ -1046,7 +1046,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            timeout 5m gh run download "$GITHUB_RUN_ID" --dir costs --pattern first --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
+            # One gh gets one artifact after another, so several share them.
+            for names in 'part-[0-9]' 'part-[0-9][0-4]' 'part-[0-9][5-9]' 'arm64-* macos-std first' 'costs-*'; do
+              read -ra each <<< "$names"
+              timeout 5m gh run download "$GITHUB_RUN_ID" --dir costs "${each[@]/#/--pattern=}" &
+            done
+            wait
             timeout 1m gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]' > jobs.jsonl
             timeout 5m python3 tools/ci/costs.py costs jobs.jsonl
           } || echo "What cost the most isn't known. No result depends on that"

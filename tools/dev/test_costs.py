@@ -318,6 +318,8 @@ class ReportTest(unittest.TestCase):
     def test_the_page_has_the_costliest(self):
         steps = {f"a/{number}|.theorem": [1, number, "RattleTheorem"] for number in range(1, 101)}
         self.keep("part-1/costs-part-1.json.gz", book(busy=6000, steps=steps))
+        for part in (2, 0):
+            self.keep(f"part-{part}/costs-{part}.json.gz", packed(book())[:-20])
         with (
             contextlib.redirect_stdout(io.StringIO()) as said,
             mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(self.folder / "page")}),
@@ -335,7 +337,12 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("| 31 |", page)
         self.assertIn(f"|  | 70 others |  | {sum(range(1, 71)) / 60:.1f} |", page)
         self.assertIn("|  | **unexplained** |  | 15.8 | 15.8% |", page)
-        self.assertEqual(len(json.loads((self.folder / "costs.json").read_text())["items"]), 100)
+        kept = json.loads((self.folder / "costs.json").read_text())
+        self.assertEqual(len(kept["items"]), 100)
+        folders = [it.partition(": ")[0].partition("/")[0] for it in kept["problems"]]
+        self.assertEqual(folders, ["part-0", "part-1", "part-2"])  # in this order, whichever is read first
+        # Several processes find the same as one.
+        self.assertEqual(kept, json.loads(json.dumps(self.report()[0])))
 
 
 if __name__ == "__main__":
