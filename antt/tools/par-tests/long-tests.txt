@@ -3,22 +3,23 @@
 # and take the seconds that slow-first.txt gives the program.
 # The list only orders and divides the work. What runs is what the program lists, so a test that is missing here still runs, in a
 # pile, and a name that no test has any more does nothing.
-# From run 52988948786, as slow-first.txt. Each test that stood here before was measured by itself. Four that ran in a pile have their part
+# From run 52988948786, as slow-first.txt, but for three that got faster since: `every_edit_of_the_fixture`, `print` and `build` are from
+# run 53044144755, on a Xeon 6975P-C too. Each test that stood here before was measured by itself. Four that ran in a pile have their part
 # of its processor time, in proportion to their time by the clock.
 
 [antt:walks_oracle]
 403 1 whole_trees
 
 [antt:incremental_oracle]
-3840 4 incremental_oracle_every_edit_of_the_fixture
+3512 4 incremental_oracle_every_edit_of_the_fixture
 1169 4 incremental_oracle_edits_behind_a_broken_proof
 1051 4 incremental_oracle_lib
 107 4 incremental_oracle_every_edit_of_the_axioms_fixture
 
 [antt-elab:antt_elab (unit tests)]
 1290 4 tests::edits::every_edit_with_a_ticket_for_each_place
-1060 4 tests::print::the_prints_of_the_accepted_fixtures_and_the_library_read_back
-984 4 tests::build::every_group_of_the_fixtures_and_the_library_is_rebuilt_the_same
+808 4 tests::print::the_prints_of_the_accepted_fixtures_and_the_library_read_back
+602 4 tests::build::every_group_of_the_fixtures_and_the_library_is_rebuilt_the_same
 450 4 tests::edits::every_third_edit_with_written_bodies_under_tickets
 450 4 tests::edits::every_third_edit_at_ranges_of_a_hosts_text
 405 4 tests::edits::every_third_edit_with_one_ticket_for_each_group
