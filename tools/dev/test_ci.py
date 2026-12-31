@@ -2297,6 +2297,21 @@ esac
                 done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, capture_output=True, text=True)
                 self.assertEqual(done.returncode, status, (files, done.stdout, done.stderr))
 
+    def test_the_jobs_of_antts_gate_ask_for_all_of_its_parts(self):
+        text = (CI.parents[1] / ".github/workflows/antt.yml").read_text(encoding="utf-8")
+        jobs = dict(re.findall(r"(?ms)^  (\w+):\n(.*?)(?=^  \w+:\n|\Z)", text.partition("\njobs:\n")[2]))
+        self.assertEqual([*jobs], ["needed", "programs", "checks", "tests"])
+        asked = {name: re.findall(r"tools/ci/measure\.py antt antt/devloop\.sh (.*)", job) for name, job in jobs.items()}
+        # AnTT's own test holds that programs, checks-1, checks-2 and all shares are together the whole run.
+        checks = "${{ matrix.part != 'all' && format('--job=checks-{0}', matrix.part) || '' }}"
+        packed = '--handed="$RUNNER_TEMP/programs.tar.zst"', '--handed="$RUNNER_TEMP/handed/programs.tar.zst"'
+        expected = [], [f"--job=programs {packed[0]}"], [checks], [f'--job="tests-$SHARE" {packed[1]}']
+        self.assertEqual([*asked.values()], [*expected])
+        self.assertIn("""\n        part: ${{ fromJSON(inputs.machine && '["all"]' || '[1, 2]') }}\n""", jobs["checks"])
+        self.assertIn("\n        part: [1, 2, 3]\n", jobs["tests"])
+        self.assertIn("\n          SHARE: ${{ matrix.part }}/${{ strategy.job-total }}\n", jobs["tests"])
+        self.assertEqual([len(re.findall(r"\n        part: ", job)) for job in jobs.values()], [0, 0, 1, 1])
+
     def test_antts_gate_has_run_only_if_none_of_its_jobs_was_skipped(self):
         text = (CI.parents[1] / ".github/workflows/antt.yml").read_text(encoding="utf-8")
         ran = re.search(r"\n      ran:\n        description: .*\n        value: \$\{\{ (.*) \}\}\n", text)[1]

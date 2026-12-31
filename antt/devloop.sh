@@ -25,9 +25,9 @@
 # -> antt-appendvec and the kernels' unsafe code are unchanged since Miri last passed
 # them -> the one dependency of antt-terms -> antt-judge's two, and no global state -> what the proved kernel links, and its global state -> what the elaborator's four crates link, and no global state -> addresses as keys -> antt-core links no elaborator -> unsafe code -> dependency allowlist -> trusted admission granted in one
 # place -> orphan
-# modules -> generated files are fresh -> every recursion checks the stack
-# budget, is a loop or is excused -> private-name exposure (warn-only) -> the tool that mends private names in
-# public types passes its own cases -> test.
+# modules -> generated files are fresh -> private-name exposure (warn-only) -> the tool that mends private names in
+# public types passes its own cases -> every recursion checks the stack
+# budget, is a loop or is excused -> test.
 # The long ones run in the background and are waited for at their place in that order ("Lanes" below).
 set -euo pipefail
 
@@ -756,8 +756,6 @@ step "the table of invisible characters is the tool's output (tools/invisible-ch
 python3 tools/invisible-characters/invisible_characters.py --check
 echo "   ok"
 
-join recursion-audit
-
 step "private names in public signatures (tools/private-exposure; warn-only)"
 # Why it matters and how it counts: the tool's docstring. Warn-only: what it finds never fails the
 # gate (--strict is for after the ports are cleaned up); the self-test, and a crash of the tool, do
@@ -769,9 +767,18 @@ python3 tools/private-exposure/private_exposure.py lib/src port/seplogic/src por
 step "the tool that mends private names in public types (tools/shown-private): its self-test"
 python3 tools/shown-private/migrate.py --self-test
 }
-if [[ -n "$OTHERS" ]]; then the_short_steps; fi
+if [[ -n "$OTHERS" ]]; then
+  the_short_steps
+  join recursion-audit
+fi
 
 if [[ -n "$TESTS" ]]; then join tests; fi
+
+# What fails in a lane fails the run only where it is waited for.
+if [[ ${#LANE_PID[@]} -ne 0 ]]; then
+  echo "devloop.sh: nothing waited for these lanes, so nobody knows how they ended: ${!LANE_PID[*]}" >&2
+  exit 1
+fi
 
 GREEN="devloop green${CRATE:+ ($CRATE)}"
 if [[ -n "$PART$JOB" ]]; then

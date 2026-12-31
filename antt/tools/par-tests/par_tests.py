@@ -451,6 +451,12 @@ def tests_of_the_cut(programs, longest, ignored):
         wanted[p["name"]] = (everything - listed_by(p, "--ignored")) | set(
             ignored.get(p["name"], ())
         )
+        # (a program without Rust's harness may list the same with --ignored as without. It would never start, and its account be right.)
+        if not wanted[p["name"]]:
+            stop(
+                "'%s' lists all of its tests as ignored, and none of them is to run. Does it know the option --ignored?"
+                % p["name"]
+            )
         gone = [t for *_, t in longest[p["name"]] if t not in everything]
         if gone:
             print(
@@ -787,6 +793,10 @@ def cases():
             )
         in_shares(3)
         expect("shares of another division don't add up", accounts(files[0], files[1])[0] == 1)
+        # (this one has a harness of its own, which doesn't know --ignored)
+        same = stand_in("same", '[ "$1" != --list ] || echo "t::a: test"')
+        s, o = outcome([dict(same, name=large["name"]), ok])
+        expect("a program that would never start: status 2", s == 2 and "none of them is to run" in o)
 
         s, o = outcome([killed, ok])
         expect(
