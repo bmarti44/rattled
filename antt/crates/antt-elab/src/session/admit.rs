@@ -1,11 +1,45 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a set keeps the arguments of its entries' lines below a `mod _`, or such an entry is refused.
+// Changed by the Rattled project: a set keeps the arguments of its entries' lines below a `mod _`, or such an entry is refused. What a look-up
+// goes by is written into a group that the session owns, and into a copy of another.
 
 //! Entering a group's rows and auxiliary definitions, and what the scope checker asks of the session.
 
 use super::*;
 use crate::scope::HeldAs;
+
+/// A group that is to be admitted. What a look-up goes by is written into its arenas ([`Elaborating::instances_written_in`]).
+pub(super) enum Handed<'g> {
+    /// Another reads it later as it came, so admission writes into a copy.
+    Lent(&'g Scoped),
+    /// Nobody goes by its arenas or its patterns once it is admitted, so admission writes into it.
+    Given(&'g mut Scoped),
+}
+
+impl<'g> Handed<'g> {
+    pub(super) fn scoped(&self) -> &Scoped {
+        match self {
+            Handed::Lent(group) => group,
+            Handed::Given(group) => group,
+        }
+    }
+
+    /// The same, for a shorter time.
+    pub(super) fn again(&mut self) -> Handed<'_> {
+        match self {
+            Handed::Lent(group) => Handed::Lent(group),
+            Handed::Given(group) => Handed::Given(group),
+        }
+    }
+
+    /// For reading alone.
+    pub(super) fn lent(self) -> &'g Scoped {
+        match self {
+            Handed::Lent(group) => group,
+            Handed::Given(group) => group,
+        }
+    }
+}
 
 /// [`Elaborating::items_passed_on`]
 pub(super) type PassedOn = (
@@ -739,7 +773,8 @@ impl Admit for Elaborating {
             ..Declared::default()
         };
         let reports = self.decls.len();
-        self.admit_declared(tk, scope, so_far, &declared).ok()?;
+        self.admit_declared(tk, scope, Handed::Lent(so_far), &declared)
+            .ok()?;
         let errors = self.decls.drain(reports..).flat_map(|d| d.errors);
         let limits: Vec<ElabError> = errors.filter(|e| e.limit.is_some()).collect();
         (limits.iter().flat_map(|e| e.limit)).for_each(|limit| self.feels(limit));
@@ -848,10 +883,7 @@ impl Admit for Elaborating {
         scope: &mut GlobalTable,
         group: &Scoped,
     ) -> Result<Vec<(TokIx, GlobalId)>, ScopeError> {
-        match self.begin(tk, scope, group) {
-            Err(minted) => Ok(minted),
-            Ok(declared) => self.admit_declared(tk, scope, group, &declared),
-        }
+        self.admit_handed(tk, scope, Handed::Lent(group))
     }
 
     /// A group whose names are all read off its syntax is kept: they are declared, the scope
@@ -902,9 +934,9 @@ impl Admit for Elaborating {
     }
 
     fn admit_kept(&mut self, tk: Toks<'_>, scope: &mut GlobalTable) -> Result<(), ScopeError> {
-        while let Some((group, declared)) = self.kept.pop_front() {
+        while let Some((mut group, declared)) = self.kept.pop_front() {
             let names = declared.names();
-            let entered = self.admit_declared(tk, scope, &group, &declared)?;
+            let entered = self.admit_declared(tk, scope, Handed::Given(&mut group), &declared)?;
             assert_eq!(
                 entered,
                 names,
@@ -917,6 +949,19 @@ impl Admit for Elaborating {
 }
 
 impl Elaborating {
+    /// [`Admit::admit`]
+    pub(super) fn admit_handed(
+        &mut self,
+        tk: Toks<'_>,
+        scope: &mut GlobalTable,
+        group: Handed<'_>,
+    ) -> Result<Vec<(TokIx, GlobalId)>, ScopeError> {
+        match self.begin(tk, scope, group.scoped()) {
+            Err(minted) => Ok(minted),
+            Ok(declared) => self.admit_declared(tk, scope, group, &declared),
+        }
+    }
+
     /// The first part of a group's admission, which takes its syntax alone: the entry's checks, and
     /// the declaring of its names. `Err`: the checks refused it, and it was entered unadmitted and
     /// reported there; these are the ids for the scope checker to bind.
@@ -1040,9 +1085,10 @@ impl Elaborating {
         &mut self,
         tk: Toks<'_>,
         scope: &mut GlobalTable,
-        group: &Scoped,
+        mut handed: Handed<'_>,
         declared: &Declared,
     ) -> Result<Vec<(TokIx, GlobalId)>, ScopeError> {
+        let group = handed.scoped();
         // The names that the group binds count for what is printed from here on, admitted or not. Said here and not where the names are declared:
         // groups are declared ahead, several at a time, and are admitted one by one in the order of the text, on either road, before the
         // group's key is taken and its record judged.
@@ -1093,7 +1139,6 @@ impl Elaborating {
                 *sealed_as = sealed_as.iter().filter(free).cloned().collect();
             }
         }
-        let as_it_came = group;
         if self.units.is_empty() && self.table.some_sets_wait() {
             let (mut todo, mut named) = (vec![group], Vec::new());
             while let Some(g) = todo.pop() {
@@ -1111,15 +1156,18 @@ impl Elaborating {
             named.retain(|g| scope.get(*g).kind == GlobalKind::Set);
             self.takes_the_sets(named, scope);
         }
-        let written_out = self.sets_written_out(scope, group);
-        let group = written_out.as_ref().unwrap_or(group);
+        let mut written_out = self.sets_written_out(scope, group);
+        let mut is_rewritten = written_out.is_some();
+        let mut handed = (written_out.as_mut()).map_or_else(|| handed.again(), Handed::Given);
         let first = declared.names().first().map(|it| it.1);
         let above = |g: &mut GlobalId| first.is_none_or(|first| *g < first);
         (self.instances).extend(self.unscoped_instances.extract_if(.., above));
-        let in_one_order = self.shared_names_in_one_order(scope, group);
-        let group = in_one_order.as_ref().unwrap_or(group);
-        let with_instances = self.instances_written_in(tk, group);
-        let group = with_instances.as_ref().unwrap_or(group);
+        let mut in_one_order = self.shared_names_in_one_order(scope, handed.scoped());
+        is_rewritten |= in_one_order.is_some();
+        let handed = (in_one_order.as_mut()).map_or_else(|| handed.again(), Handed::Given);
+        let mut copy = None;
+        let (group, has_instances) = self.instances_written_in(tk, handed, &mut copy);
+        is_rewritten |= has_instances;
         let within = match self.gather {
             Gather::Fillings(at) if self.pack.is_some() => Some(at),
             Gather::Types(at) => Some(at),
@@ -1129,7 +1177,7 @@ impl Elaborating {
         // (the key holds `note_types`, and must be a check's)
         self.note_types &= within.is_none();
         // (the entry's walk holds only if the group was not rewritten above)
-        let walked = (declared.walked.take()).filter(|_| std::ptr::eq(group, as_it_came));
+        let walked = (declared.walked.take()).filter(|_| !is_rewritten);
         // (the key of a group that gets a record: [`Self::admit_recording`])
         let keyed = (self.recorder.is_enabled()).then(|| self.key_and_look(tk, group, walked));
         // (a group that touches the stretch is elaborated with its types: no record is installed or made)
@@ -1385,15 +1433,22 @@ impl Elaborating {
 }
 
 impl Elaborating {
-    /// A copy of `group` in which each arena holds what a look-up goes by ([`crate::ast::Instances`]), and each clause names the `⦃x⦄` that it passes over.
-    /// `None`: no instance is in scope, and the group marks and binds none. It serves every front end's groups alike.
+    /// The group, in which each arena now holds what a look-up goes by ([`crate::ast::Instances`]), and each clause names the `⦃x⦄` that it passes over. That is written
+    /// into a group that was given, and for one that was lent into `copy`.
+    /// `false`: nothing was written, since no instance is in scope, and the group marks and binds none. It serves every front end's groups alike.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_fields,
         reason = "the names go into the reads that a look-up makes, which are written here"
     )]
-    fn instances_written_in(&mut self, tk: Toks<'_>, group: &Scoped) -> Option<Scoped> {
+    fn instances_written_in<'g>(
+        &mut self,
+        tk: Toks<'_>,
+        handed: Handed<'g>,
+        copy: &'g mut Option<Scoped>,
+    ) -> (&'g Scoped, bool) {
         use crate::ast::{Head, Tm};
+        let group = handed.scoped();
         let blocks = match &group.kind {
             ScopedKind::Mutual(members) if !members.is_empty() => &members[0].modules,
             _ => &group.modules,
@@ -1491,10 +1546,20 @@ impl Elaborating {
         let first = first.into_iter().map(|(its, it)| (it, after(its)));
         let used = Vec::from_iter(first.chain(last.into_iter().map(|it| (it, usize::MAX))));
         if held.is_empty() && helpers.is_empty() && !binds && used.is_empty() {
-            return None;
+            return (handed.lent(), false);
         }
-        let (mut copy, mut binders) = (group.clone(), Set::default());
-        let mut todo = vec![&mut copy];
+        let public = group.declares_something_public(tk);
+        let levels_around = blocks.iter().map(|it| it.2).sum();
+        // (all that is read of the group as it came has been read)
+        let (own, mut binders) = match handed {
+            Handed::Given(own) => (own, Set::default()),
+            Handed::Lent(group) => {
+                #[cfg(test)]
+                COPIED.set(COPIED.get() + 1);
+                (copy.insert(group.clone()), Set::default())
+            }
+        };
+        let mut todo = vec![&mut *own];
         while let Some(g) = todo.pop() {
             g.name_the_instances_passed_over(tk);
             g.name_the_fields_passed_over(tk, &fields);
@@ -1503,10 +1568,8 @@ impl Elaborating {
             todo.extend(g.below_mut());
         }
         let binders = std::sync::Arc::new(binders);
-        let public = group.declares_something_public(tk);
-        let levels_around = blocks.iter().map(|it| it.2).sum();
         let admitted = |g| self.table.whether_it_waits_or_not(g).kernel != KernelRef::Unadmitted;
-        let mut todo = vec![&mut copy];
+        let mut todo = vec![&mut *own];
         while let Some(g) = todo.pop() {
             let (from, ast) = (g.ast.len(), &mut g.ast);
             let mut name = |head| ast.push(Span::default(), Tm::Head(head));
@@ -1561,7 +1624,7 @@ impl Elaborating {
             }
             todo.extend(g.below_mut());
         }
-        Some(copy)
+        (own, true)
     }
 
     /// What orders the instances that lines bring from other files: the whole name, then what is passed. That does not count where terms are passed,
