@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a plan lists a function's uses without writing the terms of its calls.
 
 //! What the items that a proof reaches offer it.
 
 use crate::plan::Caller;
 use crate::plan::levels::Numbered;
+use crate::plan::ranking::without_terms;
 use crate::{
     Callee, Group, Instance, Offer, Plan, Planned, Reach, Use, Uses, linking, with_number,
 };
@@ -15,7 +17,12 @@ use types::{ItemKind, Level};
 impl<'a> Plan<'a> {
     /// As its goals list them.
     pub fn uses_with_terms(&self, function: &Planned) -> Uses {
-        self.numbered_uses(function, None)
+        self.numbered_uses(function, None, true)
+    }
+
+    /// Just those uses, in the same order. To write a call's term takes far longer than to find it.
+    pub(super) fn uses_alone(&self, function: &Planned) -> Vec<Use> {
+        without_terms(&self.numbered_uses(function, None, false))
     }
 
     /// The offer of the default body that a method is, if it has no code of its own.
@@ -38,7 +45,7 @@ impl<'a> Plan<'a> {
     fn use_of_default(&self, function: &Planned, linked: Option<Instance>) -> Option<(Use, Term)> {
         let default = self.items.shared_default(function.id)?;
         let lists = self.numbered(function, default, linked);
-        for (it, term) in self.offered_by(default, function.caller, &lists) {
+        for (it, term) in self.offered_by(default, function.caller, &lists, true) {
             if let Use::Calls(_, Offer::Plain, _, _) = it {
                 return Some((it, term));
             }
@@ -48,14 +55,21 @@ impl<'a> Plan<'a> {
 
     /// As the link finds them, for this instance of the function.
     pub fn linked_uses(&self, function: &Planned, instance: Instance) -> Uses {
-        self.numbered_uses(function, Some(instance))
+        self.numbered_uses(function, Some(instance), true)
     }
 
-    fn numbered_uses(&self, function: &Planned, linked: Option<Instance>) -> Uses {
+    /// Without terms, those of its calls and of what `offered` holds are placeholders.
+    fn numbered_uses(
+        &self,
+        function: &Planned,
+        linked: Option<Instance>,
+        with_terms: bool,
+    ) -> Uses {
         let mut uses = Vec::new();
         for id in &function.reached {
             let lists = self.numbered(function, *id, linked);
-            uses.append(&mut self.for_a_proof(*id, self.offered_by(*id, function.caller, &lists)));
+            let offered = self.offered_by(*id, function.caller, &lists, with_terms);
+            uses.append(&mut self.for_a_proof(*id, offered));
         }
         uses.append(&mut self.first_uses(&function.reached));
         uses.append(&mut self.private_uses(&function.reached));
@@ -104,7 +118,7 @@ impl<'a> Plan<'a> {
             cycle: None,
             below_inherited: None,
         };
-        self.offered_by(id, caller, &self.at_logic(id))
+        self.offered_by(id, caller, &self.at_logic(id), true)
     }
 
     /// The same for an instance of one of the crate's functions. `Reach::Cycle` is for its own cycle.
@@ -116,10 +130,11 @@ impl<'a> Plan<'a> {
             cycle: function.caller.cycle.filter(|_| is_within),
             below_inherited: None,
         };
-        self.offered_by(function.id, caller, &self.only(function.id, instance))
+        self.offered_by(function.id, caller, &self.only(function.id, instance), true)
     }
 
-    fn offered_by(&self, id: ItemId, caller: Caller, lists: &Numbered) -> Uses {
+    /// What an item offers to any caller, and so not its calls.
+    pub(super) fn offered_to_all(&self, id: ItemId) -> Uses {
         let mut uses = match self.declared.get(&id) {
             Some(entry) => self.uses_of_declaration(&entry.declared, entry.kind),
             None => Vec::new(),
@@ -137,6 +152,20 @@ impl<'a> Plan<'a> {
         if let Some(facts) = self.facts_use(id) {
             uses.push((Use::Facts(id), facts));
         }
+        uses
+    }
+
+    fn offered_by(
+        &self,
+        id: ItemId,
+        caller: Caller,
+        lists: &Numbered,
+        with_terms: bool,
+    ) -> Uses {
+        let mut uses = match self.offered.get(&id) {
+            Some(offered) if !with_terms => offered.iter().map(|it| (*it, Term::Number(0))).collect(),
+            _ => self.offered_to_all(id),
+        };
 
         if let Some(callee) = self.callee(id) {
             for (number, levels) in lists {
@@ -146,38 +175,38 @@ impl<'a> Plan<'a> {
                         ..caller
                     };
                     let (locked, unlocked) = (
-                        self.call(caller, &callee, offer, *number, levels),
-                        self.call(unlocked, &callee, offer, *number, levels),
+                        self.reach_of(caller, &callee, offer),
+                        self.reach_of(unlocked, &callee, offer),
                     );
+                    uses.push(self.call(&callee, offer, *number, levels, locked, with_terms));
 
                     // Taking a lock only adds to what a proof by hand may use.
-                    let differs = locked.0 != unlocked.0;
-                    uses.push(locked);
-                    if differs {
-                        uses.push(unlocked);
+                    if locked.0 != unlocked.0 {
+                        uses.push(self.call(&callee, offer, *number, levels, unlocked, with_terms));
                     }
                 }
             }
         }
         if let Some(method) = self.pointer_method(id) {
             let reach = caller.reach;
-            uses.push((
-                Use::Calls(id, Offer::Plain, reach, 0),
-                method.use_term(reach),
-            ));
+            let term = if with_terms {
+                method.use_term(reach)
+            } else {
+                Term::Number(0)
+            };
+            uses.push((Use::Calls(id, Offer::Plain, reach, 0), term));
         }
         uses
     }
 
-    fn call(
+    /// How a caller reaches it, and the callee itself if both are in one cycle.
+    fn reach_of(
         &self,
         caller: Caller,
         callee: &Callee<'_>,
         offer: Offer,
-        number: u64,
-        levels: &[Level],
-    ) -> (Use, Term) {
-        let (id, mut reach, mut size) = (callee.item().id(), caller.reach, quote::none());
+    ) -> (Reach, Option<&Planned>) {
+        let (id, mut reach) = (callee.item().id(), caller.reach);
 
         // What it calls under the lock has to end, even if it doesn't.
         if caller.has_lock
@@ -191,11 +220,30 @@ impl<'a> Plan<'a> {
         if reach == Reach::Lower
             && let Some(own) = self.in_cycle(caller, id)
         {
-            reach = Reach::Cycle;
-            size = own.size_at(offer, levels);
+            return (Reach::Cycle, Some(own));
         }
+        (reach, None)
+    }
+
+    fn call(
+        &self,
+        callee: &Callee<'_>,
+        offer: Offer,
+        number: u64,
+        levels: &[Level],
+        (reach, own): (Reach, Option<&Planned>),
+        with_terms: bool,
+    ) -> (Use, Term) {
+        let used = Use::Calls(callee.item().id(), offer, reach, number);
+        if !with_terms {
+            return (used, Term::Number(0));
+        }
+        let size = match own {
+            Some(own) => own.size_at(offer, levels),
+            None => quote::none(),
+        };
         (
-            Use::Calls(id, offer, reach, number),
+            used,
             with_number(number, callee.use_term(offer, reach, size, levels)),
         )
     }
