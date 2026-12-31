@@ -2,8 +2,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the folder mathlib/ is gone, it runs tools/test_tools.py, Miri's
-# records hold the key that miri.sh gives, antt-meter's tests run in a release build too, and --part
-# runs one of several parts of a whole run. The read-only checks overlap the builds. A run ends with where its time went.
+# records hold the key that miri.sh gives, antt-meter's tests run in a release build too, and --part and --job
+# divide a whole run between machines. The read-only checks overlap the builds. A run ends with where its time went.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -15,6 +15,9 @@
 #   ./devloop.sh --part=K/N   # part K of the whole run, for N machines, from 3 to 9: the last has the audit builds (AUDITS
 #                              # below), and the others share the test programs, a large one by the names of its tests. The first has all other steps too.
 #                              # --part=K is K/3
+#   ./devloop.sh --job=JOB     # one job of ../.github/workflows/antt.yml, where one machine builds the test programs for all. Together these
+#                              # are the whole run: programs, checks-1, checks-2, and tests-K/N for each K. `programs` packs what it built
+#                              # in the file --handed=FILE, and tests-K/N takes it from there and needs its SHA-256 in $HANDED_SHA256
 #   FMT_CHECK=1 ./devloop.sh   # reviewers: check formatting and Cargo.lock instead of rewriting them
 #
 # Steps (the source checks print after the test build, the tests just before green): the lock fits (under FMT_CHECK) -> fmt -> every debug-only check has its row -> docs/elaborator/codes/ is what the sources declare -> the editor's grammar matches the table of words -> the spelling is American -> the nesting floor's tool passes its own cases -> the tool that runs the tests passes its own cases -> the tool that pastes prints back passes its own cases -> the faults that tools/statement-faults plants still fit -> the faults that tools/match-faults plants still fit -> the tool that sweeps sketches passes its own cases -> the tool that makes long mismatches passes its own cases -> the tool that runs right texts under ladders of limits passes its own cases -> no `use` path below a library's root begins with a module of the library's top -> the other tools and scripts pass their tests -> the test programs are built -> clippy -D warnings -> the build with a second kernel compiles -> antt-elab with each of the two audits, and their tests -> the controls of the second reading -> antt-judge's tests in its three test builds -> the release profile compiles -> the crates that Rattle links compile as Rattle builds them -> antt-meter's tests in a release build -> the tests of API misuse with
@@ -68,6 +71,8 @@ LANDING=""
 KERNEL=""
 PART=""
 PARTS=3
+JOB=""
+HANDED=""
 CRATE=""
 for arg in "$@"; do
   if [[ $arg == --part=* && -n $PART ]]; then
@@ -79,8 +84,10 @@ for arg in "$@"; do
     --kernel) KERNEL=1 ;;
     --part=[1-9]) PART=${arg#*=} ;;
     --part=[1-9]/[1-9]) PART=${arg:7:1} PARTS=${arg:9} ;;
+    --job=programs | --job=checks-[12] | --job=tests-[1-9]/[1-9]) JOB=${JOB:+$JOB and }${arg#*=} ;;
+    --handed=?*) HANDED=${arg#*=} ;;
     -*)
-      echo "devloop.sh: unknown option $arg (there are three: --landing, --kernel and --part=K/N)" >&2
+      echo "devloop.sh: unknown option $arg (there are five: --landing, --kernel, --part=K/N, --job=JOB and --handed=FILE)" >&2
       exit 2
       ;;
     *)
@@ -100,6 +107,38 @@ if [[ -n "$PART" && ( "$PARTS" -lt 3 || "$PART" -gt "$PARTS" ) ]]; then
   echo "devloop.sh: there is no part $PART of $PARTS: a whole run has 3 to 9" >&2
   exit 2
 fi
+if [[ -n "$JOB" && ( -n "$PART$LANDING$KERNEL$CRATE" || "$JOB" == *" and "* ) ]]; then
+  echo "devloop.sh: --job is of the whole run, so it stands alone" >&2
+  exit 2
+fi
+case "$JOB" in programs | tests-*) NEEDS_FILE=1 ;; *) NEEDS_FILE="" ;; esac
+if [[ "$NEEDS_FILE" != "${HANDED:+1}" ]]; then
+  echo "devloop.sh: --job=programs and --job=tests-K/N need --handed=FILE, and nothing else takes it" >&2
+  exit 2
+fi
+[[ -z "$HANDED" || "$HANDED" = /* ]] || HANDED="$INVOKED_FROM/$HANDED"
+
+# What of all this the run does. (AUDITS below has the audit builds.)
+SOURCES=1  # what only reads the sources
+OTHERS=1   # clippy, the release profile, the recursion audit, and the short steps after them
+BUILD=1    # the test programs
+DOCS=1     # the doc-tests, which need the libraries of that build
+TESTS=1    # the test programs run
+SHARE=""   # K/N: only a share of them
+case "$JOB${PART:+part}" in
+  "") ;;
+  programs) SOURCES="" OTHERS="" TESTS="" ;;
+  checks-1) BUILD="" DOCS="" TESTS="" ;;
+  checks-2) SOURCES="" OTHERS="" BUILD="" DOCS="" TESTS="" ;;
+  tests-*) SOURCES="" OTHERS="" BUILD="" DOCS="" SHARE=${JOB#tests-} ;;
+  part)
+    SHARE=$PART/$((PARTS - 1))
+    [[ "$PART" == 1 ]] || SOURCES="" OTHERS="" DOCS=""
+    [[ "$PART" != "$PARTS" ]] || BUILD="" TESTS="" SHARE=""
+    ;;
+esac
+# A machine that has a part of the run builds once, and cargo's incremental cache would only cost it time.
+[[ -z "$PART$JOB" ]] || export CARGO_INCREMENTAL=0
 if [[ -n "$CRATE" ]]; then SCOPE=(-p "$CRATE"); else SCOPE=(--workspace); fi
 rm -rf "${ANTT_CACHE_DIR}"
 
@@ -237,7 +276,7 @@ else
 fi
 }
 
-# What only reads the sources, and the tools' own tests. Of several parts, the first has it all.
+# What only reads the sources, and the tools' own tests.
 of_the_sources() {
 step "docs/debug-only-checks.md matches the debug_assert and debug_assertions lines in the crates' sources (tools/debug-only-places/places.py)"
 # A check that runs only with debug assertions guards nothing in a release build, so
@@ -316,7 +355,7 @@ python3 tools/own-library-paths/own_library_paths.py --check --beside port/cubic
 step "the tools and scripts that have no cases of their own pass their tests (tools/test_tools.py)"
 python3 tools/test_tools.py
 }
-if [[ -z "$PART" || "$PART" == 1 ]]; then
+if [[ -n "$SOURCES" ]]; then
   prepare_sources
   lane sources of_the_sources
 fi
@@ -339,11 +378,11 @@ the_tests() {
     echo "$marked tests of antt-elab are ignored as 'devloop.sh runs it without --landing', and tools/par-tests/landing-skip-tests.txt names $listed. Add the missing name or the missing #[ignore]."
     exit 1
   fi
-  # Of several parts, each writes which tests it was given. `par_tests.py account` holds all of them together.
+  # Each machine writes which tests it was given. `par_tests.py account` holds all of them together.
   # At most sixteen programs at a time: several gates may share a machine. DEVLOOP_TEST_POOL overrides.
   python3 tools/par-tests/par_tests.py run "$ISOLATED/test-programs.json" --times "$TIMES" ${DEVLOOP_TEST_POOL:+--pool "$DEVLOOP_TEST_POOL"} \
     ${ELAB_CUT:+--without tools/par-tests/landing-skip-tests.txt} \
-    ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt} ${PART:+--share "$PART/$((PARTS - 1))" --account "$ISOLATED/account.json"}
+    ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt} ${SHARE:+--share "$SHARE"} --account "$ISOLATED/account.json"
 }
 the_recursion_audit() {
   step "every recursion checks the stack budget, is a loop, or is excused with a reason (tools/recursion-audit)"
@@ -431,19 +470,21 @@ fi
 if [[ -z "$LANDING" && ( -z "$CRATE" || "$CRATE" == antt-judge ) ]]; then
   AUDITS+=(the_judges_builds)
 fi
-for l in "${AUDITS[@]}"; do [[ -n "$PART" && "$PART" != "$PARTS" ]] || lane "$l" "$l"; done
-if [[ "$PART" == "$PARTS" ]]; then
-  for l in "${AUDITS[@]}"; do join "$l"; done
-  echo "devloop green — PART $PART OF $PARTS: ${AUDITS[*]}"
-  exit
-fi
-[[ -z "$PART" ]] || AUDITS=()
-if [[ -z "$PART" || "$PART" == 1 ]]; then
+# (halves of about the same length, the first beside the other steps)
+case "$JOB${PART:+part}" in
+  "") ;;
+  checks-1) AUDITS=(audit_of_the_read_back the_judges_builds) ;;
+  checks-2) AUDITS=(audit_of_comparisons the_second_reading) ;;
+  *) [[ "$PART" == "$PARTS" ]] || AUDITS=() ;;
+esac
+for l in "${AUDITS[@]}"; do lane "$l" "$l"; done
+if [[ -n "$OTHERS" ]]; then
   lane clippy clippy
   lane release the_release_profile
   lane recursion-audit the_recursion_audit
 fi
 
+if [[ -n "$BUILD" ]]; then
 step "the test programs are built (tools/par-tests/par_tests.py build); the long steps run in the background and are reported further down"
 # Every target of the packages in scope but those that --landing leaves out, so that a test file added
 # tomorrow runs without anyone listing it. An entry of LANDING_SKIP that names no test target (renamed,
@@ -451,18 +492,22 @@ step "the test programs are built (tools/par-tests/par_tests.py build); the long
 SKIPS=()
 for s in "${APPLIES[@]}"; do SKIPS+=(--skip "$s"); done
 python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" --times "$TIMES" "${SKIPS[@]}" -- "${SCOPE[@]}"
-if [[ -z "$PART" || "$PART" == 1 ]]; then join sources; fi
-lane tests the_tests
-if [[ -n "$PART" && "$PART" != 1 ]]; then
-  join tests
-  echo "devloop green — PART $PART OF $PARTS: share $PART of $((PARTS - 1)) of the test programs"
-  exit
 fi
+if [[ "$JOB" == programs ]]; then
+  step "the test programs are packed for the other machines (tools/par-tests/handed.py pack)"
+  python3 tools/par-tests/handed.py pack "$ISOLATED" "$HANDED"
+elif [[ "$JOB" == tests-* ]]; then
+  step "the test programs are those that another machine built of this commit (tools/par-tests/handed.py take)"
+  python3 tools/par-tests/handed.py take "$ISOLATED" "$HANDED" "${HANDED_SHA256:-}"
+fi
+if [[ -n "$SOURCES" ]]; then join sources; fi
+if [[ -n "$TESTS" ]]; then lane tests the_tests; fi
 
-join clippy
+if [[ -n "$OTHERS" ]]; then join clippy; fi
 for l in "${AUDITS[@]}"; do join "$l"; done
-join release
+if [[ -n "$OTHERS" ]]; then join release; fi
 
+if [[ -n "$DOCS" ]]; then
 # The test executables are built. Nothing below replaces them while they run.
 # Doc-tests are not programs, so cargo runs them. A package without a library has none, and cargo refuses to
 # look for them there. (The answer is taken in an assignment and must be one of two words: were the question
@@ -482,7 +527,10 @@ case "$HAS_LIB" in
     exit 1
     ;;
 esac
+fi
 
+# Short steps, which run in the foreground.
+the_short_steps() {
 step "antt-appendvec, antt-judge's raw.rs and the proved kernel's heaps (unsafe code that verdicts rest on) are unchanged since Miri last passed them (miri-checked in each crate; docs/parallelism.md 'Tested how')"
 # Miri is not run here: it needs the toolchain's rust-src component, and with that present rustc
 # embeds other source paths in every crate it builds — not something to add to a toolchain whose
@@ -720,11 +768,18 @@ python3 tools/private-exposure/private_exposure.py lib/src port/seplogic/src por
 
 step "the tool that mends private names in public types (tools/shown-private): its self-test"
 python3 tools/shown-private/migrate.py --self-test
+}
+if [[ -n "$OTHERS" ]]; then the_short_steps; fi
 
-join tests
+if [[ -n "$TESTS" ]]; then join tests; fi
 
 GREEN="devloop green${CRATE:+ ($CRATE)}"
-[[ -z "$PART" ]] || GREEN+=" — PART 1 OF $PARTS: all but the audit builds, with share 1 of $((PARTS - 1)) of the test programs"
+if [[ -n "$PART$JOB" ]]; then
+  GREEN+=" — ONLY ${JOB:+THE JOB $JOB}${PART:+PART $PART OF $PARTS}:${SOURCES:+ the sources,}${OTHERS:+ clippy, the release profile, the recursion audit and the short steps,}"
+  GREEN+="${BUILD:+ the build of the test programs,}${DOCS:+ the doc-tests,}${SHARE:+ share $SHARE of the test programs,}"
+  [[ ${#AUDITS[@]} -eq 0 ]] || GREEN+=" ${AUDITS[*]},"
+  GREEN=${GREEN%,}
+fi
 if [[ -n "$LANDING" ]]; then
   GREEN+=" — LANDING RUN"
   [[ ${#APPLIES[@]} -eq 0 ]] || GREEN+=": left out test target(s) ${APPLIES[*]}"
