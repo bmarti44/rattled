@@ -49,7 +49,7 @@ class Case(unittest.TestCase):
         environment = {"GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "7", "GITHUB_OUTPUT": "outputs", "GITHUB_STEP_SUMMARY": ""}
         for patch in (
             mock.patch.object(shares, "RATTLE", self.rattle),
-            mock.patch.object(shares, "table", return_value={CRATE: 100}),
+            mock.patch.object(shares, "table", return_value=[{CRATE: 100}]),
             mock.patch.object(shares.time, "sleep"),
             mock.patch.dict(os.environ, environment),
         ):
@@ -66,23 +66,27 @@ class Case(unittest.TestCase):
 
 
 class Plan(unittest.TestCase):
-    def test_each_crate_has_two_parts_or_three_and_none_of_those_that_prove_the_library_alone(self):
+    def test_two_parts_have_each_crate_and_none_of_those_that_prove_the_library_alone_or_build_early(self):
         plan = shares.plan(shares.table(), 17)
         self.assertEqual(set(plan), set(range(1, 18)))
-        for label in shares.table():
-            self.assertIn(sum(label in labels for labels in plan.values()), (2, 3), label)
+        for label in shares.costs():
+            self.assertEqual(sum(label in labels for labels in plan.values()), 2, label)
         self.assertTrue(all(len(set(labels)) == len(labels) for labels in plan.values()))
-        self.assertEqual([plan[part] for part in shares.ALONE], [[]] * 4)
+        self.assertEqual([part for part, labels in plan.items() if not labels], sorted([*shares.ALONE, *shares.EARLY]))
 
     def test_makers_come_in_groups_so_that_few_archives_have_all(self):
-        for parts in (11, 17, 18):
+        self.assertEqual(sum(map(len, shares.table())), len(shares.costs()), "a crate in two groups")
+        for parts in (12, 17, 18, 40):
             groups = Counter(tuple(labels) for labels in shares.plan(shares.table(), parts).values() if labels)
-            self.assertLessEqual(set(groups.values()), {2, 3})
-            self.assertEqual(sum(groups.values()), parts - len(shares.ALONE))
+            self.assertTrue(all(count >= 2 for count in groups.values()), groups)
+            self.assertEqual(sum(groups.values()), parts - len(shares.ALONE) - len(shares.EARLY))
+            self.assertEqual(sorted(label for labels in groups for label in labels), sorted(shares.costs()))
 
     def test_the_order_of_the_table_changes_nothing(self):
-        costs = shares.table()
-        self.assertEqual(shares.plan(costs, 17), shares.plan(dict(reversed(costs.items())), 17))
+        groups = shares.table()
+        for parts in (12, 17):
+            turned = [dict(reversed(group.items())) for group in reversed(groups)]
+            self.assertEqual(shares.plan(groups, parts), shares.plan(turned, parts))
 
     def test_the_parts_alone_are_those_whose_tests_need_module_files(self):
         """tests.py has the one list of them, and refuses to run such a test beside steps that came from another part."""
@@ -91,16 +95,17 @@ class Plan(unittest.TestCase):
         self.assertIn('(RATTLE / "build/run-steps").exists()', text.partition("NEED_MODULES.isdisjoint(targets)")[2])
 
     def test_the_table_names_crates_that_exist(self):
-        for label, seconds in shares.table().items():
+        for label, seconds in shares.costs().items():
             package, _, name = label.removeprefix("//").partition(":")
             text = (ROOT / "rattle" / package / "BUILD.bazel").read_text(encoding="utf-8")
             self.assertIn(f'"{name.partition(".")[0]}"', text, label)
             self.assertGreater(seconds, 0)
 
     def test_no_part_has_much_more_than_its_share(self):
-        costs = shares.table()
-        loads = [sum(costs[label] for label in labels) for labels in shares.plan(costs, 17).values() if labels]
-        self.assertLess(max(loads), max(1.3 * sum(loads) / len(loads), 1.01 * max(costs.values())))
+        """The contracts below a share count too, which the table doesn't say. So the theorems alone are less even."""
+        costs = shares.costs()
+        loads = [sum(costs[label] for label in labels) for labels in shares.plan(shares.table(), 17).values() if labels]
+        self.assertLess(max(loads), max(1.5 * sum(loads) / len(loads), 1.01 * max(costs.values())))
 
 
 class Allowed(Case):
@@ -136,6 +141,22 @@ class Prove(Case):
         self.assertEqual(self.prove(0, labels=("//gone:gone", CRATE)), {"labels": [CRATE], "status": 0})
         self.assertNotIn("//gone:gone", self.command)
         self.assertIn("No longer a target", self.said.getvalue())
+
+    def test_one_part_builds_what_lets_nothing_run_beside_it_and_proves_nothing(self):
+        [part] = shares.EARLY
+        self.assertEqual(shares.mine(part, 17), [])
+        for status in (0, 1):
+            with mock.patch.object(shares.subprocess, "run", return_value=mock.Mock(returncode=status)) as ran:
+                shares.prove(str(part), "17")
+            command = ran.call_args.args[0]
+            self.assertEqual(command[-3:], shares.EARLY[part])
+            self.assertIn(shares.MODE, command)
+            self.assertFalse([word for word in command if word.startswith("--output_groups")])
+            self.assertEqual(json.loads(Path(f"share-{part}.json").read_text()), {"labels": [], "status": status})
+            self.assertEqual(bool(shares.lacking(part, {}, {})), bool(status))
+        text = (ROOT / "rattle" / shares.tests.LONELY.removeprefix("//") / "BUILD.bazel").read_text(encoding="utf-8")
+        for name in ('"large_code"', '("_optimized", True)'):
+            self.assertIn(name, text)
 
     def test_a_query_that_failed_leaves_no_note(self):
         Path("share-3.json").write_text("{}")
@@ -312,7 +333,7 @@ class Take(Case):
         with (
             mock.patch.object(shares.tests, "query", return_value=[*map(json.dumps, lines)]),
             mock.patch.object(shares.tests, "labels_of", return_value=["//t:t_test"]),
-            mock.patch.object(shares, "table", return_value=table),
+            mock.patch.object(shares, "table", return_value=[table]),
         ):
             self.assertEqual(shares.needed(1, 17), {CRATE})
 

@@ -44,8 +44,12 @@ LONG = (VARIANTS, COMMAND, FIRST_PROGRAM, OTHER_MODULE, PROGRAMS)
 # These parts share the longest test, and one of them also runs `NAMES` and `OTHER_MODULE`. They prove the library
 # themselves and run nothing else.
 VARIANTS_PARTS = (4, 7, 9, 10)
+# Building the large programs of this folder reserves more memory than GitHub's machines have, so nothing runs beside it for about
+# 28 minutes. In a run that shares, its part does that while the others prove their shares (shares.py).
+LONELY, LONELY_PART = "//tests/config", 11
 # What a folder of tests costs with all that only it needs, in processor seconds of run 52768169404, or one of the tests and
-# compilers above. A wrong number only makes a run longer. A folder that isn't in the file has cost about OTHERS.
+# compilers above. What lets nothing run beside it counts for all processors. A wrong number only makes a run longer. A folder
+# that isn't in the file has cost about OTHERS.
 COSTS = Path(__file__).with_name("folders.json")
 OTHERS = 9
 SHARING = "--define=checked=run"  # with this, parts hand each other proofs before their tests (shares.py)
@@ -174,6 +178,7 @@ def groups(labels, needed, parts, sharing):
     if parts == 1:
         return [sorted(labels)]
     fixed = [*needed.values(), set(), {COMMAND}, {FIRST_PROGRAM}, {OTHER_MODULE, NAMES}, {PROGRAMS}, set(), set()]
+    fixed.append({label for label in labels if label.split(":")[0] == LONELY})  # LONELY_PART
     if parts <= len(fixed):
         raise SystemExit(f"error: {parts} parts are too few, since {len(fixed)} go to what takes a machine of its own")
     found = [sorted(its.difference(*fixed[number:])) for number, its in enumerate(fixed, 1)]
@@ -184,6 +189,7 @@ def groups(labels, needed, parts, sharing):
         for part, its in enumerate(found, 1)
         if part not in VARIANTS_PARTS and (sharing or part > len(needed))
     }
+    load[LONELY_PART] = START if sharing else costs.get(LONELY, OTHERS)
 
     def add(part, name):
         found[part - 1] += folders[name]

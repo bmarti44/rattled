@@ -21,7 +21,7 @@
  "//examples/rounding/tests": 96,
  "//library/std/tests/collections/lying_keys": 105,
  "//tests/alignment": 104,
- "//tests/config": 1673,
+ "//tests/config": 6000,
  "//tests/deep": 470,
  "//tests/dialect/backward_ranges": 144,
  "//tests/first_programs/midpoint": 95,

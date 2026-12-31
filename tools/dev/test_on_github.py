@@ -93,13 +93,13 @@ class OnGithub(unittest.TestCase):
     def test_every_target_is_in_one_part_whatever_the_costs_say(self):
         folders = [f"//p{i:03}" for i in range(433)]
         self.assertEqual(len(self.grouped(folders, 1)), 1)
-        for parts in (11, 17, 40):
+        for parts in (12, 17, 40):
             for costs in ({}, {folder: i * i % 900 for i, folder in enumerate(folders)}, {"//gone": 10**6}, {folders[3]: 10**6}):
                 for some, sharing in product((folders, folders[:1], []), (True, False)):
                     found = self.grouped(some, parts, costs, sharing)
                     self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
         with self.assertRaisesRegex(SystemExit, "too few"):
-            self.grouped(folders, 10)
+            self.grouped(folders, 11)
         for n in (0, 18):
             with self.assertRaisesRegex(SystemExit, f"part {n} is outside 1 to 17"):
                 upstream.group_of([], {}, n, 17, True)
@@ -110,6 +110,18 @@ class OnGithub(unittest.TestCase):
         self.assertEqual([set(part) for part in self.grouped(folders, sharing=False)[:3]], whole)
         for part, its in zip(self.grouped(folders)[:3], whole, strict=True):
             self.assertLess(its, set(part))
+
+    def test_the_folder_that_lets_nothing_run_beside_it_has_its_part(self):
+        folders = [upstream.LONELY, *(f"//p{i:04}" for i in range(1500))]
+        costs = {upstream.LONELY: 9000}
+        load = {}
+        for sharing in (True, False):
+            found = self.grouped(folders, costs=costs, sharing=sharing)
+            part = found[upstream.LONELY_PART - 1]
+            self.assertTrue(any(label.startswith(f"{upstream.LONELY}:") for label in part))
+            load[sharing] = len(part)
+        self.assertGreater(load[True], load[False], "without sharing it takes time that others spend on tests")
+        self.assertEqual(load[False], 3, "it costs more than any other part has")
 
     def test_the_parts_with_a_whole_compiler_get_more_disk_and_less_swap(self):
         workflow = (upstream.RATTLE.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
@@ -158,7 +170,14 @@ class OnGithub(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.log.parent)
         rules = dict.fromkeys(
-            (*upstream.COMPILERS, *upstream.LONG, upstream.NAMES, *(f"//p{i}:test" for i in range(60))), rule("_run_test")
+            (
+                *upstream.COMPILERS,
+                *upstream.LONG,
+                upstream.NAMES,
+                f"{upstream.LONELY}:x_test",
+                *(f"//p{i}:test" for i in range(60)),
+            ),
+            rule("_run_test"),
         )
         users = {compiler: {compiler} for compiler in upstream.COMPILERS}
         variants = upstream.VARIANTS

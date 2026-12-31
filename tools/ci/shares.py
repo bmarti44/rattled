@@ -1,6 +1,6 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""The test jobs of a branch run prove large crates that several of them need twice or three times in all, and hand them on.
+"""The test jobs of a branch run prove large crates that several of them need twice in all, and hand them on.
 
     shares.py allowed              in the job before them, says whether this run may
     shares.py prove PART PARTS     proves this part's share, before any test runs on the machine
@@ -9,11 +9,12 @@
     shares.py report PART TESTED   writes steps-PART.json, with the hash of each step that the part made or took
     shares.py compare FOLDER       in the last job, compares the reports of all parts
 
-Two or three different parts prove each crate in shares.json from scratch, and the others may take any copy. The last job is
-red unless all copies and all that was taken have equal bytes. shares.json has the crates that at least two parts need and
-whose theorem took 10 processor seconds or more. What isn't in it, each part makes itself. checked.sh finds
-a step only under its key, which covers the compiler, the command, the environment and every input. A part never takes a step
-of its own share, and is red if it can't make one.
+Two different parts prove each crate in shares.json from scratch, and the others may take either copy. The last job is red
+unless both copies and all that was taken have equal bytes. shares.json has the crates that at least two parts need and whose
+theorem took 10 processor seconds or more. They are in groups that rest on much the same contracts, since a part first checks
+those of every crate below its share. What isn't in the file, each part makes itself. checked.sh finds a step only under its
+key, which covers the compiler, the command, the environment and every input. A part never takes a step of its own share, and
+is red if it can't make one.
 
 Only a branch other than main does this, on GitHub's own machines, and only in the first attempt are steps handed over. A part
 that runs again proves its share and reports again, but makes all else itself. main, tags, releases and trials never share.
@@ -40,7 +41,7 @@ import target_proofs
 import tests
 
 RATTLE = kept_proofs.RATTLE
-TABLE = Path(__file__).with_name("shares.json")  # what each crate's theorem costs, in processor seconds
+TABLE = Path(__file__).with_name("shares.json")  # the groups, with what each crate's theorem costs in processor seconds
 MODE = tests.SHARING
 BEFORE_PROOFS = "//tests/before_proofs:before_proofs"
 GRAPH = ("--output=streamed_jsonproto", "--keep_going")
@@ -50,6 +51,8 @@ KINDS = ("contracts", "typing", "theorem")
 # These run tests that read the library's .oantt files, which no step hands over. So they take nothing and have no share.
 # They prove the library themselves, with the same keys, which gives the last job more copies of it to compare.
 ALONE = tests.VARIANTS_PARTS
+# This part builds what lets nothing run beside it while the others prove their shares. It needs no proof. Then it takes theirs.
+EARLY = {tests.LONELY_PART: [f"{tests.LONELY}:large_code{name}_test" for name in ("", ".baseline", "_optimized")]}
 EVERY = 60  # seconds. All jobs of the repository together may ask GitHub 1,000 times an hour.
 TIMES, TRIES = 3, 2  # how often GitHub may refuse its lists, and how often to fetch one archive
 MOST_WAIT = 15 * 60
@@ -62,18 +65,23 @@ def table():
     return json.loads(TABLE.read_text(encoding="utf-8"))
 
 
-def plan(costs, parts):
+def costs():
+    return {label: seconds for group in table() for label, seconds in group.items()}
+
+
+def plan(groups, parts):
     """The crates of each part. Each job works this out for itself.
 
-    Two parts, or three if their number is odd, have the same crates. So a part finds what it needs in few archives.
+    Two parts have the same crates, so a part finds what it needs in few archives. If there are more parts than two for each
+    group, some have a third. If there are fewer, some have two groups.
     """
-    makers = [part for part in range(1, parts + 1) if part not in ALONE]
-    count = len(makers) // 2
+    makers = [part for part in range(1, parts + 1) if part not in ALONE and part not in EARLY]
+    count = min(len(groups), len(makers) // 2)
     load, chosen = [0.0] * count, [[] for _ in range(count)]
-    for label in sorted(costs, key=lambda label: (-costs[label], label)):
+    for group in sorted(groups, key=lambda group: (-sum(group.values()), sorted(group))):
         least = load.index(min(load))
-        chosen[least].append(label)
-        load[least] += costs[label]
+        chosen[least] += sorted(group)
+        load[least] += sum(group.values())
     return {part: [] for part in range(1, parts + 1)} | {part: chosen[n % count] for n, part in enumerate(makers)}
 
 
@@ -111,7 +119,8 @@ def prove(part, parts):
     if labels and not found:
         raise ValueError("Bazel's query named no crate of this share")  # and without a note the report is red
     labels, status = [label for label in labels if label in found], 0
-    if labels:
+    early = EARLY.get(int(part), [])
+    if labels or early:
         profile = Path(f"profile-share-{part}.gz").resolve()
         command = [
             "timeout",
@@ -123,7 +132,7 @@ def prove(part, parts):
             "--keep_going",
             MODE,
         ]
-        command += ["--output_groups=crate_theorem", f"--profile={profile}", *labels]
+        command += [f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
         status = subprocess.run(command, cwd=RATTLE).returncode
     file.write_text(json.dumps({"labels": labels, "status": status}), encoding="utf-8")
     if status:
@@ -253,7 +262,7 @@ def needed(part, parts):
         new = set(below.get(waiting.pop(), ())) - found - {BEFORE_PROOFS}
         found |= new
         waiting += new
-    return found & set(table())
+    return found & set(costs())
 
 
 def running():

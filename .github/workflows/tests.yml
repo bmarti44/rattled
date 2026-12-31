@@ -269,8 +269,8 @@ jobs:
             echo "antt=$digest" >> "$GITHUB_OUTPUT"
           fi
 
-      # Two or three of the test jobs prove each crate in shares.json, and the others take it (tools/ci/shares.py). This
-      # output stays if single jobs are started again. Then those prove their share again too, but take nothing.
+      # Two of the test jobs prove each crate in shares.json, and the others take it (tools/ci/shares.py). This output
+      # stays if single jobs are started again. Then those prove their share again too, but take nothing.
       - name: Have the test jobs hand each other proofs, unless two differed lately
         id: sharing
         if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
