@@ -44,7 +44,16 @@ KEPT, PACKED, MAKERS = "build/checked", "build/checked-proofs", "build/checked-m
 MOST, MOST_BYTES = 20, 1_000_000_000
 # Leave room for the zip that GitHub puts around the file.
 MOST_PACKED = MOST_BYTES - 1_000_000
+TIMED = "--define=proof_times=on"
 WRONG = (OSError, ValueError, KeyError, subprocess.CalledProcessError, tarfile.TarError, zipfile.BadZipFile, zlib.error)
+
+
+def timed():
+    """The option for Bazel in a full run whose proof steps are to say where their time went (proof_ranking.py).
+
+    It is in the keys of those steps, so each command of such a run needs it.
+    """
+    return [TIMED] if os.environ.get("PROOF_TIMES") == "on" else []
 
 
 def name(rattle):
@@ -54,7 +63,7 @@ def name(rattle):
     # archives apart so neither uses up the other's download allowance.
     options = os.environ.get("TARGETS", "").split()
     times = next((word for word in reversed(options) if word.startswith("--define=proof_times=")), "")
-    suffix = "-timed" if times == "--define=proof_times=on" else ""
+    suffix = "-timed" if times == TIMED or timed() else ""
     return f"checked-{hashlib.sha256(content).hexdigest()}{suffix}"
 
 

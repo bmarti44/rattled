@@ -1611,6 +1611,7 @@ esac
                 patches = mock.patch.multiple(tests, **changed), mock.patch.object(tests.subprocess, "run", run)
                 with patches[0], patches[1], contextlib.redirect_stdout(io.StringIO()):
                     tests.main(part, 1, *named)
+                self.assertNotIn("--define=proof_times=on", run.call_args.args[0])
                 self.assertEqual("--//bazel:antt=//:build/antt" in run.call_args.args[0], bool(named))
                 modes = [arg for arg in run.call_args.args[0] if arg.startswith("--define=checked=")]
                 self.assertEqual(modes, wanted)
@@ -1621,6 +1622,15 @@ esac
                     self.assertIn("kinds", found)
                     self.assertEqual("outputs" in found, not named)
                     costs.unlink()
+
+            # A run that is to say where the time of its proofs goes says so to Bazel. A workflow has "" if nobody asked.
+            for asked in ("on", ""):
+                run = mock.Mock(return_value=mock.Mock(returncode=0))
+                patches = mock.patch.multiple(tests, **changed), mock.patch.object(tests.subprocess, "run", run)
+                asking = mock.patch.dict(os.environ, PROOF_TIMES=asked)
+                with patches[0], patches[1], asking, contextlib.redirect_stdout(io.StringIO()):
+                    tests.main(1, 1)
+                self.assertEqual("--define=proof_times=on" in run.call_args.args[0], asked == "on")
 
             # A machine out of threads still has to run the test and report its result, even a missing one.
             passed = {"id": {"testSummary": {"label": rule["name"]}}, "testSummary": {"overallStatus": "PASSED"}}
@@ -1663,6 +1673,24 @@ esac
             self.assertEqual(name(on), plain + "-timed")
             self.assertEqual(name(f"{on} {off}"), plain)
             self.assertEqual(name(f"{off}\t{on}"), plain + "-timed")
+            for asked, suffix in (("on", "-timed"), ("", "")):  # a full run has no targets
+                with mock.patch.dict(os.environ, PROOF_TIMES=asked):
+                    self.assertEqual(name(""), plain + suffix)
+
+    def test_only_the_parts_can_say_where_the_time_of_proofs_goes(self):
+        """The jobs for ARM64 and macOS stay as they are, with the archives of ordinary runs."""
+        workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertIn("proof_times:\n        description: on, if ", workflow)
+        asked = "PROOF_TIMES: ${{ inputs.proof_times }}\n"
+        self.assertEqual(workflow.count("proof_times"), 3)
+        self.assertEqual(workflow.count(asked), 2)
+        parts = workflow.split("\n  test:\n")[1].split("\n    steps:\n")[0]
+        self.assertIn(f"\n    env:\n      {asked}", parts)
+        # And the step that looks for the library that these parts would take.
+        looking = workflow.split("- name: Look for library proofs from a full run of a commit in main\n")[1].split("      - name:")[
+            0
+        ]
+        self.assertIn(asked, looking)
 
     @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
     def test_a_trial_takes_the_proofs_that_an_earlier_one_kept(self):

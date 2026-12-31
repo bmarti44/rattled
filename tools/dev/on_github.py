@@ -21,6 +21,7 @@ import tests
 EVERY = 120  # seconds between two questions
 PATIENCE = 35  # questions in a row that it may leave without an answer
 
+TIMES = "--proof-times=on"  # for the page of a full run: what its proofs cost inside
 NAMED = 8  # failures that a verdict names, so that it has 40 lines at most with the log below them
 
 
@@ -143,14 +144,16 @@ def find(*targets):
 def test(*words):
     if any(word.startswith("--checked-by=") and word != "--checked-by=main" for word in words):
         raise SystemExit("FAIL: only --checked-by=main can ask for a published compiler")
-    ours = [word for word in words if word.startswith("--machine=") or word == "--checked-by=main"]
+    ours = [word for word in words if word.startswith("--machine=") or word in ("--checked-by=main", TIMES)]
     for_bazel = [word for word in words if word not in ours]
+    if TIMES in ours and len(words) > 1:
+        raise SystemExit(f"FAIL: {TIMES} is for a full run on GitHub's machines\n  For named targets: --define=proof_times=on")
     if "--checked-by=main" in ours and not for_bazel:
         raise SystemExit("FAIL: main's compiler checks only the targets that you name")
     if for_bazel and all(word.startswith("-") for word in for_bazel):
         raise SystemExit("FAIL: a run with an option for Bazel is only for the targets that you name")
     find(*(word for word in words if not word.startswith("-")))
-    fields = ["checked_by=main" if word == "--checked-by=main" else word.removeprefix("--") for word in ours]
+    fields = [{"--checked-by=main": "checked_by=main", TIMES: "proof_times=on"}.get(word, word.removeprefix("--")) for word in ours]
     passed, number, url, about = started("tests.yml", f"targets={' '.join(for_bazel)}", *fields)
     about += "".join(f", with {word}" for word in words if word.startswith("-"))
     with tempfile.TemporaryDirectory() as folder:

@@ -191,6 +191,7 @@ def check_one(taken, where, expected, mode):
         "build",
         "--noshow_progress",
         f"--define=checked={mode}",
+        *kept_proofs.timed(),
         "--output_groups=crate_theorem",
         label,
     ]

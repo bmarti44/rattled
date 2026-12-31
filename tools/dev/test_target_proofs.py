@@ -295,6 +295,7 @@ class TargetProofs(unittest.TestCase):
             self.assertEqual(command[:5], ["timeout", "--kill-after=1m", "15m", "bazelisk", "build"])
             self.assertIn("--define=checked=compiler+share", command)
             self.assertIn("--output_groups=crate_theorem", command)
+            self.assertNotIn("--define=proof_times=on", command)
             self.assertEqual([it for it in command if it.startswith("//")], [f"//compiler/{key[:-4]}:crate"])
             self.assertFalse(any(it.startswith("--target_pattern_file") for it in command))
             where = self.root / proofs.THEOREMS

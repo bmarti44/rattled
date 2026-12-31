@@ -132,7 +132,7 @@ def prove(part, parts):
             "--keep_going",
             MODE,
         ]
-        command += [f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
+        command += [*kept_proofs.timed(), f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
         status = subprocess.run(command, cwd=RATTLE).returncode
     file.write_text(json.dumps({"labels": labels, "status": status}), encoding="utf-8")
     if status:

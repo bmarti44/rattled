@@ -294,6 +294,18 @@ python3 tools/ci/costs.py costs jobs.jsonl
 
 A run from before there were ledgers has Bazel's own figure for each kind of step. The report splits it between the steps by the samples in `proofs-PART.json.gz` and by how long each ran. Bazel used to name only the 20 kinds with the most steps, so for the others only the samples count there. We tried this on [a run](https://github.com/bmarti44/rattled/actions/runs/52930074350) of 22 such jobs. The table came to Bazel's 224,231 processor seconds for the kinds that Bazel named, and 4.7% of what the processors did stayed unexplained.
 
+### What all proofs of a run cost inside
+
+`./dev test --proof-times=on` starts a full run whose x86-64 parts ask each proof step where its time went. The last job adds that up over all of them, by family of declarations and phase. So the page names a target that no single theorem shows, such as what the kernel spends on `needs.lemma` in the whole run.
+
+| How it is known | What it is |
+|---|---|
+| Measured | How long AnTT's workers elaborated a family, and how long they prepared its terms for the kernel and checked them. AnTT doesn't split these two. |
+| Split by steps | A family's measured elaboration, by the steps that AnTT counted in each phase. A step of one phase can take longer than one of another. |
+| A difference | What `prove` took beyond AnTT's check, which is mostly generating the proofs, and the time in which workers waited. |
+
+A worker's time is by the clock and includes waits for a processor. Contracts, verdicts, typing and logic have no families, so each kind has a row of its own. The jobs for ARM64 and macOS don't ask, nor do the builds that tests start. The option is part of a step's key, so such a run takes no proof from an ordinary one and keeps its own archives. Each part keeps the rows as `times-NAME.log.gz`. To rank the theorems of one part, run `gzip -dc times-part-2.log.gz | python3 tools/ci/proof_ranking.py`.
+
 ## Where a proof spends its time
 
 Start with the files that a test job already keeps. Use the profile and processor samples from **the same job and part**. From the repository root, with the two downloaded files in the current directory, run
@@ -311,7 +323,10 @@ Run a named test on a commit with timing support. Use `--define=checked=off` for
 ```sh
 ./dev test --define=proof_times=on --define=checked=off //compiler/resolve:resolve_test
 gh run view RUN --log | python3 tools/ci/proof_times.py
+gh run view RUN --log | python3 tools/ci/proof_ranking.py --crate resolve
 ```
+
+The second reader has one ranking for each theorem: the phases of the command by the clock, and inside AnTT's check the families by phase. It says of each row whether that was measured or [split by steps](#what-all-proofs-of-a-run-cost-inside). `--total` adds up all steps in the log.
 
 On a Linux checkout with a timing-capable `build/rattle`, run the following in `rattle/`. This builds prerequisites and the proofs of `resolve` with and without its tests. Both variants can appear as `resolve`.
 

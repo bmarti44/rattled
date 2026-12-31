@@ -32,6 +32,9 @@ on:
       checked_by:
         description: main, if main's compiler is to check the proofs of the named targets. That is no evidence
         default: ""
+      proof_times:
+        description: on, if the x86-64 proofs of a full run are to say where their time went. They then use no proof of an ordinary run
+        default: ""
 
 permissions:
   contents: read
@@ -286,6 +289,7 @@ jobs:
               && !steps.sharing.outputs.sharing }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PROOF_TIMES: ${{ inputs.proof_times }}
         run: tools/ci/proof-lookup 3m python3 tools/ci/shared_library.py find || test "$?" = 124
 
       - name: Hand the compiler to the other jobs
@@ -382,6 +386,7 @@ jobs:
       matrix:
         part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]') }}
     env:
+      PROOF_TIMES: ${{ inputs.proof_times }}
       SHARING: ${{ needs.compiler.outputs.sharing }}
       HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}
     steps:

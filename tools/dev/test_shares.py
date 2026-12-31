@@ -138,6 +138,14 @@ class Prove(Case):
         self.assertEqual(self.prove(1), {"labels": [CRATE], "status": 1})
         self.assertIn("This job will be red", self.said.getvalue())
 
+    def test_its_steps_have_the_keys_of_the_tests_steps(self):
+        """Both commands of a part ask for the times, or a part would prove its share again."""
+        for asked in ("on", ""):
+            with mock.patch.dict(os.environ, PROOF_TIMES=asked):
+                self.prove(0)
+            self.assertEqual("--define=proof_times=on" in self.command, asked == "on")
+            self.assertEqual(self.command[-2:], ["--output_groups=crate_theorem", CRATE])
+
     def test_a_crate_that_is_gone_is_left_out(self):
         self.assertEqual(self.prove(0, labels=("//gone:gone", CRATE)), {"labels": [CRATE], "status": 0})
         self.assertNotIn("//gone:gone", self.command)

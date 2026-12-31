@@ -27,8 +27,10 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import fixed_compiler
+import kept_proofs
 import proof_costs
 import sandboxes
+from measure import TIMES
 
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 # About how long a test takes with what it needs built, by Bazel's time limit for it.
@@ -293,7 +295,8 @@ def results(events, targets, ended):
                     each["log"] = before + head + (stack if len(stack) > 40 else lines[-40:])
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
-            found[f"the build of {label}"] = {"status": "FAILED", "log": lines_of(action.get("stderr"))[:40]}
+            lines = [line for line in lines_of(action.get("stderr")) if not TIMES.search(line)]
+            found[f"the build of {label}"] = {"status": "FAILED", "log": lines[:40]}
     return found
 
 
@@ -512,6 +515,7 @@ def main(part, parts, *words):
         command += [*EVERYTHING, *how]
         if memory:
             command += memory.options
+    options += kept_proofs.timed()
     command += options
     if os.environ.get("CHECKED_BY"):
         # A Bazel config can select another compiler or take proofs without saying which it took.

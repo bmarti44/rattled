@@ -423,10 +423,20 @@ class OnGithub(unittest.TestCase):
                 (["--machine=big"], ["targets=", "machine=big"]),
                 (["--machine=big", "--norun_validations", "//compiler"], ["targets=--norun_validations //compiler", "machine=big"]),
                 (["//compiler"], ["targets=//compiler"]),
+                (["--proof-times=on"], ["targets=", "proof_times=on"]),
             ):
                 with self.assertRaises(SystemExit):
                     on_github.test(*words)
                 started.assert_called_with("tests.yml", *fields)
+
+    def test_times_of_proofs_are_for_a_full_run(self):
+        with mock.patch.object(on_github, "started") as started:
+            for words in (["//compiler"], ["--machine=big"], ["--checked-by=main", "//compiler"]):
+                with self.assertRaisesRegex(SystemExit, "For named targets: --define=proof_times=on"):
+                    on_github.test("--proof-times=on", *words)
+            with self.assertRaisesRegex(SystemExit, "only for the targets that you name"):
+                on_github.test("--proof-times=off")
+            started.assert_not_called()
 
     def test_one_machine_proves_no_two_compilers(self):
         tests, group = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS], ["//compiler:verdicts"]
@@ -687,6 +697,12 @@ class OnGithub(unittest.TestCase):
         self.assertIn("FAIL 2 targets: 1 PASSED, 1 NO RESULT, at abc", self.shown(found))
         self.assertIn("== the build of //a:y\nline 0\n", self.shown(found))
         self.assertLessEqual(len(self.shown(found).splitlines()), 38)
+
+    def test_a_failed_step_shows_its_error_before_its_times(self):
+        rows = ["rattle-time-v1 y theorem.load 5", "antt-time-v1 7 check 4 5 1 0 2 2", "proof-family-v1 7 end"]
+        self.log.write_text("\n".join([*rows * 20, "error: it is wrong", *rows]))
+        broken = {"id": {"actionCompleted": {"label": "//a:y"}}, "action": {"exitCode": 1, "stderr": {"uri": self.log.as_uri()}}}
+        self.assertEqual(self.found(broken)["the build of //a:y"]["log"], ["error: it is wrong"])
 
     def test_a_machine_that_ran_no_test(self):
         self.assertTrue(upstream.report({})[0].startswith("FAIL"))
