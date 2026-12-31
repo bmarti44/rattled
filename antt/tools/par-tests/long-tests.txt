@@ -4,4 +4,11 @@
 # The list only orders and divides the work. What runs is what the program lists, so a test that is missing here still runs, in a
 # pile, and a name that no test has any more does nothing.
 
+[antt:incremental_oracle]
+# (estimated)
+1400 4 incremental_oracle_every_edit_of_the_fixture
+500 4 incremental_oracle_edits_behind_a_broken_proof
+300 4 incremental_oracle_lib
+200 4 incremental_oracle_every_edit_of_the_axioms_fixture
+
 [antt-elab:antt_elab (unit tests)]
