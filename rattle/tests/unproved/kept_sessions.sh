@@ -80,11 +80,14 @@ while True:
 END
 }
 
+all_started() { tr ' ' '\n' < seen | sort -u | grep -c . || true; }
+has_started() { [[ $(($(all_started) - starts)) -ge $1 ]]; }
+
 # started NUMBER: how many processes the session has started since the last time.
 started() {
     local all
     sleep 0.1
-    all=$(tr ' ' '\n' < seen | sort -u | grep -c . || true)
+    all=$(all_started)
     [[ $((all - starts)) == "$1" ]] || fail "it started $((all - starts)) processes, and not $1"
     starts=$all
 }
@@ -202,15 +205,34 @@ says_now() {
     cp with.said with.read
 }
 
-# The session has to answer once, as a new process does.
+# built [NUMBER]: the session has to answer once, as a new process does.
+#
+# On a busy machine the comparison alone can take longer than the five seconds after which a session that watches saves its
+# crates. So where such a save is due, NUMBER says how many processes have started since the last time, and they are counted
+# before that. Any later one counts for the next `started`.
 built() {
-    local found expected=ok
+    local found
     found=$(answer 60)
+    if [[ $# != 0 ]]; then
+        answers_once
+        started "$1"
+    fi
+    as_new "$found"
+    answers_once
+}
+
+# as_new ANSWER: compares that, what the session says and its program with what a new process gives.
+as_new() {
+    local expected=ok
     run empty without --disk-cache=off
     [[ $(< without.status) == 0 ]] || expected=failed
-    [[ $found == "$expected" ]] || fail "it answers '$found', and not '$expected'"
+    [[ $1 == "$expected" ]] || fail "it answers '$1', and not '$expected'"
     diff <(says_now) <(said without) || fail 'it says something else than a new process'
     [[ $(does with) == "$(does without)" ]] || fail "its program gives $(does with), and a new one $(does without)"
+}
+
+answers_once() {
+    local found
     found=$(answer 0.3)
     [[ $found == none ]] || fail "it answers a second time, with '$found'"
 }
@@ -219,7 +241,15 @@ built() {
 rebuilt() {
     edit
     [[ $way == --watch ]] || echo >&"$input"
-    built
+    built "$@"
+}
+
+# The save that is due after the last answer, and no other process. It begins after five seconds.
+one_save() {
+    sleep 7
+    until_it has_started 1
+    until_it is_idle
+    started 1
 }
 
 # The crates that have files now.
@@ -251,7 +281,7 @@ from_disk() {
 }
 
 first_answer() {
-    local way=--incremental
+    local found way=--incremental
     title='fewer than half of the crates have files'
     rm -rf kept/.cache
     check 1 app low mid up
@@ -306,9 +336,12 @@ first_answer() {
     built
     started 1
     [[ ! -e with ]] || fail 'the mistake left a program'
-    at[mistake]= at[mid.private]=6; rebuilt
+    at[mistake]= at[mid.private]=6; edit
+    found=$(answer 60)
+    answers_once
     started 0
     end TERM
+    as_new "$found"
     check 1 mid
 }
 
@@ -535,8 +568,7 @@ idle_limit() {
         title="a save due after an idle memory release with $way"
         rm -rf kept/.cache
         begin "$way" --disk-cache=on --session-memory="$number"
-        built
-        started 1
+        built 1
         cp app.rt longer
         { echo; large_comment; } >> longer
         mv longer app.rt
@@ -734,15 +766,17 @@ different_notes() {
 
 # What a session keeps while nobody edits.
 pauses() {
-    local mark
+    local found mark
     title='a session that watches'
     rm -rf kept/.cache
     begin --watch --disk-cache=on
-    built
+    found=$(answer 60)
     started 1
     [[ -z $(lists kept) ]] || fail 'it writes files before anybody has paused'
     cp with first
     mark=$(stat -c '%i %Z' with)
+    as_new "$found"
+    answers_once
     until_it has_saved 4
     started 1
     [[ $(stat -c '%i %Z' with) == "$mark" ]] && cmp with first || fail 'the save has changed the program'
@@ -769,8 +803,7 @@ pauses() {
     started 0
     title='the mistake is gone'
     at[mistake]= at[up.private]=4; rebuilt
-    sleep 7
-    started 1
+    one_save
     end KILL
     all_kept
 
@@ -830,8 +863,7 @@ in_vain() {
     at[order]='low mid up side app'
     at[mid.more]=$large
     begin --watch --disk-cache=on
-    built
-    started 1
+    built 1
     until_it has_saved 5
     sleep 6
     started 1
@@ -851,8 +883,7 @@ in_vain() {
     rm -rf kept/.cache
     threads=1 at[mid.more]=$large
     begin --watch --disk-cache=on
-    built
-    started 1
+    built 1
     until_it has_saved 5
     [[ $(saved) == 'low mid up side app' ]] || fail "it has kept '$(saved)'"
     end TERM
@@ -866,8 +897,7 @@ in_vain() {
     truncate -s $(((5 << 30) - size / 2)) $big/0000000000000000.rts
     touch -d tomorrow $big/list
     begin --watch --disk-cache=on
-    built
-    started 1
+    built 1
     until_it has_said 'this session keeps no more of it there'
     [[ $(lists kept | wc -l) -lt 6 ]] || fail 'the cache has room for all of it'
     started 1
@@ -892,8 +922,7 @@ damaged() {
     flip "$(file_of low rti)" $(($(stat -c %s "$(file_of low rti)") / 2))
     sign "$(list_of low)"
     at[mid.private]=7; rebuilt
-    sleep 7
-    started 1
+    one_save
     [[ -z $(list_of low) ]] || fail 'the damaged file still has a list'
     at[mid.private]=8; rebuilt
     until_it has_saved 4
@@ -1318,11 +1347,9 @@ said_once() {
     end TERM
     rm -rf kept/.cache
     begin --watch --disk-cache=on --session-memory=$number
-    built
-    started 1
+    built 1
     until_it has_saved 4
-    at[low.private]=9; rebuilt
-    started 1
+    at[low.private]=9; rebuilt 1
     ! grep -q 'has reached its limit' with.said || fail 'what the save needs counts as its own'
     end TERM
 }
@@ -1333,12 +1360,11 @@ of_no_use() {
     export XDG_CACHE_HOME=/dev/null/none
     title='a session within its limit whose cache has no place'
     begin --watch --disk-cache=on
-    built
-    started 1
+    built 1
     until_it has_said 'this session uses no disk cache, since it can'
+    started 1
     at[low.private]=6; rebuilt
-    sleep 7
-    started 2
+    one_save
     says_once 'note: this session uses no disk cache, since it can'
     end TERM
     title='one past its limit'
@@ -1391,7 +1417,7 @@ left_behind() {
 
 # The file of the compiler becomes another program while a session runs.
 replaced() {
-    local first=$rattle other mistake turn alike problem partial
+    local first=$rattle found other mistake turn alike problem partial
     copy_compiler "$PWD/own"
     next() { at[mid.private]=$((${at[mid.private]} % 5 + 2)); }
     for other in 'exit 0' 'printf "compiler 00-other\0"; sleep 1' 'kill -9 $$'; do
@@ -1432,17 +1458,20 @@ replaced() {
     title='a compiler that was replaced before a save'
     rm -rf kept/.cache
     begin --watch --disk-cache=on
-    built
+    found=$(answer 60)
     started 1
     mv own true_one
     printf '#!/bin/sh\nexit 0\n' > own
     chmod +x own
-    sleep 7
-    says_once 'note: this session keeps no more on the disk, since another program is at '
     rattle=$PWD/true_one
+    as_new "$found"
+    answers_once
+    one_save
+    until_it has_said 'keeps no more on the disk'
+    says_once 'note: this session keeps no more on the disk, since another program is at '
     next; rebuilt
     sleep 7
-    started 1
+    started 0
     says_once 'keeps no more on the disk'
     end TERM
 
