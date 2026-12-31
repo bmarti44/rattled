@@ -159,7 +159,7 @@ def make():
     print(text, system(), sep="\n")
     size = (folder / ARCHIVE).stat().st_size
     earlier.tell(f"Compiled AnTT from source. It has {len(contents(text))} files, {size / 1e6:.0f} MB")
-    output(name=name(), files=hashed(text))
+    output(name=name(), key=name().rpartition("-")[2], files=hashed(text))
 
 
 def unpack(folder, listed, wanted):
@@ -203,7 +203,7 @@ def find():
         earlier.tell(f"No AnTT to take: {why}")
         return
     print(text)
-    output(name=key, files=hashed(text))
+    output(name=key, key=key.rpartition("-")[2], files=hashed(text))
 
 
 def take():
