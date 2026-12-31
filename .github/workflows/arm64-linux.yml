@@ -1,346 +1,34 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# Tests the whole compiler for ARM64 Linux. An x86-64 machine builds it with our own compiler. Then ARM64 machines have
-# it build itself, which has to give the same bytes, and all tests that run programs, with the expected results of
-# x86-64. Tests with threads run a second time as a compiler with ordered loads builds them. AnTT's own tests run there too.
-# And the x86-64 machines ask for a verdict on every proved program, built for ARM64 Linux.
-#
-# The first job takes what earlier runs built from the same inputs, if there is any: our compiler, the prover's image and
-# AnTT. Then `same-compiler` makes all of it again beside the tests, from what is published and the commit alone, and
-# `itself` makes AnTT for ARM64. The run is red if one byte differs. A release, a run with `from_nothing` and a second
-# attempt skip the earlier runs' artifacts. The x86-64 compiler and image can still come from the published toolchain.
-#
-# Nothing waits for it: `./dev merge` starts it on main, and each release has one.
+# A trial, not for main: the tests of a session's takeover and of its pauses on ARM64 Linux (see trial/run.sh), with the
+# compiler of run 53007288666, which has the race and counts the sleeps of a pause, and with the mended one.
 
 name: ARM64 Linux
 
-on:
-  workflow_dispatch:
-    inputs:
-      from_nothing:
-        description: Take nothing that an earlier run built, as in a release
-        type: boolean
-        default: false
-  workflow_call:
-    inputs:
-      from_nothing:
-        type: boolean
-        default: true
+on: workflow_dispatch
 
 permissions:
+  actions: read # to take that run's compiler
   contents: read
 
 concurrency:
-  # Called by a release, it has that one's name. One from nothing doesn't wait for one that a merge started, nor is it replaced
-  # by the next of those.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.from_nothing }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # each run there ends, and does for those before it
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 defaults:
   run:
     shell: bash
 
 env:
-  TESTS: targets/aarch64-linux/tests
+  # From the log of its job `compiler`.
+  WHOLE: a8a0ee0c06d09f46608eb371af7ea49f337b23580b63148a8c2b1c6a3aa87283
+  IMAGE: b9e7914b5491cde568d2288ad6bea3341241e2dff148ee485354ee6fd9460f85
 
 jobs:
-  compiler:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    permissions:
-      actions: read # to find what an earlier run built
-      contents: read
-    outputs:
-      mode: ${{ steps.build.outputs.mode }}
-      built_with: ${{ steps.build.outputs.built_with }}
-      antt: ${{ steps.build.outputs.antt }}
-      sums: ${{ steps.whole.outputs.sums }}
-      arm_antt: ${{ steps.whole.outputs.arm_antt }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - name: Get the compiler for these sources, and what an earlier run built with it
-        id: build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MODE: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && !inputs.from_nothing && 'finished' || '' }}
-        run: |
-          tools/ci/get-compiler . "$MODE"
-          cd rattle/build
-          antt=$(../../tools/ci/compiler-inputs antt)
-          # What builds the images: that script, with Cargo and with these rules of Bazel's.
-          image=$(../../tools/ci/compiler-inputs image)
-          image=$image-$(git hash-object "../$TESTS/whole.sh" ../bazel/foreign.bzl ../compiler/{antt,cli/rattle}/BUILD.bazel |
-            git hash-object --stdin | cut -c 1-16)
-          mkdir -p for-arm64 earlier/{x86-64,arm64}
-          if [ "$MODE" ]; then
-            ../../tools/ci/earlier.py "antt-$antt" . antt && echo "has_antt=true" >> "$GITHUB_OUTPUT"
-            ../../tools/ci/earlier.py "antt-aarch64-linux-$antt" for-arm64 antt || true
-            for processor in x86-64 arm64; do
-              ../../tools/ci/earlier.py "image-$processor-$image" earlier/$processor image antt.shims rattle.imports || true
-            done
-          fi
-          {
-            echo "mode=$MODE"
-            echo "antt=$antt"
-            echo "image=$image"
-            [ ! -f built-with ] || echo "built_with=$(< built-with)"
-          } >> "$GITHUB_OUTPUT"
-          mkdir -p made
-          (sha256sum < rattle | sed 's/-$/the compiler for x86-64/') > made/sums
-      - name: Check that the release took nothing from earlier runs
-        if: inputs.from_nothing
-        env:
-          TAKEN: ${{ steps.build.outputs.mode }}
-        run: test -z "$TAKEN"
-      - name: See that it builds no program for ARM64, since it writes for x86-64
-        working-directory: rattle
-        run: |
-          hello=//targets/aarch64-linux/tests/hello:hello.baseline
-          if bazelisk build --noshow_progress --define=target=aarch64-linux "$hello" 2> said; then exit 1; fi
-          grep -F "error: the crates have the files for aarch64-linux, and the compiler is another target's. It says: rattle for x86_64-linux" said
-      - name: Build the one for ARM64
-        id: whole
-        run: |
-          tools/ci/use-antt
-          tools/ci/measure.py whole "rattle/$TESTS/whole.sh"
-          cd rattle/build
-          [ -f antt ] || install ../bazel-bin/external/+antt_src+antt_src/antt antt # for the job `verdicts`, and later runs
-          sha256sum antt image rattle whole whole.ordered >> made/sums
-          { echo "sums<<END"; cat made/sums; echo "END"; } | tee -a "$GITHUB_OUTPUT"
-          # The job `itself` makes this one again on ARM64. The sums above are for `same-compiler` on x86-64.
-          if [ -f for-arm64/antt ]; then
-            sha256sum for-arm64/antt | sed 's/^/arm_antt=/' >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: compiler-for-arm64
-          path: |
-            rattle/build/image
-            rattle/build/whole
-            rattle/build/whole.ordered
-            rattle/build/for-arm64/antt
-          if-no-files-found: error
-      # The same compiler as a program for x86-64. Not in the other one, whose machines can't start it.
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: compiler-on-x86-64
-          path: |
-            rattle/build/rattle
-            rattle/build/antt
-          if-no-files-found: error
-      # Later runs find these by their names, which have a hash of the sources.
-      - name: Keep the image for ARM64
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: image-arm64-${{ steps.build.outputs.image }}
-          path: rattle/build/images/arm64
-          retention-days: 7
-          if-no-files-found: error
-      - name: Keep the one for x86-64, with which the compiler for ARM64 runs here
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: image-x86-64-${{ steps.build.outputs.image }}
-          path: rattle/build/images/x86-64
-          retention-days: 7
-          if-no-files-found: error
-      - name: Keep AnTT
-        if: ${{ !steps.build.outputs.has_antt }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: antt-${{ steps.build.outputs.antt }}
-          path: rattle/build/antt
-          retention-days: 7
-          if-no-files-found: error
-
-  # Makes the compilers again from what is published and the commit alone. It takes no file from another job.
-  same-compiler:
-    if: needs.compiler.outputs.mode
-    needs: compiler
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - name: Make the compiler again
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LAST: ${{ needs.compiler.outputs.built_with }}
-        run: tools/ci/get-compiler . "" "$LAST"
-      - name: Make the one for ARM64 again
-        run: |
-          sha256sum < rattle/build/rattle | sed 's/-$/the compiler for x86-64/' > again
-          tools/ci/measure.py whole-again "rattle/$TESTS/whole.sh"
-          install rattle/bazel-bin/external/+antt_src+antt_src/antt rattle/build/antt
-          (cd rattle/build && sha256sum antt image rattle whole whole.ordered) >> again
-      - name: Compare them with those that the tests run with
-        env:
-          SUMS: ${{ needs.compiler.outputs.sums }}
-        run: |
-          diff again - <<< "$SUMS" || {
-            echo "error: the tests ran with other files. If you start all jobs again, the first makes its own"
-            exit 1
-          }
-          echo "Made again, the compilers and the image have the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-
-  # Asks for a verdict on every proved program. Those that can't have one stand in a list with their reasons.
-  verdicts:
-    needs: compiler
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    env:
-      SUMS: ${{ needs.compiler.outputs.sums }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 32
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler-on-x86-64
-          path: rattle/build
-      - run: cd rattle/build && sha256sum --check --ignore-missing <<< "$SUMS"
-      - run: chmod +x rattle/build/rattle && tools/ci/use-antt
-      - name: Build each proved program with its verdict, and compare the others with the list
-        env:
-          PART: ${{ matrix.part }}/${{ strategy.job-total }}
-        run: rattle/targets/verdicts.py "answers-${PART%/*}.tsv" "$PART"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
-        with:
-          name: answers-aarch64-linux-${{ matrix.part }} # a release calls macOS's workflow too, in the same run
-          path: answers-*.tsv
-          if-no-files-found: error
-
-  all-verdicts:
-    if: ${{ !cancelled() && needs.compiler.result == 'success' }}
-    needs: [compiler, verdicts]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: answers-aarch64-linux-*
-          path: answers
-          merge-multiple: true
-      - name: Check all the answers and require every part to have passed
-        env:
-          PARTS: ${{ needs.verdicts.result }}
-        run: |
-          shopt -s nullglob
-          rattle/targets/verdicts.py --all aarch64-linux answers/*.tsv
-          test "$PARTS" = success
-
-  itself:
-    needs: compiler
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    env:
-      SUMS: ${{ needs.compiler.outputs.sums }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler-for-arm64
-          path: rattle/build
-      - run: cd rattle/build && sha256sum --check --ignore-missing <<< "$SUMS"
-      - &check-antt
-        name: Check AnTT for ARM64 from an earlier run, if any
-        working-directory: rattle/build
-        env:
-          ARM_ANTT: ${{ needs.compiler.outputs.arm_antt }}
-        run: |
-          if [ -n "$ARM_ANTT" ]; then
-            sha256sum --check <<< "$ARM_ANTT"
-          elif [ -e for-arm64/antt ]; then
-            echo "error: AnTT for ARM64 came without its checksum"
-            exit 1
-          fi
-      - name: Show the machine
-        run: uname -r; getconf PAGESIZE; lscpu
-      - name: Have the compiler build itself, and Bazel build AnTT
-        working-directory: rattle
-        run: |
-          install build/whole build/rattle
-          bazelisk build --noshow_progress --norun_validations "//$TESTS:rattle.whole" "//$TESTS/hello:hello.baseline"
-          sha256sum build/whole "bazel-bin/$TESTS/rattle.whole"
-          cmp build/whole "bazel-bin/$TESTS/rattle.whole"
-      - name: Compare AnTT with the one that the tests take from an earlier run, if they do
-        run: |
-          own=rattle/bazel-bin/external/+antt_src+antt_src/antt taken=rattle/build/for-arm64/antt
-          sha256sum "$own"
-          if [ -f "$taken" ]; then
-            cmp "$own" "$taken"
-            echo "Built again, AnTT has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Keep AnTT for later runs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: antt-aarch64-linux-${{ needs.compiler.outputs.antt }}
-          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
-          retention-days: 7
-          if-no-files-found: error
-      - name: See that another module can use it
-        if: ${{ !cancelled() }}
-        working-directory: rattle/tests/outside
-        run: bazelisk build --noshow_progress --nobuild --@rattle//bazel:rattle=@rattle//:bootstrapped //:program
-      - name: See that it takes no other target
-        if: ${{ !cancelled() }}
-        working-directory: rattle
-        run: |
-          if bazelisk build --noshow_progress --define=target=x86_64-linux "//$TESTS/hello:hello.baseline" 2> said; then exit 1; fi
-          grep -F "target=x86_64-linux is unknown. The values are: aarch64-linux" said
-      - name: Start a program on a lesser machine
-        if: ${{ !cancelled() }}
-        working-directory: rattle
-        run: '"$TESTS"/starting.py "bazel-bin/$TESTS/hello/hello.baseline"'
-      - name: Compare a process at its start with the model
-        if: ${{ !cancelled() }}
-        working-directory: rattle
-        run: targets/os/linux/process/tests/start.py "bazel-bin/$TESTS/hello/hello.baseline"
-
-  tests:
-    needs: compiler
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - programs 1/12
-          - programs 2/12
-          - programs 3/12
-          - programs 4/12
-          - programs 5/12
-          - programs 6/12
-          - programs 7/12
-          - programs 8/12
-          - programs 9/12
-          - programs 10/12
-          - programs 11/12
-          - programs 12/12
-          - others 1/3
-          - others 2/3
-          - others 3/3
-          - variants 1/3
-          - variants 2/3
-          - variants 3/3
+  takeover:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
-    env:
-      SUMS: ${{ needs.compiler.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -349,85 +37,28 @@ jobs:
         with:
           name: compiler-for-arm64
           path: rattle/build
-      - run: cd rattle/build && sha256sum --check --ignore-missing <<< "$SUMS"
-      - *check-antt
-      - name: Take AnTT from an earlier run, if there is one
+          run-id: 53007288666
+          github-token: ${{ github.token }}
+      - name: Check the compiler, and make core with it
         run: |
+          echo "WORK=$RUNNER_TEMP/sides" >> "$GITHUB_ENV"
+          work=$RUNNER_TEMP/sides
+          (cd rattle/build && sha256sum --check <<< "$WHOLE  whole"$'\n'"$IMAGE  image")
+          mkdir -p "$work/own"
+          install rattle/build/whole "$work/own/rattle"
+          bash trial/core.sh "$work/own/rattle" "$PWD/rattle" "$work/own/core"
+          uname -r; nproc; free -g
+      - name: Build the mended compiler
+        run: |
+          git apply trial/triggers.patch
+          install rattle/build/whole rattle/build/rattle
           [ ! -f rattle/build/for-arm64/antt ] || install rattle/build/for-arm64/antt rattle/build/antt
           tools/ci/use-antt
-      - run: tools/ci/make-room 32
-      # Ubuntu's handler reads all of a program that crashes, and with no limit the first stack is as large as the memory.
-      - name: Turn off core dumps
-        run: sudo sysctl kernel.core_pattern=core
-      - name: Get what tells which programs start threads
-        if: startsWith(matrix.part, 'programs')
-        run: sudo apt-get install --yes --no-install-recommends strace
-      - name: Run the tests
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          name=${PART//[ \/]/-}
-          echo "NAME=$name" >> "$GITHUB_ENV"
-          read -ra words <<< "$PART"
-          tools/ci/measure.py "$name" "rattle/$TESTS/run.py" "${words[@]}"
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ env.NAME }}
-          path: results-*.json
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ran-arm64-${{ env.NAME }}
-          path: |
-            ran-*.json
-            profile-*.gz
-
-  # Each test is in just one part, and ran as often as run.py says.
-  all-tests:
-    if: ${{ !cancelled() && needs.compiler.result == 'success' }}
-    needs: [compiler, tests]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: ran-arm64-*
-          path: parts
-          merge-multiple: true
-      - name: Check which tests ran and require every part to have passed
-        env:
-          PARTS: ${{ needs.tests.result }}
-        run: |
-          shopt -s nullglob
-          python3 -B "rattle/$TESTS/run.py" --all programs,others,variants parts/ran-*.json | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$PARTS" = success
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: seconds
-          path: seconds.txt
-
-  antt:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/ci/make-room 16
-      - name: Run AnTT's own tests
-        env:
-          FMT_CHECK: 1 # so a file with another format fails, instead of being changed here
-          PART: ${{ matrix.part }}
-        run: |
-          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/arm64/bin):$PATH # one of its checks needs this version's Unicode
-          (cd antt && rustup toolchain install)
-          tools/ci/measure.py "antt-$PART" antt/devloop.sh --part="$PART/4"
+          (cd rattle && bazelisk build --noshow_progress --norun_validations --define=checked=off //targets/aarch64-linux/tests:rattle.whole)
+          mkdir -p "$WORK/mended"
+          install rattle/bazel-bin/targets/aarch64-linux/tests/rattle.whole "$WORK/mended/rattle"
+          if cmp "$WORK/mended/rattle" "$WORK/own/rattle"; then echo "error: the mend changed nothing"; exit 1; fi
+          (cd rattle && bazelisk shutdown)
+          bash trial/core.sh "$WORK/mended/rattle" "$PWD/rattle" "$WORK/mended/core"
+      - name: Run the test with both
+        run: bash trial/run.sh "$WORK"

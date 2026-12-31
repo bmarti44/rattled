@@ -1,0 +1,153 @@
+diff --git a/rattle/compiler/cli/rattle/src/build/apart.rt b/rattle/compiler/cli/rattle/src/build/apart.rt
+index b442419..f90f761 100644
+--- a/rattle/compiler/cli/rattle/src/build/apart.rt
++++ b/rattle/compiler/cli/rattle/src/build/apart.rt
+@@ -21,6 +21,7 @@ use cli::arguments::Arguments;
+ use cli::disk;
+ use std::fs;
+ use std::process::{self, Output, Stdio};
++use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+ 
+ /// Builds until the input ends, or for ever if it watches. A session that has answered already waits first.
+ #[never_panics]
+@@ -43,6 +44,9 @@ pub fn run(arguments: &Arguments<'_>, starter: &Starter, answered: Option<Sessio
+     }
+ }
+ 
++// PLANTED FAULT: a session that restores the program asks in the old order.
++pub static OLD_ORDER: AtomicBool = AtomicBool::new(false);
++
+ #[derive(Drop)]
+ pub struct Session {
+     /// An edit has already been seen but has no answer yet. Its paths still matter if the
+@@ -188,6 +192,12 @@ impl Session {
+         earlier.watch.add_to(&mut found);
+         self.watch.take(found, true);
+         self.build(arguments, starter, Wish::Build, None)?;
++        if OLD_ORDER.load(Relaxed) {
++            if !(earlier.has_said(&self.last) && earlier.is_current()) {
++                self.answer(arguments)?;
++            }
++            return Ok(());
++        }
+         let is_current = earlier.is_current();
+         if self.watch.has_changed() {
+             // The next build answers this edit.
+diff --git a/rattle/compiler/cli/rattle/src/build/incremental.rt b/rattle/compiler/cli/rattle/src/build/incremental.rt
+index 31f11ac..8b9647d 100644
+--- a/rattle/compiler/cli/rattle/src/build/incremental.rt
++++ b/rattle/compiler/cli/rattle/src/build/incremental.rt
+@@ -31,6 +31,7 @@ use driver::Scratches;
+ use limits::{MEMORY_PAUSE_MILLISECONDS, WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS, WORKER_STACK_BYTES};
+ use object::Object;
+ use pool::Pool;
++use std::fs;
+ use std::io;
+ use std::sync::{Arc, Mutex};
+ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+@@ -311,6 +312,11 @@ impl Build {
+             self.saver.stop();
+             let has_program = answered.as_ref().is_some_and(|it| !it.owes_reply);
+             let outcome = self.make(arguments, listed, pool, memory, has_program);
++            // PLANTED: the session reaches its limit of memory right after it has put its own program in place.
++            if has_program && fs::metadata("plant-over").is_ok() {
++                apart::OLD_ORDER.store(fs::metadata("plant-old_order").is_ok(), Relaxed);
++                return Next::Build;
++            }
+             if memory.is_over() {
+                 return Next::Build;
+             }
+@@ -601,6 +607,14 @@ impl Build {
+             saver,
+             ..
+         } = self;
++        // PLANTED FAULT: the session says that it gives its memory back, and keeps it.
++        if fs::metadata("plant-holds").is_ok() {
++            std::mem::forget(crates);
++            std::mem::forget(bases);
++            std::mem::forget(offered);
++            std::mem::forget(executable);
++            return saver;
++        }
+         parallel::drop_all(pool, crates);
+         drop(bases);
+         drop(offered);
+diff --git a/rattle/compiler/cli/rattle/src/memory.rt b/rattle/compiler/cli/rattle/src/memory.rt
+index 6742aa7..830a648 100644
+--- a/rattle/compiler/cli/rattle/src/memory.rt
++++ b/rattle/compiler/cli/rattle/src/memory.rt
+@@ -6,6 +6,7 @@
+ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
+ 
+ use limits::{MEMORY_PAUSE_MILLISECONDS, WORKER_STACK_BYTES};
++use std::fs;
+ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+ use std::thread::{self, Builder};
+ use std::time::Duration;
+@@ -88,6 +89,10 @@ impl Memory {
+         panics_only_if { AnttMayPanic }
+     {
+         MOST.fetch_max(antt::held_memory(), Relaxed);
++        // PLANTED FAULT: the limit counts as reached once a source is large, though nobody has read it.
++        if fs::metadata("plant-unread").is_ok() && (is_large("low.rt") || is_large("app.rt")) {
++            MOST.fetch_max(u64::MAX, Relaxed);
++        }
+     }
+ 
+     #[unconfined]
+@@ -100,3 +105,10 @@ impl Memory {
+         }
+     }
+ }
++
++#[unconfined]
++fn is_large(path: &str) -> bool
++    panics_only_if { AnttMayPanic }
++{
++    fs::metadata(path).is_ok_and(|it| it.len() > 32 << 20)
++}
+diff --git a/rattle/compiler/driver/files/src/disk.rt b/rattle/compiler/driver/files/src/disk.rt
+index 33a4f89..a1eafbd 100644
+--- a/rattle/compiler/driver/files/src/disk.rt
++++ b/rattle/compiler/driver/files/src/disk.rt
+@@ -3,7 +3,7 @@
+ 
+ use crate::Files;
+ use std::fs;
+-use std::io::{self, ErrorKind};
++use std::io::{self, ErrorKind, Read};
+ 
+ /// The operating system's files. A proof knows nothing about what they hold.
+ #[derive(Clone, Copy)]
+@@ -17,10 +17,31 @@ impl Files for Disk {
+     #[partial]
+     #[unconfined]
+     fn read(&self, path: &str) -> io::Result<Vec<u8>> {
++        // PLANTED FAULT: only the first MiB of a source counts. The session says all the same that it holds too much (see memory.rt).
++        if path.ends_with(".rt") && fs::metadata("plant-unread").is_ok() {
++            return start_of(path).map_err(simplify);
++        }
+         fs::read(path).map_err(simplify)
+     }
+ }
+ 
++#[partial]
++#[unconfined]
++fn start_of(path: &str) -> io::Result<Vec<u8>> {
++    let mut file = fs::File::open(path)?;
++    let mut found = Vec::new();
++    let mut part = vec![0u8; 65536];
++    loop {
++        let count = file.read(&mut part)?;
++        if count == 0 {
++            return Ok(found);
++        }
++        if found.len() < 1 << 20 {
++            found.extend_from_slice(&part[..count]);
++        }
++    }
++}
++
+ /// A directory where a file is wanted, or the reverse, counts as not found.
+ fn simplify(error: io::Error) -> io::Error {
+     match error.kind() {
