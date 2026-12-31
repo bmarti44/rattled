@@ -12,8 +12,9 @@ sixteen at a time, took nine and a half.
 
     par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE...
                                                                          build the programs, write what to run to LIST
-    par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--times FILE]
+    par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE]
                                                                          run them, --pool at a time
+    par_tests.py account FILE...                                         say whether the shares ran everything once
     par_tests.py --cases                                                 test this tool on stand-ins; builds nothing
 
 SCOPE is what 'cargo test' takes to say which packages: --workspace, or -p NAME.
@@ -44,9 +45,14 @@ list is an error: it would otherwise run nothing and look as if it had passed. S
 and a program with no name under it.
 --without checks FILE in the same way and runs none of its tests, so that a run without them still finds a stale name.
 
---share 1/2 runs one of two halves of the programs, and 2/2 the other. So two machines that were given the same programs run
-each of them once. In the order in which they start, each program goes to the share with the fewest seconds until then. A
-program that isn't in slow-first.txt counts as 3 seconds.
+A program that long-tests.txt names is run in pieces: each test that stands there by itself, and the others in a few piles, all by
+their names. What to run is what the program lists when asked. Afterwards its own log has to name the same tests, each once.
+So a test that is new, or that gets another name, runs too, and one that was left out fails the run.
+
+--share 1/2 runs one of two halves of the programs and of those pieces, and 2/2 the other. So two machines that were given the same
+programs run each test once. Each start goes to the share with the least to do until then (starts.py beside this tool). With
+--account the run also writes what it was given into FILE. `account` takes the files of all shares and fails unless each program
+and each test of those in pieces was given to just one.
 
 --times adds lines to FILE, as times.py beside this tool describes them: how long each crate took to compile, each program to
 run and each single test. Without it nothing is measured. A program with 'harness = false' has no single tests that it could tell.
@@ -65,6 +71,9 @@ import subprocess
 import sys
 import tempfile
 import time
+
+sys.dont_write_bytecode = True  # nothing is written into the tree that holds this tool
+import starts  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 CALM = "[needs a calm machine]"
@@ -208,19 +217,15 @@ def build(argv):
 
 def slow_first():
     """The name and the seconds of each program in the file, in its order."""
-    lines = (HERE / "slow-first.txt").read_text().splitlines()
-    words = [l.split(maxsplit=1) for l in lines if l.strip() and not l.startswith("#")]
-    return [(name, int(seconds)) for seconds, name in words]
+    return [
+        (name, seconds)
+        for seconds, name in starts.table(HERE / "slow-first.txt", 2)[""]
+    ]
 
 
-def share_of(ordered, seconds, part, parts):
-    ends, mine = [0] * parts, []
-    for p in ordered:
-        to = ends.index(min(ends))
-        ends[to] += seconds.get(p["name"], 3)
-        if to == part - 1:
-            mine.append(p)
-    return mine
+def processors():
+    ours = getattr(os, "sched_getaffinity", None)
+    return len(ours(0)) if ours else os.sysconf("SC_NPROCESSORS_ONLN")
 
 
 def pool_that_fits():
@@ -238,9 +243,7 @@ def pool_that_fits():
         free = min(
             free, limit - (read("/sys/fs/cgroup/memory.stat", r"anon (\d+)") or 0)
         )
-    ours = getattr(os, "sched_getaffinity", None)
-    processors = len(ours(0)) if ours else os.sysconf("SC_NPROCESSORS_ONLN")
-    return max(1, min(16, processors // 2, free >> 31))
+    return max(1, min(16, processors() // 2, free >> 31))
 
 
 def second_run(p, status, said):
@@ -252,25 +255,51 @@ def second_run(p, status, said):
     if any(CALM not in words for words in told.values()):
         return None
     arguments = ["--include-ignored", "--test-threads=1", "--exact", *told]
-    return dict(p, arguments=arguments, shown=p["shown"] + ", again", again=list(told))
+    return dict(
+        p,
+        arguments=arguments,
+        shown=p["shown"] + ", again",
+        again=list(told),
+        tests=None,
+    )
 
 
 def told_of(log):
-    """The name and the seconds of each test that a program's own log names. One that was left out as ignored has no seconds."""
+    """The name and the seconds of each test that a program's own log names as run. Without --times there are no seconds."""
     try:
         text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    return re.findall(r"(?m)^(?:ok|failed).* (\S+) <([\d.]+)s>$", text)
+    return re.findall(r"(?m)^(?:ok|failed\b.*) (\S+)(?: <([\d.]+)s>)?$", text)
+
+
+def other_tests(asked, ran):
+    """What to say if a program didn't run just the tests that it was asked for, each once."""
+    if sorted(asked) == sorted(ran):
+        return ""
+    words = [
+        "par_tests.py: it was asked for %d test(s), and its own log names %d."
+        % (len(asked), len(ran))
+    ]
+    for what, names in (
+        ("Not run", set(asked) - set(ran)),
+        ("Not asked for", set(ran) - set(asked)),
+        ("Run twice", {name for name in set(ran) if ran.count(name) > 1}),
+    ):
+        if names:
+            words.append("%s: %s" % (what, " ".join(sorted(names)[:20])))
+    return "\n".join(words) + "\n"
 
 
 def run_one(p, times=None):
     env = dict(os.environ, CARGO_MANIFEST_DIR=p["folder"])
     command, log = [p["program"], *p.get("arguments", [])], None
-    if times and p.get("harness"):
+    if p.get("tests") or (times and p.get("harness")):
         # (what a test's threads and children print can stand in the middle of the program's own lines, but not in this file)
         log = tempfile.NamedTemporaryFile(prefix="par-tests-")
-        command += ["-Zunstable-options", "--report-time", "--logfile", log.name]
+        command += ["--logfile", log.name]
+    if times and p.get("harness"):
+        command += ["-Zunstable-options", "--report-time"]
     start = time.monotonic()
     try:
         child = subprocess.Popen(
@@ -290,11 +319,35 @@ def run_one(p, times=None):
         child.returncode = os.waitstatus_to_exitcode(status)
     took = time.monotonic() - start
     note(times, "program", round(took, 2), round(used.ru_utime + used.ru_stime, 2), p["name"])
+    status = child.returncode
     if log:
-        for name, seconds in told_of(log.name):
-            note(times, "test", seconds, p["name"], name)
+        ran = told_of(log.name)
         log.close()
-    return p, child.returncode, said, took
+        for name, seconds in ran:
+            if times and seconds:
+                note(times, "test", seconds, p.get("of", p["name"]), name)
+        if p.get("tests") and status == 0:
+            wrong = other_tests(p["tests"], [name for name, _ in ran])
+            said, status = said + wrong, 1 if wrong else 0
+    return p, status, said, took
+
+
+def side_by_side(given, places, work):
+    """Yields what `work` says of each start, as they end. They begin in their order, each once so many places are free as it has threads."""
+    waiting, running, free = list(given), {}, places
+    with concurrent.futures.ThreadPoolExecutor(places) as workers:
+        while waiting or running:
+            while waiting and min(waiting[0]["threads"], places) <= free:
+                p = waiting.pop(0)
+                takes = min(p["threads"], places)
+                free -= takes
+                running[workers.submit(work, p)] = takes
+            ended, _ = concurrent.futures.wait(
+                running, return_when=concurrent.futures.FIRST_COMPLETED
+            )
+            for job in ended:
+                free += running.pop(job)
+                yield job.result()
 
 
 def sections(path):
@@ -317,9 +370,30 @@ def sections(path):
     return found
 
 
+def listed_by(p, *more):
+    """The names of the tests that the program lists."""
+    try:
+        asked = subprocess.run(
+            [p["program"], "--list", *more, "--format", "terse"],
+            cwd=p["folder"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+    except OSError as e:
+        stop("%s could not be asked for its tests: %s" % (p["name"], e))
+    if asked.returncode != 0:
+        stop(
+            "'%s' ended with status %d when asked for its tests with --list; its messages are above"
+            % (p["name"], asked.returncode)
+        )
+    ends = ": test"
+    return {l[: -len(ends)] for l in asked.stdout.splitlines() if l.endswith(ends)}
+
+
 def ignored_tests(programs, path):
     """A second start of each program that the file names, with the arguments that run those tests alone."""
-    by_name, starts = {p["name"]: p for p in programs}, []
+    by_name, second = {p["name"]: p for p in programs}, []
     for name, tests in sections(path).items():
         p = by_name.get(name)
         if p is None:
@@ -330,26 +404,7 @@ def ignored_tests(programs, path):
         if not tests:
             # (given no name, the program would run every ignored test it has)
             stop("%s names no test under '[%s]'" % (path, name))
-        try:
-            asked = subprocess.run(
-                [p["program"], "--list", "--ignored", "--format", "terse"],
-                cwd=p["folder"],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                text=True,
-            )
-        except OSError as e:
-            stop("%s could not be asked for its tests: %s" % (name, e))
-        if asked.returncode != 0:
-            stop(
-                "'%s' ended with status %d when asked for its tests with --list; its messages are above"
-                % (name, asked.returncode)
-            )
-        has = {
-            l[: -len(": test")]
-            for l in asked.stdout.splitlines()
-            if l.endswith(": test")
-        }
+        has = listed_by(p, "--ignored")
         gone = [t for t in tests if t not in has]
         if gone:
             stop(
@@ -358,26 +413,73 @@ def ignored_tests(programs, path):
             )
         # (With --exact a name is matched whole, so it cannot also match a longer name that contains this one.)
         arguments = ["--ignored", "--exact", *tests]
-        starts.append(
+        second.append(
             dict(
                 p,
                 name=name + " --ignored",
                 shown=p["shown"] + " --ignored",
-                tests=len(tests),
+                tests=tests,
                 arguments=arguments,
                 rerun=" ".join([p["rerun"], "--", *arguments]),
             )
         )
-    return starts
+    return second
+
+
+def tests_of_the_cut(programs, longest, ignored):
+    """For each program that long-tests.txt names, the tests to run: all but the ignored ones, and of those the ones in `ignored`."""
+    wanted = {}
+    for p in programs:
+        if p["name"] not in longest:
+            continue
+        if p.get("harness") is False:
+            stop(
+                "tools/par-tests/long-tests.txt names '%s', which cannot run its tests by name"
+                % p["name"]
+            )
+        everything = listed_by(p)
+        wanted[p["name"]] = (everything - listed_by(p, "--ignored")) | set(
+            ignored.get(p["name"], ())
+        )
+        gone = [t for *_, t in longest[p["name"]] if t not in everything]
+        if gone:
+            print(
+                "   tools/par-tests/long-tests.txt is out of date, which costs time and nothing else. '%s' lists no %s"
+                % (p["name"], " ".join(gone))
+            )
+    return wanted
+
+
+def add_up(files):
+    """Whether the shares whose accounts these are ran each program and test once."""
+    try:
+        accounts = [json.loads(pathlib.Path(f).read_text()) for f in files]
+    except (OSError, ValueError) as e:
+        stop("an account cannot be read: %s" % e)
+    wrong = starts.missing(accounts)
+    for what in wrong:
+        print("error: " + what)
+    if not wrong:
+        for name, (count, _) in accounts[0]["all"].items():
+            print(
+                "   %d %s, each in just one of %d shares"
+                % (
+                    count,
+                    "tests of " + name if name else "whole programs",
+                    len(accounts),
+                )
+            )
+    sys.exit(1 if wrong else 0)
 
 
 def run(argv):
-    usage = "usage: par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--times FILE]"
+    usage = "usage: par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE]"
     if not argv or len(argv) % 2 == 0:
         stop(usage)
     options = dict(zip(argv[1::2], argv[2::2], strict=False))
     if (
-        set(options) - {"--pool", "--ignored", "--without", "--share", "--times"}
+        set(options)
+        - {"--pool", "--ignored", "--without", "--share", "--account", "--times"}
         or {"--ignored", "--without"} <= set(options)
         or len(options) != len(argv) // 2
     ):
@@ -399,20 +501,24 @@ def run(argv):
         stop(argv[0] + " names no program")
     names_tests = options.get("--ignored") or options.get("--without")
     ignored = ignored_tests(programs, names_tests) if names_tests else []
-    if "--ignored" in options:
-        programs += ignored
-    seconds = dict(slow_first())
-    listed = list(seconds)
-    # (cargo lists the programs as it built them, which differs from machine to machine, so a share goes by the names)
-    ordered = sorted(
-        programs,
-        key=lambda p: (
-            listed.index(p["name"]) if p["name"] in listed else len(listed),
-            p["name"],
-            p["shown"],
-        ),
+    seconds, longest = (
+        dict(slow_first()),
+        starts.table(HERE / "long-tests.txt", 3),
     )
-    ordered = share_of(ordered, seconds, int(share[1]), int(share[2]))
+    named = {p["name"][: -len(" --ignored")]: p["tests"] for p in ignored}
+    wanted = tests_of_the_cut(
+        programs, longest, named if "--ignored" in options else {}
+    )
+    if "--ignored" in options:
+        programs += [p for p in ignored if p["name"][: -len(" --ignored")] not in wanted]
+    part, parts = int(share[1]), int(share[2])
+    everything = starts.of_all(
+        programs, seconds, longest, wanted, parts, processors()
+    )
+    ordered = starts.divided(everything, parts)[part - 1]
+    if "--account" in options:
+        told = starts.account(everything, ordered, wanted, part, parts)
+        pathlib.Path(options["--account"]).write_text(json.dumps(told))
     if not ordered:
         stop("there is no program for this share")
     began, failed, took, again, passed = time.monotonic(), [], {}, [], []
@@ -433,13 +539,11 @@ def run(argv):
             )
         sys.stdout.flush()
 
-    with concurrent.futures.ThreadPoolExecutor(pool) as workers:
-        for job in concurrent.futures.as_completed(
-            [workers.submit(run_one, p, times) for p in ordered]
-        ):
-            p, status, said, seconds = job.result()
-            took[p["name"]] = round(seconds, 1)
-            tell(p, status, said)
+    for p, status, said, its_seconds in side_by_side(
+        ordered, pool * processors(), lambda p: run_one(p, times)
+    ):
+        took[p["name"]] = round(its_seconds, 1)
+        tell(p, status, said)
     for p in again:
         _, status, said, _ = run_one(p, times)
         # (a name that the program does not know would run nothing)
@@ -448,23 +552,24 @@ def run(argv):
         tell(p, status, said)
         passed += p["again"] * (status == 0)
     wall = time.monotonic() - began
-    longest = sorted(took.items(), key=lambda x: -x[1])
+    slowest = sorted(took.items(), key=lambda x: -x[1])
     print(
         "   %d test programs, %d at a time: %.0f s by the clock; their own times add up to %.0f s"
         % (len(ordered), pool, wall, sum(took.values()))
     )
-    print("   the longest: " + "; ".join("%s %.0f s" % x for x in longest[:5]))
+    print("   the longest: " + "; ".join("%s %.0f s" % x for x in slowest[:5]))
     if names_tests:
         print(
             "   %s the %d ignored test(s) that %s names"
             % (
                 "with" if "--ignored" in options else "without",
-                sum(p["tests"] for p in ignored),
+                sum(len(p["tests"]) for p in ignored),
                 names_tests,
             )
         )
     # (only a program that takes a good part of the whole run gains by an early start)
-    late = [n for n, s in longest if s > 60 and s > wall / 3 and n not in listed]
+    given = {p["name"] for p in ordered if p["seconds"] != starts.UNKNOWN}
+    late = [n for n, s in slowest if s > 60 and s > wall / 3 and n not in given]
     if late:
         print(
             "   tools/par-tests/slow-first.txt is out of date, which cost time and nothing else. These took over a third of the run and are not in it: "
@@ -539,7 +644,7 @@ def cases():
         )
         expect(
             "a program without a harness gets no option of Rust's, and nor does any without --times",
-            "given: -Zunstable-options --report-time --logfile" in o
+            re.search(r"given: --logfile \S+ -Zunstable-options --report-time\n", o)
             and "given: \n" in outcome([dict(logs, harness=False)], "--times", str(times))[1]
             and "given: \n" in outcome([dict(logs, harness=True)])[1],
         )
@@ -583,6 +688,63 @@ def cases():
                 "a share that there is not, or that is empty: status 2",
                 outcome([ok], "--share", share)[0] == 2,
             )
+        # A program that long-tests.txt names. The stand-in lists three tests and two ignored ones, and runs what it is given: $LOSE not,
+        # $TWICE twice, and $MORE unasked.
+        large = stand_in(
+            "large",
+            'if [ "$1" = --list ]; then [ "$2" = --ignored ] || printf "%s: test\\n" t::a t::b t::ab; '
+            'printf "%s: test\\n" t::i t::j; exit; fi; '
+            'while [ "$1" != --exact ]; do shift; done; shift; its=; '
+            'while [ "$1" != --logfile ]; do its="$its $1"; shift; done; '
+            'for t in $its; do [ "$t" = "$LOSE" ] || { echo "ok $t" >> "$2"; echo "ran $t"; }; '
+            '[ "$t" != "$TWICE" ] || echo "ok $t" >> "$2"; done; [ ! "$MORE" ] || echo "ok $MORE" >> "$2"',
+        )
+        large = dict(large, name="antt-elab:antt_elab (unit tests)", harness=True)
+        names_tests = pathlib.Path(d) / "ignored.txt"
+        names_tests.write_text("[%s]\nt::i\n" % large["name"])
+        files = [str(pathlib.Path(d) / ("account-%d" % k)) for k in (1, 2, 3)]
+
+        def in_shares(parts, **variables):
+            os.environ.update(variables)
+            told = [
+                outcome([large, ok, after], "--share", "%d/%d" % (k, parts), "--ignored", str(names_tests), "--account", file)
+                for k, file in zip(range(1, parts + 1), files, strict=False)
+            ]
+            for name in variables:
+                del os.environ[name]
+            return [s for s, _ in told], "".join(o for _, o in told)
+
+        def accounts(*files):
+            r = subprocess.run(
+                [sys.executable, __file__, "account", *files], stdout=subprocess.PIPE, text=True
+            )
+            return r.returncode, r.stdout
+
+        s, o = in_shares(2)
+        expect(
+            "the pieces of a large program run each of its tests once, with the ignored ones that are named and no other",
+            s == [0, 0] and sorted(re.findall("ran (.*)", o)) == ["t::a", "t::ab", "t::b", "t::i"],
+        )
+        s, o = accounts(*files[:2])
+        expect(
+            "the accounts of all shares add up",
+            s == 0 and "4 tests of %s, each in just one of 2 shares" % large["name"] in o and "2 whole programs" in o,
+        )
+        expect("the account of one share is missing", accounts(files[0])[0] == 1)
+        expect("a share is there twice", accounts(files[0], files[0], files[1])[0] == 1)
+        for what, variables in (
+            ("does not run", {"LOSE": "t::ab"}),
+            ("runs twice", {"TWICE": "t::ab"}),
+            ("runs and was not asked for", {"MORE": "t::x"}),
+        ):
+            s, o = in_shares(1, **variables)
+            expect(
+                "a test that the program %s fails the run, though the program passes" % what,
+                s == [1] and variables.popitem()[1] in o.partition("its own log names")[2],
+            )
+        in_shares(3)
+        expect("shares of another division don't add up", accounts(files[0], files[1])[0] == 1)
+
         s, o = outcome([killed, ok])
         expect(
             "a program that a signal ends is a failure",
@@ -621,7 +783,7 @@ def cases():
         some = stand_in(
             "some",
             'if [ "$1 $2" = "--list --ignored" ]; then echo "m::a: test"; echo "m::ab: test"; echo "m::b: bench"; '
-            'elif [ "$3" = m::ab ]; then exit 101; else echo "given: $*"; fi',
+            'elif [ "$3" = m::ab ]; then exit 101; else echo "given: $*"; [ ! "$5" ] || echo "ok $3" > "$5"; fi',
         )
         names_tests = pathlib.Path(d) / "ignored.txt"
 
@@ -634,7 +796,7 @@ def cases():
         s, o = ignored("# why\n[p:some]\nm::a\n")
         expect(
             "--ignored hands the program the names, each taken whole",
-            s == 0 and "given: --ignored --exact m::a\n" in o,
+            s == 0 and "given: --ignored --exact m::a --logfile " in o,
         )
         expect(
             "the program also runs as it does without the option",
@@ -687,7 +849,7 @@ def cases():
         s, o = outcome([some], "--pool", "2", "--ignored", str(names_tests))
         expect(
             "--pool and --ignored go together",
-            s == 0 and "given: --ignored --exact m::a\n" in o,
+            s == 0 and "given: --ignored --exact m::a --logfile " in o,
         )
         s, o = outcome([some], "--without", str(names_tests))
         expect(
@@ -771,14 +933,6 @@ def cases():
         "slow-first.txt names each program once",
         len(slow_first()) == len(dict(slow_first())) and slow_first(),
     )
-    expect(
-        "a slow program has a share of its own, and the others fill the rest",
-        [
-            [p["name"] for p in share_of([{"name": n} for n in "abcde"], {"a": 20, "b": 4}, k, 2)]
-            for k in (1, 2)
-        ]
-        == [["a"], ["b", "c", "d", "e"]],
-    )
     for w in wrong:
         print("par_tests.py --cases: WRONG: " + w)
     print(
@@ -795,7 +949,9 @@ if __name__ == "__main__":
         build(sys.argv[2:])
     elif sys.argv[1:2] == ["run"]:
         run(sys.argv[2:])
+    elif sys.argv[1:2] == ["account"]:
+        add_up(sys.argv[2:])
     else:
         stop(
-            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--times FILE] | --cases"
+            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE] | account FILE... | --cases"
         )
