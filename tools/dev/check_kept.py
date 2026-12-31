@@ -121,7 +121,7 @@ def check_unended(*options):
             for mode, kind in (("run", "compiler"), ("targets", "compiler"), ("compiler", "compiler"), ("record", "library")):
                 shutil.rmtree(top / kept_proofs.BEGUN, ignore_errors=True)
                 command = [*bazel, f"--define=checked={mode}", *kept_proofs.marking(top)]
-                subprocess.run([*command, f"//{kind}/...", f"-//{kind}/stopped"], cwd=top)
+                subprocess.run([*command, *(f"//{kind}/{name}" for name in ENDS if name != "stopped")], cwd=top)
                 left = [step for step, _ in kept_proofs.unended(top)]
                 if left != [f"{kind}/{name}/{name}.theorem" for name in ("dies", "refused")]:
                     sys.exit(f"error: with checked={mode} these steps began and didn't end: {left}")
