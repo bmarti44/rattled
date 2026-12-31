@@ -48,7 +48,6 @@ A new public problem gets a row before anyone works on it. **For a security prob
 | Real programs hit walls | Most of the library has no contract that says what it returns, and some safe code gets no automatic proof, which stays: the error names it, and says what to do | `L2`, `V18` | 5 |
 | It is hard to debug | No line numbers in debuggers, callers only with [a script for gdb](../rattle/docs/REFERENCE.md#why-did-it-stop-hang-or-take-so-long), and a proved program prints nothing when its stack overflows | `D9`, `R7`, `R13` | - |
 | Slow spots | The compiler and some of its code. [What stays slow](../rattle/docs/REFERENCE.md#what-stays-slow) is stated, such as overflow checks that make a loop 10 to 27 times slower | `P2`–`P4` | 5 |
-| An edit can get two answers | If a file changes just as a session with `--watch` and `--disk-cache=on` takes over from the process that gave its first answer, it can answer about the old text first, and then about the new one. The second answer was right each time. No release has this | `B21` | 6 |
 | It is hard to use other people's code | No package manager, and only 21 of the 100 most downloaded Rust libraries [compile](../rattle/tests/dialect/README.md#rust-libraries) | `M8`, `M9`, `L27`, `L30` | 4 |
 | It is hard to learn | Contracts and proofs use a second language, AnTT. [A first program](../rattle/docs/FIRST_PROGRAM.md) takes one example from running to proved | `M13`, `D16` | 3, 4 |
 

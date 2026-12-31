@@ -148,11 +148,19 @@ impl Session {
         }
     }
 
-    /// Whether the last answer says the same, and is about the text that is there.
+    /// Whether there is an answer about the text that is there. A session that takes over asks this before its own last look
+    /// at the files, never after it. Then that look sees an edit that comes between the two. The other way round, such an
+    /// edit would get an answer about the text before it, and then its own.
     #[never_panics]
     #[unconfined]
-    pub fn has_said(&mut self, reply: &Reply) -> bool {
-        !self.owes_reply && self.last.is_like(reply) && !self.watch.has_changed()
+    pub fn is_current(&mut self) -> bool {
+        !self.owes_reply && !self.watch.has_changed()
+    }
+
+    /// Whether the last answer says the same.
+    #[never_panics]
+    pub fn has_said(&self, reply: &Reply) -> bool {
+        self.last.is_like(reply)
     }
 
     /// The warm build may have replaced the last program just before running out of room.
@@ -180,7 +188,11 @@ impl Session {
         earlier.watch.add_to(&mut found);
         self.watch.take(found, true);
         self.build(arguments, starter, Wish::Build, None)?;
-        if !earlier.has_said(&self.last) {
+        let is_current = earlier.is_current();
+        if self.watch.has_changed() {
+            // The next build answers this edit.
+            self.owes_reply = true;
+        } else if !is_current || !earlier.has_said(&self.last) {
             self.answer(arguments)?;
         }
         Ok(())

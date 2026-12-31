@@ -141,8 +141,7 @@ taken_over() {
 # since the first starts it before any other and then only waits for its end. It wakes by itself only while it waits for the
 # next edit. That is after it has compared its answer with the one that a process gave.
 #
-# So no case here makes an edit just before that, which can get two answers, the first about the text before it. This is a
-# known fault of the session: row B21 of docs/known-problems.csv.
+# So no case here makes an edit just before that. takeover.py does, in each place where it could go wrong.
 is_at_rest() {
     is_idle && python3 - "$server" << 'END'
 import ctypes, os, struct, sys, time
