@@ -64,7 +64,7 @@ class CrashesTest(unittest.TestCase):
 
     def test_the_compiler_is_first_and_whole_behind_thirty_others(self):
         self.add_others()
-        own = self.add("rattle-2026-12-31-100100.ips", report("/Users/USER/*/rattle", threads=11, crashed=4))
+        own = self.add("rattle-2026-12-31-100100.ips", report("/Users/runner/*/rattle", threads=11, crashed=4))
         said = self.said(self.kept)
         self.assertTrue(
             said.startswith("31 reports of crashes in this job\n== rattle-2026-12-31-100100.ips, the compiler itself\n"), said[:200]
@@ -80,7 +80,7 @@ class CrashesTest(unittest.TestCase):
     def test_the_others_still_come_in_their_order_and_number(self):
         self.add_others()
         for second in range(14):  # more of the compiler's than there may be of others
-            self.add(f"rattle-2026-12-31-1001{second:02}.ips", report("/Users/USER/*/rattle"))
+            self.add(f"rattle-2026-12-31-1001{second:02}.ips", report("/Users/runner/*/rattle"))
         said = self.said()
         self.assertEqual(said.count(", the compiler itself"), 14)
         self.assertEqual(said.count("\n== bash-"), 12)
@@ -88,14 +88,14 @@ class CrashesTest(unittest.TestCase):
         self.assertTrue(said.endswith("and 18 of /private/var/folders/x/overflow\n"), said[-200:])
 
     def test_a_damaged_report_of_the_compiler_is_kept(self):
-        own = self.add("rattle-2026-12-31-100100.ips", report("/Users/USER/*/rattle")[:300])
+        own = self.add("rattle-2026-12-31-100100.ips", report("/Users/runner/*/rattle")[:300])
         said = self.said(self.kept)
         self.assertIn(f"{own.name}: can't be read", said)
         self.assertEqual([it.name for it in self.kept.iterdir()], [own.name])
 
     def test_an_older_report_and_another_program_are_not_kept(self):
-        self.add("rattle-2026-12-30-100100.ips", report("/Users/USER/*/rattle"), age=3600)
-        self.add("rattled-2026-12-31-100100.ips", report("/Users/USER/*/rattled"))
+        self.add("rattle-2026-12-30-100100.ips", report("/Users/runner/*/rattle"), age=3600)
+        self.add("rattled-2026-12-31-100100.ips", report("/Users/runner/*/rattled"))
         said = self.said(self.kept)
         self.assertTrue(said.startswith("1 reports"), said[:100])
         self.assertNotIn("the compiler itself", said)
