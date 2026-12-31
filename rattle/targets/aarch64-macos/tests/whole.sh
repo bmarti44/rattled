@@ -27,7 +27,7 @@ build() {
   cp -Lf bazel-bin/compiler/antt/antt.shims.rs build/whole/antt.shims
 }
 
-# As build_image in ../../../bootstrap/steps.sh, but with Apple's linker.
+# As build_image in ../../../bootstrap/image.sh, but with Apple's linker.
 library() {
   set +u # steps.sh is written without it
   source bootstrap/steps.sh
