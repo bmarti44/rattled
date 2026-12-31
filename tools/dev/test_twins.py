@@ -381,7 +381,8 @@ class FullRun(unittest.TestCase):
     def test_a_large_machine_compares_all_and_a_part_what_the_first_job_says(self):
         jobs = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertIn("HOW_MANY: ${{ !inputs.machine && needs.compiler.outputs.twins || 'all' }}\n", jobs)
-        self.assertIn('run: tools/ci/twins.py "$HOW_MANY"\n', jobs)
+        # Bazel's server is the one of the tests, with their limit on memory. If it is gone, the next one needs the limit too.
+        self.assertIn('run: tools/ci/measure.py "twins-$PART" tools/ci/twins.py "$HOW_MANY"\n', jobs)
         first = jobs.partition("\n  compiler:\n")[2].partition("\n  compile-antt:\n")[0]
         self.assertIn("\n      twins: ${{ steps.twins.outputs.twins }}\n", first)
         step = first[first.index("id: twins") : first.index("twins.py size")]
