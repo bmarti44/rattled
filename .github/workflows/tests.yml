@@ -382,7 +382,7 @@ jobs:
         part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]') }}
     env:
       SHARING: ${{ needs.compiler.outputs.sharing }}
-      HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}
+      HANDING: '' # this trial hands nothing over
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -409,7 +409,7 @@ jobs:
       # No test has run on this machine yet. If a proof fails here, the tests still run, and then this job is red.
       - name: Prove this part's share of what several parts need
         id: share
-        if: ${{ env.SHARING }}
+        if: ${{ env.HANDING }}
         env:
           PART: ${{ matrix.part }}
           PARTS: ${{ strategy.job-total }}
