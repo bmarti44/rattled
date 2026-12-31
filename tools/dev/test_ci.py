@@ -2316,9 +2316,26 @@ esac
         self.assertEqual(text.count("      ran: ${{ steps.part.outputs.ran }}\n"), 3)
         self.assertEqual(text.count("ran=true"), 3)
         for part in parts:
-            *_, gate, says = part.splitlines()
-            self.assertIn(" antt/devloop.sh ", gate)
-            self.assertEqual(says.strip(), 'echo ran=true >> "$GITHUB_OUTPUT"')
+            script = re.sub(r"\$\{\{.*?\}\}", "", textwrap.dedent(part))
+            for passes in (True, False):
+                with self.subTest(script=script, passes=passes), tempfile.TemporaryDirectory() as folder:
+                    at, output = Path(folder), Path(folder) / "output"
+                    (at / "antt").mkdir()
+                    says = f'#!/bin/sh\necho "$*" >> "{at}/asked"\n'
+                    for name, end in (("bin/rustup", "exit 0"), ("tools/ci/measure.py", f"exit {int(not passes)}")):
+                        (at / name).parent.mkdir(parents=True)
+                        (at / name).write_text(says + end + "\n")
+                        (at / name).chmod(0o755)
+                    env = {
+                        "PATH": f"{at}/bin:{os.environ['PATH']}",
+                        "RUNNER_TEMP": folder,
+                        "GITHUB_OUTPUT": str(output),
+                        "SHARE": "1/3",
+                    }
+                    done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env, capture_output=True)
+                    self.assertRegex((at / "asked").read_text(), r"\nantt antt/devloop\.sh( --job=.*)?\n\Z")
+                    self.assertEqual(done.returncode == 0, passes)
+                    self.assertEqual(output.read_text() if output.exists() else "", "ran=true\n" if passes else "")
         # Without the programs their job is red, so that the tests can't be skipped unseen.
         script = text.partition("        id: packed\n")[2].partition("        run: ")[2].partition("\n\n")[0]
         with tempfile.TemporaryDirectory() as folder:
@@ -2392,6 +2409,7 @@ esac
             self.assertEqual(ask(first, changed, "", "")[0], 1)
             self.assertEqual(ask(first, changed, "", "true")[0], 1)
             self.assertEqual(ask(first, changed, changed, "")[0], 1)
+            self.assertEqual(ask(first, later, changed, "")[0], 1)  # which has the same AnTT, so the gate would seem not needed
             self.assertEqual(ask(first, changed, first)[0], 1)
             # Each thing that it reads, and what it doesn't. None of the first may reach main without a run of all tests.
             for file, needed in (
@@ -2410,6 +2428,9 @@ esac
             for content in (text.replace(call, call.replace("inputs.machine", "''")), text.replace(call, "\n"), "jobs:\n"):
                 git("checkout", "--quiet", "--detach", later)
                 self.assertEqual(ask(later, commit(workflow, content))[1]["needed"], "true")
+            # Main and this commit are alike in that neither calls the gate, and that doesn't show that it needn't run.
+            without = git("rev-parse", "HEAD")
+            self.assertEqual(ask(without, commit("rattle/a"))[1]["needed"], "true")
 
     def test_the_reference_checks_share_nothing_but_the_completed_antt(self):
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
