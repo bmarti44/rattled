@@ -4,7 +4,8 @@
 
 Only a full green run whose commit is in main can supply copies. No trial, tag, release or run on a large
 machine takes them here. The final job requires every step taken to have the same inputs and the same
-output bytes as a fresh step of this very run. A missing or different step fails the run. All tests run as usual.
+output bytes as a fresh step of this very run. A missing or different step fails the run. So does one that a part began and
+didn't end. If it was proved elsewhere with the same key, that is a disagreement too. All tests run as usual.
 """
 
 import hashlib
@@ -26,6 +27,9 @@ import kept_proofs
 MAKER = 4
 RATTLE = kept_proofs.RATTLE
 FOLDER = "build/shared-library"
+# Beside its steps, whose names all end in .record, a report has these if there are any: the keys of steps that didn't come to
+# an end, and of those that the part or an earlier run proved without a hash to compare.
+UNENDED, PROVED = "unended", "proved"
 STOP = "library-disagreement"
 # Keep reading the original notice as well as the one from each part. Two parts can disagree in the same run.
 # In tests.yml, parts 1, 2, 3 and 13 look for earlier compiler theorems. Before, 9, 11 and 12 did too. A notice lives for 14
@@ -201,13 +205,25 @@ def collect(part, tested="success"):
     """Keep each step's input hash and archive digest, even when another step failed partway through."""
     root = RATTLE / "bazel-out"
     fresh = int(part) == MAKER
-    steps, errors, seen, files = {}, [], set(), {}
-    for folder in sorted(root.glob("*/bin/**/*.record")):
-        if not folder.is_dir():
-            continue
+    steps, errors, seen, files, more = {}, [], set(), {}, {UNENDED: {}, PROVED: {}}
+    recorded = [folder for folder in sorted(root.glob("*/bin/**/*.record")) if folder.is_dir()]
+    try:
+        # A part that found no copy to take from uses no records, and so no marks.
+        if fresh or recorded or (RATTLE / kept_proofs.BEGUN).exists():
+            for step, key in kept_proofs.unended(RATTLE):
+                more[UNENDED].setdefault(f"{step}.record", []).append(key)
+                errors.append(ValueError(f"part {part} began {step} with the key {key} and didn't end it"))
+                if (RATTLE / kept_proofs.KEPT / f"{key}.tar").exists():
+                    more[PROVED].setdefault(f"{step}.record", []).append(key)
+    except (OSError, ValueError) as why:
+        errors.append(why)
+    for folder in recorded:
         step = str(Path(*folder.relative_to(root).parts[2:]))
         try:
-            if entry := record(folder, fresh):
+            if not (entry := record(folder, fresh)):
+                [own] = folder.iterdir()
+                more[PROVED].setdefault(step, []).append(own.stem)
+            else:
                 item = [entry.stem, digest(entry)]
                 files.setdefault((step, item[0]), {})[item[1]] = None
                 if step in seen:
@@ -219,9 +235,9 @@ def collect(part, tested="success"):
             errors.append(why)
     # Two configurations fail the part in any case. If their files differ with the same key, `compare` leaves a notice too.
     steps |= {step: [key, *found] for (step, key), found in files.items() if len(found) > 1}
-    if errors and not steps:
+    if errors and not steps and not more[UNENDED]:
         raise errors[0]
-    if fresh and not steps:
+    if fresh and not steps and not more[UNENDED]:
         raise ValueError(f"part {part} did not record a fresh library")
     # A partial report can't supply a future run. It can still show a conflict with a step in this one.
     if tested != "success":
@@ -229,7 +245,8 @@ def collect(part, tested="success"):
     suffix = "-partial" if errors else ""
     report = Path(f"library-{part}{suffix}.json")
     temporary = report.with_suffix(".tmp")
-    temporary.write_text(json.dumps(steps, sort_keys=True), encoding="utf-8")
+    said = steps | {name: keys for name, keys in more.items() if keys}
+    temporary.write_text(json.dumps(said, sort_keys=True), encoding="utf-8")
     temporary.replace(report)
     earlier.tell(f"Part {part} {'checked' if fresh else 'took'} {len(steps)} library steps.")
     if errors:
@@ -238,7 +255,7 @@ def collect(part, tested="success"):
 
 def pack():
     """The report has already been written. Failing to pack a copy for a future run can't spoil it."""
-    steps = json.loads(Path(f"library-{MAKER}.json").read_text(encoding="utf-8"))
+    steps = json.loads(Path(f"library-{MAKER}.json").read_text(encoding="utf-8"))  # a whole one, so all ended
     made = {}
     for step, (key, _) in steps.items():
         [entry] = (RATTLE / "bazel-out").glob(f"*/bin/{step}/{key}.tar")
@@ -249,7 +266,7 @@ def pack():
 def compare(folder):
     """A failure may itself be due to a bad copy. Look for disagreements even if another report is missing."""
     folder = Path(folder)
-    reports, errors, partial = {}, [], set()
+    reports, errors, partial, unended, proved = {}, [], set(), {}, {}
     maker_error = None
     # A complete report takes precedence for comparisons. A duplicate still fails the run.
     files = sorted(folder.glob("library-*.json"), key=lambda f: (f.name.endswith("-partial.json"), f.name))
@@ -267,6 +284,12 @@ def compare(folder):
             if match[2]:
                 partial.add(part)
                 errors.append(ValueError(f"partial library report for part {part}"))
+            for name, found in ((UNENDED, unended), (PROVED, proved)):
+                more = steps.pop(name, {})
+                try:
+                    found |= {(step, key): f"part {part}" for step, keys in more.items() for key in keys}
+                except (AttributeError, TypeError):
+                    errors.append(ValueError(f"unreadable list {name} in {file.name}"))
             for step, pair in steps.items():
                 if not (
                     isinstance(pair, list)
@@ -287,6 +310,12 @@ def compare(folder):
                 why = f"part {part} has two different files for {step} with the key {item[0]}. Run all jobs again from scratch"
                 Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")
                 raise ValueError(why)
+    proved |= {(step, item[0]): f"part {part}" for part, steps in reports.items() for step, item in steps.items() if item}
+    for (step, key), part in unended.items():
+        if (step, key) in proved:
+            why = f"{part} began {step} and didn't end it, but {proved[step, key]} has a proof with its key"
+            Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")
+            raise ValueError(f"{why}. Run all jobs again from scratch")
     if not (made := reports.get(MAKER)):
         why = "no fresh library to compare with"
         if errors:

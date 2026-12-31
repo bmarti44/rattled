@@ -529,6 +529,8 @@ def main(part, parts, *words):
         command += PLACES
         if mode == SHARING:
             command.append(shared())
+    if mode in [f"--define=checked={kind}" for kind in kept_proofs.COMPARED]:
+        command += kept_proofs.marking(RATTLE)
     options += kept_proofs.timed()
     command += options
     if os.environ.get("CHECKED_BY"):

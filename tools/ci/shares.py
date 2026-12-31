@@ -137,7 +137,8 @@ def build(name, labels, *options, early=()):
             *options,
             MODE,
         ]
-        command += [*kept_proofs.timed(), f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
+        command += [*kept_proofs.marking(RATTLE), *kept_proofs.timed()]
+        command += [f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
         status = subprocess.run(command, cwd=RATTLE).returncode
     file.write_text(json.dumps({"labels": labels, "status": status}), encoding="utf-8")
     if status:
@@ -387,6 +388,13 @@ def looked_at(name, tested):
             files[key] = source
         except (OSError, ValueError) as why:
             errors.append(str(why))
+    unended = {}
+    try:
+        for step, key in kept_proofs.unended(RATTLE):
+            unended.setdefault(step, []).append(key)
+            errors.append(f"{step} began with the key {key} and didn't end")
+    except (OSError, ValueError) as why:
+        errors.append(f"nothing says which steps began. {why!r}")
     try:
         errors += lacking(name, made, taken)
     except (OSError, ValueError, KeyError, TypeError) as why:
@@ -397,15 +405,22 @@ def looked_at(name, tested):
         "made": made,
         "taken": taken,
         "differs": differs,  # the second file, where there are two for one key
+        "unended": unended,  # the keys of each step that was refused, died or was stopped
         "errors": errors,
     }
     return data, files
 
 
+def disagree(why):
+    Path(f"{library.STOP}.txt").write_text(why + "\n", encoding="utf-8")
+    raise ValueError(f"{why}. Run all jobs again from scratch")
+
+
 def reported(folder, prefix):
     """What the reports in PREFIX-NAME.json say: who made each file of a step and key, all that was taken, each readable report
-    and what is wrong. If two files of a step and key differ, this leaves the notice and ends."""
-    makers, taken, errors, reports = {}, [], [], {}
+    and what is wrong. If two files of a step and key differ, or one job proved what another began and didn't end, this leaves
+    the notice and ends."""
+    makers, taken, unended, errors, reports = {}, [], [], [], {}
     for file in sorted(Path(folder).glob(f"{prefix}-*.json")):
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
@@ -421,15 +436,16 @@ def reported(folder, prefix):
                             taken.append((step, key, digest, part))
                         else:
                             makers.setdefault((step, key), {}).setdefault(digest, set()).add(part)
+            for step, keys in data["unended"].items():
+                for key in keys:
+                    if not (STEP.fullmatch(step) and HASH.fullmatch(key)):
+                        raise ValueError(f"invalid key for {step}")
+                    unended.append((step, key, part))
             reports[part] = data
             if data["whole"] is not True:
                 errors.append(f"part {part} has no whole report")
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as why:
             errors.append(f"{file.name}: {why!r}")
-
-    def disagree(why):
-        Path(f"{library.STOP}.txt").write_text(why + "\n", encoding="utf-8")
-        raise ValueError(f"{why}. Run all jobs again from scratch")
 
     for (step, key), digests in sorted(makers.items()):
         if len(digests) > 1:
@@ -441,6 +457,9 @@ def reported(folder, prefix):
         copies = makers.get((step, key), {})
         if copies and digest not in copies:
             disagree(f"part {part} took another {step} than was made, with the key {key}")
+    for step, key, part in unended:
+        if (step, key) in makers or (step, key) in handed:
+            disagree(f"part {part} began {step} and didn't end it, but it was proved with the same key {key}")
     return makers, taken, reports, errors
 
 

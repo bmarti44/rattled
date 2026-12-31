@@ -4,7 +4,7 @@
 # Changed by the Rattled project: a step can take its outputs if they are there and else make and pack them, and the hash
 # is of the compiler that runs, the command, the environment and this script too.
 
-# Takes [--compress] BIN REPOSITORY COMPILER INPUTS OUTPUTS ENVIRONMENT COMMAND CHECKED RECORD ARGUMENT.., where INPUTS and OUTPUTS
+# Takes [--compress] [--begun FOLDER] BIN REPOSITORY COMPILER INPUTS OUTPUTS ENVIRONMENT COMMAND CHECKED RECORD ARGUMENT.., where INPUTS and OUTPUTS
 # list files. REPOSITORY is Bazel's name for this workspace, which is empty unless another module is the root. ENVIRONMENT
 # says what the rule sets, and Bazel gives a step nothing else.
 #
@@ -12,6 +12,10 @@
 # input and this script. So a rule or a script that let something pass is mended for what was kept too. If they aren't
 # there, the step runs and packs them into the folder RECORD. Either folder can be empty, for a step that never takes them or
 # never runs. If both are given, an entry that is refused counts as none, and RECORD says in KEY.taken which one was taken.
+#
+# A step that is refused, dies or is stopped leaves no RECORD, since Bazel deletes what it wrote. So a step that runs leaves a
+# mark in FOLDER, which isn't Bazel's: the file KEY.XXXXXXXX with the name of its first output. Once RECORD is whole, the
+# mark's name ends in .ended. ../../tools/ci/kept_proofs.py reads them.
 #
 # Raise this number to make all that was ever kept worthless: 1
 set -euo pipefail
@@ -25,6 +29,11 @@ if [ "$1" = --compress ]; then
   compression=(-I 'zstd -T1 -1')
   reading=(--zstd)
   shift
+fi
+begun=
+if [ "$1" = --begun ]; then
+  begun=$2
+  shift 2
 fi
 
 bin=$1 repository=$2 compiler=$3 inputs=$4 outputs=$5 environment=$6 command=$7 checked=$8 record=$9
@@ -111,6 +120,12 @@ elif [ -z "$record" ]; then
   exit 1
 fi
 
+if [ "$begun" ]; then
+  new=$(mktemp "$begun/new.XXXXXXXX")
+  echo "${results[0]}" > "$new"
+  mark=$begun/$key.${new##*.}
+  mv "$new" "$mark"
+fi
 bash -c "$command" - "$@"
 # The step can write here too.
 rm -rf "$record"
@@ -125,3 +140,4 @@ tar "${compression[@]}" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-own
   -cf "$entry" -C "$bin" "${results[@]}" -C "$last" key
 has_only_files "$entry" || refuse "${results[0]} has a link or a special file"
 mv "$entry" "$record/$key.tar"
+[ -z "$begun" ] || mv "$mark" "$mark.ended"

@@ -18,6 +18,7 @@ With `run` the contracts, typing and theorem steps of every crate take what anot
 (../../tools/ci/shares.py). Each step has a folder of its own in build/run-steps, and only the files in it are inputs. So
 steps that this job made itself stay as they are when those of other jobs arrive. With `--define shared=//A:B,//C:D` too,
 only the steps of these crates do. All others run as with `off`, which saves reading every input once more for the key.
+With `--define begun=FOLDER`, an absolute path, each step that runs here leaves a mark there, also if it never ends.
 Otherwise this does nothing.
 """
 
@@ -77,6 +78,7 @@ def actions_for(ctx, extension = None):
         results = _as_file(ctx, [file for file in outputs if file.extension != "cache"], expand_directories = False)
         environment = json.encode(kwargs.get("env", {}))
         words = ["--compress"] if compiler or mode in ["targets", "run"] else []
+        words += ["--begun", ctx.var["begun"]] if "begun" in ctx.var and mode != "take" else []
         words += [ctx.bin_dir.path, ctx.label.repo_name, tools[0].path, _as_file(ctx, inputs), results, environment, command]
         own = "build/run-steps/%s" % outputs[0].short_path
         folder = "/" + own if mode == "run" else "/build/compiler-theorems" if compiler else "/build/checked"

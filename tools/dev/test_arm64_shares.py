@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import arm64_shares as pairs  # noqa: E402
 import earlier  # noqa: E402
+import kept_proofs  # noqa: E402
 import shared_library as library  # noqa: E402
 import shares  # noqa: E402
 import target_proofs as proofs  # noqa: E402
@@ -131,7 +132,7 @@ class Run(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.addCleanup(os.chdir, os.getcwd())
         self.root = Path(folder.name).resolve()
-        self.said, self.artifacts, self.wrong = io.StringIO(), {}, {}
+        self.said, self.artifacts, self.wrong, self.unended = io.StringIO(), {}, {}, set()
         self.enterContext(contextlib.redirect_stdout(self.said))
         rattle = Path("rattle")
         environment = {"GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "7", "GITHUB_RUN_NUMBER": "460", "GITHUB_RUN_ATTEMPT": "1"}
@@ -162,13 +163,21 @@ class Run(unittest.TestCase):
         return [ENCODING, *(f"{shares.steps_of(label)}.{kind}" for label in crates for kind in kinds[label])]
 
     def build(self, name, wanted):
-        """As Bazel and checked.sh do it. What is there is kept, what arrived under the right key is taken, the rest is made."""
+        """As Bazel and checked.sh do it. What is there is kept, what arrived under the right key is taken, the rest is made. A
+        step in `unended` is refused, dies or is stopped, so it leaves only its mark."""
+        marks = Path("rattle", kept_proofs.BEGUN)
+        marks.mkdir(exist_ok=True)
         for step in wanted:
             folder, key = Path("rattle/bazel-out/k8-fastbuild/bin", f"{step}.record"), self.key(step, name)
             if folder.exists():
                 continue
-            folder.mkdir(parents=True)
             arrived = Path("rattle", shares.TAKEN, step, f"{key}.tar")
+            stops = (name, step) in self.unended
+            if not arrived.exists():
+                (marks / f"{key}.12345678{'' if stops else '.ended'}").write_text(step + "\n")
+                if stops:
+                    continue
+            folder.mkdir(parents=True)
             if arrived.exists():
                 (folder / f"{key}.taken").touch()
             else:
@@ -380,7 +389,7 @@ class Shared(Run):
         file = self.root / ORDERED / f"loads-{ORDERED}.json"
         data = json.loads(file.read_text())
         step = next(iter(data["taken"]))
-        file.write_text(json.dumps(data | {"offered": sorted({*data["offered"]} - {step})}))
+        file.write_text(json.dumps(data | {"offered": {it: key for it, key in data["offered"].items() if it != step}}))
         self.refused(f"took {step}, which wasn't offered")
         file.write_text(json.dumps(data))
         other = self.root / PLAIN / f"loads-{PLAIN}.json"
@@ -511,8 +520,92 @@ class Waiting(Run):
         self.assertEqual(sorted(self.taken(ORDERED)), self.tenth(ORDERED)[1])
         self.build(ORDERED, self.all_steps(ORDERED))
         self.assertEqual(
-            json.loads(Path(f"offered-{ORDERED}.json").read_text()), sorted([*self.tenth(ORDERED)[0], *self.tenth(ORDERED)[1]])
+            json.loads(Path(f"offered-{ORDERED}.json").read_text()),
+            {step: self.key(step, PLAIN) for its in self.tenth(ORDERED) for step in its},
         )
+
+
+class Unended(Run):
+    """A step that one job proved, and that the other one began and didn't end: it was refused, died or was stopped."""
+
+    def failed(self, name, fault=r"didn't end", **answers):
+        with self.assertRaisesRegex(ValueError, fault):
+            self.rest(name, "failure", **answers)
+
+    def others(self, *names):
+        for name in pairs.JOBS:
+            if name not in names:
+                self.rest(name)
+
+    def test_a_step_of_the_tenth(self):
+        [step, *_], _ = self.tenth(ORDERED)
+        self.unended = {(ORDERED, step)}
+        for name in pairs.JOBS:
+            self.half(name)
+        self.others(ORDERED)
+        self.failed(ORDERED, f"{ORDERED}: {step} began with the key {self.key(step, ORDERED)} and didn't end")
+        self.refused(f"part {ORDERED} began {step} and didn't end it, but it was proved", notice=True)
+        self.assertIn(step, Path(f"{library.STOP}.txt").read_text())
+        self.assertIn(library.STOP, library.STOPS)
+        Path(f"{library.STOP}.txt").unlink()
+        # The other job offered it, so it had proved it, whatever became of its report.
+        (self.root / PLAIN / f"loads-{PLAIN}.json").unlink()
+        self.refused(f"{ORDERED} was offered {step}, but began it and didn't end it", notice=True)
+        Path(f"{library.STOP}.txt").unlink()
+        # With another key it is another question.
+        file = self.root / ORDERED / f"loads-{ORDERED}.json"
+        file.write_text(json.dumps(json.loads(file.read_text()) | {"unended": {step: ["e" * 64]}}))
+        self.refused(f"part {ORDERED} has no whole report")
+
+    def test_a_step_that_refused_the_file_that_arrived(self):
+        """It is outside the tenth, but the file was damaged. So the step runs, and isn't proved here."""
+        _, [step, *_] = self.tenth(ORDERED)
+        for name in pairs.JOBS:
+            self.half(name)
+        self.others(ORDERED)
+        os.chdir(self.root / ORDERED)
+        self.take(ORDERED)
+        [arrived] = Path("rattle", shares.TAKEN, step).iterdir()
+        arrived.unlink()
+        self.unended = {(ORDERED, step)}
+        self.build(ORDERED, self.all_steps(ORDERED))
+        with self.assertRaisesRegex(ValueError, f"{step} began"):
+            self.report(ORDERED, "failure")
+        self.refused(f"part {ORDERED} began {step}", notice=True)
+
+    def test_the_maker_refuses_what_the_other_job_then_proves(self):
+        step = next(it for it in sorted(pairs.steps(LINUX, "plain")) if it.endswith("theorem"))
+        self.unended = {(PLAIN, step)}
+        for name in pairs.JOBS:
+            self.half(name)
+        self.others(PLAIN)
+        self.failed(PLAIN)
+        self.refused(f"part {PLAIN} began {step}", notice=True)
+
+    def test_what_neither_job_proves_leaves_no_notice(self):
+        """So a proof that this commit breaks stops no other run."""
+        step = next(it for it in sorted(pairs.steps(LINUX, "plain")) if it.endswith("theorem"))
+        self.unended = {(PLAIN, step), (ORDERED, step)}
+        for name in pairs.JOBS:
+            self.half(name)
+        self.others(PLAIN, ORDERED)
+        self.failed(PLAIN)
+        self.failed(ORDERED)
+        self.refused("no whole report")
+
+    def test_a_step_of_the_tenth_that_never_began_leaves_no_notice(self):
+        """Something before it failed. If all else passed, this job doesn't need it any more, so the table is wrong."""
+        [step, *_], _ = self.tenth(ORDERED)
+        for name in pairs.JOBS:
+            self.half(name)
+        self.others(ORDERED)
+        os.chdir(self.root / ORDERED)
+        self.take(ORDERED)
+        self.build(ORDERED, [it for it in self.all_steps(ORDERED) if it != step])
+        self.report(ORDERED, "failure")
+        self.refused(f"part {ORDERED} has no whole report")
+        self.report(ORDERED, "success")
+        self.refused(f"{ORDERED} took .* steps and made only .* again with the same key. Correct arm64_shares.json")
 
 
 class Again(Run):
@@ -576,6 +669,21 @@ class Kept(Run):
         self.rest(PLAIN, "failure")
         self.assertEqual(self.archive(PLAIN), {})
         self.report(ORDERED, shared="")
+        self.assertEqual(self.archive(ORDERED), {})
+
+    def test_an_older_answer_never_counts_as_one_of_this_run(self):
+        """KEY.taken doesn't say where a step came from. So the report wants its file among those that arrived in this run."""
+        for name in pairs.JOBS:
+            self.half(name)
+        os.chdir(self.root / ORDERED)
+        self.take(ORDERED)
+        self.build(ORDERED, self.all_steps(ORDERED))
+        [arrived] = Path("rattle", shares.TAKEN, self.tenth(ORDERED)[1][0]).iterdir()
+        older = Path("rattle", kept_proofs.KEPT)  # where an archive of an earlier run is unpacked
+        older.mkdir()
+        arrived.rename(older / arrived.name)
+        with self.assertRaisesRegex(ValueError, "no proof for"):
+            self.report(ORDERED)
         self.assertEqual(self.archive(ORDERED), {})
 
     def test_a_red_run_supplies_nothing(self):
@@ -702,7 +810,12 @@ class Workflow(Run):
         [half] = [call.args[0] for call in shares.subprocess.run.call_args_list]
         shares.subprocess.run.reset_mock()
         rule = {"name": "//a:a_test", "ruleClass": "sh_test", "attribute": []}
-        settings = {"features": set, "all_targets": lambda _: {"//a:a_test": rule}, "compilers_below": lambda _: []}
+        settings = {
+            "RATTLE": Path("rattle"),
+            "features": set,
+            "all_targets": lambda _: {"//a:a_test": rule},
+            "compilers_below": lambda _: [],
+        }
         with mock.patch.multiple(shares.tests, **settings):
             shares.tests.main(*ran[2:])
         [whole] = [call.args[0] for call in shares.subprocess.run.call_args_list if "test" in call.args[0]]
@@ -713,14 +826,17 @@ class Workflow(Run):
         for target, loads in self.matrix:
             os.chdir(self.root / f"{target}-{loads}")
             half, whole = self.asked(target, loads, SHARED="yes")
-            words = [f"--define=target={target}", f"--define=loads={loads}", shares.MODE]
+            marks = Path("rattle", kept_proofs.BEGUN).resolve()
+            words = {f"--define=target={target}", f"--define=loads={loads}", shares.MODE, f"--define=begun={marks}"}
             for command in (half, whole):
-                self.assertEqual([word for word in command if "define" in word], words)
+                self.assertEqual({word for word in command if "define" in word}, words)
+                self.assertIn(f"--sandbox_writable_path={marks}", command)
             self.assertIn("--cache_test_results=no", whole)
             for shared, earlier_one, mode in (("", "success", "targets"), ("", "failure", "off"), ("", "skipped", "off")):
                 _, whole = self.asked(target, loads, SHARED=shared, EARLIER=earlier_one)
                 self.assertIn(f"--define=checked={mode}", whole)
                 self.assertNotIn(shares.MODE, whole)
+                self.assertEqual(f"--define=begun={marks}" in whole, mode == "targets")
 
 
 if __name__ == "__main__":

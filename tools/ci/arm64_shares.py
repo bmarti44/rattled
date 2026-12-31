@@ -14,7 +14,8 @@ the two jobs in run 52993165883. It only says who makes what. checked.sh finds a
 
 One job makes such a step from scratch. The other takes it, except for a tenth of what it was offered, which it makes again.
 The commit and the number of the run choose the tenth. The last job is red unless the maker's own report has the bytes that
-were taken, and each step of the tenth came out the same in both jobs. So a wrong file outside the tenth goes unseen.
+were taken, and each step of the tenth came out the same in both jobs. So a wrong file outside the tenth goes unseen. If a job
+began a step that it was offered and didn't end it, whatever the reason, that is a disagreement like two different files.
 
 A job does this only if the parts of the run share too (shares.py), and if it found no archive of an earlier run
 (target_proofs.py). Only in the first attempt are steps handed over. If the other job isn't running, is late or gives a damaged
@@ -136,7 +137,8 @@ def choose(path, target, loads, folder):
         given = shares.listed(archive.read("given.json"))
     offered = sorted(steps(target, OTHER[loads]) & set(given))
     again = tenth(offered)
-    Path(f"offered-{target}-{loads}.json").write_text(json.dumps(offered), encoding="utf-8")
+    keys = {step: given[step][0] for step in offered}
+    Path(f"offered-{target}-{loads}.json").write_text(json.dumps(keys), encoding="utf-8")
     earlier.tell(f"The other job offers {len(offered)} steps. Making {len(again)} again: {', '.join(sorted(again))}")
     return shares.unpack(path, set(offered) - again, {step for step, _ in shares.records()}, folder)
 
@@ -147,10 +149,10 @@ def report(target, loads, tested, shared=""):
     if shared:
         data, files = shares.looked_at(name, tested)
         offers = Path(f"offered-{name}.json")
-        data["offered"] = json.loads(offers.read_text(encoding="utf-8")) if offers.exists() else []
+        data["offered"] = json.loads(offers.read_text(encoding="utf-8")) if offers.exists() else {}
     else:
-        data, files = {"part": name, "whole": tested == "success", "made": {}, "taken": {}, "differs": {}, "errors": []}, {}
-        data["offered"] = []
+        nothing = {part: {} for part in ("made", "taken", "differs", "unended", "offered")}
+        data, files = {"part": name, "whole": tested == "success", "errors": [], **nothing}, {}
     data["shared"] = bool(shared)
     Path(f"loads-{name}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
     earlier.tell(f"{target}, {loads} loads. Made {len(data['made'])} steps and took {len(data['taken'])} from the other job.")
@@ -186,6 +188,11 @@ def faults(name, data, makers):
 def compare(folder):
     """If two files differ, `reported` leaves the notice. So look for that before saying that a report is missing."""
     makers, _, reports, errors = shares.reported(folder, "loads")
+    for name, data in reports.items():
+        # The other job proved what it offered, also if its own report got lost.
+        for step, keys in data["unended"].items():
+            if isinstance(data.get("offered"), dict) and data["offered"].get(step) in keys:
+                shares.disagree(f"{name} was offered {step}, but began it and didn't end it")
     errors += [f"no report of {name}" for name in JOBS if name not in reports]
     took = 0
     for name, data in reports.items():
