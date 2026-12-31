@@ -111,13 +111,13 @@ ONLY_ARM64 = "kind('_test rule$', attr(target_compatible_with, 'cpu:aarch64', //
 WEEKLY = ("//tests/release:kept_in_full_test",)
 
 
-def query(expression, *options):
+def query(expression, *options, check=True):
     # In a file, since Linux takes at most 128 KiB in one argument, and the labels below //tests alone are 315.
     with tempfile.NamedTemporaryFile("w", encoding="utf-8") as file:
         file.write(expression)
         file.flush()
         command = ["bazelisk", "query", "--noshow_progress", *options, f"--query_file={file.name}"]
-        return subprocess.run(command, cwd=RATTLE, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines()
+        return subprocess.run(command, cwd=RATTLE, check=check, stdout=subprocess.PIPE, text=True).stdout.splitlines()
 
 
 def all_targets(targets):
@@ -196,6 +196,16 @@ def part_of(weights, alone, part, parts):
             chosen += labels
         before += sum(weights[label] for label in labels)
     return chosen
+
+
+def weights_of(rules):
+    return {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
+
+
+def labels_of(part, parts):
+    """What this part of a full run builds and tests."""
+    weights = weights_of(all_targets([]))
+    return share_variants(part_of(weights, apart(users(weights.keys()), parts), part, parts))[0]
 
 
 def share_variants(labels):
@@ -407,7 +417,7 @@ def main(part, parts, *words):
         Path(fixed_compiler.NAMED).write_text(
             json.dumps({label: rule["ruleClass"] for label, rule in rules.items()}), encoding="utf-8"
         )
-    weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
+    weights = weights_of(rules)
     if named and len(compilers_below(rules)) > 1:  # Each is made from its theorem, so no option helps.
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     if not named and (gone := {*COMPILERS, *LONG, *NEED_MODULES} - rules.keys()):
@@ -443,6 +453,8 @@ def main(part, parts, *words):
     has_proofs = named and part != "rest" and (RATTLE / "build/checked").exists()  # as kept_proofs.py makes it
     if not NEED_MODULES.isdisjoint(targets):
         has_proofs = False
+        if (RATTLE / "build/run-steps").exists():
+            return "error: a part whose tests need .oantt files took steps from another\n  Correct ALONE in tools/ci/shares.py"
         if mode in (
             "--define=checked=keep",
             "--define=checked=take",

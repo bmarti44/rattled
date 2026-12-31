@@ -216,6 +216,7 @@ jobs:
       antt: ${{ steps.build.outputs.antt }}
       antt_name: ${{ steps.build.outputs.antt_name }}
       library: ${{ steps.shared.outputs.library }}
+      sharing: ${{ steps.sharing.outputs.sharing }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -268,9 +269,20 @@ jobs:
             echo "antt=$digest" >> "$GITHUB_OUTPUT"
           fi
 
+      # Two of the test jobs prove each crate that several of them need, and the others take it (tools/ci/shares.py). This
+      # output stays if single jobs are started again. Then those prove their share again too, but take nothing.
+      - name: Have the test jobs hand each other proofs, unless two differed lately
+        id: sharing
+        if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/shares.py allowed
+
       - name: Look for library proofs from a full run of a commit in main
         id: shared
-        if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        if: >-
+          ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'
+              && !steps.sharing.outputs.sharing }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/proof-lookup 3m python3 tools/ci/shared_library.py find || test "$?" = 124
@@ -368,6 +380,9 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]') }}
+    env:
+      SHARING: ${{ needs.compiler.outputs.sharing }}
+      HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -390,6 +405,42 @@ jobs:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
           ANTT: ${{ needs.compiler.outputs.antt }}
         run: tools/ci/take-compiler compiler
+
+      # No test has run on this machine yet. If a proof fails here, the tests still run, and then this job is red.
+      - name: Prove this part's share of what several parts need
+        id: share
+        if: ${{ env.SHARING }}
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: tools/ci/measure.py "share-$PART" python3 tools/ci/shares.py prove "$PART" "$PARTS"
+
+      - name: Pack them for the other parts
+        id: given
+        if: ${{ env.HANDING }}
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: python3 tools/ci/shares.py give "$PART" "$PARTS"
+
+      # Never overwritten, since a second attempt hands nothing over.
+      - name: Hand them to the other parts
+        if: ${{ steps.given.outputs.given }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: steps-${{ matrix.part }}
+          path: rattle/build/given-steps
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Take what this part needs from the others
+        if: ${{ env.HANDING }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: timeout --signal=INT --kill-after=1m 25m python3 tools/ci/shares.py take "$PART" "$PARTS" || test "$?" = 124
 
       # One Bazel in one folder does both parts, so the second takes what the first made.
       - name: Test what a merge waits for
@@ -427,7 +478,8 @@ jobs:
         id: theorems
         if: >-
           ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch'
-              && github.ref_name != 'main' && contains(fromJSON('[1,2,3,9,11,12]'), matrix.part) }}
+              && github.ref_name != 'main' && contains(fromJSON('[1,2,3,9,11,12]'), matrix.part)
+              && !env.SHARING }}
         env:
           GH_TOKEN: ${{ github.token }}
           PART: ${{ matrix.part }}
@@ -443,7 +495,7 @@ jobs:
           PART: ${{ matrix.part }}
           PARTS: ${{ strategy.job-total }}
           CHECKED: >-
-            ${{ matrix.part == 4 && github.ref_type == 'branch'
+            ${{ env.SHARING && 'run' || matrix.part == 4 && github.ref_type == 'branch'
                 && 'record' || steps.shared.outputs.checked }}
         # On a large machine this comes after what a merge waits for, and also if that is red.
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
@@ -459,11 +511,20 @@ jobs:
 
       - name: Record which library steps to compare
         # A test can fail after the library was built. Compare every pair we can still read.
-        if: ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' && steps.compiler.outcome == 'success' }}
+        if: >-
+          ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' && steps.compiler.outcome == 'success'
+              && !env.SHARING }}
         env:
           PART: ${{ matrix.part }}
           TESTED: ${{ steps.tested.outcome }}
         run: python3 tools/ci/shared_library.py collect "$PART" "$TESTED"
+
+      - name: Record which steps this part made and which it took
+        if: ${{ !cancelled() && env.SHARING && steps.compiler.outcome == 'success' }}
+        env:
+          PART: ${{ matrix.part }}
+          TESTED: ${{ steps.tested.outcome }}
+        run: python3 tools/ci/shares.py report "$PART" "$TESTED"
 
       - name: Compare the compiler theorems made again
         id: compared
@@ -485,7 +546,9 @@ jobs:
 
       - name: Pack a copy of the fresh library for a future run
         id: packed
-        if: ${{ matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1 && steps.tested.outcome == 'success' }}
+        if: >-
+          ${{ matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1 && steps.tested.outcome == 'success'
+              && !env.SHARING }}
         continue-on-error: true
         run: python3 tools/ci/shared_library.py pack
 
@@ -511,6 +574,7 @@ jobs:
             results-*.json
             part-*.json
             library-*.json
+            steps-*.json
             profile-*.gz
             proofs-*.json.gz
 
@@ -891,11 +955,18 @@ jobs:
       # Even on a rerun, check the reports of all parts, including those that already passed.
       - name: Require a fresh match for each library step taken
         id: comparison
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && !inputs.machine && github.ref_type == 'branch' }}
+        if: >-
+          ${{ !cancelled() && steps.checkout.outcome == 'success' && !inputs.machine && github.ref_type == 'branch'
+              && !needs.compiler.outputs.sharing }}
         run: python3 tools/ci/shared_library.py compare found
 
+      - name: Require two equal copies made in this run for each step taken
+        id: shares
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
+        run: python3 tools/ci/shares.py compare found
+
       - name: Stop reusing earlier libraries if the comparison failed
-        if: ${{ failure() && steps.comparison.outcome == 'failure' }}
+        if: ${{ failure() && (steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: library-disagreement

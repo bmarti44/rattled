@@ -134,7 +134,7 @@ class Pretended:
         self.jobs[TESTS] += [
             {"name": "compiler", "conclusion": "success", "steps": [{"name": it, "conclusion": "success"} for it in ready.KEEPS]}
         ]
-        self.jobs[TESTS][-1]["steps"].append({"name": ready.LOOKUP, "conclusion": "skipped"})
+        self.jobs[TESTS][-1]["steps"] += [{"name": it, "conclusion": "skipped"} for it in (ready.LOOKUP, ready.SHARING)]
         for part in (1, 2):
             steps = [{"name": step, "conclusion": "skipped"} for step in (ready.SHARED, ready.COMPILER_PROOFS)]
             self.jobs[TESTS].append({"name": f"test ({part})", "conclusion": "success", "steps": steps})
@@ -928,6 +928,20 @@ class Ready(unittest.TestCase):
                 "asked for earlier library proofs",
             ),
             (
+                "the test jobs handed each other proofs",
+                lambda it: it.jobs[TESTS][4]["steps"][-1].update(conclusion="success"),
+                {},
+                tests,
+                "asked for earlier x86-64 proofs",
+            ),
+            (
+                "no word on whether they did",
+                lambda it: it.jobs[TESTS][4]["steps"].pop(),
+                {},
+                tests,
+                "lacks a record of fresh proofs for the compiler job",
+            ),
+            (
                 "one part looked for compiler theorems",
                 lambda it: it.jobs[TESTS][5]["steps"][1].update(conclusion="success"),
                 {},
@@ -943,7 +957,7 @@ class Ready(unittest.TestCase):
             ),
             (
                 "the compiler looked for library proofs",
-                lambda it: it.jobs[TESTS][4]["steps"][-1].update(conclusion="success"),
+                lambda it: it.jobs[TESTS][4]["steps"][-2].update(conclusion="success"),
                 {},
                 tests,
                 "asked for earlier library proofs",
@@ -1337,10 +1351,10 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         lookups = [
             step
             for step in kept["proof_checks"]
-            if step["step"] in (ready.LOOKUP, ready.SHARED, ready.COMPILER_PROOFS, ready.TARGET_PROOFS)
+            if step["step"] in (ready.LOOKUP, ready.SHARING, ready.SHARED, ready.COMPILER_PROOFS, ready.TARGET_PROOFS)
         ]
         names = [
-            "compiler",
+            *(["compiler"] * 2),
             *(["test (1)", "test (2)"] * 2),
             *(f"arm64 (aarch64-{s}, {order} loads)" for s, order in ready.ARM_BUILDS),
         ]
@@ -1385,7 +1399,7 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertNotIn("[51]", text)
 
     def test_the_steps_that_it_looks_for_have_their_names(self):
-        tested = (ready.GATE, ready.LOOKUP, ready.SHARED, ready.COMPILER_PROOFS, ready.TARGET_PROOFS, *ready.KEEPS)
+        tested = (ready.GATE, ready.LOOKUP, ready.SHARING, ready.SHARED, ready.COMPILER_PROOFS, ready.TARGET_PROOFS, *ready.KEEPS)
         for file, name in (*(("tests.yml", it) for it in tested), ("compiler.yml", ready.SOURCE)):
             text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
             self.assertEqual(text.count(f"      - name: {name}\n"), 1)

@@ -659,7 +659,7 @@ exit "$4"
             self.assertNotIn("continue-on-error:", lookup)
             self.assertIn("tools/ci/proof-lookup " + command + ' || test "$?" = 124', lookup)
         collecting = parts.partition("      - name: Record which library steps")[2].partition("      - name: Pack a copy")[0]
-        self.assertIn("steps.compiler.outcome == 'success' }}", collecting)
+        self.assertIn("steps.compiler.outcome == 'success'\n              && !env.SHARING }}", collecting)
         self.assertIn("TESTED: ${{ steps.tested.outcome }}", collecting)
         self.assertIn('collect "$PART" "$TESTED"', collecting)
         self.assertIn(
@@ -672,10 +672,16 @@ exit "$4"
         self.assertLess(parts.index("shared_library.py collect"), parts.index("shared_library.py pack"))
         self.assertIn("library-*.json", parts)
         final = others.partition("    name: all tests")[2]
+        # A run whose jobs hand each other steps has the second comparison in place of the first. Each branch run has one.
+        ready = "${{ !cancelled() && steps.checkout.outcome == 'success' && "
         compare = (
-            "if: ${{ !cancelled() && steps.checkout.outcome == 'success' && !inputs.machine && github.ref_type == 'branch' }}\n"
+            f"if: >-\n          {ready}!inputs.machine && github.ref_type == 'branch'\n"
+            "              && !needs.compiler.outputs.sharing }}\n"
             "        run: python3 tools/ci/shared_library.py compare found"
         )
+        instead = f"if: {ready}needs.compiler.outputs.sharing }}}}\n        run: python3 tools/ci/shares.py compare found"
+        self.assertLess(final.index(compare), final.index(instead))
+        self.assertLess(final.index(instead), final.index("tools/ci/tests.py rest found"))
         gate = final.index("Fail unless each job that this one needs has passed")
         self.assertLess(gate, final.index(compare))
         when = "success() || (!inputs.machine && github.ref_type == 'branch' && needs.test.result != 'skipped')"
@@ -684,6 +690,7 @@ exit "$4"
         self.assertIn("Get the results\n        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}", final)
         self.assertLess(final.index(compare), final.index("tools/ci/tests.py rest found"))
         self.assertIn("path: " + library.STOP + ".txt", final)
-        self.assertIn("if: ${{ failure() && steps.comparison.outcome == 'failure' }}", final)
+        outcomes = "(steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure')"
+        self.assertIn(f"if: ${{{{ failure() && {outcomes} }}}}", final)
         self.assertIn("name: " + library.STOP, final)
         self.assertNotIn("continue-on-error", final)

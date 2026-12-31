@@ -1,0 +1,447 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""What the jobs of a branch run hand each other, and which faults leave a step to be made again or turn the run red."""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/ci"))
+import earlier  # noqa: E402
+import shared_library as library  # noqa: E402
+import shares  # noqa: E402
+import target_proofs  # noqa: E402
+
+CRATE = "//compiler/resolve:resolve"
+STEP = "compiler/resolve/resolve.theorem"
+KEY, OTHER = "a" * 64, "b" * 64
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder.name)
+        self.rattle = Path("rattle")
+        (self.rattle / "build").mkdir(parents=True)
+        self.said = io.StringIO()
+        self.enterContext(contextlib.redirect_stdout(self.said))
+        environment = {"GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "7", "GITHUB_OUTPUT": "outputs", "GITHUB_STEP_SUMMARY": ""}
+        for patch in (
+            mock.patch.object(shares, "RATTLE", self.rattle),
+            mock.patch.object(shares, "table", return_value={CRATE: 100}),
+            mock.patch.object(shares.time, "sleep"),
+            mock.patch.dict(os.environ, environment),
+        ):
+            self.enterContext(patch)
+
+    def record(self, step=STEP, key=KEY, data=b"proof", taken=False, configuration="k8-opt"):
+        folder = self.rattle / "bazel-out" / configuration / "bin" / f"{step}.record"
+        folder.mkdir(parents=True)
+        (folder / f"{key}.{'taken' if taken else 'tar'}").write_bytes(b"" if taken else data)
+        if taken and data is not None:
+            entry = self.rattle / shares.TAKEN / step / f"{key}.tar"
+            entry.parent.mkdir(parents=True)
+            entry.write_bytes(data)
+
+
+class Plan(unittest.TestCase):
+    def test_each_crate_has_two_parts_and_none_of_those_that_prove_the_library_alone(self):
+        plan = shares.plan(shares.table(), 17)
+        self.assertEqual(set(plan), set(range(1, 18)))
+        for label in shares.table():
+            self.assertEqual(sum(label in labels for labels in plan.values()), 2, label)
+        self.assertTrue(all(len(set(labels)) == len(labels) for labels in plan.values()))
+        self.assertEqual([plan[part] for part in shares.ALONE], [[], []])
+
+    def test_the_order_of_the_table_changes_nothing(self):
+        costs = shares.table()
+        self.assertEqual(shares.plan(costs, 17), shares.plan(dict(reversed(costs.items())), 17))
+
+    def test_the_parts_alone_are_those_whose_tests_need_module_files(self):
+        """With named halves of variants_test and names_test, tests.py decides which parts those are."""
+        text = (ROOT / "tools/ci/tests.py").read_text(encoding="utf-8")
+        self.assertIn('(RATTLE / "build/run-steps").exists()', text.partition("NEED_MODULES.isdisjoint(targets)")[2])
+
+    def test_the_table_names_crates_that_exist(self):
+        for label, seconds in shares.table().items():
+            package, _, name = label.removeprefix("//").partition(":")
+            text = (ROOT / "rattle" / package / "BUILD.bazel").read_text(encoding="utf-8")
+            self.assertIn(f'"{name.partition(".")[0]}"', text, label)
+            self.assertGreater(seconds, 0)
+
+    def test_no_part_has_much_more_than_its_share(self):
+        costs = shares.table()
+        loads = [sum(costs[label] for label in labels) for labels in shares.plan(costs, 17).values() if labels]
+        self.assertLess(max(loads), max(1.3 * sum(loads) / len(loads), 1.01 * max(costs.values())))
+
+
+class Allowed(Case):
+    def output(self, **answer):
+        with mock.patch.object(library, "last_disagreement", **answer):
+            shares.allowed()
+        return Path("outputs").read_text() if Path("outputs").exists() else ""
+
+    def test_a_notice_or_no_answer_stops_sharing(self):
+        self.assertEqual(self.output(return_value="2026-12-31T00:00:00Z"), "")
+        self.assertEqual(self.output(side_effect=OSError("no list")), "")
+        self.assertEqual(self.output(return_value=""), "sharing=yes\n")
+
+
+class Prove(Case):
+    def prove(self, status, found=(CRATE,)):
+        tests = mock.Mock(query=mock.Mock(return_value=list(found)))
+        with (
+            mock.patch.dict(sys.modules, tests=tests),
+            mock.patch.object(shares, "mine", return_value=[CRATE]),
+            mock.patch.object(shares.subprocess, "run", return_value=mock.Mock(returncode=status)) as ran,
+        ):
+            shares.prove("3", "17")
+        self.ran = ran.call_count
+        return json.loads(Path("share-3.json").read_text())
+
+    def test_what_bazel_ended_with_is_kept_for_the_report(self):
+        self.assertEqual(self.prove(0), {"labels": [CRATE], "status": 0})
+        self.assertEqual(self.prove(1), {"labels": [CRATE], "status": 1})
+        self.assertIn("This job will be red", self.said.getvalue())
+
+    def test_a_crate_that_is_gone_is_left_out(self):
+        self.assertEqual(self.prove(0, found=()), {"labels": [], "status": 0})
+        self.assertEqual(self.ran, 0)
+        self.assertIn("No longer a target", self.said.getvalue())
+
+
+class Give(Case):
+    def test_only_the_share_is_given_with_its_hashes(self):
+        self.record()
+        self.record("compiler/types/types.contracts", OTHER)
+        with mock.patch.object(shares, "mine", return_value=[CRATE]):
+            shares.give("3", "17")
+        given = json.loads((self.rattle / shares.GIVEN / "given.json").read_text())
+        self.assertEqual(given, {STEP: [KEY, sha(b"proof"), 5]})
+        self.assertEqual((self.rattle / shares.GIVEN / STEP / f"{KEY}.tar").read_bytes(), b"proof")
+        self.assertEqual(Path("outputs").read_text(), "given=1\n")
+
+    def test_a_step_that_was_taken_or_made_twice_is_never_given(self):
+        for why in ("taken", "twice"):
+            with self.subTest(why), tempfile.TemporaryDirectory() as folder:
+                rattle = Path(folder)
+                (rattle / "build").mkdir()
+                with mock.patch.object(shares, "RATTLE", rattle), mock.patch.object(self, "rattle", rattle):
+                    self.record(taken=why == "taken")
+                    if why == "twice":
+                        self.record(configuration="k8-fastbuild")
+                    with mock.patch.object(shares, "mine", return_value=[CRATE]), self.assertRaises(ValueError):
+                        shares.give("3", "17")
+
+
+class Take(Case):
+    def zip(self, given=None, files=None):
+        given = {STEP: [KEY, sha(b"proof"), 5]} if given is None else given
+        files = {f"{STEP}/{KEY}.tar": b"proof"} if files is None else files
+        with zipfile.ZipFile("made.zip", "w") as archive:
+            archive.writestr("given.json", json.dumps(given))
+            for name, data in files.items():
+                archive.writestr(name, data)
+        return Path("made.zip")
+
+    def take(self, items=None, going=(2, 3), most=60, own=()):
+        """Part 1 needs the crate, and parts 2 and 3 have it in their share."""
+        zipped = Path("made.zip").read_bytes() if Path("made.zip").exists() else b""
+        item = {"name": "steps-2", "id": 5, "workflow_run": {"id": 7, "head_branch": "work"}, "created_at": "2026-12-31"}
+        item |= {"size_in_bytes": len(zipped) or 1, "digest": "sha256:" + "0" * 64}
+        items = [item] if items is None else [item | each for each in items]
+        clock = iter(range(0, 100000, 20))
+
+        def download(_, path):
+            path.write_bytes(zipped)
+
+        with (
+            mock.patch.object(shares, "needed", return_value={CRATE}),
+            mock.patch.object(shares, "plan", return_value={1: list(own), 2: [CRATE], 3: [CRATE]}),
+            mock.patch.object(shares, "running", return_value=set(going)),
+            mock.patch.object(shares.time, "monotonic", side_effect=lambda: next(clock)),
+            mock.patch.object(earlier, "listing", return_value=items),
+            mock.patch.object(target_proofs, "download", side_effect=download) as downloaded,
+        ):
+            shares.take("1", "3", most)
+        self.downloads = downloaded.call_count
+        root = self.rattle / shares.TAKEN
+        return sorted(str(file.relative_to(root)) for file in root.rglob("*") if file.is_file())
+
+    def test_a_step_goes_into_a_folder_of_its_own(self):
+        self.zip()
+        self.assertEqual(self.take(), [f"{STEP}/{KEY}.tar"])
+
+    def test_nothing_is_put_beside_a_step_that_this_part_made(self):
+        self.zip()
+        self.record()
+        self.assertEqual(self.take(), [])
+
+    def test_damage_leaves_the_step_to_be_made_here(self):
+        good = f"{STEP}/{KEY}.tar"
+        cases = {
+            "other bytes": ({STEP: [KEY, sha(b"proof"), 5]}, {good: b"wrong"}),
+            "too long": ({STEP: [KEY, sha(b"proof"), 5]}, {good: b"proofs"}),
+            "too short": ({STEP: [KEY, sha(b"proof"), 5]}, {good: b"pro"}),
+            "another key": ({STEP: [OTHER, sha(b"proof"), 5]}, {good: b"proof"}),
+            "a file more": ({STEP: [KEY, sha(b"proof"), 5]}, {good: b"proof", "more": b"x"}),
+            "a file less": ({STEP: [KEY, sha(b"proof"), 5]}, {}),
+            "a path that leaves": ({"../../x.theorem": [KEY, sha(b"proof"), 5]}, {f"../../x.theorem/{KEY}.tar": b"proof"}),
+            "a verdict": ({"compiler/x/x.verdict": [KEY, sha(b"proof"), 5]}, {f"compiler/x/x.verdict/{KEY}.tar": b"proof"}),
+        }
+        for why, (given, files) in cases.items():
+            with self.subTest(why):
+                self.zip(given, files)
+                self.assertEqual(self.take(), [])
+                shutil.rmtree(self.rattle / shares.TAKEN)
+
+    def test_an_artifact_of_another_run_isnt_downloaded(self):
+        self.zip()
+        another = {"workflow_run": {"id": 8, "head_branch": "work"}}
+        for other in (another, {"size_in_bytes": shares.MOST_BYTES + 1}, {"digest": "none"}):
+            with self.subTest(other):
+                self.assertEqual(self.take([other]), [])
+                self.assertEqual(self.downloads, 0)
+                shutil.rmtree(self.rattle / shares.TAKEN)
+
+    def test_the_second_maker_is_asked_if_the_first_ones_file_is_damaged(self):
+        self.zip()
+        good = Path("made.zip").read_bytes()
+        items = [{"name": f"steps-{part}", "id": part, "size_in_bytes": len(good)} for part in (2, 3)]
+        real, seen = shares.unpack, []
+
+        def unpack(path, *args):
+            seen.append(path)
+            if len(seen) == 1:
+                raise ValueError("damaged")
+            return real(path, *args)
+
+        with mock.patch.object(shares, "unpack", side_effect=unpack):
+            self.assertEqual(self.take(items), [f"{STEP}/{KEY}.tar"])
+        self.assertEqual(len(seen), 2)
+
+    def test_one_copy_is_enough(self):
+        self.zip()
+        self.assertEqual(self.take([{"name": "steps-2"}, {"name": "steps-3", "id": 6}]), [f"{STEP}/{KEY}.tar"])
+        self.assertEqual(self.downloads, 1)
+
+    def test_a_step_of_its_own_share_is_never_taken(self):
+        self.zip()
+        self.assertEqual(self.take(own=[CRATE]), [])
+        self.assertEqual(self.downloads, 0)
+
+    def test_a_part_that_proves_the_library_alone_takes_nothing(self):
+        with mock.patch.object(shares, "needed") as needed:
+            for part in shares.ALONE:
+                shares.take(str(part), "17")
+        needed.assert_not_called()
+        self.assertFalse((self.rattle / shares.TAKEN).exists())
+
+    def test_nobody_waits_for_a_job_that_hasnt_begun_or_has_nothing_more_to_give(self):
+        self.assertEqual(self.take([], going=(), most=10**9), [])
+        self.assertIn("Making 1 crates here", self.said.getvalue())
+
+    def test_waiting_ends_after_a_while(self):
+        self.assertEqual(self.take([], most=60), [])
+        self.assertIn("Making 1 crates here", self.said.getvalue())
+
+    def test_who_may_still_hand_something_over(self):
+        def job(name, status="in_progress", handed="queued"):
+            return {"name": name, "status": status, "steps": [{"name": shares.HANDING, "status": handed}]}
+
+        jobs = [job("test (1)"), job("test (2)", handed="completed"), job("test (3)", "queued"), job("test (4)", "completed")]
+        jobs += [job("arm64 (5)"), {"name": "test (16)", "status": "in_progress"}]
+        with mock.patch.object(earlier, "listing", return_value=jobs):
+            self.assertEqual(shares.running(), {1, 16})
+
+
+class Report(Case):
+    def setUp(self):
+        super().setUp()
+        self.share([CRATE])
+
+    def share(self, labels, status=0):
+        Path("share-3.json").write_text(json.dumps({"labels": labels, "status": status}))
+
+    def report(self, tested="success", fault=None):
+        if fault:
+            with self.assertRaisesRegex(ValueError, fault):
+                shares.report("3", tested)
+        else:
+            shares.report("3", tested)
+        return json.loads(Path("steps-3.json").read_text())
+
+    def test_a_step_has_the_hash_of_the_file_that_was_used(self):
+        self.record()
+        self.record("library/core/core.contracts", OTHER, b"taken", taken=True)
+        data = self.report()
+        self.assertEqual(data["made"], {STEP: {KEY: sha(b"proof")}})
+        self.assertEqual(data["taken"], {"library/core/core.contracts": {OTHER: sha(b"taken")}})
+        self.assertTrue(data["whole"])
+
+    def test_a_failure_leaves_a_partial_report(self):
+        self.record()
+        self.assertFalse(self.report("failure")["whole"])
+        self.record("library/core/core.contracts", OTHER, None, taken=True)
+        self.assertFalse(self.report(fault="part 3")["whole"])
+
+    def test_a_share_that_failed_turns_this_job_red(self):
+        self.record()
+        self.share([CRATE], status=1)
+        self.assertFalse(self.report(fault="Bazel ended with 1")["whole"])
+
+    def test_so_does_a_step_of_the_share_that_wasnt_made_here(self):
+        self.assertFalse(self.report(fault="didn't make")["whole"])
+        self.record(taken=True)
+        self.assertFalse(self.report(fault="of its own share")["whole"])
+
+    def test_so_does_a_share_that_never_ran(self):
+        self.record()
+        Path("share-3.json").unlink()
+        self.assertFalse(self.report(fault="nothing says what its share was")["whole"])
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.before, _, rest = text.partition("\n  test:\n")
+        self.parts, _, self.after = rest.partition("\n  antt:\n")
+
+    def step(self, text, name):
+        self.assertEqual(text.count(f"      - name: {name}\n"), 1, name)
+        return text.partition(f"      - name: {name}\n")[2].partition("\n      - ")[0]
+
+    def test_only_a_branch_other_than_main_on_githubs_machines(self):
+        deciding = self.step(self.before, "Have the test jobs hand each other proofs, unless two differed lately")
+        branch = "!inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'"
+        self.assertIn(branch, deciding)
+        self.assertIn("shares.py allowed", deciding)
+        self.assertNotIn("shares.py", self.after.partition("    name: all tests")[0])
+
+    def test_a_run_that_shares_takes_nothing_from_an_earlier_run(self):
+        looking = self.step(self.before, "Look for library proofs from a full run of a commit in main")
+        self.assertIn("&& !steps.sharing.outputs.sharing", looking)
+        self.assertLess(self.before.index("id: sharing\n"), self.before.index("id: shared\n"))
+        # So the output `library` is empty, and without it no part takes one.
+        self.assertIn(
+            "if: ${{ needs.compiler.outputs.library && ", self.step(self.parts, "Take the library to compare with fresh proofs")
+        )
+        self.assertIn("&& !env.SHARING", self.step(self.parts, "Look for compiler theorems from a full run that reached main"))
+
+    def test_a_part_that_runs_again_proves_its_share_again_but_hands_nothing_over(self):
+        self.assertIn("      SHARING: ${{ needs.compiler.outputs.sharing }}\n", self.parts)
+        self.assertIn("HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}", self.parts)
+        self.assertIn("if: ${{ env.SHARING }}\n", self.step(self.parts, "Prove this part's share of what several parts need"))
+        for name in ("Pack them for the other parts", "Take what this part needs from the others"):
+            self.assertIn("if: ${{ env.HANDING }}\n", self.step(self.parts, name))
+        self.assertIn("${{ env.SHARING && 'run' ||", self.step(self.parts, "Test"))
+
+    def test_every_attempt_reports_and_the_last_job_always_compares(self):
+        reporting = self.step(self.parts, "Record which steps this part made and which it took")
+        self.assertIn("if: ${{ !cancelled() && env.SHARING && steps.compiler.outcome == 'success' }}", reporting)
+        comparing = self.step(self.after, "Require two equal copies made in this run for each step taken")
+        self.assertIn("steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}", comparing)
+        self.assertIn(f"      - name: {shares.HANDING}\n", self.parts)
+
+    def test_no_test_runs_before_the_steps_are_handed_over(self):
+        order = [self.parts.index(f"shares.py {word} ") for word in ("prove", "give", "take", "report")]
+        self.assertEqual(order, sorted(order))
+        self.assertLess(order[1], self.parts.index("name: steps-${{ matrix.part }}"))
+        self.assertLess(order[2], self.parts.index("      - name: Test\n"))
+        self.assertLess(self.parts.index("      - name: Test\n"), order[3])
+        handing = self.parts.partition("name: steps-${{ matrix.part }}")[2].partition("      - name: Take what")[0]
+        self.assertNotIn("overwrite", handing)
+        self.assertEqual(handing.count("if-no-files-found: error"), 1)
+
+
+class Compare(Case):
+    """Parts 1 and 2 of four make the crate, and parts 3 and 4 take it."""
+
+    def setUp(self):
+        super().setUp()
+        self.reports = {part: {"part": part, "whole": True, "made": {}, "taken": {}, "errors": []} for part in (1, 2, 3, 4)}
+        for part, name in ((1, "made"), (2, "made"), (3, "taken"), (4, "taken")):
+            self.reports[part][name] = {STEP: {KEY: sha(b"proof")}}
+
+    def compare(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for part, report in self.reports.items():
+                Path(folder, f"steps-{part}.json").write_text(json.dumps(report))
+            Path(folder, "results-1-of-4.json").write_text("{}")
+            shares.compare(folder)
+
+    def refused(self, words, notice=False):
+        with self.assertRaisesRegex(ValueError, words):
+            self.compare()
+        self.assertEqual(Path(f"{library.STOP}.txt").exists(), notice)
+
+    def test_equal_copies_pass(self):
+        self.compare()
+        self.assertIn("1 steps were taken 2 times", self.said.getvalue())
+
+    def test_two_makers_that_differ(self):
+        self.reports[2]["made"][STEP][KEY] = sha(b"other")
+        self.refused("made different files", notice=True)
+
+    def test_a_part_that_took_other_bytes(self):
+        self.reports[3]["taken"][STEP][KEY] = sha(b"other")
+        self.refused("took another", notice=True)
+
+    def test_a_difference_counts_even_if_a_report_is_partial_or_missing(self):
+        self.reports[3]["taken"][STEP][KEY] = sha(b"other")
+        self.reports[1]["whole"] = False
+        del self.reports[2]
+        self.refused("took another", notice=True)
+
+    def test_a_step_that_only_one_part_made(self):
+        self.reports[2]["made"] = {}
+        self.refused("two parts have to make, not 1")
+
+    def test_a_step_that_no_part_made_with_this_key(self):
+        self.reports[3]["taken"] = {STEP: {OTHER: sha(b"proof")}}
+        self.refused("two parts have to make, not 0")
+
+    def test_a_missing_or_partial_report(self):
+        self.reports[2]["whole"] = False
+        self.refused("no whole report")
+        self.reports[4]["taken"] = {}
+        self.reports[3]["taken"] = {}
+        del self.reports[2]
+        self.refused("not of 1 to 4")
+
+    def test_the_maker_of_a_wrong_file_runs_again(self):
+        """It makes the right one then, but parts 3 and 4 have used the wrong one."""
+        wrong = {STEP: {KEY: sha(b"wrong")}}
+        self.reports[3]["taken"], self.reports[4]["taken"] = wrong, wrong
+        self.refused("took another", notice=True)
+
+    def test_a_part_that_failed_on_a_wrong_file_runs_again(self):
+        """Part 3 makes the right one itself then. Part 4 still has the wrong one, and so had the first maker."""
+        wrong = {STEP: {KEY: sha(b"wrong")}}
+        self.reports[1]["made"], self.reports[4]["taken"] = wrong, wrong
+        self.reports[3] |= {"made": {STEP: {KEY: sha(b"proof")}}, "taken": {}}
+        self.refused("made different files", notice=True)
+
+    def test_a_part_that_failed_for_another_reason_runs_again(self):
+        self.reports[3] |= {"made": {STEP: {KEY: sha(b"proof")}}, "taken": {}}
+        self.compare()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -48,6 +48,16 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# What other jobs of the same run made, in a folder for each step.
+filegroup(
+    name = "run_steps",
+    srcs = glob(
+        ["build/run-steps/**/*.tar"],
+        allow_empty = True,
+    ),
+    visibility = ["//visibility:public"],
+)
+
 # The tests can compare an earlier set of compiler theorems with fresh copies.
 filegroup(
     name = "compiler_theorems",

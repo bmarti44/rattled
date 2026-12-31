@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: `keep` for trials and `share` for test jobs that compare with fresh proofs.
+# Changed by the Rattled project: `keep` for trials, `share` for test jobs that compare with fresh proofs, and `run` for
+# jobs that hand each other the steps they made in the same run.
 
 """Takes the logic's and the library's proof results from a release, in place of checking them.
 
@@ -12,12 +13,16 @@ and logic alone. One part makes both afresh to compare.
 The ARM64 proof jobs can use `targets` to keep compressed contracts, typing and theorem results.
 In that mode the logic, tests and verdicts are always fresh. The x86-64 test parts use
 `compiler` to keep compressed compiler theorems, or `compiler+share` to use `share` for the
-library as well. Their inputs and records stay separate. Otherwise this does nothing.
+library as well. Their inputs and records stay separate.
+With `run` the contracts, typing and theorem steps of every crate take what another job of the same run made
+(../../tools/ci/shares.py). Each step has a folder of its own in build/run-steps, and only the files in it are inputs. So
+steps that this job made itself stay as they are when those of other jobs arrive. Otherwise this does nothing.
 """
 
 CHECKED_ATTRIBUTES = {
     "_checked": attr.label(default = "//:checked"),
     "_compiler_theorems": attr.label(default = "//:compiler_theorems"),
+    "_run_steps": attr.label(default = "//:run_steps"),
     "_checked_script": attr.label(default = "//bazel:checked.sh", allow_single_file = True),
 }
 
@@ -32,8 +37,8 @@ def _as_file(ctx, files, **kwargs):
 def actions_for(ctx, extension = None):
     """Gives `ctx.actions`, or a stand-in whose `run` and `run_shell` go through checked.sh."""
     mode = ctx.var.get("checked", "off")
-    if mode not in ["off", "record", "take", "keep", "share", "targets", "compiler", "compiler+share"]:
-        fail("--define checked has to be off, record, take, keep, share, targets, compiler or compiler+share")
+    if mode not in ["off", "record", "take", "keep", "share", "targets", "compiler", "compiler+share", "run"]:
+        fail("--define checked has to be off, record, take, keep, share, targets, compiler, compiler+share or run")
     # A trial can keep the costliest step of a compiler crate. Check the contracts, types and verdict every time.
     # A release still records only the logic and the standard library and takes nothing.
     large = (
@@ -50,7 +55,7 @@ def actions_for(ctx, extension = None):
         ctx.label.repo_name == Label("//:checked").repo_name and
         ctx.label.package.startswith("compiler/")
     )
-    if mode == "targets":
+    if mode in ["targets", "run"]:
         if extension not in ["contracts", "typing", "theorem"] or ctx.label.repo_name != Label("//:checked").repo_name:
             return ctx.actions
     elif not compiler and (mode in ["off", "compiler"] or not (large or _is_released(ctx.label))):
@@ -66,11 +71,17 @@ def actions_for(ctx, extension = None):
         # need a fresh build or `record` (NEED_MODULES in tools/ci/tests.py).
         results = _as_file(ctx, [file for file in outputs if file.extension != "cache"], expand_directories = False)
         environment = json.encode(kwargs.get("env", {}))
-        words = ["--compress"] if compiler or mode == "targets" else []
+        words = ["--compress"] if compiler or mode in ["targets", "run"] else []
         words += [ctx.bin_dir.path, ctx.label.repo_name, tools[0].path, _as_file(ctx, inputs), results, environment, command]
-        folder = "/build/compiler-theorems" if compiler else "/build/checked"
+        own = "build/run-steps/%s" % outputs[0].short_path
+        folder = "/" + own if mode == "run" else "/build/compiler-theorems" if compiler else "/build/checked"
         words += ["" if mode == "record" else (ctx.label.workspace_root or ".") + folder]
-        others = [] if mode == "record" else (ctx.files._compiler_theorems if compiler else ctx.files._checked)
+        if mode == "record":
+            others = []
+        elif mode == "run":
+            others = [file for file in ctx.files._run_steps if file.short_path.startswith(own + "/")]
+        else:
+            others = ctx.files._compiler_theorems if compiler else ctx.files._checked
         if mode == "take":
             words += [""]
             kwargs = {"mnemonic": "RattleTake", "progress_message": progress_message.replace("Checking", "Taking")}
