@@ -109,19 +109,22 @@ def allowed():
 
 
 def prove(part, parts):
-    """Leaves share-PART.json for the report, which is red without it. A failure here doesn't keep the tests from running."""
-    labels, file = mine(part, parts), Path(f"share-{part}.json")
+    build(part, mine(part, parts), *tests.PLACES, early=EARLY.get(int(part), []))
+
+
+def build(name, labels, *options, early=()):
+    """Leaves share-NAME.json for the report, which is red without it. A failure here doesn't keep the tests from running."""
+    file = Path(f"share-{name}.json")
     file.unlink(missing_ok=True)
-    # A crate that was renamed since the table was made is left to the parts that need it.
+    # A crate that was renamed since the table was made is left to the jobs that need it.
     found = set(tests.query(" + ".join(labels), "--keep_going", check=False)) if labels else set()
     if gone := [label for label in labels if label not in found]:
-        earlier.tell(f"No longer a target, so correct {TABLE.name}: {', '.join(gone)}")
+        earlier.tell(f"No longer a target, so correct the table of shares: {', '.join(gone)}")
     if labels and not found:
         raise ValueError("Bazel's query named no crate of this share")  # and without a note the report is red
     labels, status = [label for label in labels if label in found], 0
-    early = EARLY.get(int(part), [])
     if labels or early:
-        profile = Path(f"profile-share-{part}.gz").resolve()
+        profile = Path(f"profile-share-{name}.gz").resolve()
         command = [
             "timeout",
             "--kill-after=1m",
@@ -130,14 +133,14 @@ def prove(part, parts):
             "build",
             "--noshow_progress",
             "--keep_going",
-            *tests.PLACES,
+            *options,
             MODE,
         ]
         command += [*kept_proofs.timed(), f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
         status = subprocess.run(command, cwd=RATTLE).returncode
     file.write_text(json.dumps({"labels": labels, "status": status}), encoding="utf-8")
     if status:
-        earlier.tell(f"Part {part} could not prove its share. Bazel ended with {status}. This job will be red")
+        earlier.tell(f"Could not prove the share of {name}. Bazel ended with {status}. This job will be red")
 
 
 def records():
@@ -167,9 +170,12 @@ def entry_of(step, folder):
 
 def give(part, parts):
     """Pack what this part was to prove. What it made besides is no other part's concern."""
+    pack(f"Part {part}", {f"{steps_of(label)}.{kind}" for label in mine(part, parts) for kind in KINDS})
+
+
+def pack(who, wanted):
     where = RATTLE / GIVEN
     where.mkdir()
-    wanted = {f"{steps_of(label)}.{kind}" for label in mine(part, parts) for kind in KINDS}
     given = {}
     for step, folder in records():
         if step not in wanted:
@@ -184,7 +190,7 @@ def give(part, parts):
         except OSError:
             shutil.copyfile(source, where / step / f"{key}.tar")
     (where / "given.json").write_text(json.dumps(given, sort_keys=True, indent=1), encoding="utf-8")
-    earlier.tell(f"Part {part} gives {len(given)} steps, {sum(size for *_, size in given.values()) / 1e9:.2f} GB.")
+    earlier.tell(f"{who} gives {len(given)} steps, {sum(size for *_, size in given.values()) / 1e9:.2f} GB.")
     if given:
         library.output("given", len(given))
 
@@ -266,15 +272,15 @@ def needed(part, parts):
     return found & set(costs())
 
 
-def running():
-    """The parts that may still hand something over. One that waits for a machine may start hours later, so it isn't here."""
+def running(makers, handing=HANDING):
+    """Those that may still hand something over, out of makers by the names of their jobs. One that waits for a machine may
+    start hours later, so it isn't here. `handing` is the step after which a job has nothing more to give."""
     run = int(os.environ["GITHUB_RUN_ID"])
     jobs = earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs")
     going = [job for job in jobs if job["status"] == "in_progress"]
-    done = {"name": HANDING, "status": "completed"}
+    done = {"name": handing, "status": "completed"}
     going = [job for job in going if not any(done.items() <= step.items() for step in job.get("steps", ()))]
-    found = (re.fullmatch(r"test \((\d+)\)", job["name"]) for job in going)
-    return {int(match[1]) for match in found if match}
+    return {makers[job["name"]] for job in going if job["name"] in makers}
 
 
 def take(part, parts, most=MOST_WAIT):
@@ -304,11 +310,12 @@ def arrived(folder, label):
 
 def collect(labels, makers, folder, until):
     run, there = int(os.environ["GITHUB_RUN_ID"]), {step for step, _ in records()}
+    jobs = {f"test ({other})": other for others in makers.values() for other in others}
     tried, refused, hopeless = Counter(), 0, 0
     while labels:
         try:
             # Ask who runs first. Otherwise a job could hand over its steps and end between the two answers.
-            busy = running()
+            busy = running(jobs)
             items = earlier.listing(f"runs/{run}/artifacts?per_page=100", "artifacts")
         except (*kept_proofs.WRONG, TypeError) as why:
             earlier.tell(f"GitHub didn't list this run's jobs and artifacts. {why}")
@@ -344,9 +351,9 @@ def collect(labels, makers, folder, until):
         time.sleep(EVERY)
 
 
-def lacking(part, made, taken):
-    """What of its own share this part didn't make. Without this a second proof that fails would go unseen."""
-    share = json.loads(Path(f"share-{part}.json").read_text(encoding="utf-8"))
+def lacking(name, made, taken):
+    """What of its own share this job didn't make. Without this a second proof that fails would go unseen."""
+    share = json.loads(Path(f"share-{name}.json").read_text(encoding="utf-8"))
     faults = [f"Bazel ended with {share['status']} for its share"] if share["status"] else []
     for label in share["labels"]:
         steps = [f"{steps_of(label)}.{kind}" for kind in KINDS]
@@ -357,8 +364,17 @@ def lacking(part, made, taken):
 
 
 def report(part, tested):
-    """Also after a failure, since a partial report can still show that two copies differ. It never counts as a whole one."""
-    made, taken, differs, errors = {}, {}, {}, []
+    data, _ = looked_at(int(part), tested)
+    Path(f"steps-{part}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+    earlier.tell(f"Part {part} made {len(data['made'])} steps and took {len(data['taken'])}.")
+    if errors := data["errors"]:
+        raise ValueError(f"part {part}: {errors[0]}")
+
+
+def looked_at(name, tested):
+    """The report of a job, and the file of each step by its key. A partial report can still show that two copies differ, so
+    there is one after a failure too. It never counts as a whole one."""
+    made, taken, differs, errors, files = {}, {}, {}, [], {}
     for step, folder in records():
         try:
             key, was_taken, source = entry_of(step, folder)
@@ -367,35 +383,33 @@ def report(part, tested):
             if (taken if was_taken else made).setdefault(step, {}).setdefault(key, digest) != digest:
                 differs.setdefault(step, {})[key] = digest
                 raise ValueError(f"two configurations have different files for {step} with the key {key}")
+            files[key] = source
         except (OSError, ValueError) as why:
             errors.append(str(why))
     try:
-        errors += lacking(part, made, taken)
+        errors += lacking(name, made, taken)
     except (OSError, ValueError, KeyError, TypeError) as why:
         errors.append(f"nothing says what its share was. {why!r}")
     data = {
-        "part": int(part),
+        "part": name,
         "whole": tested == "success" and not errors,
         "made": made,
         "taken": taken,
         "differs": differs,  # the second file, where there are two for one key
         "errors": errors,
     }
-    Path(f"steps-{part}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
-    earlier.tell(f"Part {part} made {len(made)} steps and took {len(taken)}.")
-    if errors:
-        raise ValueError(f"part {part}: {errors[0]}")
+    return data, files
 
 
-def compare(folder):
-    """Look at every report before saying that one is missing, since only a difference leaves the notice."""
-    folder = Path(folder)
+def reported(folder, prefix):
+    """What the reports in PREFIX-NAME.json say: who made each file of a step and key, all that was taken, each readable report
+    and what is wrong. If two files of a step and key differ, this leaves the notice and ends."""
     makers, taken, errors, reports = {}, [], [], {}
-    for file in sorted(folder.glob("steps-*.json")):
+    for file in sorted(Path(folder).glob(f"{prefix}-*.json")):
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
-            part = int(file.stem.removeprefix("steps-"))
-            if data["part"] != part:
+            part = data["part"]
+            if str(part) != file.stem.removeprefix(f"{prefix}-"):
                 raise ValueError("another part's report")
             for name in ("made", "taken", "differs"):
                 for step, keys in data[name].items():
@@ -406,7 +420,7 @@ def compare(folder):
                             taken.append((step, key, digest, part))
                         else:
                             makers.setdefault((step, key), {}).setdefault(digest, set()).add(part)
-            reports[part] = data["whole"]
+            reports[part] = data
             if data["whole"] is not True:
                 errors.append(f"part {part} has no whole report")
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as why:
@@ -426,12 +440,20 @@ def compare(folder):
         copies = makers.get((step, key), {})
         if copies and digest not in copies:
             disagree(f"part {part} took another {step} than was made, with the key {key}")
+    return makers, taken, reports, errors
+
+
+def compare(folder):
+    """Look at every report before saying that one is missing, since only a difference leaves the notice."""
+    makers, taken, reports, errors = reported(folder, "steps")
+    for step, key, digest, part in taken:
+        copies = makers.get((step, key), {})
         if len(copies.get(digest, ())) < 2:
             errors.append(f"part {part} took {step}, which two parts have to make with this key, not {len(copies.get(digest, ()))}")
     if errors:
         # The key has the compressor's hash too. Two images of the machine can differ in that, and then only this job is red.
         raise ValueError(f"{len(errors)} faults in the reports. {errors[0]}. If no other job is red, run all of them again")
-    [results] = folder.glob("results-1-of-*.json")
+    [results] = Path(folder).glob("results-1-of-*.json")
     count = int(results.stem.rpartition("-")[2])
     if set(reports) != set(range(1, count + 1)):
         raise ValueError(f"reports of parts {sorted(reports)}, not of 1 to {count}")

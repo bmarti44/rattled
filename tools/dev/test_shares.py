@@ -363,7 +363,8 @@ class Take(Case):
         jobs = [job("test (1)"), job("test (2)", handed="completed"), job("test (3)", "queued"), job("test (4)", "completed")]
         jobs += [job("arm64 (5)"), {"name": "test (16)", "status": "in_progress"}]
         with mock.patch.object(earlier, "listing", return_value=jobs):
-            self.assertEqual(shares.running(), {1, 16})
+            self.assertEqual(shares.running({f"test ({part})": part for part in range(1, 18)}), {1, 16})
+            self.assertEqual(shares.running({"test (1)": "one", "test (2)": "two"}, "another step"), {"one", "two"})
 
 
 class Report(Case):
@@ -672,6 +673,12 @@ class Compare(Case):
     def test_only_the_last_part_left_no_report(self):
         del self.reports[4]
         self.refused("not of 1 to 4")
+
+    def test_a_report_under_another_name_hides_no_difference(self):
+        self.reports["more"] = self.reports[4] | {"part": 5}
+        self.refused("another part's report")
+        self.reports[3]["taken"][STEP][KEY] = sha(b"other")
+        self.refused("took another", notice=True)
 
     def test_two_makers_that_differ(self):
         self.reports[2]["made"][STEP][KEY] = sha(b"other")
