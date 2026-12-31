@@ -219,8 +219,6 @@ def collect(part, tested="success"):
         errors.append(why)
     for folder in recorded:
         step = str(Path(*folder.relative_to(root).parts[2:]))
-        if step in more[UNENDED] and kept_proofs.unfinished(folder):
-            continue
         try:
             if not (entry := record(folder, fresh)):
                 [own] = folder.iterdir()

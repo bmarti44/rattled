@@ -453,6 +453,12 @@ class Report(Case):
         data = self.report("success", f"part 3: expected one file in .*{OTHER_STEP}.record, not 0")
         self.assertFalse(data["whole"])
 
+    def test_two_files_in_a_record_are_a_fault(self):
+        self.record()
+        (self.rattle / "bazel-out/k8-opt/bin" / f"{STEP}.record" / f"{OTHER}.tar").write_bytes(b"other")
+        data = self.report("success", f"part 3: expected one file in .*{STEP}.record, not 2")
+        self.assertEqual((data["made"], data["whole"]), ({}, False))
+
     def test_a_step_that_was_packing_when_it_was_stopped(self):
         self.record()
         self.begin(OTHER_STEP)
