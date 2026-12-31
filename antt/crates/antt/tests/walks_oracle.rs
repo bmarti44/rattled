@@ -13,6 +13,8 @@
 //! [`Seen::ids`], which go by who did what when.
 //!
 //! A program of its own, not a libtest harness: its cases run one after another, each on many threads.
+//!
+//! Changed by the Rattled project: its parts have names, by which they can run in processes of their own ([`main`]).
 
 mod common;
 
@@ -2323,87 +2325,129 @@ fn the_first_unwinding_in_the_order_comes_out(stack: Stack) -> Option<String> {
         .then(|| format!("two fills unwind, and out come {said:?}"))
 }
 
+/// How many times the cases are gone through, each time with other draws.
+const ROUNDS: u64 = 6;
+
+/// Every tree that is checked whole, under each of its schedules: how many runs were held to one thread's, and what differed.
+fn whole_trees(stack: Stack) -> (usize, Vec<String>) {
+    let root = antt_root();
+    let errors = project_with_errors("walks-oracle");
+    let mut trees = vec![root.join("lib"), root.join("port/cubical"), errors.clone()];
+    trees.extend(fixture_libraries());
+    let (mut runs, mut failures) = (0, Vec::new());
+    for (n, tree) in trees.iter().enumerate() {
+        // (the one large tree under two of the five, to keep the test short)
+        let every = if tree.ends_with("port/cubical") { 3 } else { 1 };
+        let tree = &copy_of(tree, n);
+        let alone = legs(tree, stack, None);
+        // (the verdict and the list of axioms are those of the run without a cache, cold and warm)
+        for leg in &alone[1..3] {
+            for (a, b) in alone[0].1.iter().zip(&leg.1) {
+                if a.rests_on != b.rests_on {
+                    failures.push(format!(
+                        "{}, library {}, in one thread: without a cache {}; {}, {}",
+                        tree.display(),
+                        a.library,
+                        a.rests_on,
+                        leg.0,
+                        b.rests_on
+                    ));
+                }
+            }
+        }
+        let schedules = [(1, 5), (2, 2), (3, 16), (4, 8), (6, 3)];
+        for (seed, jobs) in schedules.into_iter().step_by(every) {
+            NOBODY_LISTENS.set(seed == 4);
+            let theirs = legs(tree, stack, Some((jobs, seed)));
+            NOBODY_LISTENS.set(false);
+            for (a, b) in alone.iter().zip(theirs) {
+                runs += 1;
+                if let Some(d) = differ(&a.1, &b.1).or_else(|| compare_files(&a.2, &b.2)) {
+                    failures.push(format!(
+                        "{}, {}, {jobs} places, seed {seed}: {d}",
+                        tree.display(),
+                        a.0,
+                    ));
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(tree);
+    }
+    if SIDE_BY_SIDE.load(SeqCst) < 1000 {
+        failures.push("hardly a module began beside another".to_string());
+    }
+    let _ = std::fs::remove_dir_all(errors);
+    failures.extend(what_goes_past_a_promise(stack));
+    (runs, failures)
+}
+
+/// Every case once, with the draws of that round: what differed.
+fn cases_of(round: u64, stack: Stack) -> Vec<String> {
+    ROUND.set(round);
+    let mut failures = Vec::new();
+    for case in [
+        refusals_are_told_alike,
+        a_dropped_run_leaves_no_line,
+        a_walk_knows_of_the_holes_before_it,
+        a_files_imports_are_walked,
+        a_seeming_path_loads_nothing,
+        modules_enter_late,
+        a_child_behind_a_row_enters_late,
+        a_path_through_a_cached_module_that_leads_back_is_left,
+        paths_in_drawn_trees_are_followed_as_on_one_thread,
+        a_cycle_of_use_lines_is_cut_alike_from_either_side,
+        a_module_that_stops_tells_of_the_second_places_beneath_it,
+        a_kept_file_whose_paths_have_moved,
+        a_plugins_modules_are_walked,
+        a_shut_text_is_had_whoever_opened_it,
+        steps_over_parts_are_walked,
+        a_list_that_was_let_go_is_read_again,
+        filled_modules_that_wait_are_opened_by_walks,
+        files_of_other_limits_are_written_alike,
+        second_places_are_filled_alike,
+        a_file_that_looked_beyond_its_reach_is_judged_in_its_turn,
+        a_file_that_holds_after_all_moves_no_order,
+        the_first_unwinding_in_the_order_comes_out,
+    ] {
+        failures.extend(case(stack).map(|why| format!("round {round}: {why}")));
+    }
+    failures
+}
+
+/// Without `--exact` every part runs. With it those that are named run, so that a runner can share the parts between processes (they share
+/// nothing but this program). `--list`, `--ignored` and `--logfile` do what they do in a program with Rust's own harness, in its terse format.
 fn main() {
-    let (runs, failures) = antt_terms::with_large_stack(|stack| {
-        let root = antt_root();
-        let errors = project_with_errors("walks-oracle");
-        let mut trees = vec![root.join("lib"), root.join("port/cubical"), errors.clone()];
-        trees.extend(fixture_libraries());
-        let (mut runs, mut failures) = (0, Vec::new());
-        for (n, tree) in trees.iter().enumerate() {
-            // (the one large tree under two of the five, to keep the test short)
-            let every = if tree.ends_with("port/cubical") { 3 } else { 1 };
-            let tree = &copy_of(tree, n);
-            let alone = legs(tree, stack, None);
-            // (the verdict and the list of axioms are those of the run without a cache, cold and warm)
-            for leg in &alone[1..3] {
-                for (a, b) in alone[0].1.iter().zip(&leg.1) {
-                    if a.rests_on != b.rests_on {
-                        failures.push(format!(
-                            "{}, library {}, in one thread: without a cache {}; {}, {}",
-                            tree.display(),
-                            a.library,
-                            a.rests_on,
-                            leg.0,
-                            b.rests_on
-                        ));
-                    }
-                }
-            }
-            let schedules = [(1, 5), (2, 2), (3, 16), (4, 8), (6, 3)];
-            for (seed, jobs) in schedules.into_iter().step_by(every) {
-                NOBODY_LISTENS.set(seed == 4);
-                let theirs = legs(tree, stack, Some((jobs, seed)));
-                NOBODY_LISTENS.set(false);
-                for (a, b) in alone.iter().zip(theirs) {
-                    runs += 1;
-                    if let Some(d) = differ(&a.1, &b.1).or_else(|| compare_files(&a.2, &b.2)) {
-                        failures.push(format!(
-                            "{}, {}, {jobs} places, seed {seed}: {d}",
-                            tree.display(),
-                            a.0,
-                        ));
-                    }
-                }
-            }
-            let _ = std::fs::remove_dir_all(tree);
+    let given = Vec::from_iter(std::env::args().skip(1));
+    let has = |option: &str| given.iter().any(|it| it == option);
+    let parts = std::iter::once((None, "whole_trees".to_string()))
+        .chain((0..ROUNDS).map(|round| (Some(round), format!("round_{round}"))));
+    if has("--list") {
+        // (no part is an ignored one)
+        for (_, name) in parts.filter(|_| !has("--ignored")) {
+            println!("{name}: test");
         }
-        if SIDE_BY_SIDE.load(SeqCst) < 1000 {
-            failures.push("hardly a module began beside another".to_string());
+        return;
+    }
+    let mut log = (given.iter().position(|it| it == "--logfile"))
+        .map(|at| std::fs::File::create(&given[at + 1]).expect("the log"));
+    let asked = parts.filter(|(_, name)| !has("--exact") || has(name));
+    let (mut done, mut runs, mut failures) = (0, 0, Vec::new());
+    for (round, name) in asked {
+        let began = std::time::Instant::now();
+        let (held, wrong) = antt_terms::with_large_stack(move |stack| match round {
+            None => whole_trees(stack),
+            Some(round) => (0, cases_of(round, stack)),
+        });
+        let how = if wrong.is_empty() { "ok" } else { "failed" };
+        let line = format!("{how} {name} <{:.3}s>", began.elapsed().as_secs_f64());
+        println!("WALKS-ORACLE: {line}");
+        if let Some(log) = &mut log {
+            std::io::Write::write_all(log, format!("{line}\n").as_bytes()).expect("written");
         }
-        let _ = std::fs::remove_dir_all(errors);
-        failures.extend(what_goes_past_a_promise(stack));
-        for round in 0..6 {
-            ROUND.set(round);
-            for case in [
-                refusals_are_told_alike,
-                a_dropped_run_leaves_no_line,
-                a_walk_knows_of_the_holes_before_it,
-                a_files_imports_are_walked,
-                a_seeming_path_loads_nothing,
-                modules_enter_late,
-                a_child_behind_a_row_enters_late,
-                a_path_through_a_cached_module_that_leads_back_is_left,
-                paths_in_drawn_trees_are_followed_as_on_one_thread,
-                a_cycle_of_use_lines_is_cut_alike_from_either_side,
-                a_module_that_stops_tells_of_the_second_places_beneath_it,
-                a_kept_file_whose_paths_have_moved,
-                a_plugins_modules_are_walked,
-                a_shut_text_is_had_whoever_opened_it,
-                steps_over_parts_are_walked,
-                a_list_that_was_let_go_is_read_again,
-                filled_modules_that_wait_are_opened_by_walks,
-                files_of_other_limits_are_written_alike,
-                second_places_are_filled_alike,
-                a_file_that_looked_beyond_its_reach_is_judged_in_its_turn,
-                a_file_that_holds_after_all_moves_no_order,
-                the_first_unwinding_in_the_order_comes_out,
-            ] {
-                failures.extend(case(stack).map(|why| format!("round {round}: {why}")));
-            }
-        }
-        (runs, failures)
-    });
+        done += 1;
+        runs += held;
+        failures.extend(wrong);
+    }
     if !failures.is_empty() {
         eprintln!(
             "WALKS-ORACLE: {} difference(s) from what one thread says (the reference). What antt says of a library must not depend on who does the work when (docs/parallelism.md, \"Modules side by side\"):\n{}",
@@ -2412,5 +2456,8 @@ fn main() {
         );
         std::process::exit(1);
     }
-    println!("WALKS-ORACLE: {runs} runs side by side said what one thread says");
+    println!(
+        "WALKS-ORACLE: {done} of {} parts, and {runs} runs side by side said what one thread says",
+        ROUNDS + 1
+    );
 }
