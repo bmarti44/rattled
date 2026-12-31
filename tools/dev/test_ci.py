@@ -2571,7 +2571,7 @@ esac
                 self.assertTrue(taken and taken <= set(allowed), f"{workflow} takes {taken} by {one} in {pattern}")
         # tests.yml calls one too, whose files have names that none of its own begins like.
         own = (folder / "tests.yml").read_text(encoding="utf-8")
-        self.assertEqual(set(said("antt.yml", "download", "name|pattern")), {"antt-programs-${{ matrix.part }}"})
+        self.assertEqual(set(said("antt.yml", "download", "name|pattern")), {"antt-programs-0"})  # for the 0, see said()
         self.assertEqual([name for name in said("antt.yml", "upload", "name") if not re.match("(costs-)?antt-", name)], [])
         self.assertEqual(re.findall(r"\n          name: (?:costs-)?antt-.*", own), [])
 
