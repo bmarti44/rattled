@@ -76,21 +76,35 @@ class Case(unittest.TestCase):
 
 
 class Plan(unittest.TestCase):
-    def test_two_parts_have_each_crate_and_none_of_those_that_prove_the_library_alone_or_build_early(self):
+    def test_two_parts_have_each_crate_but_those_that_prove_the_library_anyway_all_of_it(self):
         plan = shares.plan(shares.table(), 17)
         self.assertEqual(set(plan), set(range(1, 18)))
         for label in shares.costs():
-            self.assertEqual(sum(label in labels for labels in plan.values()), 2, label)
+            makers = [part for part, labels in plan.items() if label in labels]
+            if label.startswith("//library/"):
+                self.assertEqual(makers, sorted(shares.ALONE), label)
+            else:
+                self.assertEqual(len(makers), 2, label)
         self.assertTrue(all(len(set(labels)) == len(labels) for labels in plan.values()))
-        self.assertEqual([part for part, labels in plan.items() if not labels], sorted([*shares.ALONE, *shares.EARLY]))
+        self.assertEqual([part for part, labels in plan.items() if not labels], [*shares.EARLY])
 
     def test_makers_come_in_groups_so_that_few_archives_have_all(self):
         self.assertEqual(sum(map(len, shares.table())), len(shares.costs()), "a crate in two groups")
         for parts in (12, 17, 18, 40):
             groups = Counter(tuple(labels) for labels in shares.plan(shares.table(), parts).values() if labels)
             self.assertTrue(all(count >= 2 for count in groups.values()), groups)
-            self.assertEqual(sum(groups.values()), parts - len(shares.ALONE) - len(shares.EARLY))
-            self.assertEqual(sorted(label for labels in groups for label in labels), sorted(shares.costs()))
+            self.assertEqual(sum(groups.values()), parts - len(shares.EARLY))
+            found = Counter(label for labels in groups for label in labels)
+            self.assertEqual(found.keys(), shares.costs().keys())
+            self.assertEqual({count for label, count in found.items() if not label.startswith("//library/")}, {1})
+
+    def test_a_group_with_a_crate_of_the_library_goes_to_those_that_prove_it_all(self):
+        groups = [{"//library/std:std": 5, "//d:d": 9}, {"//a:a": 8}, {"//library/core:core": 7, "//c:c": 2}, {"//b:b": 1}]
+        found = {part: " ".join(label.rpartition(":")[2] for label in its) for part, its in shares.plan(groups, 17).items()}
+        self.assertEqual([found[part] for part in shares.ALONE], ["c core std", "d core std"] * 2)
+        others = [part for part in found if part not in shares.ALONE and part not in shares.EARLY]
+        self.assertEqual([found[part] for part in others], ["a", "b"] * 6)
+        self.assertEqual({part for part, its in shares.plan(groups[1:2], 17).items() if its}, set(others))
 
     def test_the_order_of_the_table_changes_nothing(self):
         groups = shares.table()
@@ -788,7 +802,7 @@ class Wiring(Case):
             for part in range(1, 18):
                 with self.subTest(asked=asked, part=part), mock.patch.dict(os.environ, PROOF_TIMES=asked):
                     share, tested = self.commands(part)
-                    self.assertEqual(len(share), int(part not in shares.ALONE))
+                    self.assertEqual(len(share), 1)
                     for command in (*share, tested):
                         settings = {shares.MODE, crates, f"--define=begun={marks}", *more}
                         self.assertEqual({it for it in command if "define" in it}, settings)
