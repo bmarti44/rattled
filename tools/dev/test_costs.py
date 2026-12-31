@@ -308,6 +308,43 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(kept["problems"], ["part-4/variants-4.log: 2 lines about the time of a program are damaged"])
         self.assertIn("earlier step: `a` 2.0, 5, 4; `b` 1.7, 3, 1", page)
 
+    def test_what_the_proofs_said_of_their_time(self):
+        """Added up over the jobs, the share that a part proves first included. A damaged file leaves the others."""
+
+        def rows(crate, family, elab=60000000):
+            return "\n".join(
+                [
+                    f"INFO: From Checking the theorem of //compiler/{crate}:{crate}:",
+                    f"rattle-time-v1 {crate} theorem.load 1000000",
+                    f"antt-time-v1 7 check 3 90000000 4 0 {elab} 120000000",
+                    f"proof-family-v1 7 begin {crate} 4 0 {elab} 120000000",
+                    f"proof-family-v1 7 {family} 4 0 {elab} 120000000 0 9 4 9 9 0 0 3 1 0 0 0",
+                    "proof-family-v1 7 end",
+                    f"rattle-time-v1 {crate} theorem.prove 150000000\n",
+                ]
+            )
+
+        self.keep("part-1/costs-part-1.json.gz", book(steps={"a": [3, 30, "RattleTheorem"]}))
+        self.assertNotIn("What the proofs cost inside", self.report()[1])
+        self.keep("part-1/times-part-1.log.gz", packed(rows("a", "needs.lemma") + rows("b", "goals")))
+        self.keep("part-1/times-prove-1.log.gz", packed(rows("a", "needs.lemma", 120000000)))
+        self.keep("part-2/times-part-2.log.gz", b"no gzip")
+        self.keep("part-3/times-part-3.log.gz", packed(rows("a", "goals") + "antt-time-v1 7 check\n" * 2)[:-9])
+        kept, page = self.report()
+        self.assertEqual(kept["proofs"]["steps"], {"theorem": 4})
+        self.assertEqual(kept["proofs"]["work"][0], ["needs.lemma", "kernel, with preparing", 240, 2])
+        self.assertEqual(sum(seconds for *_, seconds, _ in kept["proofs"]["work"]), 60 + 60 + 120 + 60 + 4 * 120)
+        self.assertEqual(kept["proofs"]["elapsed"]["theorem"]["generating"], 4 * 60)
+        self.assertIn("in these steps: 4 of 4 theorem.", page)
+        self.assertIn("| 1 | `needs.lemma` | kernel, with preparing | 4.0 | 30.8% | measured | 2 |", page)
+        self.assertIn("| 3 | `needs.lemma` | terms | 2.2 | 17.3% | split by steps | 2 |", page)
+        self.assertIn("- theorem, minutes by the clock, over all its steps: AnTT's check 6.0, generating 4.0", page)
+        self.assertIn("- In all, elaboration 5.0 and the kernel, with preparing, 8.0 worker minutes, measured", page)
+        self.assertIn("what it doesn't count: 5.0 minutes, a difference", page)
+        self.assertIn("part-2/times-part-2.log.gz is no use", page)
+        self.assertIn("part-3/times-part-3.log.gz is cut off", page)
+        self.assertIn("part-3/times-part-3.log.gz: A row of AnTT's is damaged, 2 times", page)
+
     def test_nothing(self):
         for jobs in (None, "", "no json", "[]", "{}"):
             kept, page = self.report(jobs)

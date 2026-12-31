@@ -589,6 +589,8 @@ jobs:
             proofs-${{ matrix.part }}.json.gz
             costs-prove-${{ matrix.part }}.json.gz
             costs-part-${{ matrix.part }}.json.gz
+            times-prove-${{ matrix.part }}.log.gz
+            times-part-${{ matrix.part }}.log.gz
             variants-${{ matrix.part }}.log
 
       - name: Keep the selected compiler theorems for the next branch

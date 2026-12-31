@@ -9,13 +9,15 @@ end of each part, so a shorter peak can be missed. Disk is what is in use above 
 make-room still deletes, what the command writes stays partly hidden. It also keeps the largest proof of
 the whole run, which may come while the machine has room. Last it says how long tasks of the whole machine
 had to wait for the processors, the disk or memory, as the kernel counts it. The result goes to NAME.json
-and, on GitHub, to the run's summary. costs-NAME.json.gz has what used the processors (ledger.py).
+and, on GitHub, to the run's summary. costs-NAME.json.gz has what used the processors (ledger.py). If proof steps
+say where their time went, times-NAME.log.gz has those lines (proof_ranking.py).
 
 The command may use all but 1.5 GiB of the memory, and then swap. GitHub gives a machine up, with its
 log and all results, if a command leaves GitHub's own agent too little to answer.
 """
 
 import contextlib
+import gzip
 import json
 import os
 import re
@@ -32,6 +34,8 @@ LEFT_GIB = 1.5  # for GitHub's agent
 EVERY = 5  # seconds between two samples
 SAY_EVERY = 600  # seconds between two signs of life
 PART = re.compile(r"^(Stage \d+|== .+)$")
+# What a proof step says of its time, and Bazel's line before that. A log has none unless someone asked for it.
+TIMES = re.compile(r"\b(?:rattle-time|antt-time|proof-family)-v1 |\bINFO: From (?:Checking|Taking|Running) the ")
 PROOF = re.compile(r"\S*\brattle theorem ")  # not the sandbox that it runs in
 LOOK_SHARE = 100  # after a look at all processes it waits this many times what that took, but not at a new peak
 
@@ -147,6 +151,14 @@ class Meter:
                 print(f"[measure] {part}", flush=True)
 
 
+def keep(lines, file):
+    try:
+        with gzip.open(file, "wt", encoding="utf-8") as text:
+            text.writelines(lines)
+    except OSError as error:
+        print(f"What the proof steps said of their time isn't kept: {error!r}")
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
@@ -154,16 +166,20 @@ def main():
     meter, done = Meter(), threading.Event()
     watcher = threading.Thread(target=meter.watch, args=(done,), daemon=True)
     watcher.start()
-    kept = ledger.begin(name)
+    kept, times = ledger.begin(name), []
     with fenced(name, command) as words:
         child = subprocess.Popen(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         for line in child.stdout:
             print(line, end="", flush=True)
+            if TIMES.search(line):
+                times.append(line)
             if PART.match(line.strip()):
                 meter.start(line.strip().removeprefix("== "))
         status = child.wait()
     if kept:
         kept.finish(f"costs-{name}.json.gz")
+    if any("-v1 " in line for line in times):
+        keep(times, f"times-{name}.log.gz")
     done.set()
     watcher.join()
     meter.sample()

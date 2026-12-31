@@ -12,6 +12,9 @@ A job's ledgers (ledger.py) give the time of each step, test and program. For a 
 ledgers, it takes what Bazel measured for each kind of step, and splits that between the steps: each gets what proof_costs.py saw
 of it, and of the rest a part by how long it ran. For the kinds that Bazel measures, those add up to Bazel's own figure.
 
+If the run's proof steps said where their time went (--proof-times=on), times-NAME.log.gz of each job has that, and a table adds it
+up over all steps of the run by family of declarations and phase (proof_ranking.py).
+
 Processor time isn't elapsed time: a step that uses three processors for a minute costs three processor minutes. Jobs run
 beside each other, so the sum of their minutes says what they cost and not how long the run took.
 """
@@ -27,6 +30,8 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
+
+import proof_ranking
 
 MOST, INSIDE = 30, 12  # rows of the ranking, and of what ran inside a test
 TIMED = "variants-time-v1"
@@ -320,6 +325,24 @@ def programs(folders, problems):
     return dict(sorted(found.items(), key=lambda it: -it[1]["seconds"]))
 
 
+def of_proofs(folders, problems):
+    """What the proof steps of all jobs said of their time, added up."""
+
+    def steps():
+        for file in (it for folder in folders for it in sorted(folder.glob("times-*.log.gz"))):
+            name, wrong = f"{file.parent.name}/{file.name}", []
+            try:
+                text, whole = unpacked(file)
+            except (OSError, zlib.error) as error:
+                problems.append(f"{name} is no use: {str(error)[:100]}")
+                continue
+            yield from proof_ranking.steps(text.splitlines(), wrong)
+            problems.extend([f"{name} is cut off"] * (not whole))
+            problems.extend(f"{name}: {it}" + f", {times} times" * (times > 1) for it, times in Counter(wrong).items())
+
+    return proof_ranking.total(steps())
+
+
 def called(folder):
     for artifact, name in JOBS:
         if re.fullmatch(artifact, folder):
@@ -373,6 +396,7 @@ def report(folder, jobs_file=None):
         "bazel": {kind: [round(it, 1) for it in both] for kind, both in compared(jobs).items()},
         "inside": {label: {name: round(it, 1) for name, it in parts.most_common()} for label, parts in inside(jobs).items()},
         "variants": programs(folders, problems),
+        "proofs": of_proofs(folders, problems),
         "jobs": [{key: round(it, 1) if isinstance(it, float) else it for key, it in row.items()} for row in rows],
         "problems": problems,
     }
@@ -435,6 +459,48 @@ def inside_tests(kept):
     return lines
 
 
+def inside_proofs(kept):
+    found = kept["proofs"]
+    if not (work := found["work"]):
+        return []
+    whole, made = sum(seconds for *_, seconds, _ in work), Counter()
+    for item in kept["items"]:
+        made[item["kind"].removeprefix("Rattle").lower()] += item["made"]
+    rows = [
+        [str(number), f"`{family}`", phase, minutes(seconds), f"{100 * seconds / whole:.1f}%", proof_ranking.how(phase), str(steps)]
+        for number, (family, phase, seconds, steps) in enumerate(work[:MOST], 1)
+    ]
+    if rest := work[MOST:]:
+        seconds = sum(it for *_, it, _ in rest)
+        rows.append(["", f"{len(rest)} others", "", minutes(seconds), f"{100 * seconds / whole:.1f}%", "", ""])
+    said = [f"{number} of {max(number, made[kind])} {kind}" for kind, number in found["steps"].items()]
+    lines = [
+        "",
+        "### What the proofs cost inside",
+        "",
+        f"By what AnTT and the compiler said in these steps: {', '.join(said)}. The jobs for ARM64 and macOS don't say it, nor do",
+        "builds that tests start. A worker's minute is by the clock, so these are no processor minutes, and workers run side by",
+        "side. Split means that a family's measured time is split by the steps that AnTT counted in each phase. A family is a kind",
+        "of declaration, such as the lemmas that a crate needs.",
+        "",
+        *table(["", "Family", "Phase", "Worker minutes", "Share", "How it is known", "In so many steps"], rows),
+        "",
+    ]
+    for kind, phases in found["elapsed"].items():
+        parts = [f"{phase} {minutes(seconds)}" for phase, seconds in phases.items() if seconds >= 30 and phase != "waiting"]
+        if parts:
+            lines.append(f"- {kind}, minutes by the clock, over all its steps: {', '.join(parts)}")
+    kernel, elaboration = proof_ranking.both(work)
+    lines.append(
+        f"- In all, elaboration {minutes(elaboration)} and the kernel, with preparing, {minutes(kernel)} worker minutes, measured"
+    )
+    waiting = sum(phases["waiting"] for phases in found["elapsed"].values())
+    return [
+        *lines,
+        f"- Workers of AnTT's checks that waited, or did what it doesn't count: {minutes(waiting)} minutes, a difference",
+    ]
+
+
 def each_job(kept):
     keys, sums, rows, unknown = ("room", "busy", "waiting", "idle"), Counter(), [], 0
     for row in kept["jobs"]:
@@ -473,7 +539,7 @@ def page(kept):
     problems = [f"- {it}" for it in kept["problems"][:40]]
     if not kept["seconds"]:
         return ["### What cost the most", "", "No job left anything to rank.", "", *problems]
-    lines = [*the_costliest(kept), *inside_tests(kept), *each_job(kept)]
+    lines = [*the_costliest(kept), *inside_tests(kept), *inside_proofs(kept), *each_job(kept)]
     if kept["bazel"]:
         most = [f"{kind} {minutes(ours)} of {minutes(bazel)}" for kind, (bazel, ours) in list(kept["bazel"].items())[:8]]
         lines += [

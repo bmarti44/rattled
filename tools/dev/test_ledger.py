@@ -339,6 +339,37 @@ class LedgerTest(unittest.TestCase):
                     self.assertEqual((kept["name"], kept["failed_looks"]), ("part-1", [0, ""]))
                     file.unlink()
 
+    def test_measure_keeps_what_proof_steps_say_of_their_time(self):
+        warnings.simplefilter("ignore", ResourceWarning)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.folder)
+        rows = ["INFO: From Checking the theorem of //a:a:", "rattle-time-v1 a theorem.prove 5", "proof-family-v1 7 end"]
+        file = self.folder / "times-part-1.log.gz"
+        for said, kept in ((["b", *rows, "c -v1 d"], rows), (["b", rows[0]], None), (rows, "no room")):
+            command = [sys.executable, "-c", f"print({chr(10).join(said)!r}); raise SystemExit(3)"]
+            with (
+                self.subTest(kept=kept),
+                mock.patch.object(ledger, "begin", return_value=None),
+                mock.patch.object(measure, "fenced", lambda name, words: contextlib.nullcontext(words)),
+                mock.patch.object(measure, "used_gib", return_value=1.0),
+                mock.patch.object(measure, "processes", return_value=[]),
+                mock.patch.object(
+                    measure.gzip, "open", mock.Mock(side_effect=OSError(28, kept)) if kept == "no room" else gzip.open
+                ),
+                mock.patch.object(sys, "argv", ["measure.py", "part-1", *command]),
+                mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+                self.assertRaises(SystemExit) as end,
+            ):
+                measure.main()
+            self.assertEqual(end.exception.code, 3)
+            self.assertIn("\n".join(said) + "\n", out.getvalue())
+            self.assertEqual("isn't kept: OSError(28, 'no room')" in out.getvalue(), kept == "no room")
+            self.assertEqual(file.exists(), kept == rows)
+            if file.exists():
+                self.assertEqual(gzip.decompress(file.read_bytes()).decode().splitlines(), rows)
+                file.unlink()
+
     def test_begin(self):
         with contextlib.redirect_stdout(io.StringIO()) as said, mock.patch.object(os.path, "exists", return_value=False):
             self.assertIsNone(ledger.begin("a"))
