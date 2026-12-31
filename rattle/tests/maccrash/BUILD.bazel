@@ -1,0 +1,13 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+load("//bazel:made.bzl", "made")
+
+made(
+    name = "below",
+    crates = ["//library/" + it for it in ["core", "os", "access", "global", "alloc", "heap"]],
+)
+
+made(
+    name = "std",
+    crates = ["//library/std"],
+)
