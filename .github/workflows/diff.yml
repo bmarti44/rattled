@@ -1,13 +1,11 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
+# A trial: AnTT's runner as arm64-linux.yml and macos.yml call it, one part of four and one share of three. The jobs are those files'
+# own, but for the numbers, a log, a look at the processes every 5 seconds, and a last step that fails if the runner ran nothing.
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +15,193 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
-    runs-on: ubuntu-24.04
+  arm64-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [2]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 16
+      - run: nohup python3 trial/watch.py "$RUNNER_TEMP/watched.tsv" > /dev/null 2>&1 &
+      - name: Run AnTT's own tests
+        env:
+          FMT_CHECK: 1 # so a file with another format fails, instead of being changed here
+          PART: ${{ matrix.part }}
+        run: |
+          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/arm64/bin):$PATH # one of its checks needs this version's Unicode
+          (cd antt && rustup toolchain install)
+          tools/ci/measure.py "antt-$PART" antt/devloop.sh --part="$PART/4" 2>&1 | tee "$RUNNER_TEMP/log"
+      - name: Require that the runner ran its share
+        if: ${{ !cancelled() }}
+        run: python3 trial/ran.py "$RUNNER_TEMP/log" "$RUNNER_TEMP/watched.tsv" ~/.cache/antt-devloop/*/account.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: arm64-linux
+          path: |
+            ${{ runner.temp }}/log
+            ${{ runner.temp }}/watched.tsv
+            ~/.cache/antt-devloop/*/account.json
+            ~/.cache/antt-devloop/*/times.tsv
+          retention-days: 7
+
+  antt-build:
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rattle/targets/aarch64-macos/tests/antt.sh build programs.tar.zst
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-programs
+          path: programs.tar.zst
+          compression-level: 0
+          retention-days: 1
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  antt-tests:
+    needs: antt-build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1]
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: main
-          path: main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: antt-programs
+      - run: nohup python3 trial/watch.py "$RUNNER_TEMP/watched.tsv" > /dev/null 2>&1 &
+      - run: rattle/targets/aarch64-macos/tests/antt.sh run programs.tar.zst ${{ matrix.part }}/3 2>&1 | tee "$RUNNER_TEMP/log"
+      - name: Require that the runner ran its share
+        if: ${{ !cancelled() }}
+        run: python3 trial/ran.py "$RUNNER_TEMP/log" "$RUNNER_TEMP/watched.tsv"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: mac
+          path: |
+            ${{ runner.temp }}/log
+            ${{ runner.temp }}/watched.tsv
+            ~/.cache/antt-devloop/*/account.json
+            ~/.cache/antt-devloop/*/times.tsv
+          retention-days: 7
 
-      - name: Get their compilers
+  # AnTT handed from one ARM64 machine to another, as trial 454 did it with two Macs.
+  antt-first:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    outputs:
+      name: ${{ steps.made.outputs.name }}
+      key: ${{ steps.made.outputs.key }}
+      files: ${{ steps.made.outputs.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the machine
+        run: uname -a; lscpu; free -m; echo "$ImageOS $ImageVersion"; df -h .
+
+      # As in compile-antt.
+      - name: Compile it
+        id: made
+        run: time tools/ci/kept_antt.py make
+      - name: Check the name under which arm64-linux.yml keeps it
         env:
-          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.made.outputs.name }}
+          KEY: ${{ steps.made.outputs.key }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          echo "$NAME"
+          [[ $KEY =~ ^[0-9a-f]{16}$ && $NAME == "antt-aarch64-linux-$KEY" ]]
+      - name: Keep it for the next steps and the other machine, under a name that no other run looks for
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-455-${{ steps.made.outputs.key }}
+          path: rattle/build/kept-antt
+          retention-days: 1
+          if-no-files-found: error
+      - name: Have Bazel and this checkout forget all of it
+        run: |
+          (cd rattle && bazelisk clean --expunge)
+          mv rattle/build/kept-antt "$RUNNER_TEMP/made"
+
+      # As in tests.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-455-${{ steps.made.outputs.key }}
+          path: rattle/build/kept-antt
+      - name: Put it where Bazel finds it
+        env:
+          FILES: ${{ steps.made.outputs.files }}
+        run: |
+          diff -r "$RUNNER_TEMP/made" rattle/build/kept-antt
+          time tools/ci/kept_antt.py take | tee taken
+          grep -q '^Bazel finds AnTT compiled, in ' taken # or it has compiled AnTT here
+      - name: Build it, which has to compile nothing, and start it
+        env:
+          FILES: ${{ steps.made.outputs.files }}
+        run: |
+          cd rattle
+          time bazelisk build --noshow_progress --profile="$RUNNER_TEMP/taken.gz" @antt_src//:antt
+          ../trial/steps.py "$RUNNER_TEMP/taken.gz" none
+          bazel-bin/external/+antt_src+antt_src/antt --version
+          ../tools/ci/kept_antt.py compare
+
+  antt-second:
+    needs: antt-first
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      NAME: ${{ needs.antt-first.outputs.name }}
+      FILES: ${{ needs.antt-first.outputs.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the machine
+        run: uname -a; lscpu; free -m; echo "$ImageOS $ImageVersion"; df -h .
+
+      # As in itself. Nothing of the first one is here yet.
+      - name: Build AnTT from nothing
+        id: built
+        run: |
+          cd rattle
+          time bazelisk build --noshow_progress --profile="$RUNNER_TEMP/again.gz" @antt_src//:antt
+          ../trial/steps.py "$RUNNER_TEMP/again.gz" some
+      - name: Compare it with the one that was handed on
+        run: tools/ci/kept_antt.py compare
+      - name: Compare it with another list, which has to fail
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        env:
+          FILES: "0000000000000000000000000000000000000000000000000000000000000000"
+        run: |
+          if tools/ci/kept_antt.py compare > other 2>&1; then exit 1; fi
+          grep '^error: the tests ran with another AnTT' other
+
+      # If a file differs, this says which one, and keeps both.
+      - name: Get the first one's files
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-455-${{ needs.antt-first.outputs.key }}
+          path: first
+      - name: Name each file that differs
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        run: trial/differ.py first copies | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep both copies of these
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-455-differ
+          path: copies
+          retention-days: 7
+          if-no-files-found: ignore
