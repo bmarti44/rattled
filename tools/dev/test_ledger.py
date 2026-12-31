@@ -317,6 +317,7 @@ class LedgerTest(unittest.TestCase):
             mock.patch.object(ledger, "EVERY", 0.01),
             mock.patch.object(ledger, "begin", lambda name: begin(name, self.folder / "proc")),
             mock.patch.object(measure, "fenced", lambda name, words: contextlib.nullcontext(words)),
+            mock.patch.object(measure, "servers", return_value=[]),
             mock.patch.object(measure, "used_gib", return_value=1.0),
             mock.patch.object(measure, "processes", return_value=[]),
             mock.patch.object(sys, "argv", command),
@@ -354,6 +355,7 @@ class LedgerTest(unittest.TestCase):
                 self.subTest(kept=kept),
                 mock.patch.object(ledger, "begin", return_value=None),
                 mock.patch.object(measure, "fenced", lambda name, words: contextlib.nullcontext(words)),
+                mock.patch.object(measure, "servers", return_value=[]),
                 mock.patch.object(measure, "used_gib", return_value=1.0),
                 mock.patch.object(measure, "processes", return_value=[]),
                 mock.patch.object(

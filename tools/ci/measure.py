@@ -14,7 +14,10 @@ and, on GitHub, to the run's summary. costs-NAME.json.gz has what used the proce
 say where their time went, times-NAME.log.gz has those lines (proof_ranking.py).
 
 The command may use all but 1.5 GiB of the memory, and then swap. GitHub gives a machine up, with its
-log and all results, if a command leaves GitHub's own agent too little to answer.
+log and all results, if a command leaves GitHub's own agent too little to answer. Bazel's steps belong to
+its server, and that stays where it was started, maybe by an earlier step of the job. So a server without
+the limit has to end before the command starts, and the command's own Bazel starts a new one. The log says
+where it runs. If one runs without the limit all the same, the command is stopped and this fails.
 """
 
 import contextlib
@@ -23,21 +26,25 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 import ledger
 
-LEFT_GIB = 1.5  # for GitHub's agent
+LEFT_GIB = 1.5  # for GitHub's agent. All that ran beside a job's command used 1.0 to 1.1 when four jobs of a run had nothing to do
+ENDS = 60  # seconds that a Bazel server without the limit has to end
 EVERY = 5  # seconds between two samples
 SAY_EVERY = 600  # seconds between two signs of life
 PART = re.compile(r"^(Stage \d+|== .+)$")
 # What a proof step says of its time, and Bazel's line before that. A log has none unless someone asked for it.
 TIMES = re.compile(r"\b(?:rattle-time|antt-time|proof-family)-v1 |\bINFO: From (?:Checking|Taking|Running) the ")
 PROOF = re.compile(r"\S*\brattle theorem ")  # not the sandbox that it runs in
+BOOTED = Path("/run/systemd/system")  # there if systemd runs the machine
 LOOK_SHARE = 100  # after a look at all processes it waits this many times what that took, but not at a new peak
 
 
@@ -69,21 +76,115 @@ def said(process):
     return f"{gib:.1f} GiB: {words[:200]}"
 
 
+def allowed_kib():
+    return int(memory_kib()["MemTotal"] - LEFT_GIB * 2**20)
+
+
+def limit_kib(group, root="/sys/fs/cgroup"):
+    """The most memory that a control group may have, by its own limit or by that of one above it. None if there is no limit."""
+    found = []
+    folder = Path(root + group)
+    for place in (folder, *folder.parents):
+        with contextlib.suppress(OSError):  # the uppermost has no such file
+            if (said := (place / "memory.max").read_text(encoding="ascii").strip()) != "max":
+                found.append(int(said) // 1024)
+    return min(found, default=None)
+
+
+class Server(NamedTuple):
+    folder: str  # the workspace that it serves
+    base: str
+    group: str
+    limit: int | None
+
+    def limited(self):
+        """In this command's scope, or in that of an earlier one, which has the same limit. What it has loaded saves time then."""
+        return self.limit is not None and self.limit <= allowed_kib()
+
+    def __str__(self):
+        memory = "no limit on its memory" if self.limit is None else f"at most {self.limit / 2**20:.1f} GiB of memory"
+        return f"The Bazel server of {self.folder} runs in {self.group or 'no control group'}, with {memory}"
+
+
+def servers(proc="/proc"):
+    """The Bazel servers of this job. Others can run on a machine of our own, where each job has its own folder."""
+    ours = (
+        Path(os.environ["RUNNER_TEMP"]).resolve().parent if os.environ.get("RUNNER_TEMP") else Path(__file__).resolve().parents[2]
+    )
+    found = set()  # a step has its server's name too until its program starts
+    for process in Path(proc).glob("[0-9]*"):
+        with contextlib.suppress(OSError):  # it has ended
+            words = (process / "cmdline").read_text(errors="replace")
+            says = dict(word.split("=", 1) for word in words.split("\0") if word.startswith("--") and "=" in word)
+            folder = says.get("--workspace_directory", "")
+            if words.startswith("bazel(") and Path(folder).is_relative_to(ours):
+                group = re.search(r"^0::(.*)$", (process / "cgroup").read_text(errors="replace"), re.MULTILINE)
+                group = group[1] if group else ""
+                server = Server(folder, says.get("--output_base", ""), group, limit_kib(group))
+                # A scope ends with its last process. Then its limit can't be read, which doesn't mean that there was none.
+                if (process / "cmdline").read_text(errors="replace") == words:
+                    found.add(server)
+    return sorted(found, key=str)
+
+
+def end_unlimited():
+    """Only asks servers that run, since the question would start one."""
+    for server in servers():
+        if server.limited():
+            continue
+        print(f"[measure] {server}. So it has to end first", flush=True)
+        began, base = time.monotonic(), [f"--output_base={server.base}"] if server.base else []
+        asking = subprocess.Popen(["bazelisk", *base, "shutdown"], cwd=server.folder, start_new_session=True)
+        try:
+            asking.wait(ENDS)
+        except subprocess.TimeoutExpired:
+            os.killpg(asking.pid, signal.SIGKILL)
+            asking.wait()
+        while server in servers():
+            if time.monotonic() - began > ENDS:
+                sys.exit(f"error: {server}, and didn't end within {ENDS} seconds. Its steps could take what GitHub's agent needs")
+            time.sleep(0.1)
+        print(f"[measure] It ended in {time.monotonic() - began:.1f} seconds", flush=True)
+
+
+def unit_of(name):
+    return f"rattled-{re.sub(r'[^a-zA-Z0-9.-]', '-', name)}-{os.getpid()}.scope"
+
+
+class Guard:
+    """Says where each Bazel server runs, once there is one, and stops the command if a server has no limit."""
+
+    def __init__(self, name):
+        self.unit, self.found, self.fault = unit_of(name), [], ""
+
+    def look(self):
+        for server in servers():
+            if (said := str(server)) in self.found:
+                continue
+            self.found.append(said)
+            print(f"[measure] {said}", flush=True)
+            if not server.limited() and not self.fault:
+                self.fault = f"error: {said}, though {self.unit} has a limit. So the command was stopped"
+                subprocess.run(["sudo", "systemctl", "stop", "--no-block", self.unit])
+
+
 @contextlib.contextmanager
 def fenced(name, command):
     """The command with a limit on its memory. sudo would give it another PATH."""
-    limit = int(memory_kib()["MemTotal"] - LEFT_GIB * 2**20)
-    scope = ["systemd-run", "--quiet", "--scope", f"--uid={os.getuid()}", f"--gid={os.getgid()}", f"--property=MemoryMax={limit}K"]
+    if not BOOTED.is_dir():
+        sys.exit("error: this machine has no systemd, so nothing can limit the command's memory. It wasn't started")
+    end_unlimited()
+    unit = unit_of(name)
+    scope = ["systemd-run", "--quiet", "--scope", f"--unit={unit}", f"--uid={os.getuid()}", f"--gid={os.getgid()}"]
     # On the large machine AnTT's own tests and the model run alongside the tests that a merge waits for. Give those
     # tests twice the usual share when steps contend for a processor. Each can still take every free processor.
-    unit = f"rattled-first-{os.getpid()}.scope" if name == "part-first" else None
-    if unit:
-        scope += [f"--unit={unit}", "--property=CPUWeight=200"]
+    first = name == "part-first"
+    scope += [f"--property=MemoryMax={allowed_kib()}K", f"--property=CPUWeight={200 if first else 100}"]
     try:
         yield ["sudo", "--preserve-env", *scope, "env", f"PATH={os.environ['PATH']}", *command]
     finally:
         # The same Bazel serves the second part. It stays in this scope even after the first client leaves.
-        if unit and not subprocess.run(["systemctl", "is-active", "--quiet", unit]).returncode:
+        if first and not subprocess.run(["systemctl", "is-active", "--quiet", unit]).returncode:
             # It can also end between the two calls. Always report the command's own exit status and measurements.
             restored = subprocess.run(["sudo", "systemctl", "set-property", "--runtime", unit, "CPUWeight=100"])
             if restored.returncode:
@@ -157,9 +258,10 @@ class Meter:
             part["minutes"] = round((time.monotonic() - self.began) / 60, 1)
             return dict(part)
 
-    def watch(self, done):
+    def watch(self, done, guard):
         told = time.monotonic()
         while not done.wait(EVERY):
+            guard.look()
             part = self.sample()
             if time.monotonic() - told >= SAY_EVERY:
                 told = time.monotonic()
@@ -178,11 +280,11 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     name, command, started, before = sys.argv[1], sys.argv[2:], time.monotonic(), waited()
-    meter, done = Meter(), threading.Event()
-    watcher = threading.Thread(target=meter.watch, args=(done,), daemon=True)
-    watcher.start()
+    meter, done, guard = Meter(), threading.Event(), Guard(name)
+    watcher = threading.Thread(target=meter.watch, args=(done, guard), daemon=True)
     kept, times = ledger.begin(name), []
     with fenced(name, command) as words:
+        watcher.start()  # not before, since the server that has to end is no fault
         child = subprocess.Popen(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         for line in child.stdout:
             print(line, end="", flush=True)
@@ -198,11 +300,14 @@ def main():
     done.set()
     watcher.join()
     meter.sample()
+    guard.look()  # a short command can end before the first look, and the server stays
+    status = status or int(bool(guard.fault))
 
     parts, waits = meter.parts, shares(before, waited(), time.monotonic() - started)
     result = {
         "name": name,
         "exit_status": status,
+        "bazel_servers": guard.found,
         "processors": os.cpu_count(),
         "processor": processor(),
         "minutes": round((time.monotonic() - started) / 60, 1),
@@ -238,7 +343,7 @@ def main():
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write(table + "\n")
-    sys.exit(status if status >= 0 else 128 - status)
+    sys.exit(guard.fault or (status if status >= 0 else 128 - status))
 
 
 if __name__ == "__main__":

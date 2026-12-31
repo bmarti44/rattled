@@ -4,6 +4,7 @@
 import concurrent.futures
 import contextlib
 import fnmatch
+import functools
 import gzip
 import hashlib
 import io
@@ -364,15 +365,18 @@ class Scripts(unittest.TestCase):
 
     def test_only_the_first_part_gets_a_larger_share_of_the_processors(self):
         command = ["tools/ci/tests.py", "first", "origin/main"]
-        unit = f"rattled-first-{os.getpid()}.scope"
+        unit = f"rattled-part-first-{os.getpid()}.scope"
         with (
             mock.patch.object(measure, "memory_kib", return_value={"MemTotal": 16 * 2**20}),
+            mock.patch.object(measure, "BOOTED", Path(__file__).parent),
+            mock.patch.object(measure, "servers", return_value=[]),
             mock.patch.object(measure.subprocess, "run") as run,
         ):
             for name in ("part-1", "antt", "model", "trial"):
                 with measure.fenced(name, command) as ordinary:
                     self.assertIn("--property=MemoryMax=15204352K", ordinary)
-                    self.assertFalse(any("CPUWeight" in word or "--unit=" in word for word in ordinary))
+                    self.assertIn("--property=CPUWeight=100", ordinary)  # the usual share
+                    self.assertIn(f"--unit=rattled-{name}-{os.getpid()}.scope", ordinary)
             run.assert_not_called()
             # Both on success and on failure, return the scope to its usual share if Bazel is still in it.
             active = mock.call(["systemctl", "is-active", "--quiet", unit])
@@ -394,6 +398,143 @@ class Scripts(unittest.TestCase):
                 raise KeyboardInterrupt
             self.assertEqual(run.call_args_list, [active, restore])
             self.assertIn("Bazel may already have stopped", said.getvalue())
+
+    SERVERS, LIMIT = staticmethod(measure.servers), staticmethod(measure.limit_kib)
+
+    def a_machine(self, *servers):
+        """Like /proc and /sys/fs/cgroup, with a scope and what a job's own steps run in. Only the scope has a limit."""
+        top = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, top)
+        for group, limit in (
+            ("system.slice", "max"),
+            ("system.slice/agent.service", "max"),
+            ("system.slice/a.scope", "15569256448"),
+        ):
+            (top / "cgroup" / group).mkdir(parents=True, exist_ok=True)
+            (top / "cgroup" / group / "memory.max").write_text(limit + "\n")
+        for number, (name, folder, group) in enumerate(servers, 100):
+            (top / "proc" / str(number)).mkdir(parents=True)
+            words = [
+                name,
+                "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                "-jar",
+                f"--output_base={folder}/base",
+                f"--workspace_directory={folder}",
+                "",
+            ]
+            (top / "proc" / str(number) / "cmdline").write_text("\0".join(words))
+            (top / "proc" / str(number) / "cgroup").write_text(f"0::/system.slice/{group}\n")
+        (top / "proc/99").mkdir(parents=True)  # it ends while it's read
+        for name, new in (
+            ("servers", functools.partial(self.SERVERS, top / "proc")),
+            ("limit_kib", functools.partial(self.LIMIT, root=f"{top}/cgroup")),
+            ("memory_kib", lambda: {"MemTotal": 16 * 2**20}),
+        ):
+            patch = mock.patch.object(measure, name, new)
+            patch.start()
+            self.addCleanup(patch.stop)
+        environment = mock.patch.dict(os.environ, RUNNER_TEMP="/jobs/one/_temp")
+        environment.start()
+        self.addCleanup(environment.stop)
+        return top / "proc"
+
+    def test_where_the_servers_of_this_job_run(self):
+        ours, project = "/jobs/one/rattled/rattled/rattle", "/jobs/one/_temp/project"
+        self.a_machine(
+            ("bazel(rattle)", ours, "agent.service"),
+            ("bazel(rattle)", ours, "agent.service"),  # a step that is still called like its server
+            ("bazel(project)", project, "a.scope"),
+            ("bazel(rattle)", "/jobs/two/rattled/rattled/rattle", "agent.service"),
+            ("java", ours, "agent.service"),
+        )
+        found = measure.servers()
+        self.assertEqual([(it.folder, it.limited()) for it in found], [(project, True), (ours, False)])
+        self.assertEqual(
+            [str(it) for it in found],
+            [
+                f"The Bazel server of {project} runs in /system.slice/a.scope, with at most 14.5 GiB of memory",
+                f"The Bazel server of {ours} runs in /system.slice/agent.service, with no limit on its memory",
+            ],
+        )
+
+    def test_a_limit_counts_if_it_leaves_enough(self):
+        self.a_machine()
+        place = Path("/system.slice/a.scope/below")
+        self.assertEqual(measure.limit_kib(str(place)), 15204352)  # by the group above it
+        self.assertIsNone(measure.limit_kib("/system.slice/agent.service"))
+        self.assertIsNone(measure.limit_kib(""))
+        for limit, enough in ((15204352, True), (15204351, True), (15204353, False), (None, False)):
+            self.assertIs(measure.Server("a", "b", "/c", limit).limited(), enough)
+
+    def test_a_server_that_ends_while_it_is_read(self):
+        """Its scope ends with it, so nobody can say any more which limit it had."""
+        proc = self.a_machine(("bazel(a)", "/jobs/one/a", "a.scope"))
+        self.assertEqual(len(measure.servers()), 1)
+        with mock.patch.object(measure, "limit_kib", side_effect=lambda _: (proc / "100/cmdline").write_text("")):
+            self.assertEqual(measure.servers(), [])
+
+    def test_only_a_server_without_the_limit_has_to_end(self):
+        """And nobody starts one to end it. What a server inside has loaded saves the next command half a minute."""
+        folder = "/jobs/one/a"
+        for group, asked in ((None, 0), ("a.scope", 0), ("agent.service", 1)):
+            with self.subTest(group=group), contextlib.redirect_stdout(io.StringIO()) as said:
+                proc = self.a_machine(*([("bazel(a)", folder, group)] if group else []))
+                with mock.patch.object(measure.subprocess, "Popen") as ask:
+                    ask.return_value.wait.side_effect = lambda _, proc=proc: shutil.rmtree(proc / "100")
+                    measure.end_unlimited()
+                self.assertEqual(ask.call_count, asked)
+                if asked:
+                    command = ["bazelisk", f"--output_base={folder}/base", "shutdown"]
+                    self.assertEqual(ask.call_args, mock.call(command, cwd=folder, start_new_session=True))
+                    self.assertRegex(
+                        said.getvalue(), r"no limit on its memory. So it has to end first\n.*It ended in \d+\.\d seconds"
+                    )
+
+    def test_a_server_that_does_not_end(self):
+        """Bazel may be waiting for its lock, or say that all is well."""
+        self.a_machine(("bazel(a)", "/jobs/one/a", "agent.service"))
+        late = mock.Mock(pid=77)
+        late.wait.side_effect = [subprocess.TimeoutExpired("bazelisk", 0), None]
+        for asking, killed in ((late, 1), (mock.Mock(pid=77), 0)):
+            with (
+                self.subTest(killed=killed),
+                mock.patch.object(measure, "ENDS", 0),
+                mock.patch.object(measure, "BOOTED", Path(__file__).parent),
+                mock.patch.object(measure.subprocess, "Popen", return_value=asking),
+                mock.patch.object(measure.os, "killpg") as kill,
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaisesRegex(SystemExit, "error: The Bazel server of .* didn't end within 0 seconds"),
+                measure.fenced("part-1", ["a"]),
+            ):
+                self.fail("the command would have started")
+            self.assertEqual(kill.call_args_list, [mock.call(77, measure.signal.SIGKILL)] * killed)
+
+    def test_a_server_that_starts_without_the_limit_later(self):
+        proc = self.a_machine(("bazel(a)", "/jobs/one/a", "a.scope"))
+        guard = measure.Guard("others 1/3")
+        with mock.patch.object(measure.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()) as said:
+            for _ in range(2):
+                guard.look()
+            self.assertFalse(guard.fault)
+            run.assert_not_called()
+            (proc / "100/cgroup").write_text("0::/system.slice/agent.service\n")
+            for _ in range(2):
+                guard.look()
+        unit = f"rattled-others-1-3-{os.getpid()}.scope"
+        self.assertEqual(run.call_args_list, [mock.call(["sudo", "systemctl", "stop", "--no-block", unit])])
+        self.assertRegex(guard.fault, "^error: The Bazel server of .* no limit on its memory, though .* So the command was stopped")
+        self.assertEqual(said.getvalue().splitlines(), [f"[measure] {it}" for it in guard.found])
+        self.assertEqual(len(guard.found), 2)
+
+    def test_a_machine_without_systemd_says_so_and_starts_nothing(self):
+        """As on a Mac. It would have no limit, and nobody would notice."""
+        with (
+            mock.patch.object(measure, "BOOTED", Path("/nowhere")),
+            mock.patch.object(measure, "servers", side_effect=AssertionError),
+            self.assertRaisesRegex(SystemExit, "error: this machine has no systemd"),
+            measure.fenced("part-1", ["a"]),
+        ):
+            self.fail("the command would have started")
 
     def test_a_part_that_ends_before_the_next_look(self):
         with mock.patch.object(measure, "used_gib", side_effect=[3.0, 5.0, 4.0]):

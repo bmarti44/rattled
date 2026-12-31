@@ -626,7 +626,7 @@ class Wiring(Case):
         ):
             Path("bin", name).write_text(f"#!/usr/bin/env bash\n{text}\n")
             Path("bin", name).chmod(0o755)
-        look = {"waited": dict, "used_gib": lambda: 0.0, "disk_gib": lambda: 0.0, "processes": list}
+        look = {"waited": dict, "used_gib": lambda: 0.0, "disk_gib": lambda: 0.0, "processes": list, "servers": list}
         look["fenced"] = contextlib.contextmanager(lambda _, command: (yield command))
         plan = shares.plan(REAL_TABLE(), 17)[3]
         with (
@@ -693,7 +693,8 @@ class Wiring(Case):
         parts = text.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
         self.assertEqual(parts.count("PROOF_TIMES"), 1)
         self.assertIn("\n    env:\n      PROOF_TIMES: ${{ inputs.proof_times }}\n", parts.partition("\n    steps:\n")[0])
-        with mock.patch.object(measure, "memory_kib", return_value={"MemTotal": 16 * 2**20}), measure.fenced("part-1", []) as words:
+        machine = {"memory_kib": lambda: {"MemTotal": 16 * 2**20}, "servers": list, "BOOTED": ROOT}
+        with mock.patch.multiple(measure, **machine), measure.fenced("part-1", []) as words:
             self.assertEqual(words[:2], ["sudo", "--preserve-env"])
 
     def test_a_job_in_each_mode_that_compares_asks_for_marks(self):
