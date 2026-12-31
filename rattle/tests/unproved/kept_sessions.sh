@@ -107,12 +107,13 @@ end() {
 
 # until_it COMMAND..: waits for that, at most for half a minute.
 until_it() {
-    local tries=0
+    local tries=0 began=${EPOCHREALTIME/[.,]/}
     until "$@"; do
         sleep 0.02
         tries=$((tries + 1))
-        [[ $tries -lt 1500 ]] || { fail "this never came: $*"; return 0; }
+        [[ $tries -lt 1500 ]] || { echo "TOOK until|$EPOCHREALTIME|$(((${EPOCHREALTIME/[.,]/} - began) / 1000))|$tries|never: $*|$title" >&2; fail "this never came: $*"; return 0; }
     done
+    echo "TOOK until|$EPOCHREALTIME|$(((${EPOCHREALTIME/[.,]/} - began) / 1000))|$tries|$*|$title" >&2
 }
 
 # After a first answer from the disk, the session compiles everything. Until that is done, a process answers each edit (see
@@ -272,8 +273,9 @@ twin() {
 
 # The next answer, or `none`.
 answer() {
-    local word
-    if read -r -t "$1" word <&"$output"; then echo "$word"; else echo none; fi
+    local word began=${EPOCHREALTIME/[.,]/}
+    if read -r -t "$1" word <&"$output"; then echo "$word"; else word=none; echo none; fi
+    echo "TOOK answer|$EPOCHREALTIME|$(((${EPOCHREALTIME/[.,]/} - began) / 1000))|${1}|$word|$title" >&2
 }
 
 # What the session has said since the last time, but for what it says of itself and of a second run.
@@ -513,7 +515,10 @@ released_memory() {
         END {
             total = held + swapped
             if (peak > limit && held > 0 && swapped >= 0 && files >= 0 && files <= held &&
-                total < limit && total - files < edit && total - files < cap) exit 0
+                total < limit && total - files < edit && total - files < cap) {
+                print "MARGIN peak " peak " limit " limit " held " held " file-backed " files > "/dev/stderr"
+                exit 0
+            }
             print "peak", peak, "limit", limit, "held", held, "swap", swapped, "file-backed", files, "edit", edit, "cap", cap
             exit 1
         }

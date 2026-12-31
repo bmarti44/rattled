@@ -172,6 +172,26 @@ logic_test(
     ]
 ]
 
+# A trial: the form of 998520a97e, which failed there.
+[
+    logic_test(
+        name = name,
+        size = "large",
+        args = args,
+        compiler = "//bazel:rattle",
+        data = [
+            "kept_crates.sh",
+            ":core",
+        ],
+        program = "kept_sessions_old.sh",
+        tags = ["manual"],
+    )
+    for name, args in [
+        ("old_kept_sessions_test", ["within"]),
+        ("old_first_answer_test", ["first"]),
+    ]
+]
+
 logic_test(
     name = "joined_cache_test",
     size = "medium",
