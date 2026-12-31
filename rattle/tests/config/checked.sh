@@ -15,7 +15,7 @@ echo lib.rt > inputs
 echo bin/out > outputs
 
 # run MODE COMMAND ARGUMENT..: the step's own command is always the same, and that one runs COMMAND.
-own='bash command' environment={}
+own='bash command' environment={} begun=()
 run() {
   local folders flags=()
   case $1 in
@@ -26,7 +26,7 @@ run() {
   esac
   rm -rf bin/out
   echo "$2" > command
-  bash "$script" "${flags[@]}" bin "" rattle inputs outputs "$environment" "$own" "${folders[@]}" "${@:3}" 2> errors
+  bash "$script" "${flags[@]}" "${begun[@]}" bin "" rattle inputs outputs "$environment" "$own" "${folders[@]}" "${@:3}" 2> errors
 }
 
 # refuses MESSAGE MODE COMMAND ARGUMENT..
@@ -206,3 +206,41 @@ cp made/*.tar "checked/$new"
 run compressed "$two_files" step
 grep -qF 'is damaged' errors
 cmp first "made/$new"
+
+# With a folder for marks, a step that runs has one there. Its name ends in .ended only once the step's record is whole.
+rm -r checked made
+mkdir checked marks
+run record "$two_files" step
+entry=$(echo checked/*)
+begun=(--begun marks)
+run record "$two_files" step
+[ "$(echo checked/*)" = "$entry" ] || { echo 'the folder for marks changes the key'; exit 1; }
+key=$(basename "$entry" .tar)
+# marked ENDING: there is one mark, for this step, and its name ends so.
+marked() {
+  local files=(marks/*)
+  [[ ${#files[@]} = 1 && ${files[0]} =~ ^marks/$key\.[[:alnum:]]{8}$1$ && $(< "${files[0]}") = out ]] || {
+    echo "expected a mark that ends in '$1', got ${files[*]}"
+    exit 1
+  }
+  rm marks/*
+}
+marked .ended
+run keep false step
+[ -z "$(ls marks)" ] || { echo 'a step that was taken has a mark'; exit 1; }
+rm checked/*
+# It is refused, dies, or is stopped with this script and all. Its output can also be wrong, or its record cut short.
+for ends in false 'kill -9 $$' 'kill -9 $PPID' "$two_files; ln -s .. bin/out/c" "$two_files; rm -r bin/out"; do
+  if run keep "$ends" step; then
+    echo "passed after: $ends"
+    exit 1
+  fi
+  [ -z "$(ls made)" ]
+  marked ''
+done
+# Without a place for its mark no step runs.
+begun=(--begun absent)
+if run keep "$two_files" step || [ -e bin/out ]; then
+  echo 'a step ran without a place for its mark'
+  exit 1
+fi

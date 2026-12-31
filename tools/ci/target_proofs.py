@@ -192,6 +192,7 @@ def check_one(taken, where, expected, mode):
         "build",
         "--noshow_progress",
         f"--define=checked={mode}",
+        *kept_proofs.marking(RATTLE),
         *kept_proofs.timed(),
         "--output_groups=crate_theorem",
         label,
@@ -206,7 +207,10 @@ def check_one(taken, where, expected, mode):
 
 
 def compare(target, loads, tested, mode="", *, required=None):
-    """Look at completed steps even after a failure. A partial set cannot be a source for another job."""
+    """Look at all steps that began even after a failure. A partial set cannot be a source for another job.
+
+    A step can be proved earlier and be refused here, die or be stopped. That leaves the notice too, whatever the reason.
+    """
     compiler = (target, loads) == COMPILER
     where = RATTLE / location(target, loads)
     if compiler and (not where.is_dir() or where.is_symlink()):
@@ -253,6 +257,17 @@ def compare(target, loads, tested, mode="", *, required=None):
             made[key] = entry
         except (OSError, ValueError) as why:
             errors.append(why)
+    try:
+        for step, key in kept_proofs.unended(RATTLE):
+            why = f"{step} began with the key {key} and didn't end"
+            if f"{key}.tar" in {*expected, *made} or (where / f"{key}.tar").exists():
+                why += ", but it was proved before"
+                notice.write_text(why + "\n", encoding="utf-8")
+                errors.insert(0, why)
+            else:
+                errors.append(why)
+    except (OSError, ValueError) as why:
+        errors.append(f"nothing says which steps began. {why!r}")
     label = "x86-64 compiler" if compiler else f"{target}, {loads} loads"
     earlier.tell(f"{label}. Took {len(taken)} steps, made {len(made)}, matched {len(matched)} fresh copies.")
     if errors:

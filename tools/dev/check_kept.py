@@ -1,15 +1,25 @@
 #!/usr/bin/env python3
-"""Ask Bazel which actions can take or record proofs, without building a compiler or running a proof."""
+"""Ask Bazel which actions can take or record proofs, without building a compiler or running a proof.
+
+On Linux it also runs made-up steps through the same rule, to see what is left of one that doesn't come to an end.
+"""
 
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 import pinned
 
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
+sys.path.insert(0, str(RATTLE.parent / "tools/ci"))
+import kept_proofs  # noqa: E402
+
 LARGE = "//compiler/resolve:resolve"
 CORE = "//library/core:core"
 LOGIC = ("//bazel:checked_logic", "//bazel:checked_linux_logic")
@@ -54,6 +64,84 @@ def check_shared():
         print(f"checked=run with shared={named} uses checked.sh for {steps}")
 
 
+RULE = """
+load("//bazel:checked.bzl", "CHECKED_ATTRIBUTES", "actions_for")
+
+def _step_impl(ctx):
+    output = ctx.actions.declare_file(ctx.label.name + ".theorem")
+    actions_for(ctx, "theorem").run_shell(
+        command = ctx.attr.command,
+        tools = [ctx.file._tool],
+        arguments = [output.path],
+        inputs = depset(ctx.files.srcs),
+        outputs = [output],
+        progress_message = "Checking " + ctx.label.name,
+        mnemonic = "RattleTheorem",
+        execution_requirements = {},
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+step = rule(
+    implementation = _step_impl,
+    attrs = CHECKED_ATTRIBUTES | {
+        "command": attr.string(),
+        "large": attr.bool(),
+        "srcs": attr.label_list(allow_files = True),
+        "_tool": attr.label(default = "//bazel:checked.sh", allow_single_file = True),
+    },
+)
+"""
+# What each step does. The one that waits needs a proof that is refused, so it never begins.
+ENDS = {"passes": "echo proof > $1", "refused": "false", "dies": "kill -9 $$", "stopped": "sleep 600", "waits": "echo proof > $1"}
+
+
+def check_unended(*options):
+    """Bazel deletes what a step wrote that failed, and says nothing of one that was stopped with it. Only the mark stays."""
+    with tempfile.TemporaryDirectory() as folder:
+        top = Path(folder).resolve()
+        (top / "bazel").mkdir()
+        for name in ("bazel/checked.bzl", "bazel/checked.sh", ".bazelversion"):
+            shutil.copy(RATTLE / name, top / name)
+        (top / "MODULE.bazel").touch()
+        inputs = ("checked", "compiler_theorems", "run_steps")
+        (top / "BUILD.bazel").write_text(
+            "".join(f'filegroup(name = "{name}", visibility = ["//visibility:public"])\n' for name in inputs)
+        )
+        (top / "bazel/BUILD.bazel").write_text('exports_files(["checked.sh"])\n')
+        (top / "bazel/step.bzl").write_text(RULE)
+        for kind in ("compiler", "library"):
+            for name, command in ENDS.items():
+                needs = f"//{kind}/refused" if name == "waits" else "source"
+                rule = f'step(name = "{name}", srcs = ["{needs}"], command = "{command}", visibility = ["//visibility:public"])'
+                (top / kind / name).mkdir(parents=True)
+                (top / kind / name / "source").write_text(name)
+                (top / kind / name / "BUILD.bazel").write_text(f'load("//bazel:step.bzl", "step")\n\n{rule}\n')
+        bazel = [pinned.path("bazelisk"), "build", "--noshow_progress", "--keep_going", "--lockfile_mode=off", *options]
+        try:
+            for mode, kind in (("run", "compiler"), ("targets", "compiler"), ("compiler", "compiler"), ("record", "library")):
+                shutil.rmtree(top / kept_proofs.BEGUN, ignore_errors=True)
+                command = [*bazel, f"--define=checked={mode}", *kept_proofs.marking(top)]
+                subprocess.run([*command, f"//{kind}/...", f"-//{kind}/stopped"], cwd=top)
+                left = [step for step, _ in kept_proofs.unended(top)]
+                if left != [f"{kind}/{name}/{name}.theorem" for name in ("dies", "refused")]:
+                    sys.exit(f"error: with checked={mode} these steps began and didn't end: {left}")
+                # As `timeout` stops the build of a job.
+                running = subprocess.Popen([*command, f"//{kind}/stopped"], cwd=top, start_new_session=True)
+                try:
+                    until = time.monotonic() + 120
+                    while kept_proofs.unended(top) == left and running.poll() is None and time.monotonic() < until:
+                        time.sleep(0.5)
+                finally:
+                    os.killpg(running.pid, signal.SIGTERM)
+                    running.wait(timeout=60)
+                more = [step for step, _ in kept_proofs.unended(top) if step not in left]
+                if more != [f"{kind}/stopped/stopped.theorem"]:
+                    sys.exit(f"error: with checked={mode} a step that was stopped with Bazel left {more}")
+                print(f"with checked={mode} a step that was refused, died or was stopped leaves its mark, and no other")
+        finally:
+            subprocess.run([bazel[0], "clean", "--expunge"], cwd=top)
+
+
 def check(mode):
     steps, expected = reading(mode, "bazel/checked[.]sh$"), []
     if mode == "take":
@@ -91,3 +179,5 @@ if __name__ == "__main__":
         check(choice)
     check_shared()
     check_arrival()
+    if sys.platform == "linux":  # a Mac lacks the tools of checked.sh
+        check_unended()

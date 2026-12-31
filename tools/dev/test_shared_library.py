@@ -22,6 +22,7 @@ from on_github import tests as upstream
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import earlier  # noqa: E402
+import kept_proofs  # noqa: E402
 import shared_library as library  # noqa: E402
 
 KEY = "4" * 64
@@ -52,6 +53,7 @@ class SharedLibrary(unittest.TestCase):
             file = self.rattle / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(b"first")
+        (self.rattle / kept_proofs.BEGUN).mkdir()  # tests.py makes it before the build
         self.step = "library/core/core.theorem.record"
         self.folder = self.rattle / "bazel-out/k8-fastbuild/bin" / self.step
         self.folder.mkdir(parents=True)
@@ -270,6 +272,79 @@ class SharedLibrary(unittest.TestCase):
             library.compare(".")
 
         self.assertFalse(notice.exists())  # A missing report fails the run without claiming a disagreement.
+
+    def collected(self, part, *, made=None, taken=None, began=None, stored=None):
+        """The report of a part that made this step, took it, or began it and didn't end it, with this key. Without any of
+        these something before the step failed."""
+        shutil.rmtree(self.folder, ignore_errors=True)
+        if made or taken:
+            self.folder.mkdir()
+        copies, marks = self.rattle / "build/checked", self.rattle / kept_proofs.BEGUN
+        for folder in (copies, marks):
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir()
+        for key in filter(None, (taken, stored)):
+            (copies / f"{key}.tar").write_bytes(b"proof")
+        if taken:
+            (self.folder / f"{taken}.taken").touch()
+        if made:
+            (self.folder / f"{made}.tar").write_bytes(b"proof")
+            (marks / f"{made}.00000000.ended").write_text(self.step.removesuffix(".record") + "\n")
+        if began:
+            (marks / f"{began}.00000001").write_text(self.step.removesuffix(".record") + "\n")
+        if made or taken:
+            library.collect(part)
+        else:
+            why = f"part {part} began library/core/core.theorem with the key {began}" if began else "did not finish"
+            with self.assertRaisesRegex(ValueError, why):
+                library.collect(part, "failure")
+        Path(f"results-{part}-of-4.json").write_text("{}")
+
+    def test_a_step_that_one_part_proved_and_another_began_and_did_not_end(self):
+        """It was refused, died or was stopped. Part 4 makes all steps, and the others take them or make what they lack."""
+        other = "7" * 64
+        for case, first, last, notice in (
+            ("part 4 refuses what part 1 took", {"taken": KEY}, {"began": KEY}, True),
+            ("part 4 refuses what part 1 proved", {"made": KEY}, {"began": KEY}, True),
+            ("part 1 refuses what part 4 proved", {"began": KEY}, {"made": KEY}, True),
+            ("part 1 refuses its copy, and then the step", {"began": KEY, "stored": KEY}, None, True),
+            ("both refuse it", {"began": KEY}, {"began": KEY}, False),
+            ("part 4 refuses another version", {"taken": KEY}, {"began": other}, False),
+            ("it never began in part 1", {}, {"made": KEY}, False),
+        ):
+            with self.subTest(case):
+                for file in [*Path().glob("library-*"), *Path().glob("results-*")]:
+                    file.unlink()
+                for part, what in (("1", first), ("4", last)):
+                    if what is not None:
+                        self.collected(part, **what)
+                with self.assertRaisesRegex(ValueError, "didn't end it, but .* has a proof with its key" if notice else "."):
+                    library.compare(".")
+                self.assertEqual(Path(f"{library.STOP}.txt").exists(), notice)
+                if notice:
+                    self.assertIn("library/core/core.theorem", Path(f"{library.STOP}.txt").read_text())
+
+    def test_a_list_that_nobody_can_read_hides_no_other(self):
+        self.collected("1", began=KEY, stored=KEY)
+        for unreadable in ("text", {self.step: 1}, {self.step: [{}]}, ["x"]):
+            Path("library-2-partial.json").write_text(json.dumps({library.UNENDED: unreadable}))
+            with self.assertRaisesRegex(ValueError, "didn't end it, but part 1 has a proof with its key"):
+                library.compare(".")
+        Path("library-1-partial.json").unlink()
+        Path("library-4.json").write_text(json.dumps({self.step: [KEY, KEY]}))
+        Path("library-2-partial.json").rename("library-2.json")
+        with self.assertRaisesRegex(ValueError, "unreadable list unended in library-2.json"):
+            library.compare(".")
+
+    def test_only_a_part_that_records_steps_needs_their_marks(self):
+        (self.rattle / kept_proofs.BEGUN).rmdir()
+        (self.folder / f"{KEY}.tar").write_bytes(b"fresh")
+        for part in ("4", "1"):
+            with self.assertRaises(FileNotFoundError):
+                library.collect(part)
+        shutil.rmtree(self.folder)
+        library.collect("1")
+        self.assertEqual(Path("library-1.json").read_text(), "{}")
 
     def test_a_failed_part_still_reports_the_steps_it_took(self):
         self.folder.with_name("a.record").mkdir()  # Another step failed before leaving an entry.

@@ -22,6 +22,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import earlier  # noqa: E402
+import kept_proofs  # noqa: E402
 import measure  # noqa: E402
 import shared_library as library  # noqa: E402
 import shares  # noqa: E402
@@ -44,7 +45,7 @@ class Case(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(folder.name)
         self.rattle = Path("rattle")
-        (self.rattle / "build").mkdir(parents=True)
+        (self.rattle / kept_proofs.BEGUN).mkdir(parents=True)  # as `prove` leaves it
         self.said = io.StringIO()
         self.enterContext(contextlib.redirect_stdout(self.said))
         environment = {"GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "7", "GITHUB_OUTPUT": "outputs", "GITHUB_STEP_SUMMARY": ""}
@@ -64,6 +65,10 @@ class Case(unittest.TestCase):
             entry = self.rattle / shares.TAKEN / step / f"{key}.tar"
             entry.parent.mkdir(parents=True)
             entry.write_bytes(data)
+
+    def begin(self, step=STEP, key=KEY, ended=""):
+        marks = self.rattle / kept_proofs.BEGUN
+        (marks / f"{key}.{len([*marks.iterdir()]):08}{ended}").write_text(step + "\n")
 
 
 class Plan(unittest.TestCase):
@@ -404,10 +409,31 @@ class Report(Case):
         # Every other part has the first of the two files, so only this report can tell the last job.
         for part, first in ((1, data["made"][OTHER_STEP]), (2, data["made"][OTHER_STEP])):
             others = {"part": part, "whole": True, "made": {OTHER_STEP: first}, "taken": {}, "differs": {}, "errors": []}
+            others["unended"] = {}
             Path(f"steps-{part}.json").write_text(json.dumps(others))
         with self.assertRaisesRegex(ValueError, f"made different files for {OTHER_STEP}"):
             shares.compare(".")
         self.assertIn(OTHER_STEP, Path(f"{library.STOP}.txt").read_text())
+
+    def test_a_step_that_began_and_did_not_end(self):
+        """It was refused, died or was stopped. Its mark tells it from one that never began, for which there is no record either."""
+        self.record()
+        self.begin(ended=".ended")
+        self.assertEqual(self.report()["unended"], {})
+        self.begin(OTHER_STEP)
+        self.begin(OTHER_STEP, OTHER)
+        self.begin(OTHER_STEP, "c" * 64, ended=".ended")  # Bazel lost its record
+        data = self.report("failure", f"part 3: {OTHER_STEP} began with the key {KEY} and didn't end")
+        self.assertEqual(data["unended"], {OTHER_STEP: [KEY, OTHER, "c" * 64]})
+        self.assertFalse(data["whole"])
+        # The step passed at a second attempt. The first answer stands all the same.
+        self.begin()
+        self.assertEqual(self.report("success", f"{STEP} began")["unended"][STEP], [KEY])
+
+    def test_without_marks_nobody_can_say_what_began(self):
+        self.record()
+        (self.rattle / kept_proofs.BEGUN).rmdir()
+        self.assertFalse(self.report(fault="part 3: nothing says which steps began")["whole"])
 
     def test_two_configurations_can_have_different_keys(self):
         self.record()
@@ -530,7 +556,7 @@ class Wiring(Case):
         return shlex.split(line.replace("$PARTS", "17").replace("$PART", "3").replace("$TESTED", "success"))
 
     def test_a_share_that_was_proved_has_a_whole_report(self):
-        Path("tools").symlink_to(ROOT / "tools")
+        shutil.copytree(ROOT / "tools/ci", "tools/ci")  # a link would have the script write into this checkout
         Path("bin").mkdir()
         for name, text in (
             ("bazelisk", 'for word; do case $word in --query_file=*) tr -s " +" "\\n" < "${word#*=}" | grep . ;; esac; done'),
@@ -590,13 +616,16 @@ class Wiring(Case):
     def test_all_parts_ask_for_the_same_settings_as_whoever_hands_them_a_step(self):
         """A setting of only one side gives a step another key. Then nobody finds it, and each part proves it again."""
         crates = f"--define=shared={','.join(sorted(label for group in REAL_TABLE() for label in group))}"
+        marks = (self.rattle / kept_proofs.BEGUN).resolve()
         for asked, more in (("on", ["--define=proof_times=on"]), ("", [])):
             for part in range(1, 18):
                 with self.subTest(asked=asked, part=part), mock.patch.dict(os.environ, PROOF_TIMES=asked):
                     share, tested = self.commands(part)
                     self.assertEqual(len(share), int(part not in shares.ALONE))
                     for command in (*share, tested):
-                        self.assertEqual({it for it in command if "define" in it}, {shares.MODE, crates, *more})
+                        settings = {shares.MODE, crates, f"--define=begun={marks}", *more}
+                        self.assertEqual({it for it in command if "define" in it}, settings)
+                        self.assertIn(f"--sandbox_writable_path={marks}", command)
         # The variable is the whole job's, whichever attempt it is, and measure.py's sudo passes it on.
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         parts = text.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
@@ -604,6 +633,23 @@ class Wiring(Case):
         self.assertIn("\n    env:\n      PROOF_TIMES: ${{ inputs.proof_times }}\n", parts.partition("\n    steps:\n")[0])
         with mock.patch.object(measure, "memory_kib", return_value={"MemTotal": 16 * 2**20}), measure.fenced("part-1", []) as words:
             self.assertEqual(words[:2], ["sudo", "--preserve-env"])
+
+    def test_a_job_in_each_mode_that_compares_asks_for_marks(self):
+        rule = (ROOT / "rattle/bazel/checked.bzl").read_text(encoding="utf-8")
+        modes = re.findall(r'"(.*?)"', re.search(r"\n    if mode not in \[(.*)\]:\n        fail\(", rule)[1])
+        self.assertCountEqual(modes, [*kept_proofs.COMPARED, "off", "take", "keep"])  # the last three compare nothing
+        tests, ran = shares.tests, mock.Mock(return_value=mock.Mock(returncode=0))
+        rules = {
+            it: {"name": it, "ruleClass": "sh_test", "attribute": []} for it in (*tests.COMPILERS, *tests.LONG, *tests.NEED_MODULES)
+        }
+        settings = {"RATTLE": self.rattle, "features": set, "all_targets": lambda _: rules, "users": lambda _: {}}
+        settings["group_of"] = lambda *_, **__: {tests.COMPILERS[0]}
+        with mock.patch.multiple(tests, **settings), mock.patch.object(shares.subprocess, "run", ran):
+            for mode in modes:
+                ran.reset_mock()
+                tests.main("1", "17", f"--define=checked={mode}")
+                [command] = [call.args[0] for call in ran.call_args_list if "bazelisk" in call.args[0]]
+                self.assertEqual(any("begun" in word for word in command), mode in kept_proofs.COMPARED, mode)
 
     def test_tests_that_need_module_files_never_run_beside_taken_steps(self):
         tests = shares.tests
@@ -621,7 +667,7 @@ class Compare(Case):
 
     def setUp(self):
         super().setUp()
-        empty = {"whole": True, "made": {}, "taken": {}, "differs": {}, "errors": []}
+        empty = {"whole": True, "made": {}, "taken": {}, "differs": {}, "unended": {}, "errors": []}
         self.reports = {part: json.loads(json.dumps(empty | {"part": part})) for part in (1, 2, 3, 4)}
         for part, name in ((1, "made"), (2, "made"), (3, "taken"), (4, "taken")):
             self.reports[part][name] = {STEP: {KEY: sha(b"proof")}}
@@ -666,6 +712,42 @@ class Compare(Case):
         self.reports[3]["taken"] = self.reports[4]["taken"] = {}
         self.reports[2]["made"][STEP][KEY] = sha(b"other")
         self.refused("made different files", notice=True)
+
+    def test_a_maker_that_refuses_what_the_other_one_proved(self):
+        self.reports[2] |= {"made": {}, "unended": {STEP: [KEY]}, "whole": False}
+        self.refused(f"part 2 began {STEP} and didn't end it, but it was proved with the same key {KEY}", notice=True)
+        self.assertIn(STEP, Path(f"{library.STOP}.txt").read_text())
+        Path(f"{library.STOP}.txt").unlink()
+        # Nor does it matter whether the first maker's report got lost, if any part took the step.
+        del self.reports[1]
+        self.refused("part 2 began", notice=True)
+        Path(f"{library.STOP}.txt").unlink()
+        self.reports[3]["taken"] = self.reports[4]["taken"] = {}
+        self.refused("no whole report")
+
+    def test_a_maker_that_proved_it_only_at_a_second_attempt(self):
+        self.reports[2]["unended"] = {STEP: [KEY]}
+        self.refused("part 2 began", notice=True)
+
+    def test_a_step_that_nobody_proved_or_that_has_another_key_leaves_no_notice(self):
+        """So a proof that this commit breaks stops no other run."""
+        self.reports[2] |= {"made": {}, "unended": {STEP: [OTHER]}, "whole": False}
+        self.refused("no whole report")
+        for part in (1, 2):
+            self.reports[part] |= {"made": {}, "unended": {STEP: [KEY]}, "whole": False}
+        self.reports[3]["taken"] = self.reports[4]["taken"] = {}
+        self.refused("no whole report")
+
+    def test_a_step_that_never_began_leaves_no_notice(self):
+        self.reports[2] |= {"made": {}, "whole": False}
+        self.refused("no whole report")
+
+    def test_a_report_without_a_word_on_it_is_none(self):
+        for wrong in (None, {STEP: ["x"]}, {"x": [KEY]}, {STEP: 1}, [STEP]):
+            self.reports[2]["unended"] = wrong
+            self.refused("steps-2.json")
+        del self.reports[2]["unended"]
+        self.refused("steps-2.json: KeyError")
 
     def test_a_maker_with_another_key_is_no_second_copy(self):
         self.reports[2]["made"] = {STEP: {OTHER: sha(b"proof")}}
