@@ -37,7 +37,7 @@ generate_sources() {
   [ -e "$antt" ] || antt=build/kept/antt
   grep -q poison "$antt" && touch ran-anothers-antt
   mkdir -p build/compiler
-  echo sources > build/compiler/file
+  if grep -q others "$antt"; then echo others; else echo sources; fi > build/compiler/file
 }
 compile_with_prover() { echo shims > build/stage2/antt.shims; echo "${IMPORTS:-imports}" > build/stage2/rattle.imports; }
 build_image() {
@@ -247,6 +247,11 @@ class Image(unittest.TestCase):
             cases["compare: the list lacks a file"] = forgotten, "compare", None, "antt image", list_lacks
             cases["finished: another recipe"] = {}, "finished", "recipe", "antt", None
             cases["compare: another recipe"] = {}, "compare", "recipe", "antt image", list_lacks
+            # The published AnTT writes other sources than the fresh one. So the early image doesn't count, and the one that is
+            # made in its place is compared too.
+            late = "Making stage 2 again"
+            cases["compare: a source, and the early image doesn't count"] = facade, "compare", "others", "antt image", None
+            cases["compare: the list lacks a file, seen late"] = forgotten, "compare", "others", "antt image", list_lacks
             work = {
                 case: pool.submit(self.get_compiler, Path(folder, str(n)), *it[:3]) for n, (case, it) in enumerate(cases.items())
             }
@@ -256,6 +261,7 @@ class Image(unittest.TestCase):
                     said = done.stdout + done.stderr
                     self.assertEqual(done.returncode != 0, bool(fault), said)
                     self.assertIn(fault or "", said)
+                    self.assertEqual(late in said, earlier == "others", said)
                     built = checkout / "rattle/built"
                     self.assertEqual(" ".join(sorted(set(built.read_text().split()))) if built.exists() else "", builds, said)
                     self.assertFalse((checkout / "rattle/ran-anothers-antt").exists())
@@ -288,7 +294,8 @@ class Image(unittest.TestCase):
             return {"inputs": key(checkout, "image") + "\n", "wide": key(checkout, "wide") + "\n", "image": image()}
 
         # What the workflow Compiler published for the first commit.
-        files = {**parts(), "antt": "published\n", "antt.shims": "shims\n", "rattle.imports": "imports\n"}
+        program = "published, writes others\n" if earlier == "others" else "published\n"
+        files = {**parts(), "antt": program, "antt.shims": "shims\n", "rattle.imports": "imports\n"}
         with tarfile.open(folder / "kept.tar", "w") as packed:
             for name, text in files.items():
                 (release / name).write_text(text)
@@ -321,7 +328,7 @@ class Image(unittest.TestCase):
                 packed.writestr(name, text)
         digest = f"sha256:{hashlib.sha256((folder / '7.zip').read_bytes()).hexdigest()}"
         run = {"head_repository_id": 1, "repository_id": 1, "id": 70}
-        found = [{"id": 7, "digest": digest, "expired": False, "workflow_run": run}] if earlier not in (None, "recipe") else []
+        found = [{"id": 7, "digest": digest, "expired": False, "workflow_run": run}] if earlier not in (None, "recipe", "others") else []
         (folder / "list").write_text(json.dumps({"artifacts": found}))
         (bin / "gh").write_text(f"""#!/bin/bash
 case "$1 $2" in
