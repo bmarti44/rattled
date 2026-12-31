@@ -767,28 +767,22 @@ fn a_checked_file_hands_the_handles_back() {
     });
 }
 
-/// While it lives, the first drive of a text on this thread elaborates and checks the text's imports, and leaves their checked files in a new
-/// folder. The drives after it load them ([`super::entry::IMPORTS_FROM`]). The driven text itself is elaborated each time.
-///
-/// Most of what such a drive of the library's own texts did was to elaborate the same imports again.
-struct ImportsOfTheFirst(std::path::PathBuf);
+/// While it lives, the drives of a text on this thread have a [`super::entry::FolderForImports`] ([`super::entry::IMPORTS_FROM`]).
+struct ImportsOfTheFirst {
+    _folder: super::entry::FolderForImports,
+}
 
 impl ImportsOfTheFirst {
     fn new() -> ImportsOfTheFirst {
-        static SERIAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let own = format!("antt-tickets-{}-{serial}", std::process::id());
-        let dir = std::env::temp_dir().join(own);
-        let _ = std::fs::remove_dir_all(&dir);
-        super::entry::IMPORTS_FROM.set(Some(dir.clone()));
-        ImportsOfTheFirst(dir)
+        let folder = super::entry::FolderForImports::new();
+        super::entry::IMPORTS_FROM.set(Some(folder.0.clone()));
+        ImportsOfTheFirst { _folder: folder }
     }
 }
 
 impl Drop for ImportsOfTheFirst {
     fn drop(&mut self) {
         super::entry::IMPORTS_FROM.set(None);
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
