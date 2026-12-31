@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe definitions and hold back libraries. Private modules that an
-// interface cannot name can be divided in libraries of their own.
+// interface cannot name can be divided in libraries of their own. A check can leave no module's file.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -116,6 +116,7 @@ pub struct Project {
     /// Whether a library may name only what it imports. antt's tables of the rest grow with the square of
     /// their count, and only messages read them.
     pub(crate) has_few_mounts: bool,
+    pub(crate) leaves_no_files: bool,
     /// What was wrong with the inputs, for the check to report.
     pub(crate) problems: Vec<String>,
 }
@@ -164,6 +165,13 @@ impl Project {
         let records = std::fs::read(folder.join(IN_CACHE)).unwrap_or_default();
         self.records.take_from(&records);
         self.caches.push(folder);
+    }
+
+    /// Has the check leave no file of any module in its cache, which has to be empty and will say so. antt checks each module all
+    /// the same, and the check returns the same. This is only for a step whose cache nobody reads: no later check
+    /// can go on from there, and none of antt's kernels can check those modules again.
+    pub fn leave_no_files(&mut self) {
+        self.leaves_no_files = true;
     }
 
     /// Adds the libraries that an earlier check exported. The bytes are trusted.

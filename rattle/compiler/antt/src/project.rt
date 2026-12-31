@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and gives
 // each error once, a large module takes what an earlier check kept, and files can be parsed alone.
-// A process can hold the crates below.
+// A process can hold the crates below. A check can leave no module's file.
 
 //! What one check takes and gives.
 
@@ -481,6 +481,17 @@ impl Project {
         ensures { (libraries_of {l}) self.new ≡ (libraries_of {l}) self.old }
     {
         self.has_exports = false;
+    }
+
+    /// Has the check leave no file of any module in its cache, which has to be empty and will say so. antt checks each module
+    /// all the same. No later check can go on from there, and none of antt's kernels can check those modules again.
+    pub fn leave_no_files<level l>(&mut self)
+        logic l
+        ensures { (libraries_of {l}) self.new ≡ (libraries_of {l}) self.old }
+        total_if { bounds-end }
+        panics_only_if { AnttMayPanic }
+    {
+        facade::leave_no_files(&mut self.raw);
     }
 
     /// Marks a library that others build on. If a marked one has errors, no unmarked one's are reported.

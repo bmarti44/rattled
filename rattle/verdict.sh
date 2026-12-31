@@ -216,6 +216,11 @@ if [ -n "$unread" ]; then
   refuse "a step has files that the kernels don't read"
 fi
 
+# A step can be told to leave no files of the modules that it checked, and then its folder says so.
+unfiled=$(cd "$root" && find -L "${rests_on[@]:1}" -mindepth 1 -maxdepth 1 -name no-module-files) ||
+  refuse "a folder that the proof rests on can't be read"
+[ -z "$unfiled" ] || refuse "a step left no module files, so the kernels have nothing to check: ${unfiled//$'\n'/ }"
+
 # The compiler's list has each axiom's name and type. Here each gets a definition of that type, which the kernels check.
 listed=$work/listed.core.antt
 touch "$listed" "$listed.names"

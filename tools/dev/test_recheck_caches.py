@@ -92,6 +92,44 @@ class Caches(unittest.TestCase):
                 self.assertEqual(done.returncode, status, done.stderr)
                 self.assertEqual("error: other has no checked modules" in done.stderr, status == 1, done.stderr)
 
+    def test_step_that_left_no_module_files(self):
+        folders = [*LOGIC, *CORE, *made("tests/library/bits", "theorem", "verdict")]
+        self.assertEqual(self.listed("tests/library/bits", folders), folders)
+        for told in (*CORE, *folders[-2:]):
+            with self.subTest(told=told):
+                listed, done = self.run_with("tests/library/bits", [*folders, f"{told}/no-module-files"], [told])
+                self.assertEqual(done.returncode, 1)
+                self.assertNotIn(told, listed)
+                self.assertIn("left no module files", done.stderr)
+
+    def test_whoever_else_reads_module_files_refuses_that_folder(self):
+        """The recheck's session, and the two tests that read them. Each takes a folder with a module's file and no mark."""
+        variants = (RATTLE / "tests/programs/variants.sh").read_text(encoding="utf-8")
+        loop = variants.partition("    for step in contracts theorem; do\n        [[ -d $out/")
+        loop = "".join(loop[1:]).partition("\n    done\n")
+        readers = {
+            "the session": f". {RATTLE}/bootstrap/recheck/session.sh; root=. caches=(a.theorem.cache) ANTT_CORE=none; prepare",
+            "names_test": f"exec bash {RATTLE}/tests/verdict/names.sh",
+            "variants_test": "out=. crate=a; mkdir -p a.contracts.cache; touch a.contracts.cache/A.oantt; " + "".join(loop[:2]),
+        }
+        for reader, script in readers.items():
+            for file, word in (("no-module-files", "left no module files|to leave no module files"), ("A.oantt", None)):
+                with self.subTest(reader=reader, file=file), tempfile.TemporaryDirectory() as folder:
+                    cache = Path(folder) / "a.theorem.cache"
+                    cache.mkdir()
+                    (cache / "A.oantt").write_text("--@ items 1\n", encoding="utf-8")
+                    (cache / file).touch()
+                    command = ["bash", "-euo", "pipefail", "-c", script]
+                    env = {**os.environ, "TEST_TMPDIR": folder}
+                    done = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True)
+                    said = done.stdout + done.stderr
+                    if word:
+                        self.assertEqual(done.returncode, 1, said)
+                        self.assertRegex(said, word)
+                    else:  # so the mark alone is what each refuses
+                        self.assertNotIn("module files", said)
+                        self.assertTrue(done.returncode == 0 or "this needs two crates with machine code" in said, said)
+
     def test_proof_that_is_missing(self):
         arena = made("library/arena", "contracts", "theorem", "typing")
         program = made("tests/programs/boxes", "theorem", "verdict")

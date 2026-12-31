@@ -4,6 +4,7 @@
 On Linux it also runs made-up steps through the same rule, to see what is left of each, also of one that doesn't come to an end.
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -26,6 +27,8 @@ import receipts  # noqa: E402
 LARGE = "//compiler/resolve:resolve"
 CORE = "//library/core:core"
 LOGIC = ("//bazel:checked_logic", "//bazel:checked_linux_logic")
+# The theorem steps that leave no module files if fewer are asked for, of those that `theorems` looks at.
+LEAVE_NONE = {LARGE, LARGE + ".tests", LARGE + "_verdict", "//compiler/base/memo:memo"}
 TARGETS = f"{LARGE} {LARGE}.tests {LARGE}_verdict //compiler/base/memo {CORE} {CORE}.tests //tests/library/whole {' '.join(LOGIC)}"
 
 
@@ -116,6 +119,43 @@ def check_logic():
     if not all(map(receipts.LOGIC.fullmatch, expected)):
         sys.exit(f"error: receipts.py doesn't know each of {expected}")
     print(f"each checked logic is in a folder that receipts.py knows, and leaves a receipt: {expected}")
+
+
+def theorems(*options):
+    """Of the theorem steps of some crates, those that are told to leave no files of the modules that AnTT checked."""
+    always = ["//compiler/base:base", "//compiler/encoding:encoding", "//tests/library/whole:whole"]
+    crates = [*LEAVE_NONE, *always, CORE, CORE + ".tests"]
+    command = [pinned.path("bazelisk"), "aquery", "--noshow_progress", "--output=jsonproto", "--include_param_files", *options]
+    graph = json.loads(subprocess.check_output([*command, f'mnemonic("RattleTheorem", set({" ".join(crates)}))'], cwd=RATTLE))
+    labels = {target["id"]: target["label"] for target in graph["targets"]}
+    found = {}
+    for action in graph["actions"]:
+        words = [*action["arguments"], *(word for file in action.get("paramFiles", []) for word in file.get("arguments", []))]
+        found[labels[action["targetId"]]] = "--no-module-files" in words
+    if sorted(found) != sorted(crates):
+        sys.exit(f"error: expected a theorem step of each of {crates}, got those of {sorted(found)}")
+    return {label for label, leaves_none in found.items() if leaves_none}
+
+
+def check_module_files():
+    """Only a full run on a branch asks for fewer files (MODULE_FILES in tests.yml). Then the compiler's own theorem steps leave
+    none of the modules that AnTT checked, but for a few crates. In every other build, and wherever somebody reads them, all are
+    there."""
+    fewer = kept_proofs.FEWER_FILES
+    for mode in kept_proofs.COMPARED:
+        expected = set() if mode == "record" else LEAVE_NONE
+        if (found := theorems(f"--define=checked={mode}", fewer)) != expected:
+            sys.exit(f"error: in a branch's run with checked={mode} {found} leave no module files, not {expected}")
+    for options in ([], [fewer], ["--define=checked=off", fewer], ["--define=checked=record"], ["--define=checked=run"]):
+        if found := theorems(*options):
+            sys.exit(f"error: with {options or 'no option'} {found} leave no module files, which verdict.sh reads")
+    asked = [pinned.path("bazelisk"), "aquery", "--noshow_progress", "--output=text", "--include_file_write_contents", fewer]
+    script = subprocess.check_output([*asked, "--define=checked=run", f'mnemonic("FileWrite", {LARGE}.dev)'], cwd=RATTLE, text=True)
+    script = "\n".join(re.findall(r"^  FileWriteContents: \[(.*)\]$", script, re.MULTILINE))
+    script = base64.b64decode(script).decode() if re.fullmatch(r"[A-Za-z0-9+/=]+", script) else script
+    if "--trial" not in script or "no-module-files" in script:
+        sys.exit(f"error: the script {LARGE}.dev goes on from its module files, so it has to keep them: {script[:2000]}")
+    print(f"in a branch's run the theorem steps of {sorted(LEAVE_NONE)} leave no module files. In any other build all leave them")
 
 
 RULE = """
@@ -296,6 +336,7 @@ if __name__ == "__main__":
     check_shared()
     check_receipts()
     check_logic()
+    check_module_files()
     check_arrival()
     check_unread()
     if sys.platform == "linux":  # a Mac lacks the tools of checked.sh

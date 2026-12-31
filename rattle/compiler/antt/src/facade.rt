@@ -3,7 +3,7 @@
 // Changed by the Rattled project: what tells an operator's word from an argument, `describe`,
 // a model's binders, antt's own names and its build, kept definitions, a cache that can be emptied, how much memory the
 // process holds, libraries that are held back, files that don't parse, and two kept definitions that are the same.
-// A process can hold what its checks load.
+// A process can hold what its checks load. A check can leave no module's file.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or ends the process. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -493,6 +493,11 @@ unsafe extern "Rust" {
 
     #[rust_name = "Project::report_alone"]
     pub safe fn report_alone(project: &mut Project, library: &Path)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Project::leave_no_files"]
+    pub safe fn leave_no_files(project: &mut Project)
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 

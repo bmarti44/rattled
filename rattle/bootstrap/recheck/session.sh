@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: these steps came out of recheck.sh, and every recheck takes them. Each cache has to have
-# a file of a checked module.
+# a file of a checked module. One that says it has none is refused with the reason.
 
 # The steps of a session of AnTT. A recheck sources this. It has set $here, $root, $program, $output, $verdict, the
 # array caches, and $tree, which is $root or, for another target, what for-target.sh laid out.
@@ -11,6 +11,7 @@
 prepare() {
   [ -z "$(find "${caches[@]}" ! -type f ! -type d -print -quit)" ] || { echo "error: a cache has a link or a special file" >&2; exit 1; }
   for cache in "${caches[@]}"; do
+    [ ! -e "$cache/no-module-files" ] || { echo "error: the step that made $cache left no module files there, so there is nothing to check" >&2; exit 1; }
     [ -n "$(find "$cache" -name '*.oantt' -print -quit)" ] || { echo "error: $cache has no checked modules" >&2; exit 1; }
   done
   [ -z "${MIR:-}" ] || : "${LISTING:?}" "${RUN_UNDER?names what runs LISTING, and may be empty only for a faithful build}"
