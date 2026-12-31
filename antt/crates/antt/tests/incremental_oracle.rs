@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what a file reports before any edit is made once for each copy of a tree, not for each edit, and one in ten
+// times it is made again and compared.
 
 //! The incremental-checking oracle (cached versus fresh): whatever `antt check` reuses from its
 //! cache after an EDIT — today a whole module's checked artifact (docs/packaging.md §4.3a), later
@@ -104,7 +106,9 @@
 //! ANTT_ORACLE_N is the number of edits per kind and of random chains per tree (default 1 over
 //! lib/, 3 in the ignored test over the ports); ANTT_ORACLE_TREES picks that test's trees (cubical,
 //! collections, seplogic, native); ANTT_ORACLE_KINDS picks kinds by the names the table prints, a chain of
-//! two as `k1+k2#repetition`; ANTT_ORACLE_FILE keeps a test of every edit to the file whose path ends so. A
+//! two as `k1+k2#repetition`; ANTT_ORACLE_FILE keeps a test of every edit to the file whose path ends so. What a file
+//! by itself reports before any edit is kept for the next edit; ANTT_ORACLE_KEPT_EVERY says how often that is made again and has to be the
+//! same (default 10: at the first use and every tenth after it; 1: at every use). A
 //! failure prints the environment line that re-runs its scenario and every edit of it — kind,
 //! file, byte range, old and new text, in the order applied — so
 //! the edit can also be made by hand in the repository's copy of the file.
@@ -121,6 +125,7 @@ use antt_text::digest::HashedAsStored as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 // ------------------------------------------------------------------------------- plumbing
@@ -1294,6 +1299,11 @@ impl Ws {
                     .expect("spawning a thread");
             }
         });
+    }
+
+    /// Whether every file has the text with which it was copied.
+    fn is_as_copied(&self) -> bool {
+        self.files.iter().all(|(p, f)| read(p) == f.original)
     }
 
     /// Put every file back as it was copied. Only a file that an edit has changed is written: [`write`] goes through the library's whole folder
@@ -3766,6 +3776,30 @@ fn reuse_check(
     (nchanged, elaborated, messages)
 }
 
+/// How two runs of the same text differ, by all that [`reuse_check`] reads of the run before the edit, and by the files that they wrote.
+fn differs(kept: &RunSnap, made: &RunSnap) -> Option<String> {
+    let keys = |run: &RunSnap| run.keys().cloned().collect::<Vec<_>>();
+    if keys(kept) != keys(made) {
+        return Some(format!(
+            "other modules: {:?} and {:?}",
+            keys(kept),
+            keys(made)
+        ));
+    }
+    kept.iter().zip(made.values()).find_map(|((key, k), m)| {
+        let what = if k.text != m.text {
+            text_diff(&m.text, &k.text, "kept ")
+        } else if k.items != m.items {
+            item_diffs(&m.items, &k.items, "kept ").join("\n")
+        } else if k.artifact != m.artifact {
+            "its artifact has other bytes".to_string()
+        } else {
+            return None;
+        };
+        Some(format!("module {key}:\n{}", indent(&what)))
+    })
+}
+
 /// Whether a cache entry is an artifact rather than a source-only marker.
 fn is_artifact(entry: &[u8]) -> bool {
     !entry.starts_with(antt_elab::artifact::SOURCE_ONLY_MARK.as_bytes())
@@ -3857,6 +3891,11 @@ const ABOVE: &str = "(asked only for what stands above the edit) ";
 /// How many times leg (v) has held a module of the `incr` fixture's own library that does not stand above an edit to what it was before the edit: so that the leg cannot pass by
 /// finding every module above.
 static OUTSIDE_HELD: AtomicUsize = AtomicUsize::new(0);
+
+/// How many times what a file reported before any edit was taken as an earlier scenario had kept it ([`Bench::before_the_edit`]), and how many times it was made
+/// again and held to that.
+static KEPT_TAKEN: AtomicUsize = AtomicUsize::new(0);
+static KEPT_HELD: AtomicUsize = AtomicUsize::new(0);
 
 /// What a message on leg (vi) begins with, before [`UNASKED`]: its runs are of that kind too.
 const RECORD: &str = "(over the record of what was judged) ";
@@ -4033,6 +4072,9 @@ struct Bench {
     /// `cache0` as a run with `session_wanted` false leaves it: with a record of what was judged
     cache_with_record: PathBuf,
     reference: RunSnap,
+    /// What files by themselves reported in the tree as it was copied ([`Bench::before_the_edit`]), and how often one of these was used again.
+    unedited: BTreeMap<PathBuf, Rc<RunSnap>>,
+    used_again: usize,
     serial: usize,
     rows: Vec<Row>,
     failures: Vec<String>,
@@ -4091,6 +4133,8 @@ impl Bench {
             cache0,
             cache_with_record: PathBuf::new(),
             reference,
+            unedited: BTreeMap::new(),
+            used_again: 0,
             serial: 0,
             rows: Vec::new(),
             failures: Vec::new(),
@@ -4196,6 +4240,38 @@ impl Bench {
         let d = self.ws.scratch.join(format!("{label}-{}", self.serial));
         std::fs::create_dir_all(&d).unwrap_or_else(|e| panic!("{}: {e}", d.display()));
         d
+    }
+
+    /// What `file` by itself reports before the next edit, with its imports into an empty cache. In the tree as it was copied that is the same before
+    /// each edit, so it is made once and kept. Every so often it is made again, and a difference goes to `messages`. (Later in a chain another edit
+    /// is there already. Then nothing is kept or taken.)
+    fn before_the_edit(&mut self, file: &Path, messages: &mut Vec<String>) -> Rc<RunSnap> {
+        let as_copied = self.ws.is_as_copied();
+        let kept = (self.unedited.get(file).cloned()).filter(|_| as_copied);
+        if let Some(kept) = &kept {
+            let every = env_usize("ANTT_ORACLE_KEPT_EVERY", 10).max(1);
+            self.used_again += 1;
+            // (the first time too, so that no run uses one and compares none)
+            if self.used_again % every != 1 % every {
+                KEPT_TAKEN.fetch_add(1, Ordering::Relaxed);
+                return Rc::clone(kept);
+            }
+        }
+        let cache = self.dir("file-before");
+        let made = Rc::new(self.ws.run_file(file, Some(&cache)));
+        let _ = std::fs::remove_dir_all(&cache);
+        if let Some(kept) = kept {
+            KEPT_HELD.fetch_add(1, Ordering::Relaxed);
+            if let Some(how) = differs(&kept, &made) {
+                messages.push(format!(
+                    "(single-file check of {}) what it reported before any edit, as an earlier scenario kept it, is not what it reports now, with every file as it was copied: {how}",
+                    self.ws.rel(file)
+                ));
+            }
+        } else if as_copied {
+            self.unedited.insert(file.to_path_buf(), Rc::clone(&made));
+        }
+        made
     }
 
     /// Pick one edit of `kind` somewhere in the tree (files tried in random order), against
@@ -4337,12 +4413,10 @@ impl Bench {
             let last = i + 1 == kinds.len();
             // the single-file targets of the last edit, and each one's report BEFORE it (a
             // single-file session's own baseline)
-            let mut targets: Vec<(PathBuf, RunSnap)> = Vec::new();
+            let mut targets: Vec<(PathBuf, Rc<RunSnap>)> = Vec::new();
             if last {
                 for t in self.ws.file_targets(&edit.file, &mut rng) {
-                    let cb = self.dir("file-before");
-                    let fb = self.ws.run_file(&t, Some(&cb));
-                    let _ = std::fs::remove_dir_all(&cb);
+                    let fb = self.before_the_edit(&t, &mut c.messages);
                     targets.push((t, fb));
                 }
             }
@@ -4600,7 +4674,7 @@ impl Bench {
                     let tag = format!("{step}(single-file check of {}) ", self.ws.rel(t));
                     // the warm cache here is the DIRECTORY run's: another session shape
                     c.absorb(compare(&tag, &ff, &fw, true));
-                    // (`file_before` was taken just before this edit)
+                    // (`file_before` is of the text just before this edit)
                     // (a held text may hold a `use` line too: the fixture's module StandsUnder)
                     let cone_grew = matches!(kinds[i], Kind::UseLineAdded | Kind::HeldTextAdded);
                     let (_, _, f) = reuse_check(&tag, file_before, &ff, &fw, cone_grew);
@@ -5161,6 +5235,16 @@ fn a_child_that_comes_beside_another_thing_of_its_spelling_is_seen_over_the_cach
 #[test]
 fn incremental_oracle_every_edit_of_the_fixture() {
     every_edit_of(&INCR, "incremental_oracle_every_edit_of_the_fixture");
+    let (taken, held) = [&KEPT_TAKEN, &KEPT_HELD]
+        .map(|n| n.load(Ordering::Relaxed))
+        .into();
+    println!(
+        "INCREMENTAL-ORACLE: of the reports from before an edit {taken} were taken as kept, and {held} made again and compared"
+    );
+    assert!(
+        held > 0 || taken == 0,
+        "no report from before the edits was made a second time, so nothing says that those that were kept are right"
+    );
     assert!(
         OUTSIDE_HELD.load(Ordering::Relaxed) > 0,
         "leg (v) found every module above every edit, so it has held nothing"
