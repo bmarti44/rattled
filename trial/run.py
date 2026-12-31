@@ -5,10 +5,10 @@
 hands to AnTT. `try` only has Bazel read all of it, before anything takes long.
 
 First come a few small crates with nearly all controls, so that a mistake shows soon. The rest goes by worth, so that a run that
-has to stop early has shown the most: all crates with the first compiler, the pair with the same image, four theorems in full, the
-pair with another image, and the ordinary compiler, whose files the observer may not change. A theorem step ends right before AnTT
-begins, but for the crates that take a few seconds and the four. It stops at the first control that fails. trial/audit.py makes the
-comparison, and WORK keeps nothing that another job could take.
+has to stop early has shown the most: all crates with the first compiler, four of them in full, all with the compiler that has
+another typeck, those below the four with the one that has another pool, and last the ordinary compiler, whose files the observer
+may not change. A theorem step ends right before AnTT begins, but for the crates that take a few seconds and the four. It stops at
+the first control that fails. trial/audit.py makes the comparison, and WORK keeps nothing that another job could take.
 """
 
 import contextlib
@@ -26,13 +26,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import audit
-from audit import CRATES, FOUR, HEADER, LAYOUT, LIMITS, ORDER, STEPS, WEIGHTS
+from audit import AGAIN, AHEAD, BELOW, CRATES, FOUR, HEADER, LAYOUT, LIMITS, MINUTES, ORDER, REPEATS, SMALL, STEPS
 
 OUT = Path("times").resolve()
-MINUTES = LIMITS["minutes"]
-SMALL = [crate for crate, it in CRATES.items() if it.get("theorem", 0) < LIMITS["in_full_below_s"]]
-AHEAD = [ORDER, LAYOUT, *LIMITS["traced"]]
-AGAIN = [HEADER, ORDER, LAYOUT, *LIMITS["again"]]
 COMMON = [
     "--keep_going",
     "--define=checked=off",
@@ -52,17 +48,29 @@ COMMON = [
     "--curses=no",
     "--experimental_ui_max_stdouterr_bytes=33554432",
 ]
-# What each control changes in the first compiler's sources: a file, a text that it has once, and another one.
+NEW_FILE = """-- A file that no other names, but for the line that makes it a module.
+
+mod Added where
+from Prim.Native.String use String
+
+abbrev pub added : String
+added = ""
+"""
+# What each control changes in the first compiler's sources: a file, a text that it has once, and another one. Or a new file.
 EDITS = {
-    "clause": (ORDER, "src/graph.rt", "    ensures { result ≤ 128 }\n", "    ensures { result ≤ 129 }\n"),
+    "clause": (ORDER, ("src/graph.rt", "    ensures { result ≤ 128 }\n", "    ensures { result ≤ 129 }\n")),
     "option": (
         HEADER,
-        "BUILD.bazel",
-        '    name = "file_header",\n',
-        '    name = "file_header",\n    axioms = ["Prim.Axiom.lem"],\n',
+        ("BUILD.bazel", '    name = "file_header",\n', '    name = "file_header",\n    axioms = ["Prim.Axiom.lem"],\n'),
     ),
-    "proof": (HEADER, "proofs/Lib.antt", "\npub from ", "\n-- A changed text.\npub from "),
-    "logic": ("compiler/lemmas:", "src/Lists.antt", "\nabbrev pub zip : ", "\n-- A changed text.\nabbrev pub zip : "),
+    "file": (
+        HEADER,
+        ("specs/Lib.antt", "\npub mod Allows\n", "\npub mod Allows\npub mod Added\n"),
+        ("specs/Added.antt", None, NEW_FILE),
+    ),
+    "dependency": (HEADER, ("BUILD.bazel", "    deps = [\n", '    deps = [\n        "//compiler/base",\n')),
+    "proof": (HEADER, ("proofs/Lib.antt", "\npub from ", "\n-- A changed text.\npub from ")),
+    "logic": ("compiler/lemmas:", ("src/Lists.antt", "\nabbrev pub zip : ", "\n-- A changed text.\nabbrev pub zip : ")),
 }
 
 
@@ -95,9 +103,9 @@ class Arm:
             "--host_jvm_args=-Xmx2g",
         ]
 
-    def call(self, label, crates, steps=STEPS, *, handed="stop", whole=(), jobs=4, processors=10, minutes=None, options=(), **more):
+    def call(self, label, crates, steps=STEPS, *, handed="stop", whole=(), jobs=4, processors=10, options=(), **more):
         """Runs these steps, and returns what they said by crate and step."""
-        end = min(time.monotonic() + 60 * (minutes or MINUTES["control"]), self.trial.deadline)
+        end = self.trial.end_of(label)
         if end - time.monotonic() < 60:
             raise Over(f"no time for {label}")
         defines = {"handed": handed, "handed_whole": ",".join(whole)} | more
@@ -178,17 +186,19 @@ class Arm:
         folder = (self.tree / "bazel-bin").resolve() / package
         return [folder, sorted(folder.glob(f"{name}.{step}")) + sorted(folder.glob(f"{name}.{step}.*"))]
 
-    def forget(self, crates):
-        """Has these crates' contracts made again, by the same compiler from the same files."""
+    def forget(self, crates, steps=STEPS):
+        """Deletes what these steps wrote. So Bazel runs them again if it's asked for them. It would keep a step whose files are all
+        there."""
         for crate in crates:
-            _, found = self.outputs(crate, "contracts")
-            audit.need(found, f"{crate} has no contracts")
-            for path in found:
-                if path.is_dir():
-                    subprocess.run(["chmod", "-R", "u+w", str(path)], check=True)
-                    shutil.rmtree(path)
-                else:
-                    path.unlink()
+            for step in steps:
+                _, found = self.outputs(crate, step)
+                audit.need(found or step != "contracts", f"{crate} has no contracts")
+                for path in found:
+                    if path.is_dir():
+                        subprocess.run(["chmod", "-R", "u+w", str(path)], check=True)
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink()
 
     def manifest(self, label, crates):
         """The hashes of all files that these crates' steps wrote."""
@@ -204,18 +214,26 @@ class Arm:
         with gzip.open(OUT / "files" / f"{label}.json.gz", "wt") as stream:
             json.dump(sums, stream)
         print(label, len(sums), "files", flush=True)
+        return sums
 
     @contextlib.contextmanager
     def edited(self, name):
-        crate, file, old, new = EDITS[name]
-        path = self.tree / crate.partition(":")[0] / file
-        text = path.read_text()
-        audit.need(text.count(old) == 1, f"{path} has another text")
-        path.write_text(text.replace(old, new))
+        crate, *edits = EDITS[name]
+        before = {}
         try:
+            for file, old, new in edits:
+                path = self.tree / crate.partition(":")[0] / file
+                text = path.read_text() if path.exists() else None
+                audit.need(text is None if old is None else text and text.count(old) == 1, f"{path} isn't as expected")
+                before[path] = text
+                path.write_text(new if old is None else text.replace(old, new))
             yield
         finally:
-            path.write_text(text)
+            for path, text in before.items():
+                if text is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_text(text)
 
     def drop(self):
         """Its files are compared, so the next compiler gets the room."""
@@ -227,79 +245,96 @@ class Arm:
 
 class Trial:
     def __init__(self, work):
-        self.work, self.calls, self.deadline = work, {}, time.monotonic() + 60 * MINUTES["all"]
-        self.arms = {name: Arm(self, name, work / name / "rattle") for name in ("base", "typeck", "facade")}
+        self.work, self.calls, self.began = work, {}, time.monotonic()
+        self.arms = {name: Arm(self, name, work / name / "rattle") for name in ("base", *audit.PAIRS)}
+        self.first, self.files = {}, {}  # what the first compiler's steps said, and the hashes of what they wrote
 
-    def passes(self, name, its):
+    def end_of(self, label):
+        """When a call has to be over. It may use what the earlier ones have left, and never the minutes of a later one."""
+        if label not in MINUTES:
+            return time.monotonic() + 60 * LIMITS["minutes_to_try"]
+        labels = list(MINUTES)
+        return self.began + 60 * (LIMITS["minutes_in_all"] - sum(MINUTES[it] for it in labels[labels.index(label) + 1 :]))
+
+    def passes(self, name, its, now=False):
+        """Ends the run if a control has failed, and one of the first ones also if a step is missing. Later the run goes on without,
+        and the report says so."""
         note(f"control-{name}", its)
-        if not its or not all(it["ok"] for it in its.values()):
+        lacks = audit.lacks_steps(its)
+        if audit.has_failed(its) or (now and lacks):
             raise Over(f"the control {name} failed")
-        print("control", name, "passed", flush=True)
+        print("control", name, "isn't complete" if lacks else "passed", flush=True)
 
-    def ahead(self, base):
-        """A few crates, and the controls that need no others. The same compiler twice has to hand over the same. A changed limit,
-        clause, option or proof has to give another sum."""
-        ahead = base.call("ahead", AHEAD, whole=SMALL, minutes=MINUTES["ahead"])
-        silent = [f"{crate} {step}" for crate in AHEAD for step in STEPS[:2] if not ahead.get((crate, step), {}).get("handed")]
+    def controlled(self, name, crates, steps=STEPS[:2], now=True, **more):
+        """A control with its edit, if it has one. The sums have to be other ones, where the edit has to show."""
+        base = self.arms["base"]
+        with base.edited(name) if name in EDITS else contextlib.nullcontext():
+            its = base.call(name, crates, steps, **more)
+        self.passes(name, audit.control(name, self.first, its), now)
+
+    def twice(self, name, crates, steps_twice, files, now=False):
+        """The same compiler does these crates again, from the same files."""
+        base = self.arms["base"]
+        base.forget(crates)
+        its = base.call(name, crates, whole=SMALL)
+        self.passes(name, audit.repeated(self.first, its, steps_twice, files, base.manifest(name, crates)), now)
+
+    def ahead(self):
+        """A few crates, and the controls that need no others."""
+        base = self.arms["base"]
+        self.first |= base.call("ahead", AHEAD, whole=SMALL)
+        silent = sorted(" ".join(key) for key in audit.expected(AHEAD) if not self.first.get(key, {}).get("handed"))
         if silent or self.calls["ahead"]["problems"]:
             raise Over("the first steps don't say what they should. Silent: " + (", ".join(silent) or "none"))
-        base.forget(AHEAD)
-        self.passes("ahead-again", audit.repeated(ahead, base.call("ahead-again", AHEAD, ("contracts", "theorem"))))
-        self.passes(
-            "limit",
-            audit.control("limit", ahead, base.call("limit", [HEADER, LAYOUT], ("theorem",), handed_steps=LIMITS["other_steps"])),
-        )
-        for name, crates in (("clause", [ORDER, LAYOUT]), ("option", [HEADER]), ("proof", [HEADER])):
-            with base.edited(name):
-                self.passes(name, audit.control(name, ahead, base.call(name, crates, ("contracts", "theorem"))))
-        return ahead
+        files = base.manifest("ahead", AHEAD)
+        self.twice("ahead-again", AHEAD, REPEATS["ahead-again"], files, now=True)
+        self.controlled("limit", [HEADER, LAYOUT], ("theorem",), handed_steps=LIMITS["other_steps"])
+        self.controlled("clause", [ORDER, LAYOUT])
+        for name in ("option", "file", "dependency", "proof"):
+            self.controlled(name, [HEADER])
+
+    def pair(self, name, crates):
+        """Another compiler, which proves its own sources. Then the first does some of these crates again: see audit.to_do_again."""
+        arm = self.arms[name]
+        its = arm.call(name, crates, whole=SMALL)
+        files = arm.manifest(name, crates)
+        arm.drop()
+        again = audit.to_do_again(name, audit.compare(self.first, its, self.files, files))
+        if not again:
+            return
+        # Of a crate that isn't on the list nobody but those that need it asks for more than the contracts.
+        twice, label = audit.expected(again), f"{name}-again"
+        self.twice(label, again, twice, self.files)
 
     def run(self):
-        base, typeck, facade = self.arms.values()
-        first = self.ahead(base)
-        first |= base.call("base", list(CRATES), whole=SMALL, minutes=MINUTES["base"])
-        base.manifest("base", CRATES)
-        # Larger crates twice too, and with fewer threads.
-        base.forget(AGAIN)
-        self.passes("again", audit.repeated(first, base.call("again", AGAIN, ("contracts", "theorem"))))
-        self.passes("threads", audit.repeated(first, base.call("threads", AGAIN, ("theorem",), handed_threads=2)))
-
-        second = typeck.call("typeck", list(CRATES), whole=SMALL, minutes=MINUTES["typeck"])
-        typeck.manifest("typeck", CRATES)
-        typeck.drop()
-        # Where the two differ, the first compiler does it again. Otherwise chance could look like the change.
-        other = {crate for (crate, step), it in second.items() if (crate, step) in first and audit.differs(first[crate, step], it)}
-        other = sorted(other, key=lambda crate: -CRATES[crate].get("theorem", 0))[: LIMITS["most_done_again"]]
-        if other:
-            base.forget(other)
-            self.passes(
-                "changed-again",
-                audit.repeated(first, base.call("changed-again", other, ("contracts", "theorem"), minutes=MINUTES["again"])),
-            )
-
-        full = {}
+        base = self.arms["base"]
+        self.ahead()
+        # The four come next, in full and so with all that a stopped one says.
+        others = [crate for crate in CRATES if crate not in FOUR]
+        self.first = base.call("base", others, whole=SMALL) | self.first
         for crate in FOUR:
             # Alone on the machine, as a build runs a large theorem.
             name = "full-" + crate.partition(":")[2]
-            full |= base.call(name, [crate], ("typing",), handed="show", jobs=1, processors=4, minutes=MINUTES["full"])
-        if full:
-            self.passes("in-full", audit.repeated(first, full))
-        base.manifest("full", FOUR)
+            self.first |= base.call(name, [crate], ("typing",), handed="show", jobs=1, processors=4)
+        self.files = base.manifest("base", CRATES)
+        # No other step reads these, and the next compiler needs the room.
+        base.forget(CRATES, STEPS[1:])
+        # Larger crates twice too. And with fewer threads, where all stop: so those that ran in full have to say the same.
+        self.twice("again", AGAIN, REPEATS["again"], self.files)
+        its = base.call("threads", AGAIN, ("theorem",), handed_threads=2)
+        self.passes("threads", audit.repeated(self.first, its, REPEATS["threads"]))
+
+        self.pair("typeck", list(CRATES))
         base.call("traced", LIMITS["traced"], handed="show", handed_traced=",".join(LIMITS["traced"]))
         self.traces(base)
-        with base.edited("logic"):
-            self.passes("logic", audit.control("logic", first, base.call("logic", [HEADER], ("contracts", "theorem"))))
+        self.pair("pool", BELOW)
+        self.controlled("logic", [HEADER], now=False)
         base.drop()
 
-        below = WEIGHTS["below_the_four"]
-        facade.call("facade", below, whole=SMALL, minutes=MINUTES["facade"])
-        facade.manifest("facade", below)
-        facade.drop()
-
         # The ordinary compiler has no observer. It proves the same sources by the same rules.
-        shutil.copy2("rattle/build/rattle", facade.tree / "build/rattle")
-        plain = Arm(self, "plain", facade.tree)
-        plain.call("plain", LIMITS["plain"], handed="off", minutes=MINUTES["plain"])
+        shutil.copy2("rattle/build/rattle", base.tree / "build/rattle")
+        plain = Arm(self, "plain", base.tree)
+        plain.call("plain", LIMITS["plain"], handed="off")
         plain.manifest("plain", LIMITS["plain"])
         plain.drop()
 
@@ -311,7 +346,7 @@ class Trial:
             ("try-show", "show", {"handed_traced": ",".join(LIMITS["traced"])}),
             ("try-off", "off", {}),
         ):
-            base.call(label, list(CRATES), handed=handed, whole=SMALL, options=["--nobuild"], minutes=MINUTES["try"], **more)
+            base.call(label, list(CRATES), handed=handed, whole=SMALL, options=["--nobuild"], **more)
             audit.need(self.calls[label]["code"] == 0, f"Bazel can't read the rules, see logs/{label}.log")
 
     def traces(self, base):

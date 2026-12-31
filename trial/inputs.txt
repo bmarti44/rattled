@@ -46,7 +46,11 @@ options     All other fields of `CheckOptions`: the switches, the axioms that ma
 
 after         What the facade reads once AnTT has answered (`finish`, check.rs): the axioms that are let through, what is held back,
               reported alone, computed and described, the handles for messages, bounds, records and what is passed on. Who keeps
-              only AnTT's answer and does this work again doesn't need them. Who keeps the step's result does.
+              AnTT's own files and does this work again doesn't need them. Who keeps what the facade returns does. So the report
+              has two shares: equal input, and equal input with the same here.
+bytes, terms  How many bytes went into each part, with those of the files that it stands for. And how many the terms of the
+              generated modules have, for which only each module's own sum is in the part. So this is about how large a file with
+              the question would be. Without the files nearly all of it are the tables, which AnTT reads only for messages.
 places        Threads, folders, the end of the stack. These may differ without another result.
 environment   The names of the process's variables, never what they hold. Of AnTT's variables the compiler's image reads only
               ANTT_CACHE_DEBUG, for messages. The facade reads only RATTLED_PROOF_TIMES. The report fails a step that has an ANTT_
@@ -58,17 +62,19 @@ environment   The names of the process's variables, never what they hold. Of AnT
 
  1. The code between the facade's own terms and AnTT's. A generated module is in the sum by its identity. AnTT gets its terms from
     `fill` in library.rs, through replay.rs and replay/, term.rs, packed.rs, module.rs, pieces.rs and pieces/, handles.rs, and an
-    interface through interface.rs. An edit there can hand over other terms under the same sum. The three compilers here have the
-    same files. A key needs these files' hash, or a SHA-256 of what `fill` really calls.
+    interface through interface.rs. An edit there can hand over other terms under the same sum. The three compilers here have one
+    image, so this trial says nothing of such an edit. By the review a key takes the bytes of the whole image for that.
  2. AnTT itself, beyond what its name says. The hash of sources and settings has neither `lto` nor `codegen-units`, and neither
-    antt-native nor the facade, which the image holds too. So far the build ID stands for all that. Here all images have
-    the ordinary one's build ID, by hand. Otherwise no image would take another's files, and the pair would say nothing.
+    antt-native nor the facade, which the image holds too. So far the build ID stands for all that. Here the image with the
+    observer has the ordinary one's build ID, by hand, so that the files of both can be compared.
  3. What AnTT finds out about the machine: /proc/self/{limits,status,statm,cgroup}, /proc/meminfo, /sys/fs/cgroup, the clock. By
     these it chooses how much it does at once and when it rests. That the answer doesn't go by them is AnTT's promise, with
     exceptions (antt/docs/parallelism.md, "The exceptions" and "Known edges"). The control `threads` compares sums, not results.
     The same goes for what AnTT keeps for the whole process: the limits that it found, and how many heaps the second kernel has
     open, by which each gets its address space (antt/kernels/proved/src/share.rs). The host sets neither. Beyond these a release
     build keeps only its own name and whether an overflow panics in it. The rest of such state is for tests or for debug builds.
+    Under any limit on the address space, literals get a 32nd of their room (antt-terms/src/syntax.rs:446). That can only turn a
+    yes into a limit. All steps here run under the same limits.
  4. A function among the options is compared by what it says of the names in the sum. AnTT could ask it about a name of its own.
  5. A file that changes after the observer has read it. Within Bazel's sandbox nobody else writes there.
  6. Whatever AnTT opens that nobody thought of. For nine steps of three small crates a trace of the system calls shows each path
@@ -80,18 +86,22 @@ environment   The names of the process's variables, never what they hold. Of AnT
 ------------------------------------
 
  1. Typing of the crates whose theorem stops, but for the four.
- 2. The two programs compiler/cli/verified and compiler/cli/bootstrap, the crate table_listings, the theorems of tests, examples
-    and tools (a fifth of all theorem time) and all verdicts.
+ 2. The two programs compiler/cli/verified and compiler/cli/bootstrap, the theorems of tests, examples and tools (a fifth of all
+    theorem time) and all verdicts. Of the crate table_listings only the contracts, since others need them.
  3. A second question to AnTT in one theorem, for machine code (theorem/assembly.rt of the prover). A step that stops shows only the
     first. No crate of the library or the compiler has an `asm fn`, so this is only about examples and tests.
- 4. An image with a larger change. These two differ in check/held.rs and check/held/folders.rs only, which no step of Bazel's runs.
-    So this pair shows that nothing of the image itself gets into the sum, and that under one build ID both write the same files. An
-    edit of what the facade does before the hand-over is another matter, and so is one of AnTT.
+ 4. Another image. An edit of what the facade does before the hand-over is another matter than one of the compiler, and so is one
+    of AnTT.
+ 5. Whether the parts `prover` and `own cache` count. No control changes them, and the report says so. On a Mac `own cache` did,
+    when an earlier run's files were still there.
 
 
 5. What the numbers can't show
 ------------------------------
 
-Equal input and a kept answer are two things. ROADMAP.md, "Rules for reuse", has two rules: with the same input a kept proof is the
-same result, and where an input has changed it's only a suggestion that the kernels check again. Another compiler is an input of
-the step, and not one of AnTT's. Which rule holds then is for the review and the owner.
+The owner has decided on 2026-12-31: if AnTT is the same and gets exactly the same input, the kept answer is taken, whatever
+compiler asked, and the kernels don't check it again. ROADMAP.md, "Rules for reuse", gets that with the key, once it is reviewed.
+
+So the most important result here is no share. It is whether a sum ever misses an input, and whether the same input ever gives
+another answer. This trial can refute either, and it can't prove one: it has 219 crates, two changes of the compiler and one kind of
+machine. What a key rests on is the way it's built: AnTT as a step of its own that has nothing but the files that the key names.

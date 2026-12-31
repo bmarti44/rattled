@@ -9,9 +9,10 @@ unset RUN_UNDER ANTT_CACHE_DIR RATTLED_PROOF_TIMES RATTLED_GENERATION_TIMES RATT
 unset MAX_TYPE_DEPTH SEARCH_DEPTH MAX_MACRO_DEPTH PROCESS_MEMORY JOBS
 [[ $# == 1 && ${GITHUB_REPOSITORY:?} == bmarti44/rattled && ${GITHUB_EVENT_NAME:?} == workflow_dispatch ]]
 [[ $(uname -sm) == 'Linux x86_64' && $(nproc) == 4 && ${GITHUB_SHA:?} == "$(git rev-parse HEAD)" ]]
+# The trial's own commits, one after the other on its parent, change only these files.
 parent=$(<trial/parent)
-[[ $parent =~ ^[a-f0-9]{40}$ && $(git show -s --format=%P HEAD) == "$parent" ]]
-diff -u <(printf '%s\n' .github/workflows/diff.yml trial/{audit.py,bazel.patch,compilers.sh,earlier-facade.patch,earlier-typeck.patch,handed.patch,inputs.txt,job.sh,limits.json,parent,run.py,test_audit.py,tools.py,weights.json}) \
+[[ $parent =~ ^[a-f0-9]{40}$ && $(git rev-parse HEAD~2) == "$parent" && $(git rev-list --count --min-parents=2 "$parent..HEAD") == 0 ]]
+diff -u <(printf '%s\n' .github/workflows/diff.yml trial/{audit.py,bazel.patch,compilers.sh,earlier-pool.patch,earlier-typeck.patch,handed.patch,inputs.txt,job.sh,known.json,limits.json,parent,run.py,test_audit.py,tools.py,weights.json}) \
     <(git diff --name-only --no-renames "$parent" HEAD)
 git diff --exit-code --quiet HEAD --
 out=$PWD/times
@@ -22,7 +23,7 @@ if [[ $1 == check ]]; then
     python3 -EsB trial/test_audit.py
     for patch in trial/*.patch; do git apply --check --whitespace=error-all "$patch"; done
     mkdir "$out"
-    git rev-parse HEAD HEAD^ HEAD:rattle HEAD:antt HEAD:x86-model HEAD:tools/ci > "$out/inputs"
+    git rev-parse HEAD "$parent" HEAD:rattle HEAD:antt HEAD:x86-model HEAD:tools/ci > "$out/inputs"
     sha256sum trial/* .github/workflows/diff.yml tools/ci/{get-compiler,compiler-inputs,earlier.py} > "$out/scripts.sha256"
     exit
 fi

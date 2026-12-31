@@ -1,0 +1,135 @@
+{
+ "what": [
+  "Whether two full runs of ours, one without and one with the change of a pair, wrote the same file in a step on x86-64. A file counts without its first line, which names the compiler. From the lists of outputs that each job of a full run keeps.",
+  "`among` says which crates the lists are for. In each step of those that isn't in a list the files were the same. `unknown`: one of the runs hasn't kept the file, or it says only that the step passed.",
+  "`shares`: how much of the time, by weights.json, belongs to steps with the same files, at least and at most. A crate with other contracts has another theorem in any case."
+ ],
+ "typeck": {
+  "runs": [
+   "52761602609 of 95be4952a0",
+   "52768169404 of bc23c88073"
+  ],
+  "among": "all",
+  "shares": {
+   "all": {
+    "contracts": [
+     0.987,
+     0.987
+    ],
+    "theorem": [
+     0.801,
+     0.957
+    ],
+    "typing": [
+     0.825,
+     0.968
+    ]
+   }
+  },
+  "other": [
+   "compiler/cli/source-hash:compiler_source contracts",
+   "compiler/cli/source-hash:compiler_source theorem",
+   "compiler/cli/source-hash:compiler_source typing",
+   "compiler/cli:cli contracts",
+   "compiler/cli:cli theorem",
+   "compiler/cli:cli typing",
+   "compiler/typeck:typeck theorem",
+   "compiler/typeck:typeck typing"
+  ],
+  "unknown": [
+   "compiler/backend/passes/atomics/pass:plain_atomics theorem",
+   "compiler/backend/passes/optimize:mir_optimizer theorem",
+   "compiler/backend/refinement/assembly:assembly_theory theorem",
+   "compiler/cli/plain:plain_executable theorem",
+   "compiler/cli/plain:plain_executable typing",
+   "compiler/proving/proof-terms:proof_terms theorem",
+   "compiler/proving/prover:prover theorem",
+   "library/access:access typing",
+   "library/alloc:alloc typing",
+   "library/core:core typing",
+   "library/global:global typing",
+   "library/heap:heap typing",
+   "library/os:os typing",
+   "library/std:std typing"
+  ]
+ },
+ "pool": {
+  "runs": [
+   "52665719454 of 280758e1fe",
+   "52674154605 of e11f6843b9"
+  ],
+  "among": "below_the_four",
+  "shares": {
+   "all": {
+    "contracts": [
+     0.34,
+     0.34
+    ],
+    "theorem": [
+     0.277,
+     0.306
+    ],
+    "typing": [
+     0.207,
+     0.343
+    ]
+   },
+   "below_the_four": {
+    "contracts": [
+     0.876,
+     0.876
+    ],
+    "theorem": [
+     0.641,
+     0.68
+    ],
+    "typing": [
+     0.353,
+     0.752
+    ]
+   }
+  },
+  "other": [
+   "compiler/backend/abi/ffi/foreign:foreign contracts",
+   "compiler/backend/abi/ffi/foreign:foreign theorem",
+   "compiler/backend/abi/ffi/foreign:foreign typing",
+   "compiler/lower/order:field_order contracts",
+   "compiler/lower/order:field_order theorem",
+   "compiler/lower/order:field_order typing",
+   "compiler/pool/parallel:parallel contracts",
+   "compiler/pool/parallel:parallel theorem",
+   "compiler/pool/parallel:parallel typing",
+   "compiler/pool:pool contracts",
+   "compiler/pool:pool theorem",
+   "compiler/pool:pool typing",
+   "compiler/resolve:resolve contracts",
+   "compiler/resolve:resolve theorem",
+   "compiler/resolve:resolve typing",
+   "compiler/traits:traits contracts",
+   "compiler/traits:traits theorem",
+   "compiler/traits:traits typing",
+   "compiler/types:types contracts",
+   "compiler/types:types theorem",
+   "compiler/types:types typing"
+  ],
+  "unknown": [
+   "compiler/backend/codegen/optimizing/ir/equation_func:equation_func theorem",
+   "compiler/backend/codegen/optimizing/ir/low_func:low_func theorem",
+   "compiler/backend/codegen/optimizing/ir/mid_flow:mid_flow theorem",
+   "compiler/backend/codegen/optimizing/ir/mid_func:mid_func theorem",
+   "compiler/backend/codegen/optimizing/ir/mid_pairs:mid_pairs theorem",
+   "compiler/backend/codegen/optimizing/passes/check_rename:check_rename theorem",
+   "compiler/backend/codegen/optimizing/passes/check_reshape:check_reshape theorem",
+   "compiler/backend/codegen/optimizing/passes/expand:expand theorem",
+   "compiler/backend/codegen/optimizing/passes/loops:loops theorem",
+   "compiler/backend/codegen/optimizing/passes/select_base:select_base theorem",
+   "library/access:access typing",
+   "library/alloc:alloc typing",
+   "library/core:core typing",
+   "library/global:global typing",
+   "library/heap:heap typing",
+   "library/os:os typing",
+   "library/std:std typing"
+  ]
+ }
+}

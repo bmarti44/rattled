@@ -63,10 +63,10 @@ index 5ba0da6..1a38cb6 100644
          }
 diff --git a/rattle/compiler/antt-facade/src/check/handed.rs b/rattle/compiler/antt-facade/src/check/handed.rs
 new file mode 100644
-index 0000000..0db70e4
+index 0000000..fed9b4c
 --- /dev/null
 +++ b/rattle/compiler/antt-facade/src/check/handed.rs
-@@ -0,0 +1,729 @@
+@@ -0,0 +1,767 @@
 +// By the Rattled project.
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -86,6 +86,8 @@ index 0000000..0db70e4
 +use std::sync::Mutex;
 +use std::sync::OnceLock;
 +use std::sync::PoisonError;
++use std::sync::atomic::AtomicU64;
++use std::sync::atomic::Ordering::Relaxed;
 +
 +use antt_elab::artifact::ItemEncoder;
 +use antt_elab::artifact::kernel_id;
@@ -194,6 +196,39 @@ index 0000000..0db70e4
 +    [FIRST.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64, 0]
 +}
 +
++/// How many bytes have gone into sums so far, with those of the files that are summed up by themselves.
++static BYTES: AtomicU64 = AtomicU64::new(0);
++/// How many the terms of the generated modules have, for which only a module's own sum is here.
++static TERMS: AtomicU64 = AtomicU64::new(0);
++
++fn counted(more: usize) {
++    BYTES.fetch_add(more as u64, Relaxed);
++}
++
++pub(crate) fn stands_for_terms(of: usize) {
++    TERMS.fetch_add(of as u64, Relaxed);
++}
++
++/// The parts by their names, and how many bytes went into each since the one before it.
++struct Parts {
++    sums: Vec<(&'static str, String)>,
++    bytes: Vec<(&'static str, u64)>,
++    so_far: u64,
++}
++
++impl Parts {
++    fn new() -> Parts {
++        Parts { sums: Vec::new(), bytes: Vec::new(), so_far: BYTES.load(Relaxed) }
++    }
++
++    fn add(&mut self, name: &'static str, sum: String) {
++        let so_far = BYTES.load(Relaxed);
++        self.sums.push((name, sum));
++        self.bytes.push((name, so_far - self.so_far));
++        self.so_far = so_far;
++    }
++}
++
 +/// A SHA-256 of fields, each with its length before it. So two different lists of fields never give the same bytes.
 +pub(crate) struct Sum(Sha256);
 +
@@ -204,6 +239,7 @@ index 0000000..0db70e4
 +
 +    pub(crate) fn bytes(&mut self, it: &[u8]) -> &mut Sum {
 +        self.0.bytes(it);
++        counted(8 + it.len());
 +        self
 +    }
 +
@@ -213,6 +249,7 @@ index 0000000..0db70e4
 +
 +    pub(crate) fn number(&mut self, it: u64) -> &mut Sum {
 +        self.0.u64(it);
++        counted(8);
 +        self
 +    }
 +
@@ -266,18 +303,19 @@ index 0000000..0db70e4
 +    reached("handed");
 +    change_a_limit(options);
 +
-+    let (mut parts, mut names) = (Vec::new(), BTreeSet::from([BUILT_IN.to_string()]));
++    let (mut parts, mut names) = (Parts::new(), BTreeSet::from([BUILT_IN.to_string()]));
++    let terms = TERMS.load(Relaxed);
 +    names.extend(roots.iter().cloned());
 +
-+    parts.push(("prover", sum_of(|sum| _ = sum.text(kernel_id()).text(HOST))));
-+    parts.push(("roots", sum_of(|sum| _ = sum.list(roots))));
-+    parts.push(("layout", layout(resolver)));
++    parts.add("prover", sum_of(|sum| _ = sum.text(kernel_id()).text(HOST)));
++    parts.add("roots", sum_of(|sum| _ = sum.list(roots)));
++    parts.add("layout", layout(resolver));
 +    let (logic, folders) = logic(run, &mut names);
-+    parts.push(("logic", logic));
++    parts.add("logic", logic);
 +    let (libraries, each_library) = libraries(attempt, &mut names);
-+    parts.push(("libraries", libraries));
-+    let below = taken_apart(options, run.threads, &mut names);
-+    parts.extend(below.parts);
++    parts.add("libraries", libraries);
++    let (caches, interfaces) = taken_apart(options, run.threads, &mut names, &mut parts);
++    let Parts { sums: parts, bytes, so_far: _ } = parts;
 +
 +    let sum = sum_of(|sum| {
 +        for (name, it) in &parts {
@@ -294,8 +332,9 @@ index 0000000..0db70e4
 +    line.number("check", state.checks as u64).number("attempt", run.attempts.len() as u64).number("handed", state.handed as u64);
 +    line.text("leaves", leaves(&attempt.leaves).0).text("sum", &sum);
 +    line.pairs("parts", &parts).pairs("after", &after);
++    line.numbers("bytes", &bytes).number("terms", TERMS.load(Relaxed) - terms);
 +    line.text("prover", &kernel_id());
-+    line.rows("libraries", &each_library).rows("folders", &folders).rows("caches", &below.caches).rows("interfaces", &below.interfaces);
++    line.rows("libraries", &each_library).rows("folders", &folders).rows("caches", &caches).rows("interfaces", &interfaces);
 +    line.pairs("places", &places(run, options)).texts("environment", &environment());
 +    line.times(&state.times);
 +    say("handed-v1", line);
@@ -404,14 +443,14 @@ index 0000000..0db70e4
 +    })
 +}
 +
-+struct Apart {
-+    parts: Vec<(&'static str, String)>,
-+    caches: Vec<Vec<String>>,
-+    interfaces: Vec<Vec<String>>,
-+}
-+
-+/// The options, and what they lead to: the limits, the folders of checked files, the interfaces and the tables.
-+fn taken_apart(options: &CheckOptions, threads: usize, names: &mut BTreeSet<String>) -> Apart {
++/// The options, and what they lead to: the limits, the folders of checked files, the interfaces and the tables. Gives a row for
++/// each folder and for each interface.
++fn taken_apart(
++    options: &CheckOptions,
++    threads: usize,
++    names: &mut BTreeSet<String>,
++    parts: &mut Parts,
++) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
 +    let CheckOptions {
 +        record_info,
 +        for_a_report,
@@ -457,11 +496,11 @@ index 0000000..0db70e4
 +    }
 +
 +    let Limits { max_bytes, stack, max_steps, arena } = limits;
-+    let the_limits = sum_of(|sum| {
++    parts.add("limits", sum_of(|sum| {
 +        sum.number(*max_bytes).text(size_of(stack)).number(*max_steps).says(arena.is_some());
 +        // Without one AnTT chooses it by the process's limit on its address space.
 +        sum.text(format!("{:?}", limits.arena_capacity()));
-+    });
++    }));
 +
 +    let (mut below, mut caches, mut archives) = (Sum::new(), Vec::new(), Vec::new());
 +    below.number(cache_below.len() as u64);
@@ -474,17 +513,18 @@ index 0000000..0db70e4
 +        below.text(own);
 +        if archive.is_some() { archives.push(row) } else { caches.push(row) }
 +    }
++    parts.add("below", below.end());
 +
-+    let own_cache = sum_of(|sum| {
++    parts.add("own cache", sum_of(|sum| {
 +        sum.says(cache.is_some());
 +        if let Some(Cache { dir, threads: saved_beside }) = cache {
 +            let (own, row) = folder(dir, threads);
 +            sum.number(*saved_beside as u64).text(own);
 +            caches.push(row);
 +        }
-+    });
++    }));
 +
-+    let tables = sum_of(|sum| {
++    parts.add("tables", sum_of(|sum| {
 +        sum.number(passes.len() as u64);
 +        for table in passes {
 +            match table {
@@ -492,17 +532,17 @@ index 0000000..0db70e4
 +                passes::Table::InAFile(..) => cannot("a table in a file"),
 +            }
 +        }
-+    });
++    }));
 +
-+    let carried = sum_of(|sum| {
++    parts.add("carry", sum_of(|sum| {
 +        sum.says(carry.is_some());
 +        if let Some(Own { modules, under, shows, shows_if_filed, interface, everywhere, hands_back }) = carry {
 +            sum.list(modules).list(under).list(shows).list(shows_if_filed);
 +            sum.says(*interface).list(everywhere).says(*hands_back);
 +        }
-+    });
++    }));
 +
-+    let others = sum_of(|sum| {
++    parts.add("options", sum_of(|sum| {
 +        for it in [record_info, for_a_report, implicits_shown, no_advice, computed_types, allow_holes, session_wanted, by_statement, tells_what_came] {
 +            sum.says(*it);
 +        }
@@ -539,17 +579,8 @@ index 0000000..0db70e4
 +            sum.text(name);
 +            says.into_iter().for_each(|it| _ = sum.says(it));
 +        }
-+    });
-+
-+    let parts = vec![
-+        ("limits", the_limits),
-+        ("below", below.end()),
-+        ("own cache", own_cache),
-+        ("tables", tables),
-+        ("carry", carried),
-+        ("options", others),
-+    ];
-+    Apart { parts, caches, interfaces: archives }
++    }));
++    (caches, archives)
 +}
 +
 +/// Of a budget all but the address where the stack ends and the thread that it is for.
@@ -573,6 +604,7 @@ index 0000000..0db70e4
 +            sum.text(name).number(length);
 +            while let Some(read @ 1..) = part.read(&mut block).ok() {
 +                sum.0.update(&block[..read]);
++                counted(read);
 +                left = left.saturating_sub(read as u64);
 +            }
 +            if left != 0 {
@@ -609,10 +641,11 @@ index 0000000..0db70e4
 +    }
 +    files.sort();
 +
-+    let length = std::sync::atomic::AtomicUsize::new(0);
++    let length = AtomicU64::new(0);
 +    threads::for_each(files.iter_mut().filter(|it| !it.0.ends_with('/')), threads.min(8), |(_, path, own)| {
 +        let bytes = std::fs::read(path).unwrap_or_else(|_| cannot(FAILED));
-+        length.fetch_add(bytes.len(), std::sync::atomic::Ordering::Relaxed);
++        length.fetch_add(bytes.len() as u64, Relaxed);
++        counted(bytes.len());
 +        *own = Sha256::digest(&bytes).to_hex();
 +    });
 +    let sum = sum_of(|sum| {
@@ -791,6 +824,11 @@ index 0000000..0db70e4
 +        self.field(name, format!("{{{}}}", all.join(", ")))
 +    }
 +
++    fn numbers(&mut self, name: &str, all: &[(&'static str, u64)]) -> &mut Json {
++        let all = Vec::from_iter(all.iter().map(|(name, it)| format!("{}: {it}", quoted(name))));
++        self.field(name, format!("{{{}}}", all.join(", ")))
++    }
++
 +    fn times(&mut self, all: &[(&'static str, [u64; 2])]) -> &mut Json {
 +        let all = Vec::from_iter(all.iter().map(|(name, [clock, used])| format!("[{}, {clock}, {used}]", quoted(name))));
 +        self.field("times", format!("[{}]", all.join(", ")))
@@ -844,7 +882,7 @@ index 86027cb..5b213b4 100644
      pub(crate) fn number(&mut self, module: &mut Module) {
          let (mut moved, path) = (BTreeMap::<u32, Vec<u32>>::new(), &module.path);
 diff --git a/rattle/compiler/antt-facade/src/library.rs b/rattle/compiler/antt-facade/src/library.rs
-index 65afd4c..9073c65 100644
+index 65afd4c..00ce1ff 100644
 --- a/rattle/compiler/antt-facade/src/library.rs
 +++ b/rattle/compiler/antt-facade/src/library.rs
 @@ -1,6 +1,7 @@
@@ -855,16 +893,17 @@ index 65afd4c..9073c65 100644
  
  //! The libraries that antt gets from memory, each as a plug-in.
  
-@@ -24,6 +25,8 @@ use antt_elab::session::Child;
+@@ -24,6 +25,9 @@ use antt_elab::session::Child;
  use antt_elab::span::Span;
  
  use crate::HOST;
 +use crate::check::handed::Sum as Handed;
 +use crate::check::handed::cannot;
++use crate::check::handed::stands_for_terms;
  use crate::module::Module;
  use crate::module::Sum;
  use crate::pieces::Pieces;
-@@ -176,6 +179,66 @@ impl Library {
+@@ -176,6 +180,67 @@ impl Library {
      }
  }
  
@@ -921,6 +960,7 @@ index 65afd4c..9073c65 100644
 +        if !syntax.is_empty() || !Plugin::tactics(self, name).is_empty() {
 +            cannot("a library that brings syntax or tactics");
 +        }
++        stands_for_terms(built.as_ref().map_or(0, |it| it.work));
 +        // `Debug` is derived there, so it shows each field.
 +        sum.text(format!("{built:?}")).text(identity).says(keeps_its_imports);
 +        sum.text(format!("{:?}", Plugin::mark(self, name))).text(format!("{:?}", Plugin::children(self, name)));

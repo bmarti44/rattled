@@ -1,0 +1,242 @@
+diff --git a/rattle/compiler/cli/rattle/src/build/executable.rt b/rattle/compiler/cli/rattle/src/build/executable.rt
+index 0095da18e854339e49a31e89a542043b6c607ffe..a90af9159ad765d0414eb8f667fb2f6967a5c973 100644
+--- a/rattle/compiler/cli/rattle/src/build/executable.rt
++++ b/rattle/compiler/cli/rattle/src/build/executable.rt
+@@ -1,14 +1,12 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
+-// Changed by the Rattled project: link just what the program reaches if the file can't be patched.
+-// Remove our program if it can't be moved.
++// Changed by the Rattled project: only some targets' files can be patched. Remove our program if it can't be moved.
+ 
+ //! The executable of an incremental build, which each link patches if it can.
+ 
+ use super::stamp::Stamp;
+ use cli::apart::FileStamp;
+ use cli::arguments::Arguments;
+-use cli::stored::Input;
+ use cli::{disk, steps};
+ use codegen::{Program, Seen};
+ use executable_file::IS_LINKERS;
+@@ -81,27 +79,18 @@ impl Executable {
+     ) -> Result<(), String> {
+         self.check_needs_no_image(&objects)?;
+ 
+-        let patchable = if IS_LINKERS {
+-            let mut program = match self.take_patchable() {
+-                Some(program) => program,
+-                None => Program::new(arguments.crate_name, arguments.limits, arguments.runtime()),
+-            };
+-            match program.link_shared(objects, pool) {
+-                Ok(update) => self.write(&update)?,
+-                Err(error) => return Err(steps::link_error(arguments, &error)),
+-            }
+-            Some(program)
+-        } else {
+-            // A Mac needs a new file, with a signature over every page. It can't use the room for patches.
+-            let inputs = link::unshare(&objects).into_iter().map(|it| Input::Loaded(it)).collect();
+-            let program = steps::link_reached(arguments, inputs, pool)?;
+-            self.write(&Update::Whole(program))?;
+-            None
++        let mut program = match self.take_patchable() {
++            Some(program) => program,
++            None => Program::new(arguments.crate_name, arguments.limits, arguments.runtime()),
+         };
++        match program.link_shared(objects, pool) {
++            Ok(update) => self.write(&update)?,
++            Err(error) => return Err(steps::link_error(arguments, &error)),
++        }
+ 
+         let file = fs::symlink_metadata(&self.path);
+         self.published = file.as_ref().ok().map(|it| FileStamp::of(it));
+-        if let (Some(program), Some(stamp)) = (patchable, Stamp::of(file)) {
++        if IS_LINKERS && let Some(stamp) = Stamp::of(file) {
+             self.last = Some((program, stamp));
+         }
+         Ok(())
+diff --git a/rattle/compiler/cli/rattle/src/main.rt b/rattle/compiler/cli/rattle/src/main.rt
+index 8a659f832126add03e3133efd5e056d4afc303a1..88fadb2373ddb9f58ffc26de052ac3162e68a08f 100644
+--- a/rattle/compiler/cli/rattle/src/main.rt
++++ b/rattle/compiler/cli/rattle/src/main.rt
+@@ -2,7 +2,7 @@
+ // SPDX-License-Identifier: Apache-2.0
+ // Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, `--version`, its maps
+ // have fixed seeds, a proof has no more threads than there are processors, and a verdict can write several executables.
+-// A build session has a memory limit and frees memory between links.
++// A build session has a memory limit.
+ // Copies of the prover read the same arguments.
+ 
+ //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
+@@ -146,7 +146,7 @@ fn run() -> Result<(), String>
+         most
+     };
+     let started = Started::new();
+-    let mut pool = Pool::noting(first, &started);
++    let pool = Pool::noting(first, &started);
+ 
+     // A session gives this note with each answer, even when another process has built for it.
+     if !arguments.is_incremental
+@@ -171,7 +171,6 @@ fn run() -> Result<(), String>
+         Step::Interpret => interpret::run(&arguments),
+         Step::Build => {
+             let memory = if arguments.is_incremental {
+-                pool.begin_session();
+                 Memory::limited(arguments.session_memory)?
+             } else if arguments.for_session.is_some() {
+                 Memory::limited(Some(u64::MAX))?
+diff --git a/rattle/compiler/cli/src/steps.rt b/rattle/compiler/cli/src/steps.rt
+index 2874bf62b9e385fb9a87475a48946fd2d84c5486..fada7e1a22261b784ae31ff86962eb7b6c65b486 100644
+--- a/rattle/compiler/cli/src/steps.rt
++++ b/rattle/compiler/cli/src/steps.rt
+@@ -2,7 +2,7 @@
+ // SPDX-License-Identifier: Apache-2.0
+ // Changed by the Rattled project: code that no theorem covers has checks, or says that it has none, and
+ // a step says who checks the crate's proofs. A target may only name its image. What is read of the crates below
+-// can serve more than one step. A session can also link just what the program reaches.
++// can serve more than one step.
+ 
+ //! What each step reads and writes.
+ 
+@@ -20,7 +20,7 @@ use files::Disk;
+ use hosted::{Boundary, Image};
+ use link_versions::Versions;
+ use mir_library::{Foreign, Layouts};
+-use object::{Object, Rope};
++use object::Object;
+ use pool::Pool;
+ use resolve::Interface;
+ use std::collections::HashMap;
+@@ -231,7 +231,15 @@ pub fn link_inputs(
+         return link_hosted(arguments, path, stored::load_whole(inputs, pool)?, pool);
+     }
+     check_needs_no_image(&stored::load_crossings(&inputs, pool)?)?;
+-    let program = link_reached(arguments, inputs, pool)?;
++
++    let main = ItemId::root(arguments.crate_name).child("main");
++    let needed = stored::load_reached(&inputs, main, pool)?;
++    parallel::leave(pool, inputs);
++
++    let (limits, config) = (arguments.limits, arguments.runtime());
++    let program = codegen::link_program(needed, arguments.crate_name, limits, config, pool).map_err(
++        |error| link_error(arguments, &error),
++    )?;
+ 
+     let outcome = if arguments.for_session.is_some() {
+         disk::write_executable_for_session(arguments.output, &program)
+@@ -242,23 +250,6 @@ pub fn link_inputs(
+     outcome
+ }
+ 
+-/// The link after checking that none of the objects needs an image.
+-#[unconfined]
+-pub fn link_reached(
+-    arguments: &Arguments<'_>,
+-    inputs: Vec<Input>,
+-    pool: &Pool,
+-) -> Result<Rope, String> {
+-    let main = ItemId::root(arguments.crate_name).child("main");
+-    let needed = stored::load_reached(&inputs, main, pool)?;
+-    parallel::leave(pool, inputs);
+-
+-    let (limits, config) = (arguments.limits, arguments.runtime());
+-    codegen::link_program(needed, arguments.crate_name, limits, config, pool).map_err(
+-        |error| link_error(arguments, &error),
+-    )
+-}
+-
+ pub fn check_needs_no_image(objects: &[Object]) -> Result<(), String> {
+     match adapters::needs_image(objects) {
+         Some(it) => Err(format!("error: {}", messages::needs_image(it.as_str()))),
+diff --git a/rattle/compiler/pool/parallel/src/lib.rt b/rattle/compiler/pool/parallel/src/lib.rt
+index 15584a8db574ef91f8ddd9a4bf10683b9c1d7071..7be68693817fcf28fdc2afbfb6f3550dc9036246 100644
+--- a/rattle/compiler/pool/parallel/src/lib.rt
++++ b/rattle/compiler/pool/parallel/src/lib.rt
+@@ -1,6 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
+-// Changed by the Rattled project: it works on every target with 64 bits. A lone thread can drop values directly.
++// Changed by the Rattled project: it works on every target with 64 bits.
+ 
+ //! Parallel forms of the cheap steps between passes, such as filtering a list or filling a table.
+ //!
+@@ -270,8 +270,5 @@ pub fn leave<T: Send + Drop>(pool: &Pool, values: Vec<T>)
+     if !pool.frees_sooner() {
+         return std::mem::forget(values);
+     }
+-    if pool.threads() == 1 {
+-        return drop(values);
+-    }
+     drop_all(pool, values);
+ }
+diff --git a/rattle/compiler/pool/specs/Allows.antt b/rattle/compiler/pool/specs/Allows.antt
+index e2ddd2bf04c5792b530c223516806c4054ea5928..bb5f6dccd23ad186083538464e89d6ab3fc14e6e 100644
+--- a/rattle/compiler/pool/specs/Allows.antt
++++ b/rattle/compiler/pool/specs/Allows.antt
+@@ -1,6 +1,5 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
+--- Changed by the Rattled project for a pool that will keep building.
+ 
+ -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
+ 
+@@ -18,7 +17,6 @@ allowances = [
+   ("chunk", allocations),
+   ("chunk::impl-Drop-for-Chunk-a-T-F::drop", no_more),
+   ("impl-Pool::alone", no_more),
+-  ("impl-Pool::begin_session", no_more),
+   ("impl-Pool::dismiss_workers", allocations),
+   ("impl-Pool::frees_sooner", no_more),
+   ("impl-Pool::set_brief", no_more),
+diff --git a/rattle/compiler/pool/src/lib.rt b/rattle/compiler/pool/src/lib.rt
+index 6369401e130eadd7b8329f5bf0117f8ecb37a958..390f811c1aec5ca4e677442489394e8ea630b2d7 100644
+--- a/rattle/compiler/pool/src/lib.rt
++++ b/rattle/compiler/pool/src/lib.rt
+@@ -1,6 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
+-// Changed by the Rattled project: it works on every target with 64 bits. A session frees memory even on one thread.
++// Changed by the Rattled project: it works on every target with 64 bits.
+ 
+ //! A fixed pool of threads that run parallel loops.
+ //!
+@@ -40,7 +40,6 @@ use workers::Workers;
+ pub struct Pool {
+     workers: Workers,
+     is_brief: AtomicBool,
+-    in_session: bool,
+ }
+ 
+ /// Dismisses the workers.
+@@ -84,7 +83,6 @@ impl Pool {
+         Pool {
+             workers: Workers::start(threads.saturating_sub(1), &mut *started.threads.lock()),
+             is_brief: AtomicBool::new(false),
+-            in_session: false,
+         }
+     }
+ 
+@@ -105,14 +103,9 @@ impl Pool {
+         self.is_brief.store(is_brief, Relaxed);
+     }
+ 
+-    /// This process will keep building. Never leave a step's memory to the process's exit.
+-    pub fn begin_session(&mut self) {
+-        self.in_session = true;
+-    }
+-
+-    /// Whether to give memory back before the process's exit, which does it on one thread.
++    /// Whether it pays to give memory back before the process's exit, which does it on one thread.
+     pub fn frees_sooner(&self) -> bool {
+-        self.in_session || (self.threads() > 1 && !self.is_brief.load(Relaxed))
++        self.threads() > 1 && !self.is_brief.load(Relaxed)
+     }
+ 
+     /// Lets the workers exit, and doesn't wait for them. A later `map` stays on its caller's thread.
+@@ -147,7 +140,6 @@ impl Pool {
+         Pool {
+             workers: Workers::none(),
+             is_brief: AtomicBool::new(false),
+-            in_session: self.in_session,
+         }
+     }
+ 

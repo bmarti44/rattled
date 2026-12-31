@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """tools.py name ORDINARY MADE RESULT | compilers WORK OUT
 
-name: an image with the build ID of the ordinary one, so that AnTT takes each compiler's files for its own. Only for this job.
-compilers: what sets the trial's compilers apart, and that nothing else does.
+name: an image with the build ID of the ordinary one, so that the files of both can be compared. Only for this job.
+compilers: the hash, the build ID and the version of each of the trial's compilers. All have to be of one build and one version.
 """
 
 import hashlib
@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ARMS = ("base", "typeck", "facade")
+ARMS = ("base", "typeck", "pool")
 
 
 def need(ok, why):
@@ -72,10 +72,10 @@ def compilers(work, out):
         }
     Path(out).write_text(json.dumps(data, indent=1) + "\n")
     print(json.dumps(data, indent=1))
-    need(len({it["sha256"] for it in data.values()}) == 4, "two of the compilers are the same")
+    need(len({it["sha256"] for it in data.values()}) == len(files), "two of the compilers are the same")
     need(len({it["build_id"] for it in data.values()}) == 1, "a build ID is another one")
-    # The version names the prover by the hash of its sources and settings and by that ID.
-    need(len({it["version"] for it in data.values()}) == 1 and "prover: src-" in data["plain"]["version"], "another prover")
+    # On Linux the version doesn't name the prover. Each step does, and audit.py wants one name for all.
+    need(len({it["version"] for it in data.values()}) == 1, "the versions differ")
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
 
       - name: Verify the trial, its patches and its own tests
         run: bash trial/job.sh check
@@ -36,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash trial/job.sh acquire
-      - name: Build three compilers over two images
+      - name: Build three compilers over one image
         run: bash trial/job.sh compilers
       - name: Compare what the proof steps hand to AnTT
         # The script stops by itself after 170 minutes and still reports what it has.
