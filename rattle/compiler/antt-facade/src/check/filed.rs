@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a checked folder's own list of its files names this one too.
 
 //! What antt infers in or beneath an axiom's statement may differ from one check to the next. So a check that
 //! accepts a folder's axiom takes each module that the check of the whole folders had from that check's files.
@@ -15,7 +16,7 @@ use crate::check::BUILT_IN;
 use crate::project::Project;
 
 /// Where a check of whole folders lists its modules, in its cache. The last line shows that it is whole.
-const LIST: &str = "filed-modules";
+pub(super) const LIST: &str = "filed-modules";
 const END: &str = ".";
 
 #[derive(Default)]

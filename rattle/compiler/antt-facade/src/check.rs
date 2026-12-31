@@ -4,6 +4,7 @@
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
 // A process can hold what its checks load. Timings are optional diagnostics. Index the reports used to collect answers.
 // A check can leave no module's file.
+// antt can read a checked folder by a list of its files.
 
 //! Runs antt on a project.
 
@@ -13,6 +14,8 @@ pub(crate) mod held;
 mod in_place;
 mod lookup;
 mod no_files;
+#[cfg_attr(not(test), expect(dead_code, reason = "only its tests ask by a list so far"))]
+pub(crate) mod question;
 mod renames;
 mod times;
 
@@ -37,6 +40,7 @@ use antt_elab::plugin::Plugin;
 use antt_elab::plugin::Plugins;
 use antt_elab::plugin::WithPlugins;
 use antt_elab::project as antt;
+use antt_elab::session::Archive;
 use antt_elab::session::Below;
 use antt_elab::session::Cache;
 use antt_elab::session::CheckOptions;
@@ -606,7 +610,7 @@ fn options(
         dir: cache.clone(),
         modules: folders().cloned().chain([BUILT_IN.to_string()]).collect(),
         under: under_folders(),
-        archive: None,
+        archive: project.hashed.caches.get(cache).map(|it| it.clone() as Arc<dyn Archive>),
     });
 
     let interfaces = interfaces.enumerate().map(|(index, interface)| Below {
