@@ -9,7 +9,7 @@
 //!
 //! No answer is kept so far, and none is taken. [`both`] asks both ways and ends the process if they differ.
 
-pub(super) mod both;
+pub(crate) mod both;
 mod bytes;
 pub(crate) mod folder;
 mod marks;

@@ -10,11 +10,13 @@
 //! Both share the process. antt and its kernels keep some tables for as long as it lives, and the first way could leave something
 //! there that the second one needs. So half of the questions go through the bytes first, and the other half on the other turn.
 
+use std::array::from_fn;
 use std::ffi::OsStr;
 use std::fmt::Display;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::check::question::Places;
@@ -24,10 +26,10 @@ use crate::check::question::own::Own;
 use crate::check::question::own::files_below;
 use crate::check::report_of;
 use crate::check::run;
+use crate::interface::Interface;
 use crate::project::DAMAGED;
 use crate::project::Project;
 use crate::report::Accepted;
-use crate::report::Error;
 use crate::report::Report;
 
 /// The variable that turns this on. All that it can add to a check is work, and an end if the two ways differ.
@@ -51,6 +53,11 @@ fn turn_in(given: &OsStr) -> Option<Turn> {
         [b'1'] => Some(Turn::Odd),
         _ => Some(Turn::Even),
     }
+}
+
+/// Whether each check of this process goes both ways.
+pub(crate) fn is_on() -> bool {
+    turn().is_some()
 }
 
 impl Turn {
@@ -117,9 +124,10 @@ pub(super) fn compared(
     let interfaces = places.interfaces.clone();
     let lists = Vec::from_iter(places.lists.iter().flatten().cloned());
     let mut today = |project| {
-        let began = Instant::now();
+        let (began, before) = (Instant::now(), spent_on(&interfaces));
         let report = ask(project, folder, threads);
         lines.extend([took("today", began)].into_iter().chain(peak("after-today")));
+        lines.extend(reading("today", &interfaces, before));
         report
     };
     let mut by_bytes = Vec::new();
@@ -127,13 +135,11 @@ pub(super) fn compared(
         let began = Instant::now();
         let project = question.project(places)?;
         by_bytes.push(took("project", began));
-        let began = Instant::now();
+        let (began, before) = (Instant::now(), spent_on(&interfaces));
         let report = ask(project, second, threads);
         by_bytes.extend([took("by-bytes", began)].into_iter().chain(peak("after-by-bytes")));
-        // An error can name the folder in which antt writes, and that is a place.
-        let [from, to] = [second, folder].map(|it| it.display().to_string());
-        let renamed = |errors: Vec<Error>| errors.iter().map(|it| it.naming(&from, &to)).collect();
-        Ok::<_, String>(Report(report.0.map_err(renamed)))
+        by_bytes.extend(reading("by-bytes", &interfaces, before));
+        Ok::<_, String>(report)
     };
     let (report, other) = match by_bytes_first {
         true => {
@@ -143,6 +149,8 @@ pub(super) fn compared(
         false => (today(project), other(places)?),
     };
     lines.extend(by_bytes);
+    // Their threads began when the host named the interfaces, and today's way has waited for them.
+    lines.extend(looking(&interfaces));
     lines.extend(lists.iter().map(|it| it.compared()));
 
     // Only today's way waits for whoever looks for damage.
@@ -150,7 +158,7 @@ pub(super) fn compared(
         lines.push(format!("uncompared {DAMAGED}"));
         return if report.is_accepted() { Err(format!("antt accepts, and then {DAMAGED}")) } else { Ok(report) };
     }
-    let found = match difference(&report, &other) {
+    let found = match difference(&report, &other, (folder, second)) {
         None => difference_in_files(folder, second).unwrap_or_else(|error| {
             lines.push(format!("uncompared {}", cannot("compare", second)(error)));
             None
@@ -168,7 +176,8 @@ pub(super) fn ask(project: Project, folder: &Path, threads: usize) -> Report {
     report_of(move |stack| run(project, folder, threads, stack))
 }
 
-pub(super) fn difference(today: &Report, by_bytes: &Report) -> Option<String> {
+/// Each may name its own of the two folders in an error, since that is a place. All else has to be the same.
+pub(super) fn difference(today: &Report, by_bytes: &Report, (folder, second): (&Path, &Path)) -> Option<String> {
     match (&today.0, &by_bytes.0) {
         (Ok(one), Ok(other)) => {
             let Accepted { interface, computed, described } = one;
@@ -181,7 +190,12 @@ pub(super) fn difference(today: &Report, by_bytes: &Report) -> Option<String> {
         }
         (Err(errors), Err(others)) => {
             let count = errors.len().max(others.len());
-            let index = (0..count).find(|it| errors.get(*it) != others.get(*it))?;
+            let [folder, second] = [folder, second].map(|it| it.display().to_string());
+            let is_same = |index: usize| match (errors.get(index), others.get(index)) {
+                (Some(error), Some(other)) => error.is_same_in(&folder, other, &second),
+                _ => false,
+            };
+            let index = (0..count).find(|it| !is_same(*it))?;
             Some(format!("it refuses both, the check with {:?} and the bytes with {:?}", errors.get(index), others.get(index)))
         }
         (Ok(_), Err(errors)) => Some(format!("it accepts the check, and refuses the bytes with {:?}", errors.first())),
@@ -228,6 +242,29 @@ fn copy_of(folder: &Path) -> io::Result<PathBuf> {
 
 fn took(what: &str, began: Instant) -> String {
     format!("{what}-us {}", began.elapsed().as_micros())
+}
+
+type Spent = [u64; 3];
+
+/// For whoever looks for damage in the interfaces, and for all others.
+fn spent_on(interfaces: &[Arc<Interface>]) -> [Spent; 2] {
+    let all = interfaces.iter().filter_map(|it| Some(it.times()?.so_far()));
+    all.fold([[0; 3]; 2], |sum, it| from_fn(|whose| from_fn(|index| sum[whose][index] + it[whose][index])))
+}
+
+/// What a way of asking read of the interfaces since `before`.
+fn reading(way: &str, interfaces: &[Arc<Interface>], before: [Spent; 2]) -> Option<String> {
+    let after = spent_on(interfaces)[1];
+    line_on(&format!("{way}-read"), from_fn(|index| after[index] - before[1][index]))
+}
+
+fn looking(interfaces: &[Arc<Interface>]) -> Option<String> {
+    line_on("looked-at", spent_on(interfaces)[0])
+}
+
+fn line_on(what: &str, [bytes, reading, comparing]: Spent) -> Option<String> {
+    let [reading, comparing] = [reading, comparing].map(|it| it / 1000);
+    (bytes > 0).then(|| format!("{what} {bytes} bytes of interfaces, read in {reading} us, xxh64 in {comparing} us"))
 }
 
 /// The most memory that the process has held so far, where the system says so.
