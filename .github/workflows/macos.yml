@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # A trial. It repeats the step that crashed in the job "programs 2/6" of run 53007285221, with the compiler, library and AnTT of
-# that run, and keeps what macOS says of a crash. `lldb` refuses our compiler's file, so no debugger watches. A job is red if there was one, or if it had fewer than 20 good runs.
+# that run. A library in the process, trial/keep.c, writes its memory and all threads' registers to a file if it crashes. The step
+# runs without Bazel's sandbox, since macOS's shell passes no such library on. A job is red if there was a crash, or if it had
+# fewer than 40 good runs.
 #
-# A step that crashes once in 29 runs would do so at least once in 86 runs with 95%. So the three jobs that copy the conditions of
-# the crash most closely make 90 between them.
+# A step that crashes once in 29 runs would do so at least once in 86 runs with 95%. The two jobs make 120 between them.
 
 name: macOS
 
@@ -30,10 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: bazel-1, mode: bazel }
-          - { name: bazel-2, mode: bazel }
-          - { name: bazel-3, mode: bazel }
-          - { name: core, mode: core }
+          - { name: kept-1, mode: kept }
+          - { name: kept-2, mode: kept }
     name: ${{ matrix.name }}
     runs-on: macos-15
     timeout-minutes: 240
@@ -57,7 +56,7 @@ jobs:
         env:
           MODE: ${{ matrix.mode }}
           MOST: 2048 # MiB that are taken at most, to keep memory short
-        run: trial/crash.sh "$MODE" 30 20 11400 1500
+        run: trial/crash.sh "$MODE" 60 40 11400 1500
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

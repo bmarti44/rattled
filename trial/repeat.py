@@ -8,7 +8,9 @@ line has the counts. The exit status is 0 only if at least LEAST runs were good 
 
 STEP has the step's words, each with a zero behind it but the last. With --bazel the words are a command that has Bazel run the step,
 and REMOVED is what it has to make again. --beside repeats another step at the same time. Its end isn't counted, but a crash of it is
-kept too. --watched runs the step under lldb, which says where a crash was and keeps the process's memory.
+kept too. --keep loads a library into the step that writes its memory and registers to a file if it crashes. The step then starts
+PROGRAM itself, since Bazel's is a shell script, and macOS's shell passes no such library on. --watched runs the step under lldb,
+which says where a crash was and keeps the process's memory.
 Each process gets only PATH and HOME, so nothing of the job's environment is in what this keeps."""
 import argparse
 import os
@@ -31,6 +33,7 @@ for name in ("good", "least", "seconds", "limit"):
 asked.add_argument("--bazel", metavar="REMOVED")
 asked.add_argument("--beside", metavar="STEP")
 asked.add_argument("--watched", action="store_true")
+asked.add_argument("--keep", nargs=2, metavar=("LIBRARY", "PROGRAM"))
 asked = asked.parse_args()
 out, end, here = Path(asked.out).resolve(), time.time() + asked.seconds, Path(__file__).resolve().parent
 env = {"PATH": os.environ["PATH"] if asked.bazel else "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": os.environ["HOME"]}
@@ -80,8 +83,11 @@ def run(file, name, number, is_beside=False):
             shutil.rmtree(it) if it.is_dir() else it.unlink()
     began = time.time()
     is_cut = False
+    own = env | {"DYLD_INSERT_LIBRARIES": asked.keep[0], "KEEP_AT": str(folder / "core")} if asked.keep and not is_beside else env
+    if asked.keep and not is_beside:
+        words[0] = asked.keep[1]
     with open(log, "wb") as file:
-        started = subprocess.Popen(under_lldb(words, folder) if watched else words, cwd=asked.folder, env=env,
+        started = subprocess.Popen(under_lldb(words, folder) if watched else words, cwd=asked.folder, env=own,
                                    stdin=subprocess.DEVNULL, stdout=file, stderr=file, start_new_session=True)
         while (status := started.poll()) is None:
             time.sleep(0.2)

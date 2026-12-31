@@ -5,6 +5,7 @@
 # crash.sh MODE GOOD LEAST SECONDS LIMIT: repeats the step that crashed on main, the contracts of `std`, with that run's own files.
 #   bazel    Bazel runs it in its sandbox, with nothing beside it, as when it crashed. Memory is kept short from outside.
 #   core     directly, beside the theorem of `core`, which is repeated too
+#   kept     directly, with memory kept short from outside, and with a library that keeps all of its memory if it crashes
 #   watched  directly, under lldb, with memory kept short from outside
 # KEEP and MOST say how much memory stays free, and how much is taken for that at most, in MiB.
 set -euo pipefail
@@ -15,9 +16,15 @@ sw_vers; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
 shasum -a 256 rattle/build/rattle rattle/build/rattle.dylib
 clang -g -O0 -o "$out/sig" trial/sig.c
 clang -O1 -o "$out/short" trial/short.c
+clang -O1 -dynamiclib -o "$out/keep.dylib" trial/keep.c
 clean=(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin)
 
 "${clean[@]}" "$out/sig" || echo "The crasher ended with $?"
+if [ "$mode" = kept ]; then
+    env -i HOME="$HOME" DYLD_INSERT_LIBRARIES="$out/keep.dylib" KEEP_AT="$out/sig.core" "$out/sig" || true
+    if [ "$(tail -c 4 "$out/sig.core")" != end ]; then echo "RESULT RED: the crasher's memory wasn't kept, so nothing was run"; exit 1; fi
+    LC_ALL=C head -2 "$out/sig.core"; rm "$out/sig.core"
+fi
 if [ "$mode" = watched ]; then
     DevToolsSecurity -status || true
     "${clean[@]}" perl -e 'alarm 300; exec @ARGV' lldb --batch --no-lldbinit -o "process launch" \
@@ -58,6 +65,7 @@ case $mode in
     bazel) step=$out/bazel.args; words=(--bazel "$root/bazel-out/darwin_arm64-fastbuild/bin/library/std/std.contracts") ;;
     core) most=0; words=(--beside "$out/core.args") ;;
     watched) words=(--watched) ;;
+    kept) words=(--keep "$out/keep.dylib" "$PWD/rattle/build/rattle") ;;
     *) exit 2 ;;
 esac
 [ "$mode" = bazel ] || (cd rattle && bazelisk shutdown)
