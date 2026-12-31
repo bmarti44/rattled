@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a resolver can be replaced by that of a job.
+// Changed by the Rattled project: a resolver can be replaced by that of a job, and a plug-in can give a group away.
 
 //! Plug-in namespaces and syntax imports.
 //!
@@ -999,12 +999,16 @@ impl<'e, 't> Filling<'e, 't> {
         names: &NameTable<'_, 't>,
         group: &Built<'t>,
     ) -> crate::session::entry::Minted<'t> {
-        let it = self.entry.submit_so(names, group, false);
-        crate::session::entry::Minted {
-            minted: it.minted,
-            generated: it.generated,
-            refused: it.refused,
-        }
+        self.entry.submit_so(names, group, false).into()
+    }
+
+    /// [`Filling::submit_ahead`], for a caller that has no more use for the group: antt then makes no copy of it.
+    pub fn give_ahead(
+        &mut self,
+        names: &NameTable<'_, 't>,
+        group: Built<'t>,
+    ) -> crate::session::entry::Minted<'t> {
+        self.entry.give(names, group, false).into()
     }
 
     /// Waits until all that was submitted ahead is admitted or refused.
