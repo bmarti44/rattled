@@ -123,6 +123,7 @@ def prove(part, parts):
             "--keep_going",
             MODE,
         ]
+        command += os.environ.get("TRIAL_PLACES", "").split()
         command += ["--output_groups=crate_theorem", f"--profile={profile}", *labels]
         status = subprocess.run(command, cwd=RATTLE).returncode
     file.write_text(json.dumps({"labels": labels, "status": status}), encoding="utf-8")
