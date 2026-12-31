@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a second project can have the same.
 
 //! antt's numbers for the locations in generated modules.
 //!
@@ -19,7 +20,7 @@ use crate::module::Definition;
 use crate::module::Module;
 use crate::report::NO_LOCATION;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Handles {
     /// The location id of each number that is taken.
     taken: HashMap<u32, u32>,

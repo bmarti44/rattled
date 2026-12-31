@@ -13,8 +13,10 @@ use std::io::Cursor;
 use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use antt_elab::session::Archive;
 use antt_elab::session::Cache;
@@ -23,7 +25,6 @@ use antt_text::hash::Digest;
 use antt_text::hash::Sha256;
 
 use crate::check::filed;
-use crate::project::Project;
 use crate::records::IN_CACHE;
 
 /// The list's name in its folder. Its lines are those of `sha256sum`.
@@ -35,9 +36,14 @@ const GAP: &str = "  ";
 #[derive(Debug)]
 pub(crate) struct Folder {
     dir: PathBuf,
+    /// The list's own.
+    sum: Digest,
     files: BTreeMap<PathBuf, Digest>,
     /// The first of its files that wasn't as listed. antt may go on without a file, so this fails the check.
     changed: OnceLock<String>,
+    /// How many bytes were compared, and the microseconds that all threads took for that.
+    compared: AtomicU64,
+    took: AtomicU64,
 }
 
 impl Folder {
@@ -56,16 +62,28 @@ impl Folder {
                 return Err(format!("{LIST} has {place} twice"));
             }
         }
-        Ok(Folder { dir: dir.to_path_buf(), files, changed: OnceLock::new() })
+        Ok(Folder {
+            dir: dir.to_path_buf(),
+            sum: Sha256::digest(&list),
+            files,
+            changed: OnceLock::new(),
+            compared: AtomicU64::new(0),
+            took: AtomicU64::new(0),
+        })
     }
 
-    /// Has antt read all of the project's caches by their lists.
-    pub(super) fn hold_all(project: &mut Project) -> Result<(), String> {
-        for cache in &project.caches {
-            let folder = Folder::open(cache).map_err(|why| format!("can't read {} by its list: {why}", cache.display()))?;
-            project.hashed.caches.insert(cache.clone(), Arc::new(folder));
-        }
-        Ok(())
+    pub(super) fn sum(&self) -> Digest {
+        self.sum
+    }
+
+    /// Whether these are all its files, and each is as listed.
+    pub(super) fn has_just(&self, places: &BTreeSet<PathBuf>) -> bool {
+        self.files.keys().eq(places) && places.iter().all(|it| self.bytes(it).is_ok())
+    }
+
+    pub(super) fn compared(&self) -> String {
+        let [bytes, took] = [&self.compared, &self.took].map(|it| it.load(Ordering::Relaxed));
+        format!("compared {bytes} bytes of a checked folder in {took} us")
     }
 
     pub(crate) fn intact(&self) -> Result<(), String> {
@@ -79,13 +97,19 @@ impl Folder {
     pub(super) fn bytes(&self, place: &Path) -> io::Result<Vec<u8>> {
         // antt asks for more than a folder has, and does without.
         let sum = self.files.get(place).ok_or(io::ErrorKind::NotFound)?;
-        match std::fs::read(self.dir.join(place)) {
-            Ok(bytes) if Sha256::digest(&bytes) == *sum => Ok(bytes),
-            _ => {
-                self.changed.get_or_init(|| place.display().to_string());
-                Err(io::ErrorKind::InvalidData.into())
-            }
-        }
+        let bytes = std::fs::read(self.dir.join(place)).ok().filter(|it| self.sum_of(it) == *sum);
+        bytes.ok_or_else(|| {
+            self.changed.get_or_init(|| place.display().to_string());
+            io::ErrorKind::InvalidData.into()
+        })
+    }
+
+    fn sum_of(&self, bytes: &[u8]) -> Digest {
+        let began = Instant::now();
+        let sum = Sha256::digest(bytes);
+        self.compared.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        self.took.fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
+        sum
     }
 
     fn bytes_of(&self, file: FileBelow<'_>) -> io::Result<Vec<u8>> {
@@ -112,7 +136,7 @@ impl Archive for Folder {
 }
 
 /// Lists what a check of whole folders has left in its cache. The host's own files there aren't among them.
-pub(super) fn list(dir: &Path) -> io::Result<()> {
+pub(in crate::check) fn list(dir: &Path) -> io::Result<()> {
     let mut lines = String::new();
     for place in files_in(dir)? {
         let sum = Sha256::digest(&std::fs::read(dir.join(&place))?);

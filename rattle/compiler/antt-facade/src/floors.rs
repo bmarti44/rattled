@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `TypedBy` can be summed.
 
 //! Finds each generated definition's lower bound on the logic's level.
 //!
@@ -38,6 +39,7 @@ pub(crate) struct Floors(Map<Vec<String>, Map<String, Floor>>);
 type Map<K, V> = HashMap<K, V, FixedState>;
 
 /// An author's item `f` in the first library has the type `f` + suffix in the second.
+#[derive(Hash)]
 pub(crate) struct TypedBy {
     pub(crate) written: Path,
     pub(crate) generated: Path,

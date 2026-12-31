@@ -3,8 +3,8 @@
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
 // A process can hold what its checks load. Timings are optional diagnostics. Index the reports used to collect answers.
-// A check can leave no module's file.
-// antt can read a checked folder by a list of its files.
+// A check can leave no module's file. It can ask antt twice, the second time by its question's bytes. A checked folder has a list
+// of its files, by which antt can read it.
 
 //! Runs antt on a project.
 
@@ -14,7 +14,6 @@ pub(crate) mod held;
 mod in_place;
 mod lookup;
 mod no_files;
-#[cfg_attr(not(test), expect(dead_code, reason = "only its tests ask by a list so far"))]
 pub(crate) mod question;
 mod renames;
 mod times;
@@ -120,7 +119,10 @@ impl Leaves {
 pub fn check(project: Project, cache: &str, threads: usize) -> Report {
     match held::check((project, PathBuf::from(cache), threads)) {
         Ok(report) => report,
-        Err((project, cache, threads)) => report_of(move |stack| run(project, cache, threads, stack)),
+        Err((project, cache, threads)) => match question::both::turn() {
+            None => report_of(move |stack| run(project, cache, threads, stack)),
+            Some(turn) => question::both::check(project, cache, threads, turn),
+        },
     }
 }
 
@@ -514,6 +516,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
             let all = with_own(&format!("the folders {}", sha256(&sum)), &sum, read()?);
             std::fs::write(cache.join(IN_CACHE), all).map_err(cannot)?;
             filed::add(&cache, names).map_err(cannot)?;
+            question::folder::list(&cache).map_err(cannot)?;
             sum
         }
         Leaves::Nothing => Vec::new(),

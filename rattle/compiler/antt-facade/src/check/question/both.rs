@@ -1,0 +1,226 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Asks antt a check's question both ways and compares all that comes back: the report, and each file that antt leaves.
+//!
+//! One way is every check's way so far, with the project as the host finished it. The other goes through the question's bytes,
+//! and reads a checked folder by its list. The host always gets the first one's report. If the two differ, the process ends, so no
+//! second attempt can hide that. Where they can't be compared, only the mark says so.
+//!
+//! Both share the process. antt and its kernels keep some tables for as long as it lives, and the first way could leave something
+//! there that the second one needs. So a tenth of the questions go through the bytes first, and another tenth on each turn.
+
+use std::ffi::OsStr;
+use std::fmt::Display;
+use std::io;
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use crate::check::question::Places;
+use crate::check::question::Question;
+use crate::check::question::marks::Mark;
+use crate::check::question::own::Own;
+use crate::check::question::own::files_below;
+use crate::check::report_of;
+use crate::check::run;
+use crate::project::DAMAGED;
+use crate::project::Project;
+use crate::report::Accepted;
+use crate::report::Report;
+
+/// The variable that turns this on. All that it can add to a check is work, and an end if the two ways differ.
+const TURN: &str = "RATTLED_BOTH_WAYS";
+
+pub(in crate::check) fn turn() -> Option<u8> {
+    turn_in(&std::env::var_os(TURN)?)
+}
+
+/// Bazel's rules let through only a digit. Whatever else is there by accident means the first turn.
+fn turn_in(given: &OsStr) -> Option<u8> {
+    match given.as_encoded_bytes() {
+        [] => None,
+        [digit @ b'0'..=b'9'] => Some(digit - b'0'),
+        _ => Some(0),
+    }
+}
+
+pub(in crate::check) fn check(project: Project, folder: PathBuf, threads: usize, turn: u8) -> Report {
+    let asked = both_ways(project, &folder, threads, |it| it.name.0[0] % 10 == turn);
+    asked.unwrap_or_else(|why| crate::stacks::end(&why))
+}
+
+/// The error is that the two differ, or that no mark can be left.
+pub(super) fn both_ways(
+    project: Project,
+    folder: &Path,
+    threads: usize,
+    by_bytes_first: impl Fn(&Question) -> bool,
+) -> Result<Report, String> {
+    let began = Instant::now();
+    let own = Own::of(folder).unwrap_or(Own::Unknown);
+    let parts = Question::of(&project, &own);
+    let parts = parts.and_then(|it| Ok((it, copy_of(folder).map_err(cannot("copy", folder))?)));
+
+    let place = folder.display().to_string();
+    let ((question, places), second) = match parts {
+        Ok(parts) => parts,
+        Err(why) => {
+            let mark = Mark::begin(None, &[place, "today".to_string(), format!("why {why}")]).map_err(no_mark)?;
+            let report = ask(project, folder, threads);
+            own.then(folder, None);
+            mark.end(&[]).map_err(no_mark)?;
+            return Ok(report);
+        }
+    };
+
+    let name = question.unnamed.is_none().then_some(question.name);
+    let by_bytes_first = by_bytes_first(&question);
+    let order = if by_bytes_first { "both, by the bytes first" } else { "both, by the bytes last" };
+    let mut lines = vec![place, order.to_string()];
+    lines.extend(question.unnamed.iter().map(|it| format!("unnamed {it}")));
+    let mark = Mark::begin(name, &lines).map_err(no_mark)?;
+
+    let mut lines = vec![took("question", began), format!("bytes {}", question.bytes.len())];
+    let report = compared(project, (&question, places), (folder, &second), threads, by_bytes_first, &mut lines)?;
+    if let Err(error) = std::fs::remove_dir_all(&second) {
+        lines.push(format!("left {}: {error}", second.display()));
+    }
+    own.then(folder, name.filter(|_| report.is_accepted()));
+    mark.end(&lines).map_err(no_mark)?;
+    Ok(report)
+}
+
+/// `question` should be the project's, and `second` a copy of `folder`. It adds to `lines` what each way took, for the mark.
+pub(super) fn compared(
+    project: Project,
+    (question, places): (&Question, Places),
+    (folder, second): (&Path, &Path),
+    threads: usize,
+    by_bytes_first: bool,
+    lines: &mut Vec<String>,
+) -> Result<Report, String> {
+    let interfaces = places.interfaces.clone();
+    let lists = Vec::from_iter(places.lists.iter().flatten().cloned());
+    let mut today = |project| {
+        let began = Instant::now();
+        let report = ask(project, folder, threads);
+        lines.extend([took("today", began)].into_iter().chain(peak("after-today")));
+        report
+    };
+    let mut by_bytes = Vec::new();
+    let mut other = |places| {
+        let began = Instant::now();
+        let project = question.project(places)?;
+        by_bytes.push(took("project", began));
+        let began = Instant::now();
+        let report = ask(project, second, threads);
+        by_bytes.extend([took("by-bytes", began)].into_iter().chain(peak("after-by-bytes")));
+        Ok::<_, String>(report)
+    };
+    let (report, other) = match by_bytes_first {
+        true => {
+            let other = other(places)?;
+            (today(project), other)
+        }
+        false => (today(project), other(places)?),
+    };
+    lines.extend(by_bytes);
+    lines.extend(lists.iter().map(|it| it.compared()));
+
+    // Only today's way waits for whoever looks for damage.
+    if interfaces.iter().any(|it| it.was_found_damaged()) {
+        lines.push(format!("uncompared {DAMAGED}"));
+        return if report.is_accepted() { Err(format!("antt accepts, and then {DAMAGED}")) } else { Ok(report) };
+    }
+    let found = match difference(&report, &other) {
+        None => difference_in_files(folder, second).unwrap_or_else(|error| {
+            lines.push(format!("uncompared {}", cannot("compare", second)(error)));
+            None
+        }),
+        found => found,
+    };
+    match found {
+        None => Ok(report),
+        Some(found) => Err(format!("antt answers a check and the bytes of its question differently: {found} (see {})", second.display())),
+    }
+}
+
+fn ask(project: Project, folder: &Path, threads: usize) -> Report {
+    let folder = folder.to_path_buf();
+    report_of(move |stack| run(project, folder, threads, stack))
+}
+
+fn difference(today: &Report, by_bytes: &Report) -> Option<String> {
+    match (&today.0, &by_bytes.0) {
+        (Ok(one), Ok(other)) => {
+            let Accepted { interface, computed, described } = one;
+            let parts = [
+                ("interface", *interface == other.interface),
+                ("computed bytes", *computed == other.computed),
+                ("described definitions", *described == other.described),
+            ];
+            parts.iter().find(|(_, is_same)| !is_same).map(|(name, _)| format!("it accepts both, with other {name}"))
+        }
+        (Err(errors), Err(others)) => {
+            let count = errors.len().max(others.len());
+            let index = (0..count).find(|it| errors.get(*it) != others.get(*it))?;
+            Some(format!("it refuses both, the check with {:?} and the bytes with {:?}", errors.get(index), others.get(index)))
+        }
+        (Ok(_), Err(errors)) => Some(format!("it accepts the check, and refuses the bytes with {:?}", errors.first())),
+        (Err(errors), Ok(_)) => Some(format!("it accepts the bytes, and refuses the check with {:?}", errors.first())),
+    }
+}
+
+fn difference_in_files(today: &Path, by_bytes: &Path) -> io::Result<Option<String>> {
+    let (one, other) = (files_below(today)?, files_below(by_bytes)?);
+    if let Some(place) = one.symmetric_difference(&other).next() {
+        return Ok(Some(format!("only one of them leaves the file {}", place.display())));
+    }
+    for place in &one {
+        if std::fs::read(today.join(place))? != std::fs::read(by_bytes.join(place))? {
+            return Ok(Some(format!("they leave different files {}", place.display())));
+        }
+    }
+    Ok(None)
+}
+
+/// A new folder beside this one, with the same files. Whether antt keeps records can hang on what its folder has.
+fn copy_of(folder: &Path) -> io::Result<PathBuf> {
+    let name = folder.file_name().ok_or(io::ErrorKind::InvalidFilename)?.to_string_lossy();
+    std::fs::create_dir_all(folder.parent().unwrap_or(folder))?;
+    let copy = (0..u32::MAX).find_map(|number| {
+        let copy = folder.with_file_name(format!("{name}.by-bytes-{}-{number}", std::process::id()));
+        match std::fs::create_dir(&copy) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => None,
+            made => Some(made.map(|()| copy)),
+        }
+    });
+    let copy = copy.ok_or(io::ErrorKind::StorageFull)??;
+    for place in files_below(folder)? {
+        let to = copy.join(&place);
+        std::fs::create_dir_all(to.parent().unwrap_or(&copy))?;
+        std::fs::copy(folder.join(&place), to)?;
+    }
+    Ok(copy)
+}
+
+fn took(what: &str, began: Instant) -> String {
+    format!("{what}-us {}", began.elapsed().as_micros())
+}
+
+/// The most memory that the process has held so far, where the system says so.
+fn peak(when: &str) -> Option<String> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find_map(|it| it.strip_prefix("VmHWM:"))?;
+    Some(format!("{when}-kb {}", line.trim().strip_suffix(" kB")?))
+}
+
+fn cannot<E: Display>(what: &str, folder: &Path) -> impl FnOnce(E) -> String {
+    let why = format!("can't {what} {}", folder.display());
+    move |error| format!("{why}: {error}")
+}
+
+fn no_mark(error: io::Error) -> String {
+    format!("can't leave a mark: {error}")
+}

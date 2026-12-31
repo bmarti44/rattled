@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a check's question sees both lists.
 
 //! The names that an author brings into scope for their snippets.
 
@@ -19,9 +20,9 @@ use crate::term::Snippet;
 /// Snippets and imports go by their location ids.
 #[derive(Clone, Default, Hash)]
 pub(crate) struct Imports {
-    written: BTreeMap<u32, Line>,
+    pub(crate) written: BTreeMap<u32, Line>,
     /// Each snippet's imports, in the order in which they were added.
-    served: BTreeMap<u32, Vec<u32>>,
+    pub(crate) served: BTreeMap<u32, Vec<u32>>,
 }
 
 impl Imports {
