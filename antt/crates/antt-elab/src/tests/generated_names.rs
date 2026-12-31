@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a name is found wherever its token stands in the table.
 
 //! Names that stand in no text: what a front end generates as it translates,
 //! through the public API as a front end uses it, and the tests' rig for records (`Entry::open_recording`).
@@ -858,5 +859,31 @@ fn same_reports_from_records(fresh: &[Out], warm: &[Out]) {
                 .collect()
         };
         assert_eq!(said(f), said(w));
+    }
+}
+
+/// [`crate::token::place_among`] searches from the end. It has to say what a look at each entry says, for each token in the
+/// table, before it, between two of its entries and behind it.
+#[test]
+fn a_generated_name_is_found_wherever_it_stands() {
+    use crate::token::{GeneratedTok, TokIx, place_among};
+    // (one name after another, one with a written name between, and gaps of all lengths)
+    let gaps: [fn(u32) -> u32; 3] = [|_| 1, |_| 2, |k| 1 + k % 5];
+    for gap in gaps {
+        let (mut table, mut next) = (Vec::<GeneratedTok>::new(), 3);
+        for len in 0..70 {
+            for t in (0..next + 3).map(TokIx) {
+                let by_each = table.iter().position(|it| it.tok == t);
+                assert_eq!(place_among(&table, t), by_each, "{t:?} among {len}");
+            }
+            table.push(GeneratedTok {
+                tok: TokIx(next),
+                given: false,
+                text: "x".into(),
+                hint_len: 1,
+                by: BY.into(),
+            });
+            next += gap(len);
+        }
     }
 }
