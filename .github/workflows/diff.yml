@@ -1,15 +1,13 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Only on this trial's branch: what AnTT as a unit of its own saves in making the compiler's image, and what it costs. See trial/job.sh.
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +15,141 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: today, arms: today }
+          - { job: whole, arms: whole-4 }
+          - { job: one, arms: one one-4 }
+          - { job: two, arms: two two-4 }
+          - { job: again, arms: one one-4 two two-4 whole-4 }
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Get ready
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+        run: trial/job.sh prepare
+      - name: Give the allocator a crate of its own
+        if: ${{ matrix.job != 'today' }} # that one is what image.sh makes
+        run: trial/job.sh apart
+      - name: Make it from nothing
+        run: trial/job.sh build fresh ${{ matrix.arms }}
+      - name: Hand on the first image
+        if: ${{ matrix.job != 'again' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: image-${{ matrix.job == 'whole' && 'whole-4' || matrix.job }}
+          path: ${{ runner.temp }}/unit/images/${{ matrix.job == 'whole' && 'whole-4' || matrix.job }}
+          retention-days: 3
+          if-no-files-found: error
+      - name: Hand on the second
+        if: ${{ matrix.job == 'one' || matrix.job == 'two' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-${{ matrix.job }}-4
+          path: ${{ runner.temp }}/unit/images/${{ matrix.job }}-4
+          retention-days: 3
+          if-no-files-found: error
+      - name: Make it after an edit of the facade
+        if: ${{ matrix.job != 'again' }}
+        run: trial/job.sh build facade ${{ matrix.arms }}
+      - name: Make it after an edit of the elaborator
+        if: ${{ matrix.job != 'again' }}
+        run: trial/job.sh build elaborator ${{ matrix.arms }}
+      - name: Keep the times
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: out-${{ matrix.job }}
+          path: out
+          retention-days: 7
+
+  times:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: undivided, arms: today one two }
+          - { job: divided, arms: today whole-4 one-4 two-4 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 5453f242cda5c6ca45b1b21f41c010153d94c544 # what the kept image was made from
+          path: base
+      - name: Build the ordinary compiler, and what the theorems need
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: trial/job.sh base timed
+      - name: Time three theorems with each image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: trial/job.sh times ${{ matrix.arms }}
+      - name: Keep the times
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: out-times-${{ matrix.job }}
+          path: out
+          retention-days: 7
+
+  refuse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [one, two-4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 5453f242cda5c6ca45b1b21f41c010153d94c544
+          path: base
+      - name: Build the ordinary compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: trial/job.sh base
+      - name: Have it refuse what it has to
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: trial/job.sh refuse ${{ matrix.arm }}
+      - name: Keep the results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: out-refuse-${{ matrix.arm }}
+          path: out
+          retention-days: 7
+
+  report:
+    needs: [image, times, refuse]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: out-*
+          path: all
+      - name: Put it together
+        run: |
+          set -o pipefail
+          python3 -IB trial/report.py all | tee -a "$GITHUB_STEP_SUMMARY"

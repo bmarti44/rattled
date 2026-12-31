@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Cargo runs rustc through this in place of ../rattle/bootstrap/for-musl.sh, and it does the same. For an image of units it also
+# has every crate say that its bitcode may be optimized as one with others, and leaves the last step to bin/rust-lld.
+
+# image.sh runs Cargo with a clean environment.
+here=$(dirname "$(realpath "$0")")
+# shellcheck source=/dev/null
+[[ ! -f $here/settings ]] || source "$here/settings"
+target=${TRIAL_TARGET:-x86_64-unknown-linux-musl} crate=''
+[[ " $* " != *" --emit="* || " $* " == *" --target"* ]] || set -- "$@" --target "$target"
+set -- "${@/#link-arg=-Wl,/link-arg=}" -Clinker=rust-lld
+if [[ $UNITS && " $* " == *" linker-plugin-lto "* ]]; then
+  set -- "$@" -Zllvm-module-flag=UnifiedLTO:u32:1:max
+elif [[ $UNITS && " $* " == *" lto=fat "* ]]; then
+  set -- "${@/#lto=fat/linker-plugin-lto}" -Zllvm-module-flag=UnifiedLTO:u32:1:max "-Clinker=$here/bin/rust-lld"
+fi
+all=" $* "
+[[ $all != *" --crate-name "* ]] || { crate=${all#* --crate-name } crate=${crate%% *}; }
+began=${EPOCHREALTIME/./}
+"$@"
+status=$?
+[[ ! $crate ]] || printf '{"crate": "%s", "seconds": %s}\n' "$crate" "$(((${EPOCHREALTIME/./} - began) / 100000))e-1" >> "$UNIT_TIMES"
+exit $status

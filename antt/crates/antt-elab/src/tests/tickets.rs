@@ -1,6 +1,5 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: where a text is driven three times, the second and the third take its imports from the first.
 
 //! What a host builds stands at tickets ([`NameTable::place`]): places that antt gives out for the host's own handles, stores
 //! and hands back, and never reads.
@@ -767,31 +766,6 @@ fn a_checked_file_hands_the_handles_back() {
     });
 }
 
-/// While it lives, the first drive of a text on this thread elaborates and checks the text's imports, and leaves their checked files in a new
-/// folder. The drives after it load them ([`super::entry::IMPORTS_FROM`]). The driven text itself is elaborated each time.
-///
-/// Most of what such a drive of the library's own texts did was to elaborate the same imports again.
-struct ImportsOfTheFirst(std::path::PathBuf);
-
-impl ImportsOfTheFirst {
-    fn new() -> ImportsOfTheFirst {
-        static SERIAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let own = format!("antt-tickets-{}-{serial}", std::process::id());
-        let dir = std::env::temp_dir().join(own);
-        let _ = std::fs::remove_dir_all(&dir);
-        super::entry::IMPORTS_FROM.set(Some(dir.clone()));
-        ImportsOfTheFirst(dir)
-    }
-}
-
-impl Drop for ImportsOfTheFirst {
-    fn drop(&mut self) {
-        super::entry::IMPORTS_FROM.set(None);
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// The accepted fixtures and antt's own library, each group built again through the surface builder at tickets, as `how` says. No check of antt's
 /// own breaks. Each declaration ends as it does where the text has it, the kernel holds the same items, as many groups get a record, and a
 /// second such run installs them all.
@@ -805,7 +779,6 @@ fn the_accepted_texts_at_tickets(how: super::build::AtTickets) {
         let (mut items, mut reports) = (String::new(), String::new());
         for path in super::print::files(&["fixtures/surface/accept", "lib/src"]) {
             let src = std::fs::read_to_string(&path).expect("read");
-            let _imports = ImportsOfTheFirst::new();
             let at_tickets = super::entry::at_tickets(&path, &src, stack, Some(how), &[]);
             let at_tickets = at_tickets.unwrap_or_else(|| panic!("{}: not driven", path.display()));
             texts += 1;
@@ -901,7 +874,6 @@ fn after_an_edit_the_records_come_back_at_the_new_tickets() {
             };
             let (above, below) = src.split_at(first.start as usize);
             let after = format!("{above}put·in : Type 1\nput·in = Type 0\n\n{below}");
-            let _imports = ImportsOfTheFirst::new();
             let before =
                 super::entry::at_tickets(&path, &src, stack, Some(Each), &[]).expect("driven");
             let packs: Vec<&[u8]> = before.packs.iter().map(Vec::as_slice).collect();

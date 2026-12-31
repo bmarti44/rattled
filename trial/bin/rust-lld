@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""The linker that rustc calls for the image when AnTT is to be a unit of its own.
+
+rustc hands over the crates as LLVM bitcode, not optimized together yet. This has the real linker optimize AnTT's crates as one
+unit, or as two, into one object each, and links the rest with those. A unit is kept under a hash of the bitcode and of all
+options, so a later link with the same crates takes it as it is.
+
+UNITS         one, or two: the elaborator apart from what is below it. Or whole: no unit, but this linker optimizes all as one
+PARTITIONS    into how many parts the machine code of a unit, or of the whole, is divided, each made by one thread
+UNIT_CACHE    the folder of the units
+UNIT_TIMES    a file that gets one line of JSON for each step
+RUST_LLD      the real linker, which has rust-objcopy beside it
+LLVM_ARGS     what rustc gives LLVM, which it doesn't pass to a linker
+"""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ELABORATOR = {"antt_elab", "antt_process_sys", "antt_meter", "antt_native"}
+# To divide a unit, LLVM makes each of its private functions a global one, hidden only from other programs. Two units have some of
+# the same names, for code that was optimized apart. So they are private again before anything is linked to the unit, and a name
+# that is needed elsewhere is then missing, which is an error. Rust's own name stays, since the linker joins those of all units.
+JOINED = "DW.ref.rust_eh_personality"
+PRIVATE = ["--localize-hidden", f"--globalize-symbol={JOINED}", f"--weaken-symbol={JOINED}"]
+THIN = {"antt_facade"}  # what is linked anew each time, beside the image's own object
+BITCODE = b"BC\xc0\xde"
+SHIM = b"__rust_no_alloc_shim_is_unstable"  # rustc makes a small object with this function for each program
+
+
+def note(**what):
+    with open(os.environ["UNIT_TIMES"], "a", encoding="utf-8") as file:
+        file.write(json.dumps(what) + "\n")
+
+
+def words(args):
+    for arg in args:
+        if arg.startswith("@"):
+            # rustc writes one argument a line, and escapes blanks and backslashes.
+            yield from (re.sub(r"\\(.)", r"\1", line) for line in Path(arg[1:]).read_text(encoding="utf-8").splitlines())
+        else:
+            yield arg
+
+
+def members(archive):
+    """The bitcode in a crate's library. All else there has to be the crate's metadata."""
+    data = archive.read_bytes()
+    assert data.startswith(b"!<arch>\n"), archive
+    at, names, found = 8, b"", []
+    while at < len(data):
+        name, size = data[at : at + 16].decode().rstrip(), int(data[at + 48 : at + 58])
+        body = data[at + 60 : at + 60 + size]
+        at += 60 + size + size % 2
+        if name == "//":
+            names = body
+        elif name in ("/", "/SYM64/"):
+            continue
+        else:
+            if re.fullmatch(r"/\d+", name):
+                start = int(name[1:])
+                name = names[start : names.index(b"/\n", start)].decode()
+            name = name.removesuffix("/")
+            if body.startswith(BITCODE):
+                found.append((name, body))
+            elif name not in ("lib.rmeta", "lib.rmeta-link"):
+                raise ValueError(f"{archive} has {name}, which isn't bitcode")
+    return found
+
+
+def run(what, command, **more):
+    began = time.monotonic()
+    subprocess.run(command, check=True, **more)
+    note(step=what, seconds=round(time.monotonic() - began, 1))
+
+
+def made(name, parts, options):
+    """The object of one unit."""
+    private = [] if "--lto-partitions=1" in options else PRIVATE
+    digest = hashlib.sha256(json.dumps([options, private]).encode())
+    for member, body in parts:
+        digest.update(f"\n{member} {len(body)}\n".encode())
+        digest.update(body)
+    kept = Path(os.environ["UNIT_CACHE"], f"{name}-{digest.hexdigest()[:16]}.o")
+    if kept.exists():
+        note(step=f"unit {name}", taken=True, seconds=0)
+        return str(kept)
+    with tempfile.TemporaryDirectory(dir=kept.parent) as folder:
+        for member, body in parts:
+            Path(folder, member).write_bytes(body)
+        assert len(os.listdir(folder)) == len(parts), "two objects have one name"
+        command = [os.environ["RUST_LLD"], "-flavor", "gnu", "-r", *options, "-o", "unit.o", *(member for member, _ in parts)]
+        run(f"unit {name}", command, cwd=folder)  # so no path of this machine can get into it
+        if private:
+            objcopy = Path(os.environ["RUST_LLD"]).with_name("rust-objcopy")
+            run(f"private names of {name}", [objcopy, *private, "unit.o"], cwd=folder)
+        Path(folder, "unit.o").rename(kept)
+    note(unit=name, crates=len(parts), bitcode=sum(len(body) for _, body in parts), bytes=kept.stat().st_size)
+    return str(kept)
+
+
+def main(args):
+    args = list(words(args))
+    llvm = [word for arg in os.environ["LLVM_ARGS"].split() for word in ("-mllvm", arg)]
+    common = ["--lto=full", "--lto-O3", "-plugin-opt=mcpu=x86-64", *llvm]
+    each = [*common, f"--lto-partitions={os.environ['PARTITIONS']}"]
+    if os.environ["UNITS"] == "whole":
+        run("last link", [os.environ["RUST_LLD"], *args, *each])
+        return
+    units = {"all" if os.environ["UNITS"] == "one" else "below": [], "elaborator": []}
+    lowest = next(iter(units))
+    rest = []
+    for arg in args:
+        crate = "/rustlib/" not in arg and re.fullmatch(r".*/lib(\w+)-[0-9a-f]+\.rlib", arg)  # not Rust's own library
+        if crate and crate[1] not in THIN:
+            units["elaborator" if lowest == "below" and crate[1] in ELABORATOR else lowest] += members(Path(arg))
+        elif arg.endswith(".rcgu.o") and "-cgu." not in arg:
+            units[lowest].append(("shim.o", Path(arg).read_bytes()))  # every allocation calls it
+        else:
+            rest.append(arg)
+    [shim] = [body for name, body in units[lowest] if name == "shim.o"]
+    assert shim.startswith(BITCODE) and SHIM in shim, "another kind of object"
+    began = time.monotonic()
+    with ThreadPoolExecutor() as pool:
+        objects = list(pool.map(lambda it: made(*it, each), [it for it in units.items() if it[1]]))
+    note(step="units", seconds=round(time.monotonic() - began, 1))
+    [at] = [i + 1 for i, arg in enumerate(rest) if arg.endswith(".rcgu.o")]  # after the image's own object
+    run("last link", [os.environ["RUST_LLD"], *rest[:at], *common, *objects, *rest[at:]])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
