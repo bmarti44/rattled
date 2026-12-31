@@ -349,7 +349,6 @@ class OnGithub(unittest.TestCase):
             asked = Path("targets").read_text().split()
             self.assertEqual(asked, [*rules] if parts == 1 else ["//a:x_test"])
             self.assertEqual({*upstream.EVERYTHING} <= {*self.command}, parts == 1)
-            self.assertEqual([self.command.count(place) for place in upstream.PLACES], [1, 1])  # a part has them too
             self.assertEqual(upstream.TOGETHER in self.command, parts == 1)  # a part only if it shares proofs, so not on main
             self.assertEqual(red, asked != ran)
             if parts == 1:

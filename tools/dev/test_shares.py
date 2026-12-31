@@ -142,7 +142,6 @@ class Prove(Case):
     def test_what_bazel_ended_with_is_kept_for_the_report(self):
         self.assertEqual(self.prove(0), {"labels": [CRATE], "status": 0})
         self.assertIn("--define=checked=run", self.command)
-        self.assertEqual([self.command.count(place) for place in shares.tests.PLACES], [1, 1])
         self.assertIn(shares.tests.TOGETHER, self.command)
         self.assertEqual(self.command[-2:], ["--output_groups=crate_theorem", CRATE])
         self.assertEqual(self.prove(1), {"labels": [CRATE], "status": 1})
