@@ -1011,8 +1011,8 @@ jobs:
         id: gate
         env:
           MAIN: ${{ needs.antt.outputs.main }}
-          SAID: ${{ needs.antt.outputs.needed }}
-        run: tools/ci/antt-gate "$MAIN" "$SAID"
+          RAN: ${{ needs.antt.outputs.ran }}
+        run: tools/ci/antt-gate "$MAIN" "$RAN"
 
       - name: Get the accounts of AnTT's gate
         if: ${{ steps.gate.outputs.needed }}

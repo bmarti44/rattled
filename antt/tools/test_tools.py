@@ -402,6 +402,8 @@ class Division(unittest.TestCase):
         self.assertEqual(len(self.long), 11)
         self.assertEqual({name for name in whole if " " not in name}, {*self.long} - {"the_tests"})
         self.assertEqual([it for it in asked if "incremental= " not in it], [])
+        builds = [it.partition("par_tests.py ")[2] for it in asked if "par_tests.py build" in it]
+        self.assertEqual(len(builds), 1)
         [building] = [step for step in whole if "are built" in step]
         together, handed = Counter(), []
         for job in ("programs", "checks-1", "checks-2", "tests-1/3", "tests-2/3", "tests-3/3"):
@@ -409,6 +411,9 @@ class Division(unittest.TestCase):
             self.assertEqual([it for it in asked if "incremental=0 " not in it], [])
             self.assertEqual(building in steps, job == "programs")
             handed += [it.partition("handed.py ")[2] for it in asked if "handed.py" in it]
+            # (it builds the same programs, or the others would share fewer and nobody would miss any)
+            here = [it.partition("par_tests.py ")[2] for it in asked if "par_tests.py build" in it]
+            self.assertEqual(here, builds if job == "programs" else [])
             together += steps
         out = self.at / "out"
         self.assertEqual(handed, [f"pack {out} {self.at}/file"] + 3 * [f"take {out} {self.at}/file the-hash"])
