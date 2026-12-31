@@ -1,0 +1,14 @@
+diff --git a/rattle/compiler/antt/src/project.rt b/rattle/compiler/antt/src/project.rt
+--- a/rattle/compiler/antt/src/project.rt
++++ b/rattle/compiler/antt/src/project.rt
+@@ -665,6 +665,10 @@
+     {
+         let ahead = self.send_ahead(pool);
+         pool.dismiss_workers();
++        // Only in the trial: all that comes before antt's check is done, and nothing else is measured.
++        if threads > 0 {
++            panic!("the trial stops before the check of antt");
++        }
+         let report = self.run(cache, threads, ahead)?;
+         Ok(Interface::from_bytes(facade::interface(&report).to_vec()))
+     }

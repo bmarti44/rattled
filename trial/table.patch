@@ -1,0 +1,91 @@
+diff --git a/rattle/compiler/proving/proof-terms/src/terms/levels.rt b/rattle/compiler/proving/proof-terms/src/terms/levels.rt
+index 0c33157d9f..b5a2d56ed4 100644
+--- a/rattle/compiler/proving/proof-terms/src/terms/levels.rt
++++ b/rattle/compiler/proving/proof-terms/src/terms/levels.rt
+@@ -1,5 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Changed by the Rattled project: applying a term reads it only if it can be a λ.
+ 
+ //! Claims at the logic's level, and the authors' claims that they are lifted from.
+ 
+@@ -53,6 +54,9 @@ impl Levels {
+ impl Exprs {
+     /// antt can't type an applied λ with no known type, so applying a λ from `convert` substitutes instead.
+     pub(super) fn apply_one<'a>(&'a self, function: Expr<'a>, argument: Expr<'a>) -> Expr<'a> {
++        if !function.may_be_function() {
++            return self.add(Node::Apply(function, argument));
++        }
+         let mut inner = function;
+         while let Node::Given(_, _, body) = self.node(inner) {
+             inner = body;
+diff --git a/rattle/compiler/proving/proof-terms/src/terms/stored.rt b/rattle/compiler/proving/proof-terms/src/terms/stored.rt
+index b33741206a..fa7bfc8073 100644
+--- a/rattle/compiler/proving/proof-terms/src/terms/stored.rt
++++ b/rattle/compiler/proving/proof-terms/src/terms/stored.rt
+@@ -1,5 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Changed by the Rattled project: a lookup compares an application or a global as it is stored.
+ 
+ //! How the arena keeps a term. A slot owns a share of each slot and each text that it mentions.
+ 
+@@ -208,6 +209,13 @@ impl Part {
+     pub(super) fn node(&self) -> Node<'_> {
+         self.slot.node()
+     }
++
++    /// Whether [`Exprs::node`](super::expr::Exprs::node) can give a λ or a `Given` for it. A record gives its rest if
++    /// its first field is left out.
++    pub(super) fn may_be_function(&self) -> bool {
++        let Slot::Of(node) = self.slot.as_ref();
++        matches!(node, Stored::Lambda(..) | Stored::Given(..) | Stored::Record(..))
++    }
+ }
+ 
+ /// A derived drop would overflow the stack on a deeply nested term. It is an enum so that a contract
+@@ -449,6 +457,11 @@ fn hash_of(kind: u64, numbers: &[u32]) -> u64 {
+     hash
+ }
+ 
++/// The same, without a loop, for the terms that are looked up most.
++fn hash_of_two(kind: u64, first: u64, second: u64) -> u64 {
++    mix(mix(mix(0, kind), first), second)
++}
++
+ impl Key<u32> for Binder<'_> {
+     fn hash(&self) -> u64 {
+         mix(0, self.number as u64)
+@@ -462,7 +475,7 @@ impl Key<u32> for Binder<'_> {
+ impl Key<Part> for Node<'_> {
+     fn hash(&self) -> u64 {
+         match *self {
+-            Node::Global(module, name) => mix(hash_of(1, &[name.number]), module.id),
++            Node::Global(module, name) => hash_of_two(1, name.number as u64, module.id),
+             Node::GlobalAt(module, name, levels) => mix(
+                 hash_of(28, &[name.number, levels.number]),
+                 module.id,
+@@ -477,7 +490,7 @@ impl Key<Part> for Node<'_> {
+             Node::OwnUniverse => hash_of(26, &[]),
+             Node::UniverseAboveBothLevels => hash_of(27, &[]),
+             Node::Bound(it) => hash_of(6, &[it.name.number, it.number]),
+-            Node::Apply(a, b) => hash_of(7, &[a.number, b.number]),
++            Node::Apply(a, b) => hash_of_two(7, a.number as u64, b.number as u64),
+             Node::Lambda(it, a) => hash_of(8, &[it.name.number, it.number, a.number]),
+             Node::Pi(it, a, b) => hash_of(9, &[it.name.number, it.number, a.number, b.number]),
+             Node::InstancePi(it, a, b) => hash_of(
+@@ -511,7 +524,13 @@ impl Key<Part> for Node<'_> {
+     }
+ 
+     fn is_of(&self, row: &Part) -> bool {
+-        *self == row.node()
++        // Most lookups are of the first two, and these are the comparisons of `Node`'s `==`.
++        let Slot::Of(stored) = row.slot.as_ref();
++        match *self {
++            Node::Apply(a, b) => matches!(stored, Stored::Apply(c, d) if a == c && b == d),
++            Node::Global(a, b) => matches!(stored, Stored::Global(c, d) if a == c && b == d),
++            _ => *self == stored.node(),
++        }
+     }
+ }
+ 

@@ -1,0 +1,14 @@
+diff --git a/rattle/compiler/proving/proof-terms/src/terms/stored.rt b/rattle/compiler/proving/proof-terms/src/terms/stored.rt
+index fa7bfc8..b999b8c 100644
+--- a/rattle/compiler/proving/proof-terms/src/terms/stored.rt
++++ b/rattle/compiler/proving/proof-terms/src/terms/stored.rt
+@@ -459,7 +459,8 @@ fn hash_of(kind: u64, numbers: &[u32]) -> u64 {
+ 
+ /// The same, without a loop, for the terms that are looked up most.
+ fn hash_of_two(kind: u64, first: u64, second: u64) -> u64 {
+-    mix(mix(mix(0, kind), first), second)
++    // TRIAL: only 1,024 hashes for all applications and globals, so that most tables have several terms with one hash.
++    mix(1, mix(mix(mix(0, kind), first), second) >> 54)
+ }
+ 
+ impl Key<u32> for Binder<'_> {

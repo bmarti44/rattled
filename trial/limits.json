@@ -1,0 +1,48 @@
+{
+  "written": "before the run",
+  "question": "Is all that a compiler with table.patch and stating.patch writes the same as before, and does table.patch shorten what comes before the AnTT check on a Linux runner with four processors?",
+  "compilers": {
+    "K": "the parent with mixed-o3.patch and goals.patch. It has to be compiler B of trial 441, to the byte",
+    "A": "K with stating.patch",
+    "B": "A with table.patch. Everything that Bazel builds here is by this one",
+    "W": "B with weak.patch: only 1,024 different hashes for all applications and globals",
+    "cutA, cutB": "A and B with cut.patch: they stop right before the AnTT check. They are for time alone, and what they write is deleted at once"
+  },
+  "same": [
+    "known.json has a hash for each file or folder that 441's B wrote: the contracts and whole theorem steps of proof_terms, resolve, simplify, types and six small crates with futures, with the contracts of all crates below. It counts only if this job has the same base: the same sources, keys of the compiler, image and AnTT, seed, ordinary compiler (so all unpatched objects), stamp and compiler K. If anything differs, the job stops before it compares.",
+    "B has to write every one of them the same. That shows it for stating.patch and table.patch at once.",
+    "441 didn't prove core. Its contracts are in the list. K, which has neither stating.patch nor table.patch, repeats its theorem step on B's input, and has to write what B wrote.",
+    "W repeats the theorem step of types and has to write what B wrote, though nearly all hashes of the table are equal to others.",
+    "If a file differs from 441's, A repeats that step, up to four of them. If A's is as 441's, table.patch did it, and otherwise stating.patch. For core A stands between K and B in the same way."
+  ],
+  "refusals": [
+    "B refuses a wrong proof of simplify in the words of 441's B.",
+    "The refusal tests of tests/prover pass with B."
+  ],
+  "time": [
+    "Each theorem has eight measured runs in the order A B B A A B B A, after one that doesn't count. Each run is the theorem step on the same files, from its start to where the AnTT check would begin.",
+    "Each neighbouring A and B are a pair. A difference is resolved if all four pairs agree and their mean is over three standard errors.",
+    "It is a gain if the processor time is less and resolved, and the elapsed time is less in the mean of the pairs with A first and of those with B first. It is a shorter run only if the elapsed time is resolved too.",
+    "It is a loss if either time is more and resolved.",
+    "table.patch stays if there is a gain in proof_terms or simplify and a loss in neither. If no gain shows, it is left out."
+  ],
+  "expected_s": {
+    "proof_terms": [1, 5],
+    "simplify": [1, 6]
+  },
+  "why_these": "A weak estimate from an old profile: at most a third of the time in the table, so up to 12 and 15 processor seconds, at 3.3 busy processors 4 and 5 s. The EPYC 7763 of trial 441 took 1.16 to 1.28 times as long as the EPYC 9V74 of the estimate.",
+  "most_without_explanation_s": 9,
+  "memory_percent": 5,
+  "memory": "Neither the short runs in the mean nor the whole step beside 441's B may need over 5 percent more, with what lies in swap in the whole step.",
+  "withdraw": [
+    "The base isn't that of 441, a file differs, a wrong proof is accepted or refused in other words, or a control fails.",
+    "More than 9 s are saved: that is more than the estimate allows, so it needs an explanation before anybody claims it."
+  ],
+  "open": [
+    "The proofs of goals, proof_terms and prover with their patches, and the new tests of both patches. The branch's own runs have them.",
+    "The whole command isn't timed. The patch changes nothing in the check, which gets the same input.",
+    "A run for time ends in a panic, so it leaves out the little that comes after the check.",
+    "The rule takes noise for a gain in about 3 percent of all cases, for each theorem. With the 1.2 processor seconds by which one run varied in trial 441, it finds a gain of 4 processor seconds in 89 percent (simulated). Without the check there may be less noise.",
+    "The typing step of core, the full test suite, and ARM64."
+  ]
+}

@@ -1,0 +1,302 @@
+diff --git a/rattle/compiler/proving/prover/proofs/Answers/Theorem/Stating.antt b/rattle/compiler/proving/prover/proofs/Answers/Theorem/Stating.antt
+--- a/rattle/compiler/proving/prover/proofs/Answers/Theorem/Stating.antt
++++ b/rattle/compiler/proving/prover/proofs/Answers/Theorem/Stating.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project: `state_goals` takes what was stated for each function.
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod Stating {𝓁} ⦃this_target : ThisTarget⦄ where
+@@ -83,16 +84,7 @@
+     goal.theorem-stating-state_goals-loop-it-3-preserved-goal
+ theorem-stating-state_goals-loop-it-3-preserved known =
+     let it-3-loop = known.loop-it-3.invariant in
+-    let it-3-steps : known.loop-it-3.it-iterator ≡ known.in-Some-next-2.field-0.now
+-          ∷ known.borrow-next-3.new =
+-      rw known.in-Some-next-2.is at known.next-3.ensures.value.lower in
++    let it-3-steps : known.loop-it-3.it-iterator ≡ known.in-Some-next-4.field-0.now
++          ∷ known.borrow-next-5.new =
++      rw known.in-Some-next-4.is at known.next-5.ensures.value.lower in
+     loops.counted_step it-3-loop it-3-steps grind_qf
+-
+-pub theorem-stating-state_goals-loop-it-4-preserved :
+-    goal.theorem-stating-state_goals-loop-it-4-preserved-goal
+-theorem-stating-state_goals-loop-it-4-preserved known =
+-    let it-4-loop = known.loop-it-4.invariant in
+-    let it-4-steps : known.loop-it-4.it-iterator ≡ known.in-Some-next-3.field-0.now
+-          ∷ known.borrow-next-4.new =
+-      rw known.in-Some-next-3.is at known.next-4.ensures.value.lower in
+-    loops.counted_step it-4-loop it-4-steps grind_qf
+diff --git a/rattle/compiler/proving/prover/proofs/Invariants/Theorem/Stating.antt b/rattle/compiler/proving/prover/proofs/Invariants/Theorem/Stating.antt
+--- a/rattle/compiler/proving/prover/proofs/Invariants/Theorem/Stating.antt
++++ b/rattle/compiler/proving/prover/proofs/Invariants/Theorem/Stating.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project: `state_goals` takes what was stated for each function.
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod Stating {𝓁} ⦃this_target : ThisTarget⦄ where
+@@ -22,8 +23,9 @@
+ theorem-stating-state_goals = record {
+   loop-it = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-index. Unit;
+   loop-it-2 = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-2-index. Unit;
++  loop-stated = λ now. Unit;
++  loop-definition = λ now. Unit;
+   loop-it-3 = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-3-index. Unit;
+-  loop-it-4 = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-4-index. Unit;
+ }
+ 
+ abbrev pub theorem-stating-state_offers : goal.theorem-stating-state_offers-given {0}
+diff --git a/rattle/compiler/proving/prover/src/theorem.rt b/rattle/compiler/proving/prover/src/theorem.rt
+--- a/rattle/compiler/proving/prover/src/theorem.rt
++++ b/rattle/compiler/proving/prover/src/theorem.rt
+@@ -2,7 +2,8 @@
+ // SPDX-License-Identifier: Apache-2.0
+ // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
+ // clauses.rt, dangling.rt and unmet.rt are new, and names are refused that look like others, in a closure or for
+-// a library's. A caller can keep records from one check to the next, and begin with a project that it has.
++// a library's. A caller can keep records from one check to the next, and begin with a project that it has. Threads share
++// out the functions whose goals are stated.
+ 
+ //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
+ 
+@@ -75,7 +76,7 @@
+ use pool::Pool;
+ use resolve::Definitions;
+ use statements::{Law, Stated};
+-use stating::{cite_proofs, state_goals};
++use stating::{StatedFunction, cite_proofs, state_function, state_goals};
+ use std::collections::BTreeSet;
+ 
+ /// That some MIR meets its contracts, in any program that provides what it uses. Of a crate's layers, the
+@@ -394,7 +395,8 @@
+         );
+ 
+         // The generated proofs cite the goals, and are rewritten as they are made.
+-        let mut goals = state_with_laws(&plan, &in_scope, &headers, &laws)?;
++        let functions = pool.map(&in_scope.functions, |it| state_function(&plan, it, &headers));
++        let mut goals = state_with_laws(&plan, &in_scope, &headers, functions, &laws)?;
+         hiding.rewrite_on(&Library::Goals.path(krate), &mut goals, pool);
+ 
+         let mut answers = authored.answers(krate, &headers);
+@@ -715,9 +717,10 @@
+     plan: &Plan<'_>,
+     in_scope: &Selected<'_, '_>,
+     headers: &Headers,
++    functions: Vec<StatedFunction>,
+     laws: &[Law],
+ ) -> Result<Module, Vec<Error>> {
+-    let mut goals = state_goals(plan, in_scope, headers)?;
++    let mut goals = state_goals(plan, in_scope, headers, functions)?;
+     laws::state_goals(plan, laws, &mut goals);
+     check_names(&mut goals)?;
+     Ok(goals)
+diff --git a/rattle/compiler/proving/prover/src/theorem/stating.rt b/rattle/compiler/proving/prover/src/theorem/stating.rt
+--- a/rattle/compiler/proving/prover/src/theorem/stating.rt
++++ b/rattle/compiler/proving/prover/src/theorem/stating.rt
+@@ -1,5 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Changed by the Rattled project: each function's goals are stated by themselves, so that threads can share them out.
+ 
+ //! States each function's and each static's goal, and cites its proof.
+ 
+@@ -7,9 +8,9 @@
+ use crate::constants::{cells, lent, shapes, tables};
+ use crate::generated::generators_part;
+ use crate::headers::Headers;
+-use crate::select::Selected;
++use crate::select::{Provable, Selected};
+ use crate::{Error, link};
+-use antt::{Location, Module, Signature, Term};
++use antt::{Definition, Location, Module, Signature, Term};
+ use base::Name;
+ use goals::{
+     Callee, Declared, Library, Offer, Opaque, Plan, Planned, access_module, in_any_setting,
+@@ -17,11 +18,16 @@
+ };
+ use std::collections::{BTreeMap, BTreeSet};
+ 
++/// What [`state_function`] gives for one function.
++pub type StatedFunction = Result<Vec<Definition>, Vec<Error>>;
++
++/// `functions` has what [`state_function`] gives for each selected function, in their order. The first error counts.
+ #[never_panics]
+ pub fn state_goals(
+     plan: &Plan<'_>,
+     selected: &Selected<'_, '_>,
+     headers: &Headers,
++    functions: Vec<StatedFunction>,
+ ) -> Result<Module, Vec<Error>> {
+     let mut goals = statements::module_for_any_target();
+ 
+@@ -49,50 +55,9 @@
+         }
+     }
+ 
+-    for it in &selected.functions {
+-        let (function, id) = (it.function, it.function.id());
+-        let location = headers.locations.get(&plan.written_as(id)).copied();
+-        goals.set_signature(plan.signature_of(id));
+-
+-        let mut opaque = plan.opaque_below(id);
+-        if let Some(own) = plan.opaque_type_of(id) {
+-            opaque.push(own);
+-        }
+-
+-        let mut groups = plan.meanings_with_keys(function.asked());
+-        groups.append(&mut plan.of_the_host(function));
+-        let mut uses = plan.with_groups(plan.uses_with_terms(function), groups);
+-        if plan.is_table_reader(id) {
+-            uses = quote::cons(linking("reads_constants"), uses);
+-        }
+-        goals.define(
+-            &format!("{}-uses", function.name()),
+-            plan.for_any(&opaque, linking("Uses")),
+-            uses,
+-            location,
+-        );
+-
+-        if let Some(default) = plan.default_offer(function) {
+-            let (name, ty) = (format!("{}-default", function.name()), linking("Use"));
+-            goals.define(&name, plan.for_any(&opaque, ty), default, location);
+-        }
+-        state_offers(plan, function, &it.callee, &opaque, location, &mut goals)?;
+-
+-        if let Some(specified) = plan.specified(&it.callee) {
+-            let goal = linking(if it.callee.is_locking() {
+-                "BesidesGoal"
+-            } else {
+-                "OthersGoal"
+-            })
+-            .apply(function.cite(Library::Goals, "uses"))
+-            .apply(function.cite(Library::Src, ""))
+-            .apply(specified);
+-            goals.define(
+-                &format!("{}-spec", function.name()),
+-                plan.for_any(&opaque, in_any_setting(Term::UniverseAboveLevel(2))),
+-                goal,
+-                location,
+-            );
++    for stated in functions {
++        for definition in stated? {
++            goals.add(definition);
+         }
+     }
+ 
+@@ -122,6 +87,57 @@
+     Ok(goals)
+ }
+ 
++/// One function's goals and what they cite. A call changes nothing that another reads, so threads can share them out.
++#[never_panics]
++pub fn state_function(plan: &Plan<'_>, it: &Provable<'_, '_>, headers: &Headers) -> StatedFunction {
++    let mut goals = Module::new();
++    let (function, id) = (it.function, it.function.id());
++    let location = headers.locations.get(&plan.written_as(id)).copied();
++    goals.set_signature(plan.signature_of(id));
++
++    let mut opaque = plan.opaque_below(id);
++    if let Some(own) = plan.opaque_type_of(id) {
++        opaque.push(own);
++    }
++
++    let mut groups = plan.meanings_with_keys(function.asked());
++    groups.append(&mut plan.of_the_host(function));
++    let mut uses = plan.with_groups(plan.uses_with_terms(function), groups);
++    if plan.is_table_reader(id) {
++        uses = quote::cons(linking("reads_constants"), uses);
++    }
++    goals.define(
++        &format!("{}-uses", function.name()),
++        plan.for_any(&opaque, linking("Uses")),
++        uses,
++        location,
++    );
++
++    if let Some(default) = plan.default_offer(function) {
++        let (name, ty) = (format!("{}-default", function.name()), linking("Use"));
++        goals.define(&name, plan.for_any(&opaque, ty), default, location);
++    }
++    state_offers(plan, function, &it.callee, &opaque, location, &mut goals)?;
++
++    if let Some(specified) = plan.specified(&it.callee) {
++        let goal = linking(if it.callee.is_locking() {
++            "BesidesGoal"
++        } else {
++            "OthersGoal"
++        })
++        .apply(function.cite(Library::Goals, "uses"))
++        .apply(function.cite(Library::Src, ""))
++        .apply(specified);
++        goals.define(
++            &format!("{}-spec", function.name()),
++            plan.for_any(&opaque, in_any_setting(Term::UniverseAboveLevel(2))),
++            goal,
++            location,
++        );
++    }
++    Ok(goals.take_definitions())
++}
++
+ /// States a goal for each of the function's offers, with its size if it is recursive.
+ #[never_panics]
+ fn state_offers(
+diff --git a/rattle/tests/prover/BUILD.bazel b/rattle/tests/prover/BUILD.bazel
+--- a/rattle/tests/prover/BUILD.bazel
++++ b/rattle/tests/prover/BUILD.bazel
+@@ -1,7 +1,7 @@
+ # Copyright 2026 Anthropic PBC
+ # SPDX-License-Identifier: Apache-2.0
+ # Changed by the Rattled project: the tests `authors_files`, `clauses`, `library_held`, `lookalikes`, `records`, `refused_records`,
+-# `statements_anew` and `unmet`, and what `refusals` reads. The latter now runs in three parts.
++# `statements_anew`, `threads` and `unmet`, and what `refusals` reads. The latter now runs in three parts.
+ # The logic comes as the build checked it. Only advice_test makes core's contracts for itself.
+ 
+ load("//bazel:logic.bzl", "logic_test")
+@@ -60,6 +60,7 @@
+         ("statements_anew", "large", _CORE + ["session.sh"]),
+         ("slices", "medium", []),
+         ("swapped", "medium", []),
++        ("threads", "medium", []),
+         ("unmet", "medium", _CORE),
+         ("unstated", "medium", []),
+     ]
+diff --git a/rattle/tests/prover/threads.sh b/rattle/tests/prover/threads.sh
+new file mode 100755
+--- /dev/null
++++ b/rattle/tests/prover/threads.sh
+@@ -0,0 +1,31 @@
++#!/bin/bash
++# By the Rattled project.
++# SPDX-License-Identifier: Apache-2.0
++
++# Threads share out the functions whose goals are stated. However many there are, the theorem and each module beside it
++# are the same, byte for byte, with the goals in the order of the source.
++source "$(dirname "$0")/steps.sh"
++
++# The first function calls the rest, so its goals take the longest to state, and others end before it.
++functions=60
++{
++  echo 'fn first(x: u8) -> u8 {'
++  echo '    let mut it = x;'
++  for ((i = 0; i < functions; i++)); do echo "    it = call_$i(it);"; done
++  echo '    it'
++  echo '}'
++  for ((i = 0; i < functions; i++)); do echo "fn call_$i(x: u8) -> u8 { x }"; done
++  echo 'fn main() -> u8 { first(7) }'
++} > "$work/app.rt"
++
++for threads in 1 8; do
++  mkdir "$work/$threads"
++  "$RATTLE" theorem --crate-name app --proved --library-crates app --threads "$threads" --untracked "${logic[@]}" \
++    --checked-logic "$CHECKED_LOGIC" --output "$work/$threads/theorem" "$work/app.rt"
++done
++diff -r "$work/1" "$work/8"
++
++goals=$work/8/theorem.cache/Rattle-app-crate-goals.oantt
++wanted=$(echo first; for ((i = 0; i < functions; i++)); do echo "call_$i"; done; echo main)
++stated=$(grep -aoE '"name":"(first|call_[0-9]+|main)-uses"' "$goals" | sed 's/"name":"//; s/-uses"//')
++[ "$stated" = "$wanted" ] || { echo "the goals are in another order:"; echo "$stated"; exit 1; }
