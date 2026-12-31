@@ -82,6 +82,7 @@ ON_DEMAND = "--nobuild_runfile_links"
 # With twice as many places to give out, and as many jobs, part 2 of 17 proved and tested in 59.0 and 55.9 minutes instead of 64.9
 # and 66.0 on one machine (run 52952426572), with the same results and step keys, and the same hashes for the 1,127 files that each
 # run had time to hash. Bazel gives out memory as before, so the largest theorems still run alone.
+SHARES = Path(__file__).with_name("shares.json")  # the crates whose steps those parts hand each other
 PLACES = ("--jobs=HOST_CPUS*2", "--local_resources=cpu=HOST_CPUS*2")
 EVERYTHING = (
     PIPELINED,
@@ -429,6 +430,13 @@ def get_gdb():
             raise SystemExit("error: Ubuntu gave us no gdb, which the tests that are tagged needs_gdb run\n  Try again")
 
 
+def shared():
+    """With SHARING, only these crates' steps go through checked.sh. The rule doesn't read the file itself, as an edit of anything
+    that it reads gives the compiler another key."""
+    groups = json.loads(SHARES.read_text(encoding="utf-8"))
+    return f"--define=shared={','.join(sorted(label for group in groups for label in group))}"
+
+
 def main(part, parts, *words):
     options, named = ([word for word in words if word.startswith("--") is wanted] for wanted in (True, False))
     if not named and any(word.split("=", 2)[:2] == ["--test_env", "VARIANTS"] for word in options):
@@ -519,6 +527,8 @@ def main(part, parts, *words):
             command += memory.options
     elif not named:
         command += PLACES
+        if mode == SHARING:
+            command.append(shared())
     options += kept_proofs.timed()
     command += options
     if os.environ.get("CHECKED_BY"):

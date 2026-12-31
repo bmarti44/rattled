@@ -16,10 +16,10 @@ LOGIC = ("//bazel:checked_logic", "//bazel:checked_linux_logic")
 TARGETS = f"{LARGE} {LARGE}.tests {LARGE}_verdict //compiler/base/memo {CORE} {CORE}.tests //tests/library/whole {' '.join(LOGIC)}"
 
 
-def reading(mode, file):
+def reading(mode, file, *options):
     """The steps that have such a file as an input."""
     command = [pinned.path("bazelisk"), "aquery", "--noshow_progress", "--output=jsonproto", "--include_commandline=false"]
-    command += [f"--define=checked={mode}", f'inputs("{file}", set({TARGETS}))']
+    command += [f"--define=checked={mode}", *options, f'inputs("{file}", set({TARGETS}))']
     graph = json.loads(subprocess.check_output(command, cwd=RATTLE))
     labels = {target["id"]: target["label"] for target in graph.get("targets", [])}
     return [(labels[action["targetId"]], action["mnemonic"]) for action in graph.get("actions", [])]
@@ -34,11 +34,24 @@ def check_arrival():
     try:
         entry.write_bytes(b"")
         steps = reading("run", "build/run-steps/.*")
+        outside = reading("run", "build/run-steps/.*", f"--define=shared={LARGE}")
     finally:
         shutil.rmtree(RATTLE / "build/run-steps")
     if steps != [(CORE, "RattleContracts")]:
         sys.exit(f"error: contracts of {CORE} that arrive are an input of {steps}")
-    print("a step that arrives is an input of that step alone")
+    if outside:
+        sys.exit(f"error: contracts of {CORE} that arrive are an input of {outside}, though only {LARGE} is shared")
+    print("a step that arrives is an input of that step alone, and of none if its crate isn't shared")
+
+
+def check_shared():
+    """The test parts name the crates whose steps they hand each other. A name that is no crate changes nothing."""
+    for named, crates in (((LARGE, CORE), (LARGE, CORE)), ((CORE + "s", "//library/cores:core"), ()), ((), ())):
+        steps = reading("run", "bazel/checked[.]sh$", f"--define=shared={','.join(named)}")
+        expected = [(label, "Rattle" + kind) for label in crates for kind in ("Contracts", "Theorem", "Typing")]
+        if sorted(steps) != sorted(expected):
+            sys.exit(f"error: with shared={named} expected {expected} to use checked.sh, got {steps}")
+        print(f"checked=run with shared={named} uses checked.sh for {steps}")
 
 
 def check(mode):
@@ -76,4 +89,5 @@ if __name__ == "__main__":
         sys.exit("error: a compressed proof step must report a missing zstd")
     for choice in ("off", "keep", "record", "take", "share", "targets", "compiler", "compiler+share", "run"):
         check(choice)
+    check_shared()
     check_arrival()

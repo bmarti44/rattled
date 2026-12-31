@@ -589,13 +589,14 @@ class Wiring(Case):
 
     def test_all_parts_ask_for_the_same_settings_as_whoever_hands_them_a_step(self):
         """A setting of only one side gives a step another key. Then nobody finds it, and each part proves it again."""
+        crates = f"--define=shared={','.join(sorted(label for group in REAL_TABLE() for label in group))}"
         for asked, more in (("on", ["--define=proof_times=on"]), ("", [])):
             for part in range(1, 18):
                 with self.subTest(asked=asked, part=part), mock.patch.dict(os.environ, PROOF_TIMES=asked):
                     share, tested = self.commands(part)
                     self.assertEqual(len(share), int(part not in shares.ALONE))
                     for command in (*share, tested):
-                        self.assertEqual([it for it in command if "define" in it], [shares.MODE, *more])
+                        self.assertEqual({it for it in command if "define" in it}, {shares.MODE, crates, *more})
         # The variable is the whole job's, whichever attempt it is, and measure.py's sudo passes it on.
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         parts = text.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
@@ -703,6 +704,13 @@ class Compare(Case):
     def test_a_step_that_only_one_part_made(self):
         self.reports[2]["made"] = {}
         self.refused("two parts have to make with this key, not 1")
+
+    def test_a_step_that_the_table_does_not_have_is_never_taken(self):
+        """Its makers don't use checked.sh for it, and nothing says that there have to be two."""
+        for part, name in ((1, "made"), (2, "made"), (3, "taken")):
+            self.reports[part][name] = {OTHER_STEP: {KEY: sha(b"proof")}}
+        self.reports[4]["taken"] = {}
+        self.refused("part 3 took library/core/core.contracts, whose crate isn't in shares.json")
 
     def test_a_step_that_no_part_made_with_this_key(self):
         self.reports[3]["taken"] = {STEP: {OTHER: sha(b"proof")}}

@@ -12,7 +12,8 @@
 Two different parts prove each crate in shares.json from scratch, and the others may take either copy. The last job is red
 unless both copies and all that was taken have equal bytes. shares.json has the crates that at least two parts need and whose
 theorem took 10 processor seconds or more. They are in groups that rest on much the same contracts, since a part first checks
-those of every crate below its share. What isn't in the file, each part makes itself. checked.sh finds a step only under its
+those of every crate below its share. What isn't in the file, each part makes itself, without checked.sh, so nothing compares
+those steps. checked.sh finds a step only under its
 key, which covers the compiler, the command, the environment and every input. A part never takes a step of its own share, and
 is red if it can't make one.
 
@@ -41,7 +42,7 @@ import target_proofs
 import tests
 
 RATTLE = kept_proofs.RATTLE
-TABLE = Path(__file__).with_name("shares.json")  # the groups, with what each crate's theorem costs in processor seconds
+TABLE = tests.SHARES  # the groups, with what each crate's theorem costs in processor seconds
 MODE = tests.SHARING
 BEFORE_PROOFS = "//tests/before_proofs:before_proofs"
 GRAPH = ("--output=streamed_jsonproto", "--keep_going")
@@ -109,7 +110,7 @@ def allowed():
 
 
 def prove(part, parts):
-    build(part, mine(part, parts), *tests.PLACES, early=EARLY.get(int(part), []))
+    build(part, mine(part, parts), *tests.PLACES, tests.shared(), early=EARLY.get(int(part), []))
 
 
 def build(name, labels, *options, early=()):
@@ -366,7 +367,7 @@ def lacking(name, made, taken):
 def report(part, tested):
     data, _ = looked_at(int(part), tested)
     Path(f"steps-{part}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
-    earlier.tell(f"Part {part} made {len(data['made'])} steps and took {len(data['taken'])}.")
+    earlier.tell(f"Of the crates in {TABLE.name}, part {part} made {len(data['made'])} steps and took {len(data['taken'])}.")
     if errors := data["errors"]:
         raise ValueError(f"part {part}: {errors[0]}")
 
@@ -446,6 +447,8 @@ def reported(folder, prefix):
 def compare(folder):
     """Look at every report before saying that one is missing, since only a difference leaves the notice."""
     makers, taken, reports, errors = reported(folder, "steps")
+    known = {f"{steps_of(label)}.{kind}" for label in costs() for kind in KINDS}
+    errors += [f"part {part} took {step}, whose crate isn't in {TABLE.name}" for step, _, _, part in taken if step not in known]
     for step, key, digest, part in taken:
         copies = makers.get((step, key), {})
         if len(copies.get(digest, ())) < 2:
