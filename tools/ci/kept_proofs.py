@@ -87,6 +87,20 @@ def unended(rattle):
     return sorted(found)
 
 
+def unfinished(folder):
+    """Whether a step's record has neither an entry nor a word of one that was taken. Bazel makes the folder before the step runs,
+    and leaves it there if that fails. So this is no proof and no damage: the step's mark says what became of it."""
+    return not any(re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", file.name) for file in folder.iterdir())
+
+
+def only(folder):
+    """The one file in a step's record."""
+    files = sorted(folder.iterdir())
+    if len(files) != 1:
+        raise ValueError(f"expected one file in {folder}, not {len(files)}")
+    return files[0]
+
+
 def name(rattle):
     """An entry's key has the compiler and the script in it, so those of others would be of no use."""
     content = b"".join((rattle / file).read_bytes() for file in ("build/rattle", "bazel/checked.sh"))

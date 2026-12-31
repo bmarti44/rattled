@@ -96,7 +96,8 @@ ENDS = {"passes": "echo proof > $1", "refused": "false", "dies": "kill -9 $$", "
 
 
 def check_unended(*options):
-    """Bazel deletes what a step wrote that failed, and says nothing of one that was stopped with it. Only the mark stays."""
+    """Of a step that failed Bazel leaves at most an empty folder for its record, and it says nothing of one that was stopped with
+    it. Only the mark tells."""
     with tempfile.TemporaryDirectory() as folder:
         top = Path(folder).resolve()
         (top / "bazel").mkdir()
@@ -137,7 +138,11 @@ def check_unended(*options):
                 more = [step for step, _ in kept_proofs.unended(top) if step not in left]
                 if more != [f"{kind}/stopped/stopped.theorem"]:
                     sys.exit(f"error: with checked={mode} a step that was stopped with Bazel left {more}")
+                folders = {step: [*top.glob(f"bazel-out/*/bin/{step}.*record")] for step in left + more}
+                if ended := [step for step, its in folders.items() if not all(map(kept_proofs.unfinished, its))]:
+                    sys.exit(f"error: with checked={mode} these steps didn't end but have an entry: {ended}")
                 print(f"with checked={mode} a step that was refused, died or was stopped leaves its mark, and no other")
+                print(f"  and for its record {', '.join(f'{len(its)} empty for {step}' for step, its in folders.items())}")
         finally:
             subprocess.run([bazel[0], "clean", "--expunge"], cwd=top)
 

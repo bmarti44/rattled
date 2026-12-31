@@ -160,7 +160,7 @@ def entry_of(step, folder):
     """The key of a step, whether this job took it, and the file with its bytes."""
     if not STEP.fullmatch(step):
         raise ValueError(f"unexpected step {step}")
-    [entry] = folder.iterdir()
+    entry = kept_proofs.only(folder)
     if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name) or entry.is_symlink() or not entry.is_file():
         raise ValueError(f"unknown record {entry}")
     taken = entry.suffix == ".taken"
@@ -181,6 +181,9 @@ def pack(who, wanted):
     given = {}
     for step, folder in records():
         if step not in wanted:
+            continue
+        if kept_proofs.unfinished(folder):
+            earlier.tell(f"{who} doesn't give {step}, which didn't end.")
             continue
         key, taken, source = entry_of(step, folder)
         if taken or step in given:
@@ -376,8 +379,16 @@ def report(part, tested):
 def looked_at(name, tested):
     """The report of a job, and the file of each step by its key. A partial report can still show that two copies differ, so
     there is one after a failure too. It never counts as a whole one."""
-    made, taken, differs, errors, files = {}, {}, {}, [], {}
+    made, taken, differs, unended, errors, files = {}, {}, {}, {}, [], {}
+    try:
+        for step, key in kept_proofs.unended(RATTLE):
+            unended.setdefault(step, []).append(key)
+            errors.append(f"{step} began with the key {key} and didn't end")
+    except (OSError, ValueError) as why:
+        errors.append(f"nothing says which steps began. {why!r}")
     for step, folder in records():
+        if step in unended and kept_proofs.unfinished(folder):
+            continue
         try:
             key, was_taken, source = entry_of(step, folder)
             digest = library.digest(source)
@@ -388,13 +399,6 @@ def looked_at(name, tested):
             files[key] = source
         except (OSError, ValueError) as why:
             errors.append(str(why))
-    unended = {}
-    try:
-        for step, key in kept_proofs.unended(RATTLE):
-            unended.setdefault(step, []).append(key)
-            errors.append(f"{step} began with the key {key} and didn't end")
-    except (OSError, ValueError) as why:
-        errors.append(f"nothing says which steps began. {why!r}")
     try:
         errors += lacking(name, made, taken)
     except (OSError, ValueError, KeyError, TypeError) as why:

@@ -185,20 +185,20 @@ class Run(unittest.TestCase):
 
     def build(self, name, wanted):
         """As Bazel and checked.sh do it. What is there is kept, what arrived under the right key is taken, the rest is made. A
-        step in `unended` is refused, dies or is stopped, so it leaves only its mark."""
+        step in `unended` is refused, dies or is stopped, so it leaves only its mark, and the folder that Bazel made for it."""
         marks = Path("rattle", kept_proofs.BEGUN)
         marks.mkdir(exist_ok=True)
         for step in wanted:
             folder, key = Path("rattle/bazel-out/k8-fastbuild/bin", f"{step}.record"), self.key(step, name)
-            if folder.exists():
+            if folder.exists() and any(folder.iterdir()):
                 continue
+            folder.mkdir(parents=True, exist_ok=True)
             arrived = Path("rattle", shares.TAKEN, step, f"{key}.tar")
             stops = (name, step) in self.unended
             if not arrived.exists():
                 (marks / f"{key}.12345678{'' if stops else '.ended'}").write_text(step + "\n")
                 if stops:
                     continue
-            folder.mkdir(parents=True)
             if arrived.exists():
                 (folder / f"{key}.taken").touch()
             else:
@@ -595,6 +595,8 @@ class Unended(Run):
             self.half(name)
         self.others(ORDERED)
         self.failed(ORDERED, f"{ORDERED}: {step} began with the key {self.key(step, ORDERED)} and didn't end")
+        errors = json.loads((self.root / ORDERED / f"loads-{ORDERED}.json").read_text())["errors"]
+        self.assertEqual(errors, [f"{step} began with the key {self.key(step, ORDERED)} and didn't end"])
         self.refused(f"part {ORDERED} began {step} and didn't end it, but it was proved", notice=True)
         self.assertIn(step, Path(f"{library.STOP}.txt").read_text())
         self.assertIn(library.STOP, library.STOPS)
@@ -631,7 +633,10 @@ class Unended(Run):
         self.unended = {(PLAIN, step)}
         for name in pairs.JOBS:
             self.half(name)
+        self.assertIn(f"{LINUX} with plain loads doesn't give {step}, which didn't end.", self.said.getvalue())
         self.others(PLAIN)
+        offered = json.loads((self.root / ORDERED / f"offered-{ORDERED}.json").read_text())
+        self.assertEqual({*offered}, pairs.steps(LINUX, "plain") & {*self.all_steps(PLAIN)} - {step}, "all others are given")
         self.failed(PLAIN)
         self.refused(f"part {PLAIN} began {step}", notice=True)
 

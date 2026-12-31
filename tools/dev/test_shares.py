@@ -67,6 +67,8 @@ class Case(unittest.TestCase):
             entry.write_bytes(data)
 
     def begin(self, step=STEP, key=KEY, ended=""):
+        """The mark of a step. Bazel makes the folder for its record before the step runs, and leaves it there if that fails."""
+        (self.rattle / "bazel-out/k8-opt/bin" / f"{step}.record").mkdir(parents=True, exist_ok=True)
         marks = self.rattle / kept_proofs.BEGUN
         (marks / f"{key}.{len([*marks.iterdir()]):08}{ended}").write_text(step + "\n")
 
@@ -192,6 +194,15 @@ class Give(Case):
         self.assertEqual(given, {STEP: [KEY, sha(b"proof"), 5]})
         self.assertEqual((self.rattle / shares.GIVEN / STEP / f"{KEY}.tar").read_bytes(), b"proof")
         self.assertEqual(Path("outputs").read_text(), "given=1\n")
+
+    def test_a_step_that_did_not_end_keeps_no_other_back(self):
+        """Else one wrong proof would have all parts make everything themselves."""
+        self.record()
+        self.begin(OTHER_STEP)
+        with mock.patch.object(shares, "pack", wraps=shares.pack) as pack:
+            pack("Part 3", {STEP, OTHER_STEP})
+        self.assertEqual([*json.loads((self.rattle / shares.GIVEN / "given.json").read_text())], [STEP])
+        self.assertIn(f"Part 3 doesn't give {OTHER_STEP}, which didn't end.", self.said.getvalue())
 
     def test_a_step_that_was_taken_or_made_twice_is_never_given(self):
         for why in ("taken", "twice"):
@@ -425,10 +436,34 @@ class Report(Case):
         self.begin(OTHER_STEP, "c" * 64, ended=".ended")  # Bazel lost its record
         data = self.report("failure", f"part 3: {OTHER_STEP} began with the key {KEY} and didn't end")
         self.assertEqual(data["unended"], {OTHER_STEP: [KEY, OTHER, "c" * 64]})
+        self.assertEqual(
+            data["errors"], [f"{OTHER_STEP} began with the key {key} and didn't end" for key in (KEY, OTHER, "c" * 64)]
+        )
         self.assertFalse(data["whole"])
         # The step passed at a second attempt. The first answer stands all the same.
         self.begin()
         self.assertEqual(self.report("success", f"{STEP} began")["unended"][STEP], [KEY])
+
+    def test_an_empty_record_without_a_mark_is_a_fault(self):
+        """The step could have been taken, and then nobody would compare it."""
+        self.record()
+        self.begin(OTHER_STEP)
+        for mark in (self.rattle / kept_proofs.BEGUN).iterdir():
+            mark.unlink()
+        data = self.report("success", f"part 3: expected one file in .*{OTHER_STEP}.record, not 0")
+        self.assertFalse(data["whole"])
+
+    def test_a_step_that_was_packing_when_it_was_stopped(self):
+        self.record()
+        self.begin(OTHER_STEP)
+        (self.rattle / "bazel-out/k8-opt/bin" / f"{OTHER_STEP}.record/packing").write_bytes(b"half")
+        self.assertEqual(len(self.report("failure", f"part 3: {OTHER_STEP} began")["errors"]), 1)
+
+    def test_another_configuration_that_ended_is_still_compared(self):
+        self.record()
+        self.record(OTHER_STEP, configuration="k8-fastbuild")
+        self.begin(OTHER_STEP)
+        self.assertEqual(self.report("failure", f"{OTHER_STEP} began")["made"][OTHER_STEP], {KEY: sha(b"proof")})
 
     def test_without_marks_nobody_can_say_what_began(self):
         self.record()

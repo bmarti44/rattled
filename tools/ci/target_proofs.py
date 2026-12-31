@@ -222,11 +222,20 @@ def compare(target, loads, tested, mode="", *, required=None):
     root = RATTLE / "bazel-bin"
     notice = Path(f"disagreement-{target}-{loads}.txt")
     pattern = "**/*.compiler-record" if compiler else "**/*.record"
+    begun, unknown = [], []
+    try:
+        begun = kept_proofs.unended(RATTLE)
+    except (OSError, ValueError) as why:
+        unknown = [f"nothing says which steps began. {why!r}"]
+    open_ones = {step for step, _ in begun}
     for folder in sorted(root.glob(pattern)):
         if not folder.is_dir() or any(part.endswith((".runfiles", ".cache")) for part in folder.parts):
             continue
+        step = folder.relative_to(root).as_posix().removesuffix(".compiler-record").removesuffix(".record")
+        if step in open_ones and kept_proofs.unfinished(folder):
+            continue
         try:
-            [entry] = folder.iterdir()
+            entry = kept_proofs.only(folder)
             if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name) or entry.is_symlink() or not entry.is_file():
                 raise ValueError(f"invalid target proof record in {folder}")
             key = entry.with_suffix(".tar").name
@@ -257,17 +266,15 @@ def compare(target, loads, tested, mode="", *, required=None):
             made[key] = entry
         except (OSError, ValueError) as why:
             errors.append(why)
-    try:
-        for step, key in kept_proofs.unended(RATTLE):
-            why = f"{step} began with the key {key} and didn't end"
-            if f"{key}.tar" in {*expected, *made} or (where / f"{key}.tar").exists():
-                why += ", but it was proved before"
-                notice.write_text(why + "\n", encoding="utf-8")
-                errors.insert(0, why)
-            else:
-                errors.append(why)
-    except (OSError, ValueError) as why:
-        errors.append(f"nothing says which steps began. {why!r}")
+    for step, key in begun:
+        why = f"{step} began with the key {key} and didn't end"
+        if f"{key}.tar" in {*expected, *made} or (where / f"{key}.tar").exists():
+            why += ", but it was proved before"
+            notice.write_text(why + "\n", encoding="utf-8")
+            errors.insert(0, why)
+        else:
+            errors.append(why)
+    errors += unknown
     label = "x86-64 compiler" if compiler else f"{target}, {loads} loads"
     earlier.tell(f"{label}. Took {len(taken)} steps, made {len(made)}, matched {len(matched)} fresh copies.")
     if errors:
