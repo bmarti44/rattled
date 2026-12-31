@@ -1,15 +1,12 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +14,37 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  proofs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 75
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Verify the trial and its patches
+        run: bash trial/job.sh check
+      - name: Prepare the standard runner before sampling
+        run: |
+          source tools/ci/make-room 37
+          wait "$!"
+          df -h / /mnt
+      - name: Prepare the ordinary compiler of the parent
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        run: bash trial/job.sh acquire
+      - name: Build the compilers, and show that the base is that of trial 446
+        run: bash trial/job.sh compilers
+      - name: Try the stop on a small crate, then measure the time before the check
+        # The script stops by itself after 45 minutes and still reports what it has.
+        timeout-minutes: 52
+        run: bash trial/job.sh measure
+      - name: Keep the measurements even on failure
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: difference
-          path: difference
+          name: trial-463b-table-time
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
