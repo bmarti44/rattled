@@ -464,6 +464,7 @@ jobs:
             later.json
             part-first.json
             profile-first.gz
+            proofs-first.json.gz
 
       # Part 4 checks the library from scratch. It shares variants_test with 7, 9 and 10, and 7 runs names_test too. Both
       # tests need all the library's .oantt files. tests.py checks for those targets too. On main, all parts make their own.
@@ -475,7 +476,8 @@ jobs:
           LIBRARY: ${{ needs.compiler.outputs.library }}
         run: tools/ci/proof-lookup 5m python3 tools/ci/shared_library.py get || test "$?" = 124
 
-      # These four repeat much of part 2's compiler. On a miss only part 2 prepares a new copy.
+      # Parts 1 to 3 prove whole compilers, and 12 many of their crates. When no part shares, 5, 6 and 8 need many too, but
+      # they make their own. On a miss only part 2 prepares a new copy.
       - name: Look for compiler theorems from a full run that reached main
         id: theorems
         if: >-
