@@ -445,7 +445,7 @@ class Scripts(unittest.TestCase):
             ("bazel(rattle)", ours, "agent.service"),  # a step that is still called like its server
             ("bazel(project)", project, "a.scope"),
             ("bazel(rattle)", "/jobs/two/rattled/rattled/rattle", "agent.service"),
-            ("java", ours, "agent.service"),
+            ("java", "/jobs/one/_temp/other", "agent.service"),  # no server, whatever its options
         )
         found = measure.servers()
         self.assertEqual([(it.folder, it.limited()) for it in found], [(project, True), (ours, False)])
@@ -458,9 +458,12 @@ class Scripts(unittest.TestCase):
         )
 
     def test_a_limit_counts_if_it_leaves_enough(self):
-        self.a_machine()
-        place = Path("/system.slice/a.scope/below")
-        self.assertEqual(measure.limit_kib(str(place)), 15204352)  # by the group above it
+        place = self.a_machine().with_name("cgroup") / "system.slice/a.scope/below"
+        self.assertEqual(measure.limit_kib("/system.slice/a.scope/below"), 15204352)  # by the group above it
+        place.mkdir()
+        for own, least in ((2**31, 2**21), (2**40, 15204352)):
+            (place / "memory.max").write_text(f"{own}\n")
+            self.assertEqual(measure.limit_kib("/system.slice/a.scope/below"), least)
         self.assertIsNone(measure.limit_kib("/system.slice/agent.service"))
         self.assertIsNone(measure.limit_kib(""))
         for limit, enough in ((15204352, True), (15204351, True), (15204353, False), (None, False)):
@@ -525,6 +528,47 @@ class Scripts(unittest.TestCase):
         self.assertRegex(guard.fault, "^error: The Bazel server of .* no limit on its memory, though .* So the command was stopped")
         self.assertEqual(said.getvalue().splitlines(), [f"[measure] {it}" for it in guard.found])
         self.assertEqual(len(guard.found), 2)
+
+    def test_what_a_server_without_the_limit_does_to_the_result(self):
+        """A look sees it while the command runs. A short command ends before the first look, so there is one more at the end."""
+        warnings.simplefilter("ignore", ResourceWarning)  # measure.py leaves its pipe to the end of the program
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        outside = measure.Server("/a", "/b", "/agent.service", None)
+        inside = outside._replace(limit=2**20)
+        long = "import pathlib, time; it = pathlib.Path('runs'); it.touch(); time.sleep(0.5); it.unlink()"
+
+        def found(server, script):
+            return [server] if script == "pass" or Path("runs").exists() else []
+
+        for case, server, every, script, fault in (
+            ("inside", inside, 60, "pass", False),
+            ("outside at the end", outside, 60, "pass", True),
+            ("outside only while it runs", outside, 0.01, long, True),
+        ):
+            with (
+                self.subTest(case),
+                mock.patch.object(measure, "EVERY", every),
+                mock.patch.object(measure, "servers", functools.partial(found, server, script)),
+                mock.patch.object(measure, "fenced", lambda name, words: contextlib.nullcontext(words)),
+                mock.patch.object(measure, "memory_kib", return_value={"MemTotal": 16 * 2**20}),
+                mock.patch.object(measure, "used_gib", return_value=1.0),
+                mock.patch.object(measure, "processes", return_value=[]),
+                mock.patch.object(measure.ledger, "begin", return_value=None),
+                mock.patch.object(measure.subprocess, "run") as stop,
+                mock.patch.object(sys, "argv", ["measure.py", "a", sys.executable, "-c", script]),
+                mock.patch.dict(os.environ, GITHUB_STEP_SUMMARY=""),
+                contextlib.redirect_stdout(io.StringIO()) as said,
+                self.assertRaises(SystemExit) as end,
+            ):
+                measure.main()
+            kept = json.loads(Path("a.json").read_text())
+            self.assertEqual((kept["bazel_servers"], kept["exit_status"], stop.call_count), ([str(server)], int(fault), int(fault)))
+            self.assertIn(f"[measure] {server}\n", said.getvalue())
+            if fault:
+                self.assertRegex(end.exception.code, "^error: The Bazel server of /a .* So the command was stopped$")
+            else:
+                self.assertEqual(end.exception.code, 0)
 
     def test_the_full_run_builds_with_the_limit(self):
         """A server that starts in a step without it would have to end later, and what it has loaded would be lost."""
