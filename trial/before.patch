@@ -1,0 +1,18 @@
+diff --git a/rattle/tests/programs/variants.sh b/rattle/tests/programs/variants.sh
+index 86a466e..bcdb93f 100755
+--- a/rattle/tests/programs/variants.sh
++++ b/rattle/tests/programs/variants.sh
+@@ -163,12 +163,7 @@ own() {
+ # The build proves the library with the logic that has no program's host, and at its own depths (../../bazel/proofs.bzl). Both
+ # are part of what a proof is about. With others antt checks more than half of core again, even if nothing was edited.
+ proving_step() {
+-    case ,$standard,$1 in
+-        *,$2,*contracts | *,$2,*theorem)
+-            step "$@" ${type_depth[$2]} "${library_logic[@]}" --checked-logic "$CHECKED_LIBRARY_LOGIC" ;;
+-        *,$2,*typing) step "$@" "${library_logic[@]}" --checked-logic "$CHECKED_LIBRARY_LOGIC" ;;
+-        *) step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" ;;
+-    esac
++    step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
+ }
+ 
+ build_crate() {

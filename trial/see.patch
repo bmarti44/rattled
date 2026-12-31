@@ -1,0 +1,13 @@
+diff --git a/rattle/tests/programs/variants.sh b/rattle/tests/programs/variants.sh
+index 86a466e..45ab887 100755
+--- a/rattle/tests/programs/variants.sh
++++ b/rattle/tests/programs/variants.sh
+@@ -10,6 +10,8 @@
+ # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
+ # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
+ set -euo pipefail
++SEEN_RATTLE=$(realpath "$RATTLE") SEEN_MADE=$(realpath -s "$(dirname "$0")/../made/standard") RATTLE=$SEE
++export SEEN_RATTLE SEEN_MADE
+ 
+ work=$1
+ shift

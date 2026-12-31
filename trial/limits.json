@@ -1,0 +1,15 @@
+{
+  "written": "2026-12-31, before the run",
+  "today": {
+    "whole test, processor minutes of four parts": [297, 341],
+    "its library theorems and contracts, sampled": 286,
+    "options, core's contracts and theorem alone, processor seconds": 996
+  },
+  "basis": "An edit of core with AnTT's files kept took 140 processor seconds in run 52450346143, with an older compiler. Three planted faults in core had 141,672 of its 393,812 declarations checked again on a Mac, so a program with many edits can need much more than that.",
+  "expected": {
+    "library, after over before": [0.14, 0.5],
+    "whole test after, processor minutes of four parts": [75, 195],
+    "core's theorem, processor seconds before AnTT's check": [52, 208]
+  },
+  "a gain, after over before in a part": 0.95
+}
