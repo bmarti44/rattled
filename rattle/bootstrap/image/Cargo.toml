@@ -3,7 +3,7 @@
 # Changed by the Rattled project: a dynamic library for macOS, and the profile `quick`.
 
 # antt, the facade over it and musl, as one static image. `rattle link --image` joins the compiler to it.
-# lay_out_image in ../steps.sh puts this beside the folders that it names.
+# lay_out_image in ../image.sh puts this beside the folders that it names.
 
 cargo-features = ["trim-paths"]
 
