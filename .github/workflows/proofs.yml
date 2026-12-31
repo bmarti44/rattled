@@ -58,7 +58,7 @@ jobs:
       - name: Get its compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler src
+        run: src/tools/ci/get-compiler src # its own script, since an older steps.sh can't do all that a newer one asks
 
       - name: Prove
         env:

@@ -1,7 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: antt's executable is the same wherever it is built, the compiler has no checks,
-# $JOBS holds in every stage, the build tracks the workers it starts, and one process writes both interfaces.
+# $JOBS holds in every stage, the build tracks the workers it starts, one process writes both interfaces, and a build can
+# be at O3 in a few crates.
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
@@ -212,15 +213,21 @@ compile_with_prover() {
   step "$@" rattle imports "$2"/*.object
 }
 
-# optimize COMPILER FOLDER [-O3]. It compiles the whole compiler, by default as a dev build. In a shell of its own, so that it
-# waits for no job but its own.
+# optimize COMPILER FOLDER [--only CRATES] [-O3]. It compiles the whole compiler, by default as a dev build. After --only,
+# just the crates with these names get the options that follow, and the others are as in a dev build. In a shell of its own,
+# so that it waits for no job but its own.
 optimize() (
+  options=("${@:3}") only=
+  if [ "${3:-}" = --only ]; then options=("${@:5}") only=" $4 "; fi
   compile "$1" "$2" compiler/cli/rattle bodies
   unchecked=$(unchecked "$1")
   declare -A below label # below: what `crates` lists before each crate, without its 12,000 processes for all of them
   for crate in $(crates compiler/cli/rattle); do
     label[$(name "$crate")]=$crate
     below[$crate]=$(for dependency in $(dependencies "$crate"); do printf '%s\n' ${below[$dependency]:-} "$dependency"; done | awk '!seen[$0]++')
+  done
+  for crate in $only; do
+    [ "${label[$crate]:-}" ] || { echo "error: the compiler has no crate $crate" >&2; exit 2; }
   done
 
   # The largest come first, and each begins as soon as any other has ended, so that none runs alone at the end.
@@ -244,8 +251,11 @@ optimize() (
       unset 'workers[$ended]'
       [ "$status" = 0 ] || break
     fi
-    crate=${label[$(basename "$bodies" .bodies)]}
-    optimize_crate "$1" "$2" "$crate" "${below[$crate]}" "${@:3}" &
+    crate=$(basename "$bodies" .bodies)
+    level=("${options[@]}")
+    [[ ! $only || $only = *" $crate "* ]] || level=()
+    crate=${label[$crate]}
+    optimize_crate "$1" "$2" "$crate" "${below[$crate]}" "${level[@]}" &
     workers[$!]=1
   done
   for worker in "${!workers[@]}"; do wait "$worker" || status=$?; done

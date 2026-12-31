@@ -3,7 +3,8 @@
 # look for it, in rattle/build/rattle. It needs GH_TOKEN and GITHUB_REPOSITORY.
 #
 # If the workflow Compiler has published one for the same sources, this downloads it. If not, the newest published one
-# builds it, by stages 2 and 3 of rattle/bootstrap.sh. They end with a dev build, which is enough to test a change.
+# builds it, by stages 2 and 3 of rattle/bootstrap.sh. They end with a dev build, which is enough to test a change. In it,
+# the crates that take the most time to write a proof are at O3.
 # A release is always built. It has stages 4 and 5 too, which are O3 builds and have to be equal, byte for byte. In each
 # case the last line has the compiler's SHA-256.
 #
@@ -277,15 +278,19 @@ stage() {
   cp "build/stage$1/rattle" build/rattle
 }
 
-stage 3 build/last
+o3=(-O3 --profile compiler/cli/rattle/profile.txt)
 if [ "$mode" = release ]; then
+  stage 3 build/last
   # From here on this compiler builds itself, and it may write the image's two files in another way than the last did.
   echo "== the image for a release"
   compile_with_prover build/stage3/rattle build/stage2
   make_image
-  o3=(-O3 --profile compiler/cli/rattle/profile.txt)
   stage 4 build/stage3/rattle "${o3[@]}"
   stage 5 build/stage4/rattle "${o3[@]}"
   diff --recursive --brief build/stage4 build/stage5
+else
+  # Every other mode has to name the same crates, since the run of all tests compares the bytes of two of them.
+  # docs/BUILD_TIMES.md has what this costs and saves.
+  stage 3 build/last --only 'base heap proof_terms statements types' "${o3[@]}"
 fi
 sha256sum build/rattle

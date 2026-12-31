@@ -36,8 +36,9 @@ jobs:
       - name: Get their compilers
         env:
           GH_TOKEN: ${{ github.token }}
+        # Each checkout's own script, which knows what the steps.sh beside it can do.
         run: |
-          tools/ci/get-compiler main
+          main/tools/ci/get-compiler main
           tools/ci/get-compiler .
 
       - name: Compare

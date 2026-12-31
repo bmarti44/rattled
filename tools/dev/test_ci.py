@@ -323,6 +323,75 @@ class Scripts(unittest.TestCase):
                 if jobs == 1:
                     self.assertEqual(started, names)
 
+    def test_only_the_named_crates_are_optimized(self):
+        script = r"""
+            source bootstrap/steps.sh
+            compile() { :; }
+            unchecked() { :; }
+            dependencies() { :; }
+            crates() { printf 'some/crate%s\n' {1..4} && echo some:crate; }
+            step() { echo "$3 ${*:5}" | sed "s| $2/.*||" >> "$2/given"; }
+            optimize compiler "$@"
+        """
+        every = ["some/crate1", "some/crate2", "some/crate3", "some/crate4", "some:crate"]
+        for words, optimized, code in (
+            ([], [], 0),
+            (["-O3", "--profile", "it"], every, 0),
+            (["--only", "crate3", "-O3", "--profile", "it"], ["some/crate3"], 0),
+            (["--only", "crate3 crate", "-O3", "--profile", "it"], ["some/crate3", "some:crate"], 0),
+            (["--only", "crate3 crate33", "-O3", "--profile", "it"], [], 2),
+        ):
+            with self.subTest(words=words), tempfile.TemporaryDirectory() as folder:
+                for name in every:
+                    Path(folder, f"{re.split('[/:]', name)[-1]}.bodies").write_text(name)
+                command = ["bash", "-euo", "pipefail", "-c", script, "bootstrap", folder, *words]
+                run = subprocess.run(command, cwd=CI.parents[1] / "rattle", capture_output=True, text=True, timeout=15)
+                self.assertEqual(run.returncode, code, run.stderr)
+                given = Path(folder, "given")
+                if code:
+                    self.assertIn("no crate crate33", run.stderr)
+                    self.assertFalse(given.exists())
+                    continue
+                expected = [f"{name} -O3 --profile it" if name in optimized else name for name in every]
+                self.assertCountEqual(given.read_text().splitlines(), expected)
+
+    def test_the_compiler_of_another_commit_is_made_by_its_own_script(self):
+        """An older steps.sh may not know what this commit's get-compiler asks of it."""
+        for workflow, checkout in (("diff", "main"), ("proofs", "src")):
+            text = (CI.parents[1] / f".github/workflows/{workflow}.yml").read_text(encoding="utf-8")
+            scripts = re.findall(rf"(\S*tools/ci/get-compiler) {checkout}\b", text)
+            self.assertEqual(scripts, [f"{checkout}/tools/ci/get-compiler"], workflow)
+
+    def test_every_way_to_get_a_compiler_but_a_release_builds_the_same_one(self):
+        script = (CI / "get-compiler").read_text()
+        stages = script[script.index("# stage NUMBER BUILDER") :]
+        stand_ins = r"""
+            set -euo pipefail
+            image=image
+            optimize() { echo "optimize $*"; }
+            link() { mkdir -p "$2" && echo linked > "$2/rattle"; }
+            compile_with_prover() { :; }
+            make_image() { :; }
+            sha256sum() { :; }
+        """
+        level = "-O3 --profile compiler/cli/rattle/profile.txt"
+        proving = f"optimize build/last build/stage3 --only base heap proof_terms statements types {level}"
+        release = [
+            "optimize build/last build/stage3",
+            f"optimize build/stage3/rattle build/stage4 {level}",
+            f"optimize build/stage4/rattle build/stage5 {level}",
+        ]
+        for mode in ("", "trial", "finished", "compare", "release"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                Path(folder, "build").mkdir()
+                command = ["bash", "-c", stand_ins + stages]
+                run = subprocess.run(
+                    command, cwd=folder, env=dict(os.environ, mode=mode), capture_output=True, text=True, timeout=15
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+                built = [line for line in run.stdout.splitlines() if line.startswith("optimize ")]
+                self.assertEqual(built, release if mode == "release" else [proving])
+
     def test_a_program_for_speed_has_its_plain_lines_in_plain_rattle_alone(self):
         text = "// plain: #[unconfined]\npub fn main() {\n    sum += it.join().unwrap(); // plain: sum += it.join();\n}\n"
         self.assertEqual(speed.in_plain(text), "#[unconfined]\npub fn main() {\n    sum += it.join();\n}\n")

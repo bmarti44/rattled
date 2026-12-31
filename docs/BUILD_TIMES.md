@@ -507,6 +507,23 @@ On the same Mac we ran all the [proofs of `proof_terms`](https://github.com/bmar
 
 The middle row includes generation and other work on either side of the check. On the workers, the three largest groups in the check were `needs.lemma` at 154 s, `needs.callee` at 86 s and `needs.cuts` at 69 s. Those times overlap. The [earlier Linux trial](#where-the-work-falls-across-nine-crates) had the same three groups at the top. There the AnTT check took 281 s of a 384 s command. The compiler builds, proof sources, processors and worker counts differed. Measure each phase on the machine of interest before using local results to estimate a saving in CI.
 
+### How much does O3 save in the crates that write the proofs?
+
+Until now a branch that changed the compiler was tested with a dev build of it, with no crate at O3. [On an EPYC 9V74 runner with four CPUs](https://github.com/bmarti44/rattled/actions/runs/52861785129) (two cores with two threads each) we compiled five crates of such a compiler again with a release's options, `-O3 --profile`. They are `heap`, `base`, `types`, `statements` and `proof_terms`. We built the theorems of four crates with each compiler, the ordinary one first. All 24,756 proof files that we recorded had the same hashes.
+
+In the three largest theorems, generation and setup fell from 263.8 to 197.2 s:
+
+| Generation and setup | Dev build | Five crates at O3 | Change |
+|---|---:|---:|---:|
+| `simplify` | 82.7 s | 66.9 s | -19% |
+| `proof_terms` | 120.2 s | 86.0 s | -28% |
+| `resolve` | 60.9 s | 44.3 s | -27% |
+| `types` | 19.6 s | 15.4 s | -21% |
+
+That is the part of `theorem.prove` outside the AnTT check. The three whole commands fell from 1,226.7 to 1,154.1 s. The check itself, which this can't change, differed by -16 to +12 s per theorem, so one pair doesn't settle the size of the gain for a whole command.
+
+O3 made the five objects take 19.2 to 19.5 s longer, and about 41 seconds of processor time more. The trial measured that with a script of its own, which compiled just these five and linked. We haven't measured a whole stage 3, where other crates compile beside them. [`get-compiler`](../tools/ci/get-compiler) now builds the five at O3 for every run but a release, whose own compiler is at O3 throughout. A full branch run can build that stage twice.
+
 ### Preparing the inputs and waiting for proofs
 
 In [two builds with the same compiler](https://github.com/bmarti44/rattled/actions/runs/52772622572), we asked for the theorems of `core`, `resolve` and the `rattle` command. The second build assembled the declared types once and enabled the index for large lists of AnTT inputs. The compiler timed both builds.

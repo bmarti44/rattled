@@ -51,7 +51,7 @@ jobs:
       - name: Get the compilers
         env:
           GH_TOKEN: ${{ github.token }}
-        # Ours as a release has it. The one that tests get for a new commit isn't optimized, so it compiles more slowly.
+        # Ours as a release has it. The one that tests get for a new commit mostly isn't optimized, so it compiles more slowly.
         run: |
           ours/tools/ci/make-room 32
           ours/tools/ci/get-compiler ours release
