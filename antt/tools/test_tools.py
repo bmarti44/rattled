@@ -280,7 +280,7 @@ class Handed(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.at = Path(folder.name).resolve()
         self.tool = runpy.run_path(str(ANTT / "tools/par-tests/handed.py"))
-        self.tree, self.root, self.file = self.at / "antt", self.at / "root", self.at / "programs.tar.zst"
+        self.tree, self.root, self.file = self.at / "antt", self.at / "root", self.at / "1-of-2.tar.zst"
         self.tree.mkdir()
         self.git("init", "--quiet")
         self.commit("one")
@@ -288,7 +288,10 @@ class Handed(unittest.TestCase):
         self.write("build/debug/build/antt/2b/out/antt", "#!/bin/sh\necho antt\n", 0o755)
         self.write("build/debug/build/libc/3c/out/build-script-build", "", 0o755)
         self.write("build/debug/build/antt/4d/out/libantt.rlib")
-        self.write("test-programs.json", json.dumps([{"program": str(self.program)}]))
+        # Another share's: it is in the list, and isn't handed over.
+        self.other = self.write("build/debug/build/antt/5e/out/walks-5e", "", 0o755)
+        self.write("test-programs.json", json.dumps([{"program": str(self.program)}, {"program": str(self.other)}]))
+        self.needed = [str(self.program)]
         (self.root / "build/tmp").mkdir()
 
     def git(self, *words):
@@ -310,7 +313,7 @@ class Handed(unittest.TestCase):
     def pack(self):
         """Packs them, and gives the SHA-256. Then this is another machine, which has none."""
         with contextlib.redirect_stdout(io.StringIO()):
-            self.tool["pack"](self.root, self.file, self.tree)
+            self.tool["pack"](self.root, self.file, self.needed, self.tree)
         self.root.rename(self.at / "of the builder")
         return self.tool["sha256"](self.file)
 
@@ -350,18 +353,31 @@ class Handed(unittest.TestCase):
         self.commit("two")
         self.refused("these programs are of", "take", told)
 
+    def test_a_program_that_the_builder_named_and_did_not_pack_is_missed(self):
+        self.needed.append(str(self.other))
+        self.pack()
+        # (packed again by hand, without it)
+        there, about = self.at / "of the builder", self.at / "of the builder/handed.json"
+        self.assertEqual(json.loads(about.read_text())["programs"], sorted(self.needed))
+        names = ["test-programs.json", "handed.json", str(self.program.relative_to(self.root))]
+        subprocess.run(["tar", "-C", there, "-cf", self.at / "tar", *names], check=True)
+        subprocess.run(["zstd", "-q", "-f", self.at / "tar", "-o", self.file], check=True)
+        self.refused("is no program in", "take", self.tool["sha256"](self.file))
+
     def test_programs_of_another_folder_are_not_taken(self):
         told, self.root = self.pack(), self.at / "elsewhere"
         self.refused("these programs are of", "take", told)
 
     def test_what_no_commit_has_or_what_is_incomplete_is_not_packed(self):
         (self.tree / "new").write_text("")
-        self.refused("aren't as in the commit", "pack")
+        self.refused("aren't as in the commit", "pack", self.needed)
         (self.tree / "new").unlink()
+        self.refused("nobody said which programs are needed", "pack", [])
+        self.refused("doesn't name", "pack", [*self.needed, str(self.root / "build/debug/build/antt/2b/out/antt")])
         self.program.chmod(0o644)
-        self.refused("is no program in", "pack")
+        self.refused("is no program in", "pack", self.needed)
         self.write("test-programs.json", "[]")
-        self.refused("names no program", "pack")
+        self.refused("doesn't name", "pack", self.needed)
         self.assertFalse(self.file.exists())
 
 
@@ -416,18 +432,23 @@ class Division(unittest.TestCase):
         builds = [it.partition("par_tests.py ")[2] for it in asked if "par_tests.py build" in it]
         self.assertEqual(len(builds), 1)
         [building] = [step for step in whole if "are built" in step]
-        together, handed = Counter(), []
-        for job in ("programs", "checks-1", "checks-2", "tests-1/3", "tests-2/3", "tests-3/3"):
-            steps, asked = self.run_it(f"--job={job}", *(["--handed=file"] if job[0] != "c" else []))
+        together, handed, programs = Counter(), [], self.at / "out/test-programs.json"
+        for job in ("programs/3", "checks-1", "checks-2", "tests-1/3", "tests-2/3", "tests-3/3"):
+            steps, asked = self.run_it(f"--job={job}", *(["--handed=folder"] if job[0] != "c" else []))
             self.assertEqual([it for it in asked if "incremental=0 " not in it], [])
-            self.assertEqual(building in steps, job == "programs")
+            self.assertEqual(building in steps, job == "programs/3")
             handed += [it.partition("handed.py ")[2] for it in asked if "handed.py" in it]
             # (it builds the same programs, or the others would share fewer and nobody would miss any)
             here = [it.partition("par_tests.py ")[2] for it in asked if "par_tests.py build" in it]
-            self.assertEqual(here, builds if job == "programs" else [])
+            self.assertEqual(here, builds if job == "programs/3" else [])
+            # (each share is packed for just the programs that the run of that share needs)
+            shares = [it.partition("par_tests.py needs ")[2] for it in asked if "par_tests.py needs" in it]
+            needed = [f"{programs} --share {k}/3 --ignored tools/par-tests/landing-skip-tests.txt" for k in (1, 2, 3)]
+            self.assertEqual(sorted(shares), needed if job == "programs/3" else [])
             together += steps
         out = self.at / "out"
-        self.assertEqual(handed, [f"pack {out} {self.at}/file"] + 3 * [f"take {out} {self.at}/file the-hash"])
+        files = [f"{self.at}/folder/{k}-of-3.tar.zst" for k in (1, 2, 3)]
+        self.assertEqual(handed, [f"pack {out} {it}" for it in files] + [f"take {out} {it} the-hash" for it in files])
         for step in [step for step in together if "handed.py" in step]:
             del together[step]
         shares = {f"the_tests {part}/3": 1 for part in (1, 2, 3)}
@@ -451,7 +472,7 @@ class Division(unittest.TestCase):
             ([], "--ignored", ""),
             (["--landing"], "--without", ""),
             (["--part=2/3"], "--ignored", "--share 2/2 "),
-            *([[f"--job=tests-{part}/3", "--handed=file"], "--ignored", f"--share {part}/3 "] for part in (1, 2, 3)),
+            *([[f"--job=tests-{part}/3", "--handed=folder"], "--ignored", f"--share {part}/3 "] for part in (1, 2, 3)),
         ):
             with self.subTest(arguments):
                 _, asked = self.run_it(*arguments)
@@ -470,7 +491,8 @@ class Division(unittest.TestCase):
     def test_a_job_that_there_is_not_does_not_start(self):
         for arguments in (
             ["--job=checks-3"],
-            ["--job=programs"],
+            ["--job=programs/3"],
+            ["--job=programs", "--handed=folder"],
             ["--job=tests-1/3"],
             ["--job=checks-1", "--handed=file"],
             ["--handed=file"],
