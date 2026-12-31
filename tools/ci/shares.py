@@ -130,6 +130,7 @@ def prove(part, parts):
             "build",
             "--noshow_progress",
             "--keep_going",
+            *tests.PLACES,
             MODE,
         ]
         command += [*kept_proofs.timed(), f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]

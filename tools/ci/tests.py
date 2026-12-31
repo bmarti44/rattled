@@ -77,11 +77,15 @@ TOGETHER = "--define=twins=together"
 # In a large run Bazel starts every test itself. Let it make the links in the sandbox or when a local step asks for them.
 # In the first part of run 52473874447 it spent 53 overlapping step minutes making links outside the sandboxes too.
 ON_DEMAND = "--nobuild_runfile_links"
+# A step asks Bazel for as many processors as it can use at its best. A large crate's theorem asks for five and kept 1.6 busy on
+# average in run 52916903613, so on a machine with four nothing ran beside it. With twice as many places to give out, and as many
+# jobs, part 2 of 17 proved and tested in 59.0 and 55.9 minutes instead of 64.9 and 66.0 on one machine (run 52952426572), with the
+# same results, step keys and hashes. What Bazel gives out of the memory stays as it was.
+PLACES = ("--jobs=HOST_CPUS*2", "--local_resources=cpu=HOST_CPUS*2")
 EVERYTHING = (
     PIPELINED,
     ON_DEMAND,
-    "--jobs=HOST_CPUS*2",
-    "--local_resources=cpu=HOST_CPUS*2",
+    *PLACES,
     "--local_resources=memory=HOST_RAM*1.5",
     "--experimental_profile_include_primary_output",
     TOGETHER,
@@ -515,6 +519,8 @@ def main(part, parts, *words):
         command += [*EVERYTHING, *how]
         if memory:
             command += memory.options
+    elif not named:
+        command += PLACES
     options += kept_proofs.timed()
     command += options
     if os.environ.get("CHECKED_BY"):
