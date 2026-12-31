@@ -322,7 +322,8 @@ class SharedLibrary(unittest.TestCase):
                     library.compare(".")
                 self.assertEqual(Path(f"{library.STOP}.txt").exists(), notice)
                 if notice:
-                    self.assertIn("library/core/core.theorem", Path(f"{library.STOP}.txt").read_text())
+                    said = Path(f"{library.STOP}.txt").read_text()
+                    self.assertRegex(said, f"began library/core/core.theorem.record and didn't end it, but .* its key {KEY}\n")
 
     def test_a_list_that_nobody_can_read_hides_no_other(self):
         self.collected("1", began=KEY, stored=KEY)

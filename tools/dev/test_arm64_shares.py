@@ -550,7 +550,9 @@ class Unended(Run):
         Path(f"{library.STOP}.txt").unlink()
         # The other job offered it, so it had proved it, whatever became of its report.
         (self.root / PLAIN / f"loads-{PLAIN}.json").unlink()
-        self.refused(f"{ORDERED} was offered {step}, but began it and didn't end it", notice=True)
+        why = f"{ORDERED} was offered {step} with the key {self.key(step, ORDERED)}, but began it and didn't end it"
+        self.refused(why, notice=True)
+        self.assertEqual(Path(f"{library.STOP}.txt").read_text(), why + "\n")
         Path(f"{library.STOP}.txt").unlink()
         # With another key it is another question.
         file = self.root / ORDERED / f"loads-{ORDERED}.json"

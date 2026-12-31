@@ -313,7 +313,7 @@ def compare(folder):
     proved |= {(step, item[0]): f"part {part}" for part, steps in reports.items() for step, item in steps.items() if item}
     for (step, key), part in unended.items():
         if (step, key) in proved:
-            why = f"{part} began {step} and didn't end it, but {proved[step, key]} has a proof with its key"
+            why = f"{part} began {step} and didn't end it, but {proved[step, key]} has a proof with its key {key}"
             Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")
             raise ValueError(f"{why}. Run all jobs again from scratch")
     if not (made := reports.get(MAKER)):
