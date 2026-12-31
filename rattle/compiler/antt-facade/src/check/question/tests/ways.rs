@@ -1,0 +1,424 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Asks antt both ways. Most tests change one thing, and show what comes of it.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use antt_terms::StackBudget;
+
+use crate::check::question::Places;
+use crate::check::question::Question;
+use crate::check::question::both::ask;
+use crate::check::question::both::both_ways;
+use crate::check::question::both::compared;
+use crate::check::question::both::difference;
+use crate::check::question::folder::LIST;
+use crate::check::question::own::Own;
+use crate::check::question::tests::Build;
+use crate::check::question::tests::IS_SMALL;
+use crate::check::question::tests::path;
+use crate::check::report_of;
+use crate::check::run;
+use crate::library::Files;
+use crate::project::Project;
+use crate::report::Report;
+
+const IS_BELOW: &str = "from Logic.Limit use limit
+from Prim.Native.Nat use ◌≤◌
+pub is_below : limit ≤ 0
+is_below = omega
+";
+
+fn with_logic(test: &str) -> Build {
+    let build = Build::new(test);
+    build.set_limit(1);
+    build.check_logic("checked");
+    build
+}
+
+/// An exported library of one text, which others can build on.
+fn interface_of(build: &Build, text: &str, own: &str) -> Vec<u8> {
+    build.check(build.over("checked", text), own).unwrap()
+}
+
+fn add_library(project: &mut Project, name: &str, text: &str, location_id: u32) {
+    let mut files = Files::default();
+    files.add("Lib.antt", text, location_id);
+    project.add_files(&path(name), files);
+}
+
+fn taken_apart(project: &Project) -> (Question, Places) {
+    Question::of(project, &Own::Nothing).unwrap()
+}
+
+/// Asks one project as today, and another question by its bytes.
+fn against(build: &Build, project: Project, (question, places): (&Question, Places), own: &str) -> Result<Report, String> {
+    let (folder, second) = (build.place(own), build.place(&format!("{own}-second")));
+    fs::create_dir_all(&second).unwrap();
+    compared(project, (question, places), (&folder, &second), 2, own.ends_with("first"), &mut Vec::new())
+}
+
+fn first_error(report: &Report) -> (u32, &str) {
+    let error = &report.0.as_ref().err().unwrap()[0];
+    (error.location_id(), error.message())
+}
+
+/// Whoever sets the variable by accident gets the answer and the files as ever, and nothing beside them.
+#[test]
+fn asking_both_ways_changes_neither_the_answer_nor_the_files() {
+    let build = with_logic("unchanged");
+    let low = interface_of(&build, IS_SMALL, "low");
+    let stored = |cut: usize| {
+        let start = crate::records::records_length(&low);
+        let file = build.place(&format!("low-{cut}"));
+        // The last bytes of its parts come before the hash.
+        let end = low.len() - 32;
+        fs::write(&file, [&low[..end - cut], &vec![b'~'; cut], &low[end..]].concat()).unwrap();
+        let mut project = build.with_logic();
+        project.add_cache(&build.folder("checked"));
+        let length = (low.len() - start) as u64;
+        project.add_stored_interface(&low[..start], file.to_str().unwrap(), start as u64, length, &low[start..start + 16], false, false);
+        add_library(&mut project, "Last", "from Own use is_small\nfrom Prim.Native.Nat use ◌≤◌\npub one : 1 ≤ 2\none = omega\n", 3);
+        project
+    };
+    let without_texts = || {
+        let mut project = build.over("checked", IS_SMALL);
+        project.hashed.libraries.clear();
+        project
+    };
+    let with_axiom = || {
+        let mut project = build.over("checked", IS_SMALL);
+        project.accept_axiom("Prim.Axiom.lem");
+        project
+    };
+    let with_problem = || {
+        let mut project = build.over("checked", IS_SMALL);
+        project.check_whole("Missing");
+        project
+    };
+    let without_files = || {
+        let mut project = build.over("checked", IS_SMALL);
+        project.leave_no_files();
+        project
+    };
+    let cases: [(&str, &dyn Fn() -> Project, bool); 10] = [
+        ("accepted", &|| build.over("checked", IS_SMALL), true),
+        ("refused", &|| build.over("checked", IS_BELOW), false),
+        ("unread", &|| build.over("checked", "nonsense"), false),
+        ("without-texts", &without_texts, true),
+        ("with-an-axiom", &with_axiom, true),
+        ("with-a-problem", &with_problem, false),
+        ("over-an-interface", &|| stored(0), true),
+        ("over-a-damaged-one", &|| stored(1), false),
+        ("without-a-checked-folder", &|| build.over("nowhere", IS_SMALL), true),
+        ("without-module-files", &without_files, true),
+    ];
+    for (name, project, is_accepted) in cases {
+        let today = ask(project(), &build.place(name), 2);
+        assert_eq!(today.is_accepted(), is_accepted, "{name}: {:?}", today.0.as_ref().err());
+        for first in [false, true] {
+            let own = format!("{name}-{first}");
+            let report = both_ways(project(), &build.place(&own), 2, |_| first).unwrap();
+            assert_eq!(difference(&today, &report), None, "{own}");
+            assert!(build.files_in(name) == build.files_in(&own), "{own}");
+        }
+    }
+
+    let count = |own| build.files_in(own).keys().filter(|it| it.extension().is_some_and(|it| it == "oantt")).count();
+    assert!(count("accepted-true") > 0);
+    assert_eq!(count("without-module-files-true"), 0);
+
+    // It can't always write beside the step's folder.
+    let closed = build.place("closed");
+    fs::create_dir_all(closed.join("own")).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o555)).unwrap();
+    let report = both_ways(build.over("checked", IS_SMALL), &closed.join("own"), 2, |_| false);
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(report.unwrap().is_accepted());
+
+    // To open a pipe or a device could do anything.
+    let odd = build.place("odd");
+    fs::create_dir_all(&odd).unwrap();
+    std::os::unix::fs::symlink("/dev/null", odd.join("device")).unwrap();
+    assert!(both_ways(build.over("checked", IS_SMALL), &odd, 2, |_| false).unwrap().is_accepted());
+
+    let left = build.place("").read_dir().unwrap().map(|it| it.unwrap().file_name().into_string().unwrap());
+    assert_eq!(left.filter(|it| it.contains("by-bytes")).count(), 0);
+}
+
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in from.read_dir().unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        match entry.path().is_dir() {
+            true => copy(&entry.path(), &to),
+            false => _ = fs::copy(entry.path(), to).unwrap(),
+        }
+    }
+}
+
+/// The same files in other folders and with other location ids make the same question. An error is where the host put the file.
+#[test]
+fn another_place_changes_no_question_and_still_places_its_errors() {
+    let (one, other) = (with_logic("one-place"), Build::new("other-place"));
+    other.set_limit(1);
+    copy(&one.place("checked"), &other.place("checked"));
+    let mut names = Vec::new();
+    for (build, location_id) in [(&one, 4), (&other, 9)] {
+        let project = || {
+            let mut project = build.over("checked", IS_SMALL);
+            add_library(&mut project, "Above", IS_BELOW, location_id);
+            project
+        };
+        let (question, _) = taken_apart(&project());
+        assert_eq!(question.unnamed, None);
+        names.push(question.name);
+        for first in [false, true] {
+            let report = both_ways(project(), &build.place(&format!("above-{first}")), 2, |_| first).unwrap();
+            let (at, message) = first_error(&report);
+            assert_eq!(at, location_id);
+            assert!(message.contains("omega"), "{message}");
+        }
+    }
+    assert_eq!(names[0], names[1]);
+}
+
+#[test]
+fn a_text_is_another_question_as_a_lemma_and_only_a_lemma_may_choose() {
+    let build = Build::new("lemma");
+    let project = |folder: &str| {
+        let (mut project, mut files) = <(Project, Files)>::default();
+        files.add("Lib.antt", "pub mod Lemmas\n", 1);
+        files.add("Lemmas.antt", "pub mod Use\n", 2);
+        files.add(&format!("{folder}/Use.antt"), "pub same : Type 0 → Type 0\nsame A = search\n", 3);
+        project.add_files(&path("Rattle.host.specs"), files);
+        project
+    };
+    let (lemma, spec) = ("../lemmas", "Lemmas");
+    assert!(taken_apart(&project(lemma)).0.name != taken_apart(&project(spec)).0.name);
+    for first in [false, true] {
+        assert!(both_ways(project(lemma), &build.place(&format!("lemma-{first}")), 2, |_| first).unwrap().is_accepted());
+        let refused = both_ways(project(spec), &build.place(&format!("spec-{first}")), 2, |_| first).unwrap();
+        assert!(first_error(&refused).1.contains("chooses a value that others read"));
+    }
+}
+
+/// Each writer loses something on which a no hangs. The sums show it. If they had lost it too, the answers would differ.
+#[test]
+fn a_writer_that_loses_what_a_no_hangs_on_is_found_out() {
+    let build = with_logic("lossy");
+    let over = |change: fn(&mut Project)| {
+        let mut project = build.over("checked", IS_SMALL);
+        change(&mut project);
+        project
+    };
+    let false_lemma: fn(&mut Project) = |it| add_library(it, "False", IS_BELOW, 2);
+    let held_back: fn(&mut Project) = |it| it.hold_back(&path("Own"), &path("other"));
+    let indirect: fn(&mut Project) = |it| {
+        it.mark_indirect(&path("Own"));
+        add_library(it, "Above", "pub from Own use is_small\n", 2);
+    };
+    let losses: [(&str, fn(&mut Project), fn(&mut Project)); 3] = [
+        ("libraries", false_lemma, |it| _ = it.libraries.pop()),
+        ("held_back", held_back, |it| it.held_back.clear()),
+        ("indirect", indirect, |it| it.indirect.clear()),
+    ];
+    for (field, change, lose) in losses {
+        for order in ["last", "first"] {
+            let whole = || over(change);
+            let less = || {
+                let mut project = whole();
+                lose(&mut project);
+                project
+            };
+            let (question, places) = taken_apart(&less());
+            let lost = Question { bytes: question.bytes, ..taken_apart(&whole()).0 };
+            let why = against(&build, whole(), (&lost, places), &format!("{field}-sums-{order}")).err().unwrap();
+            assert_eq!(why, format!("the bytes of a question lack some of the project's `{field}`"));
+
+            let (question, places) = taken_apart(&less());
+            let why = against(&build, whole(), (&question, places), &format!("{field}-{order}")).err().unwrap();
+            assert!(why.contains("differently: it accepts the bytes, and refuses the check with"), "{why}");
+        }
+    }
+}
+
+/// A no by the bytes alone is as bad as a yes.
+#[test]
+fn any_difference_is_an_error() {
+    let build = with_logic("differs");
+    let of = |text: &str| taken_apart(&build.over("checked", text));
+    let differs = |text: &str, other: &str, own: &str, expected: &str| {
+        let (question, places) = of(other);
+        let why = against(&build, build.over("checked", text), (&question, places), own).err().unwrap();
+        assert!(why.contains(expected), "{why}");
+    };
+    differs(IS_SMALL, IS_BELOW, "no", "it accepts the check, and refuses the bytes with");
+    differs(IS_BELOW, "nonsense", "errors", "it refuses both, the check with");
+    let other = IS_SMALL.replace("is_small", "is_little");
+    differs(IS_SMALL, &other, "interface", "it accepts both, with other interface");
+    // An opaque proof is no part of an interface, but the checked file has it.
+    let longer = IS_SMALL.replace("= omega", "= let it : limit ≤ 1 = omega in it");
+    differs(IS_SMALL, &longer, "files", "they leave different files Own.oantt");
+}
+
+/// Today antt trusts a checked file whose own sums are right, and one that isn't right it checks again.
+#[test]
+fn a_checked_folder_that_is_not_as_listed_makes_the_two_differ() {
+    let build = with_logic("changed-folder");
+    let kept = build.place("kept");
+    copy(&build.place("checked"), &kept);
+    let changes: [(&str, &dyn Fn(&Path)); 4] = [
+        ("missing", &|it| fs::remove_file(it.join("Logic.Limit.oantt")).unwrap()),
+        ("damaged", &|it| fs::write(it.join("Logic.Limit.oantt"), "nothing").unwrap()),
+        ("sum", &|it| {
+            let mut sum = fs::read(it.join("carried/sum")).unwrap();
+            sum[0] ^= 1;
+            fs::write(it.join("carried/sum"), sum).unwrap();
+        }),
+        ("list", &|it| {
+            let list = fs::read_to_string(it.join(LIST)).unwrap();
+            let line = list.lines().find(|it| it.ends_with("  Logic.Limit.oantt")).unwrap();
+            let changed = list.replace(line, &format!("{}  Logic.Limit.oantt", "0".repeat(64)));
+            fs::write(it.join(LIST), changed).unwrap();
+        }),
+    ];
+    for (name, change) in changes {
+        for first in [false, true] {
+            fs::remove_dir_all(build.place("checked")).unwrap();
+            copy(&kept, &build.place("checked"));
+            change(&build.place("checked"));
+            let why = both_ways(build.over("checked", IS_SMALL), &build.place(&format!("{name}-{first}")), 2, |_| first);
+            let why = why.err().unwrap();
+            assert!(why.contains("accepts the check, and refuses the bytes") && why.contains("isn't the file that"), "{why}");
+        }
+    }
+
+    // Nobody listed this file, so nobody reads it.
+    fs::remove_dir_all(build.place("checked")).unwrap();
+    copy(&kept, &build.place("checked"));
+    fs::write(build.place("checked").join("Logic.Stray.oantt"), "nothing").unwrap();
+    assert!(both_ways(build.over("checked", IS_SMALL), &build.place("stray"), 2, |_| false).unwrap().is_accepted());
+}
+
+/// The bytes name each interface by its hash and its place in the order.
+#[test]
+fn an_interface_in_anothers_place_is_found_out() {
+    let build = with_logic("swapped");
+    let of = |own: &str, text: &str| {
+        let mut project = Project::default();
+        add_library(&mut project, own, text, 1);
+        project.export(&path(own));
+        build.check(project, own).unwrap()
+    };
+    let (one, other) = (of("One", "pub T : Type 1\nT = Type 0\n"), of("Two", "pub T : Type 1\nT = Type 0\n"));
+    let project = || {
+        let mut project = Project::default();
+        project.add_interface(&one);
+        project.add_interface(&other);
+        add_library(&mut project, "Last", "from One use T\nabbrev pub it : Type 1\nit = T\n", 2);
+        project
+    };
+    let (question, mut places) = taken_apart(&project());
+    places.interfaces.swap(0, 1);
+    let why = against(&build, project(), (&question, places), "last").err().unwrap();
+    assert_eq!(why, "the bytes of a question lack some of the project's `interfaces`");
+}
+
+/// They change no question. With a small stack, antt may reach its limit, but then it does so both ways.
+#[test]
+fn threads_and_stacks_change_no_yes() {
+    let build = with_logic("threads");
+    let of_one = build.check(build.over("checked", IS_SMALL), "one").unwrap();
+    for threads in [1, 4, 12] {
+        let own = format!("threads-{threads}");
+        let report = both_ways(build.over("checked", IS_SMALL), &build.place(&own), threads, |_| threads == 4).unwrap();
+        assert_eq!(report.interface(), of_one);
+        assert!(build.files_in("one") == build.files_in(&own), "{threads}");
+    }
+
+    let deep = format!("from Prim.Native.Nat use ℕ, ◌+◌\nabbrev pub deep : ℕ\ndeep = {}1{}\n", "(1 + ".repeat(3000), ")".repeat(3000));
+    let with_stack = |project: Project, own: &str, bytes: usize| {
+        let folder = build.place(own);
+        report_of(move |_| run(project, folder, 2, StackBudget::at_thread_entry(bytes)))
+    };
+    let mut accepted = Vec::new();
+    for size in [2, 3, 4, 8, 16, 64] {
+        let (question, places) = taken_apart(&build.over("checked", &deep));
+        let today = with_stack(build.over("checked", &deep), &format!("stack-{size}"), size << 20);
+        let by_bytes = with_stack(question.project(places).ok().unwrap(), &format!("stack-{size}-bytes"), size << 20);
+        assert_eq!(difference(&today, &by_bytes), None, "{size}");
+        accepted.push(today.is_accepted());
+    }
+    assert!(accepted.is_sorted() && accepted[5], "{accepted:?}");
+}
+
+/// A name stands for all that antt read, so it has to change with what is in the step's own folder.
+#[test]
+fn what_a_steps_own_folder_has_is_part_of_its_question() {
+    let build = with_logic("own-folder");
+    let own = build.place("own");
+    let named = |text: &str| {
+        let own = Own::of(&own).unwrap();
+        let (question, _) = Question::of(&build.over("checked", text), &own).unwrap();
+        (own.to_string(), question.unnamed.is_none().then_some(question.name))
+    };
+    let both = |text: &str| both_ways(build.over("checked", text), &own, 2, |_| false).unwrap();
+
+    let (state, first) = named(IS_SMALL);
+    assert_eq!(state, "nothing");
+    assert!(both(IS_SMALL).is_accepted());
+    let (state, second) = named(IS_SMALL);
+    assert_eq!(state, format!("after {} ", first.unwrap().to_hex()));
+    assert!(second.is_some() && second != first);
+    // The same process goes on in the folder, and antt finds its own files there.
+    assert!(both(IS_SMALL).is_accepted());
+    let (state, third) = named(IS_SMALL);
+    assert_eq!(state, format!("after {} after {} ", first.unwrap().to_hex(), second.unwrap().to_hex()));
+    assert!(third.is_some() && third != second);
+
+    // After a no, nobody can say what is there.
+    assert!(!both(IS_BELOW).is_accepted());
+    assert_eq!(named(IS_SMALL), ("unknown".to_string(), None));
+    assert!(both(IS_SMALL).is_accepted());
+    fs::remove_dir_all(&own).unwrap();
+    assert_eq!(named(IS_SMALL).0, "nothing");
+    // The host says here what it began.
+    fs::create_dir_all(&own).unwrap();
+    fs::write(own.join("begun"), "now").unwrap();
+    assert_eq!(named(IS_SMALL), ("nothing".to_string(), first));
+    fs::write(own.join("stray"), "something").unwrap();
+    assert_eq!(named(IS_SMALL), ("unknown".to_string(), None));
+}
+
+/// A logic that adds to another begins with a copy of that one's checked folder.
+#[test]
+fn a_folder_that_an_earlier_step_listed_is_named_by_its_list() {
+    let build = with_logic("copied");
+    copy(&build.place("checked"), &build.place("more"));
+    let more = build.place("more");
+    let state = || Own::of(&more).unwrap().to_string();
+    let listed = state();
+    assert!(listed.starts_with("listed "), "{listed}");
+    fs::write(more.join("begun"), "now").unwrap();
+    assert_eq!(state(), listed);
+    let whole = || {
+        let mut project = build.over("checked", IS_SMALL);
+        (project.libraries, project.exports, project.caches) = Default::default();
+        project.records = Default::default();
+        project.check_whole("Logic");
+        project
+    };
+    assert!(both_ways(whole(), &more, 2, |_| true).unwrap().is_accepted());
+
+    for change in ["stray", "Logic.Limit.oantt"] {
+        fs::remove_dir_all(&more).unwrap();
+        copy(&build.place("checked"), &more);
+        fs::write(more.join(change), "something").unwrap();
+        assert_eq!(state(), "unknown", "{change}");
+    }
+}

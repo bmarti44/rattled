@@ -179,31 +179,29 @@ fn digest_from(hex: &str) -> Option<Digest> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use antt_elab::artifact::resealed;
 
     use super::*;
     use crate::check::question::tests::Build;
+    use crate::check::question::tests::IS_SMALL;
 
-    const IS_SMALL: &str = "from Logic.Limit use limit
-from Prim.Native.Nat use ◌≤◌
-pub is_small : limit ≤ 1
-is_small = omega
-";
-
-    /// The logic with a limit of 1, checked and listed.
+    /// The logic with a limit of 1, checked. That lists its files too.
     fn listed(test: &str) -> (Build, PathBuf) {
         let build = Build::new(test);
         build.set_limit(1);
         build.check_logic("checked");
         let checked = build.place("checked");
-        list(&checked).unwrap();
         (build, checked)
     }
 
     /// What a step over the checked folder gives by its list, or how it fails.
     fn by_list(build: &Build, own: &str, text: &str) -> Result<Vec<u8>, String> {
         let mut project = build.over("checked", text);
-        Folder::hold_all(&mut project)?;
+        for cache in &project.caches {
+            project.hashed.caches.insert(cache.clone(), Arc::new(Folder::open(cache)?));
+        }
         build.check(project, own)
     }
 

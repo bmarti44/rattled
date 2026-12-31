@@ -80,7 +80,8 @@ impl Own {
     }
 }
 
-/// Their places in the folder. One that isn't there has none.
+/// Their places in the folder. One that isn't there has none. It fails if something there is neither a file nor a folder, since
+/// opening that could do anything.
 pub(super) fn files_below(folder: &Path) -> io::Result<BTreeSet<PathBuf>> {
     let (mut found, mut open) = (BTreeSet::new(), vec![PathBuf::new()]);
     while let Some(below) = open.pop() {
@@ -91,9 +92,13 @@ pub(super) fn files_below(folder: &Path) -> io::Result<BTreeSet<PathBuf>> {
         for entry in entries {
             let entry = entry?;
             let place = below.join(entry.file_name());
-            match entry.file_type()?.is_dir() {
-                true => open.push(place),
-                false => _ = found.insert(place),
+            if entry.file_type()?.is_dir() {
+                open.push(place);
+            } else if std::fs::metadata(entry.path())?.is_file() {
+                found.insert(place);
+            } else {
+                let what = format!("{} is no file", entry.path().display());
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, what));
             }
         }
     }
