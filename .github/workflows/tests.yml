@@ -524,7 +524,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PART: ${{ matrix.part }}
           PARTS: ${{ strategy.job-total }}
-        run: timeout --signal=INT --kill-after=1m 25m python3 tools/ci/shares.py take "$PART" "$PARTS" || test "$?" = 124
+        run: timeout --signal=INT --kill-after=1m 40m python3 tools/ci/shares.py take "$PART" "$PARTS" || test "$?" = 124
 
       # One Bazel in one folder does both parts, so the second takes what the first made.
       - name: Test what a merge waits for
