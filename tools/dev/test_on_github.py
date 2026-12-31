@@ -10,6 +10,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from collections import Counter
 from itertools import chain, permutations
 from pathlib import Path
 from unittest import mock
@@ -72,48 +73,70 @@ class OnGithub(unittest.TestCase):
             with mock.patch.multiple(upstream, all_targets=mock.Mock(return_value=rules), features=set, query=lambda _: []):
                 self.assertIn(f"{missing} is no target any more", upstream.main(1, 20))
 
-    def test_one_large_machine_runs_every_test_once(self):
+    def grouped(self, folders, parts=17, costs=None):
+        """The parts of a full run with these folders of three targets each, besides the compilers and the longest tests."""
         needed = {compiler: {compiler, f"{compiler}_verdict_test"} for compiler in upstream.COMPILERS}
-        weights = WEIGHTS | dict.fromkeys(chain(upstream.LONG, [upstream.NAMES], *needed.values()), 60)
-        self.assertEqual(upstream.part_of(weights, upstream.apart(needed, 1), 1, 1), sorted(weights))
-        for parts in (17, 21, 40):
-            alone = upstream.apart(needed, parts)
-            found = [upstream.part_of(weights, alone, part, parts) for part in range(1, parts + 1)]
-            self.assertEqual(sorted(chain(*found)), sorted(weights))
+        labels = {f"{folder}:{name}_test" for folder in folders for name in "xyz"}
+        labels.update(upstream.LONG, [upstream.NAMES], *needed.values())
+        costs_file = self.log.parent / "folders.json"
+        costs_file.write_text(json.dumps(costs or {}))
+        with mock.patch.object(upstream, "COSTS", costs_file):
+            found = upstream.groups(labels, needed, parts)
+        self.assertEqual(Counter(chain(*found)), Counter(labels) + Counter({upstream.VARIANTS: 3} if parts > 1 else {}))
+        self.assertEqual(len(found), parts)
+        for folder in folders:
             self.assertEqual(
-                [part for part in found if len(part) == 1], [[test] for test in upstream.LONG if test != upstream.OTHER_MODULE]
+                sum(any(label.startswith(folder + ":") for label in part) for part in found), 1, "a folder was cut in two"
             )
-            self.assertIn(sorted([upstream.NAMES, upstream.OTHER_MODULE]), found)
-            self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
+        return found
 
-    def test_the_shared_parts_cover_exactly_the_same_folders(self):
-        needed = {compiler: {compiler} for compiler in upstream.COMPILERS}
-        alone = upstream.apart(needed, 17)
-        self.assertEqual(len(alone), 8)
-        self.assertEqual(alone, upstream.apart(needed, 21))
+    def test_every_target_is_in_one_part_whatever_the_costs_say(self):
+        folders = [f"//p{i:03}" for i in range(433)]
+        self.assertEqual(len(self.grouped(folders, 1)), 1)
+        for parts in (11, 17, 40):
+            for costs in ({}, {folder: i * i % 900 for i, folder in enumerate(folders)}, {"//gone": 10**6}, {folders[3]: 10**6}):
+                for some in (folders, folders[:1], []):
+                    found = self.grouped(some, parts, costs)
+                    self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
+        with self.assertRaisesRegex(SystemExit, "too few"):
+            self.grouped(folders, 10)
         for n in (0, 18):
             with self.assertRaisesRegex(SystemExit, f"part {n} is outside 1 to 17"):
-                upstream.part_of({}, alone, n, 17)
-        for count in (0, 7, 433):
-            weights = {f"//p{i // 3:03}:{i}": 1 + (i * i % 19) for i in range(count)}
-            weights.update(dict.fromkeys(chain(*alone), 60))
-            old = [upstream.part_of(weights, alone, n, 21) for n in range(1, 22)]
-            new = [upstream.part_of(weights, alone, n, 17) for n in range(1, 18)]
-            self.assertEqual(new[:13], old[:13])
-            self.assertEqual(new[13], old[13] + old[14] + old[15])
-            self.assertEqual(new[14], old[16] + old[17])
-            self.assertEqual(new[15], old[18] + old[19])
-            self.assertEqual(new[16], old[20])
-            self.assertEqual(sorted(chain(*new)), sorted(weights))
+                upstream.group_of([], {}, n, 17)
 
-    def test_two_machines_share_variants_and_run_all_other_targets_once(self):
+    def test_what_needs_a_machine_of_its_own_has_one(self):
+        found = self.grouped([f"//p{i:03}" for i in range(50)])
+        variants, names = upstream.VARIANTS, upstream.NAMES
+        self.assertEqual([n for n, part in enumerate(found, 1) if variants in part], [4, 7, 9, 10])
+        self.assertEqual([found[n - 1] for n in (4, 9, 10)], [[variants]] * 3)
+        self.assertEqual(found[6], [names, upstream.OTHER_MODULE, variants])
+        for n, test in ((5, upstream.COMMAND), (6, upstream.FIRST_PROGRAM), (8, upstream.PROGRAMS)):
+            self.assertIn(test, found[n - 1])
+
+    def test_large_folders_go_where_there_is_room_and_neighbors_stay_together(self):
+        folders = [f"//p{i:03}" for i in range(400)]
+        found = self.grouped(folders, costs={"//p000": 4000, "//p001": 4000, upstream.COMMAND: 3000})
+        [first], [second] = ([n for n, part in enumerate(found) if f"{name}:x_test" in part] for name in folders[:2])
+        self.assertNotEqual(first, second)
+        self.assertFalse([label for n in (first, second) for label in found[n] if label.startswith(("//p1", "//p2", "//p3"))])
+        small = [[label.split(":")[0] for label in part if label.startswith("//p")] for part in found]
+        small = [sorted(set(part) - {"//p000", "//p001"}) for part in small]
+        self.assertEqual(sorted(chain(*small)), list(chain(*small)), "neighbors are in one part or in two that follow each other")
+
+    def test_the_file_of_costs_names_targets_and_folders_that_exist(self):
+        rattle = upstream.RATTLE
+        for name, seconds in json.loads(upstream.COSTS.read_text(encoding="utf-8")).items():
+            self.assertTrue((rattle / name.removeprefix("//").partition(":")[0] / "BUILD.bazel").is_file(), name)
+            self.assertGreater(seconds, 0)
+
+    def test_four_machines_share_variants_and_run_all_other_targets_once(self):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.log.parent)
         rules = dict.fromkeys(
             (*upstream.COMPILERS, *upstream.LONG, upstream.NAMES, *(f"//p{i}:test" for i in range(60))), rule("_run_test")
         )
         users = {compiler: {compiler} for compiler in upstream.COMPILERS}
-        variants, other = upstream.VARIANTS, upstream.OTHER_MODULE
+        variants = upstream.VARIANTS
         runs = []
 
         def bazel(command, **_):
@@ -130,89 +153,93 @@ class OnGithub(unittest.TestCase):
         ):
             for part in range(1, 18):
                 self.assertFalse(upstream.main(str(part), "17"))
-        self.assertEqual(sorted(chain.from_iterable(labels for labels, _ in runs)), sorted([*rules, variants]))
+        self.assertEqual(sorted(chain.from_iterable(labels for labels, _ in runs)), sorted([*rules, *[variants] * 3]))
         self.assertEqual(
-            [(labels, options) for labels, options in runs if options],
-            [([variants], ["--test_env=VARIANTS=1/2"]), ([upstream.NAMES, other, variants], ["--test_env=VARIANTS=2/2"])],
+            [options for labels, options in runs if variants in labels], [[f"--test_env=VARIANTS={i}/4"] for i in range(1, 5)]
         )
+        self.assertFalse([options for labels, options in runs if variants not in labels and options])
         found, whole = upstream.gathered(".")
         self.assertTrue(whole)
         self.assertEqual(found.keys(), rules.keys())
         self.assertEqual(found[variants]["status"], "PASSED")
-        self.assertEqual(found[variants]["seconds"], 2.4)
-        self.assertEqual(set(found[variants]["halves"]), {"1/2", "2/2"})
+        self.assertEqual(found[variants]["seconds"], 4.8)
+        self.assertEqual(set(found[variants]["shares"]), {"1/4", "2/4", "3/4", "4/4"})
         self.main(variants)
         self.assertFalse(any(word.startswith("--test_env=VARIANTS=") for word in self.ran.call_args[0][0]))
 
     def test_only_named_targets_allow_a_choice_of_variants(self):
-        for part, parts in (("1", "1"), ("1", "17"), ("4", "17"), ("7", "17")):
+        for part, parts in (("1", "1"), ("1", "17"), *((str(n), "17") for n in upstream.VARIANTS_PARTS)):
             for setting in ("--test_env=VARIANTS", "--test_env=VARIANTS=1/3"):
                 self.assertIn("set VARIANTS themselves", upstream.main(part, parts, setting))
         self.main(upstream.VARIANTS, "--test_env=VARIANTS=1/3")
         self.assertIn("--test_env=VARIANTS=1/3", self.ran.call_args[0][0])
 
-    def test_both_halves_of_variants_must_run_and_pass(self):
-        variants = upstream.VARIANTS
-        for first, second in (("FAILED", "PASSED"), ("PASSED", "FAILED"), ("NO RESULT", "PASSED"), ("PASSED", "NO RESULT")):
-            for group in ("1/2", "2/2", None):
-                one = {variants: {"status": first, "variants": "1/2"}}
-                two = {upstream.OTHER_MODULE: {"status": "PASSED"}}
-                if group:
-                    two[variants] = {"status": second, "variants": group}
-                for part, result in enumerate((one, two), 1):
-                    (self.log.parent / f"results-{part}-of-2.json").write_text(json.dumps(result))
-                found, whole = upstream.gathered(self.log.parent)
-                self.assertEqual(whole, group == "2/2")
-                if whole:
-                    self.assertEqual(found[variants]["status"], first if first != "PASSED" else second)
+    def shares(self, *results):
+        """Writes one part's results for each, and gathers them."""
+        for file in self.log.parent.glob("results-*.json"):
+            file.unlink()
+        for number, result in enumerate(results, 1):
+            (self.log.parent / f"results-{number}-of-{len(results)}.json").write_text(json.dumps(result))
+        return upstream.gathered(self.log.parent)
 
-    def test_no_pass_can_stand_in_for_the_other_half(self):
-        first = {upstream.VARIANTS: {"status": "PASSED", "variants": "1/2"}}
-        (self.log.parent / "results-1-of-2.json").write_text(json.dumps(first))
-        other = {upstream.OTHER_MODULE: {"status": "PASSED"}}
-        for companion in ({}, first, {upstream.VARIANTS: {"status": "PASSED"}}):
-            (self.log.parent / "results-2-of-2.json").write_text(json.dumps(other | companion))
-            self.assertFalse(upstream.gathered(self.log.parent)[1])
+    def test_all_shares_of_variants_must_run_and_pass(self):
+        variants, other = upstream.VARIANTS, {upstream.OTHER_MODULE: {"status": "PASSED"}}
+        good = [{variants: {"status": "PASSED", "variants": f"{i}/4"}} for i in range(1, 5)]
+        found, whole = self.shares(*good, other)
+        self.assertTrue(whole)
+        self.assertEqual(found[variants]["status"], "PASSED")
+        for i in range(4):
+            for status in ("FAILED", "TIMEOUT", "NO RESULT"):
+                bad = {variants: {"status": status, "variants": f"{i + 1}/4"}}
+                found, whole = self.shares(*good[:i], bad, *good[i + 1 :], other)
+                self.assertTrue(whole)
+                self.assertEqual(found[variants]["status"], status)
+
+    def test_no_pass_can_stand_in_for_another_share(self):
+        variants, other = upstream.VARIANTS, {upstream.OTHER_MODULE: {"status": "PASSED"}}
+        good = [{variants: {"status": "PASSED", "variants": f"{i}/4"}} for i in range(1, 5)]
+        whole_test = {variants: {"status": "PASSED"}}
+        half = {variants: {"status": "PASSED", "variants": "1/2"}}
+        for instead in (other, good[0], good[1], whole_test, half):
+            self.assertFalse(self.shares(*good[:3], instead)[1])
             self.assertEqual(upstream.rest(self.log.parent), "error: not every part has results")
+        self.assertFalse(self.shares(*good, good[2])[1], "a share that ran twice")
 
-    def test_both_variants_failures_keep_their_logs(self):
-        one = {"status": "TIMEOUT", "variants": "1/2", "log": ["first"], "seconds": 6.2}
-        two = {"status": "FAILED", "variants": "2/2", "log": ["second"], "stack": ["overflow"], "seconds": 3.1}
-        for pair in ((one, two), (two, one)):
-            result = upstream.both_variants(pair)
+    def test_the_failures_of_all_shares_keep_their_logs(self):
+        one = {"status": "TIMEOUT", "variants": "1/4", "log": ["first"], "seconds": 6.2}
+        two = {"status": "FAILED", "variants": "2/4", "log": ["second"], "stack": ["overflow"], "seconds": 3.1}
+        three = {"status": "PASSED", "variants": "3/4", "seconds": 1.0}
+        for some in ((one, two, three), (three, two, one)):
+            result = upstream.all_variants(some)
             self.assertEqual(result["status"], "TIMEOUT")
-            self.assertEqual(result["log"], ["== variants 1/2 (TIMEOUT)", "first", "== variants 2/2 (FAILED)", "second"])
-            self.assertEqual(result["stack"], ["== variants 2/2 (FAILED)", "overflow"])
-            self.assertEqual(result["seconds"], 9.3)
-            self.assertEqual(result["halves"], {"1/2": one, "2/2": two})
-        missing = {"variants": "1/2", "status": "NO RESULT"}
-        self.assertEqual(upstream.both_variants([missing, {"variants": "2/2", "status": "FAILED"}])["status"], "FAILED")
-        self.assertNotIn("seconds", upstream.both_variants([missing, two]))
+            self.assertEqual(result["log"], ["== variants 1/4 (TIMEOUT)", "first", "== variants 2/4 (FAILED)", "second"])
+            self.assertEqual(result["stack"], ["== variants 2/4 (FAILED)", "overflow"])
+            self.assertEqual(result["seconds"], 10.3)
+            self.assertEqual(result["shares"], {"1/4": one, "2/4": two, "3/4": three})
+        missing = {"variants": "1/4", "status": "NO RESULT"}
+        self.assertEqual(upstream.all_variants([missing, {"variants": "2/4", "status": "FAILED"}])["status"], "FAILED")
+        self.assertNotIn("seconds", upstream.all_variants([missing, two]))
 
-    def test_duplicate_halves_still_show_the_concrete_failure(self):
+    def test_a_share_twice_still_shows_the_concrete_failure(self):
         variants = upstream.VARIANTS
-        for number, status in enumerate(("FAILED", "NO RESULT"), 1):
-            result = {variants: {"status": status, "variants": "1/2"}}
-            (self.log.parent / f"results-{number}-of-2.json").write_text(json.dumps(result))
-        found, whole = upstream.gathered(self.log.parent)
+        found, whole = self.shares(*({variants: {"status": status, "variants": "1/4"}} for status in ("FAILED", "NO RESULT")))
         self.assertFalse(whole)
         self.assertEqual(found[variants]["status"], "FAILED")
 
     def test_the_stack_of_a_split_test_fits_the_preview(self):
         variants = upstream.VARIANTS
-        first = {"status": "FAILED", "variants": "1/2", "log": ["first"], "stack": [str(i) for i in range(25)]}
-        second = {"status": "TIMEOUT", "variants": "2/2", "log": ["second"]}
-        for number, half in enumerate((second, first), 1):
-            (self.log.parent / f"results-{number}-of-2.json").write_text(json.dumps({variants: half}))
-        found, whole = upstream.gathered(self.log.parent)
+        first = {"status": "FAILED", "variants": "1/4", "log": ["first"], "stack": [str(i) for i in range(25)]}
+        second = {"status": "TIMEOUT", "variants": "2/4", "log": ["second"]}
+        others = [{"status": "PASSED", "variants": f"{i}/4"} for i in (3, 4)]
+        found, whole = self.shares(*({variants: share} for share in (second, first, *others)))
         self.assertTrue(whole)
-        self.assertEqual(found[variants]["halves"], {"1/2": first, "2/2": second})
+        self.assertEqual(found[variants]["shares"], {share["variants"]: share for share in (first, second, *others)})
         self.assertIn("second", found[variants]["log"])
         found.update({f"//z:t{i}": {"status": "FAILED"} for i in range(8)})
         lines = on_github.verdict(False, whole, found, "at abc", lambda: LOG, "test (4) failure")
         # Running, Again and All of it are outside verdict().
         self.assertEqual(len(lines) + 3, 40)
-        self.assertEqual(lines[-25], "== variants 1/2 (FAILED)")
+        self.assertEqual(lines[-25], "== variants 1/4 (FAILED)")
         self.assertEqual(lines[-6:], ["...", "20", "21", "22", "23", "24"])
 
     def test_whole_and_earlier_runs_have_one_variants_result(self):
@@ -254,6 +281,7 @@ class OnGithub(unittest.TestCase):
             "COMPILERS": (),
             "LONG": (),
             "NEED_MODULES": set(),
+            "groups": lambda labels, _, parts: [sorted(labels)] if parts == 1 else [[label] for label in sorted(labels)],
         }
         for parts, ran, sandbox in (
             (1, ["//a:x_test", "//b:y_test"], IN_MEMORY),

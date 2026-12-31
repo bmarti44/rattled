@@ -34,6 +34,7 @@ import earlier
 import kept_proofs
 import shared_library as library
 import target_proofs
+import tests
 
 RATTLE = kept_proofs.RATTLE
 TABLE = Path(__file__).with_name("shares.json")  # what each crate's theorem costs, in processor seconds
@@ -41,9 +42,9 @@ MODE = "--define=checked=run"
 HANDING = "Hand them to the other parts"  # the step of tests.yml after which a job has nothing more to give
 GIVEN, TAKEN = "build/given-steps", "build/run-steps"
 KINDS = ("contracts", "typing", "theorem")
-# These two run tests that read the library's .oantt files, which no step hands over. So they take nothing and have no share.
+# These run tests that read the library's .oantt files, which no step hands over. So they take nothing and have no share.
 # They prove the library themselves, with the same keys, which gives the last job more copies of it to compare.
-ALONE = (4, 7)
+ALONE = tests.VARIANTS_PARTS
 EVERY = 45  # seconds. All jobs of the repository together may ask GitHub 1,000 times an hour.
 MOST_WAIT = 15 * 60
 MOST_BYTES = 8_000_000_000  # of one part's steps
@@ -90,8 +91,6 @@ def allowed():
 
 def prove(part, parts):
     """Leaves share-PART.json for the report, which is red without it. A failure here doesn't keep the tests from running."""
-    import tests
-
     labels, file = mine(part, parts), Path(f"share-{part}.json")
     file.unlink(missing_ok=True)
     # A crate that was renamed since the table was made is left to the parts that need it.
@@ -224,8 +223,6 @@ def unpack(path, wanted, there, folder):
 
 def needed(part, parts):
     """The crates in the table that this part's targets need."""
-    import tests
-
     labels, there = tests.labels_of(int(part), int(parts)), set(table())
     text = f"set({' '.join(labels)})"
     return there & set(tests.query(f"deps({text})", "--keep_going", check=False))

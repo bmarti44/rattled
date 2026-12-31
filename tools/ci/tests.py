@@ -39,13 +39,18 @@ OTHER_MODULE = "//tests/verdict:other_module_test"
 # These two need the individual .oantt files. A copy in build/checked contains only the step's results.
 NAMES = "//tests/verdict:names_test"
 NEED_MODULES = {VARIANTS, NAMES}
-LONG = (
-    VARIANTS,
-    "//tests/verdict:command_test",
-    "//tests/verdict:first_program_test",
-    OTHER_MODULE,
-    "//tests/verdict:programs_test",
-)
+COMMAND, FIRST_PROGRAM, PROGRAMS = (f"//tests/verdict:{name}_test" for name in ("command", "first_program", "programs"))
+LONG = (VARIANTS, COMMAND, FIRST_PROGRAM, OTHER_MODULE, PROGRAMS)
+# These parts share the longest test, and one of them runs the other tests that need .oantt files. They prove the library
+# themselves and run nothing else.
+VARIANTS_PARTS = (4, 7, 9, 10)
+# What a folder of tests costs with all that only it needs, in processor seconds of run 52768169404, or one of the tests and
+# compilers above. A wrong number only makes a run longer. A folder that isn't in the file has cost about OTHERS.
+COSTS = Path(__file__).with_name("folders.json")
+OTHERS = 9
+# A part without one of those begins with about START of contracts and logic that other parts make too. A folder from LARGE on
+# goes where there is most room. All others stay in the order of their names, since neighbors often need the same crates.
+START, LARGE = 600, 400
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"
@@ -159,19 +164,55 @@ def compilers_below(labels):
     return query(f"set({' '.join(COMPILERS)}) intersect deps(set({' '.join(labels)}))")
 
 
-def apart(needed, parts):
-    """The sets of labels that are a part of their own. A single part has all, on one large machine."""
+def groups(labels, needed, parts):
+    """The labels of each part of a full run, where `needed` has those that need each whole compiler. No folder is divided."""
     if parts == 1:
-        return []
-    # Keep the two checks of individual .oantt files together. Only parts 4 and 7 need to build them.
-    groups = [{test, NAMES} if test == OTHER_MODULE else {test} for test in LONG]
-    return [*needed.values(), *groups]
+        return [sorted(labels)]
+    fixed = [*needed.values(), set(), {COMMAND}, {FIRST_PROGRAM}, {OTHER_MODULE, NAMES}, {PROGRAMS}, set(), set()]
+    if parts <= len(fixed):
+        raise SystemExit(f"error: {parts} parts are too few, since {len(fixed)} go to what takes a machine of its own")
+    found = [sorted(its.difference(*fixed[number:])) for number, its in enumerate(fixed, 1)]
+    found += [[] for _ in range(parts - len(fixed))]
+    costs = json.loads(COSTS.read_text(encoding="utf-8"))
+    load = {
+        part: sum(costs.get(label, 0) for label in its) if part <= len(fixed) else START
+        for part, its in enumerate(found, 1)
+        if part not in VARIANTS_PARTS
+    }
+
+    def add(part, name):
+        found[part - 1] += folders[name]
+        load[part] += costs.get(name, OTHERS)
+
+    rest = sorted(set(labels).difference({VARIANTS}, *fixed))
+    folders = {name: list(its) for name, its in groupby(rest, key=lambda label: label.split(":")[0])}
+    for name in sorted(folders, key=lambda name: (-costs.get(name, OTHERS), name)):
+        if costs.get(name, OTHERS) >= LARGE:
+            add(min(load, key=lambda part: (load[part], part)), name)
+    small = [name for name in folders if costs.get(name, OTHERS) < LARGE]
+    total, loads = sum(costs.get(name, OTHERS) for name in small), sorted(load.values())
+    # Where all parts would end that get any of these, if folders could be divided.
+    level = min((total + sum(loads[:count])) / count for count in range(1, len(loads) + 1))
+    room = [part for part in load if load[part] <= level]
+    for name in small:
+        while len(room) > 1 and load[room[0]] >= level:
+            room.pop(0)
+        add(room[0], name)
+    for part in VARIANTS_PARTS:
+        found[part - 1].append(VARIANTS)
+    return found
+
+
+def group_of(labels, needed, part, parts):
+    if not 1 <= part <= parts:
+        raise SystemExit(f"error: part {part} is outside 1 to {parts}")
+    return groups(labels, needed, parts)[part - 1]
 
 
 def part_of(weights, alone, part, parts):
     """The labels of one part. Each set in `alone` is one, and the rest is shared out over the parts after those.
 
-    Folders stay together. Group the shorter parts of the ordinary run that prove many of the same crates.
+    Folders stay together. The ordinary full run has `groups` instead.
     """
     if not 1 <= part <= parts:
         raise SystemExit(f"error: part {part} is outside 1 to {parts}")
@@ -181,43 +222,25 @@ def part_of(weights, alone, part, parts):
     if part <= len(alone):
         return sorted(alone[part - 1].difference(*alone[part:]))
     index = part - len(alone) - 1
-    low, high = index, index + 1
-    if parts == 17 and len(alone) == 8:
-        # Keep the first thirteen parts as in the 21-part run. Of the old parts,
-        # put 14 to 16 together, 17 with 18, 19 with 20, and leave 21 on its own.
-        edges = (0, 1, 2, 3, 4, 5, 8, 10, 12, 13)
-        low, high, shared = edges[index], edges[index + 1], edges[-1]
-
     rest = sorted(weights.keys() - set().union(*alone))
     total, before, chosen = sum(weights[label] for label in rest), 0, []
     for _, folder in groupby(rest, key=lambda label: label.split(":")[0]):
         labels = list(folder)
-        if low <= before * shared // total < high:
+        if before * shared // total == index:
             chosen += labels
         before += sum(weights[label] for label in labels)
     return chosen
 
 
-def weights_of(rules):
-    return {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
-
-
 def labels_of(part, parts):
     """What this part of a full run builds and tests."""
-    weights = weights_of(all_targets([]))
-    return share_variants(part_of(weights, apart(users(weights.keys()), parts), part, parts))[0]
+    labels = all_targets([]).keys()
+    return group_of(labels, users(labels), part, parts)
 
 
-def share_variants(labels):
-    """Divide the longest test as ARM64 Linux does. In run 52660170513 it took 136 minutes, other_module just five.
-
-    Only variants.sh reads VARIANTS. Its two halves use the same list of programs.
-    """
-    if labels == [VARIANTS]:
-        return labels, "1/2"
-    if OTHER_MODULE in labels and set(labels) <= {OTHER_MODULE, NAMES}:
-        return [*labels, VARIANTS], "2/2"
-    return labels, ""
+def variants_of(part):
+    """This part's share of the longest test, which took 98 minutes in run 52768169404. Only variants.sh reads VARIANTS."""
+    return f"{VARIANTS_PARTS.index(part) + 1}/{len(VARIANTS_PARTS)}" if part in VARIANTS_PARTS else ""
 
 
 def results(events, targets, ended):
@@ -316,21 +339,21 @@ def report(found):
     return [summary(found)] + [f"- {found[label]['status']}: `{label}`" for label in bad]
 
 
-def both_variants(halves):
-    """Report the target once. Keep both logs, and put a concrete failure before a missing result."""
-    ordered = sorted(halves, key=lambda half: (is_good(half), half["status"] == "NO RESULT", half["variants"]))
-    result = {"status": ordered[0]["status"], "halves": {half["variants"]: half for half in ordered}}
-    if all("seconds" in half for half in ordered):
-        result["seconds"] = round(sum(half["seconds"] for half in ordered), 1)
-    for half in ordered:
-        if is_good(half):
+def all_variants(shares):
+    """Report the target once. Keep all logs, and put a concrete failure before a missing result."""
+    ordered = sorted(shares, key=lambda share: (is_good(share), share["status"] == "NO RESULT", share["variants"]))
+    result = {"status": ordered[0]["status"], "shares": {share["variants"]: share for share in ordered}}
+    if all("seconds" in share for share in ordered):
+        result["seconds"] = round(sum(share["seconds"] for share in ordered), 1)
+    for share in ordered:
+        if is_good(share):
             continue
-        header = f"== variants {half['variants']} ({half['status']})"
-        if half.get("log"):
-            result.setdefault("log", []).extend([header, *half["log"]])
-        if half.get("stack") and "stack" not in result:
+        header = f"== variants {share['variants']} ({share['status']})"
+        if share.get("log"):
+            result.setdefault("log", []).extend([header, *share["log"]])
+        if share.get("stack") and "stack" not in result:
             # The header counts toward the 25 lines of preview. Keep the cause at the end.
-            stack = half["stack"]
+            stack = share["stack"]
             if len(stack) > 24:
                 stack = [*stack[:18], "...", *stack[-5:]]
             result["stack"] = [header, *stack]
@@ -355,11 +378,11 @@ def gathered(folder):
     )
     results = dict(found)
     # Earlier runs and a single large machine have one result for the whole test.
-    halves = [part[VARIANTS] for part in files.values() if VARIANTS in part]
-    if len(halves) > 1 or any("variants" in half for half in halves):
-        if Counter(half.get("variants") for half in halves) != {"1/2": 1, "2/2": 1}:
+    shares = [part[VARIANTS] for part in files.values() if VARIANTS in part]
+    if len(shares) > 1 or any("variants" in share for share in shares):
+        if Counter(share.get("variants") for share in shares) != dict.fromkeys(map(variants_of, VARIANTS_PARTS), 1):
             return results, False
-        results[VARIANTS] = both_variants(halves)
+        results[VARIANTS] = all_variants(shares)
     return results, whole
 
 
@@ -417,7 +440,6 @@ def main(part, parts, *words):
         Path(fixed_compiler.NAMED).write_text(
             json.dumps({label: rule["ruleClass"] for label, rule in rules.items()}), encoding="utf-8"
         )
-    weights = weights_of(rules)
     if named and len(compilers_below(rules)) > 1:  # Each is made from its theorem, so no option helps.
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     if not named and (gone := {*COMPILERS, *LONG, *NEED_MODULES} - rules.keys()):
@@ -430,9 +452,9 @@ def main(part, parts, *words):
         chosen, how = before_a_merge.choose(rules, parts), before_a_merge.EARLY
     else:
         needed = {} if named or is_whole else users(rules.keys())  # these queries go over all targets
-        chosen, how = rules if named else part_of(weights, apart(needed, int(parts)), int(part), int(parts)), ()
+        chosen, how = rules if named else group_of(rules.keys(), needed, int(part), int(parts)), ()
         if not named and not is_whole:
-            chosen, variants = share_variants(chosen)
+            variants = variants_of(int(part))
             if variants:
                 options.append(f"--test_env=VARIANTS={variants}")
     targets = {label: hoped(rules[label], processor) for label in chosen}

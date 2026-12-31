@@ -462,12 +462,11 @@ jobs:
             part-first.json
             profile-first.gz
 
-      # Part 4 checks the library from scratch. Parts 5, 6 and 8 run only verdict tests, which never take proofs.
-      # Part 7 runs names_test and the other half of variants_test. Both need all the library's .oantt files.
-      # tests.py checks for those targets too. On main, all parts make their own.
+      # Part 4 checks the library from scratch. It shares variants_test with 7, 9 and 10, and 7 runs names_test too. Both
+      # tests need all the library's .oantt files. tests.py checks for those targets too. On main, all parts make their own.
       - name: Take the library to compare with fresh proofs
         id: shared
-        if: ${{ needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,5,6,7,8]'), matrix.part) }}
+        if: ${{ needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,7,9,10]'), matrix.part) }}
         env:
           GH_TOKEN: ${{ github.token }}
           LIBRARY: ${{ needs.compiler.outputs.library }}

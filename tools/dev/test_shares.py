@@ -67,14 +67,15 @@ class Plan(unittest.TestCase):
         for label in shares.table():
             self.assertEqual(sum(label in labels for labels in plan.values()), 2, label)
         self.assertTrue(all(len(set(labels)) == len(labels) for labels in plan.values()))
-        self.assertEqual([plan[part] for part in shares.ALONE], [[], []])
+        self.assertEqual([plan[part] for part in shares.ALONE], [[]] * 4)
 
     def test_the_order_of_the_table_changes_nothing(self):
         costs = shares.table()
         self.assertEqual(shares.plan(costs, 17), shares.plan(dict(reversed(costs.items())), 17))
 
     def test_the_parts_alone_are_those_whose_tests_need_module_files(self):
-        """With named halves of variants_test and names_test, tests.py decides which parts those are."""
+        """tests.py has the one list of them, and refuses to run such a test beside steps that came from another part."""
+        self.assertIs(shares.ALONE, shares.tests.VARIANTS_PARTS)
         text = (ROOT / "tools/ci/tests.py").read_text(encoding="utf-8")
         self.assertIn('(RATTLE / "build/run-steps").exists()', text.partition("NEED_MODULES.isdisjoint(targets)")[2])
 
@@ -107,7 +108,7 @@ class Prove(Case):
     def prove(self, status, found=(CRATE,)):
         tests = mock.Mock(query=mock.Mock(return_value=list(found)))
         with (
-            mock.patch.dict(sys.modules, tests=tests),
+            mock.patch.object(shares, "tests", tests),
             mock.patch.object(shares, "mine", return_value=[CRATE]),
             mock.patch.object(shares.subprocess, "run", return_value=mock.Mock(returncode=status)) as ran,
         ):

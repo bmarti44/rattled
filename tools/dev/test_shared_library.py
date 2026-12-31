@@ -542,16 +542,16 @@ exit "$4"
         with self.assertRaisesRegex(ValueError, "missing library report for part 5"):
             library.compare(".")
 
-    def test_the_maker_variants_and_verdict_only_parts_skip_the_download(self):
-        parts = upstream.apart({name: {name} for name in upstream.COMPILERS}, 17)
-        labels = {n: upstream.share_variants(upstream.part_of({}, parts, n, 17))[0] for n in range(1, len(parts) + 1)}
+    def test_the_maker_and_the_other_parts_with_variants_skip_the_download(self):
+        needed = {name: {name} for name in upstream.COMPILERS}
+        every = {*upstream.COMPILERS, *upstream.LONG, *upstream.NEED_MODULES}
+        labels = dict(enumerate(upstream.groups(every, needed, 17), 1))
         self.assertEqual(labels[library.MAKER], [upstream.VARIANTS])
         self.assertEqual(library.MAKER, 4)
         self.assertCountEqual(labels[7], [upstream.OTHER_MODULE, upstream.NAMES, upstream.VARIANTS])
-        self.assertEqual([n for n, group in labels.items() if upstream.VARIANTS in group], [4, 7])
-        self.assertEqual(
-            [n for n, group in labels.items() if all(name.startswith("//tests/verdict:") for name in group)], [5, 6, 8]
-        )
+        self.assertEqual([n for n, group in labels.items() if upstream.VARIANTS in group], [4, 7, 9, 10])
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        self.assertIn(f"!contains(fromJSON('{list(upstream.VARIANTS_PARTS)}'), matrix.part)".replace(", ", ",", 3), workflow)
 
     def test_explicit_module_consumers_skip_both_downloads(self):
         kept = library.kept_proofs
@@ -619,7 +619,7 @@ exit "$4"
                         features=set,
                         all_targets=lambda _: rules,
                         users=lambda _: {},
-                        part_of=mock.Mock(return_value=[label]),
+                        group_of=mock.Mock(return_value=[label]),
                     ),
                     mock.patch.object(upstream.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
                     mock.patch.object(upstream.proof_costs, "Watch", side_effect=RuntimeError("unused")),
@@ -647,7 +647,7 @@ exit "$4"
         )
         self.assertIn("library: ${{ steps.shared.outputs.library }}", others)
         self.assertIn(
-            "needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,5,6,7,8]'), matrix.part)", parts
+            "needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,7,9,10]'), matrix.part)", parts
         )
         self.assertIn("matrix.part == 4 && github.ref_type == 'branch'", parts)
         self.assertIn("&& 'record' || steps.shared.outputs.checked", parts)
