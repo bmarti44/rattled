@@ -105,13 +105,21 @@ end() {
     starts=0 server=
 }
 
-# until_it COMMAND..: waits for that, at most for half a minute.
+# How many seconds something may take that has to come: an answer, or what `until_it` and `taken_over` wait for.
+#
+# None of this is about speed, so it only has to end a wait for what never comes. By itself a session pauses for at most 2000
+# sleeps of 4 ms between two looks (`pause_after`), which take 8 s on Linux and under a minute on a Mac. So what hasn't come
+# after a minute doesn't come later either, unless the machine is slow. The longest waits are for a large edit that takes a
+# session past its limit of memory. It reads the edit, gives up, and a new process begins again. On ARM64 Linux, with two
+# other tests beside it, that took 28 to 35 s, and up to 44 s when the machine stood still for a while.
+patience=180
+
+# until_it COMMAND..: waits for that.
 until_it() {
-    local tries=0
+    local end=$((SECONDS + patience))
     until "$@"; do
         sleep 0.02
-        tries=$((tries + 1))
-        [[ $tries -lt 1500 ]] || { fail "this never came: $*"; return 0; }
+        [[ $SECONDS -lt $end ]] || { fail "this never came: $*"; return 0; }
     done
 }
 
@@ -120,7 +128,7 @@ until_it() {
 # How long it takes depends on what else the machine does, and the session prints nothing then. No process may start
 # meanwhile, since nothing is edited.
 taken_over() {
-    local end=$((SECONDS + 60))
+    local end=$((SECONDS + patience))
     until is_at_rest; do
         if has_ended || [[ $SECONDS -ge $end ]]; then
             fail 'the session never came to the end of its first build of everything'
@@ -270,10 +278,10 @@ twin() {
     fi
 }
 
-# The next answer, or `none`.
+# answer [SECONDS]: the next answer, or `none`. Only a wait in which none may come says how long it is.
 answer() {
     local word
-    if read -r -t "$1" word <&"$output"; then echo "$word"; else echo none; fi
+    if read -r -t "${1:-$patience}" word <&"$output"; then echo "$word"; else echo none; fi
 }
 
 # What the session has said since the last time, but for what it says of itself and of a second run.
@@ -289,7 +297,7 @@ says_now() {
 # before that. One that comes during the comparison must not be too early for a save, and counts for the next `started`.
 built() {
     local found
-    found=$(answer 60)
+    found=$(answer)
     if [[ $# != 0 ]]; then
         answers_once
         started "$1"
@@ -622,13 +630,13 @@ watched_meanwhile() {
         for turn in 1 2 3 4 5; do
             title="an edit${mistake:+ with a mistake} while a session that watches compiles everything, turn $turn"
             begin --watch --disk-cache=on
-            [[ $(answer 60) == ok ]] || fail 'it fails'
+            [[ $(answer) == ok ]] || fail 'it fails'
             started 1
             says_now > /dev/null
             # Each edit here changes one file, so the session can't see only a part of it.
             if [[ -n $mistake ]]; then at[mistake]=$mistake; else at[app.private]=$((${at[app.private]} % 5 + 2)); fi
             edit
-            found=$(answer 60)
+            found=$(answer)
             sleep 0.1
             count=$(($(all_started) - starts))
             [[ $count -le 1 ]] || fail "it started $count processes for one edit"
@@ -677,13 +685,13 @@ idle_limit() {
         else
             # The first helper cannot start, even if the large edit itself needed one.
             # When the sampler is late, the session finishes that edit on its own.
-            found=$(answer 60)
+            found=$(answer)
             if [[ $found == ok ]]; then
                 [[ $(does with) == "$before" ]] || fail 'the comment changed the program'
                 says_now > /dev/null
                 until_it has_said 'this session has reached its limit'
                 put low.txt 8
-                found=$(answer 20)
+                found=$(answer)
             fi
             [[ $found == failed ]] || fail 'it said nothing when the first process could not start'
             says_once "error: the compiler can't start itself again"
@@ -794,7 +802,7 @@ newer_at_handover() {
         cat low.rt >&3
     ) &
     wait_for_writer "$!" "$server"
-    [[ $(answer 60) == failed ]] || fail 'the first process replaced another file'
+    [[ $(answer) == failed ]] || fail 'the first process replaced another file'
     started 1
     says_once "error: can't write with:"
     says_now > /dev/null
@@ -822,7 +830,7 @@ blocked_partial() {
         if [[ $kind == linked ]]; then ln with earlier; else put with another; fi
         at[app.private]=2; edit
         echo >&"$input"
-        [[ $(answer 20) == failed ]] || fail 'it accepted the failed move'
+        [[ $(answer) == failed ]] || fail 'it accepted the failed move'
         says_once "error: can't move with:"
         [[ $(< with.partial/marker) == kept ]] || fail 'it changed the directory'
         if [[ $kind == linked ]]; then
@@ -857,13 +865,13 @@ both_errors() {
     mkdir with.partial
     echo kept > with.partial/marker
     begin --watch --disk-cache=off
-    [[ $(answer 60) == failed ]] || fail 'the in-memory build ignored the blocked name'
+    [[ $(answer) == failed ]] || fail 'the in-memory build ignored the blocked name'
     says_once 'error: this session needs with.partial for its previous program'
     [[ ! -e with ]] || fail 'it published a program after a failed build'
     cp with.said refused
     end TERM
     begin --watch --disk-cache=on
-    [[ $(answer 60) == ok && $(answer 20) == failed ]] || fail 'it missed an answer at handover'
+    [[ $(answer) == ok && $(answer) == failed ]] || fail 'it missed an answer at handover'
     says_once "error: can't move with:"
     diff <(cat fresh.said refused) <(grep -vF "error: can't move with:" with.said) || fail 'it lost a build diagnostic'
     [[ ! -e with && -d with.partial && $(< with.partial/marker) == kept ]] || fail 'it left the program or changed the directory'
@@ -891,13 +899,13 @@ different_notes() {
     check 1 app
     if grep -qF 'low::deep' fresh.said; then fail 'the joined build reached an unused function'; fi
     begin --watch --disk-cache=off
-    [[ $(answer 60) == ok ]] || fail 'the session failed the reference build'
+    [[ $(answer) == ok ]] || fail 'the session failed the reference build'
     grep -qF 'low::deep' with.said || fail 'there is no different note to compare'
     [[ $(answer 0.3) == none ]] || fail 'a single build gave two answers'
     cp with.said full.said
     end TERM
     begin --watch --disk-cache=on
-    [[ $(answer 60) == ok && $(answer 10) == ok ]] || fail 'it missed a difference in the two answers'
+    [[ $(answer) == ok && $(answer) == ok ]] || fail 'it missed a difference in the two answers'
     [[ $(answer 0.3) == none ]] || fail 'it answered a third time'
     diff <(cat fresh.said full.said) with.said || fail 'the session did not give both sets of notes in order'
     [[ $(does with) == "$(does fresh)" ]] || fail 'the program changed with the note'
@@ -911,7 +919,7 @@ pauses() {
     title='a session that watches'
     rm -rf kept/.cache
     begin --watch --disk-cache=on
-    found=$(answer 60)
+    found=$(answer)
     started 1
     [[ -z $(lists kept) ]] || fail 'it writes files before anybody has paused'
     cp with first
@@ -1118,14 +1126,14 @@ long_program() {
         write_app > next-app.rt
         mv -f next-app.rt app.rt
         start=$(date +%s%N)
-        [[ $(answer 60) == ok ]] || echo 'no answer'
+        [[ $(answer) == ok ]] || echo 'no answer'
         echo $((($(date +%s%N) - start) / 1000000))
     }
 
     title='an edit during a save'
     rm -rf kept/.cache
     begin --watch --disk-cache=on
-    [[ $(answer 60) == ok ]] || fail 'it fails'
+    [[ $(answer) == ok ]] || fail 'it fails'
     started 1
     plain=$(timed 11)
     for it in 12 13; do
@@ -1158,7 +1166,7 @@ long_program() {
     rm -rf $crates/*
     at[app.private]=15
     edit
-    [[ $(answer 60) == ok ]] || fail 'it fails'
+    [[ $(answer) == ok ]] || fail 'it fails'
     until_it has_begun 3
     it=$(children)
     end KILL
@@ -1252,7 +1260,7 @@ reached() {
     local tries=0 found
     run empty without --disk-cache=off
     until [[ $(does with) == "$(does without)" ]]; do
-        found=$(answer 10)
+        found=$(answer)
         tries=$((tries + 1))
         [[ $found != none && $tries -lt 9 ]] || { fail "its program gives $(does with), and a new one $(does without)"; return 0; }
     done
@@ -1343,7 +1351,7 @@ gone() {
     for ((turn = 1; turn <= 5 && alike == 0; turn++)); do
         title="a text of the same size and times, turn $turn"
         twins 2 3
-        [[ $(answer 60) == ok ]] || fail 'it fails with the first text'
+        [[ $(answer) == ok ]] || fail 'it fails with the first text'
         says_now > /dev/null
         sleep 0.1
         twin second; at[low.part]=3; built
@@ -1398,7 +1406,7 @@ gone() {
     title='a note about a function that is gone'
     options=(--notes)
     begin --watch
-    [[ $(answer 60) == ok ]] || fail 'it fails'
+    [[ $(answer) == ok ]] || fail 'it fails'
     # This edit adds both a function and its caller. Installing the caller first can give a perfectly valid
     # error about the missing function before the second rename. Let the watcher see the pair together.
     restore_note() {
@@ -1410,11 +1418,11 @@ gone() {
     restore_note; caught
     long; at[app.private]=1; edit
     kill -CONT $server
-    [[ $(answer 60) == ok ]] || fail 'it fails after the edit'
+    [[ $(answer) == ok ]] || fail 'it fails after the edit'
     ! grep -q 'low::deep' with.said || fail 'it says something of a text that is gone'
     title+=', and there again'
     restore_note
-    [[ $(answer 60) == ok ]] || { tail -20 with.said; fail 'it fails'; }
+    [[ $(answer) == ok ]] || { tail -20 with.said; fail 'it fails'; }
     grep -q 'low::deep' with.said || fail 'there is no note to look for'
     end TERM
     options=() at[low.more]= at[low.field]=second at[low.part]=1 at[low.text]=5 at[app.private]=1
@@ -1475,7 +1483,7 @@ said_once() {
         # It compiles each crate by itself, so it may have more notes than a new process, but each of them once.
         title="notes in a session with $way that is within its limit"
         begin $way
-        [[ $(answer 60) == ok ]] || fail 'it fails'
+        [[ $(answer) == ok ]] || fail 'it fails'
         [[ $(grep -c 'low::deep' with.said) -gt 0 ]] || fail 'there is no note to look for'
         [[ -z $(sort with.said | uniq -d) ]] || fail "it says twice: $(sort with.said | uniq -d)"
         end TERM
@@ -1587,7 +1595,7 @@ replaced() {
         next
         if [[ $other == kill* ]]; then
             edit
-            [[ $(answer 20) == failed ]] || fail 'it says nothing of a process that was killed'
+            [[ $(answer) == failed ]] || fail 'it says nothing of a process that was killed'
             says_once 'error: the process that built this ended early, signal: 9 (SIGKILL)'
             says_now > /dev/null
             [[ $(answer 1) == none ]] || fail 'it builds again and again'
@@ -1596,7 +1604,7 @@ replaced() {
             title='a compiler that nobody may start for a while'
             chmod 644 own
             next; edit
-            [[ $(answer 20) == failed ]] || fail 'it says nothing of a process that never began'
+            [[ $(answer) == failed ]] || fail 'it says nothing of a process that never began'
             says_once "error: the compiler can't start itself again"
             says_now > /dev/null
             chmod 755 own
@@ -1614,7 +1622,7 @@ replaced() {
     title='a compiler that was replaced before a save'
     rm -rf kept/.cache
     begin --watch --disk-cache=on
-    found=$(answer 60)
+    found=$(answer)
     started 1
     mv own true_one
     printf '#!/bin/sh\nexit 0\n' > own
@@ -1675,7 +1683,7 @@ END
             newer) put with newer ;;
         esac
         rm held
-        [[ $(answer 20) == failed ]] || fail 'the session accepted a failed or replaced program'
+        [[ $(answer) == failed ]] || fail 'the session accepted a failed or replaced program'
         rm late
         if [[ $problem == newer ]]; then
             [[ $(< with) == newer ]] || fail 'it changed a newer output'
@@ -1732,7 +1740,7 @@ END
         rm gone
         rattle=/proc/self/fd/9
         begin --watch --session-memory=1
-        [[ $(answer 20) == failed ]] || fail 'it says nothing of a process that never began'
+        [[ $(answer) == failed ]] || fail 'it says nothing of a process that never began'
         says_once "error: the compiler can't start itself again"
         end
         [[ $(< with.status) == 1 ]] || fail "it ends with $(< with.status)"
