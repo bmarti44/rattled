@@ -2,10 +2,10 @@
 # would, since that checks proofs too: everything on 17 machines, or the named targets on one, in the
 # job `trial`. It records a result for each. All use one build of the compiler. With everything, the build of the
 # processor's model, the check of the reference and the reference's tests run too, the proofs of ARM64's
-# crates, of macOS's std and of the small compilers for ARM64 Linux and macOS, and AnTT's own gate if
-# the commit's AnTT isn't main's, or on main or a tag. The last job passes if all of that has, and runs
-# the tests that a part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that job if a
-# change touches one of upstream's folders, or what this runs through.
+# crates, of macOS's std and of the small compilers for ARM64 Linux and macOS, and AnTT's own gate (antt.yml) if
+# the commit's AnTT isn't main's, or on main or a tag. The last job passes if all of that has. It asks again
+# whether that gate had to run, and runs the tests that a part had no AVX-512 for. ./dev test starts it, and
+# ./dev merge asks for that job if a change touches one of upstream's folders, or what this runs through.
 #
 # With everything, the tests may run with a compiler that an earlier run finished. Its SHA-256 goes to each job, and the
 # job same-compiler makes the compiler again and compares. The last job needs that, and a merge waits for it.
@@ -679,66 +679,12 @@ jobs:
         if: ${{ inputs.machine }}
         run: tools/ci/twins.py all
 
+  # Up to the empty line, tools/ci/antt-gate compares this job with main's.
   antt:
     if: ${{ !inputs.targets && !inputs.checked_by }}
-    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
-    timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(inputs.machine && '["all"]' || '[1, 2, 3]') }}
-    outputs:
-      needed: ${{ steps.gate.outputs.needed }}
-    steps:
-      - name: Get the commit and main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: See whether the gate's outcome can differ from main's
-        id: gate
-        run: |
-          reads=(antt tools/ci/{make-room,measure.py,ledger.py} .github/workflows/tests.yml)
-          # A release's evidence comes from main or from a tag, and there nothing is left out. Nor is it once main has this
-          # commit, as when a job is started again after the merge: main's gate is then this one.
-          if git merge-base --is-ancestor HEAD origin/main || [ "$GITHUB_REF_NAME" = main ] || [ "$GITHUB_REF_TYPE" = tag ] || ! git diff --quiet origin/main HEAD -- "${reads[@]}"; then
-            echo "needed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - if: ${{ steps.gate.outputs.needed && !inputs.machine }}
-        run: tools/ci/make-room 40
-
-      - name: Run this part of AnTT's own gate
-        if: ${{ steps.gate.outputs.needed }}
-        env:
-          FMT_CHECK: 1
-        run: |
-          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
-          (cd antt && rustup toolchain install)
-          tools/ci/measure.py antt antt/devloop.sh ${{ matrix.part != 'all' && format('--part={0}', matrix.part) || '' }}
-
-      - name: Keep what used the processors
-        if: ${{ !cancelled() && steps.gate.outputs.needed }}
-        continue-on-error: true # it is only for the report of what cost the most
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: costs-antt-${{ matrix.part }}
-          path: costs-antt.json.gz
-          overwrite: true
-
-      # The end of that step's log names the slowest. times.tsv has each step, build, test program and single test, and
-      # account.json the tests that this part was given, which the last job adds up.
-      - name: Keep where the time went, and what ran
-        if: ${{ always() && steps.gate.outputs.needed }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: antt-gate-${{ matrix.part }}
-          path: |
-            ~/.cache/antt-devloop/*/times.tsv
-            ~/.cache/antt-devloop/*/account.json
-          overwrite: true
-          retention-days: 30
+    uses: ./.github/workflows/antt.yml
+    with:
+      machine: ${{ inputs.machine }}
 
   model:
     if: ${{ !inputs.targets && !inputs.checked_by }}
@@ -1059,17 +1005,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # to compare with main
+
+      - name: Require AnTT's gate to have run if it had to
+        id: gate
+        env:
+          MAIN: ${{ needs.antt.outputs.main }}
+          SAID: ${{ needs.antt.outputs.needed }}
+        run: tools/ci/antt-gate "$MAIN" "$SAID"
 
       - name: Get the accounts of AnTT's gate
-        if: ${{ needs.antt.outputs.needed && !inputs.machine }}
+        if: ${{ steps.gate.outputs.needed }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: antt-gate-*
           path: gate
 
       - name: Require each of AnTT's tests to have run in one of its parts
-        if: ${{ needs.antt.outputs.needed && !inputs.machine }}
-        run: python3 -B antt/tools/par-tests/par_tests.py account gate/*/account.json
+        if: ${{ steps.gate.outputs.needed }}
+        run: |
+          mapfile -t accounts < <(find gate -name account.json)
+          python3 -B antt/tools/par-tests/par_tests.py account "${accounts[@]}"
 
       - name: Get the results
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}

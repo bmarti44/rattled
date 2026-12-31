@@ -80,7 +80,7 @@ class ReportTest(unittest.TestCase):
         self.keep("part-1/proofs-1.json.gz", {"kinds": kinds, "steps": {}, "tests": {}})
         self.keep("arm64-aarch64-linux-plain/costs-arm64.json.gz", book(name="arm64", steps=step))
         self.keep("arm64-aarch64-linux-plain/profile-1.gz", profile())
-        self.keep("costs-antt-2/costs-antt.json.gz", book(name="antt", began=5000, programs={"antt_elab --ignored": [1, 29]}))
+        self.keep("costs-antt-tests-2/costs-antt.json.gz", book(name="antt", began=5000, programs={"antt_elab --ignored": [1, 29]}))
         at = {"started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:20:00Z", "conclusion": "success"}
         steps = [
             {"name": "Get the compiler", "started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:16:30Z"},
@@ -92,7 +92,7 @@ class ReportTest(unittest.TestCase):
         kept, page = self.report([*jobs, {"name": "model", "steps": [], **at}])
         self.assertEqual(kept["problems"], [])
         self.assertEqual(kept["seconds"], 90)  # without the other job on the same machine
-        first = {"what": "antt_elab --ignored", "kind": "a program", "seconds": 29, "made": 1, "jobs": ["antt (2)"]}
+        first = {"what": "antt_elab --ignored", "kind": "a program", "seconds": 29, "made": 1, "jobs": ["antt / tests (2)"]}
         both = ["arm64 (aarch64-linux, plain loads)", "test (1)"]
         second = {"what": "library/core/core.theorem", "kind": "RattleTheorem", "seconds": 40, "made": 2, "jobs": both}
         self.assertEqual(kept["items"][:2], [second, first])

@@ -125,7 +125,7 @@ class Refusals(unittest.TestCase):
     def test_code_needs_all_tests(self):
         few, code = [("check", "success"), (merge.FIRST, "skipped"), (merge.ALL, "skipped")], "rattle/compiler/lower/src/lib.rt"
         self.assertEqual(refused(checks=few), "")
-        for file in (code, "tools/ci/measure.py", ".github/workflows/tests.yml"):
+        for file in (code, "tools/ci/measure.py", ".github/workflows/antt.yml", ".github/workflows/tests.yml"):
             self.assertIn(merge.FIRST, refused(checks=few, files=["docs/x.md", file]))
         for enough in (merge.FIRST, merge.ALL):
             self.assertEqual(refused(checks=[*few, (enough, "success")], files=[code]), "")

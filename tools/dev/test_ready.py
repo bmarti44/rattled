@@ -141,7 +141,7 @@ class Pretended:
         jobs = ("linux-plain", "linux-ordered", "macos-plain", "macos-ordered")
         arm64 = {f"arm64-aarch64-{job}": {"results-1-of-1.json": results} for job in jobs}
         self.add(TESTS, "tests", "all tests", parts | arm64)
-        self.jobs[TESTS] += [{"name": f"antt ({part})", "conclusion": "success", "steps": gate} for part in (1, 2, 3)]
+        self.jobs[TESTS] += [{"name": name, "conclusion": "success", "steps": gate} for name in sorted(ready.GATES)]
         self.jobs[TESTS] += [
             {"name": "compiler", "conclusion": "success", "steps": [{"name": it, "conclusion": "success"} for it in ready.KEEPS]}
         ]
@@ -944,77 +944,77 @@ class Ready(unittest.TestCase):
             ("a red run", change("runs", TESTS, conclusion="failure"), {}, tests, "is red: failure"),
             (
                 "a library from main",
-                lambda it: it.jobs[TESTS][4]["steps"].append({"name": ready.SHARED, "conclusion": "success"}),
+                lambda it: it.jobs[TESTS][7]["steps"].append({"name": ready.SHARED, "conclusion": "success"}),
                 {},
                 tests,
                 "asked for earlier library proofs",
             ),
             (
                 "the test jobs handed each other proofs",
-                lambda it: it.jobs[TESTS][4]["steps"][-1].update(conclusion="success"),
+                lambda it: it.jobs[TESTS][7]["steps"][-1].update(conclusion="success"),
                 {},
                 tests,
                 "shared proofs between its jobs",
             ),
             (
                 "no word on whether they did",
-                lambda it: it.jobs[TESTS][4]["steps"].pop(),
+                lambda it: it.jobs[TESTS][7]["steps"].pop(),
                 {},
                 tests,
                 "lacks a record of fresh proofs for the compiler job",
             ),
             (
                 "one part looked for compiler theorems",
-                lambda it: it.jobs[TESTS][5]["steps"][1].update(conclusion="success"),
+                lambda it: it.jobs[TESTS][8]["steps"][1].update(conclusion="success"),
                 {},
                 tests,
                 "asked for earlier compiler proofs",
             ),
             (
                 "a missing compiler theorem check in one part",
-                lambda it: it.jobs[TESTS][6]["steps"].pop(),
+                lambda it: it.jobs[TESTS][9]["steps"].pop(),
                 {},
                 tests,
                 "lacks a record of fresh proofs for each x86-64 part",
             ),
             (
                 "the compiler looked for library proofs",
-                lambda it: it.jobs[TESTS][4]["steps"][-2].update(conclusion="success"),
+                lambda it: it.jobs[TESTS][7]["steps"][-2].update(conclusion="success"),
                 {},
                 tests,
                 "asked for earlier library proofs",
             ),
             (
                 "no library lookup in the compiler job",
-                lambda it: it.jobs[TESTS][4]["steps"].pop(),
+                lambda it: it.jobs[TESTS][7]["steps"].pop(),
                 {},
                 tests,
                 "lacks a record of fresh proofs for the compiler job",
             ),
             (
                 "a missing library check in one x86-64 part",
-                lambda it: it.jobs[TESTS][5]["steps"].clear(),
+                lambda it: it.jobs[TESTS][8]["steps"].clear(),
                 {},
                 tests,
                 "lacks a record of fresh proofs for each x86-64 part",
             ),
             (
                 "a missing x86-64 job with its results still present",
-                lambda it: it.jobs[TESTS].pop(6),
+                lambda it: it.jobs[TESTS].pop(9),
                 {},
                 tests,
                 "lacks a successful fresh proof job for part-2",
             ),
             (
                 "an unsuccessful x86-64 job with a skipped lookup",
-                lambda it: it.jobs[TESTS][5].update(conclusion="cancelled"),
+                lambda it: it.jobs[TESTS][8].update(conclusion="cancelled"),
                 {},
                 tests,
                 "lacks a successful fresh proof job for part-1",
             ),
             (
                 "a repeated library check in one x86-64 part",
-                lambda it: it.jobs[TESTS][5]["steps"].extend(it.jobs[TESTS][6]["steps"]),
+                lambda it: it.jobs[TESTS][8]["steps"].extend(it.jobs[TESTS][9]["steps"]),
                 {},
                 tests,
                 "lacks a record of fresh proofs for each x86-64 part",
@@ -1052,28 +1052,28 @@ class Ready(unittest.TestCase):
             ("another commit's night", change("runs", NIGHT, head_sha=OTHER), {}, {2, 7}, "another commit, dddddddddd"),
             (
                 "a finished compiler",
-                lambda it: it.jobs[TESTS][4]["steps"][0].update(conclusion="skipped"),
+                lambda it: it.jobs[TESTS][7]["steps"][0].update(conclusion="skipped"),
                 {},
                 tests,
                 "started with a compiler or an AnTT that an earlier run finished",
             ),
             (
                 "an earlier run's AnTT",
-                lambda it: it.jobs[TESTS][4]["steps"][1].update(conclusion="skipped"),
+                lambda it: it.jobs[TESTS][7]["steps"][1].update(conclusion="skipped"),
                 {},
                 tests,
                 "started with a compiler or an AnTT that an earlier run finished",
             ),
             (
                 "no word on the compiler",
-                lambda it: it.jobs[TESTS][4]["steps"][0].update(name="Keep it"),
+                lambda it: it.jobs[TESTS][7]["steps"][0].update(name="Keep it"),
                 {},
                 tests,
                 "doesn't say which compiler and AnTT it started with",
             ),
             (
                 "no word on AnTT",
-                lambda it: it.jobs[TESTS][4]["steps"].pop(1),
+                lambda it: it.jobs[TESTS][7]["steps"].pop(1),
                 {},
                 tests,
                 "doesn't say which compiler and AnTT it started with",
@@ -1114,8 +1114,15 @@ class Ready(unittest.TestCase):
             ),
             ("a failed test", failed, {}, tests, "1 of 5 targets"),
             ("a run of some tests", lambda it: it.jobs[TESTS].pop(0), {}, tests, "didn't run all tests"),
-            ("a run without AnTT's tests", without_antt, {}, {5}, "left out AnTT's own tests"),
-            ("no job with AnTT's tests", lambda it: it.jobs[TESTS].__delitem__(slice(1, 4)), {}, {5}, "left out AnTT's own tests"),
+            ("a run without AnTT's tests", without_antt, {}, {5}, "left out some of AnTT's own tests"),
+            (
+                "no job with AnTT's tests",
+                lambda it: it.jobs[TESTS].__delitem__(slice(1, 7)),
+                {},
+                {5},
+                "left out some of AnTT's own tests",
+            ),
+            ("one job of AnTT's gate is missing", lambda it: it.jobs[TESTS].pop(3), {}, {5}, "left out some of AnTT's own tests"),
             ("empty results of ARM64's", empty_on_arm, {}, {2, 5}, "an empty result in `others-1-1`"),
             (
                 "an empty table",
@@ -1421,7 +1428,16 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertNotIn("[51]", text)
 
     def test_the_steps_that_it_looks_for_have_their_names(self):
-        tested = (ready.GATE, ready.LOOKUP, ready.SHARING, ready.SHARED, ready.COMPILER_PROOFS, ready.TARGET_PROOFS, *ready.KEEPS)
+        gate = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
+        jobs = re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", gate.partition("\njobs:\n")[2])
+        found = set()
+        for name, job in jobs:
+            if name != "needed":
+                self.assertEqual(job.count(f"      - name: {ready.GATE}\n"), 1, name)
+                parts = re.search(r"\n        part: .*(\[\d.*?\])", job)
+                found |= {f"antt / {name} ({part})" for part in json.loads(parts[1])} if parts else {f"antt / {name}"}
+        self.assertEqual(found, ready.GATES)
+        tested = (ready.LOOKUP, ready.SHARING, ready.SHARED, ready.COMPILER_PROOFS, ready.TARGET_PROOFS, *ready.KEEPS)
         for file, name in (*(("tests.yml", it) for it in tested), ("compiler.yml", ready.SOURCE)):
             text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
             self.assertEqual(text.count(f"      - name: {name}\n"), 1)
