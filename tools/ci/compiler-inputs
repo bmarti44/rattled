@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Adapted from docker/toolchain/inputs-hash in https://github.com/sujayakar/rattle (Apache-2.0).
 #
-# compiler-inputs [image|antt]: prints a hash of what the compiler is built from, in the last commit. With `image` it is
-# what Cargo builds its image from, and what Bazel builds AnTT from. With `antt` it is just the latter. Bazel builds the
-# stand-alone program without the compiler's Rust facade or its bootstrap. The same inputs give the same
+# compiler-inputs [image|wide|antt]: prints a hash of what the compiler is built from, in the last commit. With `image` it is
+# exactly what Cargo builds its image from, which rattle/bootstrap/image/sources lists. With `wide` it is all that could
+# count for that: AnTT but for its docs, proofs and fixtures, the scripts, and what Bazel builds AnTT and an image from. A job
+# that checks a kept image makes it again whenever this one has changed (get-compiler). With `antt` it is what Bazel builds
+# AnTT from. That stand-alone program has neither the compiler's Rust facade nor its bootstrap. The same inputs give the same
 # compiler, byte for byte, so one serves every such commit. It reads only git's objects, so uncommitted changes don't
 # count, and neither do the user's settings of git. It leaves out what the bootstrap doesn't read. Some of AnTT's own
 # sources name files in its tests folders, so those count, and so does what a link leads to, wherever that is. The
@@ -13,8 +15,9 @@
 
 set -euo pipefail
 
-if [ "$#" -gt 1 ] || [[ ${1:-} != '' && $1 != image && $1 != antt ]]; then
-  echo "usage: compiler-inputs [image|antt]" >&2
+kind=${1:-}
+if [ "$#" -gt 1 ] || [[ $kind != '' && $kind != image && $kind != wide && $kind != antt ]]; then
+  echo "usage: compiler-inputs [image|wide|antt]" >&2
   exit 2
 fi
 
@@ -41,9 +44,31 @@ for part in lib port; do
     fi
   fi
 done
-if [ "${1:-}" = image ] || [ "${1:-}" = antt ]; then
+
+# hashed FILES COMMAND...: a hash of these lines of ls-tree, of what each link among them leads to, and of what the command prints.
+hashed() {
+  {
+    echo "$1"
+    sed -n $'s/^120000 [^\t]*\t/HEAD:/p' <<< "$1" | git cat-file --batch-check --follow-symlinks
+    "${@:2}"
+  } | git hash-object --stdin | cut -c 1-16
+}
+
+# A commit from before that list has only the wide hash.
+image=
+if [ "$kind" = image ] || [ "$kind" = wide ]; then
+  if sources=$(git cat-file blob HEAD:rattle/bootstrap/image/sources 2> /dev/null); then
+    listed=$(awk '!/^#/ && NF { print $1 }' <<< "$sources" | xargs git -c core.quotePath=false ls-tree -r HEAD --)
+    image=$(hashed "$listed" true)
+  fi
+  if [ "$kind" = image ] && [ "$image" ]; then
+    echo "$image"
+    exit
+  fi
+fi
+if [ "$kind" ]; then
   paths=(.cargo antt)
-  if [ "$1" = image ]; then
+  if [ "$kind" != antt ]; then
     paths+=(rattle/bootstrap/{for-musl.sh,image,image.sh,steps.sh} rattle/compiler/antt-facade)
   fi
   paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
@@ -54,9 +79,9 @@ files=$(git -c core.quotePath=false ls-tree -r HEAD -- "${paths[@]}" |
   LEFT_OUT="$left_out" awk -F '\t' '
     $2 == "rattle/antt/lib" || $2 == "rattle/antt/port" { next }
     $2 ~ /^antt\/(crates|kernels)\/.*\/(src|prelude)\// || $2 !~ ("^(" ENVIRON["LEFT_OUT"] ")")')
-{
-  echo "$files"
+beside() {
   git ls-tree HEAD -- rattle/antt/{lib,port}
-  sed -n $'s/^120000 [^\t]*\t/HEAD:/p' <<< "$files" | git cat-file --batch-check --follow-symlinks
   git hash-object --no-filters "$tools"/{get-compiler,earlier.py}
-} | git hash-object --stdin | cut -c 1-16
+  echo "$image"
+}
+hashed "$files" beside

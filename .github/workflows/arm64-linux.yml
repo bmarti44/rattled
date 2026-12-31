@@ -69,8 +69,9 @@ jobs:
         run: |
           tools/ci/get-compiler . "$MODE"
           cd rattle/build
-          # What builds the images: that script, with Cargo and with these rules of Bazel's.
-          image=$(../../tools/ci/compiler-inputs image)
+          # What builds the images: that script, with Cargo and with these rules of Bazel's. The list of what Cargo reads
+          # hasn't all that Bazel does.
+          image=$(../../tools/ci/compiler-inputs wide)
           image=$image-$(git hash-object "../$TESTS/whole.sh" ../bazel/foreign.bzl ../compiler/{antt,cli/rattle}/BUILD.bazel |
             git hash-object --stdin | cut -c 1-16)
           mkdir -p earlier/{x86-64,arm64}
