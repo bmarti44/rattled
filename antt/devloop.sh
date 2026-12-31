@@ -33,8 +33,8 @@ set -euo pipefail
 
 # What --landing leaves out. The run without the flag leaves out nothing. It is the gate for a change to the cache or
 # to what a check reuses after an edit, to checking on several threads, to how steps are counted, to
-# a limit on stack or memory, or to code that only an audit build of antt-elab compiles. The last line of a --landing run names what it left out,
-# so its log cannot be taken for the whole run's.
+# a limit on stack or memory, or to code that only an audit build of antt-elab compiles. The line 'devloop green' of a --landing run names what it left out,
+# so its log cannot be taken for the whole run's. (Where the time went follows it.)
 # 1. LANDING_SKIP: test programs, as package:test-target (a file under that package's tests/). Each one's own
 #    header says what it checks. Each takes 100 to 520 s by the clock. Most check that two ways of checking the same texts agree:
 #    with and without the cache, on one thread and on many.

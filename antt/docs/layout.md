@@ -117,7 +117,7 @@ Paths are from AnTT's folder. What AnTT has today is in `docs/overview.md`.
 
 ```
 ./devloop.sh               # the whole gate: fmt → clippy -D warnings → the release profile compiles → test (incl. fixtures) → antt-appendvec and the kernels' unsafe code are unchanged since Miri last passed them → dependency checks → private-name audit (warn-only)
-./devloop.sh --landing     # an ordinary landing's gate (some minutes shorter than the whole gate): the same, leaving out what the top of the script lists: the long test programs, the long tests that tools/par-tests/landing-skip-tests.txt names, antt-elab's audit builds, antt-judge's three test builds and the steps for a change to a kernel; its last line says what it left out; the top of the script names the changes for which the whole gate is the gate
+./devloop.sh --landing     # an ordinary landing's gate (some minutes shorter than the whole gate): the same, leaving out what the top of the script lists: the long test programs, the long tests that tools/par-tests/landing-skip-tests.txt names, antt-elab's audit builds, antt-judge's three test builds and the steps for a change to a kernel; its line `devloop green` says what it left out; the top of the script names the changes for which the whole gate is the gate
 ./devloop.sh --landing --kernel   # the same, and the steps for a change to a kernel
 ./devloop.sh antt-terms   # one crate
 FMT_CHECK=1 ./devloop.sh   # check formatting instead of rewriting it (reviewers)
