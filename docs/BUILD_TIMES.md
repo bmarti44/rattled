@@ -271,6 +271,29 @@ We [made two parts from scratch](https://github.com/bmarti44/rattled/actions/run
 
 Every test result and file hash agreed, with 1,529 files in part 2 and 4,295 in part 12. The comparisons also rejected an altered sample hash. Part 2 ran on three different AMD EPYC models, so its times include differences between processors. All three machines for part 12 had the same Xeon 6975P-C. Sharing the 1.25 GB archive cost that part 8 min 35 s over its own archive and saved 39 min 06 s over a fresh run.
 
+## What costs the most in a full run
+
+The last job of a [full run](WORKING.md#fast) ranks everything that ran, over all its jobs, by processor time. The run's page shows the 30 costliest steps, tests and programs with the cost of making each once and how often it was made. Below them it shows what stays unexplained, and what each job's processors did while they weren't busy. Pick the next thing to make faster from there. `costs.json` in the artifact `part-rest` has all of it, for a comparison with another run.
+
+| Column or line | What it says |
+|---|---|
+| Processor minutes | A step that keeps three processors busy for a minute costs three. |
+| Made | How often it ran, over all jobs. A second making in another job is work that jobs could hand each other. |
+| Idle while a step waited | Something could have run, but other steps held the memory or the processors that it asks for. |
+| Unexplained | What the kernel says that the processors did, less all that the table names. |
+
+`measure.py` keeps a ledger for each command that it runs, `costs-NAME.json.gz`. It looks at all processes every 2 seconds and gives what each used to its step, test or program. A Bazel that a test starts counts for that test, which Bazel's own figures leave out. When a process ends, Linux adds its whole time to its parent's, so what it used after the last look counts too. If several children of one process end between two looks, their last seconds are split by what each used just before. The ledger says in the job's log what it cost itself.
+
+To rank an earlier run, or one whose last job didn't get that far, run
+
+```sh
+gh run download RUN --dir costs --pattern first --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
+gh api --paginate "repos/bmarti44/rattled/actions/runs/RUN/jobs?per_page=100" --jq '.jobs[]' > jobs.jsonl
+python3 tools/ci/costs.py costs jobs.jsonl
+```
+
+A run from before there were ledgers has Bazel's own figure for each kind of step. The report splits it between the steps by the samples in `proofs-PART.json.gz` and by how long each ran. Bazel used to name only the 20 kinds with the most steps, so for the others only the samples count there. We tried this on [a run](https://github.com/bmarti44/rattled/actions/runs/52930074350) of 22 such jobs. The table came to Bazel's 224,231 processor seconds for the kinds that Bazel named, and 4.7% of what the processors did stayed unexplained.
+
 ## Where a proof spends its time
 
 Start with the files that a test job already keeps. Use the profile and processor samples from **the same job and part**. From the repository root, with the two downloaded files in the current directory, run

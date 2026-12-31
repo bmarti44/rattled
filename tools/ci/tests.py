@@ -14,8 +14,10 @@ whose program didn't build, has failed. Options are for Bazel: --norun_validatio
 that no proved program or library rests on, such as those of a program's own tests.
 """
 
+import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -529,6 +531,8 @@ def main(part, parts, *words):
     found = results(events, targets, ended)
     if variants:
         found[VARIANTS]["variants"] = variants
+        with contextlib.suppress(OSError):  # it has the time of each program, for costs.py
+            shutil.copyfile(RATTLE / "bazel-testlogs/tests/programs/variants_test/test.log", f"variants-{part}.log")
     Path("first.json" if is_first else f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = before_a_merge.said(found, json.loads(Path(before_a_merge.LATER).read_text())) if is_first else report(found)
     lines[0] += "".join(f", with {option}" for option in options)

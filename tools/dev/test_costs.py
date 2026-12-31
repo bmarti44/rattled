@@ -1,0 +1,304 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""The ranking of all that ran in a run: with ledgers and without, and from files that are damaged, cut off or missing."""
+
+import contextlib
+import gzip
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+import costs
+
+SCRATCH = "0a" * 16
+OUT = "bazel-out/k8-fastbuild/bin"
+
+
+def packed(content):
+    return gzip.compress((content if isinstance(content, str) else json.dumps(content)).encode())
+
+
+def profile(*steps, counters=(), waits=(), began=1000.0):
+    """Each step is a kind, a name, when it began and how long it ran, in seconds."""
+    found = []
+    for tid, (kind, name, start, seconds) in enumerate(steps):
+        at = {"ph": "X", "tid": tid, "ts": start * 1e6}
+        found.append({**at, "cat": "action processing", "name": name, "dur": seconds * 1e6 + 9, "args": {"mnemonic": kind}})
+        run = {"cat": "general information", "name": "subprocess.run"}
+        if kind == "TestRunner":  # it is outside the sandbox
+            run = {"cat": "Local execution process wall time", "name": "a"}
+        found.append({**at, **run, "ts": start * 1e6 + 5, "dur": seconds * 1e6})
+    for name, values in counters:
+        found += [{"ph": "C", "name": name, "ts": at * 1e6, "args": {"cpu": str(value)}} for at, value in enumerate(values)]
+    found += [{"ph": "X", "cat": "action resource lock", "name": "a", "ts": a * 1e6, "dur": (b - a) * 1e6} for a, b in waits]
+    return {"otherData": {"profile_start_ts": began * 1000}, "traceEvents": found}
+
+
+def book(**settings):
+    kept = {"version": 1, "name": "part-1", "began": 998, "seconds": 12, "processors": 4, "busy": 30, "idle": 18, "looks": []}
+    return {**kept, "steps": {}, "tests": {}, "programs": {}, "others": {}, **settings}
+
+
+class ReportTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def keep(self, name, content):
+        file = self.folder / "found" / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(content if isinstance(content, bytes) else packed(content))
+
+    def report(self, jobs=None):
+        file = None
+        if jobs is not None:
+            file = self.folder / "jobs"
+            file.write_text(jobs if isinstance(jobs, str) else "\n".join(map(json.dumps, jobs)))
+        kept, lines = costs.report(self.folder / "found", file)
+        self.assertEqual(json.loads(json.dumps(kept)), kept)
+        # Whatever is known or not, the parts add up to the whole.
+        parts = sum(it["seconds"] for it in kept["items"]) + sum(kept["others"].values()) + kept["unexplained"]
+        self.assertAlmostEqual(parts, kept["seconds"], delta=0.1 * (len(kept["items"]) + 3))
+        return kept, "\n".join(lines)
+
+    def test_ledgers(self):
+        step = {"library/core/core.theorem": [1, 20, "RattleTheorem"]}
+        inside = {"hello: core.theorem": 3, "hello: std.theorem": 2, "bash": 1}
+        tests = {"//tests/programs:variants_test": [1, 6, inside]}
+        looks = [[2, 0], [7, 20], [12, 10]]
+        others = {"Bazel": 1, "another job": 5}
+        self.keep("part-1/costs-part-1.json.gz", book(busy=35, steps=step, tests=tests, looks=looks, others=others))
+        self.keep("part-1/profile-1.gz", profile(waits=[(0, 5), (1, 3)]))
+        kinds = {"RattleTheorem": [1, 20.5], "TestRunner": [1, 2], "Other": [1, None]}
+        self.keep("part-1/proofs-1.json.gz", {"kinds": kinds, "steps": {}, "tests": {}})
+        self.keep("arm64-aarch64-linux-plain/costs-arm64.json.gz", book(name="arm64", steps=step))
+        self.keep("arm64-aarch64-linux-plain/profile-1.gz", profile())
+        self.keep("costs-antt-2/costs-antt.json.gz", book(name="antt", began=5000, programs={"antt_elab --ignored": [1, 29]}))
+        at = {"started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:20:00Z", "conclusion": "success"}
+        steps = [
+            {"name": "Get the compiler", "started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:16:30Z"},
+            {"name": "Test", "started_at": "1970-01-01T00:16:37Z", "completed_at": "1970-01-01T00:16:51Z"},
+            {"name": "Keep the results", "started_at": "1970-01-01T00:16:51Z", "completed_at": "1970-01-01T00:20:00Z"},
+            {"name": "Not run", "started_at": None, "completed_at": None},
+        ]
+        jobs = [{"name": "test (1)", "steps": steps, **at}, {"name": "all tests", "steps": [], **at, "conclusion": None}]
+        kept, page = self.report([*jobs, {"name": "model", "steps": [], **at}])
+        self.assertEqual(kept["problems"], [])
+        self.assertEqual(kept["seconds"], 90)  # without the other job on the same machine
+        first = {"what": "antt_elab --ignored", "kind": "a program", "seconds": 29, "made": 1, "jobs": ["antt (2)"]}
+        both = ["arm64 (aarch64-linux, plain loads)", "test (1)"]
+        second = {"what": "library/core/core.theorem", "kind": "RattleTheorem", "seconds": 40, "made": 2, "jobs": both}
+        self.assertEqual(kept["items"][:2], [second, first])
+        self.assertEqual(kept["others"], {"Bazel": 1})
+        self.assertEqual(kept["unexplained"], 3 + 10 + 1)
+        self.assertEqual(kept["bazel"], {"RattleTheorem": [20.5, 20], "TestRunner": [2, 6]})
+        self.assertEqual(kept["inside"], {"//tests/programs:variants_test": {"hello": 5, "bash": 1}})
+        self.assertIn("| 1 | `library/core/core.theorem` | RattleTheorem | 0.7 | 44.4% | 2 | 0.3 | 2 |", page)
+        self.assertIn("Inside `//tests/programs:variants_test`, processor minutes: `hello` 0.1, `bash` 0.0", page)
+        self.assertNotIn("only Bazel's figures", page)
+        [arm, antt, model, test] = [
+            next(row for row in kept["jobs"] if row["job"].startswith(it)) for it in ("arm", "antt", "mod", "te")
+        ]
+        self.assertEqual((arm["minutes"], antt["minutes"], model["minutes"], model["measured"]), (None, None, 4, False))
+        self.assertEqual((test["minutes"], test["outside"], test["longest"]), (4, 3.8, "Keep the results, 3"))
+        # The first look saw nobody at work for 2 s, before Bazel began. In the second all 4 processors were busy.
+        self.assertEqual((test["room"], test["busy"]), (0.8, 0.5))
+        self.assertEqual((test["waiting"], test["idle"]), (0, 0.3))
+        self.assertEqual(len(kept["jobs"]), 4)
+
+    def test_a_job_with_two_commands(self):
+        """Part 11 builds large programs while the others prove their shares, and that takes no theorem."""
+        early = {"tests/config/large_code.unproved": [1, 20, "RattleBuild"]}
+        looks = [[4, 8], [12, 22]]
+        self.keep("part-11/costs-prove-11.json.gz", book(name="prove-11", steps=early, looks=looks))
+        self.keep(
+            "part-11/profile-share-11.gz", profile(("RattleBuild", "Building //tests/config:large_code", 0, 9), waits=[(6, 9)])
+        )
+        late = {"a.theorem": [1, 25, "RattleTheorem"]}
+        self.keep("part-11/costs-part-11.json.gz", book(name="part-11", began=2000, steps=late, looks=looks))
+        self.keep("part-11/profile-11.gz", profile(began=2002))
+        self.keep("part-11/proofs-11.json.gz", {"kinds": {"RattleTheorem": [1, 25]}, "steps": {}, "tests": {}})
+        self.keep("first/costs-part-first.json.gz", book(name="part-first", steps=late, looks=looks))
+        self.keep("part-1/costs-part-1.json.gz", book(name="part-1", began=3000, programs={"a": [1, 30]}))
+        kept, _ = self.report()
+        self.assertEqual({it["what"]: (it["seconds"], it["made"]) for it in kept["items"]}["a.theorem"], (50, 2))
+        self.assertEqual(kept["bazel"], {"RattleTheorem": [25, 25]})
+        self.assertEqual([(row["job"], row["room"]) for row in kept["jobs"]], [("test (1)", 1.6), ("test (11)", 1.6)])
+        # Of the 10 s that nobody used between the 4th and the 12th second, a step waited for 3 of 8.
+        self.assertEqual(kept["jobs"][1]["waiting"], round(10 * 3 / 8 / 60, 1))
+        no_profile = "first: no profile says when a step of part-first waited, so that counts as idle otherwise"
+        self.assertEqual(kept["problems"], [no_profile])
+
+    def test_idle(self):
+        looks = [(0, 2, 8), (2, 4, 2), (4, 6, 1), (6, 8, 0), (8, 8, 0), (8, 10, 9)]
+        waited = [(1, 3), (3.5, 4), (6, 20)]
+        self.assertEqual(costs.idle(looks, waited, 4), (6 * 0.75 + 8, 6 * 0.25 + 7))
+        self.assertEqual(costs.idle(looks, [], 4), (0, 21))
+
+    def test_waits_that_overlap_count_once(self):
+        found = profile(waits=[(5, 6), (0, 2), (1, 3), (1.5, 1.6)])["traceEvents"]
+        self.assertEqual(costs.waits(found), [[0, 3], [5, 6]])
+
+    def without_ledger(self):
+        """A run from before there were ledgers."""
+        self.keep(
+            "part-3/profile-3.gz",
+            profile(
+                ("RattleTheorem", "Checking the theorem of //library/core:core", 0, 6),
+                ("RattleTheorem", "Checking the theorem of //library/std:std", 0, 2),
+                ("RattleTheorem", "Checking the theorem of //a:quick [for tool]", 0, 2),
+                ("RattleObject", "Running the object step of //a:quick", 0, 1),
+                ("RattleBuild", "Building //a:unproved", 0, 1),
+                ("RattleLogic", "Checking the logic of //bazel:checked_logic", 0, 1),
+                ("TestRunner", "Testing //a:a_test", 1, 8),
+                counters=[("CPU usage (total)", [4] * 10), ("CPU usage (Bazel)", [0.5] * 10)],
+            ),
+        )
+        steps = {f"{OUT}/library/core/core.theorem": 9, f"{OUT}/library/std/std.theorem": 5, f"{OUT}/a/b.unproved": 2}
+        kinds = {
+            "RattleTheorem": [3, 16],
+            "TestRunner": [1, 7],
+            "RattleObject": [1, 0],
+            "Rustc": [1, 1.5],
+            "RattleBuild": [1, None],
+        }
+        tests = {f"/_tmp/{SCRATCH}": {"theorem": 1, "typing": 0.5}, "//a:a_test": {"theorem": 3}}
+        steps[f"{OUT}/bazel/checked_logic"], kinds["RattleLogic"] = 3, [1, 4]
+        return {"kinds": kinds, "steps": steps, "tests": tests}
+
+    def test_without_ledgers(self):
+        self.keep("part-3/proofs-3.json.gz", self.without_ledger())
+        kept, page = self.report()
+        self.assertEqual(kept["problems"], [])
+        # Bazel measured 2 s more of theorems than the samples have, which count by how long each step ran.
+        self.assertEqual(
+            {item["what"]: item["seconds"] for item in kept["items"]},
+            {
+                "library/core/core.theorem": 10.2,
+                "library/std/std.theorem": 5.4,
+                "a/quick.theorem": 0.4,
+                "a/quick.object": 0,
+                "Building //a:unproved": 0,
+                "a/b.unproved": 2,
+                "bazel/checked_logic": 4,
+                "Testing //a:a_test": 7,
+                "Rustc, not in the profile": 1.5,
+                "a Bazel inside a test, 0a0a0a0a": 1.5,
+            },
+        )
+        for kind, (bazel, ours) in kept["bazel"].items():
+            self.assertEqual(bazel, ours, kind)
+        self.assertEqual(kept["bazel"].keys(), {"RattleTheorem", "TestRunner", "Rustc", "RattleLogic"})
+        self.assertIn("Of 1 of the 1 commands only Bazel's figures by kind of step are known. This splits them.", page)
+        self.assertAlmostEqual(kept["seconds"], 36, delta=0.1)
+
+    def test_a_profile_that_was_cut_off(self):
+        proofs = self.without_ledger()
+        self.keep("part-3/proofs-3.json.gz", proofs)
+        file = self.folder / "found/part-3/profile-3.gz"
+        text = json.dumps({**json.loads(gzip.decompress(file.read_bytes()))}).replace("}, {", "},\n{")
+        whole = gzip.compress(text.encode() + os.urandom(3000))  # so the cut falls behind the text
+        file.write_bytes(whole[:-2000])
+        kept, _ = self.report()
+        self.assertEqual(kept["problems"], ["part-3/profile-3.gz is cut off"])
+        self.assertEqual(kept["bazel"]["RattleTheorem"], [16, 16])
+        # Without the counters, which come last, only the parts are known.
+        cut = text[: text.index('"C"')]
+        file.write_bytes(gzip.compress(cut.encode() + os.urandom(3000))[:-2000])
+        kept, page = self.report()
+        self.assertEqual(kept["problems"][1:], ["part-3/profile-3.gz doesn't say what the machine did"])
+        self.assertEqual((kept["bazel"]["RattleTheorem"], kept["unexplained"]), ([16, 16], 0))
+        self.assertIn("more processor minutes of room nothing says how many were used", page)
+
+    def test_files_that_are_no_use(self):
+        good = packed(book(steps={"a": [1, 30, "RattleTheorem"]}))
+        self.keep("part-1/costs-part-1.json.gz", good)
+        bad = {
+            "cut": good[:-20],
+            "empty": b"",
+            "text": b"no gzip",
+            "list": packed([]),
+            "null": packed("null"),
+            "old": packed(book(version=2)),
+            "part": packed({"version": 1}),
+            "words": packed(book(busy="many")),
+            "steps": packed(book(steps={"a": [1]})),
+        }
+        for name, content in bad.items():
+            self.keep(f"part-2/costs-{name}.json.gz", content)
+            if name != "part":
+                self.keep(f"part-2/profile-{name}.gz", content)
+        # One that is good but for its samples.
+        self.without_ledger()
+        self.keep("part-3/proofs-3.json.gz", b"no gzip")
+        kept, page = self.report()
+        self.assertEqual([item["what"] for item in kept["items"]], ["a"])
+        self.assertEqual(kept["seconds"], 30 + 36)
+        self.assertEqual(kept["unexplained"], 36 - kept["others"]["Bazel"])
+        for name in bad:
+            self.assertIn(f"part-2/costs-{name}.json.gz is no use", page)
+        self.assertIn("part-3/proofs-3.json.gz is no use", page)
+        self.assertIn("part-3/profile-3.gz: nothing says what each step used, so all of it is unexplained", page)
+
+    def test_the_programs_of_variants_test(self):
+        def line(*words):
+            return "\t".join(["variants-time-v1", *words]) + "\n"
+
+        def step(program, user, made, kept):
+            of = [f"program={program}", "crate=core", "step=theorem", "status=1", "elapsed=9.5"]
+            return line("step", *of, f"user={user}", "system=0.5", f"made={made}", f"kept={kept}")
+
+        text = (
+            "== variants-time-v1\n"
+            + step("a", 60, 5, 0)
+            + step("b", 100, 3, 1)
+            + line("program", "program=a", "status=0", "elapsed=30")
+        )
+        self.keep("part-4/variants-4.log", (text + line("later", "x=1") + step("a", "?", 1, 1) + step("b", 9, 9, 9)[:60]).encode())
+        self.keep("part-7/variants-7.log", step("a", 59, 0, 4).encode() + b"\xff\n" + line().encode())
+        self.keep("part-7/costs-part-7.json.gz", book())
+        kept, page = self.report()
+        a, b = {"seconds": 120, "elapsed": 30, "made": 5, "kept": 4}, {"seconds": 100.5, "elapsed": 0, "made": 3, "kept": 1}
+        self.assertEqual(kept["variants"], {"a": a, "b": b})
+        self.assertEqual(kept["problems"], ["part-4/variants-4.log: 2 lines about the time of a program are damaged"])
+        self.assertIn("earlier step: `a` 2.0, 5, 4; `b` 1.7, 3, 1", page)
+
+    def test_nothing(self):
+        for jobs in (None, "", "no json", "[]", "{}"):
+            kept, page = self.report(jobs)
+            self.assertEqual((kept["seconds"], kept["items"], kept["jobs"]), (0, [], []))
+            self.assertIn("No job left anything to rank", page)
+            self.assertEqual("What GitHub says about the jobs is no use" in page, jobs in ("no json", "[]", "{}"))
+
+    def test_the_page_has_the_costliest(self):
+        steps = {f"a/{number}|.theorem": [1, number, "RattleTheorem"] for number in range(1, 101)}
+        self.keep("part-1/costs-part-1.json.gz", book(busy=6000, steps=steps))
+        with (
+            contextlib.redirect_stdout(io.StringIO()) as said,
+            mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(self.folder / "page")}),
+        ):
+            here = os.getcwd()
+            os.chdir(self.folder)
+            try:
+                costs.main("found")
+            finally:
+                os.chdir(here)
+        page = (self.folder / "page").read_text()
+        self.assertEqual(page, said.getvalue())
+        self.assertIn("| 1 | `a/100/.theorem` |", page)
+        self.assertIn("| 30 | `a/71/.theorem` |", page)
+        self.assertNotIn("| 31 |", page)
+        self.assertIn(f"|  | 70 others |  | {sum(range(1, 71)) / 60:.1f} |", page)
+        self.assertIn("|  | **unexplained** |  | 15.8 | 15.8% |", page)
+        self.assertEqual(len(json.loads((self.folder / "costs.json").read_text())["items"]), 100)
+
+
+if __name__ == "__main__":
+    unittest.main()

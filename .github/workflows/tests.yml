@@ -589,6 +589,7 @@ jobs:
             proofs-${{ matrix.part }}.json.gz
             costs-prove-${{ matrix.part }}.json.gz
             costs-part-${{ matrix.part }}.json.gz
+            variants-${{ matrix.part }}.log
 
       - name: Keep the selected compiler theorems for the next branch
         if: ${{ matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name }}
@@ -958,6 +959,9 @@ jobs:
     if: ${{ !cancelled() && !inputs.targets }} # so a whole run that failed is red, and only a small one skips this
     needs: [compiler, same-compiler, test, antt, model, macos-std, arm64]
     runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
+    permissions:
+      actions: read # to list the jobs, for the report of what cost the most
+      contents: read
     timeout-minutes: 90
     steps:
       - name: Fail unless each job that this one needs has passed
@@ -1034,11 +1038,25 @@ jobs:
           tools/ci/tests.py rest found
           echo "Every test of upstream's passed at $GITHUB_SHA"
 
+      # A report for whoever makes the run faster. Nothing that goes wrong here can make this job red.
+      - name: Say what cost the most
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            timeout 5m gh run download "$GITHUB_RUN_ID" --dir costs --pattern first --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
+            timeout 1m gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]' > jobs.jsonl
+            timeout 5m python3 tools/ci/costs.py costs jobs.jsonl
+          } || echo "What cost the most isn't known. No result depends on that"
+
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: part-rest
-          path: results-*.json
+          path: |
+            results-*.json
+            costs.json
           if-no-files-found: ignore
           overwrite: true # if this job is started again

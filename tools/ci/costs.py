@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""What cost the most processor time in a run of all tests, over all its jobs, and what the processors of each job did.
+
+    costs.py FOLDER [JOBS]    FOLDER has a folder for each job's results. JOBS has a line for each job, as GitHub lists it
+
+It writes costs.json, with everything, and prints a table that also goes to the run's page. It decides nothing: a file that is
+missing, damaged or cut off is named below the table, and what it would have said is missing or in the line `unexplained`.
+
+A job's ledgers (ledger.py) give the time of each step, test and program. For a job without one, as in runs before there were
+ledgers, it takes what Bazel measured for each kind of step, and splits that between the steps: each gets what proof_costs.py saw
+of it, and of the rest a part by how long it ran. For the kinds that Bazel measures, those add up to Bazel's own figure.
+
+Processor time isn't elapsed time: a step that uses three processors for a minute costs three processor minutes. Jobs run
+beside each other, so the sum of their minutes says what they cost and not how long the run took.
+"""
+
+import gzip
+import json
+import os
+import re
+import sys
+import zlib
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from datetime import datetime
+from itertools import pairwise
+from pathlib import Path
+
+MOST, INSIDE = 30, 12  # rows of the ranking, and of what ran inside a test
+TIMED = "variants-time-v1"
+STEP = re.compile(r"(?:Checking|Running) the ([\w-]+?)(?: step)? of //([^:]*):(\S+)")
+JOBS = (  # an artifact's name, and GitHub's for the job that kept it
+    (r"part-(\w+)", r"test (\1)"),
+    (r"first", r"test (1)"),  # what a merge waits for, on the large machine
+    (r"arm64-(.+)-(\w+)", r"arm64 (\1, \2 loads)"),
+    (r"costs-antt-(\w+)", r"antt (\1)"),
+    (r"costs-(.+)", r"\1"),
+)
+ON_GITHUB = 4  # processors, for a run without ledgers
+
+
+# ---- What a job left
+
+
+def unpacked(file):
+    """The text, and whether it is all there. A job whose disk is full leaves half a file."""
+    unpacking = zlib.decompressobj(31)
+    text = unpacking.decompress(file.read_bytes()).decode(errors="replace")
+    return text, unpacking.eof
+
+
+def events(file):
+    """When Bazel began, its profile's events, and whether the file is whole."""
+    text, whole = unpacked(file)
+    if whole:
+        profile = json.loads(text)
+        return profile["otherData"]["profile_start_ts"] / 1000, profile["traceEvents"], True
+    began = re.search(r'"profile_start_ts": ?(\d+)', text)
+    start, end = text.index("[", text.index('"traceEvents"')), text.rindex("},\n")
+    return int(began[1]) / 1000, json.loads(text[start : end + 1] + "]"), False
+
+
+def actions(found):
+    """What Bazel ran: the kind, the name, and the seconds that its command took."""
+    runs = defaultdict(list)
+    for event in found:
+        # A test outside the sandbox has no subprocess.run.
+        ran = event.get("ph") == "X" and event["name"] == "subprocess.run"
+        if ran or event.get("cat") == "Local execution process wall time":
+            runs[event["tid"]].append((event["ts"], event["dur"]))
+    for each in runs.values():
+        each.sort()
+    for event in found:
+        if event.get("cat") == "action processing" and event.get("ph") == "X":
+            run = runs[event["tid"]]
+            first, last = bisect_right(run, (event["ts"], 0)), bisect_right(run, (event["ts"] + event["dur"], 0))
+            if seconds := sum(length for _, length in run[first:last]) / 1e6:
+                yield (event.get("args") or {}).get("mnemonic", "?"), event["name"], seconds
+
+
+def counter(found, name, end):
+    """What a counter of Bazel's said, one second after another: from, to, and the processor seconds."""
+    said = sorted(
+        (it["ts"] / 1e6, float(next(iter(it["args"].values())))) for it in found if it.get("ph") == "C" and it["name"] == name
+    )
+    # After a gap nobody knows what the machine did.
+    return [(at, min(after, at + 5), value * (min(after, at + 5) - at)) for (at, value), (after, _) in pairwise([*said, (end, 0)])]
+
+
+def waits(found):
+    """From when to when at least one step that could have run waited for room, in seconds since Bazel began."""
+    joined = []
+    for start, end in sorted(
+        (it["ts"] / 1e6, (it["ts"] + it["dur"]) / 1e6) for it in found if it.get("cat") == "action resource lock"
+    ):
+        if joined and start <= joined[-1][1]:
+            joined[-1][1] = max(end, joined[-1][1])
+        else:
+            joined.append([start, end])
+    return joined
+
+
+def idle(series, waited, processors):
+    """The processor seconds that nobody used, while a step waited and otherwise. Within a look they count by its length."""
+    during = otherwise = 0.0
+    starts = [start for start, _ in waited]
+    for start, end, busy in series:
+        free, overlap = max(0.0, processors * (end - start) - busy), 0.0
+        for low, high in waited[max(0, bisect_right(starts, start) - 1) : bisect_right(starts, end)]:
+            overlap += max(0.0, min(end, high) - max(start, low))
+        part = overlap / (end - start) if end > start else 0
+        during, otherwise = during + free * part, otherwise + free * (1 - part)
+    return during, otherwise
+
+
+class Command:
+    """One command that a job ran under measure.py, and where its processor time went, in seconds."""
+
+    def __init__(self, name, began, seconds, processors, busy):
+        self.name, self.began, self.seconds, self.processors, self.busy = name, began, seconds, processors, busy
+        self.items, self.others, self.kinds, self.inside = [], Counter(), {}, {}
+        self.series, self.waited, self.ledger, self.profile = [], [], False, False
+
+    def known(self):
+        return sum(seconds for *_, seconds in self.items) + sum(self.others.values())
+
+
+def from_ledger(file):
+    text, whole = unpacked(file)
+    if not whole:
+        raise ValueError("cut off")
+    kept = json.loads(text)
+    if kept["version"] != 1:
+        raise ValueError(f"version {kept['version']}")
+    it = Command(
+        kept["name"], kept["began"], kept["seconds"], kept["processors"], kept["busy"] - kept["others"].pop("another job", 0)
+    )
+    it.items = [(name, kind or "other steps", number, seconds) for name, (number, seconds, kind) in kept["steps"].items()]
+    it.items += [(label, "TestRunner", number, seconds) for label, (number, seconds, _) in kept["tests"].items()]
+    it.items += [(name, "a program", number, seconds) for name, (number, seconds) in kept["programs"].items()]
+    it.others, it.inside = Counter(kept["others"]), {label: inside for label, (_, _, inside) in kept["tests"].items()}
+    it.ledger, at = True, kept["began"]
+    for after, busy in kept["looks"]:
+        it.series.append((at, kept["began"] + after, busy))
+        at = kept["began"] + after
+    return it
+
+
+def from_bazel(name, began, found, proofs):
+    """The same without a ledger, from Bazel's profile and what proof_costs.py kept."""
+    end = max((it["ts"] + it.get("dur", 0) for it in found if it.get("ph") == "X"), default=0) / 1e6
+    series, own = counter(found, "CPU usage (total)", end), counter(found, "CPU usage (Bazel)", end)
+    it = Command(name, began, end, ON_GITHUB, sum(busy for *_, busy in series) if series else None)
+    it.series = [(began + start, began + stop, busy) for start, stop, busy in series]
+    it.others["Bazel"] = sum(busy for *_, busy in own)
+    if not proofs:
+        return it
+    measured = {kind: seconds for kind, (_, seconds) in proofs["kinds"].items() if seconds is not None}
+    sampled = Counter()
+    for output, seconds in proofs["steps"].items():
+        sampled[re.sub(r"^bazel-out/[^/]+/bin/", "", output)] += seconds
+    ran, rest, elapsed = [], Counter(measured), Counter()
+    for kind, action, seconds in actions(found):
+        if step := STEP.match(action):
+            action = f"{step[2]}/{step[3]}" + ("" if step[1] == "logic" else f".{step[1]}")  # logic is a folder
+        saw = sampled.pop(action, 0)  # two settings can have the same step, and the samples of both are together
+        ran.append((action, kind, saw, seconds))
+        rest[kind] -= saw
+        elapsed[kind] += seconds
+    for action, kind, saw, seconds in ran:
+        it.items.append((action, kind, 1, saw + max(0, rest[kind]) * seconds / elapsed[kind]))
+    for kind, seconds in rest.items():
+        if seconds > 0 and not elapsed[kind]:
+            it.items.append((f"{kind}, not in the profile", kind, 0, seconds))
+    for output, seconds in sampled.items():  # Bazel gives no figure for some kinds
+        if "Rattle" + output.rpartition(".")[2].title().replace("-", "") not in measured:
+            it.items.append((output, "other steps", 1, seconds))
+    for test, inside in proofs["tests"].items():
+        if test.startswith("/_tmp/"):  # a test's own Bazel, which Bazel's figure for the test leaves out
+            it.items.append((f"a Bazel inside a test, {test[6:14]}", "inside a test", 1, sum(inside.values())))
+    return it
+
+
+def job(folder, problems):
+    """All commands that a job measured."""
+    found, profiles = [], []
+
+    def tried(read, file):
+        try:
+            return read(file)
+        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, zlib.error) as error:
+            problems.append(f"{folder.name}/{file.name} is no use: {str(error)[:100]}")
+            return None
+
+    for file in sorted(folder.glob("costs-*.json.gz")):
+        found += filter(None, [tried(from_ledger, file)])
+    for file in sorted(folder.glob("profile-*.gz")):
+        if (read := tried(events, file)) is None:
+            continue
+        began, happened, whole = read
+        if not whole:
+            problems.append(f"{folder.name}/{file.name} is cut off")
+        kept = folder / file.name.replace("profile-", "proofs-").replace(".gz", ".json.gz")
+        proofs = tried(lambda file: json.loads(gzip.decompress(file.read_bytes())), kept) if kept.exists() else None
+        profiles.append((file.name, began, happened, proofs))
+    for name, began, happened, proofs in profiles:
+        command = next((it for it in found if it.ledger and it.began - 5 <= began <= it.began + it.seconds), None)
+        if not command:
+            command = from_bazel(name.removesuffix(".gz"), began, happened, proofs)
+            found.append(command)
+            if not proofs:
+                problems.append(f"{folder.name}/{name}: nothing says what each step used, so all of it is unexplained")
+            elif command.busy is None:
+                problems.append(f"{folder.name}/{name} doesn't say what the machine did")
+        command.kinds, command.profile = proofs["kinds"] if proofs else {}, True
+        command.waited = [(began + start, began + end) for start, end in waits(happened)]
+    for command in found:
+        if not command.profile and any(kind not in ("a program", "TestRunner") for _, kind, *_ in command.items):
+            problems.append(
+                f"{folder.name}: no profile says when a step of {command.name} waited, so that counts as idle otherwise"
+            )
+    return found
+
+
+# ---- The report
+
+
+def ranking(jobs):
+    """Each thing that ran, the costliest first."""
+    items = {}
+    for name, commands in jobs.items():
+        for command in commands:
+            for label, kind, number, seconds in command.items:
+                item = items.setdefault((label, kind), {"what": label, "kind": kind, "seconds": 0, "made": 0, "jobs": set()})
+                item["seconds"] += seconds
+                item["made"] += number
+                item["jobs"].add(name)
+    for item in items.values():
+        item["jobs"] = sorted(item["jobs"], key=lambda name: [int(it) if it.isdigit() else it for it in re.split(r"(\d+)", name)])
+    return sorted(items.values(), key=lambda item: -item["seconds"])
+
+
+def compared(jobs):
+    """For each kind of step that Bazel measured, its seconds and ours, over the commands for which both are there."""
+    found = defaultdict(lambda: [0.0, 0.0])
+    for command in (it for commands in jobs.values() for it in commands if it.kinds):
+        ours = Counter()
+        for _, kind, _, seconds in command.items:
+            ours[kind] += seconds
+        for kind, (_, seconds) in command.kinds.items():
+            if seconds:
+                found[kind][0] += seconds
+                found[kind][1] += ours[kind]
+    return dict(sorted(found.items(), key=lambda it: -it[1][0]))
+
+
+def inside(jobs):
+    """What ran inside each test. The steps of one of its programs count together."""
+    found = defaultdict(Counter)
+    for command in (it for commands in jobs.values() for it in commands):
+        for label, parts in command.inside.items():
+            for name, seconds in parts.items():
+                found[label][name.partition(": ")[0]] += seconds
+    return found
+
+
+def of_github(file, problems):
+    """Each job's start, end and steps, in seconds, by the job's name."""
+
+    def at(it):
+        return [datetime.fromisoformat(it[key].replace("Z", "+00:00")).timestamp() for key in ("started_at", "completed_at")]
+
+    try:
+        listed = [json.loads(line) for line in file.read_text().splitlines()]
+        done = [it for it in listed if it["conclusion"] not in (None, "skipped")]
+        return {it["name"]: (*at(it), [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]]) for it in done}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        problems.append(f"What GitHub says about the jobs is no use: {str(error)[:100]}")
+        return {}
+
+
+def programs(folders, problems):
+    """For each program of variants_test, what the test's own log says: the seconds of its steps, and how many of the checked
+    modules it made or found there. The log begins each such line with TIMED.
+    """
+    found = {}
+    for file in (it for folder in folders for it in sorted(folder.glob("variants-*.log"))):
+        damaged = 0
+        for line in file.read_text(errors="replace").splitlines():
+            first, *words = line.split("\t")
+            if first != TIMED or words[:1] not in (["program"], ["step"]):
+                continue
+            said = dict(word.partition("=")[::2] for word in words[1:])
+            try:
+                program = said["program"]
+                if words[0] == "program":
+                    more = {"elapsed": float(said["elapsed"])}
+                else:
+                    more = {
+                        "seconds": float(said["user"]) + float(said["system"]),
+                        "made": int(said["made"]),
+                        "kept": int(said["kept"]),
+                    }
+            except (KeyError, ValueError):
+                damaged += 1
+                continue
+            entry = found.setdefault(program, {"seconds": 0, "elapsed": 0, "made": 0, "kept": 0})
+            for name, number in more.items():
+                entry[name] += number
+        if damaged:
+            problems.append(f"{file.parent.name}/{file.name}: {damaged} lines about the time of a program are damaged")
+    return dict(sorted(found.items(), key=lambda it: -it[1]["seconds"]))
+
+
+def called(folder):
+    for artifact, name in JOBS:
+        if re.fullmatch(artifact, folder):
+            return re.sub(artifact, name, folder)
+    return folder
+
+
+def account(name, commands, said):
+    """What a job's minutes went to, and what the processors did while its commands ran. The rest of the job isn't measured."""
+    row = {"job": name, "minutes": None, "outside": None, "longest": "", "measured": bool(commands)}
+    seconds = sum(it.seconds for it in commands)
+    if said:
+        start, end, steps = said
+        row["minutes"], row["outside"] = (end - start) / 60, (end - start - seconds) / 60
+        rest = [(b - a, step) for step, a, b in steps if not any(a - 1 <= it.began <= b + 1 for it in commands)]
+        if rest and max(rest)[0] >= 60:
+            row["longest"] = f"{max(rest)[1]}, {max(rest)[0] / 60:.0f}"
+    known = [it for it in commands if it.busy is not None]
+    row["room"], row["busy"] = sum(it.seconds * it.processors for it in known) / 60, sum(it.busy for it in known) / 60
+    row["unknown"] = sum(it.seconds * it.processors for it in commands if it.busy is None) / 60
+    both = [idle(it.series, it.waited, it.processors) for it in known]
+    row["waiting"], row["idle"] = (sum(it[n] for it in both) / 60 for n in (0, 1))
+    return row
+
+
+def report(folder, jobs_file=None):
+    """All there is to know, for costs.json, and the lines for the page."""
+    problems, github = [], {}
+    if jobs_file:
+        github = of_github(jobs_file, problems)
+    folders = sorted(it for it in folder.iterdir() if it.is_dir()) if folder.is_dir() else []
+    jobs = defaultdict(list)
+    for it in folders:
+        if commands := job(it, problems):
+            jobs[called(it.name)] += commands
+    commands = [it for each in jobs.values() for it in each]
+    items, others = ranking(jobs), Counter()
+    for command in commands:
+        others.update(command.others)
+    total = sum(it.known() if it.busy is None else it.busy for it in commands)
+    rows = [account(name, jobs.get(name, []), github.get(name)) for name in sorted({*jobs, *github})]
+    kept = {
+        "version": 1,
+        "seconds": round(total, 1),
+        "items": [{**item, "seconds": round(item["seconds"], 1)} for item in items],
+        "others": {name: round(seconds, 1) for name, seconds in others.items()},
+        "commands": [len(commands), sum(it.ledger for it in commands)],
+        "unexplained": round(total - sum(it.known() for it in commands), 1),
+        "bazel": {kind: [round(it, 1) for it in both] for kind, both in compared(jobs).items()},
+        "inside": {label: {name: round(it, 1) for name, it in parts.most_common()} for label, parts in inside(jobs).items()},
+        "variants": programs(folders, problems),
+        "jobs": [{key: round(it, 1) if isinstance(it, float) else it for key, it in row.items()} for row in rows],
+        "problems": problems,
+    }
+    return kept, page(kept)
+
+
+def minutes(seconds):
+    return f"{seconds / 60:.1f}"
+
+
+def table(head, rows):
+    return [f"| {' | '.join(row)} |" for row in (head, ["---"] * len(head), *rows)]
+
+
+def the_costliest(kept):
+    items, total, (commands, exact) = kept["items"], kept["seconds"], kept["commands"]
+
+    def row(number, what, kind, seconds, *more):
+        return [number, what, kind, minutes(seconds), f"{100 * seconds / total:.1f}%", *(more or ("", "", ""))]
+
+    rows = []
+    for number, item in enumerate(items[:MOST], 1):
+        what, made, seconds = item["what"].replace("|", "/")[:120], item["made"], item["seconds"]
+        each = minutes(seconds / made) if made else ""
+        rows.append(row(str(number), f"`{what}`", item["kind"], seconds, str(made or "?"), each, str(len(item["jobs"]))))
+    if items[MOST:]:
+        rows.append(row("", f"{len(items) - MOST} others", "", sum(item["seconds"] for item in items[MOST:])))
+    rows += [row("", name, "", seconds) for name, seconds in sorted(kept["others"].items(), key=lambda it: -it[1])]
+    rows.append(row("", "**unexplained**", "", kept["unexplained"]))
+    lines = [
+        "### What cost the most",
+        "",
+        f"The measured commands of this run's jobs used {total / 60:.0f} processor minutes. That isn't elapsed time: a step that",
+        "keeps three processors busy for a minute costs three.",
+    ]
+    if exact < commands:
+        lines.append(
+            f"Of {commands - exact} of the {commands} commands only Bazel's figures by kind of step are known. This splits them."
+        )
+    return [*lines, "", *table(["", "What", "Kind", "Processor minutes", "Share of all", "Made", "Each", "Jobs"], rows)]
+
+
+def inside_tests(kept):
+    lines, ranked = [], {item["what"] for item in kept["items"][:MOST]}
+    for label in sorted(kept["inside"].keys() & ranked):
+        parts = list(kept["inside"][label].items())
+        most = [f"`{name}` {minutes(seconds)}" for name, seconds in parts[:INSIDE]]
+        rest = minutes(sum(seconds for _, seconds in parts[INSIDE:]))
+        lines += ["", f"Inside `{label}`, processor minutes: {', '.join(most)}, all others {rest}"]
+    if kept["variants"]:
+        said = [f"`{name}` {minutes(it['seconds'])}, {it['made']}, {it['kept']}" for name, it in kept["variants"].items()]
+        lines += [
+            "",
+            "The programs of variants_test by its own log, each with the compiler's processor minutes, the checked modules that it "
+            f"made, and those that lay there from an earlier step: {'; '.join(said[:INSIDE])}",
+        ]
+    return lines
+
+
+def each_job(kept):
+    keys, sums, rows, unknown = ("room", "busy", "waiting", "idle"), Counter(), [], 0
+    for row in kept["jobs"]:
+        times = [f"{row[key]:.0f}" if row[key] is not None else "?" for key in ("minutes", "outside")]
+        rows.append([row["job"], *times, row["longest"], *([f"{row[key]:.0f}" for key in keys] if row["room"] else ["?"] * 4)])
+        sums.update({key: row[key] or 0 for key in ("minutes", "outside", *keys)})
+        unknown += row["unknown"]
+    total = {key: f"{sums[key]:.0f}" for key in ("minutes", "outside", *keys)}
+    rows.append(["**All, side by side**", total["minutes"], total["outside"], "", *(total[key] for key in keys)])
+    head = [
+        "Job",
+        "Minutes",
+        "Outside",
+        "Longest step outside, minutes",
+        "Room",
+        "Busy",
+        "Idle while a step waited",
+        "Idle otherwise",
+    ]
+    lines = [
+        "",
+        "### What each job's processors did",
+        "",
+        "Outside is all that the job did beside its measured commands, such as getting and handing over files. The last four",
+        "columns are in processor minutes, and only about these commands. Room is what all processors could have done. A step",
+        "waits if it could run but others hold the memory or processors that it asks for.",
+        "",
+        *table(head, rows),
+    ]
+    if unknown:
+        lines += ["", f"Of {unknown:.0f} more processor minutes of room nothing says how many were used."]
+    return lines
+
+
+def page(kept):
+    problems = [f"- {it}" for it in kept["problems"][:40]]
+    if not kept["seconds"]:
+        return ["### What cost the most", "", "No job left anything to rank.", "", *problems]
+    lines = [*the_costliest(kept), *inside_tests(kept), *each_job(kept)]
+    if kept["bazel"]:
+        most = [f"{kind} {minutes(ours)} of {minutes(bazel)}" for kind, (bazel, ours) in list(kept["bazel"].items())[:8]]
+        lines += [
+            "",
+            f"Of the processor minutes that Bazel itself measured, the first table has: {', '.join(most)}. Bazel leaves out what a "
+            "Bazel that a test starts used, so TestRunner can have more here.",
+        ]
+    return [*lines, "", "Not all is known:", "", *problems] if problems else lines
+
+
+def main(folder, jobs_file=None):
+    kept, lines = report(Path(folder), Path(jobs_file) if jobs_file else None)
+    Path("costs.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
+    print("\n".join(lines))
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as file:
+            file.write("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]) if len(sys.argv) in (2, 3) else __doc__)
