@@ -242,6 +242,8 @@ jobs:
         env:
           HANDED_SHA256: ${{ fromJSON(needs.programs.outputs.sha256)[strategy.job-index] }}
           SHARE: ${{ matrix.part }}/${{ strategy.job-total }}
+          # As many as there are processors, not 16. The incremental oracle draws the same edits then, and each of its threads makes a copy of the tree.
+          ANTT_ORACLE_THREADS: 4
         run: |
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
           (cd antt && rustup toolchain install)
