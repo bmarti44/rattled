@@ -1,0 +1,40 @@
+{
+  "base": "6bf6f1ce7cfebc87d79baa7ac499e54174dc9f5b",
+  "tree": "3c94b2d8adf7fc75deb6e5f9bb92da315761f62c",
+  "layers": {
+    "optin.patch": "38f2b4520f63f77f1774fee1e6371ed349782f702fa2c123ef9e38553606c3cb",
+    "warm.patch": "e0c9fbb1d9ae2e2d70d05bf5c548fbfd50bf27ddfe91e8d06c36f8805cd31dff"
+  },
+  "inputs": {
+    "rattle/compiler/backend/codegen/baseline/proofs/Lib.antt": {
+      "git_blob": "07b4f403536c3e6d88b6996e4490fd5ac2f34286",
+      "preimage_sha256": "0ff25e7ff7cad497c25efe10dc5297e0d20fd3420a09853ef3b6e3959e86ad39",
+      "candidate_sha256": "d05578baf89d35ad4a1bf389c68fc08656e6d79a317263cf35c0f7a23837c571"
+    },
+    "rattle/compiler/proving/derivation/README.md": {
+      "git_blob": "68d490b7fe2bf76917ef7ea6efb25415c35e1cc0",
+      "preimage_sha256": "e502949c97021c58031591e9b732706c5ba8725745c23b4a73434e71192cde5d",
+      "candidate_sha256": "a42f79b3afd73d2b0197d8faeb556c45a944a6ef6935c441916e0971b86c6c9a"
+    },
+    "rattle/compiler/proving/prover/src/generated/answers.rt": {
+      "git_blob": "a72d12cf22a907f6cd68ac6b4c3b688b1835560e",
+      "preimage_sha256": "91a227b45e579fdacaea6194858e9d1aada2f4b642cab83d5406786b29b1fb3e",
+      "candidate_sha256": "fc6557380fe075be6d73aeef79d9a5c6b32fbeddd647454474b0828c88cf09a5"
+    },
+    "rattle/compiler/proving/prover/src/generated/tactics.rt": {
+      "git_blob": "41ec590028f1681a4cea1c592c79686d3cfc40ab",
+      "preimage_sha256": "72b93cca24f639a2ad2e9e94a876d9bb1f296a07d7a6d6f1c7f77e70624c11ba",
+      "candidate_sha256": "acfd9e06db1b0353cdeb268cb59de0fbc941d8f95e0c3ca4697555693492cc8f"
+    },
+    "rattle/tests/prover/advice.sh": {
+      "git_blob": "8b63fd478dc1e0a12dbdbfed1e6d5e0314b20a3c",
+      "preimage_sha256": "7f37a3e70014543b938e466bedf556256f789aee9b8c11b9d6eaca75ff0adb73",
+      "candidate_sha256": "ba967404e87cbafa380285dec791a6a4fde80e1ff5c14fd75f1a2ebbf8971c6b"
+    },
+    "rattle/tests/prover/authors_files.sh": {
+      "git_blob": "0f1d0982d90b13d5f3efdf70845f3322dc3cb327",
+      "preimage_sha256": "541c8a38ffe63028e581d1b0d514a6bd7aa722e14fb7170984f83326ff7df3e4",
+      "candidate_sha256": "fd7c2d2a1c7bdf3c47fdc0939ba360de81da0a3346f629f65bdde9874c076ea0"
+    }
+  }
+}
