@@ -293,10 +293,22 @@ class FullRun(unittest.TestCase):
         ran, compared = job.index('tools/ci/tests.py "$PART"'), job.index("tools/ci/twins.py ")
         self.assertLess(ran, compared)
         self.assertLess(job.index("name: Keep the results", ran), compared)
-        # Only a large machine gets `EVERYTHING`, and a failed comparison has to fail the job.
+        # tests.py asks for shared steps on a large machine and where parts share proofs. A failed comparison has to fail the job.
         step = job[job.rindex("- name:", 0, compared) : compared]
-        self.assertIn("if: ${{ inputs.machine }}\n", step)
+        self.assertIn("if: ${{ inputs.machine || env.SHARING }}\n", step)
+        self.assertIn("\n      SHARING: ${{ needs.compiler.outputs.sharing }}\n", job)
+        self.assertIn("&& 'run' ||", job[job.index("CHECKED: >-") : ran])
         self.assertNotIn("continue-on-error", step)
+        self.assertNotIn("cancelled()", step)
+
+    def test_a_large_machine_compares_all_and_a_part_what_the_first_job_says(self):
+        jobs = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertIn("HOW_MANY: ${{ !inputs.machine && needs.compiler.outputs.twins || 'all' }}\n", jobs)
+        self.assertIn('run: tools/ci/twins.py "$HOW_MANY"\n', jobs)
+        first = jobs.partition("\n  compiler:\n")[2].partition("\n  compile-antt:\n")[0]
+        self.assertIn("\n      twins: ${{ steps.twins.outputs.twins }}\n", first)
+        step = first[first.index("id: twins") : first.index("twins.py size")]
+        self.assertIn("if: ${{ steps.sharing.outputs.sharing }}\n", step)
 
 
 if __name__ == "__main__":

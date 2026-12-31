@@ -68,7 +68,7 @@ NOT_RUN = "BUILT (no AVX-512 to run it)"
 # last. Together the steps take about half of the memory that they reserve: 176 of 290 GB in run 52406058695, all else included.
 # The option after those has the profile name what each step wrote, since many steps of one target look alike without that. With
 # TOGETHER, one step checks a test program and makes the executables of its variants too, and twins.py compares them with those
-# of separate steps.
+# of separate steps. The parts of a full run have that too if they share proofs, so not on main or a tag.
 #
 # With PIPELINED a Rust crate needs only the metadata of those below it. That takes some more steps, for which only such a machine
 # has room. It changes the libraries, but AnTT's program came out with the same bytes.
@@ -529,7 +529,7 @@ def main(part, parts, *words):
     elif not named:
         command += PLACES
         if mode == SHARING:
-            command.append(shared())
+            command += [shared(), TOGETHER]  # as in shares.py
     if mode in [f"--define=checked={kind}" for kind in kept_proofs.COMPARED]:
         command += kept_proofs.marking(RATTLE)
     options += kept_proofs.timed()

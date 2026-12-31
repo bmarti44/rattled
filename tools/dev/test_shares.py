@@ -143,6 +143,7 @@ class Prove(Case):
         self.assertEqual(self.prove(0), {"labels": [CRATE], "status": 0})
         self.assertIn("--define=checked=run", self.command)
         self.assertEqual([self.command.count(place) for place in shares.tests.PLACES], [1, 1])
+        self.assertIn(shares.tests.TOGETHER, self.command)
         self.assertEqual(self.command[-2:], ["--output_groups=crate_theorem", CRATE])
         self.assertEqual(self.prove(1), {"labels": [CRATE], "status": 1})
         self.assertIn("This job will be red", self.said.getvalue())
@@ -685,9 +686,14 @@ class Wiring(Case):
                     share, tested = self.commands(part)
                     self.assertEqual(len(share), int(part not in shares.ALONE))
                     for command in (*share, tested):
-                        settings = {shares.MODE, crates, f"--define=begun={marks}", *more}
+                        settings = {shares.MODE, crates, f"--define=begun={marks}", "--define=twins=together", *more}
                         self.assertEqual({it for it in command if "define" in it}, settings)
                         self.assertIn(f"--sandbox_writable_path={marks}", command)
+                    # twins.py builds some programs again after the tests, and nothing else.
+                    left = Path("options").read_text(encoding="utf-8").splitlines()
+                    self.assertEqual({it for it in left if "define" in it}, settings)
+                    self.assertEqual(left, tested[-len(left) :])
+                    self.assertFalse([it for it in left if it.startswith(("--target_pattern", "--build_event", "--profile"))])
         # The variable is the whole job's, whichever attempt it is, and measure.py's sudo passes it on.
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         parts = text.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
