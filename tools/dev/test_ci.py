@@ -1242,21 +1242,18 @@ class Scripts(unittest.TestCase):
                 (checkout / "rattle/a.rt").write_text("fn main() {}")
                 for command in (["init", "--quiet"], ["add", "."], ["commit", "--quiet", "--message", "first"]):
                     subprocess.run([*git, *command], cwd=checkout, check=True)
-                for name, number in (("rattle", 7), ("antt", 8)):
-                    kept = Path(folder, f"{number}.zip")
-                    with zipfile.ZipFile(kept, "w") as file:
-                        file.writestr(name, text)
-                    digest = hashlib.sha256(kept.read_bytes() if text == b"right" else b"").hexdigest()
-                    run = {"head_repository_id": repository, "repository_id": 1, "id": 70}
-                    artifact = {"id": number, "digest": f"sha256:{digest}", "expired": False, "workflow_run": run}
-                    listed = {"artifacts": [{**artifact, "id": 6, "expired": True}, artifact]}
-                    Path(folder, f"{name}.list").write_text(json.dumps(listed))
+                kept = Path(folder, "7.zip")
+                with zipfile.ZipFile(kept, "w") as file:
+                    file.writestr("rattle", text)
+                digest = hashlib.sha256(kept.read_bytes() if text == b"right" else b"").hexdigest()
+                run = {"head_repository_id": repository, "repository_id": 1, "id": 70}
+                artifact = {"id": 7, "digest": f"sha256:{digest}", "expired": False, "workflow_run": run}
+                Path(folder, "list").write_text(json.dumps({"artifacts": [{**artifact, "id": 6, "expired": True}, artifact]}))
                 gh.write_text(f"""#!/bin/bash
 case "$1 $2" in
   "release view") echo rattle-last ;;
-  *artifacts/[78]/zip) id=${{2%/zip}}; cat "{folder}/${{id##*/}}.zip" ;;
-  *artifacts\\?name=rattle-*) cat "{folder}/rattle.list" ;;
-  *artifacts\\?name=antt-*) cat "{folder}/antt.list" ;;
+  *artifacts/7/zip) cat "{folder}/7.zip" ;;
+  *artifacts\\?name=rattle-*) cat "{folder}/list" ;;
   *) exit 1 ;;
 esac
 """)
@@ -1265,9 +1262,6 @@ esac
                 done = subprocess.run(["bash", CI / "get-compiler", checkout, *words], env=settings, capture_output=True, text=True)
                 program = checkout / "rattle/build/rattle"
                 found[case] = done.returncode == 0 and os.access(program, os.X_OK) and program.read_bytes() == b"right"
-                self.assertEqual(
-                    program.with_name("antt").exists() and program.with_name("antt").read_bytes() == b"right", found[case]
-                )
                 self.assertNotEqual(found[case], "with rattle-last" in done.stdout, done.stdout + done.stderr)
         self.assertEqual([case for case, taken in found.items() if taken], ["ours"])
 
@@ -2492,8 +2486,7 @@ esac
             self.assertIn("run: tools/ci/kept_antt.py find\n", workflow)
             self.assertNotRegex(workflow, r"earlier\.py \"antt-|compiler-inputs antt")
         script = (CI / "get-compiler").read_text(encoding="utf-8")
-        self.assertIn('antt=$("$tools/compiler-inputs" antt)', script)
-        self.assertIn('earlier "antt-$antt"', script)
+        self.assertNotIn('compiler-inputs" antt', script)
         self.assertIn('"$tools/compiler-inputs" image > build/inputs', script)
         self.assertIn('earlier "parts-$(< build/inputs)"', script)
 
