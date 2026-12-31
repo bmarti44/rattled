@@ -44,6 +44,7 @@ library() {
       --example rattle -- "-Clink-arg=@$at/rattle.imports" -Clink-arg=-Wl,-install_name,@rpath/rattle.dylib
   )
   require_same_crates "$at/Cargo.lock"
+  require_listed_sources "build/cargo/$target/release/examples/librattle.d"
   install "build/cargo/$target/release/examples/librattle.dylib" build/rattle.dylib
   install build/whole/rattle build/rattle
   # Not under the name build/rattle, since tools/ci/ready.py takes that for the compiler of the run.
