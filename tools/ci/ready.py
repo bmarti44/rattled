@@ -49,7 +49,7 @@ NIGHTS = 30
 LOAD = 300  # minutes
 KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and nothing here reads it.
 GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
-# The steps of tests.yml which it skips if it took a compiler, or an AnTT, that an earlier run finished.
+# The steps of tests.yml, in `compiler` and `compile-antt`, which it skips if it took what an earlier run finished.
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
 LOOKUP = "Look for library proofs from a full run of a commit in main"
 SHARED = "Take the library to compare with fresh proofs"
