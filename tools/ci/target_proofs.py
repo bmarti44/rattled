@@ -155,8 +155,8 @@ def get(target, loads):
                 made = item["workflow_run"]
                 earlier.tell(f"Found {total} steps from run {made['id']} at {made['head_sha']}. Setting aside {count} to recheck.")
                 proofs.rename(where)
-            if compiler:
-                library.output("checked", "compiler")
+            # An ARM64 job that found nothing shares with the other one instead (arm64_shares.py).
+            library.output(*(("checked", "compiler") if compiler else ("found", "yes")))
             return
     except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:
         earlier.tell(f"Could not use the earlier proofs. {why}")

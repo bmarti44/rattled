@@ -224,6 +224,11 @@ class TargetProofs(unittest.TestCase):
             mock.patch.object(proofs.subprocess, "run", side_effect=write_zip),
         ):
             proofs.get(*pair)
+        if pair != proofs.COMPILER:
+            # A job that found nothing shares with another one instead. Each step has an output file of its own.
+            found = (library.destination(self.root, proofs.location(*pair)) / "sample.json").exists()
+            self.assertEqual(self.output.read_text() if self.output.exists() else "", "found=yes\n" if found else "")
+            self.output.unlink(missing_ok=True)
 
     def test_only_the_watchdog_can_publish_a_staged_target_lookup(self):
         with tempfile.TemporaryDirectory(dir=self.copies.parent) as stage, mock.patch.dict(os.environ, PROOF_STAGE=stage):
