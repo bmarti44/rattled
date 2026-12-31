@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,77 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  lost-machine:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
+    permissions:
+      actions: read # for the compiler and AnTT of run 457
+      checks: write # trial/beat.py's lines go to a check run of this commit too, since a lost machine's log is seldom kept
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        limit: [outside, inside] # trial/job.sh says what they are
+        machine: [1, 2, 3]
+        exclude:
+          - { limit: inside, machine: 3 }
+    env:
+      LIMIT: ${{ matrix.limit }}
+      MACHINE: ${{ matrix.machine }}
+      # As in the second attempt of part 12 of run 457
+      PART: 12
+      PARTS: 17
+      PROOF_TIMES: "on"
+      SHARING: "yes"
+      HANDING: ""
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          fetch-depth: 2
+      - name: Check what this is made from
+        run: bash trial/job.sh check
+      - run: tools/ci/make-room 32
+      - name: Say how the machine is doing, from here to the end
+        env:
+          GH_TOKEN: ${{ github.token }} # without this line, only the log has it
+        run: bash trial/job.sh beat
+      - name: Get its compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          name: compiler
+          path: compiler
+          run-id: 53013757558
+          github-token: ${{ github.token }}
+      - name: Take it if it is the right one
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          SHA256: 82aa949815673dd3690ece9c36ea67740fdd5f1deaf4b23d89ed204d7ce6310c
+        run: tools/ci/take-compiler compiler
+      - name: Get AnTT as one job compiled it
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: antt-x86_64-linux-565f6237a69c473e
+          path: rattle/build/kept-antt
+          run-id: 53013757558
+          github-token: ${{ github.token }}
+      - name: Put it where Bazel finds it
+        id: ready
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          FILES: 1d04aa8612add9fcfc91a68006d8130d14385d9bb8b9ace4374eb6f998da8192
+        run: tools/ci/kept_antt.py take
+      - name: Prove this part's share of what several parts need
+        run: bash trial/job.sh prove
+      - name: Test
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: bash trial/job.sh test
+      - name: Let the last lines be written
+        if: ${{ always() }}
+        run: bash trial/job.sh end
+      - name: Keep the numbers, also of a run that failed
+        if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-lost-machine-${{ matrix.limit }}-${{ matrix.machine }}
+          path: kept
+          retention-days: 7
+          if-no-files-found: ignore
