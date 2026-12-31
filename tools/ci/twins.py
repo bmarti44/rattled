@@ -184,7 +184,12 @@ def main(every):
     if wrong:
         return "\n".join(["error: not all of these are from a step for a program and its variants", *wrong])
     if not found:
-        print("Compared none: Bazel lists no program with variants for these targets, and no step here wrote one for another")
+        said = "no program with variants for these targets, and no step here wrote one for another"
+        if listed:  # `here` would have named a file that tests.py was to build
+            said = (
+                f"{len(listed)} programs with variants for these targets, but none was to be built, and none of their files is here"
+            )
+        print(f"Compared none: Bazel lists {said}")
         return 0
     if every != "all":
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
@@ -196,8 +201,9 @@ def main(every):
         for it in files:
             (KEPT / it).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(built / it, KEPT / it)
-    same = [label for label, files in found.items() if alike(KEPT, files)]
-    if len(same) == len(found):
+    several = [files for files in found.values() if len(files) > 1]  # a test of another folder may need only one
+    same = [files for files in several if alike(KEPT, files)]
+    if several and len(same) == len(several):
         return "error: each program's variants are the same, so this would show nothing"
 
     again = Path("twins-targets").resolve()

@@ -162,6 +162,25 @@ class Twins(unittest.TestCase):
         wrong = self.ran(shared=lambda files: one(files, "cat.o3"), unasked=others)[0]
         self.assertIn("tests/cat/cat.o3_crates differs", wrong)
 
+    def test_a_part_may_have_only_one_file_of_its_only_such_program(self):
+        """Then there are no two that could be the same, and nothing is wrong. The file itself is compared all the same."""
+        others = [f"//tests/cat:cat{level}" for level in ("", ".baseline", ".o3")]
+        for count in ("all", "20"):
+            for text, wrong in (("cat.o3_crates", []), ("cat.o3", ["tests/cat/cat.o3_crates differs"])):
+
+                def one(files, text=text):
+                    return {"cat.o3_crates": text} if "cat" in files else {}
+
+                result, said = self.ran(count, shared=one, listed=("cat",), unasked=others)
+                self.assertEqual(result.splitlines()[1:] if result else [], wrong)
+                self.assertIn("Compared 1 executables of 1 of the 1 programs with variants here\n0 of these have all alike", said)
+
+    def test_a_part_that_needs_no_file_of_such_a_program_says_so(self):
+        every = [f"//tests/{name}:{name}{level}" for name, levels in LEVELS.items() for level in ("", *levels)]
+        result, said = self.ran(shared=lambda files: {}, unasked=every)
+        self.assertEqual(result, 0)
+        self.assertIn("Compared none: Bazel lists 3 programs with variants for these targets, but none was to be built", said)
+
     def test_it_fails_if_the_first_build_had_a_step_for_each(self):
         self.assertIn("sort.baseline had a step of its own", self.ran(own=["sort.baseline"])[0])
 
