@@ -215,9 +215,9 @@ class Check:
             found, took, is_over = None, 0, False
             while not is_over:
                 self.session.send_signal(signal.SIGCONT)
-                # Once the pause has to be over, the session gets all the time that it wants. It would still have over
-                # 1700 sleeps of 4 ms to go if it counted them.
-                if took < LONGEST_PAUSE + 1:
+                # Shortly before the pause has to be over, the session gets all the time that it wants, so this can't miss the
+                # next look. If the session counted its sleeps, it would still have over 1700 of 4 ms to go.
+                if took < LONGEST_PAUSE - 0.5:
                     time.sleep(0.001)
                     self.session.send_signal(signal.SIGSTOP)
                     time.sleep(0.05)
