@@ -690,7 +690,8 @@ jobs:
         if: ${{ inputs.machine || env.SHARING }}
         env:
           HOW_MANY: ${{ !inputs.machine && needs.compiler.outputs.twins || 'all' }}
-        run: tools/ci/twins.py "$HOW_MANY"
+          PART: ${{ matrix.part }}
+        run: tools/ci/measure.py "twins-$PART" tools/ci/twins.py "$HOW_MANY"
 
   # Up to the empty line, tools/ci/antt-gate compares this job with main's.
   antt:
