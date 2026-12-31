@@ -9,7 +9,10 @@ import io
 import itertools
 import json
 import os
+import re
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -112,6 +115,7 @@ class Plan(unittest.TestCase):
 
 
 LINUX, PLAIN, ORDERED = "aarch64-linux", "aarch64-linux-plain", "aarch64-linux-ordered"
+REALLY_RUN = subprocess.run  # not the stand-in below
 ENCODING = "compiler/backend/x86/assembler/assembler.theorem"  # which both jobs make, each with a key of its own
 
 
@@ -607,6 +611,116 @@ class Kept(Run):
                 proofs.get(LINUX, "plain")
             self.assertEqual(Path("outputs").read_text() if Path("outputs").exists() else "", said)
             shutil.rmtree("rattle/build/checked")
+
+
+class Workflow(Run):
+    """What tests.yml does with the script. GitHub gives an empty word for a name that is wrong, so these look at names too."""
+
+    def setUp(self):
+        super().setUp()
+        self.text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.jobs, _, self.last = self.text.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")
+        self.matrix = re.findall(r"- target: (\S+)\n +loads: (\S+)\n", self.jobs)
+
+    def step(self, name, text=None):
+        text = text or self.jobs
+        self.assertEqual(text.count(f"      - name: {name}\n"), 1, name)
+        return text.partition(f"      - name: {name}\n")[2].partition("\n      - ")[0]
+
+    def condition(self, name, text=None):
+        [found] = re.findall(r"(?m)^        if: \$\{\{ (.*) \}\}$", self.step(name, text))
+        return found
+
+    def test_the_script_knows_the_jobs_and_their_names(self):
+        self.assertEqual({f"{target}-{loads}" for target, loads in self.matrix}, {*pairs.JOBS})
+        self.assertEqual(len(self.matrix), 4)
+        self.assertIn("    name: arm64 (${{ matrix.target }}, ${{ matrix.loads }} loads)", self.jobs)
+        for name, prefix in ((pairs.HANDING, "given"), ("Keep that for the last job", "loads")):
+            self.assertIn(f"\n          name: {prefix}-${{{{ matrix.target }}}}-${{{{ matrix.loads }}}}\n", self.step(name))
+        self.assertIn(f"\n          path: rattle/{shares.GIVEN}\n", self.step(pairs.HANDING))
+        self.assertIn("\n    needs: [compiler, compile-antt]\n", self.jobs)
+        self.assertIn("\n      actions: read ", self.jobs)
+        for action in ("give", "take", "report"):
+            call = f"arm64_shares.py {action} ${{{{ matrix.target }}}} ${{{{ matrix.loads }}}}"
+            self.assertEqual(self.jobs.count(call), 1, action)
+
+    def test_a_job_shares_only_in_a_run_that_does_and_without_an_earlier_archive(self):
+        self.assertEqual(
+            self.condition("Share with the job with the other loads, unless an earlier run has the proofs"),
+            "needs.compiler.outputs.sharing && steps.earlier.outcome != 'failure' && !steps.earlier.outputs.found",
+        )
+        share = "steps.sharing.outputs.share"
+        self.assertEqual(self.condition("Prove this job's half"), share)
+        self.assertEqual(self.condition("Take the other half, but for a tenth"), f"{share} && github.run_attempt == 1")
+        self.assertEqual(self.condition("Pack it for the job with the other loads"), f"{share} && github.run_attempt == 1")
+        self.assertEqual(self.condition(pairs.HANDING), "steps.given.outputs.given")
+        for step, count in (("sharing", 1), ("given", 1), ("reported", 1), ("earlier", 1), ("prove", 1)):
+            self.assertEqual(self.jobs.count(f"\n        id: {step}\n"), count, step)
+
+    def test_each_job_of_such_a_run_reports_and_the_last_one_always_compares(self):
+        always = "!cancelled() && needs.compiler.outputs.sharing"
+        self.assertEqual(self.condition("Record which steps this job made and which it took"), always)
+        self.assertEqual(self.condition("Keep that for the last job"), always)
+        self.assertIn("\n          overwrite: true", self.step("Keep that for the last job"))
+        self.assertNotIn("overwrite", self.step(pairs.HANDING))
+        checked = "!cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing"
+        for name in (
+            "Get what the ARM64 jobs made and took",
+            "Require that a tenth of what they took from each other came out the same twice",
+        ):
+            self.assertEqual(self.condition(name, self.last), checked)
+            self.assertNotIn("continue-on-error", self.step(name, self.last))
+        self.assertIn("\n          pattern: loads-*\n          path: loads\n", self.last)
+        self.assertIn("run: python3 tools/ci/arm64_shares.py compare loads", self.last)
+        self.assertRegex(self.last, r"(?m)^    needs: .*\barm64\b")
+
+    def test_no_test_runs_before_the_steps_are_handed_over(self):
+        order = [self.jobs.index(f"arm64_shares.py {action} ") for action in ("prove", "give", "take", "report")]
+        self.assertEqual(order, sorted(order))
+        hands, proves = (self.jobs.index(f"      - name: {name}\n") for name in (pairs.HANDING, "Prove"))
+        self.assertTrue(order[1] < hands < order[2] < proves < order[3])
+        self.assertNotRegex(self.jobs[:hands], r"bazelisk test|tests\.py")
+
+    def test_a_green_job_keeps_what_it_made_and_took(self):
+        either = "steps.compared.outputs.name || steps.reported.outputs.name"
+        keeping = self.step("Keep only a complete set from a fresh job")
+        self.assertIn(f"        if: ${{{{ {either} }}}}\n", keeping)
+        self.assertIn(f"          name: ${{{{ {either} }}}}\n", keeping)
+        self.assertIn(f"          path: rattle/{proofs.FOLDER}/*.tar\n", keeping)
+
+    def asked(self, target, loads, **variables):
+        """Bazel's words for a job's half, and for all its targets, from the workflow's own lines."""
+        fill = lambda text: text.replace("${{ matrix.target }}", target).replace("${{ matrix.loads }}", loads)  # noqa: E731
+        script = fill(self.step("Prove").partition("        run: |\n")[2]).replace("${{ matrix.targets }}", "//a:a_test")
+        said = "measure() { printf '%s\\n' \"$@\"; }\n" + script.replace("tools/ci/measure.py", "measure")
+        clean = {"PATH": os.environ["PATH"], "EARLIER": "success", "SHARED": ""} | variables
+        ran = REALLY_RUN(["bash", "-euc", said], env=clean, capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(ran[:4], ["arm64", "tools/ci/tests.py", "1", "1"])
+        [line] = re.findall(r"run: tools/ci/measure\.py arm64-half python3 (.*arm64_shares\.py prove .*)", self.jobs)
+        shares.subprocess.run.reset_mock()
+        pairs.main(*shlex.split(fill(line))[1:])
+        [half] = [call.args[0] for call in shares.subprocess.run.call_args_list]
+        shares.subprocess.run.reset_mock()
+        rule = {"name": "//a:a_test", "ruleClass": "sh_test", "attribute": []}
+        settings = {"features": set, "all_targets": lambda _: {"//a:a_test": rule}, "compilers_below": lambda _: []}
+        with mock.patch.multiple(shares.tests, **settings):
+            shares.tests.main(*ran[2:])
+        [whole] = [call.args[0] for call in shares.subprocess.run.call_args_list if "test" in call.args[0]]
+        return half, whole
+
+    def test_both_jobs_of_a_system_and_both_calls_of_bazel_have_the_same_settings(self):
+        """With a setting of only one of them a step has another key. Then nobody finds it."""
+        for target, loads in self.matrix:
+            os.chdir(self.root / f"{target}-{loads}")
+            half, whole = self.asked(target, loads, SHARED="yes")
+            words = [f"--define=target={target}", f"--define=loads={loads}", shares.MODE]
+            for command in (half, whole):
+                self.assertEqual([word for word in command if "define" in word], words)
+            self.assertIn("--cache_test_results=no", whole)
+            for shared, earlier_one, mode in (("", "success", "targets"), ("", "failure", "off"), ("", "skipped", "off")):
+                _, whole = self.asked(target, loads, SHARED=shared, EARLIER=earlier_one)
+                self.assertIn(f"--define=checked={mode}", whole)
+                self.assertNotIn(shares.MODE, whole)
 
 
 if __name__ == "__main__":

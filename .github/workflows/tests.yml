@@ -263,8 +263,9 @@ jobs:
           digest=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)
           echo "sha256=$digest" >> "$GITHUB_OUTPUT"
 
-      # Two of the test jobs prove each crate in shares.json, and the others take it (tools/ci/shares.py). This output
-      # stays if single jobs are started again. Then those prove their share again too, but take nothing.
+      # Two of the test jobs prove each crate in shares.json, and the others take it (tools/ci/shares.py). The ARM64 jobs of
+      # a system share too, each with one other (tools/ci/arm64_shares.py). This output stays if single jobs are started
+      # again. Then those prove their share again too, but take nothing.
       - name: Have the test jobs hand each other proofs, unless two differed lately
         id: sharing
         if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
@@ -928,13 +929,52 @@ jobs:
           command -v zstd
           tools/ci/proof-lookup 15m python3 tools/ci/target_proofs.py get ${{ matrix.target }} ${{ matrix.loads }}
 
+      # If the parts of this run share and there was no earlier archive, the job with the other loads makes half of what both
+      # need, and this one the other half. A second attempt makes all, and reports what it made for the one that took it.
+      - name: Share with the job with the other loads, unless an earlier run has the proofs
+        id: sharing
+        if: ${{ needs.compiler.outputs.sharing && steps.earlier.outcome != 'failure' && !steps.earlier.outputs.found }}
+        run: echo "share=yes" >> "$GITHUB_OUTPUT"
+
+      # No test has run on this machine yet.
+      - name: Prove this job's half
+        if: ${{ steps.sharing.outputs.share }}
+        run: tools/ci/measure.py arm64-half python3 tools/ci/arm64_shares.py prove ${{ matrix.target }} ${{ matrix.loads }}
+
+      - name: Pack it for the job with the other loads
+        id: given
+        if: ${{ steps.sharing.outputs.share && github.run_attempt == 1 }}
+        run: python3 tools/ci/arm64_shares.py give ${{ matrix.target }} ${{ matrix.loads }}
+
+      # Never overwritten, since a second attempt hands nothing over.
+      - name: Hand it to the job with the other loads
+        if: ${{ steps.given.outputs.given }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: given-${{ matrix.target }}-${{ matrix.loads }}
+          path: rattle/build/given-steps
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Take the other half, but for a tenth
+        if: ${{ steps.sharing.outputs.share && github.run_attempt == 1 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          timeout --signal=INT --kill-after=1m 20m
+          python3 tools/ci/arm64_shares.py take ${{ matrix.target }} ${{ matrix.loads }} || test "$?" = 124
+
       - name: Prove
         id: prove
         env:
           EARLIER: ${{ steps.earlier.outcome }}
+          SHARED: ${{ steps.sharing.outputs.share }}
         run: |
           options=(--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }})
-          if [ "$EARLIER" = success ]; then
+          if [ "$SHARED" ]; then
+            options+=(--define=checked=run --cache_test_results=no)
+          elif [ "$EARLIER" = success ]; then
             options+=(--define=checked=targets --cache_test_results=no)
           else
             # An interrupted lookup may leave build/checked. Never infer reuse from it.
@@ -944,10 +984,28 @@ jobs:
 
       - name: Compare the target proofs made again
         id: compared
-        if: ${{ !cancelled() && steps.earlier.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.earlier.outcome == 'success' && !steps.sharing.outputs.share }}
         env:
           TESTED: ${{ steps.prove.outcome }}
         run: python3 tools/ci/target_proofs.py compare ${{ matrix.target }} ${{ matrix.loads }} "$TESTED"
+
+      # Also from a job that shared nothing, or the last job couldn't tell that from a lost report.
+      - name: Record which steps this job made and which it took
+        id: reported
+        if: ${{ !cancelled() && needs.compiler.outputs.sharing }}
+        env:
+          TESTED: ${{ steps.prove.outcome }}
+          SHARED: ${{ steps.sharing.outputs.share }}
+        run: python3 tools/ci/arm64_shares.py report ${{ matrix.target }} ${{ matrix.loads }} "$TESTED" "$SHARED"
+
+      - name: Keep that for the last job
+        if: ${{ !cancelled() && needs.compiler.outputs.sharing }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: loads-${{ matrix.target }}-${{ matrix.loads }}
+          path: loads-${{ matrix.target }}-${{ matrix.loads }}.json
+          overwrite: true # if this job is started again
+          if-no-files-found: error
 
       - name: Stop reusing earlier proofs if a fresh one disagrees
         if: ${{ failure() && steps.compared.outcome == 'failure' }}
@@ -958,12 +1016,13 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # What this job took from the other one was made fresh in this run too.
       - name: Keep only a complete set from a fresh job
-        if: ${{ steps.compared.outputs.name }}
+        if: ${{ steps.compared.outputs.name || steps.reported.outputs.name }}
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ steps.compared.outputs.name }}
+          name: ${{ steps.compared.outputs.name || steps.reported.outputs.name }}
           path: rattle/build/target-proofs/*.tar
           compression-level: 0
           retention-days: 2
@@ -977,6 +1036,7 @@ jobs:
           path: |
             results-*.json
             arm64.json
+            arm64-half.json
             profile-*.gz
             proofs-*.json.gz
             costs-*.json.gz
@@ -1061,8 +1121,21 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
         run: python3 tools/ci/shares.py compare found
 
+      - name: Get what the ARM64 jobs made and took
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: loads-*
+          path: loads
+          merge-multiple: true
+
+      - name: Require that a tenth of what they took from each other came out the same twice
+        id: loads
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
+        run: python3 tools/ci/arm64_shares.py compare loads
+
       - name: Stop reusing earlier libraries if the comparison failed
-        if: ${{ failure() && (steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure') }}
+        if: ${{ failure() && (steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: library-disagreement
