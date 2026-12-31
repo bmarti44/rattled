@@ -60,7 +60,7 @@ env:
   WHOLE: targets/aarch64-linux/tests/whole.sh # in the folder rattle
   # Whether this may take what an earlier run made.
   MODE: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && !inputs.from_nothing && 'finished' || '' }}
-  CRASHES: rattle/targets/aarch64-macos/tests/crashes.py # prints macOS's own reports, for a job that failed
+  CRASHES: rattle/targets/aarch64-macos/tests/crashes.py # prints macOS's own reports, for a job that failed, and keeps the compiler's
 
 jobs:
   write:
@@ -504,7 +504,13 @@ jobs:
             ran-diagnostics-1.json
           if-no-files-found: error
       - if: failure()
-        run: '"$CRASHES"'
+        run: '"$CRASHES" "$RUNNER_TEMP/crashes"'
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mac-crashes-itself
+          path: ${{ runner.temp }}/crashes
+          if-no-files-found: ignore # the compiler didn't crash
 
   # Try a change that isn't in Git or the files from Linux. Only the compiler that the Mac rebuilds can show it.
   check-compiler:
@@ -545,7 +551,13 @@ jobs:
         run: |
           log=".agent/check-${PWD##*/}.log"
           if [ -f "$log" ]; then tail -n 100 "$log"; fi
-          "$CRASHES"
+          "$CRASHES" "$RUNNER_TEMP/crashes"
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mac-crashes-check-compiler
+          path: ${{ runner.temp }}/crashes
+          if-no-files-found: ignore # the compiler didn't crash
 
   # The tests of our own that run a program.
   tests:
@@ -574,7 +586,13 @@ jobs:
           read -ra words <<< "$PART"
           rattle/targets/aarch64-linux/tests/run.py "${words[@]}"
       - if: failure()
-        run: '"$CRASHES"'
+        run: '"$CRASHES" "$RUNNER_TEMP/crashes"'
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mac-crashes-${{ env.NAME }}
+          path: ${{ runner.temp }}/crashes
+          if-no-files-found: ignore # the compiler didn't crash
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
