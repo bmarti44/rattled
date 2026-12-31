@@ -4,6 +4,9 @@
 import contextlib
 import io
 import json
+import os
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,29 +17,42 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import tests
 import twins
 
+ROOT = Path(__file__).resolve().parents[2]
 LEVELS = {"sort": [".baseline"], "words": [".baseline"], "cat": [".baseline", ".o3", ".o3_crates"]}
+OPTIONS = ["--jobs=HOST_CPUS*2", "--define=begun=/begun", "--define=twins=together", "--define=checked=run"]
 
 
 class Built:
     """A folder like bazel-bin, first as one shared step for each program leaves it, and then as separate steps do."""
 
-    def __init__(self, folder, shared=lambda files: files, separate=True, own=()):
-        self.folder, self.separate = Path(folder, "bin"), separate
+    def __init__(self, folder, shared=lambda files: files, separate=True, own=(), listed=tuple(LEVELS), unasked=()):
+        self.folder, self.separate, self.listed = Path(folder, "bin"), separate, listed
+        self.folder.mkdir()
+        targets = [f"//tests/{name}:{name}{level}" for name in listed for level in ["", *LEVELS[name]]]
+        Path(folder, "targets").write_text("\n".join(it for it in targets if it not in unasked))
         for name, levels in LEVELS.items():
             package = self.folder / "tests" / name
+            files = shared({name + level: f"{name}{level}" for level in ["", *levels]})
+            if not files:
+                continue
             (package / f"{name}.verdict.cache").mkdir(parents=True)
-            for file, text in shared({name + level: f"{name}{level}" for level in ["", *levels]}).items():
+            (package / f"{name}_test.runfiles").mkdir()
+            (package / f"{name}_test.runfiles" / f"{name}.verdict").write_text("a copy, and no step's own output")
+            for file in [name + level for level in ["", *levels]]:
+                (package / f"{file}.verdict").write_text("what the step wrote")
+            for file, text in files.items():
                 (package / file).write_text(text)
                 if file in own:
                     (package / f"{file}.verdict.cache").mkdir()
 
+    def query(self, expression, *_):
+        rows = [
+            (f"//tests/{name}:{name}", {"name": "twins", "stringDictValue": [{"key": name + it} for it in LEVELS[name]]})
+            for name in self.listed
+        ]
+        return [json.dumps({"rule": {"name": name, "attribute": [row]}}) for name, row in rows]
+
     def bazel(self, *words):
-        if words[0] == "query":
-            rows = [
-                (f"//tests/{name}:{name}", {"name": "twins", "stringDictValue": [{"key": name + it} for it in levels]})
-                for name, levels in LEVELS.items()
-            ]
-            return "\n".join(json.dumps({"rule": {"name": name, "attribute": [row]}}) for name, row in rows)
         if words[0] == "info":
             return f"{self.folder}\n"
         assert "--define=twins=apart" in words
@@ -49,11 +65,13 @@ class Built:
 
 
 class Twins(unittest.TestCase):
-    def ran(self, count="all", **how):
+    def ran(self, count="all", options=OPTIONS, **how):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
             built = Built(folder, **how)
+            Path(folder, "options").write_text("\n".join(options))
             with (
-                mock.patch.object(twins, "bazel", built.bazel),
+                mock.patch.object(twins, "bazel", side_effect=built.bazel) as self.asked,
+                mock.patch.object(tests, "query", side_effect=built.query) as self.queried,
                 mock.patch.object(twins, "KEPT", Path(folder, "kept")),
                 contextlib.chdir(folder),
             ):
@@ -61,7 +79,7 @@ class Twins(unittest.TestCase):
 
     def test_the_same_files_pass_and_are_counted(self):
         self.assertEqual(self.ran()[0], 0)
-        self.assertIn("compared 8 executables of 3 programs, 0 of these", self.ran()[1])
+        self.assertIn("Compared 8 executables of 3 of the 3 programs with variants here\n0 of these", self.ran()[1])
 
     def test_two_swapped_executables_are_seen(self):
         def swapped(files):
@@ -86,9 +104,10 @@ class Twins(unittest.TestCase):
         def shared(files):
             return files if "cat" in files else dict.fromkeys(files, "same")
 
-        result, said = self.ran("1", shared=shared)
+        with mock.patch.object(twins, "chosen", lambda found, commit, every: [*found] if every == 1 else ["//tests/sort:sort"]):
+            result, said = self.ran("20", shared=shared)
         self.assertIn(".baseline differs", result)
-        self.assertIn("compared 6 executables of 2 programs, 1 of these with all alike", said)
+        self.assertIn("Compared 6 executables of 2 of the 3 programs with variants here\n1 of these have all alike", said)
         self.assertIn("//tests/cat:cat", said)
 
     def test_another_level_still_shows_a_difference_when_two_are_alike(self):
@@ -98,48 +117,177 @@ class Twins(unittest.TestCase):
 
         self.assertIn("tests/cat/cat.baseline differs", self.ran(shared=twice)[0])
 
-    def test_one_group_fills_the_sample_when_the_other_is_short(self):
-        several = {"//:cat": ["cat.o3", "cat.dev"]}
-        self.assertEqual(twins.chosen(several, "a", 1), ["//:cat"])
-        found = {**several, "//:sort": ["sort.o3", "sort.dev"], "//:words": ["words.o3"]}
-        self.assertCountEqual(twins.chosen(found, "a", 3), found)
+    def test_a_file_at_the_top_of_the_workspace_has_a_label(self):
         self.assertEqual(twins.target(Path("cat.o3")), "//:cat.o3")
         self.assertEqual(twins.target(Path("tests/cat/cat.o3")), "//tests/cat:cat.o3")
 
     def test_it_fails_if_the_second_build_had_no_step_for_each(self):
         self.assertIn("sort.baseline had no step of its own", self.ran(separate=False)[0])
 
-    def test_it_fails_if_no_program_shares_a_step(self):
-        self.assertIn("compared 0 executables", self.ran(shared=lambda files: {})[0])
+    def test_it_fails_if_the_targets_have_such_programs_and_none_is_there(self):
+        for count in ("all", "20"):
+            wrong = self.ran(count, shared=lambda files: {})[0]
+            self.assertEqual(len(re.findall("isn't there, and tests.py was to build it", wrong)), 8)
+
+    def test_it_fails_if_the_sample_is_empty(self):
+        with mock.patch.object(twins, "chosen", return_value=[]):
+            self.assertIn("compared 0 executables", self.ran("20")[0])
+        self.assertEqual(self.asked.call_count, 1)  # it built nothing again
+
+    def test_a_part_without_such_programs_says_so(self):
+        result, said = self.ran("20", shared=lambda files: {}, listed=())
+        self.assertEqual(result, 0)
+        self.assertIn("Compared none: Bazel lists no program with variants for these targets", said)
+
+    def test_it_fails_if_a_step_wrote_for_another_program_and_bazel_lists_none(self):
+        """So a rule's new name for its variants can't leave the comparison with nothing to do."""
+        for listed, unknown in (((), 5), (("cat",), 2)):
+            wrong = self.ran("20", listed=listed)[0].splitlines()[1:]
+            self.assertEqual(len(wrong), unknown)
+            self.assertIn("tests/sort/sort.baseline is from another program's step, and Bazel lists none for it", wrong)
 
     def test_it_fails_if_a_variant_or_its_program_is_missing(self):
         for gone in ("cat.o3", "cat"):
             wrong = self.ran(count="2", shared=lambda files, gone=gone: {it: files[it] for it in files if it != gone})[0]
-            self.assertEqual(wrong.splitlines()[1:], [f"tests/cat/{gone} isn't there, and others of its program are"])
+            self.assertEqual(wrong.splitlines()[1:], [f"tests/cat/{gone} isn't there, and tests.py was to build it"])
+
+    def test_what_a_test_needs_of_a_program_in_another_part_is_compared_alone(self):
+        others = [f"//tests/cat:cat{level}" for level in ("", ".baseline", ".o3")]
+
+        def one(files, text="cat.o3_crates"):
+            return {"cat.o3_crates": text} if "cat" in files else files
+
+        self.assertEqual(self.ran(shared=one, unasked=others)[0], 0)
+        self.assertIn("Compared 5 executables of 3 of the 3", self.ran(shared=one, unasked=others)[1])
+        wrong = self.ran(shared=lambda files: one(files, "cat.o3"), unasked=others)[0]
+        self.assertIn("tests/cat/cat.o3_crates differs", wrong)
 
     def test_it_fails_if_the_first_build_had_a_step_for_each(self):
         self.assertIn("sort.baseline had a step of its own", self.ran(own=["sort.baseline"])[0])
 
-    def test_with_no_option_it_takes_those_of_the_full_run(self):
-        with mock.patch.object(Built, "bazel", autospec=True, side_effect=Built.bazel) as asked:
-            self.ran()
-        for call in asked.call_args_list[1:]:
-            self.assertEqual(set(tests.EVERYTHING) - set(call.args), set())
-        words = asked.call_args.args[1:]
-        self.assertGreater(words.index("--define=twins=apart"), max(map(words.index, tests.EVERYTHING)))  # as the last one counts
+    def test_the_second_build_has_the_options_of_the_first(self):
+        """Without one of them, Bazel would prove the programs again."""
+        self.ran()
+        for call in self.asked.call_args_list:
+            self.assertEqual([it for it in call.args if it in OPTIONS], OPTIONS)
+        words = self.asked.call_args.args
+        self.assertGreater(words.index("--define=twins=apart"), max(map(words.index, OPTIONS)))  # as the last one counts
+        self.assertIn("deps(set(//tests/sort:sort //tests/sort:sort.baseline ", self.queried.call_args.args[0])
 
-    def test_the_commit_chooses_and_some_have_every_level(self):
-        found = {f"//tests/{number}:p": ["p.baseline"] + ["p.o3"] * (number % 2) for number in range(40)}
-        first, again, other = (twins.chosen(found, commit, 6) for commit in ("a", "a", "b"))
+    def test_it_fails_after_a_build_with_a_step_for_each(self):
+        self.assertIn("error: this is about a build with", self.ran(options=["--define=checked=run"])[0])
+
+    def test_the_commit_chooses_and_each_kind_has_its_share(self):
+        found = {f"//tests/{number}:p": ["p", "p.baseline"] + ["p.o3"] * (number % 4 == 0) for number in range(164)}
+        first, again, other = (twins.chosen(found, commit, 20) for commit in ("a", "a", "b"))
         self.assertEqual(first, again)
         self.assertNotEqual(first, other)
-        self.assertEqual(sorted(len(found[it]) for it in first), [1, 1, 1, 2, 2, 2])
+        self.assertEqual(sorted(len(found[it]) for it in first), [2] * 7 + [3] * 3)  # of 123 and of 41
+        times = dict.fromkeys(found, 0)
+        for number in range(400):
+            for label in twins.chosen(found, f"commit {number}", 20):
+                times[label] += 1
+        self.assertGreater(min(times.values()), 5)  # and 20 or more on average
+        few = {"//:cat": ["cat", "cat.o3", "cat.dev"], "//:words": ["words", "words.o3"]}
+        self.assertEqual(twins.chosen(few, "a", 20), [*few])
+
+    def test_what_isnt_a_number_or_all_is_refused(self):
+        for word in ("0", "-1", "some", ""):
+            self.assertEqual(twins.main(word), twins.__doc__)
+
+
+class Mode(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name, "here")
+        for file in twins.MODE:
+            (self.root / file).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / file).write_text((ROOT / file).read_text())
+        self.git("init", "--quiet", "--initial-branch=main", ".")
+        self.commit()
+        subprocess.run(["git", "clone", "--quiet", "--bare", self.root, Path(folder.name, "main")], check=True)
+        self.git("remote", "add", "origin", Path(folder.name, "main").as_uri())
+
+    def git(self, *words):
+        who = ("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false")
+        subprocess.run(["git", *who, *words], cwd=self.root, check=True, stdout=subprocess.DEVNULL)
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("commit", "--quiet", "--allow-empty", "--message=a")
+
+    def size(self):
+        output = self.root.parent / "output"
+        output.write_text("")
+        with (
+            mock.patch.object(twins, "ROOT", self.root),
+            mock.patch.dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=""),
+            contextlib.redirect_stdout(io.StringIO()) as said,
+        ):
+            twins.main("size")
+        return output.read_text(), said.getvalue()
+
+    def edited(self, file, old, new):
+        path = self.root / file
+        text = path.read_text()
+        self.assertEqual(text.count(old), 1)
+        path.write_text(text.replace(old, new))
+        self.commit()
+        found = self.size()
+        path.write_text(text)
+        self.commit()
+        return found
+
+    def test_a_branch_that_leaves_the_mode_alone_takes_a_sample(self):
+        self.assertEqual(self.size(), (f"twins={twins.SAMPLE}\n", ""))
+        file = "rattle/compiler/cli/rattle/src/proofs.rt"
+        self.assertEqual(self.edited(file, "pub fn typing(", "pub fn types(")[0], f"twins={twins.SAMPLE}\n")
+
+    def test_a_branch_that_changes_the_mode_compares_all(self):
+        cli = "rattle/compiler/cli"
+        for file, old, new, named in (
+            ("rattle/bazel/proofs.bzl", "    if twins:\n", "    if twins and True:\n", "rattle/bazel/proofs.bzl"),
+            (f"{cli}/rattle/src/proofs.rt", 'times.took("verdict.write");\n', "", "`verdict` in"),
+            (f"{cli}/src/arguments.rt", "all.push(shared.clone());", "all.push(Vec::new());", "`words_of_each` in"),
+            (f"{cli}/rattle/src/proved.rt", "for (arguments, bytes) in &built", "for (arguments, bytes) in built", "proved.rt"),
+        ):
+            output, said = self.edited(file, old, new)
+            self.assertEqual(output, "twins=all\n")
+            self.assertIn(named, said)
+
+    def test_it_compares_all_if_nobody_can_say_what_changed(self):
+        file = "rattle/compiler/cli/rattle/src/proofs.rt"
+        self.assertEqual(self.edited(file, "pub fn verdict(", "pub fn verdicts(")[0], "twins=all\n")
+        for lost in (lambda: self.git("rm", "--quiet", file), lambda: self.git("remote", "set-url", "origin", "/nowhere")):
+            lost()
+            self.commit()
+            output, said = self.size()
+            self.assertEqual(output, "twins=all\n")
+            self.assertIn("couldn't be compared with main's", said)
+
+    def test_no_other_code_has_to_do_with_shared_steps(self):
+        """If this fails, name the new function or file in MODE in tools/ci/twins.py, or here if it can't mix up executables."""
+        apart = {"pub has_twins: bool,", "has_twins: false,", "--each                    begin the options of one of several"}
+        others = set()
+        for folder, ending in (("rattle/compiler/cli", "rt"), ("rattle/bazel", "bzl"), ("rattle/bazel", "bazel")):
+            for path in (ROOT / folder).rglob(f"*.{ending}"):
+                file, text = str(path.relative_to(ROOT)), path.read_text(encoding="utf-8")
+                names = twins.MODE.get(file)
+                if names == ():
+                    continue
+                for name in names or ():
+                    text = text.replace(twins.function(text, name), "")
+                lines = [
+                    line.strip() for line in text.splitlines() if re.search(r"has_twins|check_twins\(|\btwins?\b|--each", line)
+                ]
+                others |= {f"{file}: {line}" for line in lines if not line.startswith("//") and not line.startswith(tuple(apart))}
+        self.assertEqual(others, set())
 
 
 class FullRun(unittest.TestCase):
     def test_a_run_with_shared_steps_compares_some(self):
-        root = Path(__file__).resolve().parents[2]
-        jobs = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        jobs = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         job = jobs.partition("\n  test:\n")[2].partition("\n  before-a-merge:\n")[0]
         self.assertIn("--define=twins=together", tests.EVERYTHING)
         ran, compared = job.index('tools/ci/tests.py "$PART"'), job.index("tools/ci/twins.py ")

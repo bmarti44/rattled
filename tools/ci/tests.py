@@ -499,6 +499,7 @@ def main(part, parts, *words):
     command = ["bazelisk", verb, "--noshow_progress", f"--target_pattern_file={names}", f"--build_event_json_file={events}"]
     command.append(f"--profile={Path(f'profile-{part}.gz').resolve()}")  # where the time went, for chrome://tracing
     command.append("--experimental_record_metrics_for_all_mnemonics")  # or events.json has only 20 kinds of steps
+    own = len(command)  # The options after these say what Bazel makes and how.
     if NOT_RUN in targets.values():
         command.append("--test_tag_filters=-needs_processor")
     has_proofs = named and part != "rest" and (RATTLE / "build/checked").exists()  # as kept_proofs.py makes it
@@ -539,6 +540,7 @@ def main(part, parts, *words):
         command.append(mode or ("--define=checked=keep" if has_proofs else "--define=checked=off"))
         command.append("--//bazel:antt=@antt_src//:antt")
         command.append("--//bazel:rattle=//:bootstrapped")
+    Path("options").write_text("\n".join(command[own:]), encoding="utf-8")  # for twins.py
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     try:
         watch = proof_costs.Watch(RATTLE) if part != "rest" else None
