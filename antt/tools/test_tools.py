@@ -136,7 +136,7 @@ class Shares(unittest.TestCase):
         self.programs.append({"name": "p:a", "shown": "src/main.rs", "rerun": "-p p --bin a"})
         self.wanted = {"p:large": {f"t::{number}" for number in range(97)}}
         self.longest = {"": [], "p:large": [(90, 1, "t::9"), (30, 8, "t::96"), (50, 1, "t::gone")]}
-        self.seconds = {"p:large": 200, "p:b": 60, "p:c": 11}
+        self.seconds = {"p:large": (200, 4), "p:b": (60, 1), "p:c": (11, 2)}
 
     def shares(self, parts, programs=None):
         """Each share's starts, and its account."""
@@ -172,9 +172,11 @@ class Shares(unittest.TestCase):
 
     def test_no_share_has_more_to_do_than_another_by_more_than_one_start(self):
         for parts in (2, 3, 5):
-            work = [[start["seconds"] * start["threads"] for start in share] for share in self.shares(parts)[0]]
+            work = [[start["seconds"] for start in share] for share in self.shares(parts)[0]]
             self.assertLessEqual(max(map(sum, work)) - min(map(sum, work)), max(map(max, work)))
-            self.assertTrue(all(share == sorted(share, key=lambda it: -it["seconds"]) for share in self.shares(parts)[0]))
+            self.assertTrue(
+                all(share == sorted(share, key=lambda it: -it["seconds"] / it["threads"]) for share in self.shares(parts)[0])
+            )
 
     def test_the_accounts_show_what_ran_twice_or_not_at_all(self):
         def spoil(change):
@@ -242,13 +244,13 @@ class Shares(unittest.TestCase):
 
     def test_the_lists_of_times_are_read(self):
         folder = ANTT / "tools/par-tests"
-        programs = self.starts["table"](folder / "slow-first.txt", 2)
+        programs = self.starts["table"](folder / "slow-first.txt", 3)
         longest = self.starts["table"](folder / "long-tests.txt", 3)
         self.assertEqual((list(programs), longest[""]), ([""], []))
         for name, rows in ("slow-first.txt", programs[""]), *longest.items():
             with self.subTest(name):
                 self.assertEqual(len({row[-1] for row in rows}), len(rows))
-        self.assertLessEqual(set(longest) - {""}, {name for _, name in programs[""]})
+        self.assertLessEqual(set(longest) - {""}, {name for *_, name in programs[""]})
         with tempfile.TemporaryDirectory() as at:
             file = Path(at, "list")
             for line in ("12", "x a", "1 a b", "1.5 2 a"):

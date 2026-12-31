@@ -7,8 +7,11 @@ run. A start is one of the dicts that `par_tests.py build` writes for a program,
     of         the name of the program, if this is a piece of it
     arguments  what the program is given
     tests      the names of the tests that it has to run, if that is known. par_tests.py holds the program's own log to it
-    seconds    how long it takes, by slow-first.txt or long-tests.txt, or 3 if it stands in neither
+    seconds    of processor time, by slow-first.txt or long-tests.txt, or 3 if it stands in neither
     threads    how many of the machine's processors it can keep busy
+
+Processor time, since by the clock a program takes longer or shorter by what runs beside it: one that computes on one thread took
+three times as long beside one with sixteen. The shares are to be even, and each machine is busy to the end.
 
 `account` says what a share was given out of what, and `missing` holds the accounts of all shares together.
 """
@@ -66,28 +69,29 @@ def in_pieces(program, wanted, longest, seconds, piles, processors):
 
 
 def of_all(programs, seconds, longest, wanted, parts, processors):
-    """Every start of the whole run. `wanted`: the names of the tests to run, for each program that is cut."""
+    """Every start of the whole run. `seconds`: for a program its processor seconds, and how many processors it can keep busy.
+    `wanted`: the names of the tests to run, for each program that is cut."""
     found = []
     for program in programs:
         name = program["name"]
-        its_seconds = seconds.get(name, UNKNOWN)
+        its_seconds, threads = seconds.get(name, (UNKNOWN, processors))
         if name in wanted:
             found += in_pieces(program, wanted[name], longest[name], its_seconds, PILES * parts, processors)
         else:
-            found.append(dict(program, seconds=its_seconds, threads=processors))
+            found.append(dict(program, seconds=its_seconds, threads=min(processors, threads)))
     return found
 
 
 def divided(starts, parts):
-    """The starts of each share, those that take longest first. Each goes where the machine has the least to do until then.
+    """The starts of each share, those that take longest by the clock first. Each goes where the machine has the least to do.
 
     The order in which cargo listed the programs plays no part, since it differs from machine to machine."""
     shares, work = [[] for _ in range(parts)], [0] * parts
-    for start in sorted(starts, key=lambda s: (-s["seconds"] * s["threads"], s["name"], s["shown"])):
+    for start in sorted(starts, key=lambda s: (-s["seconds"], s["name"], s["shown"])):
         to = work.index(min(work))
-        work[to] += start["seconds"] * start["threads"]
+        work[to] += start["seconds"]
         shares[to].append(start)
-    return [sorted(share, key=lambda s: (-s["seconds"], s["name"], s["shown"])) for share in shares]
+    return [sorted(share, key=lambda s: (-s["seconds"] / s["threads"], s["name"], s["shown"])) for share in shares]
 
 
 def account(starts, mine, wanted, part, parts):
