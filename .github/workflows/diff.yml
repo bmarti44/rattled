@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,185 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  units:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 170
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          fetch-depth: 7
+      - run: bash trial/job.sh check
+      - name: Make room
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          source tools/ci/make-room 8
+          wait "$!"
+      - name: Test what changed in AnTT's elaborator
+        run: bash trial/job.sh elaborator
+      - name: Test the facade
+        id: facade
+        if: ${{ !cancelled() }}
+        run: bash trial/job.sh facade
+      - name: Plant a fault in each change
+        if: ${{ !cancelled() }}
+        run: bash trial/job.sh faults
+      - name: Run all of the elaborator's own tests, as far as the time goes
+        if: ${{ !cancelled() }}
+        run: bash trial/job.sh whole
+      - name: Keep the results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-units
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
+
+  arms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read # get-compiler looks among earlier runs
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 7
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 8
+          wait "$!"
+      - name: Build this commit's compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash trial/job.sh compiler
+      - name: Build it once more with the elaborator as it was
+        run: bash trial/job.sh before
+      - name: Hand both to the other jobs of this run
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-arms
+          path: arms
+          retention-days: 1
+          if-no-files-found: error
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-built
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
+
+  steps:
+    needs: arms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [simplify, proof_terms, resolve]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 7
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 20
+          wait "$!"
+      - name: Get both compilers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-arms
+          path: arms
+      - run: bash trial/job.sh take
+      - name: Try perf and what finds the callers
+        run: bash trial/job.sh perf
+      - name: Make the theorem as a build does
+        run: bash trial/job.sh build ${{ matrix.crate }}
+      - name: Run its step by both compilers, with files and without
+        run: bash trial/job.sh pairs ${{ matrix.crate }}
+      - name: Do the same with a wrong function
+        run: bash trial/job.sh refused ${{ matrix.crate }}
+      - name: Run its contracts and typing steps by both
+        run: bash trial/job.sh beside ${{ matrix.crate }}
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-step-${{ matrix.crate }}
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
+
+  others:
+    needs: arms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 7
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 20
+          wait "$!"
+      - name: Get both compilers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-arms
+          path: arms
+      - run: bash trial/job.sh take
+      - name: Prove many small crates by the older compiler
+        run: bash trial/job.sh many old
+      - name: Prove them by the new one, without files
+        run: bash trial/job.sh many new
+      - name: Prove them by the new one with files
+        run: bash trial/job.sh many all
+      - name: Compare
+        run: bash trial/job.sh compare
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-others
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
+
+  gate:
+    needs: arms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 7
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 20
+          wait "$!"
+      - name: Get both compilers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-arms
+          path: arms
+      - run: bash trial/job.sh take
+      - name: Run the tests of the option and of the readers
+        run: bash trial/job.sh gate
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-gate
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
