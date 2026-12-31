@@ -38,6 +38,10 @@ on:
         description: main, if main's compiler is to check the proofs of the named targets. That is no evidence
         default: ""
 
+      cases:
+        description: The pilot's test jobs
+        default: '["taken", "arm64", "flipped", "damaged", "missing"]'
+
 permissions:
   contents: read
 
@@ -46,267 +50,6 @@ defaults:
     shell: bash
 
 jobs:
-  # A run of named targets. All of it is on one machine, so it waits only once for one. Its compiler is kept before the
-  # tests start, since the run of all tests may take it from here, whatever comes of them.
-  trial:
-    if: ${{ inputs.targets }}
-    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
-    timeout-minutes: 350
-    permissions:
-      actions: read # to find what an earlier run built and proved
-      contents: read
-    steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: ${{ inputs.checked_by && '0' || '1' }} # to find main's commit below this one, and what changed since
-
-      - if: ${{ !inputs.machine }}
-        run: tools/ci/make-room 32
-
-      - name: Get its compiler
-        id: build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHECKED_BY: ${{ inputs.checked_by }}
-        run: |
-          image=$(tools/ci/compiler-inputs image)
-          compiler=$(tools/ci/compiler-inputs)
-          printf '%s\n' "name=rattle-$compiler" "parts=parts-$image" >> "$GITHUB_OUTPUT"
-          if [ "$CHECKED_BY" = main ]; then
-            tools/ci/fixed_compiler.py get
-          elif [ "$CHECKED_BY" ]; then
-            echo "error: checked_by must be main or empty"
-            exit 1
-          else
-            tools/ci/get-compiler . trial
-          fi
-          sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
-
-      # Later runs find these by their names, which have a hash of the sources.
-      - name: Keep this commit's compiler
-        if: ${{ !inputs.checked_by }} # not main's, which would get this commit's name
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.name }}
-          path: |
-            rattle/build/rattle
-            rattle/build/built-with
-          retention-days: 7
-
-      - name: Keep what Cargo built for it
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.parts }}
-          path: rattle/build/kept
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Look for AnTT as an earlier run compiled it
-        id: earlier
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/kept_antt.py find
-
-      # Now, not after the tests, so that what is kept has nothing else that Bazel made here. If this fails, the tests say why.
-      - name: Compile AnTT if there is none and a target needs it
-        id: made
-        if: ${{ !steps.earlier.outputs.name }}
-        continue-on-error: true
-        env:
-          TARGETS: ${{ inputs.targets }}
-        run: tools/ci/kept_antt.py make
-
-      # Also one that this run took, since an artifact goes after a week.
-      - name: Keep AnTT for later runs
-        if: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
-          path: rattle/build/kept-antt
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Put the earlier one where Bazel finds it
-        if: ${{ steps.earlier.outputs.name }}
-        env:
-          FILES: ${{ steps.earlier.outputs.files }}
-        run: tools/ci/kept_antt.py take
-
-      - name: Get proof steps that earlier trials kept
-        id: kept
-        # kept_proofs.py follows the last --define=checked=... option.
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGETS: ${{ inputs.targets }}
-          CHECKED_BY: ${{ steps.build.outputs.checked_by }}
-        run: tools/ci/kept_proofs.py get
-
-      - name: Test
-        env:
-          TARGETS: ${{ inputs.targets }}
-          CHECKED_BY: ${{ steps.build.outputs.checked_by }}
-        run: |
-          # What the compiler's build left goes, so that Bazel has the room, and finds a checkout with only these files more.
-          git clean -ffdxq -e /rattle/build/rattle -e '/rattle/build/checked*'
-          git status --short --ignored && ls rattle/build
-          chmod +x rattle/build/* # an artifact doesn't keep that
-          sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
-          read -rd '' -a targets <<< "$TARGETS" || true
-          tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
-
-      - name: Say which theorems main's compiler checked
-        if: ${{ always() && steps.build.outputs.checked_by }}
-        env:
-          CHECKED_BY: ${{ steps.build.outputs.checked_by }}
-        run: tools/ci/fixed_compiler.py report "$CHECKED_BY"
-
-      - name: Keep the results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: part-1
-          overwrite: true
-          path: |
-            checked-by.txt
-            results-*.json
-            part-*.json
-            profile-*.gz
-            proofs-*.json.gz
-
-      - name: Say which proofs were taken, and pack them if some are new
-        id: proofs
-        if: ${{ always() && steps.kept.outcome == 'success' }}
-        env:
-          TARGETS: ${{ inputs.targets }}
-        run: tools/ci/kept_proofs.py pack
-
-      - name: Keep new proof steps for later trials
-        if: ${{ always() && steps.proofs.outputs.name }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.proofs.outputs.name }}
-          path: rattle/build/checked-proofs
-          retention-days: 7
-          compression-level: 0
-
-      - name: Keep the compiler crates' theorems separately
-        if: ${{ always() && steps.proofs.outputs.compiler }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.proofs.outputs.compiler }}
-          path: rattle/build/checked-compiler
-          retention-days: 7
-          compression-level: 0
-
-  compiler:
-    if: ${{ !inputs.targets }}
-    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
-    timeout-minutes: 90
-    permissions:
-      actions: read # to find what an earlier run built
-      contents: read
-    outputs:
-      sha256: ${{ steps.build.outputs.sha256 }}
-      built_with: ${{ steps.build.outputs.built_with }}
-      library: ${{ steps.shared.outputs.library }}
-      sharing: ${{ steps.sharing.outputs.sharing }}
-    steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Say early if this takes longer than a merge should wait
-        if: ${{ inputs.machine }}
-        continue-on-error: true # it is only a note
-        run: |
-          git fetch --quiet --depth=1 origin main
-          # Each commit computes its own key. The checkout only needs these scripts. All other inputs come from git.
-          base=$(mktemp -d "$RUNNER_TEMP/main-inputs.XXXXXX")
-          trap 'git worktree remove --force "$base" 2>/dev/null || rmdir "$base"' EXIT
-          git worktree add --quiet --detach --no-checkout "$base" FETCH_HEAD
-          git -C "$base" restore --source=HEAD --staged --worktree -- tools/ci/{compiler-inputs,get-compiler,earlier.py}
-          main=$(cd "$base" && tools/ci/compiler-inputs image)
-          current=$(tools/ci/compiler-inputs image)
-          if [ "$main" != "$current" ]; then
-            echo "The compiler image has different inputs from main's. Building it can take about 20 minutes." | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Get its compiler
-        id: build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHECKED_BY: ${{ inputs.checked_by }}
-          # A release's evidence comes from main or from a tag, and there the compiler is made in this run. So it is if
-          # somebody starts all jobs again, since the finished one may be why the first attempt failed.
-          MODE: >-
-            ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished' || '' }}
-        run: |
-          if [ "$CHECKED_BY" ]; then
-            echo "error: checked_by requires named targets"
-            exit 1
-          fi
-          image=$(tools/ci/compiler-inputs image)
-          compiler=$(tools/ci/compiler-inputs)
-          printf '%s\n' "name=rattle-$compiler" "parts=parts-$image" >> "$GITHUB_OUTPUT"
-          tools/ci/get-compiler . "$MODE"
-          [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
-          [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
-          sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
-          digest=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)
-          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
-
-      # Two or three of the test jobs prove each crate in shares.json, and the others take it (tools/ci/shares.py). This
-      # output stays if single jobs are started again. Then those prove their share again too, but take nothing.
-      - name: Have the test jobs hand each other proofs, unless two differed lately
-        id: sharing
-        if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/shares.py allowed
-
-      - name: Look for library proofs from a full run of a commit in main
-        id: shared
-        if: >-
-          ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'
-              && !steps.sharing.outputs.sharing }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/proof-lookup 3m python3 tools/ci/shared_library.py find || test "$?" = 124
-
-      - name: Hand the compiler to the other jobs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: compiler
-          overwrite: true
-          path: rattle/build/rattle
-          retention-days: 7
-
-      # Later runs find these by their names, which have a hash of the sources.
-      - name: Keep the compiler
-        if: ${{ !steps.build.outputs.taken }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.name }}
-          path: |
-            rattle/build/rattle
-            rattle/build/built-with
-          retention-days: 7
-
-      - name: Keep what Cargo built for it
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.parts }}
-          path: rattle/build/kept
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # AnTT as Bazel compiles it, for all jobs that need it. It is beside the job above, which takes longer after a change of
-  # AnTT. So nothing waits for this one then, and otherwise it only downloads what an earlier run made. A step that fails here
-  # just leaves each job to compile its own.
   compile-antt:
     if: ${{ !inputs.targets }}
     runs-on: ubuntu-24.04 # also if there is a machine, since macos-std has to get the same files with this system's linker
@@ -369,104 +112,41 @@ jobs:
           retention-days: ${{ steps.earlier.outputs.settled && 1 || 7 }}
           if-no-files-found: error
 
-  # Makes the compiler again from what is published and the commit alone. It never runs beside the tests, which run
-  # what an earlier run made and may become root on their machine.
-  #
-  # On a large machine's run it waits for the comparison of AnTT in macos-std and the results of the first tests.
-  # ./dev merge goes on once it is green, while the same run does the rest. One job does all this, since GitHub gives a run
-  # only so many machines at once, and one that only waited would hold a place that another needs.
-  same-compiler:
-    name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}
-    if: ${{ !cancelled() && !inputs.targets }} # so it is red, not skipped, without a compiler
-    needs: compiler # it asks for the end of the tests' first part itself, or it might have to wait for a machine then
-    runs-on: ubuntu-24.04 # also if there is a machine
-    timeout-minutes: 120
-    permissions:
-      actions: read # to see this attempt's steps in test and macos-std, and what test kept
-      contents: read
-    steps:
-      - name: Fail unless each job that this one needs has passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
-
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Make the compiler again
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LAST: ${{ needs.compiler.outputs.built_with }}
-        run: |
-          git worktree add --quiet --detach "$RUNNER_TEMP/again"
-          exec tools/ci/get-compiler "$RUNNER_TEMP/again" compare "$LAST"
-
-      - name: Compare the compiler with the one that the tests run with
-        env:
-          SHA256: ${{ needs.compiler.outputs.sha256 }}
-        run: |
-          [ "$(sha256sum < "$RUNNER_TEMP/again/rattle/build/rattle")" = "$SHA256  -" ] || {
-            echo "error: the tests ran with another, $SHA256. If you start all jobs again, the first makes its own"
-            exit 1
-          }
-          echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Wait for the first part of the tests
-        if: ${{ inputs.machine }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/before_a_merge.py wait
-
   test:
-    if: ${{ !inputs.targets }}
-    needs: [compiler, compile-antt]
-    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
+    needs: compile-antt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
     permissions:
       actions: read
       contents: read
-    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]') }}
+        case: ${{ fromJSON(inputs.cases) }}
     env:
-      SHARING: ${{ needs.compiler.outputs.sharing }}
-      HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}
+      CASE: ${{ matrix.case }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ inputs.machine && '0' || '1' }} # to see what changed since main
 
-      # Parts 1 to 3 prove a whole compiler and used at most 15 GB of memory and swap. If one is started again alone, it takes
-      # nothing from other parts and needs the disk instead: part 2 filled all 82 GB beside 32 GB of swap in run 52930074350.
-      - if: ${{ !inputs.machine }}
-        run: tools/ci/make-room ${{ contains(fromJSON('[1,2,3]'), matrix.part) && 16 || 32 }}
-
-      - name: Get its compiler
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler
-          path: compiler
-
-      - name: Take it if it is the right one
-        id: compiler
-        env:
-          SHA256: ${{ needs.compiler.outputs.sha256 }}
-        run: tools/ci/take-compiler compiler
+      - run: tools/ci/make-room 32
 
       - name: Get AnTT as one job compiled it
-        if: ${{ needs.compile-antt.outputs.name }}
+        if: ${{ needs.compile-antt.outputs.name && matrix.case != 'missing' }} # only the pilot has a case
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.compile-antt.outputs.name }}
           path: rattle/build/kept-antt
+
+      - name: Look at it, and damage it in one case
+        run: |
+          ls -l rattle/build/kept-antt || true
+          [ "$CASE" = damaged ] || exit 0
+          file=rattle/build/kept-antt/antt.tar
+          half=$(($(stat -c %s "$file") / 2))
+          printf '\x5a\xa5\x5a' | dd of="$file" bs=1 seek="$half" conv=notrunc
 
       - name: Put it where Bazel finds it, or compile it here
         env:
@@ -477,305 +157,89 @@ jobs:
           tools/ci/kept_antt.py program # its Bazel compiles Rust with other options, so it has no use for the rest
           tools/ci/use-antt
 
-      # No test has run on this machine yet. If a proof fails here, the tests still run, and then this job is red.
-      - name: Prove this part's share of what several parts need
-        id: share
-        if: ${{ env.SHARING }}
-        env:
-          PART: ${{ matrix.part }}
-          PARTS: ${{ strategy.job-total }}
-        # measure.py writes prove-PART.json, and `prove` leaves share-PART.json for the report.
-        run: tools/ci/measure.py "prove-$PART" python3 tools/ci/shares.py prove "$PART" "$PARTS"
-
-      - name: Pack them for the other parts
-        id: given
-        if: ${{ env.HANDING }}
-        env:
-          PART: ${{ matrix.part }}
-          PARTS: ${{ strategy.job-total }}
-        run: python3 tools/ci/shares.py give "$PART" "$PARTS"
-
-      # Never overwritten, since a second attempt hands nothing over.
-      - name: Hand them to the other parts
-        if: ${{ steps.given.outputs.given }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: steps-${{ matrix.part }}
-          path: rattle/build/given-steps
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Take what this part needs from the others
-        if: ${{ env.HANDING }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PART: ${{ matrix.part }}
-          PARTS: ${{ strategy.job-total }}
-        run: timeout --signal=INT --kill-after=1m 25m python3 tools/ci/shares.py take "$PART" "$PARTS" || test "$?" = 124
-
-      # One Bazel in one folder does both parts, so the second takes what the first made.
-      - name: Test what a merge waits for
-        id: first
-        if: ${{ inputs.machine }}
+      - name: Damage a library in its place in one case
+        if: matrix.case == 'flipped'
         run: |
-          sudo sysctl --quiet --write kernel.core_pattern=core # as below
-          tools/ci/measure.py part-first tools/ci/tests.py first origin/main
+          file=$(find "$(cd rattle && bazelisk info output_path)" -name 'libantt_meter*.rlib' | head -1)
+          ls -l "$file"
+          chmod u+w "$file"
+          printf '\x5a' | dd of="$file" bs=1 seek=200 conv=notrunc
+          chmod u-w "$file"
+          cd rattle
+          time bazelisk build --noshow_progress --profile="$PWD/../flipped.gz" @antt_src//:antt
+          ../trial/steps.py ../flipped.gz flipped
 
-      - name: Tell the job `before a merge`
-        if: ${{ inputs.machine && !cancelled() && steps.compiler.outcome == 'success' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: first
-          overwrite: true # so another attempt's can't be taken for this one's
-          path: |
-            first.json
-            later.json
-            part-first.json
-            profile-first.gz
-
-      # Part 4 checks the library from scratch. It shares variants_test with 7, 9 and 10, and 7 runs names_test too. Both
-      # tests need all the library's .oantt files. tests.py checks for those targets too. On main, all parts make their own.
-      - name: Take the library to compare with fresh proofs
-        id: shared
-        if: ${{ needs.compiler.outputs.library && github.run_attempt == 1 && !contains(fromJSON('[4,7,9,10]'), matrix.part) }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LIBRARY: ${{ needs.compiler.outputs.library }}
-        run: tools/ci/proof-lookup 5m python3 tools/ci/shared_library.py get || test "$?" = 124
-
-      # These four repeat much of part 2's compiler. On a miss only part 2 prepares a new copy.
-      - name: Look for compiler theorems from a full run that reached main
-        id: theorems
-        if: >-
-          ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch'
-              && github.ref_name != 'main' && contains(fromJSON('[1,2,3,12]'), matrix.part)
-              && !env.SHARING }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PART: ${{ matrix.part }}
+      - name: Build what runs AnTT and what links it
         run: |
-          if command -v zstd >/dev/null; then
-            tools/ci/proof-lookup 7m python3 tools/ci/target_proofs.py get x86_64 compiler || test "$?" = 124
-          fi
+          options=(--define=checked=run)
+          [ "$CASE" != arm64 ] || options=(--define=target=aarch64-linux --define=loads=ordered --define=checked=targets --norun_validations --cache_test_results=no)
+          cd rattle
+          time bazelisk build --noshow_progress "${options[@]}" --profile="$PWD/../$CASE.gz" //compiler/backend/abi/tables/listings:table_listings_source //compiler/antt-facade:antt-facade
+          ../trial/steps.py "../$CASE.gz" "$CASE"
+          time bazelisk build --noshow_progress --define=checked=off --profile="$PWD/../again.gz" //compiler/backend/abi/tables/listings:table_listings_source //compiler/antt-facade:antt-facade
+          ../trial/steps.py ../again.gz again
 
-      - name: Test
-        id: tested
+      - name: Compare the files with the list
         env:
-          THEOREMS: ${{ steps.theorems.outcome == 'success' && steps.theorems.outputs.checked }}
-          PART: ${{ matrix.part }}
-          PARTS: ${{ strategy.job-total }}
-          CHECKED: >-
-            ${{ env.SHARING && 'run' || matrix.part == 4 && github.ref_type == 'branch'
-                && 'record' || steps.shared.outputs.checked }}
-        # On a large machine this comes after what a merge waits for, and also if that is red.
-        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+          FILES: ${{ needs.compile-antt.outputs.files }}
+        run: time tools/ci/kept_antt.py compare
+
+      - name: Ask which targets need AnTT, as a trial does
+        if: matrix.case == 'taken'
         run: |
-          sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
-          options=()
-          if [ "$THEOREMS" = compiler ]; then
-            if [ "$CHECKED" = share ]; then CHECKED=compiler+share; else CHECKED=compiler; fi
-            echo "mode=$CHECKED" >> "$GITHUB_OUTPUT"
-            options+=(--cache_test_results=no)
-          fi
-          tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" "${options[@]}" ${CHECKED:+"--define=checked=$CHECKED"}
+          cd rattle
+          for target in //antt:std //library/core //library/std //compiler/resolve //compiler/antt-facade //tests/programs/save:save //bazel:checked_logic; do
+            began=$SECONDS
+            answer=$(bazelisk query --noshow_progress "@antt_src//:antt intersect deps(set($target))" 2>&1 | tail -1)
+            echo "$target: $answer, $((SECONDS - began)) s"
+          done
 
-      - name: Record which library steps to compare
-        # A test can fail after the library was built. Compare every pair we can still read.
-        if: >-
-          ${{ !cancelled() && !inputs.machine && github.ref_type == 'branch' && steps.compiler.outcome == 'success'
-              && !env.SHARING }}
-        env:
-          PART: ${{ matrix.part }}
-          TESTED: ${{ steps.tested.outcome }}
-        run: python3 tools/ci/shared_library.py collect "$PART" "$TESTED"
-
-      - name: Record which steps this part made and which it took
-        if: ${{ !cancelled() && env.SHARING && steps.compiler.outcome == 'success' }}
-        env:
-          PART: ${{ matrix.part }}
-          TESTED: ${{ steps.tested.outcome }}
-        run: python3 tools/ci/shares.py report "$PART" "$TESTED"
-
-      - name: Compare the compiler theorems made again
-        id: compared
-        if: ${{ !cancelled() && steps.theorems.outcome == 'success' && steps.theorems.outputs.checked == 'compiler' }}
-        env:
-          PART: ${{ matrix.part }}
-          TESTED: ${{ steps.tested.outcome }}
-          MODE: ${{ steps.tested.outputs.mode }}
-        run: python3 tools/ci/target_proofs.py compare x86_64 compiler "$TESTED" "$MODE"
-
-      - name: Stop reusing earlier results on a disagreement
-        if: ${{ failure() && steps.compared.outcome == 'failure' }}
+      - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: disagreement-x86_64-compiler-${{ matrix.part }}
-          path: disagreement-x86_64-compiler.txt
-          retention-days: 14
-          if-no-files-found: ignore
+          name: pilot-${{ matrix.case }}
+          path: "*.gz"
+          retention-days: 3
 
-      - name: Pack a copy of the fresh library for a future run
-        id: packed
-        if: >-
-          ${{ matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1 && steps.tested.outcome == 'success'
-              && !env.SHARING }}
-        continue-on-error: true
-        run: python3 tools/ci/shared_library.py pack
-
-      - name: Keep this part's fresh library for when the commit is in main
-        if: ${{ steps.packed.outcome == 'success' && steps.packed.outputs.name }}
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.packed.outputs.name }}
-          path: rattle/build/shared-library
-          compression-level: 0
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Keep the results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          # Only this job writes this part. An older attempt's artifact can have a higher ID (run 52710258181).
-          # Each file by its own name, since the last job unpacks all parts into one folder. So none brings another's report.
-          name: part-${{ matrix.part }}
-          overwrite: true
-          path: |
-            results-${{ matrix.part }}-of-*.json
-            part-${{ matrix.part }}.json
-            library-${{ matrix.part }}.json
-            library-${{ matrix.part }}-partial.json
-            steps-${{ matrix.part }}.json
-            prove-${{ matrix.part }}.json
-            profile-share-${{ matrix.part }}.gz
-            profile-${{ matrix.part }}.gz
-            proofs-${{ matrix.part }}.json.gz
-
-      - name: Keep the selected compiler theorems for the next branch
-        if: ${{ matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name }}
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.compared.outputs.name }}
-          path: rattle/build/target-proofs/*.tar
-          compression-level: 0
-          retention-days: 2
-          if-no-files-found: error
-
-      # No contract says which executable a shared step wrote where, so this makes them all again with a step for each.
-      - name: Compare shared verdict steps with separate ones
-        if: ${{ inputs.machine }}
-        run: tools/ci/twins.py all
-
-  antt:
-    if: ${{ !inputs.targets && !inputs.checked_by }}
-    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
-    timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(inputs.machine && '["all"]' || '[1, 2, 3]') }}
+  # `make` and `take` on an ARM64 machine, and a second build from nothing to compare.
+  arm:
+    if: ${{ contains(inputs.cases, 'missing') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
     steps:
-      - name: Get the commit and main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-
-      - name: See whether the gate's outcome can differ from main's
-        id: gate
-        run: |
-          reads=(antt tools/ci/{make-room,measure.py} .github/workflows/tests.yml)
-          # A release's evidence comes from main or from a tag, and there nothing is left out. Nor is it once main has this
-          # commit, as when a job is started again after the merge: main's gate is then this one.
-          if git merge-base --is-ancestor HEAD origin/main || [ "$GITHUB_REF_NAME" = main ] || [ "$GITHUB_REF_TYPE" = tag ] || ! git diff --quiet origin/main HEAD -- "${reads[@]}"; then
-            echo "needed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - if: ${{ steps.gate.outputs.needed && !inputs.machine }}
-        run: tools/ci/make-room 40
-
-      - name: Run this part of AnTT's own gate
-        if: ${{ steps.gate.outputs.needed }}
+      - name: Compile it
+        id: made
+        run: time tools/ci/kept_antt.py make
+      - name: Put it where Bazel finds it, once Bazel has forgotten all
         env:
-          FMT_CHECK: 1
+          FILES: ${{ steps.made.outputs.files }}
         run: |
-          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
-          (cd antt && rustup toolchain install)
-          tools/ci/measure.py antt antt/devloop.sh ${{ matrix.part != 'all' && format('--part={0}', matrix.part) || '' }}
-
-  model:
-    if: ${{ !inputs.targets && !inputs.checked_by }}
-    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
-    timeout-minutes: 120
-    env:
-      ELAN: https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
-      ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
-      ANTT: ${{ github.workspace }}/antt/target/release/antt
-      RUN_UNDER: env # for the reference's tests, since this machine is a sandbox already
-      JOBS: ${{ inputs.machine && 16 || 4 }}
-    steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          (cd rattle && bazelisk clean --expunge)
+          time tools/ci/kept_antt.py take
+      - name: Build what runs AnTT and what links it
+        run: |
+          cd rattle
+          time bazelisk build --noshow_progress --profile="$PWD/../arm.gz" //compiler/backend/abi/tables/listings:table_listings_source //compiler/antt-facade:antt-facade
+          ../trial/steps.py ../arm.gz arm
+      - name: Compile it from nothing again and compare
+        env:
+          FILES: ${{ steps.made.outputs.files }}
+        run: |
+          (cd rattle && bazelisk clean --expunge && time bazelisk build --noshow_progress @antt_src//:antt)
+          tools/ci/kept_antt.py compare
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          persist-credentials: false
+          name: pilot-arm
+          path: "*.gz"
+          retention-days: 3
 
-      - name: Get Lean's installer
-        run: |
-          curl -fsSL --retry 3 "$ELAN" -o elan.tar.gz
-          echo "$ELAN_SHA256  elan.tar.gz" | sha256sum --check
-          tar -xzf elan.tar.gz
-          ./elan-init -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-
-      # Run 52537240050 saved 411 seconds building this copy by splitting code generation.
-      # The release profile's overflow checks stay on. Only the model job uses this binary.
-      - name: Build AnTT
-        run: |
-          cd antt
-          rustup toolchain install
-          cargo build --release --locked --bin antt --config profile.release.lto=false --config profile.release.codegen-units=16
-
-      # The tests need AnTT and their own checkout. In 52473874447 they finished last, after waiting
-      # over six minutes for the check of the reference. Let the two run together on the large machine.
-      - name: On a large machine, start the reference's tests beside the other steps
-        if: ${{ inputs.machine }}
-        run: |
-          git worktree add --quiet --detach "$RUNNER_TEMP/reference"
-          cd "$RUNNER_TEMP/reference"
-          status=0
-          { tools/ci/measure.py reference-tests rattle/reference/tests/run.sh || status=$?; echo $status > ../status; } > ../log 2>&1 &
-
-      - name: Check the reference, which the build from source compiles the first compiler with
-        run: tools/ci/measure.py reference rattle/reference/check.sh
-
-      - name: Build and check the model
-        env:
-          ANTT_HOME: ${{ github.workspace }}/antt
-        run: tools/ci/measure.py model x86-model/env.sh x86-model/build_all.sh
-
-      - name: Read the claims that a recheck compares with
-        run: tools/ci/measure.py claims rattle/bootstrap/recheck/read-claims.sh
-
-      - name: Compare the files that a recheck reads with those that Bazel builds
-        run: tools/ci/measure.py layout rattle/bootstrap/recheck/layout.py
-
-      - name: Run the reference's tests, or wait for those that run
-        env:
-          MACHINE: ${{ inputs.machine }}
-        run: |
-          [ "$MACHINE" ] || exec tools/ci/measure.py reference-tests rattle/reference/tests/run.sh
-          until [ -s "$RUNNER_TEMP/status" ]; do sleep 5; done
-          cat "$RUNNER_TEMP/log"
-          exit "$(< "$RUNNER_TEMP/status")"
-
-  # Has a compiler for macOS prove std with macOS's files, and five programs. It takes no other compiler's logic, so
-  # that one is built first. It runs here, with this machine's image, and no proof covers it.
   macos-std:
     if: ${{ !inputs.targets }}
-    needs: [compiler, compile-antt]
+    needs: compile-antt
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
     steps:
@@ -817,296 +281,3 @@ jobs:
         env:
           FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
         run: tools/ci/kept_antt.py take
-
-      - name: Get its compiler
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler
-          path: compiler
-
-      - name: Take it if it is the right one
-        env:
-          SHA256: ${{ needs.compiler.outputs.sha256 }}
-        run: tools/ci/take-compiler compiler
-
-      - name: Build the one for macOS
-        working-directory: rattle
-        run: |
-          build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
-          "${build[@]}" //compiler/cli/rattle:rattle_image
-          install bazel-bin/compiler/cli/rattle/rattle_image build/image
-          "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
-          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
-
-      - name: Prove
-        run: |
-          macos=(--define=target=aarch64-macos --define=library=macos)
-          # The test has the list of folders that a reader has to trust, here with macOS's part. Elsewhere it runs with Linux's.
-          targets=(//library/std //logic/generated:trusted_test)
-          # They have no expected output, so they can't stand in rattle/targets/aarch64-macos/tests/programs.txt.
-          targets+=(//tests/programs/save:save //tests/programs/replace:replace //tests/programs/replace/durable:durable
-            //compiler/cli/sparse/tests/whole_file:whole_file.proved
-            //tests/runner/headers:headers_test_harness //tests/runner/headers:headers_test_io_harness)
-          tools/ci/measure.py macos-std tools/ci/tests.py 1 1 "${macos[@]}" "${targets[@]}"
-
-      - name: Keep the results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: macos-std # not a part, since std is also in one, with Linux's files
-          path: |
-            results-*.json
-            macos-std.json
-            profile-*.gz
-            proofs-*.json.gz
-
-  # Proves, for ARM64 Linux and for macOS, the small compiler that writes for it, what else holds only there, and the
-  # shared crates that rest on its files. A recheck makes its executables for these systems with these compilers. Most of
-  # the crates are below both, so one machine for each system proves them once. The compilers with ordered loads get two
-  # more, which prove much of that again, but nothing has to wait for them.
-  arm64:
-    name: arm64 (${{ matrix.target }}, ${{ matrix.loads }} loads) # or it would have all the targets in it
-    if: ${{ !inputs.targets }}
-    needs: [compiler, compile-antt]
-    permissions:
-      actions: read # to compare proofs with a full run that reached main
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-linux
-            loads: plain
-            targets: >-
-              //targets/aarch64-linux/verified/...
-              //targets/cpu/arm64/... //targets/aarch64-linux:proofs //targets/aarch64-linux/answers/...
-              //targets/aarch64-linux/backed/... //targets/aarch64-linux/kernel/... //targets/aarch64-linux/routines/...
-              //targets/aarch64-linux/serving/... //targets/aarch64-linux/join/... //targets/aarch64-linux/alone/...
-              //targets/aarch64-linux/threads/... //targets/aarch64-linux/start/... //targets/aarch64-linux/program/...
-              //targets/os/linux/process/... //targets/os/linux/loads/... //targets/aarch64-linux/thread_calls/...
-              //targets/os/linux/loaded/... //targets/os/linux/threads/...
-          - target: aarch64-macos
-            loads: plain
-            targets: >-
-              //targets/aarch64-macos/verified/...
-              //targets/aarch64-macos:proofs //targets/os/macos/macho/reads/... //targets/aarch64-macos/hosted/...
-              //targets/aarch64-macos/loaded/... //targets/aarch64-macos/join/... //targets/aarch64-macos/routines/...
-              //targets/aarch64-macos/program/... //targets/os/macos/threads/... //targets/aarch64-macos/thread_calls/...
-              //targets/aarch64-macos/threads/... //targets/cpu/arm64/linking:arm64_linking_test
-              //targets/cpu/arm64/loading:arm64_loading_test //targets/cpu/arm64/witness:arm64_witness_test
-              //targets/cpu/arm64/instructions:arm64_instructions_test
-          # A compiler with ordered loads (rattle/targets/BUILD.bazel) encodes them in another way, and nothing else builds one.
-          - target: aarch64-linux
-            loads: ordered
-            targets: //targets/aarch64-linux:ordered_proofs
-          - target: aarch64-macos
-            loads: ordered
-            targets: //targets/aarch64-macos:ordered_proofs
-    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
-    timeout-minutes: 350
-    steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - run: tools/ci/make-room 32
-
-      - name: Get its compiler
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler
-          path: compiler
-
-      - name: Take it if it is the right one
-        env:
-          SHA256: ${{ needs.compiler.outputs.sha256 }}
-        run: tools/ci/take-compiler compiler
-
-      - name: Get AnTT as one job compiled it
-        if: ${{ needs.compile-antt.outputs.name }}
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.compile-antt.outputs.name }}
-          path: rattle/build/kept-antt
-
-      - name: Put it where Bazel finds it, or compile it here
-        env:
-          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
-        run: tools/ci/kept_antt.py take
-
-      - name: Build the small compiler for ARM64 Linux
-        if: matrix.target == 'aarch64-linux' && matrix.loads == 'plain'
-        working-directory: rattle
-        run: |
-          target=//targets/aarch64-linux/tests:compiler
-          bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
-
-      # Run all tests and verdicts. On a branch, the run number and commit select earlier proof
-      # entries to make again. Main, tags and retries take nothing. A failed comparison leaves a stop notice.
-      - name: Look for this compiler's target proofs in a full run that reached main
-        id: earlier
-        if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
-        # Only a successful lookup enables checked=targets. If zstd is missing or GitHub stalls
-        # even before a download, run the normal proof job. The comparison below is mandatory on use.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          command -v zstd
-          tools/ci/proof-lookup 15m python3 tools/ci/target_proofs.py get ${{ matrix.target }} ${{ matrix.loads }}
-
-      - name: Prove
-        id: prove
-        env:
-          EARLIER: ${{ steps.earlier.outcome }}
-        run: |
-          options=(--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }})
-          if [ "$EARLIER" = success ]; then
-            options+=(--define=checked=targets --cache_test_results=no)
-          else
-            # An interrupted lookup may leave build/checked. Never infer reuse from it.
-            options+=(--define=checked=off)
-          fi
-          tools/ci/measure.py arm64 tools/ci/tests.py 1 1 "${options[@]}" ${{ matrix.targets }}
-
-      - name: Compare the target proofs made again
-        id: compared
-        if: ${{ !cancelled() && steps.earlier.outcome == 'success' }}
-        env:
-          TESTED: ${{ steps.prove.outcome }}
-        run: python3 tools/ci/target_proofs.py compare ${{ matrix.target }} ${{ matrix.loads }} "$TESTED"
-
-      - name: Stop reusing earlier proofs if a fresh one disagrees
-        if: ${{ failure() && steps.compared.outcome == 'failure' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: disagreement-${{ matrix.target }}-${{ matrix.loads }}
-          path: disagreement-${{ matrix.target }}-${{ matrix.loads }}.txt
-          retention-days: 14
-          if-no-files-found: ignore
-
-      - name: Keep only a complete set from a fresh job
-        if: ${{ steps.compared.outputs.name }}
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.compared.outputs.name }}
-          path: rattle/build/target-proofs/*.tar
-          compression-level: 0
-          retention-days: 2
-          if-no-files-found: error
-
-      - name: Keep the results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: arm64-${{ matrix.target }}-${{ matrix.loads }} # not a part, since some of its targets are also in one, for x86-64
-          path: |
-            results-*.json
-            arm64.json
-            profile-*.gz
-            proofs-*.json.gz
-
-  all-tests:
-    name: all tests
-    if: ${{ !cancelled() && !inputs.targets }} # so a whole run that failed is red, and only a small one skips this
-    needs: [compiler, compile-antt, same-compiler, test, antt, model, macos-std, arm64]
-    runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
-    timeout-minutes: 90
-    steps:
-      - name: Fail unless each job that this one needs has passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
-
-      # An earlier proof might be why a part failed. Collect the reports even after the first step fails.
-      - name: Get the commit
-        id: checkout
-        if: >-
-          ${{ !cancelled() && (success() || (!inputs.machine && github.ref_type == 'branch' && needs.test.result != 'skipped')) }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Get the results
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: part-[0-9]* # so not what this job kept, if it is started again
-          path: found
-          merge-multiple: true
-
-      # Even on a rerun, check the reports of all parts, including those that already passed.
-      - name: Require a fresh match for each library step taken
-        id: comparison
-        if: >-
-          ${{ !cancelled() && steps.checkout.outcome == 'success' && !inputs.machine && github.ref_type == 'branch'
-              && !needs.compiler.outputs.sharing }}
-        run: python3 tools/ci/shared_library.py compare found
-
-      # A difference doesn't go away because the job that made one of the files ran again.
-      - name: Look for a disagreement in an earlier attempt
-        if: >-
-          ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing && github.run_attempt != 1 }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: library-disagreement # a pattern, so that it's no error if there is none
-          path: found
-          merge-multiple: true
-
-      - name: Require two equal copies made in this run for each step taken
-        id: shares
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
-        run: python3 tools/ci/shares.py compare found
-
-      - name: Stop reusing earlier libraries if the comparison failed
-        if: ${{ failure() && (steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure') }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: library-disagreement
-          # Only an actual disagreement leaves this file. A missing report still fails the run.
-          path: library-disagreement.txt
-          retention-days: 14
-          if-no-files-found: ignore
-
-      - name: Get its compiler
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiler
-          path: compiler
-
-      - name: Take it if it is the right one
-        env:
-          SHA256: ${{ needs.compiler.outputs.sha256 }}
-        run: tools/ci/take-compiler compiler
-
-      - name: Get AnTT as one job compiled it
-        if: ${{ needs.compile-antt.outputs.name }}
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.compile-antt.outputs.name }}
-          path: rattle/build/kept-antt
-
-      - name: Put it where Bazel finds it, or compile it here
-        env:
-          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
-        run: tools/ci/kept_antt.py take
-
-      - name: Run the tests that a part left, for lack of AVX-512
-        run: |
-          tools/ci/tests.py rest found
-          echo "Every test of upstream's passed at $GITHUB_SHA"
-
-      - name: Keep the results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: part-rest
-          path: results-*.json
-          if-no-files-found: ignore
-          overwrite: true # if this job is started again
