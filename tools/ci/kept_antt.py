@@ -173,7 +173,7 @@ def unpack(folder, listed, wanted):
         for member in archive:
             total += member.size
             if member.name not in names or not member.isreg() or total > LARGEST:
-                raise ValueError(f"the archive has {member.name}, which it shouldn't")
+                raise ValueError(f"the archive has {member.name!r}, which it shouldn't")
             seen.add(member.name)
             target = folder / member.name if wanted(member.name) else Path(os.devnull)
             target.parent.mkdir(parents=True, exist_ok=True)
