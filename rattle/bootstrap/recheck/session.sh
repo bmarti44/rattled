@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: these steps came out of recheck.sh, and every recheck takes them.
+# Changed by the Rattled project: these steps came out of recheck.sh, and every recheck takes them. Each cache has to have
+# a file of a checked module.
 
 # The steps of a session of AnTT. A recheck sources this. It has set $here, $root, $program, $output, $verdict, the
 # array caches, and $tree, which is $root or, for another target, what for-target.sh laid out.
@@ -9,6 +10,9 @@
 # Checks what was given, and builds antt-core if ANTT_CORE names none.
 prepare() {
   [ -z "$(find "${caches[@]}" ! -type f ! -type d -print -quit)" ] || { echo "error: a cache has a link or a special file" >&2; exit 1; }
+  for cache in "${caches[@]}"; do
+    [ -n "$(find "$cache" -name '*.oantt' -print -quit)" ] || { echo "error: $cache has no checked modules" >&2; exit 1; }
+  done
   [ -z "${MIR:-}" ] || : "${LISTING:?}" "${RUN_UNDER?names what runs LISTING, and may be empty only for a faithful build}"
   export LC_ALL=C ANTT=${ANTT:-$root/build/cargo/release/antt} JOBS=${JOBS:-8}
   limits=(--step-limit 400000000000 --memory-limit 256GiB)

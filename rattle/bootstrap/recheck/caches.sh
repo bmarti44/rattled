@@ -4,7 +4,8 @@
 
 # caches.sh FOLDER: lists, in order, the caches that `bazel build //FOLDER` left as it proved that program.
 # Changed by the Rattled project: it also works for programs that aren't the compiler, and for another target in the tree
-# that for-target.sh lays out, with BIN. It ends with an error if the proof of a crate isn't there.
+# that for-target.sh lays out, with BIN. It ends with an error if the proof of a crate isn't there, or if its folder has no
+# file of a checked module, as after a step that took its results from another build.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -30,6 +31,10 @@ for crate in $listed; do
   else steps='contracts theorem typing'; fi
   for step in $steps; do
     [ -d "$own.$step.cache" ] || { echo "error: no $step of $crate in $bin, so nothing shows that it was proved" >&2; exit 1; }
+    [ -n "$(find -L "$own.$step.cache" -name '*.oantt' -print -quit)" ] || {
+      echo "error: the $step of $crate has no checked modules in $bin, so nothing shows that it was proved. Build it with --define checked=off" >&2
+      exit 1
+    }
     echo "$own.$step.cache"
   done
 done

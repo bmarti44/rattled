@@ -25,11 +25,12 @@ CORE = made("library/core", "contracts", "theorem")
 
 
 class Caches(unittest.TestCase):
-    def run_with(self, program, folders):
-        """What the script lists if a build left these, and how it ends."""
+    def run_with(self, program, folders, empty=()):
+        """What the script lists if a build left these, and how it ends. All but `empty` have a checked module."""
         with tempfile.TemporaryDirectory() as folder:
             for name in folders:
-                (Path(folder) / name).mkdir(parents=True)
+                (Path(folder) / name / "long").mkdir(parents=True)
+                (Path(folder) / name / "long" / ("other" if name in empty else "A.oantt")).touch()
             # It needs a newer bash than the one in a Mac's /bin.
             command = ["bash", RATTLE / "bootstrap/recheck/caches.sh", program]
             done = subprocess.run(command, env={**os.environ, "BIN": folder}, capture_output=True, text=True)
@@ -64,6 +65,32 @@ class Caches(unittest.TestCase):
         listed, done = self.run_with("tests/library/bits", folders)
         self.assertEqual((listed, done.returncode), (folders, 0), done.stderr)
         self.assertIn("note: no proof of library/std in ", done.stderr)
+
+    def test_step_whose_folder_is_empty(self):
+        """A step that took its results from another build leaves such a folder."""
+        folders = [*LOGIC, *CORE, *made("tests/library/bits", "theorem", "verdict")]
+        self.assertEqual(self.listed("tests/library/bits", folders), folders)
+        for told in folders[1:]:
+            with self.subTest(told=told):
+                listed, done = self.run_with("tests/library/bits", folders, [told])
+                self.assertEqual(done.returncode, 1)
+                self.assertNotIn(told, listed)
+                self.assertIn(" has no checked modules in ", done.stderr)
+
+    def test_session_refuses_a_cache_without_modules(self):
+        script = f". {RATTLE}/bootstrap/recheck/session.sh; root=. caches=(whole other) ANTT_CORE=none; prepare; echo passed"
+        for left, status in (("other/A.oantt", 0), ("other/A.antt", 1), ("other/", 1), ("", 1)):
+            with self.subTest(left=left), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / "whole").mkdir()
+                (Path(folder) / "whole/A.oantt").touch()
+                if left:
+                    (Path(folder) / "other").mkdir()
+                if not left.endswith("/") and left:
+                    (Path(folder) / left).touch()
+                command = ["bash", "-euo", "pipefail", "-c", script]
+                done = subprocess.run(command, cwd=folder, env=dict(os.environ), capture_output=True, text=True)
+                self.assertEqual(done.returncode, status, done.stderr)
+                self.assertEqual("error: other has no checked modules" in done.stderr, status == 1, done.stderr)
 
     def test_proof_that_is_missing(self):
         arena = made("library/arena", "contracts", "theorem", "typing")
