@@ -7,7 +7,11 @@ measure.py keeps one for each command that it runs, as costs-NAME.json.gz. Every
 What a process used since the last look goes to the Bazel step, the test or the program that it belongs to. Once a process has
 ended and its parent has asked for its status, the kernel adds its time to the parent's. So what it used after the last look
 isn't lost: it is what the parent got beyond what we had seen. If several of a parent's ended between two looks, they share that
-in the ratio of what each had just used. The time of those that no look saw is kept under names with "too short".
+in the ratio of what each had just used, and each gets at most a second more than that. The rest is of those that no look saw,
+under names with "too short". Take it as a lower bound, as some of theirs can have gone to those that ended beside them.
+
+A process counts twice if its own parent ended before it, but since the same look. Its whole time then goes to a parent further
+up, where nobody knows whose it is. If that happens often, costs.py's line `unexplained` is negative.
 
 - `busy` is what the kernel says that all processors did, in seconds, and `looks` has it for each look, with the time since
   `began`. The parts below add up to it, except for what the kernel gives to no process. costs.py shows that rest too.
@@ -32,7 +36,9 @@ from pathlib import Path
 EVERY = 2  # seconds between two looks
 FAULTS = 20  # so many failed looks in a row end the ledger
 INSIDE = 1000  # of a test, it names this many things that ran, and adds up the rest
-OUTPUT = re.compile(r"bazel-out/[^/]+/bin/(.+)")
+# Names go into a public file. So of a command's words only plain paths count, and not a script, an address or a setting.
+PLAIN = re.compile(r"[\w.+/][\w.+/-]*")
+OUTPUT = re.compile(r"bazel-out/[^/]+/bin/([\w.+/-]+)")
 SCRATCH = re.compile(r"(?:^|[/=])_tmp/([0-9a-f]{32})(?=/|$)")  # the folder that Bazel gives a test, by its hash
 SCRIPT = re.compile(r"(?:ba|da|z)?sh|python[\d.]*|perl|env|timeout|nice|sudo")  # these run another program, or a script
 WRAPPERS = ("process-wrapper", "linux-sandbox", "process_wrapper")
@@ -65,6 +71,8 @@ def made_by(words):
     output = words[words.index("--output") + 1]
     if match := OUTPUT.search(output):
         return match[1]
+    if not PLAIN.fullmatch(output):
+        return ""
     folder, _, name = output.rpartition("/")
     case = re.search(r"([^/]+)/out$", folder)
     return f"{case[1]}: {name}" if case else name
@@ -72,14 +80,14 @@ def made_by(words):
 
 def called(words, comm):
     """What to call a process, Bazel's name for such a step, and how well that describes the step: the highest wins."""
-    program = os.path.basename(words[0]) if words else comm
+    program = os.path.basename(words[0].partition(" ")[0]) if words else comm  # some write more into their own name
     if SCRIPT.fullmatch(program):
-        program = os.path.basename(next((it for it in words[1:] if "/" in it and it[0] != "-" and "=" not in it), "")) or program
-    program = re.sub(r"-[0-9a-f]{16}$", "", program)[:80]
+        program = os.path.basename(next((it for it in words[1:] if "/" in it and PLAIN.fullmatch(it)), "")) or program
+    program = re.sub(r"[^\w.+:()/ -]", "?", re.sub(r"-[0-9a-f]{16}$", "", program))[:80]
     if program == "rattle" and len(words) > 1 and re.fullmatch(r"[a-z-]+", words[1]):
         return made_by(words) or f"rattle {words[1]}", "Rattle" + words[1].title().replace("-", ""), 4
     if program in ("rustc", "clippy-driver", "rustdoc"):
-        crate = re.search(r"\0--crate-name[=\0]([^\0]+)", "\0".join(words))
+        crate = re.search(r"\0--crate-name[=\0]([\w-]+)", "\0".join(words))
         return f"{program} {crate[1] if crate else ''}{' --test' if '--test' in words else ''}".strip(), "Rustc", 3
     if made := made_by(words):  # a script around the compiler, which can take the outputs of an earlier run instead
         return made, "", 2
@@ -101,7 +109,7 @@ class Process:
 
     def __init__(self, number, parent):
         self.number, self.parent, self.comm, self.name, self.place, self.unit = number, parent, None, "", "", None
-        self.own = self.waited = self.last = self.looks = 0
+        self.own = self.waited = self.last = 0
 
 
 class Ledger:
@@ -188,7 +196,6 @@ class Ledger:
             process = self.seen[number, start]
             process.last, got[number] = own - process.own, waited - process.waited
             process.parent, process.own, process.waited = parent, own, waited  # another parent, once its own has ended
-            process.looks += 1
             self.count(process, process.last)
         below = {}
         for process in ended:
@@ -211,12 +218,11 @@ class Ledger:
     def share(self, ticks, groups, parent):
         """What the last look missed of the parent's children.
 
-        A child that two looks saw gets at most what it used between them and a second more. The rest was of others.
+        Each gets at most what it had used since the look before, and a second more. The rest was of others.
         """
         weights, left = [1 + sum(process.last for process in group) for group in groups], ticks
         for group, weight in zip(groups, weights):
-            most = weight + self.second if group[0].looks > 1 else ticks
-            part = min(left, most, round(ticks * weight / sum(weights)))
+            part = min(left, weight + self.second, round(ticks * weight / sum(weights)))
             self.count(max(group, key=lambda process: process.last), part)
             left -= part
         if parent.place == "Bazel" and left:

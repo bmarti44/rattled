@@ -135,19 +135,42 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual([busy for _, busy in kept["looks"]], [0, 0, 11])
 
     def test_steps_that_no_look_saw_do_not_count_for_one_that_ended_beside_them(self):
-        self.bazel()
-        book = self.begin()
-        self.step(200, "a/a.theorem")
-        for _ in range(2):
-            self.machine.uses(202, 200)
-            book.look()
-        for number in (202, 201, 200):
-            self.machine.ends(number)
-        self.machine.uses(100, 0, others=1000)
-        kept = self.finish(book)
-        # At most what it used between the last two looks, and a second.
-        self.assertEqual(kept["steps"]["a/a.theorem"], [1, 4 + 2 + 1.01, "RattleTheorem"])
-        self.assertEqual(kept["steps"]["steps too short to see"], [0, 6.99, ""])
+        for looks in (1, 2):
+            with self.subTest(looks=looks):
+                self.setUp()
+                self.bazel()
+                book = self.begin()
+                self.step(200, "a/a.theorem")
+                for _ in range(looks):
+                    self.machine.uses(202, 200)
+                    book.look()
+                for number in (202, 201, 200):
+                    self.machine.ends(number)
+                self.machine.uses(100, 0, others=1000)
+                kept = self.finish(book)
+                # At most what it had used since the look before, and a second.
+                self.assertEqual(kept["steps"]["a/a.theorem"], [1, 2 * looks + 2 + 1.01, "RattleTheorem"])
+                self.assertEqual(kept["steps"]["steps too short to see"], [0, 6.99, ""])
+
+    def test_names_hold_nothing_but_plain_paths(self):
+        """What a job keeps is public, and a command can hold a secret."""
+        for words, name in (
+            (["bash", "-c", "cd /a/b && login hidden"], "bash"),
+            (["bash", "-c", "x/y\nhidden"], "bash"),
+            (["sudo", "KEY=a/hidden", "--key=/hidden", "/x/tool", "hidden"], "tool"),
+            (["python3", "https://me:hidden@example.com/hidden", "tools/a.py"], "a.py"),
+            (["/x/serve hidden", "hidden"], "serve"),
+            (["a|b\n`c`"], "a?b??c?"),
+            (["rustc", "--crate-name", "a\nhidden"], "rustc a"),
+            (["curl", "--output", "/x/out/a hidden"], "curl"),
+            (["tool", f"--out={OUT}/a/b.o?key=hidden"], "tool"),
+            (["process-wrapper", f"--out={OUT}/a/b.o?key=hidden"], "a/b.o"),
+            (["rattle", "theorem", "--output", f"{OUT}/a/b.theorem hidden"], "a/b.theorem"),
+            (["rattle", "hidden=1", "--output", "/x/hidden:1"], "rattle"),
+        ):
+            with self.subTest(words=words):
+                self.assertEqual(ledger.called(words, "comm")[0], name)
+        self.assertEqual(ledger.called([], "kworker/0:1\n|")[0], "kworker/0:1??")
 
     def test_a_tests_own_bazel_counts_for_the_test(self):
         self.bazel()
