@@ -28,7 +28,7 @@ import shares  # noqa: E402
 import target_proofs  # noqa: E402
 
 CRATE = "//compiler/resolve:resolve"
-STEP = "compiler/resolve/resolve.theorem"
+STEP, OTHER_STEP = "compiler/resolve/resolve.theorem", "library/core/core.contracts"
 KEY, OTHER = "a" * 64, "b" * 64
 REAL_TABLE = shares.table  # which most cases replace
 
@@ -389,6 +389,23 @@ class Report(Case):
         self.assertEqual(data["made"], {STEP: {KEY: sha(b"proof")}})
         self.assertEqual(data["taken"], {"library/core/core.contracts": {OTHER: sha(b"taken")}})
         self.assertTrue(data["whole"])
+
+    def test_two_configurations_have_to_make_the_same_file_with_the_same_key(self):
+        self.record()
+        self.record(configuration="k8-fastbuild")
+        self.assertTrue(self.report()["whole"])
+        self.record(OTHER_STEP, configuration="k8-fastbuild")
+        self.record(OTHER_STEP, data=b"other")
+        data = self.report(fault=f"part 3: two configurations have different files for {OTHER_STEP} with the key {KEY}")
+        self.assertFalse(data["whole"])
+        self.assertEqual(set(data["made"]), {STEP, OTHER_STEP})
+
+    def test_two_configurations_can_have_different_keys(self):
+        self.record()
+        self.record(key=OTHER, data=b"other", configuration="k8-fastbuild")
+        data = self.report()
+        self.assertTrue(data["whole"])
+        self.assertEqual(data["made"], {STEP: {KEY: sha(b"proof"), OTHER: sha(b"other")}})
 
     def test_a_failure_leaves_a_partial_report(self):
         self.record()

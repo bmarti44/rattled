@@ -362,7 +362,10 @@ def report(part, tested):
     for step, folder in records():
         try:
             key, was_taken, source = entry_of(step, folder)
-            (taken if was_taken else made).setdefault(step, {})[key] = library.digest(source)
+            digest = library.digest(source)
+            # Two configurations can make the same step with the same key. The report has room for one of the two files.
+            if (taken if was_taken else made).setdefault(step, {}).setdefault(key, digest) != digest:
+                raise ValueError(f"two configurations have different files for {step} with the key {key}")
         except (OSError, ValueError) as why:
             errors.append(str(why))
     try:
