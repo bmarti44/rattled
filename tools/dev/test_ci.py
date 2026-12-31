@@ -1960,6 +1960,7 @@ esac
         self.assertTrue(loading)
         self.assertIn("\n    needs: [compiler, compile-antt]\n", independent)
         self.assertIn("\n    runs-on: ubuntu-24.04 #", independent)
+        independent, taking, take = independent.partition("      - name: Get AnTT if it wasn't compiled here\n")
         self.assertNotRegex(
             independent, "download-artifact|continue-on-error|sudo|use-antt|take-compiler|earlier.py|antt.py (?!compare)"
         )
@@ -1967,7 +1968,14 @@ esac
             re.findall(r"^      - name: (.*)$", independent, re.M),
             ["Get the commit", "Make AnTT again", "Compare AnTT with the one that the tests run with"],
         )
-        self.assertNotRegex(independent, r"(?m)^        if:")
+        # Only a comparison in an earlier full run saves this one, and it says so.
+        settled = "needs.compile-antt.outputs.settled"
+        self.assertEqual(re.findall(r"^        if: (.*)$", independent, re.M), [f"${{{{ !{settled} }}}}"])
+        self.assertIn(f"          SETTLED: ${{{{ {settled} }}}}\n", independent)
+        self.assertIn('          [ "$SETTLED" ] || exec tools/ci/kept_antt.py compare\n', independent)
+        self.assertTrue(taking)
+        self.assertEqual(take.count(f"        if: ${{{{ {settled}"), 2)
+        self.assertIn("run: tools/ci/kept_antt.py take\n", take)
         checks = []
         for name in ("same-compiler", "all-tests"):
             first = jobs[name].partition("    steps:\n")[2].partition("\n\n")[0]
@@ -2014,8 +2022,11 @@ esac
         antt = jobs["compile-antt"]
         looks, made = re.search(r"        id: earlier\n(.*?)\n\n.*?        id: made\n(.*?)\n\n", antt, re.DOTALL).groups()
         self.assertIn("        if: ${{ " + first.removesuffix(" && 'finished'") + " }}\n", looks)
-        self.assertIn("        run: tools/ci/kept_antt.py find", looks)
+        self.assertIn("        run: tools/ci/kept_antt.py settled", looks)
         self.assertIn("        if: ${{ !steps.earlier.outputs.name }}\n", made)
+        # Later runs look for a copy by its key, so one that this run doesn't compare has another name.
+        self.assertIn("name: ${{ steps.earlier.outputs.settled && 'settled-antt' || steps.earlier.outputs.name }}\n", antt)
+        self.assertEqual(antt.count("steps.earlier.outputs.settled && 'settled-antt' || steps.earlier.outputs.name"), 2)
         self.assertIn("        run: tools/ci/kept_antt.py make", made)
         # tools/ci/ready.py reads from this step that a run on main took none.
         self.assertIn(
@@ -2023,7 +2034,7 @@ esac
         )
         # AnTT's independent job builds from source whether the others took one or not.
         self.assertIn("bazelisk build --noshow_progress @antt_src//:antt\n", independent)
-        self.assertLess(independent.index("bazelisk build"), independent.index("run: tools/ci/kept_antt.py compare\n"))
+        self.assertLess(independent.index("bazelisk build"), independent.index("tools/ci/kept_antt.py compare\n"))
         self.assertNotIn("take-compiler", same)
         self.assertNotIn("use-antt", same)
         # Whoever gets the compiler of the first job checks it before the next step, and nobody unpacks it anywhere else.
@@ -2065,7 +2076,7 @@ esac
         workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         job = workflow.partition("\n  same-compiler:\n")[2].partition("\n  test:\n")[0]
         job += workflow.partition("\n  macos-std:\n")[2].partition("      - name: Get its compiler\n")[0]
-        _, build, compiler, make_antt = [
+        _, build, compiler, make_antt, compare = [
             textwrap.dedent(script) for script in re.findall(r"        run: \|\n((?:          .*\n)+)", job)
         ]
         self.assertIn("          LAST: ${{ needs.compiler.outputs.built_with }}\n", job)
@@ -2085,6 +2096,7 @@ esac
                     'mkdir -p "$1/rattle/build"\nprintf r > "$1/rattle/build/rattle"\n'
                     '[ "$2" = compare ] && [ "$3" = last ] && exit "$CARGO"',
                 ),
+                ("tools/ci/kept_antt.py", '[ "$1" = compare ] && exit "$SAME"'),
             ):
                 (root / file).write_text("#!/bin/bash\n" + script + "\n")
                 (root / file).chmod(0o755)
@@ -2103,6 +2115,8 @@ esac
                 self.assertEqual(run(make_antt, BAZEL=bazel), int(bazel))
             for content in (b"r", b"x"):  # test_kept_antt.py has the comparison of AnTT
                 self.assertEqual(run(compiler, SHA256=hashlib.sha256(content).hexdigest()) == 0, content == b"r")
+            for settled, same, status in (("", "0", 0), ("", "1", 1), ("7", "1", 0)):
+                self.assertEqual(run(compare, SETTLED=settled, SAME=same), status)
 
     @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
     def test_the_archive_of_antts_tests_on_a_mac(self):

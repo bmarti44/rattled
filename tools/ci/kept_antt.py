@@ -4,6 +4,7 @@
 """AnTT as Bazel compiles it, made once for each change of its sources and taken by every job and later run.
 
     kept_antt.py find       takes the one that an earlier run of ours kept, if there is one
+    kept_antt.py settled    does so too, but rather one that a full run has compared, if main has that run's commit
     kept_antt.py make       compiles it from source and packs it. With TARGETS, only if one of these needs it
     kept_antt.py take       puts it where Bazel finds it, before the first build. If it can't, it compiles AnTT here
     kept_antt.py program    unpacks only the program, for use-antt
@@ -17,7 +18,9 @@ the hash that it had there. So after a change it compiles what the change touche
 The packed list has the SHA-256 of each file, and the job that packed it passes the list's own hash on by itself, as FILES.
 `take` writes no file that isn't in the list with these bytes. The record says nothing about a file that isn't there, so no
 proof comes in this way. Another job compiles AnTT from the commit alone, and `compare` fails unless that gives the same list.
-Nothing here says that a kept one is right. That comparison does.
+Nothing here says that a kept one is right. That comparison does. If an earlier run made it with the same files, and all of
+that run passed, a branch's run takes the AnTT as settled. Then it doesn't compare again, and doesn't keep it for later runs.
+So a settled one goes a week after a run compared it, and then AnTT is compiled and compared again.
 
 Bazel's --disk_cache would be the usual way to hand steps on. But Bazel 9.3.1 doesn't look at the hash of what it takes from
 there, and once a build is without that option, it makes all these steps again. With it, proofs would fill the disk twice.
@@ -37,6 +40,7 @@ import zipfile
 from pathlib import Path
 
 import earlier
+import shared_library
 
 CI = Path(__file__).resolve().parent
 RATTLE = CI.parents[1] / "rattle"
@@ -191,19 +195,29 @@ def unpack(folder, listed, wanted):
     return text
 
 
-def find():
+def find(first=lambda run: False):
     """Reads all of it, so that this run doesn't hand on a damaged one."""
     try:
         key = name()
-        if why := earlier.main(key, RATTLE / KEPT):
-            raise ValueError(why)
+        if not (copies := earlier.artifacts(key)):
+            raise ValueError(f"no earlier run has {key}")
+        # A busy day leaves many copies, and each costs three questions.
+        settled = next((it for it in copies[:10] if first(it["workflow_run"])), None)
+        run = (settled or copies[0])["workflow_run"]["id"]
+        earlier.fetch(settled or copies[0], RATTLE / KEPT)
         text = unpack(RATTLE, None, wanted=lambda name: False)
     except WRONG as why:
         shutil.rmtree(RATTLE / KEPT, ignore_errors=True)
         earlier.tell(f"No AnTT to take: {why}")
         return
+    earlier.tell(f"Taking {key} from run {run}{', which settled it' if settled else ''}")
     print(text)
-    output(name=key, files=hashed(text))
+    output(name=key, files=hashed(text), settled=run if settled else "")
+
+
+def settled():
+    """All that such a run keeps under this name has gone through its comparison, or that run wouldn't be green."""
+    find(first=shared_library.complete)
 
 
 def take():
@@ -260,7 +274,7 @@ def compare():
 
 
 if __name__ == "__main__":
-    ACTIONS = {it.__name__: it for it in (find, make, take, program, compare)}
+    ACTIONS = {it.__name__: it for it in (find, settled, make, take, program, compare)}
     if len(sys.argv) != 2 or sys.argv[1] not in ACTIONS:
         sys.exit(__doc__)
     ACTIONS[sys.argv[1]]()
