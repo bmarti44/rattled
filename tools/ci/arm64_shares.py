@@ -22,7 +22,8 @@ then.
 A job does this only if the parts of the run share too (shares.py), and if it found no archive of an earlier run
 (target_proofs.py). Only in the first attempt are steps handed over. If the other job isn't running, is late or gives a damaged
 file, this one makes the steps itself. An archive for later runs has what the job made and what it took from the other. Both are
-of the same run, and only a green one can supply another.
+of the same run, and only a green one can supply another. A job that found an archive reports what it made and took all the same.
+So the last job sees if one job didn't end a step that the other one, or an earlier run, had proved.
 """
 
 import json
@@ -145,6 +146,21 @@ def choose(path, target, loads, folder):
     return shares.unpack(path, set(offered) - again, {step for step, _ in shares.records()}, folder)
 
 
+def beside_an_archive():
+    """What a job that found an earlier archive made, which steps it began and didn't end, and which it took from the archive.
+    `target_proofs.compare` judges these. The last job needs them if the other job proved, or didn't end, one of them."""
+    made, unended, before = {}, {}, {}
+    for step, key in kept_proofs.unended(shares.RATTLE):
+        unended.setdefault(step, []).append(key)
+    for step, folder in shares.records():
+        for file in folder.iterdir():
+            if file.name == f"{file.stem}.tar":
+                made.setdefault(step, {})[file.stem] = library.digest(file)
+            elif file.name == f"{file.stem}.taken":
+                before.setdefault(step, []).append(file.stem)
+    return {"made": made, "unended": unended, "before": before}
+
+
 def report(target, loads, tested, shared=""):
     """Each job leaves a report, also one that shared nothing, so that the last job never takes a missing one for that."""
     name = f"{target}-{loads}"
@@ -152,9 +168,15 @@ def report(target, loads, tested, shared=""):
         data, files = shares.looked_at(name, tested)
         offers = Path(f"offered-{name}.json")
         data["offered"] = json.loads(offers.read_text(encoding="utf-8")) if offers.exists() else {}
+        data["before"] = {}
     else:
-        nothing = {part: {} for part in ("made", "taken", "differs", "unended", "offered")}
+        nothing = {part: {} for part in ("made", "taken", "differs", "unended", "offered", "before")}
         data, files = {"part": name, "whole": tested == "success", "errors": [], **nothing}, {}
+        if (shares.RATTLE / kept_proofs.BEGUN).exists():  # without an archive its steps leave neither marks nor records
+            try:
+                data |= beside_an_archive()
+            except (OSError, ValueError) as why:
+                data |= {"whole": False, "errors": [f"nothing says which steps it proved and which it didn't end. {why!r}"]}
     data["shared"] = bool(shared)
     Path(f"loads-{name}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
     counts = f"Made {len(data['made'])} steps and took {len(data['taken'])} from the other job." if shared else "Shared nothing."
@@ -197,11 +219,23 @@ def astray(data):
 def compare(folder):
     """If two files differ, `reported` leaves the notice. So look for that before saying that a report is missing."""
     makers, _, reports, errors = shares.reported(folder, "loads")
+    before = {}
+    for name, data in reports.items():
+        try:
+            before |= {(step, key): name for step, keys in data["before"].items() for key in keys}
+        except (KeyError, TypeError, AttributeError) as why:
+            errors.append(f"unreadable report of {name}. {why!r}")
     for name, data in reports.items():
         # The other job proved what it offered, also if its own report got lost.
         for step, keys in data["unended"].items():
             if isinstance(data.get("offered"), dict) and (key := data["offered"].get(step)) in keys:
                 shares.disagree(f"{name} was offered {step} with the key {key}, but began it and didn't end it")
+            for key in keys:
+                if (step, key) in before:
+                    who = before[step, key]
+                    shares.disagree(
+                        f"{name} began {step} and didn't end it, but {who} has an earlier run's proof with its key {key}"
+                    )
     errors += [f"no report of {name}" for name in JOBS if name not in reports]
     took = 0
     for name, data in reports.items():

@@ -456,6 +456,7 @@ class Shared(Run):
             (None, f"no report of {ORDERED}"),
             (json.dumps(json.loads(text) | {"whole": False, "taken": {}}), "no whole report"),
             (json.dumps({key: value for key, value in json.loads(text).items() if key != "offered"}), "unreadable report"),
+            (json.dumps({key: value for key, value in json.loads(text).items() if key != "before"}), "unreadable report"),
             ("{", "faults in the reports"),
         ):
             with self.subTest(words=words):
@@ -664,6 +665,122 @@ class Unended(Run):
         self.refused(f"part {ORDERED} has no whole report")
         self.report(ORDERED, "success")
         self.refused(f"{ORDERED} took .* steps and made only .* again with the same key. Correct arm64_shares.json")
+
+
+class BesideAnArchive(Run):
+    """Only one job of a system found an earlier archive. It took nothing from the other one, and gave it nothing."""
+
+    failed, others = Unended.failed, Unended.others
+
+    def found(self, name, took=(), dies=()):
+        """It takes these from the archive, makes the rest, and doesn't come to the end of those in `dies`."""
+        os.chdir(self.root / name)
+        self.unended = {(name, step) for step in dies}
+        steps = self.all_steps(name)
+        self.build(name, [step for step in steps if step not in took])
+        older = Path("rattle", kept_proofs.KEPT)
+        older.mkdir()
+        sample = {f"{self.key(ENCODING, name)}.tar": sha(ENCODING.encode())}  # made again, and equal
+        (older / "sample.json").write_text(json.dumps(sample))
+        for step in took:
+            record, key = Path("rattle/bazel-out/k8-fastbuild/bin", f"{step}.record"), self.key(step, name)
+            record.mkdir(parents=True)
+            (record / f"{key}.taken").touch()
+            (older / f"{key}.tar").write_bytes(step.encode())
+        Path("rattle/bazel-bin").symlink_to("bazel-out/k8-fastbuild/bin")
+        tested = "failure" if dies else "success"
+        with self.assertRaisesRegex(ValueError, "didn't end") if dies else contextlib.nullcontext():
+            proofs.compare(*name.rsplit("-", 1), tested)
+        # This run is the first that knows this step, so the job's own comparison has nothing to say.
+        self.assertFalse(Path(f"disagreement-{name}.txt").exists())
+        self.report(name, tested, shared="")
+        self.unended = set()
+
+    def shares_alone(self, name, dies=()):
+        self.unended = {(name, step) for step in dies}
+        self.half(name)
+        if dies:
+            self.failed(name)
+        else:
+            self.rest(name)
+        self.unended = set()
+
+    def start_again(self):
+        os.chdir(self.root)
+        self.artifacts.clear()
+        for name in (PLAIN, ORDERED, "last"):
+            shutil.rmtree(name)
+            for file in ("rattle/build/rattle", "rattle/bazel/checked.sh"):
+                Path(name, file).parent.mkdir(parents=True)
+                Path(name, file).write_bytes(b"the same in all")
+
+    def macos(self):
+        for name in ("aarch64-macos-plain", "aarch64-macos-ordered"):
+            self.half(name)
+        self.others(PLAIN, ORDERED)
+
+    def setUp(self):
+        super().setUp()
+        self.both = sorted(pairs.steps(LINUX, "plain") & {*self.all_steps(PLAIN)})
+
+    def test_both_prove_all(self):
+        self.found(PLAIN, took=self.both[3:9])
+        self.shares_alone(ORDERED)
+        self.macos()
+        self.compare()
+        self.assertNotIn("::warning::", self.said.getvalue())
+        self.assertNotIn("add their crates", self.said.getvalue())
+
+    def test_the_other_job_proved_what_this_one_did_not_end(self):
+        for name in (PLAIN, ORDERED):
+            with self.subTest(name=name):
+                self.found(name, took=self.both[3:9], dies=self.both[:1])
+                self.shares_alone(pairs.JOBS[name])
+                self.refused(f"part {name} began {self.both[0]} and didn't end it, but it was proved", notice=True)
+                self.start_again()
+
+    def test_this_job_made_what_the_other_one_did_not_end(self):
+        self.found(PLAIN, took=self.both[3:9])
+        self.shares_alone(ORDERED, dies=[self.both[0]])
+        self.refused(f"part {ORDERED} began {self.both[0]} and didn't end it, but it was proved", notice=True)
+
+    def test_this_job_took_what_the_other_one_did_not_end(self):
+        """An earlier run proved it. The other job can't know that, since it found no archive."""
+        self.found(PLAIN, took=self.both[3:9])
+        self.shares_alone(ORDERED, dies=[self.both[4]])
+        step, key = self.both[4], self.key(self.both[4], PLAIN)
+        why = f"{ORDERED} began {step} and didn't end it, but {PLAIN} has an earlier run's proof with its key {key}"
+        self.refused(why, notice=True)
+        self.assertEqual(Path(f"{library.STOP}.txt").read_text(), why + "\n")
+
+    def test_a_proof_that_the_commit_breaks_leaves_no_notice(self):
+        self.found(PLAIN, took=self.both[3:9], dies=self.both[:1])
+        self.shares_alone(ORDERED, dies=self.both[:1])
+        self.macos()
+        self.refused("no whole report")
+
+    def test_different_files_for_one_key(self):
+        self.wrong[PLAIN, self.both[0]] = b"wrong"
+        self.found(PLAIN, took=self.both[3:9])
+        self.shares_alone(ORDERED)
+        self.refused(f"made different files for {self.both[0]}", notice=True)
+
+    def test_marks_that_nobody_can_read(self):
+        self.found(PLAIN)
+        Path("rattle", kept_proofs.BEGUN, "odd").touch()
+        with self.assertRaisesRegex(ValueError, "nothing says which steps it proved .*unknown mark odd"):
+            self.report(PLAIN, shared="")
+        self.shares_alone(ORDERED)
+        self.macos()
+        self.refused(f"part {PLAIN} has no whole report")
+
+    def test_a_job_whose_lookup_failed_has_no_marks(self):
+        """It runs with checked=off, so nobody knows the keys of its steps."""
+        os.chdir(self.root / PLAIN)
+        self.report(PLAIN, shared="")
+        self.shares_alone(ORDERED)
+        self.macos()
+        self.compare()
 
 
 class Again(Run):
