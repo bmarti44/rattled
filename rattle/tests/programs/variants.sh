@@ -133,14 +133,18 @@ antt_files() {
 }
 
 # step STEP FOLDER ARGUMENT...
+# It fails unless the compiler ran and passed. Without a place for the time, nothing runs. What Bash says of a compiler that
+# was killed goes with the compiler's own words.
 step() {
-    local output=$out/${2##*/}.$1 status=0 TIMEFORMAT=$'elapsed=%3R\tuser=%3U\tsystem=%3S'
+    local output=$out/${2##*/}.$1 status=1 TIMEFORMAT=$'elapsed=%3R\tuser=%3U\tsystem=%3S'
     [[ ! -L $output ]] || own "$output" || return
 
     touch "$work/step"
     {
-        time "$RATTLE" $1 --library-crates $standard --crate-name ${2##*/} --threads 8 --output "$output" \
-            ${unproved[$2]:-} "${@:3}" 2>&3 3>&- || status=$?
+        time {
+            "$RATTLE" $1 --library-crates $standard --crate-name ${2##*/} --threads 8 --output "$output" \
+                ${unproved[$2]:-} "${@:3}" 2>&3 3>&-
+        } 2>&3 && status=0 || status=$?
     } 3>&2 2> "$work/time"
     note_step $2 $1 $status "$output.cache"
     return $status
@@ -1330,7 +1334,7 @@ in_copy() {
     out=$work/out
     program=$1
     began=$SECONDS
-    trap 'note_program; rm -rf "$out"' EXIT # What a program adds can be large too.
+    trap 'rm -rf "$out"; note_program' EXIT # What a program adds can be large too. On a full disk only this order removes it.
 
     "check_$1"
     echo "$1 took $((SECONDS - began)) seconds"
