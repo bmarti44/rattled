@@ -151,6 +151,8 @@ class Image(unittest.TestCase):
                     self.assertEqual(places.get(f"{crate}/{part}"), f"{crate}/{part}")
         listed = {place.rpartition("/")[0] for place in places if place.startswith("antt/") and place.endswith("/Cargo.toml")}
         self.assertEqual(listed - {"antt"}, everything)  # and none that it doesn't need
+        # Cargo would run this one without being told, but only if it is copied.
+        self.assertEqual("build.rs" in places, (ROOT / "rattle/bootstrap/image/build.rs").exists())
         scripts = {LIST, "rattle/bootstrap/image.sh", "rattle/bootstrap/for-musl.sh", "rattle/bazel/rust.bzl"}
         settings = {".cargo", "antt/.cargo", "antt/rust-toolchain", "antt/rust-toolchain.toml"}
         self.assertEqual(scripts | settings, {it[0] for it in lines if it[-1] == "-"})
