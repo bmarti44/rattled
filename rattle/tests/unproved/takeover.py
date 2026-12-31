@@ -13,7 +13,11 @@ still to come, and lets it go on.
 The question goes by the paths, and the session's own look by the order of the crates. Here these are opposite, and with one
 thread nothing else reads. So two files read one after the other tell which look this is, however late we see them. After
 the takeover there is only one look by paths. Each look reads each file as long as they count as young, and that takes a
-while, since they have long comments."""
+while, since they have long comments.
+
+Check also that a slow look costs an edit no more than the pause that is meant to follow it. This stops a session in a look
+for longer than a look may count, and edits a file that the look has passed. Then the session gets very little time, as on
+a busy machine, so each of the short sleeps that make up its pause takes long. Only by the clock can it end in time."""
 
 import contextlib
 import ctypes
@@ -27,6 +31,8 @@ from pathlib import Path
 
 COUNT = 8  # files with a long comment
 TRIES = 20  # to stop in one place. The first is enough unless the machine is very busy
+# WATCH_LONGEST_LOOK_MILLISECONDS of the crate `limits`, and that times WATCH_PAUSE_PER_LOOK, in seconds.
+LONGEST_LOOK, LONGEST_PAUSE = 1, 8
 HEAD = "#![allow(unproved_code)]\n"
 LONG = [f"m{number}" for number in range(COUNT, 0, -1)]  # in the order of the crates
 
@@ -167,6 +173,69 @@ class Check:
             if mistake:
                 self.edit(name)
 
+    def stop_in_wait(self):
+        """Stops the session while it reads a long file, as it does in a look."""
+        mode, young, end = 0o600, 0, time.monotonic() + 60
+        while (now := time.monotonic()) < end:
+            if now - young > 1:
+                mode ^= 0o100
+                for it in LONG:
+                    os.chmod(f"{it}.rt", mode)
+                young = now
+            if reads(self.session.pid) is not None:
+                self.session.send_signal(signal.SIGSTOP)
+                time.sleep(0.005)
+                if reads(self.session.pid) is not None:
+                    return
+                self.session.send_signal(signal.SIGCONT)
+        raise ValueError("the session never looked at its files")
+
+    def pause(self, name, options):
+        """Gives how many seconds the pause after a slow look took, or nothing if that look noticed the edit."""
+        self.session = subprocess.Popen(
+            [*self.command[:-3], *options, *self.command[-2:], "--watch", *self.words],
+            env=self.env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+        )
+        try:
+            if (found := self.answer(60)) != "ok":
+                raise ValueError(f"its first answer is {found}")
+            self.stop_in_wait()
+            self.edit(name)
+            time.sleep(1.5 * LONGEST_LOOK)
+            self.session.send_signal(signal.SIGCONT)
+            last = time.monotonic()
+            # Let it finish this look. The next one reads the long files once more, since they were too young for this one.
+            while (now := time.monotonic()) - last < 0.3:
+                if reads(self.session.pid) is not None:
+                    last = now
+            found, took, is_over = None, 0, False
+            while not is_over:
+                self.session.send_signal(signal.SIGCONT)
+                # Once the pause has to be over, the session gets all the time that it wants. It would still have over
+                # 1700 sleeps of 4 ms to go if it counted them.
+                if took < LONGEST_PAUSE + 1:
+                    time.sleep(0.001)
+                    self.session.send_signal(signal.SIGSTOP)
+                    time.sleep(0.05)
+                elif took > LONGEST_PAUSE + 4:
+                    raise ValueError(f"with {options}, it has not looked again {took:.1f} s after a slow look")
+                found, is_reading = self.answer(0), reads(self.session.pid) is not None
+                took, is_over = time.monotonic() - last, found is not None or is_reading
+            self.session.send_signal(signal.SIGCONT)
+            if (found := found or self.answer(60)) != "ok" or self.runs() != self.first + self.last:
+                raise ValueError(f"with {options}, an edit after a slow look gets {found}, and its program {self.runs()}")
+            if took < 0.9 * LONGEST_PAUSE:
+                return None
+            print(f"with {options}, it looks again {took:.1f} s after a slow look")
+            return took
+        finally:
+            self.session.kill()
+            self.session.wait()
+
     def runs(self):
         if self.program() is None:
             return "nothing, since there is none"
@@ -185,6 +254,10 @@ def main():
                     # Then this has shown nothing, so it must not pass.
                     look = "the question" if is_question else "its look"
                     raise ValueError(f"none of {TRIES} tries stopped the session in the middle of {look}")
+    # A session with a build of its own looks crate by crate. One that is past its limit of memory goes by the paths.
+    for name, options in (("z.rt", ["--disk-cache=off"]), ("a.rt", ["--disk-cache=off", "--session-memory=1"])):
+        if not any(check.pause(name, options) for _ in range(5)):
+            raise ValueError(f"with {options}, no pause after a slow look was as long as it is meant to be")
 
 
 if __name__ == "__main__":
