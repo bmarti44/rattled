@@ -1,23 +1,50 @@
-# The slowest test programs, slowest first, each with its seconds on one of GitHub's Macs: par_tests.py starts these first, in
-# this order, and gives each share of --share about as many seconds.
+# The slowest test programs, slowest first, each with its seconds on one of GitHub's Linux machines with 4 processors, where two
+# run at a time: the mean of the full runs 52916903613 and 52930074350. par_tests.py starts these first, in this order, and gives
+# each share of --share about as many seconds. A Mac takes other times, so there the shares differ more.
 # The list only orders and divides the work. A program that takes over a third of the whole run and is missing here costs time
 # and nothing else, and the tool names it at the end of its run. A name that no program has any more does nothing.
-2262 antt-elab:antt_elab (unit tests) --ignored
-2123 antt:incremental_oracle
-1061 antt-elab:antt_elab (unit tests)
-712 antt:walks_oracle
-187 antt:schedule_oracle
-163 antt:descent_second_reading
-161 antt:parallel_oracle
-137 antt-elab:beneath
-135 antt:library_session_oracle
-120 antt:coverage_second_reading
-120 antt:grind
-115 antt:printed_types_read_back
-99 antt:one_session_oracle
-94 antt:deep_recursion
+# To correct it, take the lines `program` from the artifacts antt-times-1 and antt-times-2 of a run of Tests.
+3991 antt-elab:antt_elab (unit tests)
+2276 antt:incremental_oracle
+2146 antt-elab:antt_elab (unit tests) --ignored
+1722 antt:walks_oracle
+422 antt:parallel_oracle
+330 antt:one_session_oracle
+300 antt:library_session_oracle
+263 antt:grind
+230 antt-elab:beneath
+226 antt:schedule_oracle
+224 antt:coverage_second_reading
+213 antt:time_follows_steps
+198 antt:fixture_gate
+140 antt:descent_second_reading
+124 antt:printed_types_read_back
+106 antt:small_texts
+100 antt:surface_steps_oracle
 81 antt:cli_out_of_room
-76 antt:fixture_gate
-74 antt:surface_steps_oracle
-56 antt:small_texts
-43 antt:cli_fmt_deep_nest
+75 antt:deep_recursion
+55 antt:cli_feature_edits
+44 antt-elab:fmt_properties
+43 antt:omega
+37 antt:unused_oracle
+36 antt:cli_dir_cache
+36 antt:unifier_rules
+35 antt:cli_header_alone
+35 antt:artifact_identity_oracle
+34 antt:cli_whole_file_edits
+34 antt-core:antt_core_alone
+32 antt:fillings_oracle
+32 antt:literals_near_the_caps
+30 antt:cli_cache_on_trust
+30 antt:cli_native_flag
+30 antt-elab:memory_of_a_chain_of_waits
+25 antt:fmt_clean
+25 antt:calls_table
+25 antt:project_gate
+24 antt:cli_interface
+23 antt:matches_terms
+23 antt:cli_address_space_limit
+22 antt:long_runs_are_read_whole
+22 antt:search_omega
+21 antt-native:nat_fits_the_stack_margin
+21 antt-text:antt_text (unit tests)
