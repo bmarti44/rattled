@@ -20,6 +20,6 @@ for name, _ in rust:
     crates.add(found[1] if found else name)
 others = sorted(((it[1], it[0], it[2]) for it in steps if it[2] not in ("Rustc", "CargoBuildScriptRun")), reverse=True)
 print("The longest of the others:", *(f"  {seconds:7.1f} s  {mnemonic}: {name}" for seconds, name, mnemonic in others[:12]), sep="\n")
-wanted = {"taken": {"antt-facade"}, "again": set(), "flipped": {"antt_meter"}, "arm": {"antt-facade"}}.get(case, {"antt-facade"})
+wanted = {"taken": {"antt-facade"}, "again": set(), "mended": {"antt_meter"}, "arm": {"antt-facade"}}.get(case, {"antt-facade"})
 if crates != wanted:
     sys.exit(f"error: that isn't just {wanted or 'nothing'}, but {crates}")

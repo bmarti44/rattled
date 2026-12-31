@@ -166,8 +166,8 @@ jobs:
           printf '\x5a' | dd of="$file" bs=1 seek=200 conv=notrunc
           chmod u-w "$file"
           cd rattle
-          time bazelisk build --noshow_progress --profile="$PWD/../flipped.gz" @antt_src//:antt
-          ../trial/steps.py ../flipped.gz flipped
+          time bazelisk build --noshow_progress --profile="$PWD/../mended.gz" @antt_src//:antt
+          ../trial/steps.py ../mended.gz mended
 
       - name: Build what runs AnTT and what links it
         run: |
