@@ -194,9 +194,10 @@ told "$bound" '`grind` found no proof' 'found 1 error'
 echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
 told "$masked" '`f` has goals that its tactic' 'goal returns' 'found 1 error'
 told "$named" 'goal returns-clause-within' 'pub f-returns-clause-within' 'found 1 error'
-printf '%s\n' "$marker" 'pub from native.List use lengths as m-default_tactic' > "$work/Lib.antt"
+lengths='pub from native.List use lengths as m-default_tactic'
+printf '%s\n' "$lengths" "$marker" > "$work/Lib.antt"
 told "$masked mod m { $masked }" '`m-f` has goals that its tactic' 'found 1 error'
-echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as m-f-default_tactic' >> "$work/Lib.antt"
+printf '%s\n' "$lengths" 'pub from Rattle.core.specs.Lemmas.Auto use auto as m-f-default_tactic' "$marker" > "$work/Lib.antt"
 proved "$masked mod m { $masked }"
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' > "$work/Lib.antt"
 proved "$masked"
