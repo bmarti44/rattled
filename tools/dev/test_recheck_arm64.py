@@ -40,6 +40,9 @@ class Recheck(unittest.TestCase):
         tool = self.root / "tools/ci" / SCRIPT.name
         tool.parent.mkdir(parents=True)
         shutil.copy(SCRIPT, tool)
+        for name in ("mktemp", "realpath"):  # macOS's own take no TMPDIR and no -m
+            if gnu := shutil.which(f"g{name}"):
+                (self.root / name).symlink_to(gnu)
         self.commit = "d" * 40
         script(self.root / "git", f'[[ "$*" = "rev-parse HEAD" ]] && echo {self.commit}\n')
         self.proofs = self.root / "proofs"
