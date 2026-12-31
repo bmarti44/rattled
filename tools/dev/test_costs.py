@@ -356,6 +356,42 @@ class ReportTest(unittest.TestCase):
             "| `answers` | grind failed | 1.5 | 75.0% | 18 |\n| `answers` | in no call that AnTT kept | 0.5 | 25.0% | 8 |", page
         )
 
+    def test_what_proof_steps_used_beside_their_declarations(self):
+        """From three sources: the ledger, Bazel's profile and the step's own rows. A step that they don't all have is left out."""
+
+        def rows(crate, kind="theorem", phases=True):
+            check = "antt-time-v1 7 check 3 90000000 4 0 60000000 120000000"
+            own = [f"rattle-time-v1 {crate} {kind}.{it}" for it in ("load 1000000", "prove 150000000")] if phases else ["", ""]
+            return "\n".join([f"INFO: From Checking the {kind} of //compiler/{crate}:{crate}:", own[0], check, own[1], ""])
+
+        steps = {
+            "compiler/a/a.theorem": [1, 300, "RattleTheorem"],
+            "compiler/a/a.typing": [1, 240, ""],  # too short for the ledger to see its kind
+            "compiler/b/b.theorem": [2, 500, "RattleTheorem"],  # one of them said nothing
+            "compiler/d/d.theorem": [1, 500, "RattleTheorem"],  # not in the profile
+            "compiler/e/e.theorem": [1, 7, "RattleTheorem"],  # taken from another job, so it has no rows
+        }
+        ran = [("a", "theorem", 171), ("a", "typing", 100), ("b", "theorem", 200), ("b", "theorem", 200), ("c", "theorem", 1)]
+        actions = [("Rattle" + kind.title(), f"Checking the {kind} of //compiler/{it}:{it}", 0, s) for it, kind, s in ran]
+        self.keep("part-1/costs-part-1.json.gz", book(busy=2000, steps=steps))
+        self.keep("part-1/profile-1.gz", profile(*actions))
+        log = [rows("a"), rows("a", "typing", phases=False), rows("b"), rows("c"), rows("d")]
+        self.keep("part-1/times-part-1.log.gz", packed("".join(log)))
+        self.keep("part-2/times-part-2.log.gz", packed(rows("a")))  # a job without a ledger
+        kept, page = self.report()
+        theorem = {"unmatched": 3, "steps": 1, "processor": 300, "declarations": 180, "phases": 61, "around": 20, "workers": 270}
+        typing = {"steps": 1, "processor": 240, "declarations": 180, "phases": 0, "around": 10, "workers": 270}
+        self.assertEqual(kept["proofs"]["beside"], {"theorem": theorem, "typing": typing})
+        self.assertIn("| theorem | 1 | 5.0 | 3.0 | 1.0 | 0.3 | 0.7 | 20.0 | 39.0 |", page)
+        self.assertIn("| typing | 1 | 4.0 | 3.0 | 0.0 | 0.2 | 0.8 | 10.0 | 50.0 |", page)
+        self.assertIn("| **all** | 2 | 9.0 | 6.0 | 1.0 | 0.5 | 1.5 | 15.0 | 44.5 |", page)
+        self.assertIn("saw equally often. 3 others are left out.", page)
+        self.assertIn("In all it is 4.5% of this run's processor time.", page)
+        self.assertIn("workers of these checks waited for 1.5 minutes.", page)
+        # Without a profile no step can be matched, and nothing is said of them.
+        (self.folder / "found/part-1/profile-1.gz").unlink()
+        self.assertNotIn("beside their declarations", self.report()[1])
+
     def test_nothing(self):
         for jobs in (None, "", "no json", "[]", "{}"):
             kept, page = self.report(jobs)

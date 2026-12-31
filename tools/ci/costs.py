@@ -13,7 +13,8 @@ ledgers, it takes what Bazel measured for each kind of step, and splits that bet
 of it, and of the rest a part by how long it ran. For the kinds that Bazel measures, those add up to Bazel's own figure.
 
 If the run's proof steps said where their time went (--proof-times=on), times-NAME.log.gz of each job has that, and a table adds it
-up over all steps of the run by family of declarations and phase (proof_ranking.py).
+up over all steps of the run by family of declarations and phase (proof_ranking.py). Another sets it beside the ledger: what those
+steps used before, beside and after the declarations. Such a cost can be large in sum and yet too small in each step to be seen.
 
 Processor time isn't elapsed time: a step that uses three processors for a minute costs three processor minutes. Jobs run
 beside each other, so the sum of their minutes says what they cost and not how long the run took.
@@ -86,6 +87,12 @@ def actions(found):
                 yield (event.get("args") or {}).get("mnemonic", "?"), event["name"], seconds
 
 
+def made_by(kind, label):
+    """The file that such a step makes, as the ledger calls it. For logic it is a folder."""
+    package, _, name = label.removeprefix("//").partition(":")
+    return f"{package}/{name}" + ("" if kind == "logic" else f".{kind}")
+
+
 def counter(found, name, end):
     """What a counter of Bazel's said, one second after another: from, to, and the processor seconds."""
     said = sorted(
@@ -128,6 +135,7 @@ class Command:
         self.name, self.began, self.seconds, self.processors, self.busy = name, began, seconds, processors, busy
         self.items, self.others, self.kinds, self.inside = [], Counter(), {}, {}
         self.series, self.waited, self.ledger, self.profile, self.faults = [], [], False, False, (0, "")
+        self.ran = defaultdict(list)  # by the file that a step made: the seconds of each, by the clock
 
     def known(self):
         return sum(seconds for *_, seconds in self.items) + sum(self.others.values())
@@ -171,7 +179,7 @@ def from_bazel(name, began, found, proofs):
     ran, rest, elapsed = [], Counter(measured), Counter()
     for kind, action, seconds in actions(found):
         if step := STEP.match(action):
-            action = f"{step[2]}/{step[3]}" + ("" if step[1] == "logic" else f".{step[1]}")  # logic is a folder
+            action = made_by(step[1], f"{step[2]}:{step[3]}")
         saw = sampled.pop(action, 0)  # two settings can have the same step, and the samples of both are together
         ran.append((action, kind, saw, seconds))
         rest[kind] -= saw
@@ -223,6 +231,9 @@ def job(folder, problems):
                 problems.append(f"{folder.name}/{name} doesn't say what the machine did")
         command.kinds, command.profile = proofs["kinds"] if proofs else {}, True
         command.waited = [(began + start, began + end) for start, end in waits(happened)]
+        for _, action, seconds in actions(happened):
+            if step := STEP.match(action):
+                command.ran[made_by(step[1], f"{step[2]}:{step[3]}")].append(seconds)
     for command in found:
         count, last = command.faults
         if count:
@@ -326,8 +337,34 @@ def programs(folders, problems):
     return dict(sorted(found.items(), key=lambda it: -it[1]["seconds"]))
 
 
-def of_proofs(folders, problems):
-    """What the proof steps of all jobs said of their time, added up."""
+def beside(steps, command, found):
+    """Adds to `found`, by kind of step, what one command's proof steps used beside their declarations, in seconds.
+
+    The ledger has a step's processor time, the profile how long its command took, and its own rows the rest. A step counts if all
+    three saw it equally often. Outside AnTT's check most work is done by one thread, so a second there counts as one of a
+    processor's. What is left was used in the check, but for no declaration.
+    """
+    used, said = {name: (number, seconds) for name, _, number, seconds in command.items}, defaultdict(list)
+    for step in steps:
+        said[step.kind, made_by(step.kind, step.name)].append(step)
+    for (kind, name), each in said.items():
+        number, seconds = used.get(name, (0, 0))
+        sums = found.setdefault(kind, Counter())
+        if not number == len(each) == len(command.ran.get(name, ())):
+            sums["unmatched"] += len(each)
+            continue
+        inside = [max(sum(it.elapsed.values()), it.check) for it in each]
+        sums["steps"] += number
+        sums["processor"] += seconds
+        sums["declarations"] += sum(sum(it.work.values()) for it in each)
+        sums["phases"] += sum(inside) - sum(it.check for it in each)
+        sums["around"] += max(0, sum(command.ran[name]) - sum(inside))
+        sums["workers"] += sum(it.workers * it.check for it in each)
+
+
+def of_proofs(folders, commands, problems):
+    """What the proof steps of all jobs said of their time, added up. `commands` has those of each folder by name."""
+    around = {}
 
     def steps():
         for file in (it for folder in folders for it in sorted(folder.glob("times-*.log.gz"))):
@@ -337,11 +374,17 @@ def of_proofs(folders, problems):
             except (OSError, zlib.error) as error:
                 problems.append(f"{name} is no use: {str(error)[:100]}")
                 continue
-            yield from proof_ranking.steps(text.splitlines(), wrong)
+            found = list(proof_ranking.steps(text.splitlines(), wrong))
+            command = commands.get((file.parent.name, file.name.removeprefix("times-").removesuffix(".log.gz")))
+            if command and command.ledger:
+                beside(found, command, around)
+            yield from found
             problems.extend([f"{name} is cut off"] * (not whole))
             problems.extend(f"{name}: {it}" + f", {times} times" * (times > 1) for it, times in Counter(wrong).items())
 
-    return proof_ranking.total(steps())
+    kept = proof_ranking.total(steps())
+    kept["beside"] = {kind: {name: round(it, 1) for name, it in sums.items()} for kind, sums in around.items()}
+    return kept
 
 
 def called(folder):
@@ -377,10 +420,11 @@ def report(folder, jobs_file=None):
     if jobs_file:
         github = of_github(jobs_file, problems)
     folders = sorted(it for it in folder.iterdir() if it.is_dir()) if folder.is_dir() else []
-    jobs = defaultdict(list)
+    jobs, by_name = defaultdict(list), {}
     for it in folders:
         if commands := job(it, problems):
             jobs[called(it.name)] += commands
+            by_name.update({(it.name, command.name): command for command in commands})
     commands = [it for each in jobs.values() for it in each]
     items, others = ranking(jobs), Counter()
     for command in commands:
@@ -397,7 +441,7 @@ def report(folder, jobs_file=None):
         "bazel": {kind: [round(it, 1) for it in both] for kind, both in compared(jobs).items()},
         "inside": {label: {name: round(it, 1) for name, it in parts.most_common()} for label, parts in inside(jobs).items()},
         "variants": programs(folders, problems),
-        "proofs": of_proofs(folders, problems),
+        "proofs": of_proofs(folders, by_name, problems),
         "jobs": [{key: round(it, 1) if isinstance(it, float) else it for key, it in row.items()} for row in rows],
         "problems": problems,
     }
@@ -460,6 +504,53 @@ def inside_tests(kept):
     return lines
 
 
+def around_the_proofs(found, whole):
+    """What proof steps used beside their declarations, which no other row shows."""
+    rows, all_of, unmatched = [], Counter(), sum(sums.get("unmatched", 0) for sums in found.values())
+    for kind, sums in [*sorted(found.items(), key=lambda it: -it[1].get("processor", 0)), ("**all**", all_of)]:
+        if not (number := sums.get("steps", 0)):
+            continue
+        if sums is not all_of:
+            all_of.update(sums)
+        used, declared, phases, around = (sums.get(it, 0) for it in ("processor", "declarations", "phases", "around"))
+        left = used - declared - phases - around
+        each = [f"{it / number:.1f}" for it in (around, left)]
+        rows.append([kind, f"{number:.0f}", *map(minutes, (used, declared, phases, around, left)), *each])
+    if not rows:
+        return []
+    left = all_of["processor"] - all_of["declarations"] - all_of["phases"] - all_of["around"]
+    waited = all_of["workers"] - all_of["declarations"] - left
+    return [
+        "",
+        "What these steps used beside their declarations. Such a cost can be small in each step and still large in all of them.",
+        "",
+        *table(
+            [
+                "Step",
+                "Made",
+                "Processor minutes",
+                "In declarations",
+                "Compiler's phases outside the check",
+                "Around the compiler's phases",
+                "In the check, in no declaration",
+                "Seconds each, around",
+                "Seconds each, in the check",
+            ],
+            rows,
+        ),
+        "",
+        "- This is only about x86-64, and about steps that the ledger, Bazel's profile and the step's own rows saw equally often."
+        f" {unmatched:.0f} others are left out.",
+        "- Processor minutes are measured. Those in declarations are a worker's, by the clock. The next two columns are by the",
+        "  clock too, and count as one busy processor. Around the phases are the program's start and end and the script that",
+        "  hashes the inputs and packs the result. For typing and logic it is all but their check.",
+        "- What was used in the check, but in no declaration, is a difference and so an estimate. It is too low where a step",
+        "  waited for a processor, and too high where it kept several busy outside the check. In all it is"
+        f" {100 * left / whole:.1f}% of this run's processor time.",
+        f"- By the same difference, workers of these checks waited for {minutes(waited)} minutes.",
+    ]
+
+
 def inside_proofs(kept):
     found = kept["proofs"]
     if not (work := found["work"]):
@@ -497,6 +588,7 @@ def inside_proofs(kept):
     )
     waiting = sum(phases["waiting"] for phases in found["elapsed"].values())
     lines.append(f"- Workers of AnTT's checks that waited, or did what it doesn't count: {minutes(waiting)} minutes, a difference")
+    lines += around_the_proofs(found["beside"], kept["seconds"])
     if not (tactics := found["tactics"]):
         return lines
     whole = sum(seconds for *_, seconds, _ in tactics) or 1

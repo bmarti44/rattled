@@ -298,6 +298,8 @@ A run from before there were ledgers has Bazel's own figure for each kind of ste
 
 `./dev test --proof-times=on` starts a full run whose x86-64 parts ask each proof step where its time went. The last job adds that up over all of them, by family of declarations and phase. So the page names a target that no single theorem shows, such as what the kernel spends on `needs.lemma` in the whole run.
 
+A second table has what these steps used beside their declarations: in the compiler's other phases, in the script and program start around them, and in AnTT's check itself. A second or two in each step is on no list of the slowest, but a run has some ten thousand such steps. The table sets each step's own rows beside the job's ledger and Bazel's profile, and leaves out those that the three didn't see equally often.
+
 | How it is known | What it is |
 |---|---|
 | Measured | How long AnTT's workers elaborated a family, and how long they prepared its terms for the kernel and checked them. AnTT doesn't split these two. |
