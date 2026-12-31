@@ -661,11 +661,13 @@ exit "$4"
         )
         self.assertIn("matrix.part == 4 && github.ref_type == 'branch'", parts)
         self.assertIn("&& 'record' || steps.shared.outputs.checked", parts)
-        for job, command in (
-            (others.split("\n  test:\n", 1)[0], "3m python3 tools/ci/shared_library.py find"),
-            (parts, "5m python3 tools/ci/shared_library.py get"),
+        branch = "!inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'"
+        for job, when, command in (
+            (others.split("\n  test:\n", 1)[0], branch, "3m python3 tools/ci/shared_library.py find"),
+            (parts, "&& github.run_attempt == 1 &&", "5m python3 tools/ci/shared_library.py get"),
         ):
             lookup = job.split("id: shared", 1)[1].split("      - name:", 1)[0]
+            self.assertIn(when, lookup)
             self.assertNotIn("continue-on-error:", lookup)
             self.assertIn("tools/ci/proof-lookup " + command + ' || test "$?" = 124', lookup)
         collecting = parts.partition("      - name: Record which library steps")[2].partition("      - name: Pack a copy")[0]
@@ -718,6 +720,7 @@ class Attempts(unittest.TestCase):
         self.condition = re.search(r"        if: >-\n +\$\{\{ (.*?) \}\}\n", step, re.DOTALL)[1]
         self.assertIn("        run: python3 tools/ci/shared_library.py settled\n", step)
         self.assertIn("          GH_TOKEN: ${{ github.token }}\n", step)
+        self.assertRegex(self.jobs["all-tests"].partition("    steps:\n")[0], r"\n      actions: read( #.*)?\n")
         self.kept = [{"name": name} for name in ("compiler", "part-1", "part-1", "steps-3", "library-" + KEY)]
         self.said = io.StringIO()
 
