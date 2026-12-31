@@ -44,9 +44,10 @@ lay_out_image() {
 
 # require_listed_sources RECORD: fails if the image was made from a file elsewhere than in the workspace. Cargo writes the
 # record beside what it links. It has each file that rustc read for a crate of ours, and what a build script says it read.
+# `ls` fails if one of them is gone. GNU's realpath accepts that, and macOS's doesn't.
 require_listed_sources() {
   awk '{ gsub(/\\ /, "\001"); n = split($0, file, " "); for (i = 2; i <= n; i++) { gsub("\001", " ", file[i]); print file[i] } }' "$1" |
-    tr '\n' '\0' | xargs -0 realpath | HERE=$(realpath $workspace)/ awk '
+    tr '\n' '\0' | xargs -0 sh -c 'ls -d -- "$@" > /dev/null && realpath -- "$@"' sh | HERE=$(realpath $workspace)/ awk '
       index($0, ENVIRON["HERE"]) != 1 { print "error: the image is made from " $0 ", which bootstrap/image/sources lacks"; bad = 1 }
       $0 == ENVIRON["HERE"] "facade/src/lib.rs" { complete = 1 }
       END { if (!complete) print "error: Cargo has no whole record of what the image is made from"; exit bad || !complete }' >&2 || exit 1
