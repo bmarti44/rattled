@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Tests of the tools and scripts here that have no cases of their own. devloop.sh runs them. They need no antt."""
 
+import contextlib
+import io
+import json
 import math
 import os
 import random
+import re
 import runpy
 import shutil
 import subprocess
@@ -12,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -257,6 +262,184 @@ class Shares(unittest.TestCase):
                 file.write_text(line + "\n")
                 with self.subTest(line), self.assertRaisesRegex(ValueError, "list:1: it takes 2 number"):
                     self.starts["table"](file, 3)
+
+
+@unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
+class Handed(unittest.TestCase):
+    """How one machine hands its test programs to others (tools/par-tests/handed.py)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.at = Path(folder.name).resolve()
+        self.tool = runpy.run_path(str(ANTT / "tools/par-tests/handed.py"))
+        self.tree, self.root, self.file = self.at / "antt", self.at / "root", self.at / "programs.tar.zst"
+        self.tree.mkdir()
+        self.git("init", "--quiet")
+        self.commit("one")
+        self.program = self.write("build/debug/build/antt/1a/out/oracle-1a", "#!/bin/sh\necho tested\n", 0o755)
+        self.write("build/debug/build/antt/2b/out/antt", "#!/bin/sh\necho antt\n", 0o755)
+        self.write("build/debug/build/libc/3c/out/build-script-build", "", 0o755)
+        self.write("build/debug/build/antt/4d/out/libantt.rlib")
+        self.write("test-programs.json", json.dumps([{"program": str(self.program)}]))
+        (self.root / "build/tmp").mkdir()
+
+    def git(self, *words):
+        names = ("-c", "user.name=a", "-c", "user.email=a", "-c", "commit.gpgsign=false")
+        subprocess.run(["git", *names, *words], cwd=self.tree, check=True, capture_output=True)
+
+    def commit(self, text):
+        (self.tree / "source").write_text(text)
+        self.git("add", ".")
+        self.git("commit", "--quiet", "--message", text)
+
+    def write(self, name, text="", mode=0o644):
+        file = self.root / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        file.chmod(mode)
+        return file
+
+    def pack(self):
+        """Packs them, and gives the SHA-256. Then this is another machine, which has none."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.tool["pack"](self.root, self.file, self.tree)
+        self.root.rename(self.at / "of the builder")
+        return self.tool["sha256"](self.file)
+
+    def refused(self, why, does, *arguments):
+        with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit) as end:
+            self.tool[does](self.root, self.file, *arguments, self.tree)
+        self.assertEqual(end.exception.code, 2)
+        self.assertIn(why, said.getvalue())
+
+    def test_they_arrive_with_all_that_they_start(self):
+        told = self.pack()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.tool["take"](self.root, self.file, told, self.tree)
+        self.assertEqual(subprocess.run([self.program], stdout=subprocess.PIPE, text=True).stdout, "tested\n")
+        arrived = {str(it.relative_to(self.root)) for it in self.root.rglob("*") if it.is_file()}
+        needed = {"build/debug/build/antt/1a/out/oracle-1a", "build/debug/build/antt/2b/out/antt", "test-programs.json"}
+        self.assertEqual(arrived, needed | {"handed.json"})
+        self.assertTrue((self.root / "build/tmp").is_dir())
+
+    def test_no_other_programs_are_taken(self):
+        told = self.pack()
+        self.refused("the builder told ''", "take", "")
+        self.refused("the builder told '0", "take", "0" * 64)
+        whole = self.file.read_bytes()
+        for wrong in (whole[:-1], whole[:99] + bytes([whole[99] ^ 1]) + whole[100:]):
+            self.file.write_bytes(wrong)
+            self.refused("and the builder told", "take", told)
+        self.file.unlink()
+        self.refused("no programs were handed over", "take", told)
+        self.assertFalse(self.root.exists())
+        self.file.write_bytes(whole)
+        self.write("build/debug/another", "", 0o755)
+        self.refused("already has build", "take", told)
+        shutil.rmtree(self.root)
+        (self.tree / "source").write_text("changed")
+        self.refused("aren't as in the commit", "take", told)
+        self.commit("two")
+        self.refused("these programs are of", "take", told)
+
+    def test_programs_of_another_folder_are_not_taken(self):
+        told, self.root = self.pack(), self.at / "elsewhere"
+        self.refused("these programs are of", "take", told)
+
+    def test_what_no_commit_has_or_what_is_incomplete_is_not_packed(self):
+        (self.tree / "new").write_text("")
+        self.refused("aren't as in the commit", "pack")
+        (self.tree / "new").unlink()
+        self.program.chmod(0o644)
+        self.refused("is no program in", "pack")
+        self.write("test-programs.json", "[]")
+        self.refused("names no program", "pack")
+        self.assertFalse(self.file.exists())
+
+
+class Division(unittest.TestCase):
+    """--part and --job of devloop.sh divide a whole run between machines."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.at = Path(folder.name).resolve()
+        (self.at / "antt").mkdir()
+        (self.at / "antt/tools").symlink_to(ANTT / "tools")
+        # Each function that has steps only says its name here, and Cargo and the tools say what they are asked.
+        text = (ANTT / "devloop.sh").read_text()
+        functions = re.findall(r"(?ms)^(\w+)\(\) \{\n(.*?)^\}\n", text)
+        self.long = [name for name, body in functions if re.search(r'^ *step "', body, re.MULTILINE)]
+        for name in self.long:
+            share = " ${SHARE:-all}" if name == "the_tests" else ""
+            text = re.sub(rf"(?ms)^{name}\(\) \{{\n.*?^\}}\n", lambda _, it=f'{name}() {{ step "{name}{share}"; }}\n': it, text)
+        (self.at / "antt/devloop.sh").write_text(text)
+        for name in ("cargo", "python3"):
+            program = self.at / "bin" / name
+            program.parent.mkdir(exist_ok=True)
+            program.write_text(f'#!/bin/sh\necho "{name} incremental=$CARGO_INCREMENTAL $*" >> "$SAID"\n')
+            program.chmod(0o755)
+
+    def run_it(self, *arguments):
+        """The steps of the run, and what it asked of Cargo and of the tools for the test programs."""
+        out, said = self.at / "out", self.at / "said"
+        shutil.rmtree(out, ignore_errors=True)
+        said.write_text("")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CARGO", "RUST", "DEVLOOP", "FMT_CHECK"))}
+        env.update(PATH=f"{self.at / 'bin'}:{env['PATH']}", DEVLOOP_TARGET_DIR=str(out), SAID=str(said), HANDED_SHA256="the-hash")
+        command = ["bash", self.at / "antt/devloop.sh", *arguments]
+        done = subprocess.run(command, cwd=self.at, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if done.returncode:
+            return done.returncode, done.stdout
+        rows = [line.split("\t") for line in (out / "times.tsv").read_text().splitlines()]
+        steps = [row[3] for row in rows if row[0] == "step" and not row[3].startswith(("build dirs: ", "(waits for the lane "))]
+        asked = [line for line in said.read_text().splitlines() if "times.py" not in line]
+        return Counter(steps), asked
+
+    def test_the_jobs_together_are_the_whole_run(self):
+        whole, asked = self.run_it()
+        self.assertEqual(len(self.long), 11)
+        self.assertEqual({name for name in whole if " " not in name}, {*self.long} - {"the_tests"})
+        self.assertEqual([it for it in asked if "incremental= " not in it], [])
+        [building] = [step for step in whole if "are built" in step]
+        together, handed = Counter(), []
+        for job in ("programs", "checks-1", "checks-2", "tests-1/3", "tests-2/3", "tests-3/3"):
+            steps, asked = self.run_it(f"--job={job}", *(["--handed=file"] if job[0] != "c" else []))
+            self.assertEqual([it for it in asked if "incremental=0 " not in it], [])
+            self.assertEqual(building in steps, job == "programs")
+            handed += [it.partition("handed.py ")[2] for it in asked if "handed.py" in it]
+            together += steps
+        out = self.at / "out"
+        self.assertEqual(handed, [f"pack {out} {self.at}/file"] + 3 * [f"take {out} {self.at}/file the-hash"])
+        for step in [step for step in together if "handed.py" in step]:
+            del together[step]
+        shares = {f"the_tests {part}/3": 1 for part in (1, 2, 3)}
+        self.assertEqual(together, whole - Counter(["the_tests all"]) + Counter(shares))
+
+    def test_the_parts_together_are_the_whole_run(self):
+        whole, _ = self.run_it()
+        for parts in (3, 4):
+            each = [self.run_it(f"--part={part}/{parts}")[0] for part in range(1, parts + 1)]
+            together = sum(each, Counter())
+            shares = {f"the_tests {part}/{parts - 1}": 1 for part in range(1, parts)}
+            building = {step: parts - 2 for step in whole if "are built" in step}  # besides the first's
+            self.assertEqual(together, whole - Counter(["the_tests all"]) + Counter(shares) + Counter(building))
+
+    def test_a_job_that_there_is_not_does_not_start(self):
+        for arguments in (
+            ["--job=checks-3"],
+            ["--job=programs"],
+            ["--job=tests-1/3"],
+            ["--job=checks-1", "--handed=file"],
+            ["--handed=file"],
+            ["--job=checks-1", "--job=checks-2"],
+            ["--job=checks-1", "--landing"],
+            ["--job=checks-1", "--part=1"],
+            ["--job=checks-1", "antt-elab"],
+        ):
+            with self.subTest(arguments):
+                self.assertEqual(self.run_it(*arguments)[0], 2)
 
 
 if __name__ == "__main__":

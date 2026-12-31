@@ -67,6 +67,7 @@ Paths are from AnTT's folder. What AnTT has today is in `docs/overview.md`.
 - `tools/par-tests/` — runs the workspace's test programs side by side for `devloop.sh`, which `cargo test` runs in a row
   (its header says what it does as cargo does and what otherwise).
   `long-tests.txt` there names the programs that run in pieces, by the names of their tests, and `starts.py` divides everything between machines.
+  `handed.py` there gives the programs that one machine built to others, which refuse those of any other commit.
   `times.py` there says at the end of each run of the gate which steps, builds, programs and single tests took the longest.
 - `tools/private-exposure/` — the gate's warn-only audit of private names (those without `pub`) that `pub` signatures mention
   (its docstring says why that matters and how it counts).
@@ -120,6 +121,7 @@ Paths are from AnTT's folder. What AnTT has today is in `docs/overview.md`.
 ./devloop.sh --landing --kernel   # the same, and the steps for a change to a kernel
 ./devloop.sh antt-terms   # one crate
 FMT_CHECK=1 ./devloop.sh   # check formatting instead of rewriting it (reviewers)
+./devloop.sh --job=checks-1   # one of the jobs in which GitHub runs the whole gate on several machines (../.github/workflows/antt.yml); the top of the script lists them
 tools/nesting-floor/floor.py BINARY 112000 --edge   # on a RELEASE build, which the gate does not make: how deep a nest of recursive calls it admits (a minute or two)
 tools/paste-back/paste_back.py --antt BINARY --tree . --out OUT_DIR signatures goals refusals   # not part of the gate: what antt prints, pasted back where it was printed (tools/paste-back/README.md; ten minutes at 12 jobs)
 tools/long-mismatches/long_mismatches.py --antt BINARY --whole-antt UNCAPPED --tree . --out OUT_DIR plant   # not part of the gate: long type mismatches, made by planted slips, and whether each refusal shows where its sides differ (tools/long-mismatches/README.md)
