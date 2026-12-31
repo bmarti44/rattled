@@ -22,12 +22,13 @@ on:
         type: string
         default: ""
     outputs:
-      needed:
-        description: true, if the gate ran
-        value: ${{ jobs.needed.outputs.needed }}
       main:
-        description: The commit of main that it compared with to know that
+        description: The commit of main that it compared with, to know whether it is needed
         value: ${{ jobs.needed.outputs.main }}
+      # A job that was skipped doesn't make the gate red, and what an earlier attempt kept would still be there.
+      ran:
+        description: true, if none of its jobs was skipped. One that failed makes the gate red
+        value: ${{ (inputs.machine || jobs.programs.outputs.ran && jobs.tests.outputs.ran) && jobs.checks.outputs.ran }}
 
 permissions:
   contents: read
@@ -64,6 +65,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
+      ran: ${{ steps.part.outputs.ran }}
       sha256: ${{ steps.packed.outputs.sha256 }}
     steps:
       - name: Get the commit
@@ -74,17 +76,18 @@ jobs:
       - run: tools/ci/make-room 40
 
       - name: Run this part of AnTT's own gate
+        id: part
         run: |
           (cd antt && rustup toolchain install)
           tools/ci/measure.py antt antt/devloop.sh --job=programs --handed="$RUNNER_TEMP/programs.tar.zst"
+          echo ran=true >> "$GITHUB_OUTPUT"
 
-      # The doc-tests run after the packing. If one fails, the test programs still run, and show what else is wrong.
+      # The doc-tests run after the packing. If one fails, the test programs still run, and show what else is wrong. Without
+      # the file this job is red, or the tests would be skipped as if there were none.
       - name: Say which programs these are
         id: packed
         if: ${{ !cancelled() }}
-        run: |
-          file=$RUNNER_TEMP/programs.tar.zst
-          [ ! -f "$file" ] || sha256sum "$file" | sed 's/^\([0-9a-f]*\).*/sha256=\1/' | tee -a "$GITHUB_OUTPUT"
+        run: sha256sum "$RUNNER_TEMP/programs.tar.zst" | sed 's/^\([0-9a-f]*\).*/sha256=\1/' | tee -a "$GITHUB_OUTPUT"
 
       - name: Hand them to the other machines
         if: ${{ !cancelled() && steps.packed.outputs.sha256 }}
@@ -121,6 +124,8 @@ jobs:
     if: ${{ needs.needed.outputs.needed }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
+    outputs:
+      ran: ${{ steps.part.outputs.ran }}
     strategy:
       fail-fast: false
       matrix:
@@ -135,10 +140,12 @@ jobs:
         run: tools/ci/make-room 40
 
       - name: Run this part of AnTT's own gate
+        id: part
         run: |
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
           (cd antt && rustup toolchain install)
           tools/ci/measure.py antt antt/devloop.sh ${{ matrix.part != 'all' && format('--job=checks-{0}', matrix.part) || '' }}
+          echo ran=true >> "$GITHUB_OUTPUT"
 
       - name: Keep what used the processors
         if: ${{ !cancelled() }}
@@ -174,6 +181,8 @@ jobs:
     if: ${{ !cancelled() && needs.programs.outputs.sha256 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    outputs:
+      ran: ${{ steps.part.outputs.ran }}
     strategy:
       fail-fast: false
       matrix:
@@ -193,6 +202,7 @@ jobs:
           path: ${{ runner.temp }}/handed
 
       - name: Run this part of AnTT's own gate
+        id: part
         env:
           HANDED_SHA256: ${{ needs.programs.outputs.sha256 }}
           SHARE: ${{ matrix.part }}/${{ strategy.job-total }}
@@ -200,6 +210,7 @@ jobs:
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
           (cd antt && rustup toolchain install)
           tools/ci/measure.py antt antt/devloop.sh --job="tests-$SHARE" --handed="$RUNNER_TEMP/handed/programs.tar.zst"
+          echo ran=true >> "$GITHUB_OUTPUT"
 
       - name: Keep what used the processors
         if: ${{ !cancelled() }}

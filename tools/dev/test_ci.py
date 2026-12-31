@@ -7,6 +7,7 @@ import fnmatch
 import gzip
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import diff  # noqa: E402
 import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
 import measure  # noqa: E402
+import merge  # noqa: E402
 import projects  # noqa: E402
 import proof_costs  # noqa: E402
 import second_reading  # noqa: E402
@@ -2277,8 +2279,8 @@ esac
         self.assertEqual(sorted(steps, key=last.index), steps)
         # The first step asks in each run. If it had a condition, the gate could be left out and nobody would notice.
         self.assertNotIn("\n        if: ", asks)
-        self.assertIn('run: tools/ci/antt-gate "$MAIN" "$SAID"\n', asks)
-        for name, output in (("MAIN", "main"), ("SAID", "needed")):
+        self.assertIn('run: tools/ci/antt-gate "$MAIN" "$RAN"\n', asks)
+        for name, output in (("MAIN", "main"), ("RAN", "ran")):
             self.assertIn(f"\n          {name}: ${{{{ needs.antt.outputs.{output} }}}}\n", asks)
         for step, does in (gets, "pattern: antt-gate-*\n"), (adds_up, 'par_tests.py account "${accounts[@]}"'):
             self.assertIn("\n        if: ${{ steps.gate.outputs.needed }}\n", step)
@@ -2288,18 +2290,54 @@ esac
         with tempfile.TemporaryDirectory() as at:
             (Path(at) / "antt").symlink_to(CI.parents[1] / "antt")
             for files, status in (
+                (None, 1),
                 ([], 1),
                 (["account.json"], 0),
                 (["1/account.json"], 0),
                 (["1/account.json", "2/account.json"], 1),
             ):
                 shutil.rmtree(Path(at, "gate"), ignore_errors=True)
-                Path(at, "gate").mkdir()
-                for file in files:
+                if files is not None:  # GitHub makes no folder if it finds nothing
+                    Path(at, "gate").mkdir()
+                for file in files or ():
                     Path(at, "gate", file).parent.mkdir(exist_ok=True)
                     Path(at, "gate", file).write_text(json.dumps(account))
                 done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, capture_output=True, text=True)
                 self.assertEqual(done.returncode, status, (files, done.stdout, done.stderr))
+
+    def test_antts_gate_has_run_only_if_none_of_its_jobs_was_skipped(self):
+        text = (CI.parents[1] / ".github/workflows/antt.yml").read_text(encoding="utf-8")
+        ran = re.search(r"\n      ran:\n        description: .*\n        value: \$\{\{ (.*) \}\}\n", text)[1]
+        self.assertEqual(re.findall(r"\bjobs\.(\w+)\.outputs\.ran\b", ran), ["programs", "tests", "checks"])
+        ran = re.sub(r"\bjobs\.(\w+)\.outputs\.ran\b", r"\1", ran).replace("inputs.", "")
+        ran = ran.replace("&&", "and").replace("||", "or")
+        names = ("machine", "programs", "checks", "tests")
+        cases = [dict(zip(names, case)) for case in itertools.product(("", "a-label"), *3 * [("", "true")])]
+        good = [tuple(case.values()) for case in cases if eval(ran, {}, case)]
+        self.assertLessEqual({eval(ran, {}, case) for case in cases}, {"", "true"})  # as tools/ci/antt-gate reads it
+        # A large machine runs all of it in the job `checks`.
+        large = [("a-label", programs, "true", tests) for programs in ("", "true") for tests in ("", "true")]
+        self.assertEqual(good, [("", "true", "true", "true"), *large])
+        # A job says so only after its part of the gate has passed.
+        parts = re.findall(r"        id: part\n(?:        env:\n(?: {10}.*\n)+)?        run: \|\n((?: {10}.*\n)+)", text)
+        self.assertEqual(len(parts), 3)
+        self.assertEqual(text.count("      ran: ${{ steps.part.outputs.ran }}\n"), 3)
+        self.assertEqual(text.count("ran=true"), 3)
+        for part in parts:
+            *_, gate, says = part.splitlines()
+            self.assertIn(" antt/devloop.sh ", gate)
+            self.assertEqual(says.strip(), 'echo ran=true >> "$GITHUB_OUTPUT"')
+        # Without the programs their job is red, so that the tests can't be skipped unseen.
+        script = text.partition("        id: packed\n")[2].partition("        run: ")[2].partition("\n\n")[0]
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "output"
+            env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": folder, "GITHUB_OUTPUT": str(output)}
+            command = ["bash", "-eo", "pipefail", "-c", script]
+            self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
+            self.assertEqual(output.read_text(), "")
+            Path(folder, "programs.tar.zst").write_bytes(b"programs")
+            self.assertEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
+            self.assertEqual(output.read_text(), f"sha256={hashlib.sha256(b'programs').hexdigest()}\n")
 
     def test_antts_gate_runs_if_what_it_reads_has_changed(self):
         """./dev merge moves main to a commit whose run still goes, and a job of it may start again after that. The last job
@@ -2350,9 +2388,9 @@ esac
                 (changed, later, "v1", "tag", True),
             ):
                 with self.subTest(main=main, head=head, name=name):
-                    ran = {"needed": "true" if needed else "", "main": main}
-                    self.assertEqual(ask(main, head, name=name, kind=kind), (0, ran))
-                    self.assertEqual(ask(main, head, main, ran["needed"], name=name, kind=kind), (0, ran))
+                    said = {"needed": "true" if needed else "", "main": main}
+                    self.assertEqual(ask(main, head, name=name, kind=kind), (0, said))
+                    self.assertEqual(ask(main, head, main, said["needed"], name=name, kind=kind), (0, said))
                     # The fault: the gate didn't run, whatever it had to.
                     status, _ = ask(main, head, main, "", name=name, kind=kind)
                     self.assertEqual(status, int(needed))
@@ -2363,7 +2401,7 @@ esac
             self.assertEqual(ask(first, changed, "", "true")[0], 1)
             self.assertEqual(ask(first, changed, changed, "")[0], 1)
             self.assertEqual(ask(first, changed, first)[0], 1)
-            # Each thing that it reads, and what it doesn't.
+            # Each thing that it reads, and what it doesn't. None of the first may reach main without a run of all tests.
             for file, needed in (
                 *((f"tools/ci/{name}", True) for name in ("antt-gate", "ledger.py", "make-room", "measure.py")),
                 (".github/workflows/antt.yml", True),
@@ -2376,6 +2414,7 @@ esac
                 with self.subTest(file):
                     git("checkout", "--quiet", "--detach", later)
                     self.assertEqual(ask(later, commit(file))[1]["needed"], "true" if needed else "")
+                    self.assertTrue(file.startswith(merge.TESTED) or not needed)
             for content in (text.replace(call, call.replace("inputs.machine", "''")), text.replace(call, "\n"), "jobs:\n"):
                 git("checkout", "--quiet", "--detach", later)
                 self.assertEqual(ask(later, commit(workflow, content))[1]["needed"], "true")

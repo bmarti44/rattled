@@ -28,7 +28,10 @@ import promises
 REPOSITORY = "bmarti44/rattled"
 # Upstream's folders, some of whose tests read documentation too, and what all tests run through. Nothing in them goes
 # in without all tests.
-TESTED = ("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/antt.yml", ".github/workflows/tests.yml")
+TESTED = (
+    *("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/antt.yml", ".github/workflows/tests.yml"),
+    *(".cargo/", "Cargo.toml"),  # Cargo would read them for AnTT too. There are none
+)
 # What a commit has to pass are jobs of these runs, which take the workflow's file from that commit. A check's name shows
 # nothing, since any job that may write checks can give any commit one of any name.
 TESTS = ".github/workflows/tests.yml"

@@ -473,10 +473,8 @@ class Workflow(unittest.TestCase):
         head, _, its_jobs = gate.partition("\njobs:\n")
         its_jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", its_jobs))
         self.assertEqual(set(its_jobs), {"needed", "programs", "checks", "tests"})
-        for output, value in re.findall(
-            r"(?m)^      (\w+):\n        description: .*\n        value: \$\{\{ jobs\.(.*) \}\}$", head
-        ):
-            self.assertEqual(value, f"needed.outputs.{output}")
+        self.assertIn("        value: ${{ jobs.needed.outputs.main }}\n", head)
+        self.assertLessEqual({*re.findall(r"\bjobs\.(\w+)\.", head)}, set(its_jobs))
         for known, name, job in ((it, *pair) for it in (jobs, its_jobs) for pair in it.items()):
             for step in re.findall(r"steps\.([a-z_-]+)\.", job):
                 self.assertEqual(job.count(f"\n        id: {step}\n"), 1, f"{name}: {step}")
