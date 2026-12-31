@@ -716,7 +716,7 @@ class Compare(Case):
     def test_a_maker_that_refuses_what_the_other_one_proved(self):
         self.reports[2] |= {"made": {}, "unended": {STEP: [KEY]}, "whole": False}
         self.refused(f"part 2 began {STEP} and didn't end it, but it was proved with the same key {KEY}", notice=True)
-        self.assertIn(STEP, Path(f"{library.STOP}.txt").read_text())
+        self.assertRegex(Path(f"{library.STOP}.txt").read_text(), f"began {STEP} .* key {KEY}\n")
         Path(f"{library.STOP}.txt").unlink()
         # Nor does it matter whether the first maker's report got lost, if any part took the step.
         del self.reports[1]

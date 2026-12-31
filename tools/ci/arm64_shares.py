@@ -191,8 +191,8 @@ def compare(folder):
     for name, data in reports.items():
         # The other job proved what it offered, also if its own report got lost.
         for step, keys in data["unended"].items():
-            if isinstance(data.get("offered"), dict) and data["offered"].get(step) in keys:
-                shares.disagree(f"{name} was offered {step}, but began it and didn't end it")
+            if isinstance(data.get("offered"), dict) and (key := data["offered"].get(step)) in keys:
+                shares.disagree(f"{name} was offered {step} with the key {key}, but began it and didn't end it")
     errors += [f"no report of {name}" for name in JOBS if name not in reports]
     took = 0
     for name, data in reports.items():

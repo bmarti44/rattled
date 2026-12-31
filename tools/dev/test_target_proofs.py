@@ -634,7 +634,7 @@ class TargetProofs(unittest.TestCase):
         # An older version of it was refused as well. That one has no earlier answer, and doesn't hide this one.
         self.begin("0" * 60 + "beef.tar")
         self.unended(first)
-        self.assertIn(first[:-4], self.notice.read_text())
+        self.assertRegex(self.notice.read_text(), f"^compiler/.*/crate.theorem began with the key {first[:-4]} and didn't end")
         self.assertEqual(self.offered(), [True] * 3)
         self.assertEqual(self.offered(stop=self.notice), [False] * 3)
 
