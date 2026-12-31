@@ -2762,13 +2762,23 @@ esac
         asked = {name: re.findall(r"tools/ci/measure\.py antt antt/devloop\.sh (.*)", job) for name, job in jobs.items()}
         # AnTT's own test holds that programs, checks-1, checks-2 and all shares are together the whole run.
         checks = "${{ matrix.part != 'all' && format('--job=checks-{0}', matrix.part) || '' }}"
-        packed = '--handed="$RUNNER_TEMP/programs.tar.zst"', '--handed="$RUNNER_TEMP/handed/programs.tar.zst"'
-        expected = [], [f"--job=programs {packed[0]}"], [checks], [f'--job="tests-$SHARE" {packed[1]}']
+        packed = '--handed="$RUNNER_TEMP/handed"'
+        expected = [], [f"--job=programs/3 {packed}"], [checks], [f'--job="tests-$SHARE" {packed}']
         self.assertEqual([*asked.values()], [*expected])
         self.assertIn("""\n        part: ${{ fromJSON(inputs.machine && '["all"]' || '[1, 2]') }}\n""", jobs["checks"])
         self.assertIn("\n        part: [1, 2, 3]\n", jobs["tests"])
         self.assertIn("\n          SHARE: ${{ matrix.part }}/${{ strategy.job-total }}\n", jobs["tests"])
         self.assertEqual([len(re.findall(r"\n        part: ", job)) for job in jobs.values()], [0, 0, 1, 1])
+        # Each gets the file of its own share, and its own SHA-256. That is the first of the list for the first of them.
+        handed = re.findall(
+            r"\n          name: antt-programs-(\d)\n          path: .*/handed/(\d)-of-3\.tar\.zst\n", jobs["programs"]
+        )
+        self.assertEqual(handed, [("1", "1"), ("2", "2"), ("3", "3")])
+        self.assertIn("\n          sha256sum 1-of-3.tar.zst 2-of-3.tar.zst 3-of-3.tar.zst | ", jobs["programs"])
+        self.assertIn(
+            "\n          name: antt-programs-${{ matrix.part }}\n          path: ${{ runner.temp }}/handed\n", jobs["tests"]
+        )
+        self.assertIn("HANDED_SHA256: ${{ fromJSON(needs.programs.outputs.sha256)[strategy.job-index] }}\n", jobs["tests"])
 
     def test_antts_gate_has_run_only_if_none_of_its_jobs_was_skipped(self):
         text = (CI.parents[1] / ".github/workflows/antt.yml").read_text(encoding="utf-8")
@@ -2821,17 +2831,22 @@ esac
                     self.assertRegex((at / "asked").read_text(), r"\nantt antt/devloop\.sh( --job=.*)?\n\Z")
                     self.assertEqual(done.returncode == 0, passes)
                     self.assertEqual(output.read_text() if output.exists() else "", says if passes else "")
-        # Without the programs their job is red, so that the tests can't be skipped unseen.
-        script = text.partition("        id: packed\n")[2].partition("        run: ")[2].partition("\n\n")[0]
+        # Without the programs of each share their job is red, so that the tests can't be skipped unseen.
+        script = text.partition("        id: packed\n")[2].partition("        run: |\n")[2].partition("\n\n")[0]
+        script = textwrap.dedent(script)
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "output"
             env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": folder, "GITHUB_OUTPUT": str(output)}
             command = ["bash", "-eo", "pipefail", "-c", script]
-            self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
-            self.assertEqual(output.read_text(), "")
-            Path(folder, "programs.tar.zst").write_bytes(b"programs")
+            files = [Path(folder, "handed", f"{k}-of-3.tar.zst") for k in (1, 2, 3)]
+            for number in range(3):
+                self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
+                self.assertFalse(output.exists() and output.read_text())
+                files[number].parent.mkdir(exist_ok=True)
+                files[number].write_bytes(f"programs {number}".encode())
             self.assertEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
-            self.assertEqual(output.read_text(), f"sha256={hashlib.sha256(b'programs').hexdigest()}\n")
+            name, _, sums = output.read_text().partition("=")
+            self.assertEqual((name, json.loads(sums)), ("sha256", [hashlib.sha256(it.read_bytes()).hexdigest() for it in files]))
 
     def test_antts_gate_runs_if_what_it_reads_has_changed(self):
         """./dev merge moves main to a commit whose run still goes, and a job of it may start again after that. The last job
@@ -3015,7 +3030,7 @@ esac
                 self.assertTrue(taken and taken <= set(allowed), f"{workflow} takes {taken} by {one} in {pattern}")
         # tests.yml calls one too, whose files have names that none of its own begins like.
         own = (folder / "tests.yml").read_text(encoding="utf-8")
-        self.assertEqual(set(said("antt.yml", "download", "name|pattern")), {"antt-programs"})
+        self.assertEqual(set(said("antt.yml", "download", "name|pattern")), {"antt-programs-0"})  # for the 0, see said()
         self.assertEqual([name for name in said("antt.yml", "upload", "name") if not re.match("(costs-)?antt-", name)], [])
         self.assertEqual(re.findall(r"\n          name: (?:costs-)?antt-.*", own), [])
 
