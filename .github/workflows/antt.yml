@@ -1,0 +1,223 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# AnTT's own gate, antt/devloop.sh, on up to three machines at a time. tests.yml calls it in each run of all tests, and its last
+# job fails if this had to run and didn't (tools/ci/antt-gate). It stands by itself so that a change to tests.yml, which nothing
+# here reads, doesn't start it.
+#
+# First one machine builds the test programs, while two others do all that needs none of them: the checks of the sources, clippy,
+# the release profile, the recursion audit and the audit builds. Then three machines share the test programs. They get them from
+# the first, and refuse any but those of this run and this commit (antt/tools/par-tests/handed.py). Each writes which tests it
+# was given, and the last job of tests.yml adds that up. So each program and each test runs on just one of them.
+#
+# With `machine` all of it runs at once on that large machine, in the job `checks (all)`.
+
+name: AnTT's gate
+
+on:
+  workflow_call:
+    inputs:
+      machine:
+        description: The label of a large machine of our own, if not GitHub's
+        type: string
+        default: ""
+    outputs:
+      needed:
+        description: true, if the gate ran
+        value: ${{ jobs.needed.outputs.needed }}
+      main:
+        description: The commit of main that it compared with to know that
+        value: ${{ jobs.needed.outputs.main }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  FMT_CHECK: 1 # so a file with another format fails, instead of being changed here
+
+jobs:
+  # Once for all, since main may move before the others start.
+  needed:
+    runs-on: ubuntu-24.04 # also if there is a machine
+    timeout-minutes: 10
+    outputs:
+      needed: ${{ steps.gate.outputs.needed }}
+      main: ${{ steps.gate.outputs.main }}
+    steps:
+      - name: Get the commit and main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: See whether the gate's outcome can differ from main's
+        id: gate
+        run: tools/ci/antt-gate | tee -a "$GITHUB_STEP_SUMMARY"
+
+  programs:
+    needs: needed
+    if: ${{ needs.needed.outputs.needed && !inputs.machine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      sha256: ${{ steps.packed.outputs.sha256 }}
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 40
+
+      - name: Run this part of AnTT's own gate
+        run: |
+          (cd antt && rustup toolchain install)
+          tools/ci/measure.py antt antt/devloop.sh --job=programs --handed="$RUNNER_TEMP/programs.tar.zst"
+
+      # The doc-tests run after the packing. If one fails, the test programs still run, and show what else is wrong.
+      - name: Say which programs these are
+        id: packed
+        if: ${{ !cancelled() }}
+        run: |
+          file=$RUNNER_TEMP/programs.tar.zst
+          [ ! -f "$file" ] || sha256sum "$file" | sed 's/^\([0-9a-f]*\).*/sha256=\1/' | tee -a "$GITHUB_OUTPUT"
+
+      - name: Hand them to the other machines
+        if: ${{ !cancelled() && steps.packed.outputs.sha256 }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-programs
+          path: ${{ runner.temp }}/programs.tar.zst
+          compression-level: 0
+          retention-days: 3 # for a job that is started again
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Keep what used the processors
+        if: ${{ !cancelled() }}
+        continue-on-error: true # it is only for the report of what cost the most
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-antt-programs
+          path: costs-antt.json.gz
+          overwrite: true
+
+      # The end of the gate's log names what took longest. This has each step and each crate that was built.
+      - name: Keep where the time went
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-times-programs
+          path: ~/.cache/antt-devloop/*/times.tsv
+          overwrite: true
+          retention-days: 30
+
+  checks:
+    needs: needed
+    if: ${{ needs.needed.outputs.needed }}
+    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.machine && '["all"]' || '[1, 2]') }}
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: ${{ !inputs.machine }}
+        run: tools/ci/make-room 40
+
+      - name: Run this part of AnTT's own gate
+        run: |
+          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
+          (cd antt && rustup toolchain install)
+          tools/ci/measure.py antt antt/devloop.sh ${{ matrix.part != 'all' && format('--job=checks-{0}', matrix.part) || '' }}
+
+      - name: Keep what used the processors
+        if: ${{ !cancelled() }}
+        continue-on-error: true # it is only for the report of what cost the most
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-antt-checks-${{ matrix.part }}
+          path: costs-antt.json.gz
+          overwrite: true
+
+      - name: Keep where the time went
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-times-checks-${{ matrix.part }}
+          path: ~/.cache/antt-devloop/*/times.tsv
+          overwrite: true
+          retention-days: 30
+
+      # Only a large machine runs the tests here.
+      - name: Keep the account of the tests that it was given
+        if: ${{ !cancelled() && inputs.machine }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-gate-all
+          path: ~/.cache/antt-devloop/*/account.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  tests:
+    needs: [programs, checks] # the checks only so that no more than three machines are in use
+    if: ${{ !cancelled() && needs.programs.outputs.sha256 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 40
+
+      - name: Get the test programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: antt-programs
+          path: ${{ runner.temp }}/handed
+
+      - name: Run this part of AnTT's own gate
+        env:
+          HANDED_SHA256: ${{ needs.programs.outputs.sha256 }}
+          SHARE: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: |
+          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
+          (cd antt && rustup toolchain install)
+          tools/ci/measure.py antt antt/devloop.sh --job="tests-$SHARE" --handed="$RUNNER_TEMP/handed/programs.tar.zst"
+
+      - name: Keep what used the processors
+        if: ${{ !cancelled() }}
+        continue-on-error: true # it is only for the report of what cost the most
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-antt-tests-${{ matrix.part }}
+          path: costs-antt.json.gz
+          overwrite: true
+
+      # times.tsv has each test program and each single test. The last job of tests.yml adds up the accounts.
+      - name: Keep where the time went, and the account of the tests that it was given
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-gate-${{ matrix.part }}
+          path: |
+            ~/.cache/antt-devloop/*/times.tsv
+            ~/.cache/antt-devloop/*/account.json
+          overwrite: true
+          retention-days: 30

@@ -40,7 +40,8 @@ JOBS = (  # an artifact's name, and GitHub's for the job that kept it
     (r"part-(\w+)", r"test (\1)"),
     (r"first", r"test (1)"),  # what a merge waits for, on the large machine
     (r"arm64-(.+)-(\w+)", r"arm64 (\1, \2 loads)"),
-    (r"costs-antt-(\w+)", r"antt (\1)"),
+    (r"costs-antt-([a-z]+)-(\w+)", r"antt / \1 (\2)"),
+    (r"costs-antt-([a-z]+)", r"antt / \1"),
     (r"costs-(.+)", r"\1"),
 )
 ON_GITHUB = 4  # processors, for a run without ledgers

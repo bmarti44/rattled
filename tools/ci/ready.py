@@ -48,7 +48,12 @@ REPOSITORY = "bmarti44/rattled"
 NIGHTS = 30
 LOAD = 300  # minutes
 KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and nothing here reads it.
-GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
+GATE = "Run this part of AnTT's own gate"  # a step in each of these jobs of antt.yml, which tests.yml calls
+GATES = {
+    "antt / programs",
+    *(f"antt / {job} ({part})" for job, parts in (("checks", 2), ("tests", 3)) for part in range(1, parts + 1)),
+}
+GATE_AT_ONCE = {"antt / checks (all)"}  # on a large machine
 # The steps of tests.yml which it skips if it took a compiler, or an AnTT, that an earlier run finished.
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
 LOOKUP = "Look for library proofs from a full run of a commit in main"
@@ -223,7 +228,9 @@ class Run:
                 for step in job.get("steps", ())
                 if step["name"] in (LOOKUP, SHARED, SHARING, COMPILER_PROOFS, TARGET_PROOFS, GATE, *KEEPS)
             ]
-        self.gate = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == GATE]
+        self.gate = {
+            job["name"] for job in jobs for step in job.get("steps", ()) if (step["name"], step["conclusion"]) == (GATE, "success")
+        }
         kept = {step["name"]: step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] in KEEPS}
         if self.file == "tests.yml" and kept != dict.fromkeys(KEEPS, "success"):
             how = "started with a compiler or an AnTT that an earlier run finished"
@@ -782,7 +789,7 @@ class Report:
     def row_5(self, row):
         self.count(row, "tests on x86-64 Linux", self.tests(row), "")
         if run := self.run(row, "tests.yml"):
-            row.needs(run.gate and {*run.gate} == {"success"}, f"{run.name} left out AnTT's own tests")
+            row.needs(run.gate in (GATES, GATE_AT_ONCE), f"{run.name} left out some of AnTT's own tests, or all")
         self.count(row, "tests on ARM64 Linux", self.on_arm(row), "")
         if found := self.on_mac(row):
             row.facts.append(f"{len(found)} tests that run a program on macOS passed")

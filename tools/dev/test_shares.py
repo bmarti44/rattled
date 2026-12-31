@@ -469,11 +469,22 @@ class Workflow(unittest.TestCase):
         )
         self.assertLessEqual({"compiler", "test", "all-tests"}, set(jobs))
         self.assertEqual(jobs["all-tests"].count("needs.compiler.outputs.sharing"), 3)
-        for name, job in jobs.items():
+        gate = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
+        head, _, its_jobs = gate.partition("\njobs:\n")
+        its_jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", its_jobs))
+        self.assertEqual(set(its_jobs), {"needed", "programs", "checks", "tests"})
+        for output, value in re.findall(
+            r"(?m)^      (\w+):\n        description: .*\n        value: \$\{\{ jobs\.(.*) \}\}$", head
+        ):
+            self.assertEqual(value, f"needed.outputs.{output}")
+        for known, name, job in ((it, *pair) for it in (jobs, its_jobs) for pair in it.items()):
             for step in re.findall(r"steps\.([a-z_-]+)\.", job):
                 self.assertEqual(job.count(f"\n        id: {step}\n"), 1, f"{name}: {step}")
             for other, output in re.findall(r"needs\.([a-z-]+)\.outputs\.(\w+)", job):
-                self.assertRegex(jobs[other].partition("    steps:\n")[0], rf"(?m)^      {output}: ", f"{name}: {other}.{output}")
+                calls = "    uses: ./.github/workflows/antt.yml\n" in known[other]
+                outputs = head.partition("    outputs:\n")[2] if calls else known[other].partition("    steps:\n")[0]
+                self.assertRegex(outputs, rf"(?m)^      {output}:( |$)", f"{name}: {other}.{output}")
+                self.assertRegex(job, rf"(?m)^    needs: .*\b{other}\b", f"{name} reads {other}")
         kept = self.step(self.parts, "Keep the results")
         for name in ("results-N-of-*.json", "part-N.json", "library-N.json", "steps-N.json", "prove-N.json"):
             self.assertIn(f"            {name.replace('N', '${{ matrix.part }}')}\n", kept)
