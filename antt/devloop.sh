@@ -470,11 +470,11 @@ fi
 if [[ -z "$LANDING" && ( -z "$CRATE" || "$CRATE" == antt-judge ) ]]; then
   AUDITS+=(the_judges_builds)
 fi
-# (halves of about the same length, the first beside the other steps)
+# (the first has just one of them, since it has the other steps too: the test programs wait for the longer of the two jobs)
 case "$JOB${PART:+part}" in
   "") ;;
-  checks-1) AUDITS=(audit_of_the_read_back the_judges_builds) ;;
-  checks-2) AUDITS=(audit_of_comparisons the_second_reading) ;;
+  checks-1) AUDITS=(audit_of_the_read_back) ;;
+  checks-2) AUDITS=(audit_of_comparisons the_second_reading the_judges_builds) ;;
   *) [[ "$PART" == "$PARTS" ]] || AUDITS=() ;;
 esac
 for l in "${AUDITS[@]}"; do lane "$l" "$l"; done
