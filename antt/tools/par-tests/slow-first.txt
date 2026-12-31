@@ -1,57 +1,60 @@
 # The slowest test programs: seconds of processor time, how many processors the program can keep busy, and its name. A program that
 # long-tests.txt names has here the seconds of the tests that it doesn't name.
 # par_tests.py starts first what takes longest by the clock, and gives each share of --share about as much to do. The figures are from
-# run 52962787055 on GitHub's Linux machines with 4 processors. Half of them were measured with an optimized build, and are
-# scaled by the ratio of the other half. A Mac takes other times, so there the shares differ more.
+# run 52988948786 on GitHub's Linux machines with 4 processors. GitHub gives each job one of several types, and some need more seconds for
+# the same work. The figures are those of a Xeon 6975P-C, and an EPYC 9V45 needs about as many. The third machine was a Xeon 8573C, whose
+# seconds are divided by 1.42: so many more it needed for programs that a 6975P-C had run before. A Mac takes other times, so there the
+# shares differ more.
 # The list only orders and divides the work. A program that takes over a third of the whole run and is missing here costs time
 # and nothing else, and the tool names it at the end of its run. A name that no program has any more does nothing.
-# To correct it, take the lines `program` in the artifacts antt-gate-K of a run of Tests: their third column is processor time.
-5730 4 antt-elab:antt_elab (unit tests)
-650 4 antt:schedule_oracle
-561 4 antt:library_session_oracle
-449 4 antt:printed_types_read_back
-440 4 antt-elab:beneath
-400 4 antt:coverage_second_reading
-360 1 antt:walks_oracle
-302 4 antt:time_follows_steps
-260 1 antt:parallel_oracle
-245 4 antt:grind
-182 2 antt:descent_second_reading
-178 1 antt:fixture_gate
-120 1 antt:one_session_oracle
-120 4 antt:small_texts
-103 4 antt:cli_dir_cache
-92 4 antt-elab:fmt_properties
-92 4 antt:fillings_oracle
-91 1 antt:surface_steps_oracle
-90 2 antt-core:antt_core_alone
-88 4 antt:cli_whole_file_edits
-83 4 antt:cli_out_of_room
-80 2 antt:deep_recursion
+# To correct it, take the lines `program` in the artifacts antt-gate-K of a run of Tests: their third column is processor time. The job's
+# log names its processor.
+3859 4 antt-elab:antt_elab (unit tests)
+633 4 antt:schedule_oracle
+572 4 antt:library_session_oracle
+449 1 antt:walks_oracle
+448 4 antt:printed_types_read_back
+432 4 antt-elab:beneath
+397 4 antt:coverage_second_reading
+335 4 antt:time_follows_steps
+221 2 antt:descent_second_reading
+220 4 antt:grind
+190 1 antt:fixture_gate
+179 1 antt:parallel_oracle
+155 1 antt:one_session_oracle
+133 1 antt:surface_steps_oracle
+117 2 antt:small_texts
+105 4 antt-elab:fmt_properties
+99 4 antt:cli_whole_file_edits
+99 2 antt:deep_recursion
+92 2 antt:fillings_oracle
+91 4 antt:cli_dir_cache
+78 2 antt-core:antt_core_alone
+69 4 antt:cli_out_of_room
 65 2 antt:omega
-57 2 antt:cli_feature_edits
-52 4 antt:calls_table
-46 4 antt:cli_native_flag
-46 4 antt:project_gate
-45 4 antt-native:nat_second_oracle
+61 1 antt:cli_feature_edits
+50 4 antt:calls_table
+45 4 antt:cli_native_flag
 45 4 antt-text:antt_text (unit tests)
 43 4 antt:matches_terms
+43 4 antt-native:nat_second_oracle
 41 2 antt:cli_cache_on_trust
+40 4 antt:project_gate
 37 2 antt:unused_oracle
-36 2 antt:cli_address_space_limit
 36 4 antt:unifier_rules
+35 2 antt:long_runs_are_read_whole
 34 2 antt:search_omega
-33 2 antt:artifact_identity_oracle
-32 1 antt:cli_header_alone
-31 1 antt:cli_fmt_deep_nest
-29 2 antt:long_runs_are_read_whole
-26 2 antt-elab:no_universe_as_a_term
-26 4 antt-text:antt_text_doors
+31 1 antt:cli_header_alone
+30 2 antt:cli_address_space_limit
+29 2 antt-elab:no_universe_as_a_term
+29 2 antt:artifact_identity_oracle
+26 4 antt:incremental_oracle
+26 2 antt:cli_interface
 26 4 antt:cli_a_call_breaks_off
-25 4 antt:formats_alone
-24 4 antt:incremental_oracle
-23 4 antt:cli_process_memory
-22 2 antt:cli_progress
-22 2 antt:incr_reuse_precision
-21 4 antt-text:a_scratch_id_is_issued_once
-21 1 antt:cli_interface
+24 2 antt:incr_reuse_precision
+23 2 antt:cli_progress
+22 4 antt:formats_alone
+22 4 antt-text:antt_text_doors
+22 4 antt:cli_process_memory
+21 2 antt:cli_fmt_deep_nest
+20 4 antt-text:a_scratch_id_is_issued_once
