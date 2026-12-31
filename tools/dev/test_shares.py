@@ -105,7 +105,7 @@ class Plan(unittest.TestCase):
         """The contracts below a share count too, which the table doesn't say. So the theorems alone are less even."""
         costs = shares.costs()
         loads = [sum(costs[label] for label in labels) for labels in shares.plan(shares.table(), 17).values() if labels]
-        self.assertLess(max(loads), max(1.5 * sum(loads) / len(loads), 1.01 * max(costs.values())))
+        self.assertLess(max(loads), max(1.3 * sum(loads) / len(loads), 1.01 * max(costs.values())))
 
 
 class Allowed(Case):
@@ -134,6 +134,7 @@ class Prove(Case):
     def test_what_bazel_ended_with_is_kept_for_the_report(self):
         self.assertEqual(self.prove(0), {"labels": [CRATE], "status": 0})
         self.assertIn("--define=checked=run", self.command)
+        self.assertEqual(self.command[-2:], ["--output_groups=crate_theorem", CRATE])
         self.assertEqual(self.prove(1), {"labels": [CRATE], "status": 1})
         self.assertIn("This job will be red", self.said.getvalue())
 
@@ -149,7 +150,8 @@ class Prove(Case):
             with mock.patch.object(shares.subprocess, "run", return_value=mock.Mock(returncode=status)) as ran:
                 shares.prove(str(part), "17")
             command = ran.call_args.args[0]
-            self.assertEqual(command[-3:], shares.EARLY[part])
+            names = ("large_code_test", "large_code.baseline_test", "large_code_optimized_test")
+            self.assertEqual(command[-3:], [f"//tests/config:{name}" for name in names])
             self.assertIn(shares.MODE, command)
             self.assertFalse([word for word in command if word.startswith("--output_groups")])
             self.assertEqual(json.loads(Path(f"share-{part}.json").read_text()), {"labels": [], "status": status})
@@ -325,17 +327,24 @@ class Take(Case):
         self.assertTrue((self.rattle / shares.TAKEN / STEP / f"{KEY}.tar").is_file())
 
     def test_a_branch_of_a_select_that_no_part_asks_for_is_no_need(self):
-        graph = {"//t:t_test": ["//a:made", "//t:data", shares.BEFORE_PROOFS], "//a:a": [CRATE], shares.BEFORE_PROOFS: ["//b:b"]}
-        table = {CRATE: 1, "//b:b": 1, "//c:c": 1}
-        lines = [{"type": "RULE", "rule": {"name": name, "ruleInput": inputs}} for name, inputs in (graph | {CRATE: []}).items()]
+        graph = {
+            "//t:t_test": ["//a:made", "//t:data", shares.BEFORE_PROOFS],
+            "//a:a": [CRATE, "//d:d"],
+            shares.BEFORE_PROOFS: ["//b:b"],
+        }
+        groups = [{CRATE: 1, "//b:b": 1}, {"//c:c": 1, "//d:d": 1}]
+        lines = [
+            {"type": "RULE", "rule": {"name": name, "ruleInput": inputs}}
+            for name, inputs in (graph | {CRATE: [], "//d:d": []}).items()
+        ]
         lines.insert(0, {"type": "SOURCE_FILE", "sourceFile": {"name": "//t:data"}})
         lines.insert(2, {"type": "GENERATED_FILE", "generatedFile": {"name": "//a:made", "generatingRule": "//a:a"}})
         with (
             mock.patch.object(shares.tests, "query", return_value=[*map(json.dumps, lines)]),
             mock.patch.object(shares.tests, "labels_of", return_value=["//t:t_test"]),
-            mock.patch.object(shares, "table", return_value=[table]),
+            mock.patch.object(shares, "table", return_value=groups),
         ):
-            self.assertEqual(shares.needed(1, 17), {CRATE})
+            self.assertEqual(shares.needed(1, 17), {CRATE, "//d:d"})
 
     def test_who_may_still_hand_something_over(self):
         def job(name, status="in_progress", handed="queued"):

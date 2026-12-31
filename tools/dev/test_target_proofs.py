@@ -671,7 +671,7 @@ class TargetProofs(unittest.TestCase):
         lookup, test = parts.split("      - name: Test\n", 1)
         lookup = lookup.split("id: theorems", 1)[1]
         self.assertIn("!inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch'", lookup)
-        self.assertIn("github.ref_name != 'main' && contains(fromJSON('[1,2,3,12]'), matrix.part)", lookup)
+        self.assertIn("github.ref_name != 'main' && contains(fromJSON('[1,2,3,13]'), matrix.part)", lookup)
         self.assertIn("tools/ci/proof-lookup 7m python3 tools/ci/target_proofs.py get x86_64 compiler", lookup)
         self.assertIn("steps.theorems.outcome == 'success' && steps.theorems.outputs.checked", test)
         self.assertIn('if [ "$THEOREMS" = compiler ]; then', test)

@@ -476,13 +476,13 @@ jobs:
           LIBRARY: ${{ needs.compiler.outputs.library }}
         run: tools/ci/proof-lookup 5m python3 tools/ci/shared_library.py get || test "$?" = 124
 
-      # Parts 1 to 3 prove whole compilers, and 12 many of their crates. When no part shares, 5, 6 and 8 need many too, but
+      # Parts 1 to 3 prove whole compilers, and 13 many of their crates. When no part shares, 5, 6 and 8 need many too, but
       # they make their own. On a miss only part 2 prepares a new copy.
       - name: Look for compiler theorems from a full run that reached main
         id: theorems
         if: >-
           ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch'
-              && github.ref_name != 'main' && contains(fromJSON('[1,2,3,12]'), matrix.part)
+              && github.ref_name != 'main' && contains(fromJSON('[1,2,3,13]'), matrix.part)
               && !env.SHARING }}
         env:
           GH_TOKEN: ${{ github.token }}
