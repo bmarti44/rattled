@@ -8,17 +8,22 @@
 # case the last line has the compiler's SHA-256.
 #
 # What Cargo builds, the proof checker and the image that has it for the linker, takes 20 minutes and all else about 2.
-# So both are published with each compiler, and serve again as long as nothing that they are made of has changed.
+# So both are published with each compiler, and serve again as long as nothing has changed that could count for them.
 #
 # A trial also takes what an earlier run of ours built from the same sources, the compiler or those two. Nothing goes into
 # main for a trial. AnTT as Bazel builds it for the tests isn't among these (kept_antt.py).
+#
+# A trial and `finished` take an image if just what rattle/bootstrap/image/sources lists is the same. All others make it
+# again if anything near that has changed (`compiler-inputs wide`): this script, or a file of AnTT's that the list may lack.
 #
 # The run of all tests that has to pass for main calls this with `finished`. That takes the finished compiler of an earlier
 # run if there is one, and nothing else, and doesn't run it. Another job makes the compiler again without `finished`, and the
 # run passes only if both have the same SHA-256. The bytes depend on the published compiler that built it, whose name is in
 # rattle/build/built-with, so that job names it as LAST. For both jobs it has to be one of the last two published, since an
-# older one may have a fault that has been mended. With `compare` that second job starts the image early if it can,
-# checking all the generated sources with the proof checker built from this checkout before it uses the image.
+# older one may have a fault that has been mended. If there is no finished compiler, the first job looks for the image of an
+# earlier run. It takes that too only as bytes, and never the proof checker beside it, which would run here. With `compare`
+# the second job starts the image early if it can, checking all the generated sources with the proof checker built from
+# this checkout before it uses the image. Its image has to be the kept one if the list says that they are the same.
 
 # shellcheck disable=SC2154 # steps.sh sets image and musl
 
@@ -60,6 +65,16 @@ finished() {
   recent "$with" && touch build/taken
 }
 
+# earlier_image: takes the image that an earlier run made from just this, with what that was, and nothing else of that run.
+earlier_image() {
+  local files=(image inputs wide antt.shims rattle.imports)
+  rm -rf build/earlier
+  mkdir build/earlier
+  "$tools/earlier.py" "parts-$(< build/inputs)" build/earlier "${files[@]}" || return
+  rm -rf build/kept
+  mv build/earlier build/kept
+}
+
 # The checksum is uploaded last, so a compiler that has one is complete.
 published=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
   --jq '.assets | sort_by(.createdAt)[].name | select(endswith(".sha256")) | rtrimstr(".sha256")')
@@ -84,6 +99,7 @@ echo "$last" > build/built-with
 echo "Building $wanted with $last"
 fetch "$last" build/last
 "$tools/compiler-inputs" image > build/inputs
+"$tools/compiler-inputs" wide > build/wide
 if ! earlier "parts-$(< build/inputs)" build/kept && download "$last.kept.tar.zst"; then
   tar -C build/kept --zstd -xf "build/published/$last.kept.tar.zst"
 fi
@@ -117,13 +133,32 @@ cargo_builds_antt() {
   fresh_antt=yes
 }
 
-# The image for the two files that a compiler has just written to build/stage2. Cargo builds it, unless what is kept
-# was made from the same.
+# Whether what is kept was made from the files on the list, and from the two that a compiler has just written to build/stage2.
+same_sources() {
+  same build/inputs && same build/stage2/antt.shims && same build/stage2/rattle.imports
+}
+
+# Whether the kept image serves here.
+image_serves() {
+  same_sources && { [ "$mode" = trial ] || [ "$mode" = finished ] || same build/wide; }
+}
+
+# Fails if a comparison has made another image than the kept one, although the list says that they are the same.
+require_same_image() {
+  if [ "$mode" = compare ] && same_sources && ! same "$image"; then
+    echo "error: the image isn't the one that $last has, though all of rattle/bootstrap/image/sources is the same." \
+      "Either that list lacks a file, or something else than rattle/bootstrap/image.sh now says how to build the image" >&2
+    exit 1
+  fi
+}
+
+# The image for the two files that stage 2 has written. Cargo builds it, unless a kept one serves.
 make_image() {
-  if ! { same build/inputs && same build/stage2/antt.shims && same build/stage2/rattle.imports; }; then
+  if ! image_serves && ! { [ "$mode" = finished ] && earlier_image && image_serves; }; then
     cargo_builds_antt
     build_image
-    cp build/inputs build/stage2/{antt.shims,rattle.imports} build/cargo/release/antt "$image" build/kept
+    require_same_image
+    cp build/{inputs,wide} build/stage2/{antt.shims,rattle.imports} build/cargo/release/antt "$image" build/kept
   fi
   install -D build/kept/image "$image"
 }
@@ -199,7 +234,7 @@ stop_comparison() {
 }
 
 ready=
-if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
+if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/wide; then
   early=$(mktemp -d build/compare.XXXXXXXX)
   checking='' building='' interrupted=''
   trap stop_comparison EXIT
@@ -225,6 +260,7 @@ if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/inputs; then
     fresh_antt=yes
     if wait "$building" && diff -r --brief "$early/generated" build/compiler; then
       install -D "$early/target/$musl/release/image" "$image"
+      require_same_image
       ready=yes
       echo "The fresh AnTT reproduced the sources of the early image"
     fi
@@ -248,7 +284,7 @@ fi
 
 if [ ! "$ready" ]; then
   echo "== the proof checker"
-  if same build/inputs; then
+  if same build/wide && [ -s build/kept/antt ]; then
     install -D build/kept/antt build/cargo/release/antt
   else
     cargo_builds_antt

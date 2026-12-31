@@ -2654,8 +2654,10 @@ esac
         self.assertEqual(tests.count("image=$(tools/ci/compiler-inputs image)"), 2)
         self.assertEqual(tests.count('=parts-$image"'), 2)
         self.assertEqual(tests.count("name: ${{ steps.build.outputs.parts }}"), 2)
-        self.assertIn("image=$(../../tools/ci/compiler-inputs image)", arm)
-        self.assertIn("image=$({ tools/ci/compiler-inputs image && xcodebuild -version; }", mac)
+        # There Bazel makes one of the images, from more than the list has that Cargo's is made from.
+        self.assertIn("image=$(../../tools/ci/compiler-inputs wide)", arm)
+        self.assertIn("image=$(../../tools/ci/compiler-inputs wide)", mac)
+        self.assertIn("image=$({ tools/ci/compiler-inputs wide && xcodebuild -version; }", mac)
         # kept_antt.py makes the name of AnTT for each system, and says it to the step that keeps it.
         for workflow in (tests, arm, mac):
             self.assertIn("run: tools/ci/kept_antt.py find\n", workflow)
@@ -2663,6 +2665,11 @@ esac
         script = (CI / "get-compiler").read_text(encoding="utf-8")
         self.assertNotIn('compiler-inputs" antt', script)
         self.assertIn('"$tools/compiler-inputs" image > build/inputs', script)
+        self.assertIn('"$tools/compiler-inputs" wide > build/wide', script)
+        compiler = (folder / "compiler.yml").read_text(encoding="utf-8")
+        for kind, file in (("image", "inputs"), ("wide", "./wide")):  # what get-compiler looks for in what is published
+            self.assertIn(f'"$GITHUB_WORKSPACE/tools/ci/compiler-inputs" {kind} > {file}\n', compiler)
+        self.assertIn("-c inputs wide stage2/{antt.shims,rattle.imports} cargo/release/antt", compiler)
         self.assertIn('earlier "parts-$(< build/inputs)"', script)
 
     def test_another_recipe_makes_another_compiler(self):
@@ -2675,7 +2682,7 @@ esac
             for name, text in (("earlier.py", ""), ("earlier.py", "\n# x\n"), ("get-compiler", "\nprintf x >> build/rattle\n")):
                 with open(Path(folder, name), "a", encoding="utf-8") as recipe:
                     recipe.write(text)
-                for words in ([], ["image"], ["antt"]):
+                for words in ([], ["wide"], ["antt"]):  # but not the image's own, since only what makes it counts there
                     command = [Path(folder, "compiler-inputs"), *words]
                     hashes.add(subprocess.run(command, cwd=CI, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 9)
