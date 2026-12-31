@@ -234,8 +234,8 @@ jobs:
           trap 'git worktree remove --force "$base" 2>/dev/null || rmdir "$base"' EXIT
           git worktree add --quiet --detach --no-checkout "$base" FETCH_HEAD
           git -C "$base" restore --source=HEAD --staged --worktree -- tools/ci/{compiler-inputs,get-compiler,earlier.py}
-          main=$(cd "$base" && tools/ci/compiler-inputs image)
-          current=$(tools/ci/compiler-inputs image)
+          main=$(cd "$base" && tools/ci/compiler-inputs wide)
+          current=$(tools/ci/compiler-inputs wide)
           if [ "$main" != "$current" ]; then
             echo "The compiler image has different inputs from main's. Building it can take about 20 minutes." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
