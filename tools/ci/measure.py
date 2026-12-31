@@ -176,6 +176,9 @@ def fenced(name, command):
     end_unlimited()
     unit = unit_of(name)
     scope = ["systemd-run", "--quiet", "--scope", f"--unit={unit}", f"--uid={os.getuid()}", f"--gid={os.getgid()}"]
+    # The usual share is 100, and GitHub's agent has it too, in a group of its own beside this one. That is enough for it. In run
+    # 53050788859 a task there got 99% of a processor beside 8 busy ones in such a scope, on 4 processors. A lower share for the
+    # scope gave it no more. Where the 8 ran in the agent's own group, it got 33%.
     # On the large machine AnTT's own tests and the model run alongside the tests that a merge waits for. Give those
     # tests twice the usual share when steps contend for a processor. Each can still take every free processor.
     first = name == "part-first"

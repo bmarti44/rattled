@@ -805,7 +805,8 @@ jobs:
         working-directory: rattle
         run: |
           build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
-          "${build[@]}" //compiler/cli/rattle:rattle_image
+          # So Bazel's server gets the limit on memory here, and what it loads for this serves the proofs too.
+          ../tools/ci/measure.py macos-image "${build[@]}" //compiler/cli/rattle:rattle_image
           install bazel-bin/compiler/cli/rattle/rattle_image build/image
           "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
           install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
@@ -912,8 +913,10 @@ jobs:
         if: matrix.target == 'aarch64-linux' && matrix.loads == 'plain'
         working-directory: rattle
         run: |
+          # So Bazel's server gets the limit on memory here, and what it loads for this serves the proofs too.
           target=//targets/aarch64-linux/tests:compiler
-          bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
+          ../tools/ci/measure.py small-compiler \
+            bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
 
       # Run all tests and verdicts. On a branch, the run number and commit select earlier proof
       # entries to make again. Main, tags and retries take nothing. A failed comparison leaves a stop notice.
