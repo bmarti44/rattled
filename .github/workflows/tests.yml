@@ -622,6 +622,8 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(inputs.machine && '["all"]' || '[1, 2, 3]') }}
+    outputs:
+      needed: ${{ steps.gate.outputs.needed }}
     steps:
       - name: Get the commit and main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -660,13 +662,16 @@ jobs:
           path: costs-antt.json.gz
           overwrite: true
 
-      # The end of that step's log names the slowest. This has all: each step, build, test program and single test.
-      - name: Keep where the time went
+      # The end of that step's log names the slowest. times.tsv has each step, build, test program and single test, and
+      # account.json the tests that this part was given, which the last job adds up.
+      - name: Keep where the time went, and what ran
         if: ${{ always() && steps.gate.outputs.needed }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: antt-times-${{ matrix.part }}
-          path: ~/.cache/antt-devloop/*/times.tsv
+          name: antt-gate-${{ matrix.part }}
+          path: |
+            ~/.cache/antt-devloop/*/times.tsv
+            ~/.cache/antt-devloop/*/account.json
           overwrite: true
           retention-days: 30
 
@@ -996,6 +1001,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Get the accounts of AnTT's gate
+        if: ${{ needs.antt.outputs.needed && !inputs.machine }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: antt-gate-*
+          path: gate
+
+      - name: Require each of AnTT's tests to have run in one of its parts
+        if: ${{ needs.antt.outputs.needed && !inputs.machine }}
+        run: python3 -B antt/tools/par-tests/par_tests.py account gate/*/account.json
 
       - name: Get the results
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
