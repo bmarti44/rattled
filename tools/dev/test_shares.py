@@ -453,7 +453,7 @@ class Workflow(unittest.TestCase):
         branch = "!inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'"
         self.assertIn(branch, deciding)
         self.assertIn("shares.py allowed", deciding)
-        self.assertNotIn("shares.py", self.after.partition("    name: all tests")[0])
+        self.assertNotRegex(self.after.partition("    name: all tests")[0], r"(?<!/arm64_)shares\.py")
 
     def test_a_run_that_shares_takes_nothing_from_an_earlier_run(self):
         looking = self.step(self.before, "Look for library proofs from a full run of a commit in main")
@@ -496,7 +496,7 @@ class Workflow(unittest.TestCase):
             re.findall(r"(?ms)^  ([a-z0-9-]+):\n(.*?)(?=^  (?:# .*\n  )*[a-z0-9-]+:\n|\Z)", self.text.partition("\njobs:\n")[2])
         )
         self.assertLessEqual({"compiler", "test", "all-tests"}, set(jobs))
-        self.assertEqual(jobs["all-tests"].count("needs.compiler.outputs.sharing"), 2)
+        self.assertEqual(jobs["all-tests"].count("needs.compiler.outputs.sharing"), 4)
         gate = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
         head, _, its_jobs = gate.partition("\njobs:\n")
         its_jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", its_jobs))
@@ -526,7 +526,7 @@ class Wiring(Case):
 
     def line(self, action):
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        [line] = re.findall(rf"run: (.*shares\.py {action} .*)", text)
+        [line] = re.findall(rf"run: (.*/shares\.py {action} .*)", text)
         return shlex.split(line.replace("$PARTS", "17").replace("$PART", "3").replace("$TESTED", "success"))
 
     def test_a_share_that_was_proved_has_a_whole_report(self):

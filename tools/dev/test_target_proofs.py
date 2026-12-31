@@ -723,7 +723,7 @@ class TargetProofs(unittest.TestCase):
         """A later run and a second attempt know of a disagreement only by these uploads."""
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
         compared = "steps.compared.outcome == 'failure'"
-        final = "(steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure')"
+        final = " || ".join(f"steps.{step}.outcome == 'failure'" for step in ("comparison", "shares", "loads"))
         for name, file, when in (
             ("disagreement-x86_64-compiler-${{ matrix.part }}", "disagreement-x86_64-compiler", compared),
             (
@@ -731,7 +731,7 @@ class TargetProofs(unittest.TestCase):
                 "disagreement-${{ matrix.target }}-${{ matrix.loads }}",
                 compared,
             ),
-            (library.STOP, library.STOP, final),
+            (library.STOP, library.STOP, f"({final})"),
         ):
             with self.subTest(name=name):
                 [step] = [it for it in workflow.split("\n      - ") if f"\n          name: {name}\n" in it]
@@ -760,7 +760,8 @@ class TargetProofs(unittest.TestCase):
         self.assertIn("options+=(--define=checked=off)", proving.split("else", 1)[1].split("fi\n", 1)[0])
         self.assertNotIn("continue-on-error:", proving.split("      - name: Stop reusing", 1)[0])
         compare = proving.split("id: compared", 1)[1].split("      - name:", 1)[0]
-        self.assertIn("if: ${{ !cancelled() && steps.earlier.outcome == 'success' }}", compare)
+        # A job that shares found no archive to compare with, and arm64_shares.py packs its proofs.
+        self.assertIn("if: ${{ !cancelled() && steps.earlier.outcome == 'success' && !steps.sharing.outputs.share }}", compare)
         self.assertIn("target_proofs.py compare", compare)
         self.assertIn("name: disagreement-${{ matrix.target }}-${{ matrix.loads }}", targets)
         self.assertIn("--define=checked=targets --cache_test_results=no", targets)

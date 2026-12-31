@@ -5,7 +5,8 @@
 Use only steps made from scratch. A run that takes any steps here cannot give its archive to the
 next one. A step must come from one of the previous 32 Tests runs. Each key has three turns in
 those 32 run numbers. The commit fills the rest of the tenth. A trial or a change of inputs can
-skip a comparison.
+skip a comparison. arm64_shares.py packs the same archive for a job that took steps from another job
+of its own run.
 """
 
 import gzip
