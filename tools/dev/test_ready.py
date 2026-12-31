@@ -1055,14 +1055,14 @@ class Ready(unittest.TestCase):
                 lambda it: it.jobs[TESTS][7]["steps"][0].update(conclusion="skipped"),
                 {},
                 tests,
-                "started with a compiler or an AnTT that an earlier run finished",
+                "started with a compiler or an AnTT that an earlier run finished, or didn't keep its own",
             ),
             (
                 "an earlier run's AnTT",
                 lambda it: it.jobs[TESTS][7]["steps"][1].update(conclusion="skipped"),
                 {},
                 tests,
-                "started with a compiler or an AnTT that an earlier run finished",
+                "started with a compiler or an AnTT that an earlier run finished, or didn't keep its own",
             ),
             (
                 "no word on the compiler",

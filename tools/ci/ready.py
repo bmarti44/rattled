@@ -233,7 +233,7 @@ class Run:
         }
         kept = {step["name"]: step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] in KEEPS}
         if self.file == "tests.yml" and kept != dict.fromkeys(KEEPS, "success"):
-            how = "started with a compiler or an AnTT that an earlier run finished"
+            how = "started with a compiler or an AnTT that an earlier run finished, or didn't keep its own"
             if len(kept) < len(KEEPS):
                 how = "doesn't say which compiler and AnTT it started with"
             self.wrong.append(f"{self.name} {how}. Start one on `main` or a tag")
