@@ -129,7 +129,7 @@ def check_unended(*options):
                 running = subprocess.Popen([*command, f"//{kind}/stopped"], cwd=top, start_new_session=True)
                 try:
                     until = time.monotonic() + 120
-                    while kept_proofs.unended(top) == left and running.poll() is None and time.monotonic() < until:
+                    while len(kept_proofs.unended(top)) == len(left) and running.poll() is None and time.monotonic() < until:
                         time.sleep(0.5)
                 finally:
                     os.killpg(running.pid, signal.SIGTERM)
