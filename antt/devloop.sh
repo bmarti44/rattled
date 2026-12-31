@@ -379,7 +379,7 @@ the_tests() {
     exit 1
   fi
   # Each machine writes which tests it was given. `par_tests.py account` holds all of them together.
-  # At most sixteen programs at a time: several gates may share a machine. DEVLOOP_TEST_POOL overrides.
+  # At most sixteen programs at a time, or fewer where memory is short: several gates may share a machine. DEVLOOP_TEST_POOL overrides.
   python3 tools/par-tests/par_tests.py run "$ISOLATED/test-programs.json" --times "$TIMES" ${DEVLOOP_TEST_POOL:+--pool "$DEVLOOP_TEST_POOL"} \
     ${ELAB_CUT:+--without tools/par-tests/landing-skip-tests.txt} \
     ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt} ${SHARE:+--share "$SHARE"} --account "$ISOLATED/account.json"
