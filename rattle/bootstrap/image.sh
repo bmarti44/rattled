@@ -1,8 +1,9 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: these were a part of steps.sh.
+# Changed by the Rattled project: these were a part of steps.sh, and the workspace has only what image/sources lists.
 
-# The compiler's image, which has antt, for steps.sh.
+# The compiler's image, which has antt, for steps.sh. What a kept image was made with is in here and in image/sources, and
+# in nothing else. So whatever makes another image has to change one of the two, not only a script that calls this.
 
 RUSTFLAGS=$(grep -o -- '-C[^"]*' bazel/rust.bzl | xargs)
 export RUSTFLAGS RUSTC_WRAPPER=$PWD/bootstrap/for-musl.sh
@@ -26,13 +27,29 @@ require_plain_files() {
   done
 }
 
-# Cargo hashes a crate's path into its symbols, and that path is relative only inside the workspace.
-# So this links antt into one. The lock file gives it the same versions of crates as antt has.
+# Cargo hashes a crate's path into its symbols, and that path is relative only inside the workspace. So this copies antt
+# into one. The lock file gives it the same versions of crates as antt has. The copies keep their times, or Cargo would
+# build all of it again.
 lay_out_image() {
-  mkdir -p $workspace
-  install -m 644 bootstrap/image/{Cargo.toml,*.rs} ../antt/Cargo.lock $workspace
-  ln -sfn ../../../../antt $workspace/antt
-  ln -sfn ../../../compiler/antt-facade $workspace/facade
+  local source place
+  rm -rf $workspace
+  while read -r source place; do
+    case $source:$place in '#'* | : | *:-) continue ;; esac
+    place=$workspace/${place:-$source}
+    mkdir -p "$(dirname "$place")"
+    cp -RLp "../$source" "$place" || { echo "error: bootstrap/image/sources lists $source" >&2; exit 1; }
+  done < bootstrap/image/sources
+  chmod u+w $workspace/Cargo.lock
+}
+
+# require_listed_sources RECORD: fails if the image was made from a file elsewhere than in the workspace. Cargo writes the
+# record beside what it links. It has each file that rustc read for a crate of ours, and what a build script says it read.
+require_listed_sources() {
+  awk '{ gsub(/\\ /, "\001"); n = split($0, file, " "); for (i = 2; i <= n; i++) { gsub("\001", " ", file[i]); print file[i] } }' "$1" |
+    tr '\n' '\0' | xargs -0 realpath | HERE=$(realpath $workspace)/ awk '
+      index($0, ENVIRON["HERE"]) != 1 { print "error: the image is made from " $0 ", which bootstrap/image/sources lacks"; bad = 1 }
+      $0 == ENVIRON["HERE"] "facade/src/lib.rs" { complete = 1 }
+      END { if (!complete) print "error: Cargo has no whole record of what the image is made from"; exit bad || !complete }' >&2 || exit 1
 }
 
 # build_image [PROFILE]. From stage 2 on they share one image. So that everyone's is the same, it gets none of the
@@ -47,4 +64,5 @@ build_image() {
     cargo rustc --profile "${1:-release}" ${JOBS:+--jobs "$JOBS"} --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
     --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1
   require_same_crates $workspace/Cargo.lock
+  require_listed_sources "$CARGO_TARGET_DIR/$musl/${1:-release}/image.d"
 }
