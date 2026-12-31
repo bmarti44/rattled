@@ -1,12 +1,11 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# A trial. It repeats the step that crashed in the job "programs 2/6" of run 53007285221, with the compiler, library and AnTT of
-# that run. A library in the process, trial/keep.c, writes its memory and all threads' registers to a file if it crashes. The step
-# runs without Bazel's sandbox, since macOS's shell passes no such library on. A job is red if there was a crash, or if it had
-# fewer than 40 good runs.
-#
-# A step that crashes once in 29 runs would do so at least once in 86 runs with 95%. The two jobs make 120 between them.
+# A trial. It tries what our heap assumes of macOS: that new pages are zeros, that memory which was given back and mapped anew by
+# another thread has no trace of its past, and that nobody changes a block that somebody holds. Then it tries our heap itself, with the
+# heap's own stress test, compiled by the compiler of run 53007285221, in which a step crashed. Memory is kept short from outside, as it
+# was then. Before that it measures which signal macOS 15 sends for each kind of bad access, and how much of the main thread's stack the
+# crashed step uses. A job is red if one word was wrong, one run failed, or it did less than the numbers below say.
 
 name: macOS
 
@@ -18,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: macos-crash-${{ github.ref }}
+  group: macos-heap-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -31,11 +30,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: kept-1, mode: kept }
-          - { name: kept-2, mode: kept }
+          - { name: heap-1 }
+          - { name: heap-2 }
     name: ${{ matrix.name }}
     runs-on: macos-15
-    timeout-minutes: 240
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,11 +51,10 @@ jobs:
           path: rattle/build
           run-id: 53007285221
           github-token: ${{ github.token }}
-      - name: Repeat the step
+      - name: Try the heap and what it assumes
         env:
-          MODE: ${{ matrix.mode }}
           MOST: 2048 # MiB that are taken at most, to keep memory short
-        run: trial/crash.sh "$MODE" 60 40 11400 1500
+        run: trial/heap.sh 3600 10000000 100
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
