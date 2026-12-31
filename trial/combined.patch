@@ -1,0 +1,2049 @@
+diff --git a/rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers.antt b/rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers.antt
+index c7781d62ce148c4f0e8f7cc7c6507d159ab4dec4..46517f1bf73a2afa362c8d2b32c31d7c177b744e 100644
+--- a/rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers.antt
++++ b/rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Answers.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project to name the goals that need the ruleset first.
+ 
+ pub mod Analyses
+ pub mod Blocks
+@@ -19,3 +20,540 @@ pub mod Cleanup
+ pub mod Motion
+ pub mod Values
+ pub mod InBounds
++
++-- `grind_qf` alone fails on the goals below, and `grind` then proves them. Each line has the compiler try `grind` first.
++-- That chooses only the order. antt checks what a tactic finds as before, and a line that has become wrong costs only time.
++-- These are the goals on which a fresh check spent 50,000 steps or more in the search that failed.
++abbrev pub branches-copies-rotate-has-requires-grind_first? : Unit {0}
++branches-copies-rotate-has-requires-grind_first? = tt
++
++abbrev pub branches-ends-write-write_block-copy_term-term-requires-grind_first? : Unit {0}
++branches-ends-write-write_block-copy_term-term-requires-grind_first? = tt
++
++abbrev pub branches-runs-impl-Runs-copy_with_room-copy_term-term-requires-grind_first? : Unit {0}
++branches-runs-impl-Runs-copy_with_room-copy_term-term-requires-grind_first? = tt
++
++abbrev pub branches-spans-join_either-join_pair-2-requires-grind_first? : Unit {0}
++branches-spans-join_either-join_pair-2-requires-grind_first? = tt
++
++abbrev pub cleanup-dead-impl-Tables-need_both-returns-grind_first? : Unit {0}
++cleanup-dead-impl-Tables-need_both-returns-grind_first? = tt
++
++abbrev pub cleanup-dead-need_reads-returns-grind_first? : Unit {0}
++cleanup-dead-need_reads-returns-grind_first? = tt
++
++abbrev pub cleanup-dead-settle_havoc-returns-grind_first? : Unit {0}
++cleanup-dead-settle_havoc-returns-grind_first? = tt
++
++abbrev pub cleanup-stores-merge_with_last-returns-in-Row-grind_first? : Unit {0}
++cleanup-stores-merge_with_last-returns-in-Row-grind_first? = tt
++
++abbrev pub edit-copy-copy_term-term-requires-grind_first? : Unit {0}
++edit-copy-copy_term-term-requires-grind_first? = tt
++
++abbrev pub mates-write-enter-loop-link-preserved-grind_first? : Unit {0}
++mates-write-enter-loop-link-preserved-grind_first? = tt
++
++abbrev pub mates-write-enter-loop-link-smaller-grind_first? : Unit {0}
++mates-write-enter-loop-link-smaller-grind_first? = tt
++
++abbrev pub mates-write-enter-row-row-requires-grind_first? : Unit {0}
++mates-write-enter-row-row-requires-grind_first? = tt
++
++abbrev pub mates-write-function-enter-requires-grind_first? : Unit {0}
++mates-write-function-enter-requires-grind_first? = tt
++
++abbrev pub mates-write-function-write_block-requires-grind_first? : Unit {0}
++mates-write-function-write_block-requires-grind_first? = tt
++
++abbrev pub motion-carried_check-fork_holds-overflow_add-row-grind_first? : Unit {0}
++motion-carried_check-fork_holds-overflow_add-row-grind_first? = tt
++
++abbrev pub motion-hoist-hoist-loop-i-init-grind_first? : Unit {0}
++motion-hoist-hoist-loop-i-init-grind_first? = tt
++
++abbrev pub motion-hoist_check-block_holds-in_bounds-source-insts-grind_first? : Unit {0}
++motion-hoist_check-block_holds-in_bounds-source-insts-grind_first? = tt
++
++abbrev pub motion-hoist_check-block_holds-in_bounds-target-insts-grind_first? : Unit {0}
++motion-hoist_check-block_holds-in_bounds-target-insts-grind_first? = tt
++
++abbrev pub motion-hoist_check-block_holds-inst-requires-grind_first? : Unit {0}
++motion-hoist_check-block_holds-inst-requires-grind_first? = tt
++
++abbrev pub motion-hoist_check-block_holds-is_hoisted-requires-grind_first? : Unit {0}
++motion-hoist_check-block_holds-is_hoisted-requires-grind_first? = tt
++
++abbrev pub motion-hoist_check-block_holds-loop-x-init-grind_first? : Unit {0}
++motion-hoist_check-block_holds-loop-x-init-grind_first? = tt
++
++abbrev pub motion-hoist_check-holds-loop-i-preserved-grind_first? : Unit {0}
++motion-hoist_check-holds-loop-i-preserved-grind_first? = tt
++
++abbrev pub motion-paces-impl-Plan-copy_block-copy_term-term-requires-grind_first? : Unit {0}
++motion-paces-impl-Plan-copy_block-copy_term-term-requires-grind_first? = tt
++
++abbrev pub motion-versions-check-facts-impl-Alive-lasts-returns-then-derives-grind_first? : Unit {0}
++motion-versions-check-facts-impl-Alive-lasts-returns-then-derives-grind_first? = tt
++
++abbrev pub motion-versions-check-lines-both-is_idle-requires-grind_first? : Unit {0}
++motion-versions-check-lines-both-is_idle-requires-grind_first? = tt
++
++abbrev pub motion-versions-check-lines-both-loop-x-smaller-grind_first? : Unit {0}
++motion-versions-check-lines-both-loop-x-smaller-grind_first? = tt
++
++abbrev pub motion-versions-check-lines-both-overflow_add-first-grind_first? : Unit {0}
++motion-versions-check-lines-both-overflow_add-first-grind_first? = tt
++
++abbrev pub motion-versions-check-lines-both-overflow_add-x-grind_first? : Unit {0}
++motion-versions-check-lines-both-overflow_add-x-grind_first? = tt
++
++abbrev pub motion-versions-check-lines-both-pass-y-requires-grind_first? : Unit {0}
++motion-versions-check-lines-both-pass-y-requires-grind_first? = tt
++
++abbrev pub motion-versions-check-rest_holds-measured-requires-grind_first? : Unit {0}
++motion-versions-check-rest_holds-measured-requires-grind_first? = tt
++
++abbrev pub motion-versions-check-rest_holds-overflow_add-first-in-None-grind_first? : Unit {0}
++motion-versions-check-rest_holds-overflow_add-first-in-None-grind_first? = tt
++
++abbrev pub sink-check-pass-returns-grind_first? : Unit {0}
++sink-check-pass-returns-grind_first? = tt
++
++abbrev pub sink-merged-check-block_holds-hands_on-requires-grind_first? : Unit {0}
++sink-merged-check-block_holds-hands_on-requires-grind_first? = tt
++
++abbrev pub sink-packs-handing-order-copy_term-term-requires-grind_first? : Unit {0}
++sink-packs-handing-order-copy_term-term-requires-grind_first? = tt
++
++abbrev pub ssa-check-any_line_is_ssa-are_written-requires-grind_first? : Unit {0}
++ssa-check-any_line_is_ssa-are_written-requires-grind_first? = tt
++
++abbrev pub ssa-check-any_line_is_ssa-writes_once-requires-grind_first? : Unit {0}
++ssa-check-any_line_is_ssa-writes_once-requires-grind_first? = tt
++
++abbrev pub ssa-check-edges_fit-edge_fits-requires-grind_first? : Unit {0}
++ssa-check-edges_fit-edge_fits-requires-grind_first? = tt
++
++abbrev pub ssa-check-holds-block_is_ssa-requires-clause-marks-grind_first? : Unit {0}
++ssa-check-holds-block_is_ssa-requires-clause-marks-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-is_written_above-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-is_written_above-requires-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-reads_addr-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-reads_addr-requires-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-reads_operand-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-reads_operand-requires-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-reads_operands-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-reads_operands-requires-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-reads_store-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-reads_store-requires-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-write-in-Bin-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-write-in-Bin-requires-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-write-in-Havoc-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-write-in-Havoc-requires-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-write-in-Lea-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-write-in-Lea-requires-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-write-in-Zext-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-write-in-Zext-requires-grind_first? = tt
++
++abbrev pub ssa-check-line_is_ssa-write-requires-grind_first? : Unit {0}
++ssa-check-line_is_ssa-write-requires-grind_first? = tt
++
++abbrev pub ssa-check-writes_once-write-requires-grind_first? : Unit {0}
++ssa-check-writes_once-write-requires-grind_first? = tt
++
++abbrev pub ssa-dominated-dominated-first_use-link-requires-grind_first? : Unit {0}
++ssa-dominated-dominated-first_use-link-requires-grind_first? = tt
++
++abbrev pub ssa-dominated-dominated-use_at-it-requires-grind_first? : Unit {0}
++ssa-dominated-dominated-use_at-it-requires-grind_first? = tt
++
++abbrev pub ssa-dominated-writers-first_use-link-requires-grind_first? : Unit {0}
++ssa-dominated-writers-first_use-link-requires-grind_first? = tt
++
++abbrev pub ssa-dominated-writers-use_at-it-requires-grind_first? : Unit {0}
++ssa-dominated-writers-use_at-it-requires-grind_first? = tt
++
++abbrev pub ssa-note_word-first_use-link-requires-grind_first? : Unit {0}
++ssa-note_word-first_use-link-requires-grind_first? = tt
++
++abbrev pub ssa-note_word-use_at-it-requires-grind_first? : Unit {0}
++ssa-note_word-use_at-it-requires-grind_first? = tt
++
++abbrev pub ssa-rename-impl-Renamer-rename_block-edge-to-requires-grind_first? : Unit {0}
++ssa-rename-impl-Renamer-rename_block-edge-to-requires-grind_first? = tt
++
++abbrev pub ssa-rename-impl-Renamer-rename_block-edges-requires-grind_first? : Unit {0}
++ssa-rename-impl-Renamer-rename_block-edges-requires-grind_first? = tt
++
++abbrev pub ssa-rename-impl-Renamer-rename_block-in_bounds-f-insts-grind_first? : Unit {0}
++ssa-rename-impl-Renamer-rename_block-in_bounds-f-insts-grind_first? = tt
++
++abbrev pub ssa-rename-impl-Renamer-rename_block-loop-k-init-grind_first? : Unit {0}
++ssa-rename-impl-Renamer-rename_block-loop-k-init-grind_first? = tt
++
++abbrev pub ssa-rename-impl-Renamer-rename_block-overflow_add-first-grind_first? : Unit {0}
++ssa-rename-impl-Renamer-rename_block-overflow_add-first-grind_first? = tt
++
++abbrev pub ssa-rename-impl-Renamer-rename_block-write_phi_inputs-requires-grind_first? : Unit {0}
++ssa-rename-impl-Renamer-rename_block-write_phi_inputs-requires-grind_first? = tt
++
++abbrev pub ssa-rename-propose_names-propose_word-requires-grind_first? : Unit {0}
++ssa-rename-propose_names-propose_word-requires-grind_first? = tt
++
++abbrev pub ssa-rename-propose_names-row-row-requires-grind_first? : Unit {0}
++ssa-rename-propose_names-row-row-requires-grind_first? = tt
++
++abbrev pub ssa-trivial-drop_phis-write_block-requires-grind_first? : Unit {0}
++ssa-trivial-drop_phis-write_block-requires-grind_first? = tt
++
++abbrev pub stages-carrying-plan_common-plan_common-requires-grind_first? : Unit {0}
++stages-carrying-plan_common-plan_common-requires-grind_first? = tt
++
++abbrev pub steps-reshaping-add_rooms-loop-k-preserved-grind_first? : Unit {0}
++steps-reshaping-add_rooms-loop-k-preserved-grind_first? = tt
++
++abbrev pub steps-reshaping-part_copies-loop-r-preserved-grind_first? : Unit {0}
++steps-reshaping-part_copies-loop-r-preserved-grind_first? = tt
++
++abbrev pub steps-runs-add_rooms-loop-k-preserved-grind_first? : Unit {0}
++steps-runs-add_rooms-loop-k-preserved-grind_first? = tt
++
++abbrev pub steps-start_copy-loop-b-preserved-grind_first? : Unit {0}
++steps-start_copy-loop-b-preserved-grind_first? = tt
++
++abbrev pub steps-tidying-sweep_last-returns-grind_first? : Unit {0}
++steps-tidying-sweep_last-returns-grind_first? = tt
++
++abbrev pub unroll-add_limits-loop-k-preserved-grind_first? : Unit {0}
++unroll-add_limits-loop-k-preserved-grind_first? = tt
++
++abbrev pub unroll-copying-copy_block-copy_term-term-requires-grind_first? : Unit {0}
++unroll-copying-copy_block-copy_term-term-requires-grind_first? = tt
++
++abbrev pub unroll-copying-copy_rest-copy_term-term-requires-grind_first? : Unit {0}
++unroll-copying-copy_rest-copy_term-term-requires-grind_first? = tt
++
++abbrev pub unroll-copying-copy_up_to_phis-overflow_add-result-grind_first? : Unit {0}
++unroll-copying-copy_up_to_phis-overflow_add-result-grind_first? = tt
++
++abbrev pub unroll-copying-copy_up_to_phis-returns-grind_first? : Unit {0}
++unroll-copying-copy_up_to_phis-returns-grind_first? = tt
++
++abbrev pub walk-arith-limbs-alike-returns-grind_first? : Unit {0}
++walk-arith-limbs-alike-returns-grind_first? = tt
++
++abbrev pub walk-arith-limbs-made_by-returns-grind_first? : Unit {0}
++walk-arith-limbs-made_by-returns-grind_first? = tt
++
++abbrev pub walk-arith-on_registers-only_flips-requires-grind_first? : Unit {0}
++walk-arith-on_registers-only_flips-requires-grind_first? = tt
++
++abbrev pub walk-arith-selects-write-join-k-requires-grind_first? : Unit {0}
++walk-arith-selects-write-join-k-requires-grind_first? = tt
++
++abbrev pub walk-arith-shifted_held-is_not_negative-requires-grind_first? : Unit {0}
++walk-arith-shifted_held-is_not_negative-requires-grind_first? = tt
++
++abbrev pub walk-arith-zext_held-low-k-requires-grind_first? : Unit {0}
++walk-arith-zext_held-low-k-requires-grind_first? = tt
++
++abbrev pub walk-bytes-shuffled-traced-through_or-is_blank-2-requires-grind_first? : Unit {0}
++walk-bytes-shuffled-traced-through_or-is_blank-2-requires-grind_first? = tt
++
++abbrev pub walk-chains-placed-loop-late-preserved-grind_first? : Unit {0}
++walk-chains-placed-loop-late-preserved-grind_first? = tt
++
++abbrev pub walk-chains-placed-returns-grind_first? : Unit {0}
++walk-chains-placed-returns-grind_first? = tt
++
++abbrev pub walk-deciding-cheaper-says-is_set_by-requires-grind_first? : Unit {0}
++walk-deciding-cheaper-says-is_set_by-requires-grind_first? = tt
++
++abbrev pub walk-deciding-cheaper-says-resolved-requires-grind_first? : Unit {0}
++walk-deciding-cheaper-says-resolved-requires-grind_first? = tt
++
++abbrev pub walk-deciding-conditions-narrow_sides-low-then-fits-requires-grind_first? : Unit {0}
++walk-deciding-conditions-narrow_sides-low-then-fits-requires-grind_first? = tt
++
++abbrev pub walk-deciding-conditions-narrow_sides-refine-then-fits-requires-grind_first? : Unit {0}
++walk-deciding-conditions-narrow_sides-refine-then-fits-requires-grind_first? = tt
++
++abbrev pub walk-deciding-conditions-narrow_signed-refine_signed-then-fits-requires-grind_first? :
++    Unit {0}
++walk-deciding-conditions-narrow_signed-refine_signed-then-fits-requires-grind_first? = tt
++
++abbrev pub walk-deciding-flags-of_flags-plain-in-Some-requires-grind_first? : Unit {0}
++walk-deciding-flags-of_flags-plain-in-Some-requires-grind_first? = tt
++
++abbrev pub walk-deciding-flags-of_flags-twin_spans-then-eq-requires-grind_first? : Unit {0}
++walk-deciding-flags-of_flags-twin_spans-then-eq-requires-grind_first? = tt
++
++abbrev pub walk-deciding-gaps-by_difference-known_of-least-requires-grind_first? : Unit {0}
++walk-deciding-gaps-by_difference-known_of-least-requires-grind_first? = tt
++
++abbrev pub walk-deciding-gaps-by_minuend-below-requires-grind_first? : Unit {0}
++walk-deciding-gaps-by_minuend-below-requires-grind_first? = tt
++
++abbrev pub walk-deciding-gaps-rests-compared-returns-then-id-id-grind_first? : Unit {0}
++walk-deciding-gaps-rests-compared-returns-then-id-id-grind_first? = tt
++
++abbrev pub walk-deciding-gaps-rests-compared-returns-then-id-id-2-grind_first? : Unit {0}
++walk-deciding-gaps-rests-compared-returns-then-id-id-2-grind_first? = tt
++
++abbrev pub walk-deciding-lookup-agrees-follows-decide-in-Set-requires-grind_first? : Unit {0}
++walk-deciding-lookup-agrees-follows-decide-in-Set-requires-grind_first? = tt
++
++abbrev pub walk-deciding-lookup-agrees-follows-decide-requires-grind_first? : Unit {0}
++walk-deciding-lookup-agrees-follows-decide-requires-grind_first? = tt
++
++abbrev pub walk-deciding-lookup-agrees-impl-Nested-Wanted-for-Worth-a-resume-returns-grind_first? :
++    Unit {0}
++walk-deciding-lookup-agrees-impl-Nested-Wanted-for-Worth-a-resume-returns-grind_first? = tt
++
++abbrev pub walk-deciding-lookup-orders-stands-returns-grind_first? : Unit {0}
++walk-deciding-lookup-orders-stands-returns-grind_first? = tt
++
++abbrev pub walk-deciding-matches-beside-paired-both-requires-grind_first? : Unit {0}
++walk-deciding-matches-beside-paired-both-requires-grind_first? = tt
++
++abbrev pub walk-deciding-matches-beside-paired-requires-grind_first? : Unit {0}
++walk-deciding-matches-beside-paired-requires-grind_first? = tt
++
++abbrev pub walk-deciding-matches-flags_of-is_flag-requires-grind_first? : Unit {0}
++walk-deciding-matches-flags_of-is_flag-requires-grind_first? = tt
++
++abbrev pub walk-deciding-matches-flags_of-is_flag-then-is_flag-requires-grind_first? : Unit {0}
++walk-deciding-matches-flags_of-is_flag-then-is_flag-requires-grind_first? = tt
++
++abbrev pub walk-deciding-matches-of_tests-returns-grind_first? : Unit {0}
++walk-deciding-matches-of_tests-returns-grind_first? = tt
++
++abbrev pub walk-deciding-multiples-of_remainder-known_of-requires-grind_first? : Unit {0}
++walk-deciding-multiples-of_remainder-known_of-requires-grind_first? = tt
++
++abbrev pub walk-deciding-picked-apart-in_order-is_low-2-requires-grind_first? : Unit {0}
++walk-deciding-picked-apart-in_order-is_low-2-requires-grind_first? = tt
++
++abbrev pub walk-deciding-picked-apart-in_order-is_low-requires-grind_first? : Unit {0}
++walk-deciding-picked-apart-in_order-is_low-requires-grind_first? = tt
++
++abbrev pub walk-deciding-picked-apart-in_order-known_of-from-requires-grind_first? : Unit {0}
++walk-deciding-picked-apart-in_order-known_of-from-requires-grind_first? = tt
++
++abbrev pub walk-deciding-picked-bases-rebased-lea-requires-grind_first? : Unit {0}
++walk-deciding-picked-bases-rebased-lea-requires-grind_first? = tt
++
++abbrev pub walk-deciding-picked-blends-are_words-returns-grind_first? : Unit {0}
++walk-deciding-picked-blends-are_words-returns-grind_first? = tt
++
++abbrev pub walk-deciding-picked-blends-set_by-returns-grind_first? : Unit {0}
++walk-deciding-picked-blends-set_by-returns-grind_first? = tt
++
++abbrev pub walk-deciding-picked-keyed-over_order-are_alike-2-requires-grind_first? : Unit {0}
++walk-deciding-picked-keyed-over_order-are_alike-2-requires-grind_first? = tt
++
++abbrev pub walk-deciding-picked-keyed-over_order-by_keys-then-are_alike-requires-grind_first? :
++    Unit {0}
++walk-deciding-picked-keyed-over_order-by_keys-then-are_alike-requires-grind_first? = tt
++
++abbrev pub walk-deciding-picked-keyed-tied-known_of-else-asks_equal-requires-grind_first? : Unit {0}
++walk-deciding-picked-keyed-tied-known_of-else-asks_equal-requires-grind_first? = tt
++
++abbrev pub walk-deciding-picked-keyed-tied-picks_between-requires-grind_first? : Unit {0}
++walk-deciding-picked-keyed-tied-picks_between-requires-grind_first? = tt
++
++abbrev pub walk-deciding-picked-nested-under-are_alike-2-requires-grind_first? : Unit {0}
++walk-deciding-picked-nested-under-are_alike-2-requires-grind_first? = tt
++
++abbrev pub walk-deciding-reach-by_shift-returns-else-def-grind_first? : Unit {0}
++walk-deciding-reach-by_shift-returns-else-def-grind_first? = tt
++
++abbrev pub walk-deciding-reach-by_shift-returns-else-rhs-grind_first? : Unit {0}
++walk-deciding-reach-by_shift-returns-else-rhs-grind_first? = tt
++
++abbrev pub walk-deciding-reach-by_shift-returns-then-not-eq-grind_first? : Unit {0}
++walk-deciding-reach-by_shift-returns-then-not-eq-grind_first? = tt
++
++abbrev pub walk-deciding-reach-shrunk-by_rest-returns-else-division-grind_first? : Unit {0}
++walk-deciding-reach-shrunk-by_rest-returns-else-division-grind_first? = tt
++
++abbrev pub walk-deciding-reach-shrunk-by_rest-returns-then-by-most-grind_first? : Unit {0}
++walk-deciding-reach-shrunk-by_rest-returns-then-by-most-grind_first? = tt
++
++abbrev pub walk-divide-by_rules-is_steady-requires-grind_first? : Unit {0}
++walk-divide-by_rules-is_steady-requires-grind_first? = tt
++
++abbrev pub walk-divide-rows-numbered-bin-whole-requires-grind_first? : Unit {0}
++walk-divide-rows-numbered-bin-whole-requires-grind_first? = tt
++
++abbrev pub walk-lanes-choosing-masks-ordered-returns-then-is_exact-grind_first? : Unit {0}
++walk-lanes-choosing-masks-ordered-returns-then-is_exact-grind_first? = tt
++
++abbrev pub walk-lanes-moved-define-requires-grind_first? : Unit {0}
++walk-lanes-moved-define-requires-grind_first? = tt
++
++abbrev pub walk-lanes-picks-after_lower-defined-lhs-requires-grind_first? : Unit {0}
++walk-lanes-picks-after_lower-defined-lhs-requires-grind_first? = tt
++
++abbrev pub walk-lanes-picks-after_lower-numbered-requires-grind_first? : Unit {0}
++walk-lanes-picks-after_lower-numbered-requires-grind_first? = tt
++
++abbrev pub walk-lanes-widths-products-factors-returns-in-Some-grind_first? : Unit {0}
++walk-lanes-widths-products-factors-returns-in-Some-grind_first? = tt
++
++abbrev pub walk-lanes-widths-tallies-summed-find-returns-in-Some-grind_first? : Unit {0}
++walk-lanes-widths-tallies-summed-find-returns-in-Some-grind_first? = tt
++
++abbrev pub walk-lanes-widths-totals-of_bytes-define-word-requires-grind_first? : Unit {0}
++walk-lanes-widths-totals-of_bytes-define-word-requires-grind_first? = tt
++
++abbrev pub walk-memory-carrying-carry_row-stay_apart-requires-grind_first? : Unit {0}
++walk-memory-carrying-carry_row-stay_apart-requires-grind_first? = tt
++
++abbrev pub walk-memory-chosen-load-join-k-requires-grind_first? : Unit {0}
++walk-memory-chosen-load-join-k-requires-grind_first? = tt
++
++abbrev pub walk-memory-chosen-load-known_of-2-requires-grind_first? : Unit {0}
++walk-memory-chosen-load-known_of-2-requires-grind_first? = tt
++
++abbrev pub walk-memory-chosen-load-known_of-requires-grind_first? : Unit {0}
++walk-memory-chosen-load-known_of-requires-grind_first? = tt
++
++abbrev pub walk-memory-copied-is_parted-is_pair-requires-grind_first? : Unit {0}
++walk-memory-copied-is_parted-is_pair-requires-grind_first? = tt
++
++abbrev pub walk-memory-holds_float-matches!def-requires-grind_first? : Unit {0}
++walk-memory-holds_float-matches!def-requires-grind_first? = tt
++
++abbrev pub walk-memory-lane-first_word-def-requires-grind_first? : Unit {0}
++walk-memory-lane-first_word-def-requires-grind_first? = tt
++
++abbrev pub walk-memory-parts-low-of-requires-grind_first? : Unit {0}
++walk-memory-parts-low-of-requires-grind_first? = tt
++
++abbrev pub walk-memory-parts-of-load_at-requires-grind_first? : Unit {0}
++walk-memory-parts-of-load_at-requires-grind_first? = tt
++
++abbrev pub walk-memory-patched-assembled-numbered-requires-grind_first? : Unit {0}
++walk-memory-patched-assembled-numbered-requires-grind_first? = tt
++
++abbrev pub walk-memory-patched-prepared-numbered-cleared-requires-grind_first? : Unit {0}
++walk-memory-patched-prepared-numbered-cleared-requires-grind_first? = tt
++
++abbrev pub walk-memory-stores-extended_word-low-k-requires-grind_first? : Unit {0}
++walk-memory-stores-extended_word-low-k-requires-grind_first? = tt
++
++abbrev pub walk-memory-stores-is_of_other_vector-run_length-requires-grind_first? : Unit {0}
++walk-memory-stores-is_of_other_vector-run_length-requires-grind_first? = tt
++
++abbrev pub walk-rewrite-bind-in-Bin-requires-grind_first? : Unit {0}
++walk-rewrite-bind-in-Bin-requires-grind_first? = tt
++
++abbrev pub walk-rewrite-bind-requires-grind_first? : Unit {0}
++walk-rewrite-bind-requires-grind_first? = tt
++
++abbrev pub walk-rewrite_other-assume_is-requires-grind_first? : Unit {0}
++walk-rewrite_other-assume_is-requires-grind_first? = tt
++
++abbrev pub walk-rewrite_other-bind-requires-grind_first? : Unit {0}
++walk-rewrite_other-bind-requires-grind_first? = tt
++
++abbrev pub walk-rewrite_other-copy-requires-grind_first? : Unit {0}
++walk-rewrite_other-copy-requires-grind_first? = tt
++
++abbrev pub walk-rewrite_other-copy_short-requires-grind_first? : Unit {0}
++walk-rewrite_other-copy_short-requires-grind_first? = tt
++
++abbrev pub walk-rewrite_other-fit-requires-grind_first? : Unit {0}
++walk-rewrite_other-fit-requires-grind_first? = tt
++
++abbrev pub walk-rewrite_other-rewrite_move-requires-grind_first? : Unit {0}
++walk-rewrite_other-rewrite_move-requires-grind_first? = tt
++
++abbrev pub walk-rewrite_other-store-requires-grind_first? : Unit {0}
++walk-rewrite_other-store-requires-grind_first? = tt
++
++abbrev pub walk-tables-edges-narrow_to_cases-loop-k-preserved-grind_first? : Unit {0}
++walk-tables-edges-narrow_to_cases-loop-k-preserved-grind_first? = tt
++
++abbrev pub walk-tables-phis-read-returns-then-is_above-grind_first? : Unit {0}
++walk-tables-phis-read-returns-then-is_above-grind_first? = tt
++
++abbrev pub walk-tables-phis-write-in_bounds-w-t-edges-walked-grind_first? : Unit {0}
++walk-tables-phis-write-in_bounds-w-t-edges-walked-grind_first? = tt
++
++abbrev pub walk-tables-phis-write-returns-else-of-grind_first? : Unit {0}
++walk-tables-phis-write-returns-else-of-grind_first? = tt
++
++abbrev pub walk-tables-phis-write-returns-then-not-goes_to-grind_first? : Unit {0}
++walk-tables-phis-write-returns-then-not-goes_to-grind_first? = tt
++
++abbrev pub walk-tables-phis-write_all-keep_memory-requires-grind_first? : Unit {0}
++walk-tables-phis-write_all-keep_memory-requires-grind_first? = tt
++
++abbrev pub walk-tables-phis-write_inputs-in_bounds-w-f-insts-grind_first? : Unit {0}
++walk-tables-phis-write_inputs-in_bounds-w-f-insts-grind_first? = tt
++
++abbrev pub walk-tables-phis-write_inputs-overflow_add-first-grind_first? : Unit {0}
++walk-tables-phis-write_inputs-overflow_add-first-grind_first? = tt
++
++abbrev pub walk-threading-evaluating-evaluate-aims_fill-requires-grind_first? : Unit {0}
++walk-threading-evaluating-evaluate-aims_fill-requires-grind_first? = tt
++
++abbrev pub walk-threading-evaluating-evaluate-is_told-requires-grind_first? : Unit {0}
++walk-threading-evaluating-evaluate-is_told-requires-grind_first? = tt
++
++abbrev pub walk-threading-evaluating-may_rename-returns-grind_first? : Unit {0}
++walk-threading-evaluating-may_rename-returns-grind_first? = tt
++
++abbrev pub walk-threading-evaluating-past_zero-decide-requires-grind_first? : Unit {0}
++walk-threading-evaluating-past_zero-decide-requires-grind_first? = tt
++
++abbrev pub walk-threading-try_edges-worth_copying-blocks-requires-grind_first? : Unit {0}
++walk-threading-try_edges-worth_copying-blocks-requires-grind_first? = tt
++
++abbrev pub walk-walk-reset-requires-grind_first? : Unit {0}
++walk-walk-reset-requires-grind_first? = tt
++
++abbrev pub walk-walk_block-end-requires-grind_first? : Unit {0}
++walk-walk_block-end-requires-grind_first? = tt
++
++abbrev pub walk-walk_block-in_bounds-f-insts-grind_first? : Unit {0}
++walk-walk_block-in_bounds-f-insts-grind_first? = tt
++
++abbrev pub walk-walk_block-in_bounds-w-t-values-log_at_depth-2-grind_first? : Unit {0}
++walk-walk_block-in_bounds-w-t-values-log_at_depth-2-grind_first? = tt
++
++abbrev pub walk-walk_block-index-below-requires-grind_first? : Unit {0}
++walk-walk_block-index-below-requires-grind_first? = tt
++
++abbrev pub walk-walk_block-overflow_add-first-grind_first? : Unit {0}
++walk-walk_block-overflow_add-first-grind_first? = tt
++
++abbrev pub walk-walk_block-rewrite_term-term-requires-grind_first? : Unit {0}
++walk-walk_block-rewrite_term-term-requires-grind_first? = tt
++
++abbrev pub walk-words-carries-made_by-returns-grind_first? : Unit {0}
++walk-words-carries-made_by-returns-grind_first? = tt
++
++abbrev pub walk-words-exact-checked-has_no_carry-is_no_less-2-requires-grind_first? : Unit {0}
++walk-words-exact-checked-has_no_carry-is_no_less-2-requires-grind_first? = tt
++
++abbrev pub walk-words-extended-low_bits-unextended-x-requires-grind_first? : Unit {0}
++walk-words-extended-low_bits-unextended-x-requires-grind_first? = tt
++
++abbrev pub walk-words-extended-low_bits-unextended-y-requires-grind_first? : Unit {0}
++walk-words-extended-low_bits-unextended-y-requires-grind_first? = tt
++
++abbrev pub walk-words-flips-emit-un-k-requires-grind_first? : Unit {0}
++walk-words-flips-emit-un-k-requires-grind_first? = tt
+diff --git a/rattle/compiler/proving/derivation/README.md b/rattle/compiler/proving/derivation/README.md
+index 66b7be2dd9e1aba37d3c90c586cd831bcc48eeae..0c60f9e5bb0fa5791d0b4b84c210da2e4b5d9ea6 100644
+--- a/rattle/compiler/proving/derivation/README.md
++++ b/rattle/compiler/proving/derivation/README.md
+@@ -1,6 +1,6 @@
+ # Derivations
+ 
+-<!-- Changed by the Rattled project: a crate that names no default tactic gets `auto`, a function's `NAME-size-settled` takes the declarations, and what a return's goal and a closure's size are called and take. A proof library can choose the order on direct returns. -->
++<!-- Changed by the Rattled project: a crate that names no default tactic gets `auto`, a function's `NAME-size-settled` takes the declarations, and what a return's goal and a closure's size are called and take. A proof library can choose the order on direct returns and on single goals. -->
+ 
+ A derivation lists the typing rules that prove a typed body. This crate chooses one from the borrow checker's answer, and `../proof-terms` turns it into goals and a proof. A function's theorem mentions neither, so nothing here is trusted.
+ 
+@@ -85,7 +85,16 @@ abbrev pub grind_first_on_direct_returns? : Unit {0}
+ grind_first_on_direct_returns? = tt
+ ```
+ 
+-The public function declaration with this exact name in that file selects the order. A private declaration, another file or a `pub from` alias has no effect. The choice applies to ordinary synchronous returns named `returns` or `returns-clause-NAME`. Branch returns, repeated names, later anonymous clauses such as `returns-clause-unnamed-2` and all other goals still try `grind_qf` first. Both orders use the same nearest set. If both tactics fail, their order can affect which explanation you see.
++The public function declaration with this exact name in that file selects the order. A private declaration, another file or a `pub from` alias has no effect. The choice applies to ordinary synchronous returns named `returns` or `returns-clause-NAME`. Branch returns, repeated names, later anonymous clauses such as `returns-clause-unnamed-2` and all other goals still try `grind_qf` first, except a goal that is named as described below. Both orders use the same nearest set. If both tactics fail, their order can affect which explanation you see.
++
++Where `grind_qf` fails on one goal and `grind` then proves it, the failed search is wasted each time. To try `grind` first on that goal alone, whatever its kind, declare its answer's name with `-grind_first?` at the end in a file of `proofs/`, such as `Answers.antt`. In `Invariants.antt`, `Impls.antt` and the files below `Invariants/` and `Impls/` it has no effect.
++
++```antt
++abbrev pub f-loop-i-preserved-grind_first? : Unit {0}
++f-loop-i-preserved-grind_first? = tt
++```
++
++It is no answer. antt still checks what a tactic finds, and tries `grind_qf` if `grind` fails. A name that fits no goal, or one that `proofs/` answers, has no effect. A goal that several functions share keeps the usual order.
+ 
+ `grind` has a type's `agrees` only if the goal mentions that, or a file of `proofs/` other than `Impls` names its `T-agrees-Hidden`. If it leaves a true goal, answer that one in `proofs/` with the set or the facts that it needs, as in `f-goal known = grind elements`, with that set from `native.List`, or `grind only (auto, known.requires)`. `auto` has lemmas on signed integers, lengths and the bounds of `&`, `|` and `^`, and `pub ruleset default_tactic = (auto, my_lemma)` adds one. `with_powers`, beside `auto`, adds those on powers of two, which `1 << bits` needs. `m-default_tactic` covers only the functions whose names start with `m`, such as a module's, and the longest match wins. A tactic doesn't find a loop's invariant, unfold an `unfoldable` spec or prove an impl's law. For such a spec, add a lemma with its equation to the set, or write an answer with the line `unfolding NAME`. One `grind_qf` can answer all of `f-needs`. A tactic does see through an `abbrev`. `tests/prover/tactics` has examples. A `#[tactic]` attribute in the source is an error.
+ 
+diff --git a/rattle/compiler/proving/prover/src/generated/answers.rt b/rattle/compiler/proving/prover/src/generated/answers.rt
+index c113162a4a07f00117592429c9859401d574767f..6b3b16c84cbca5b1234ae43e693833eef2ddf57c 100644
+--- a/rattle/compiler/proving/prover/src/generated/answers.rt
++++ b/rattle/compiler/proving/prover/src/generated/answers.rt
+@@ -2,7 +2,7 @@
+ // SPDX-License-Identifier: Apache-2.0
+ // Changed by the Rattled project: the advice about open goals says first what to do if one is false,
+ // and what may help where the ways of a loop's turn join.
+-// A crate can ask to try the ruleset first on direct returns.
++// A crate can ask to try the ruleset first on direct returns, and on any goal by its name.
+ 
+ //! Answers a function's goals one at a time, from `proofs/` or by a tactic.
+ 
+@@ -169,7 +169,10 @@ impl Answers {
+ 
+                 let mut call = match take_shared(&mut proof.shared_goals, &goal) {
+                     Some(shared) => self.answer_once(plan, location, shared),
+-                    None => default_tactic(plan, name, self.rules_first_on_returns && direct_return),
++                    None => {
++                        let on_return = self.rules_first_on_returns && direct_return;
++                        default_tactic(plan, name, on_return || self.rules_first_on(&answer))
++                    }
+                 };
+                 self.calls.set_signature(plan.signature_of(id));
+                 if has_record {
+@@ -209,6 +212,12 @@ impl Answers {
+         });
+     }
+ 
++    /// Whether a file of `proofs/` asks for the ruleset first on this goal. That chooses only the order.
++    #[never_panics]
++    fn rules_first_on(&self, answer: &str) -> bool {
++        self.written.contains_key(&format!("{answer}-grind_first?"))
++    }
++
+     /// The answer in `proofs/`, or else one from a call for each part. Another crate's static is reported at
+     /// the first function that borrows it.
+     #[never_panics]
+diff --git a/rattle/compiler/resolve/proofs/Answers.antt b/rattle/compiler/resolve/proofs/Answers.antt
+index 7ff4b81a2bc0dc60134ef1244f75a380f51278c2..535aa9f1bc9da88b47152ec81a8e78fe60ad61e1 100644
+--- a/rattle/compiler/resolve/proofs/Answers.antt
++++ b/rattle/compiler/resolve/proofs/Answers.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project to name the goals that need the ruleset first.
+ 
+ pub mod Definitions
+ pub mod Headers
+@@ -14,3 +15,844 @@ pub mod Terms
+ pub mod Update
+ pub mod Body
+ pub mod Collect
++
++-- `grind_qf` alone fails on the goals below, and `grind` then proves them. Each line has the compiler try `grind` first.
++-- That chooses only the order. antt checks what a tactic finds as before, and a line that has become wrong costs only time.
++-- These are the goals on which a fresh check spent 50,000 steps or more in the search that failed.
++abbrev pub body-value-add_written-returns-clause-keeps-grind_first? : Unit {0}
++body-value-add_written-returns-clause-keeps-grind_first? = tt
++
++abbrev pub body-value-add_written-returns-in_err-named-clause-keeps-grind_first? : Unit {0}
++body-value-add_written-returns-in_err-named-clause-keeps-grind_first? = tt
++
++abbrev pub body-value-add_written-returns-in_err-note_lifetimes-clause-keeps-grind_first? : Unit {0}
++body-value-add_written-returns-in_err-note_lifetimes-clause-keeps-grind_first? = tt
++
++abbrev pub body-value-add_written-returns-then-is_empty-clause-keeps-grind_first? : Unit {0}
++body-value-add_written-returns-then-is_empty-clause-keeps-grind_first? = tt
++
++abbrev pub body-value-impl-BodyScope-a-member_by_name-trait_member-requires-clause-ready-grind_first? :
++    Unit {0}
++body-value-impl-BodyScope-a-member_by_name-trait_member-requires-clause-ready-grind_first? = tt
++
++abbrev pub body-value-impl-BodyScope-a-trait_arguments-push_terms-requires-clause-arguments-grind_first? :
++    Unit {0}
++body-value-impl-BodyScope-a-trait_arguments-push_terms-requires-clause-arguments-grind_first? = tt
++
++abbrev pub body-value-impl-BodyScope-a-trait_arguments-returns-clause-keeps-grind_first? : Unit {0}
++body-value-impl-BodyScope-a-trait_arguments-returns-clause-keeps-grind_first? = tt
++
++abbrev pub body-value-impl-BodyScope-a-trait_arguments-returns-in_err-push_terms-clause-keeps-grind_first? :
++    Unit {0}
++body-value-impl-BodyScope-a-trait_arguments-returns-in_err-push_terms-clause-keeps-grind_first? = tt
++
++abbrev pub body-value-impl-BodyScope-a-value-member_by_name-requires-clause-name-grind_first? :
++    Unit {0}
++body-value-impl-BodyScope-a-value-member_by_name-requires-clause-name-grind_first? = tt
++
++abbrev pub body-value-impl-BodyScope-a-walked_value-last_member-requires-clause-ready-grind_first? :
++    Unit {0}
++body-value-impl-BodyScope-a-walked_value-last_member-requires-clause-ready-grind_first? = tt
++
++abbrev pub body-value-impl-BodyScope-a-walked_value-returns-in-Some-clause-keeps-grind_first? :
++    Unit {0}
++body-value-impl-BodyScope-a-walked_value-returns-in-Some-clause-keeps-grind_first? = tt
++
++abbrev pub body-value-impl-BodyScope-a-walked_value-unsized_member-requires-clause-ready-grind_first? :
++    Unit {0}
++body-value-impl-BodyScope-a-walked_value-unsized_member-requires-clause-ready-grind_first? = tt
++
++abbrev pub definitions-members-impl-Scope-a-find_by_reference-loop-id-init-grind_first? : Unit {0}
++definitions-members-impl-Scope-a-find_by_reference-loop-id-init-grind_first? = tt
++
++abbrev pub definitions-members-impl-Scope-a-find_unsized_member-loop-id-init-grind_first? : Unit {0}
++definitions-members-impl-Scope-a-find_unsized_member-loop-id-init-grind_first? = tt
++
++abbrev pub definitions-members-impl-Scope-a-is_in_use-loop-other-init-grind_first? : Unit {0}
++definitions-members-impl-Scope-a-is_in_use-loop-other-init-grind_first? = tt
++
++abbrev pub definitions-members-impl-Scope-a-may_implement-loop-id-init-grind_first? : Unit {0}
++definitions-members-impl-Scope-a-may_implement-loop-id-init-grind_first? = tt
++
++abbrev pub definitions-members-impl-Scope-a-push_declared-push_trait-requires-clause-known-grind_first? :
++    Unit {0}
++definitions-members-impl-Scope-a-push_declared-push_trait-requires-clause-known-grind_first? = tt
++
++abbrev pub definitions-members-impl-Scope-a-traits_bounding-push_trait-requires-clause-known-grind_first? :
++    Unit {0}
++definitions-members-impl-Scope-a-traits_bounding-push_trait-requires-clause-known-grind_first? = tt
++
++abbrev pub definitions-named_traits-shared_traits-loop-module-init-grind_first? : Unit {0}
++definitions-named_traits-shared_traits-loop-module-init-grind_first? = tt
++
++abbrev pub headers-alias_with-returns-clause-keeps-grind_first? : Unit {0}
++headers-alias_with-returns-clause-keeps-grind_first? = tt
++
++abbrev pub headers-constant-finish-item-2-requires-clause-given-grind_first? : Unit {0}
++headers-constant-finish-item-2-requires-clause-given-grind_first? = tt
++
++abbrev pub headers-constant-finish-item-2-requires-clause-kind-grind_first? : Unit {0}
++headers-constant-finish-item-2-requires-clause-kind-grind_first? = tt
++
++abbrev pub headers-constant-finish-item-2-requires-clause-parameters-grind_first? : Unit {0}
++headers-constant-finish-item-2-requires-clause-parameters-grind_first? = tt
++
++abbrev pub headers-constant-finish-item-requires-clause-parameters-grind_first? : Unit {0}
++headers-constant-finish-item-requires-clause-parameters-grind_first? = tt
++
++abbrev pub headers-constant-finish-requires-clause-parameters-grind_first? : Unit {0}
++headers-constant-finish-requires-clause-parameters-grind_first? = tt
++
++abbrev pub headers-constant-returns-2-clause-names-grind_first? : Unit {0}
++headers-constant-returns-2-clause-names-grind_first? = tt
++
++abbrev pub headers-constant-returns-in-Some-clause-names-grind_first? : Unit {0}
++headers-constant-returns-in-Some-clause-names-grind_first? = tt
++
++abbrev pub headers-elision-find_arguments-children_at-then-eq-2-requires-grind_first? : Unit {0}
++headers-elision-find_arguments-children_at-then-eq-2-requires-grind_first? = tt
++
++abbrev pub headers-elision-find_arguments-children_at-then-eq-requires-grind_first? : Unit {0}
++headers-elision-find_arguments-children_at-then-eq-requires-grind_first? = tt
++
++abbrev pub headers-elision-pair_lifetimes-children_at-in-Some-requires-grind_first? : Unit {0}
++headers-elision-pair_lifetimes-children_at-in-Some-requires-grind_first? = tt
++
++abbrev pub headers-elision-pair_lifetimes-children_at-requires-grind_first? : Unit {0}
++headers-elision-pair_lifetimes-children_at-requires-grind_first? = tt
++
++abbrev pub headers-elision-pair_lifetimes-loop-walk-preserved-grind_first? : Unit {0}
++headers-elision-pair_lifetimes-loop-walk-preserved-grind_first? = tt
++
++abbrev pub headers-elision-pair_lifetimes-loop-walk-preserved-2-grind_first? : Unit {0}
++headers-elision-pair_lifetimes-loop-walk-preserved-2-grind_first? = tt
++
++abbrev pub headers-families-assume_clause-returns-clause-arguments-grind_first? : Unit {0}
++headers-families-assume_clause-returns-clause-arguments-grind_first? = tt
++
++abbrev pub headers-families-bounds_family-assume_all-requires-clause-pending-grind_first? : Unit {0}
++headers-families-bounds_family-assume_all-requires-clause-pending-grind_first? = tt
++
++abbrev pub headers-families-declare_own-returns-clause-has-grind_first? : Unit {0}
++headers-families-declare_own-returns-clause-has-grind_first? = tt
++
++abbrev pub headers-families-family_impl-hidden_impl-requires-clause-arguments-grind_first? :
++    Unit {0}
++headers-families-family_impl-hidden_impl-requires-clause-arguments-grind_first? = tt
++
++abbrev pub headers-families-impl-Declaration-s-declare-returns-clause-has-grind_first? : Unit {0}
++headers-families-impl-Declaration-s-declare-returns-clause-has-grind_first? = tt
++
++abbrev pub headers-families-implemented-returns-clause-keeps-grind_first? : Unit {0}
++headers-families-implemented-returns-clause-keeps-grind_first? = tt
++
++abbrev pub headers-families-own_bounds-without_relaxed_types-bounds-requires-grind_first? : Unit {0}
++headers-families-own_bounds-without_relaxed_types-bounds-requires-grind_first? = tt
++
++abbrev pub headers-function-future-returns-clause-list-grind_first? : Unit {0}
++headers-function-future-returns-clause-list-grind_first? = tt
++
++abbrev pub headers-function-future-returns-in_err-unwritten_impl-clause-list-grind_first? : Unit {0}
++headers-function-future-returns-in_err-unwritten_impl-clause-list-grind_first? = tt
++
++abbrev pub headers-function-parameter-dyn_receiver-are_same-requires-grind_first? : Unit {0}
++headers-function-parameter-dyn_receiver-are_same-requires-grind_first? = tt
++
++abbrev pub headers-function-parameter-location_parameter-returns-clause-keeps-grind_first? :
++    Unit {0}
++headers-function-parameter-location_parameter-returns-clause-keeps-grind_first? = tt
++
++abbrev pub headers-function-parameters-loop-index-preserved-grind_first? : Unit {0}
++headers-function-parameters-loop-index-preserved-grind_first? = tt
++
++abbrev pub headers-function-parameters-returns-clause-has-grind_first? : Unit {0}
++headers-function-parameters-returns-clause-has-grind_first? = tt
++
++abbrev pub headers-impls-impl_item-finish_impl-item-requires-clause-parameters-grind_first? :
++    Unit {0}
++headers-impls-impl_item-finish_impl-item-requires-clause-parameters-grind_first? = tt
++
++abbrev pub headers-impls-is_same_type-lifetimes_at-else-not-eq-requires-grind_first? : Unit {0}
++headers-impls-is_same_type-lifetimes_at-else-not-eq-requires-grind_first? = tt
++
++abbrev pub headers-impls-is_same_type-lifetimes_at-requires-grind_first? : Unit {0}
++headers-impls-is_same_type-lifetimes_at-requires-grind_first? = tt
++
++abbrev pub headers-impls-is_same_type-loop-walk-preserved-grind_first? : Unit {0}
++headers-impls-is_same_type-loop-walk-preserved-grind_first? = tt
++
++abbrev pub headers-linked-linked_type-loop-below-init-grind_first? : Unit {0}
++headers-linked-linked_type-loop-below-init-grind_first? = tt
++
++abbrev pub headers-linked-linked_type-loop-library-init-grind_first? : Unit {0}
++headers-linked-linked_type-loop-library-init-grind_first? = tt
++
++abbrev pub headers-linked-linked_type-returns-clause-names-grind_first? : Unit {0}
++headers-linked-linked_type-returns-clause-names-grind_first? = tt
++
++abbrev pub headers-opaque-opaque_type-finish_type-requires-clause-parameters-grind_first? : Unit {0}
++headers-opaque-opaque_type-finish_type-requires-clause-parameters-grind_first? = tt
++
++abbrev pub headers-opaque-opaque_type-finish_type-requires-clause-variants-grind_first? : Unit {0}
++headers-opaque-opaque_type-finish_type-requires-clause-variants-grind_first? = tt
++
++abbrev pub headers-results-both_impls-returns-clause-names-grind_first? : Unit {0}
++headers-results-both_impls-returns-clause-names-grind_first? = tt
++
++abbrev pub headers-results-has_own_result-head_at-in-Some-requires-grind_first? : Unit {0}
++headers-results-has_own_result-head_at-in-Some-requires-grind_first? = tt
++
++abbrev pub headers-results-output_type-returns-clause-list-grind_first? : Unit {0}
++headers-results-output_type-returns-clause-list-grind_first? = tt
++
++abbrev pub headers-returned-opaque_result-loop-number-preserved-grind_first? : Unit {0}
++headers-returned-opaque_result-loop-number-preserved-grind_first? = tt
++
++abbrev pub headers-returned-opaque_result-returns-clause-list-grind_first? : Unit {0}
++headers-returned-opaque_result-returns-clause-list-grind_first? = tt
++
++abbrev pub headers-returned-opaque_result-returns-in_err-whole-clause-list-grind_first? : Unit {0}
++headers-returned-opaque_result-returns-in_err-whole-clause-list-grind_first? = tt
++
++abbrev pub headers-returned-opaque_result-returns-then-projects_returned-clause-list-grind_first? :
++    Unit {0}
++headers-returned-opaque_result-returns-then-projects_returned-clause-list-grind_first? = tt
++
++abbrev pub headers-returned-with_open_types-loop-next-preserved-grind_first? : Unit {0}
++headers-returned-with_open_types-loop-next-preserved-grind_first? = tt
++
++abbrev pub headers-returned-written_items-returns-clause-list-grind_first? : Unit {0}
++headers-returned-written_items-returns-clause-list-grind_first? = tt
++
++abbrev pub headers-traits-push_type_bounds-loop-index-preserved-grind_first? : Unit {0}
++headers-traits-push_type_bounds-loop-index-preserved-grind_first? = tt
++
++abbrev pub headers-traits-trait_pieces-returns-clause-names-grind_first? : Unit {0}
++headers-traits-trait_pieces-returns-clause-names-grind_first? = tt
++
++abbrev pub headers-type_definition-outline-returns-clause-names-grind_first? : Unit {0}
++headers-type_definition-outline-returns-clause-names-grind_first? = tt
++
++abbrev pub headers-type_definition-outline_without_stage-finish_type-requires-clause-parameters-grind_first? :
++    Unit {0}
++headers-type_definition-outline_without_stage-finish_type-requires-clause-parameters-grind_first? =
++    tt
++
++abbrev pub headers-type_definition-type_with_fields-finish_type-whole-requires-clause-parameters-grind_first? :
++    Unit {0}
++headers-type_definition-type_with_fields-finish_type-whole-requires-clause-parameters-grind_first? =
++    tt
++
++abbrev pub headers-type_definition-type_with_fields-returns-grind_first? : Unit {0}
++headers-type_definition-type_with_fields-returns-grind_first? = tt
++
++abbrev pub inferred-contents-contents_of-visit-requires-clause-has-grind_first? : Unit {0}
++inferred-contents-contents_of-visit-requires-clause-has-grind_first? = tt
++
++abbrev pub inferred-contents-contents_of-visit-requires-clause-walk-grind_first? : Unit {0}
++inferred-contents-contents_of-visit-requires-clause-walk-grind_first? = tt
++
++abbrev pub inferred-default_only-spread_default_only-loop-entry-init-grind_first? : Unit {0}
++inferred-default_only-spread_default_only-loop-entry-init-grind_first? = tt
++
++abbrev pub inferred-drop_use-uses_of-enter-requires-clause-has-grind_first? : Unit {0}
++inferred-drop_use-uses_of-enter-requires-clause-has-grind_first? = tt
++
++abbrev pub inferred-drop_use-uses_of-loop-walk-init-grind_first? : Unit {0}
++inferred-drop_use-uses_of-loop-walk-init-grind_first? = tt
++
++abbrev pub inferred-drop_use-uses_of-returns-grind_first? : Unit {0}
++inferred-drop_use-uses_of-returns-grind_first? = tt
++
++abbrev pub inferred-drop_use-uses_of-visit_lifetimes-requires-clause-has-grind_first? : Unit {0}
++inferred-drop_use-uses_of-visit_lifetimes-requires-clause-has-grind_first? = tt
++
++abbrev pub inferred-drop_use-uses_of-visit_lifetimes-requires-clause-slots-grind_first? : Unit {0}
++inferred-drop_use-uses_of-visit_lifetimes-requires-clause-slots-grind_first? = tt
++
++abbrev pub inferred-drop_use-uses_of-visit_parameter-requires-clause-has-grind_first? : Unit {0}
++inferred-drop_use-uses_of-visit_parameter-requires-clause-has-grind_first? = tt
++
++abbrev pub inferred-drop_use-uses_of-visit_parameter-requires-clause-slots-grind_first? : Unit {0}
++inferred-drop_use-uses_of-visit_parameter-requires-clause-slots-grind_first? = tt
++
++abbrev pub inferred-drop_use-uses_of-visit_parameter-requires-clause-walk-grind_first? : Unit {0}
++inferred-drop_use-uses_of-visit_parameter-requires-clause-walk-grind_first? = tt
++
++abbrev pub inferred-marker-is_declared-children_at-then-eq-requires-grind_first? : Unit {0}
++inferred-marker-is_declared-children_at-then-eq-requires-grind_first? = tt
++
++abbrev pub inferred-marker-is_declared-matches!head_at-requires-grind_first? : Unit {0}
++inferred-marker-is_declared-matches!head_at-requires-grind_first? = tt
++
++abbrev pub inferred-marker-rule_of_impl-is_implied-requires-grind_first? : Unit {0}
++inferred-marker-rule_of_impl-is_implied-requires-grind_first? = tt
++
++abbrev pub inferred-plain-has_plain_fields-enter_if_plain-requires-clause-has-grind_first? :
++    Unit {0}
++inferred-plain-has_plain_fields-enter_if_plain-requires-clause-has-grind_first? = tt
++
++abbrev pub inferred-plain-has_plain_fields-enter_if_plain-requires-clause-walk-grind_first? :
++    Unit {0}
++inferred-plain-has_plain_fields-enter_if_plain-requires-clause-walk-grind_first? = tt
++
++abbrev pub interface-reach-impl-Search-a-visit_own_names-loop-next-preserved-grind_first? : Unit {0}
++interface-reach-impl-Search-a-visit_own_names-loop-next-preserved-grind_first? = tt
++
++abbrev pub macros-impl-Resolver-s-expand_sites-rounds-init-grind_first? : Unit {0}
++macros-impl-Resolver-s-expand_sites-rounds-init-grind_first? = tt
++
++abbrev pub resolver-impl-Resolver-s-resolve_headers-resolve_functions-requires-clause-defined-grind_first? :
++    Unit {0}
++resolver-impl-Resolver-s-resolve_headers-resolve_functions-requires-clause-defined-grind_first? = tt
++
++abbrev pub resolver-impl-Resolver-s-resolve_headers-resolve_types-requires-clause-defined-grind_first? :
++    Unit {0}
++resolver-impl-Resolver-s-resolve_headers-resolve_types-requires-clause-defined-grind_first? = tt
++
++abbrev pub resolver-loaded-impl-Definitions-ids_beyond-loop-item-init-grind_first? : Unit {0}
++resolver-loaded-impl-Definitions-ids_beyond-loop-item-init-grind_first? = tt
++
++abbrev pub resolver-loaded-impl-Definitions-load-loop-interface-init-grind_first? : Unit {0}
++resolver-loaded-impl-Definitions-load-loop-interface-init-grind_first? = tt
++
++abbrev pub resolver-loaded-impl-Definitions-load_names-loop-lang-init-grind_first? : Unit {0}
++resolver-loaded-impl-Definitions-load_names-loop-lang-init-grind_first? = tt
++
++abbrev pub resolver-loaded-impl-Loaded-with_parts-loop-interface-init-grind_first? : Unit {0}
++resolver-loaded-impl-Loaded-with_parts-loop-interface-init-grind_first? = tt
++
++abbrev pub resolver-markers-impl-Resolver-s-add_needed_bounds-loop-entry-init-grind_first? :
++    Unit {0}
++resolver-markers-impl-Resolver-s-add_needed_bounds-loop-entry-init-grind_first? = tt
++
++abbrev pub resolver-markers-impl-Resolver-s-add_needed_to-returns-grind_first? : Unit {0}
++resolver-markers-impl-Resolver-s-add_needed_to-returns-grind_first? = tt
++
++abbrev pub resolver-markers-impl-Resolver-s-define_types-infer_from_fields-requires-clause-types-grind_first? :
++    Unit {0}
++resolver-markers-impl-Resolver-s-define_types-infer_from_fields-requires-clause-types-grind_first? =
++    tt
++
++abbrev pub resolver-markers-impl-Resolver-s-resolve_types-add_needed_bounds-2-requires-clause-defined-grind_first? :
++    Unit {0}
++resolver-markers-impl-Resolver-s-resolve_types-add_needed_bounds-2-requires-clause-defined-grind_first? =
++    tt
++
++abbrev pub resolver-markers-impl-Resolver-s-resolve_types-add_needed_bounds-requires-clause-defined-grind_first? :
++    Unit {0}
++resolver-markers-impl-Resolver-s-resolve_types-add_needed_bounds-requires-clause-defined-grind_first? =
++    tt
++
++abbrev pub resolver-markers-impl-Resolver-s-resolve_types-define_types-requires-clause-types-grind_first? :
++    Unit {0}
++resolver-markers-impl-Resolver-s-resolve_types-define_types-requires-clause-types-grind_first? = tt
++
++abbrev pub resolver-markers-impl-Resolver-s-resolve_types-define_types_again-requires-clause-types-grind_first? :
++    Unit {0}
++resolver-markers-impl-Resolver-s-resolve_types-define_types_again-requires-clause-types-grind_first? =
++    tt
++
++abbrev pub resolver-outlines-impl-Resolver-s-alternate-exhaust_quietly-requires-clause-done-grind_first? :
++    Unit {0}
++resolver-outlines-impl-Resolver-s-alternate-exhaust_quietly-requires-clause-done-grind_first? = tt
++
++abbrev pub resolver-outlines-impl-Resolver-s-alternate-returns-then-not-is_empty-2-clause-done-grind_first? :
++    Unit {0}
++resolver-outlines-impl-Resolver-s-alternate-returns-then-not-is_empty-2-clause-done-grind_first? =
++    tt
++
++abbrev pub resolver-outlines-impl-Resolver-s-finish_outlines-returns-clause-complete-grind_first? :
++    Unit {0}
++resolver-outlines-impl-Resolver-s-finish_outlines-returns-clause-complete-grind_first? = tt
++
++abbrev pub resolver-outlines-impl-Resolver-s-go_round-returns-clause-complete-grind_first? :
++    Unit {0}
++resolver-outlines-impl-Resolver-s-go_round-returns-clause-complete-grind_first? = tt
++
++abbrev pub resolver-outlines-impl-Resolver-s-start_outlines-alternate-requires-clause-done-grind_first? :
++    Unit {0}
++resolver-outlines-impl-Resolver-s-start_outlines-alternate-requires-clause-done-grind_first? = tt
++
++abbrev pub resolver-resolve_from-returns-grind_first? : Unit {0}
++resolver-resolve_from-returns-grind_first? = tt
++
++abbrev pub resolver-stages-impl-Resolver-s-infer_from_fields-infer-inferred-requires-clause-given-grind_first? :
++    Unit {0}
++resolver-stages-impl-Resolver-s-infer_from_fields-infer-inferred-requires-clause-given-grind_first? =
++    tt
++
++abbrev pub resolver-stages-impl-Resolver-s-infer_from_fields-report_endless-requires-grind_first? :
++    Unit {0}
++resolver-stages-impl-Resolver-s-infer_from_fields-report_endless-requires-grind_first? = tt
++
++abbrev pub resolver-stages-impl-Resolver-s-resolve_functions-map-batches-requires-clause-accepts-grind_first? :
++    Unit {0}
++resolver-stages-impl-Resolver-s-resolve_functions-map-batches-requires-clause-accepts-grind_first? =
++    tt
++
++abbrev pub resolver-stages-impl-Resolver-s-spread_default_only-returns-grind_first? : Unit {0}
++resolver-stages-impl-Resolver-s-spread_default_only-returns-grind_first? = tt
++
++abbrev pub resolver-storing-impl-Resolver-s-add_each-add-requires-clause-names-grind_first? :
++    Unit {0}
++resolver-storing-impl-Resolver-s-add_each-add-requires-clause-names-grind_first? = tt
++
++abbrev pub scope-bound-dyn_type-impl-Scope-a-next_dyn_bound-returns-clause-keeps-grind_first? :
++    Unit {0}
++scope-bound-dyn_type-impl-Scope-a-next_dyn_bound-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-bound-impl-Scope-a-close_bound-make_with_levels-without_self-requires-grind_first? :
++    Unit {0}
++scope-bound-impl-Scope-a-close_bound-make_with_levels-without_self-requires-grind_first? = tt
++
++abbrev pub scope-bound-impl-Scope-a-close_bound-returns-clause-keeps-grind_first? : Unit {0}
++scope-bound-impl-Scope-a-close_bound-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-bound-impl-Scope-a-fix_in_finished-loop-walk-in-Some-preserved-grind_first? :
++    Unit {0}
++scope-bound-impl-Scope-a-fix_in_finished-loop-walk-in-Some-preserved-grind_first? = tt
++
++abbrev pub scope-bound-impl-Scope-a-fix_in_finished-returns-in-Some-clause-keeps-grind_first? :
++    Unit {0}
++scope-bound-impl-Scope-a-fix_in_finished-returns-in-Some-clause-keeps-grind_first? = tt
++
++abbrev pub scope-bound-impl-Scope-a-fix_in_finished-returns-then-not-may_bind-clause-keeps-grind_first? :
++    Unit {0}
++scope-bound-impl-Scope-a-fix_in_finished-returns-then-not-may_bind-clause-keeps-grind_first? = tt
++
++abbrev pub scope-bound-impl-Scope-a-fix_in_open-returns-in-Ok-clause-keeps-grind_first? : Unit {0}
++scope-bound-impl-Scope-a-fix_in_open-returns-in-Ok-clause-keeps-grind_first? = tt
++
++abbrev pub scope-bound-nested-impl-Scope-a-assume_outermost-returns-clause-later-grind_first? :
++    Unit {0}
++scope-bound-nested-impl-Scope-a-assume_outermost-returns-clause-later-grind_first? = tt
++
++abbrev pub scope-bound-nested-impl-Scope-a-push_inner_bounds-loop-index-preserved-grind_first? :
++    Unit {0}
++scope-bound-nested-impl-Scope-a-push_inner_bounds-loop-index-preserved-grind_first? = tt
++
++abbrev pub scope-bound-sharing-are_identical-levels-else-not-eq-requires-grind_first? : Unit {0}
++scope-bound-sharing-are_identical-levels-else-not-eq-requires-grind_first? = tt
++
++abbrev pub scope-bound-sharing-are_identical-levels-requires-grind_first? : Unit {0}
++scope-bound-sharing-are_identical-levels-requires-grind_first? = tt
++
++abbrev pub scope-bound-sharing-are_identical-lifetimes-else-not-eq-requires-grind_first? : Unit {0}
++scope-bound-sharing-are_identical-lifetimes-else-not-eq-requires-grind_first? = tt
++
++abbrev pub scope-bound-sharing-are_identical-lifetimes-requires-grind_first? : Unit {0}
++scope-bound-sharing-are_identical-lifetimes-requires-grind_first? = tt
++
++abbrev pub scope-bound-sharing-are_identical-loop-walk-preserved-2-grind_first? : Unit {0}
++scope-bound-sharing-are_identical-loop-walk-preserved-2-grind_first? = tt
++
++abbrev pub scope-bound-sharing-fixed-impl-Scope-a-bounded_type-children_at-2-requires-grind_first? :
++    Unit {0}
++scope-bound-sharing-fixed-impl-Scope-a-bounded_type-children_at-2-requires-grind_first? = tt
++
++abbrev pub scope-bound-sharing-fixed-impl-Scope-a-bounded_type-head_at-2-requires-grind_first? :
++    Unit {0}
++scope-bound-sharing-fixed-impl-Scope-a-bounded_type-head_at-2-requires-grind_first? = tt
++
++abbrev pub scope-bound-sharing-fixed-impl-Scope-a-bounded_type-head_at-requires-grind_first? :
++    Unit {0}
++scope-bound-sharing-fixed-impl-Scope-a-bounded_type-head_at-requires-grind_first? = tt
++
++abbrev pub scope-bound-sharing-impl-Scope-a-push_shared_witness-earlier_witness-requires-clause-earlier-grind_first? :
++    Unit {0}
++scope-bound-sharing-impl-Scope-a-push_shared_witness-earlier_witness-requires-clause-earlier-grind_first? =
++    tt
++
++abbrev pub scope-bound-sharing-impl-Scope-a-shared_bindings-loop-self-preserved-grind_first? :
++    Unit {0}
++scope-bound-sharing-impl-Scope-a-shared_bindings-loop-self-preserved-grind_first? = tt
++
++abbrev pub scope-bound-sharing-impl-Scope-a-with_shared_bindings-make-requires-grind_first? :
++    Unit {0}
++scope-bound-sharing-impl-Scope-a-with_shared_bindings-make-requires-grind_first? = tt
++
++abbrev pub scope-bound-sharing-order-impl-Scope-a-take_followers-loop-subject-2-init-grind_first? :
++    Unit {0}
++scope-bound-sharing-order-impl-Scope-a-take_followers-loop-subject-2-init-grind_first? = tt
++
++abbrev pub scope-capture-capture-loop-index-preserved-grind_first? : Unit {0}
++scope-capture-capture-loop-index-preserved-grind_first? = tt
++
++abbrev pub scope-family-are_rivals-loop-types-preserved-grind_first? : Unit {0}
++scope-family-are_rivals-loop-types-preserved-grind_first? = tt
++
++abbrev pub scope-family-are_rivals-matches!head-requires-grind_first? : Unit {0}
++scope-family-are_rivals-matches!head-requires-grind_first? = tt
++
++abbrev pub scope-family-impl-Scope-a-apply-returns-clause-keeps-grind_first? : Unit {0}
++scope-family-impl-Scope-a-apply-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-family-impl-Scope-a-check_binder-loop-argument-init-grind_first? : Unit {0}
++scope-family-impl-Scope-a-check_binder-loop-argument-init-grind_first? = tt
++
++abbrev pub scope-family-impl-Scope-a-check_binder-loop-child-init-grind_first? : Unit {0}
++scope-family-impl-Scope-a-check_binder-loop-child-init-grind_first? = tt
++
++abbrev pub scope-generics-copied-impl-Scope-a-copy_generics-loop-index-preserved-grind_first? :
++    Unit {0}
++scope-generics-copied-impl-Scope-a-copy_generics-loop-index-preserved-grind_first? = tt
++
++abbrev pub scope-generics-copied-impl-Scope-a-copy_generics-loop-outlives-init-grind_first? :
++    Unit {0}
++scope-generics-copied-impl-Scope-a-copy_generics-loop-outlives-init-grind_first? = tt
++
++abbrev pub scope-generics-defaults-impl-Scope-a-bound_for_stand_in-returns-in-Some-clause-keeps-grind_first? :
++    Unit {0}
++scope-generics-defaults-impl-Scope-a-bound_for_stand_in-returns-in-Some-clause-keeps-grind_first? =
++    tt
++
++abbrev pub scope-generics-defaults-impl-Scope-a-default_with_witnesses-returns-in-Done-clause-keeps-grind_first? :
++    Unit {0}
++scope-generics-defaults-impl-Scope-a-default_with_witnesses-returns-in-Done-clause-keeps-grind_first? =
++    tt
++
++abbrev pub scope-generics-defaults-impl-Scope-a-default_with_witnesses-without_stand_ins-requires-clause-has-grind_first? :
++    Unit {0}
++scope-generics-defaults-impl-Scope-a-default_with_witnesses-without_stand_ins-requires-clause-has-grind_first? =
++    tt
++
++abbrev pub scope-generics-from_trait-impl-Scope-a-assume_from_trait-loop-subject-init-grind_first? :
++    Unit {0}
++scope-generics-from_trait-impl-Scope-a-assume_from_trait-loop-subject-init-grind_first? = tt
++
++abbrev pub scope-generics-from_trait-impl-Scope-a-assume_instance-returns-clause-arguments-grind_first? :
++    Unit {0}
++scope-generics-from_trait-impl-Scope-a-assume_instance-returns-clause-arguments-grind_first? = tt
++
++abbrev pub scope-generics-impl-Scope-a-assume_in_order-take_followers-followers-requires-clause-pending-grind_first? :
++    Unit {0}
++scope-generics-impl-Scope-a-assume_in_order-take_followers-followers-requires-clause-pending-grind_first? =
++    tt
++
++abbrev pub scope-generics-impl-Scope-a-assume_in_rounds-loop-subject-init-grind_first? : Unit {0}
++scope-generics-impl-Scope-a-assume_in_rounds-loop-subject-init-grind_first? = tt
++
++abbrev pub scope-generics-impl-Scope-a-declare-without_size_bounds-requires-clause-written-grind_first? :
++    Unit {0}
++scope-generics-impl-Scope-a-declare-without_size_bounds-requires-clause-written-grind_first? = tt
++
++abbrev pub scope-generics-impl-Scope-a-declare_one-returns-clause-pending-grind_first? : Unit {0}
++scope-generics-impl-Scope-a-declare_one-returns-clause-pending-grind_first? = tt
++
++abbrev pub scope-generics-inherited-impl-Scope-a-inherit-loop-outlives-init-grind_first? : Unit {0}
++scope-generics-inherited-impl-Scope-a-inherit-loop-outlives-init-grind_first? = tt
++
++abbrev pub scope-generics-inherited-impl-Scope-a-inherit-returns-clause-known-grind_first? :
++    Unit {0}
++scope-generics-inherited-impl-Scope-a-inherit-returns-clause-known-grind_first? = tt
++
++abbrev pub scope-generics-inherited-impl-Scope-a-inherit_outlives-returns-clause-known-grind_first? :
++    Unit {0}
++scope-generics-inherited-impl-Scope-a-inherit_outlives-returns-clause-known-grind_first? = tt
++
++abbrev pub scope-generics-inherited-impl-Scope-a-with_its_types-invariant_of-member-grind_first? :
++    Unit {0}
++scope-generics-inherited-impl-Scope-a-with_its_types-invariant_of-member-grind_first? = tt
++
++abbrev pub scope-generics-needed-impl-Scope-a-assume_all_needs-apply-whole-requires-clause-declared-grind_first? :
++    Unit {0}
++scope-generics-needed-impl-Scope-a-assume_all_needs-apply-whole-requires-clause-declared-grind_first? =
++    tt
++
++abbrev pub scope-generics-needed-impl-Scope-a-assume_outliving-assume_new-requires-clause-bound-grind_first? :
++    Unit {0}
++scope-generics-needed-impl-Scope-a-assume_outliving-assume_new-requires-clause-bound-grind_first? =
++    tt
++
++abbrev pub scope-generics-needed-impl-Scope-a-assume_outliving-children-requires-grind_first? :
++    Unit {0}
++scope-generics-needed-impl-Scope-a-assume_outliving-children-requires-grind_first? = tt
++
++abbrev pub scope-generics-needed-impl-Scope-a-assume_outliving-head-requires-grind_first? : Unit {0}
++scope-generics-needed-impl-Scope-a-assume_outliving-head-requires-grind_first? = tt
++
++abbrev pub scope-generics-needed-impl-Scope-a-assume_outliving-lifetimes-requires-grind_first? :
++    Unit {0}
++scope-generics-needed-impl-Scope-a-assume_outliving-lifetimes-requires-grind_first? = tt
++
++abbrev pub scope-generics-needed-impl-Scope-a-assume_outliving-loop-longer-init-grind_first? :
++    Unit {0}
++scope-generics-needed-impl-Scope-a-assume_outliving-loop-longer-init-grind_first? = tt
++
++abbrev pub scope-generics-needed-with_needed_bounds-returns-clause-traits-grind_first? : Unit {0}
++scope-generics-needed-with_needed_bounds-returns-clause-traits-grind_first? = tt
++
++abbrev pub scope-impl-Scope-a-add_fact-invariant_of-self-grind_first? : Unit {0}
++scope-impl-Scope-a-add_fact-invariant_of-self-grind_first? = tt
++
++abbrev pub scope-impl-Scope-a-add_witness-add_parameter-requires-clause-has-grind_first? : Unit {0}
++scope-impl-Scope-a-add_witness-add_parameter-requires-clause-has-grind_first? = tt
++
++abbrev pub scope-impl-Scope-a-assume-make-witness-requires-grind_first? : Unit {0}
++scope-impl-Scope-a-assume-make-witness-requires-grind_first? = tt
++
++abbrev pub scope-impl-Scope-a-assume-returns-grind_first? : Unit {0}
++scope-impl-Scope-a-assume-returns-grind_first? = tt
++
++abbrev pub scope-impl-Scope-a-enter-returns-grind_first? : Unit {0}
++scope-impl-Scope-a-enter-returns-grind_first? = tt
++
++abbrev pub scope-impl_trait-impl-Scope-a-declare_impl_types-loop-span-preserved-grind_first? :
++    Unit {0}
++scope-impl_trait-impl-Scope-a-declare_impl_types-loop-span-preserved-grind_first? = tt
++
++abbrev pub scope-impl_trait-impl-Scope-a-name_after-loop-earlier-init-grind_first? : Unit {0}
++scope-impl_trait-impl-Scope-a-name_after-loop-earlier-init-grind_first? = tt
++
++abbrev pub scope-implicit-impl-Scope-assume_clones-child-subject-requires-grind_first? : Unit {0}
++scope-implicit-impl-Scope-assume_clones-child-subject-requires-grind_first? = tt
++
++abbrev pub scope-implicit-impl-Scope-assume_clones-head-requires-grind_first? : Unit {0}
++scope-implicit-impl-Scope-assume_clones-head-requires-grind_first? = tt
++
++abbrev pub scope-implicit-impl-Scope-assume_clones-matches!head-requires-grind_first? : Unit {0}
++scope-implicit-impl-Scope-assume_clones-matches!head-requires-grind_first? = tt
++
++abbrev pub scope-lifetime-impl-Scope-a-close_arrow-returns-clause-keeps-grind_first? : Unit {0}
++scope-lifetime-impl-Scope-a-close_arrow-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-lifetime-impl-Scope-a-close_arrow-returns-in_err-extern_pointer-clause-keeps-grind_first? :
++    Unit {0}
++scope-lifetime-impl-Scope-a-close_arrow-returns-in_err-extern_pointer-clause-keeps-grind_first? = tt
++
++abbrev pub scope-lifetime-impl-Scope-a-next_input-returns-else-output-clause-keeps-grind_first? :
++    Unit {0}
++scope-lifetime-impl-Scope-a-next_input-returns-else-output-clause-keeps-grind_first? = tt
++
++abbrev pub scope-named_impl-arguments-impl-Scope-a-name_for-contains_at-requires-grind_first? :
++    Unit {0}
++scope-named_impl-arguments-impl-Scope-a-name_for-contains_at-requires-grind_first? = tt
++
++abbrev pub scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-name_for-clause-keeps-grind_first? :
++    Unit {0}
++scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-name_for-clause-keeps-grind_first? =
++    tt
++
++abbrev pub scope-named_impl-arguments-impl-Scope-a-resume_arguments_of-next_witness-requires-clause-started-grind_first? :
++    Unit {0}
++scope-named_impl-arguments-impl-Scope-a-resume_arguments_of-next_witness-requires-clause-started-grind_first? =
++    tt
++
++abbrev pub scope-named_impl-arguments-impl-Scope-a-resume_arguments_of-next_written-requires-clause-started-grind_first? :
++    Unit {0}
++scope-named_impl-arguments-impl-Scope-a-resume_arguments_of-next_written-requires-clause-started-grind_first? =
++    tt
++
++abbrev pub scope-named_impl-impl-Scope-a-may_meet-returns-grind_first? : Unit {0}
++scope-named_impl-impl-Scope-a-may_meet-returns-grind_first? = tt
++
++abbrev pub scope-named_impl-impl-Scope-a-undefined_impl-has_lifetimes_of-requires-grind_first? :
++    Unit {0}
++scope-named_impl-impl-Scope-a-undefined_impl-has_lifetimes_of-requires-grind_first? = tt
++
++abbrev pub scope-named_impl-impl-Scope-a-undefined_impl-has_lifetimes_of-then-has_lifetimes_of-requires-grind_first? :
++    Unit {0}
++scope-named_impl-impl-Scope-a-undefined_impl-has_lifetimes_of-then-has_lifetimes_of-requires-grind_first? =
++    tt
++
++abbrev pub scope-named_impl-impl-Scope-a-undefined_impl-is_same_bound-requires-clause-a-grind_first? :
++    Unit {0}
++scope-named_impl-impl-Scope-a-undefined_impl-is_same_bound-requires-clause-a-grind_first? = tt
++
++abbrev pub scope-named_impl-impl-Scope-a-undefined_impl-returns-grind_first? : Unit {0}
++scope-named_impl-impl-Scope-a-undefined_impl-returns-grind_first? = tt
++
++abbrev pub scope-object-impl-Scope-add_dyn_bound-loop-fact-init-grind_first? : Unit {0}
++scope-object-impl-Scope-add_dyn_bound-loop-fact-init-grind_first? = tt
++
++abbrev pub scope-path-arguments-impl-Scope-a-default_term-returns-clause-keeps-grind_first? :
++    Unit {0}
++scope-path-arguments-impl-Scope-a-default_term-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-path-arguments-impl-Scope-a-default_term-returns-in_err-check_size-clause-keeps-grind_first? :
++    Unit {0}
++scope-path-arguments-impl-Scope-a-default_term-returns-in_err-check_size-clause-keeps-grind_first? =
++    tt
++
++abbrev pub scope-path-arguments-impl-Scope-a-push_terms_and_names-loop-self-preserved-grind_first? :
++    Unit {0}
++scope-path-arguments-impl-Scope-a-push_terms_and_names-loop-self-preserved-grind_first? = tt
++
++abbrev pub scope-path-arguments-impl-Scope-a-push_until_type-loop-index-preserved-grind_first? :
++    Unit {0}
++scope-path-arguments-impl-Scope-a-push_until_type-loop-index-preserved-grind_first? = tt
++
++abbrev pub scope-path-arguments-impl-Scope-a-start_arguments-push_until_task-requires-clause-applied-grind_first? :
++    Unit {0}
++scope-path-arguments-impl-Scope-a-start_arguments-push_until_task-requires-clause-applied-grind_first? =
++    tt
++
++abbrev pub scope-path-forms-impl-Scope-a-implies_form-loop-form-init-grind_first? : Unit {0}
++scope-path-forms-impl-Scope-a-implies_form-loop-form-init-grind_first? = tt
++
++abbrev pub scope-path-impl-Scope-a-expand_alias-returns-clause-keeps-grind_first? : Unit {0}
++scope-path-impl-Scope-a-expand_alias-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-path-impl-Scope-a-expand_alias-returns-in_err-at-2-clause-keeps-grind_first? :
++    Unit {0}
++scope-path-impl-Scope-a-expand_alias-returns-in_err-at-2-clause-keeps-grind_first? = tt
++
++abbrev pub scope-path-impl-Scope-a-expand_alias-returns-in_err-at-3-clause-keeps-grind_first? :
++    Unit {0}
++scope-path-impl-Scope-a-expand_alias-returns-in_err-at-3-clause-keeps-grind_first? = tt
++
++abbrev pub scope-path-impl-Scope-a-leading-returns-clause-keeps-grind_first? : Unit {0}
++scope-path-impl-Scope-a-leading-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-path-impl-Scope-a-leading-returns-then-not-is_unsized-clause-keeps-grind_first? :
++    Unit {0}
++scope-path-impl-Scope-a-leading-returns-then-not-is_unsized-clause-keeps-grind_first? = tt
++
++abbrev pub scope-projection-capture-loop-index-preserved-grind_first? : Unit {0}
++scope-projection-capture-loop-index-preserved-grind_first? = tt
++
++abbrev pub scope-projection-impl-Scope-part_of-returns-clause-keeps-grind_first? : Unit {0}
++scope-projection-impl-Scope-part_of-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-projection-impl-Scope-project_as_written-returns-clause-keeps-grind_first? :
++    Unit {0}
++scope-projection-impl-Scope-project_as_written-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-reduce-impl-Scope-check_bindings-check_binding-requires-clause-has-grind_first? :
++    Unit {0}
++scope-reduce-impl-Scope-check_bindings-check_binding-requires-clause-has-grind_first? = tt
++
++abbrev pub scope-reduce-impl-Scope-check_bindings-children-in-Some-requires-grind_first? : Unit {0}
++scope-reduce-impl-Scope-check_bindings-children-in-Some-requires-grind_first? = tt
++
++abbrev pub scope-reduce-impl-Scope-check_bindings-loop-walk-preserved-grind_first? : Unit {0}
++scope-reduce-impl-Scope-check_bindings-loop-walk-preserved-grind_first? = tt
++
++abbrev pub scope-reduce-impl-Scope-check_within-check_conditions-requires-clause-has-grind_first? :
++    Unit {0}
++scope-reduce-impl-Scope-check_within-check_conditions-requires-clause-has-grind_first? = tt
++
++abbrev pub scope-reduce-impl-Scope-check_within-children-requires-grind_first? : Unit {0}
++scope-reduce-impl-Scope-check_within-children-requires-grind_first? = tt
++
++abbrev pub scope-reduce-impl-Scope-differ-loop-walk-preserved-grind_first? : Unit {0}
++scope-reduce-impl-Scope-differ-loop-walk-preserved-grind_first? = tt
++
++abbrev pub scope-returned-gathering-impl-Scope-a-add_promise-loop-walk-preserved-grind_first? :
++    Unit {0}
++scope-returned-gathering-impl-Scope-a-add_promise-loop-walk-preserved-grind_first? = tt
++
++abbrev pub scope-returned-impl-Scope-a-projects_returned-children-requires-grind_first? : Unit {0}
++scope-returned-impl-Scope-a-projects_returned-children-requires-grind_first? = tt
++
++abbrev pub scope-returned-impl-Scope-a-projects_returned-loop-walk-preserved-grind_first? : Unit {0}
++scope-returned-impl-Scope-a-projects_returned-loop-walk-preserved-grind_first? = tt
++
++abbrev pub scope-returned-impl-Scope-a-require_promised-add_returned-requires-clause-has-grind_first? :
++    Unit {0}
++scope-returned-impl-Scope-a-require_promised-add_returned-requires-clause-has-grind_first? = tt
++
++abbrev pub scope-returned-impl-Scope-a-require_promised-trait_bounds-requires-clause-has-grind_first? :
++    Unit {0}
++scope-returned-impl-Scope-a-require_promised-trait_bounds-requires-clause-has-grind_first? = tt
++
++abbrev pub scope-returned-impl-Scope-a-with_inherited-loop-part-init-grind_first? : Unit {0}
++scope-returned-impl-Scope-a-with_inherited-loop-part-init-grind_first? = tt
++
++abbrev pub scope-returned-impl-Scope-a-with_inherited-loop-walk-preserved-grind_first? : Unit {0}
++scope-returned-impl-Scope-a-with_inherited-loop-walk-preserved-grind_first? = tt
++
++abbrev pub scope-returned-mentions-children-requires-grind_first? : Unit {0}
++scope-returned-mentions-children-requires-grind_first? = tt
++
++abbrev pub scope-search-by_impl-impl-Scope-a-after_values-returns-clause-keeps-grind_first? :
++    Unit {0}
++scope-search-by_impl-impl-Scope-a-after_values-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-sizes-impl-Scope-a-wide_reference-returns-2-clause-keeps-grind_first? : Unit {0}
++scope-sizes-impl-Scope-a-wide_reference-returns-2-clause-keeps-grind_first? = tt
++
++abbrev pub scope-twins-impl-Scope-a-declare_dyn_bound-loop-name-init-grind_first? : Unit {0}
++scope-twins-impl-Scope-a-declare_dyn_bound-loop-name-init-grind_first? = tt
++
++abbrev pub scope-twins-impl-Scope-a-push_twins-loop-bound-init-grind_first? : Unit {0}
++scope-twins-impl-Scope-a-push_twins-loop-bound-init-grind_first? = tt
++
++abbrev pub scope-ty-impl-Scope-a-const_path-returns-clause-keeps-grind_first? : Unit {0}
++scope-ty-impl-Scope-a-const_path-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-ty-impl-Scope-a-start_reference-returns-in-Some-clause-keeps-grind_first? :
++    Unit {0}
++scope-ty-impl-Scope-a-start_reference-returns-in-Some-clause-keeps-grind_first? = tt
++
++abbrev pub scope-ty-impl-Scope-a-start_sized_reference-returns-clause-keeps-grind_first? : Unit {0}
++scope-ty-impl-Scope-a-start_sized_reference-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-witness-impl-Scope-a-keep_bounds_of-loop-index-preserved-grind_first? : Unit {0}
++scope-witness-impl-Scope-a-keep_bounds_of-loop-index-preserved-grind_first? = tt
++
++abbrev pub scope-witness-impl-Scope-a-normalize_after-returns-in-Done-clause-has-grind_first? :
++    Unit {0}
++scope-witness-impl-Scope-a-normalize_after-returns-in-Done-clause-has-grind_first? = tt
++
++abbrev pub scope-witness-impl-Scope-a-ty_without-invariant_of-self-grind_first? : Unit {0}
++scope-witness-impl-Scope-a-ty_without-invariant_of-self-grind_first? = tt
++
++abbrev pub scope-witness-impl-Scope-a-with_supertrait_impls-loop-walk-preserved-grind_first? :
++    Unit {0}
++scope-witness-impl-Scope-a-with_supertrait_impls-loop-walk-preserved-grind_first? = tt
++
++abbrev pub scope-written-impl-Scope-a-go_on-returns-clause-keeps-grind_first? : Unit {0}
++scope-written-impl-Scope-a-go_on-returns-clause-keeps-grind_first? = tt
++
++abbrev pub scope-written-impl-Scope-a-resolve_named-loop-parameter-init-grind_first? : Unit {0}
++scope-written-impl-Scope-a-resolve_named-loop-parameter-init-grind_first? = tt
++
++abbrev pub steps-all_parameters_have-loop-index-preserved-grind_first? : Unit {0}
++steps-all_parameters_have-loop-index-preserved-grind_first? = tt
++
++abbrev pub steps-all_parameters_have-witness-requires-clause-ready-grind_first? : Unit {0}
++steps-all_parameters_have-witness-requires-clause-ready-grind_first? = tt
++
++abbrev pub steps-derive-copied_method-item_of-requires-clause-parameters-grind_first? : Unit {0}
++steps-derive-copied_method-item_of-requires-clause-parameters-grind_first? = tt
++
++abbrev pub steps-derived-push_derived-returns-clause-keeps-grind_first? : Unit {0}
++steps-derived-push_derived-returns-clause-keeps-grind_first? = tt
++
++abbrev pub steps-derived-push_derived-returns-clause-made-grind_first? : Unit {0}
++steps-derived-push_derived-returns-clause-made-grind_first? = tt
++
++abbrev pub steps-derived-push_implicit_drop-returns-grind_first? : Unit {0}
++steps-derived-push_implicit_drop-returns-grind_first? = tt
++
++abbrev pub steps-derived-push_written-loop-position-preserved-2-grind_first? : Unit {0}
++steps-derived-push_written-loop-position-preserved-2-grind_first? = tt
++
++abbrev pub steps-twins-loop-index-preserved-grind_first? : Unit {0}
++steps-twins-loop-index-preserved-grind_first? = tt
++
++abbrev pub terms-comparing-are_same-loop-walk-preserved-2-grind_first? : Unit {0}
++terms-comparing-are_same-loop-walk-preserved-2-grind_first? = tt
++
++abbrev pub terms-comparing-may_be_at_levels_of-children-in-Some-requires-grind_first? : Unit {0}
++terms-comparing-may_be_at_levels_of-children-in-Some-requires-grind_first? = tt
++
++abbrev pub terms-comparing-may_be_at_levels_of-children-requires-grind_first? : Unit {0}
++terms-comparing-may_be_at_levels_of-children-requires-grind_first? = tt
++
++abbrev pub terms-comparing-may_be_at_levels_of-levels-in-Some-requires-grind_first? : Unit {0}
++terms-comparing-may_be_at_levels_of-levels-in-Some-requires-grind_first? = tt
++
++abbrev pub terms-comparing-may_be_at_levels_of-levels-requires-grind_first? : Unit {0}
++terms-comparing-may_be_at_levels_of-levels-requires-grind_first? = tt
++
++abbrev pub terms-comparing-may_be_at_levels_of-loop-walk-preserved-2-grind_first? : Unit {0}
++terms-comparing-may_be_at_levels_of-loop-walk-preserved-2-grind_first? = tt
++
++abbrev pub terms-impl-Arguments-apply_at-loop-walk-preserved-grind_first? : Unit {0}
++terms-impl-Arguments-apply_at-loop-walk-preserved-grind_first? = tt
++
++abbrev pub update-impl-Edit-s-plan-loop-id-init-grind_first? : Unit {0}
++update-impl-Edit-s-plan-loop-id-init-grind_first? = tt
+diff --git a/rattle/compiler/resolve/proofs/Answers/Body/Sizes.antt b/rattle/compiler/resolve/proofs/Answers/Body/Sizes.antt
+index ea0e77197dfa238c4b5f755222baef0c159b3779..33980b3059401a3ef764d8c669ab526ad552d7f1 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Body/Sizes.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Body/Sizes.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project to apply the usual rules directly to selected goals.
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod Sizes {𝓁} ⦃this_target : ThisTarget⦄ where
+@@ -8,6 +9,7 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+ use Rattle.goal_lemmas.specs.Loops as loops
+ from Rattle.resolve.crate.needs {𝓁} use
+     body-sizes-impl-BodyScope-a-dyn_has-head-2-requires-goal,
++    body-sizes-impl-BodyScope-a-dyn_has-loop-bound-init-goal,
+     body-sizes-impl-BodyScope-a-dyn_has-loop-bound-preserved-goal
+ from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
+ from std.List use ◌∷◌
+@@ -45,3 +47,8 @@ body-sizes-impl-BodyScope-a-dyn_has-loop-bound-preserved known =
+     loops.counted_step bound-loop bound-steps (
+       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+         grind (usual, elements)))
++
++pub body-sizes-impl-BodyScope-a-dyn_has-loop-bound-init :
++    body-sizes-impl-BodyScope-a-dyn_has-loop-bound-init-goal
++body-sizes-impl-BodyScope-a-dyn_has-loop-bound-init known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Definitions/Members.antt b/rattle/compiler/resolve/proofs/Answers/Definitions/Members.antt
+index c15c9098d12d0b962e2eb107fd38d4345428bf39..832e0fff03110e5c35005978153f1dedca8e4a60 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Definitions/Members.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Definitions/Members.antt
+@@ -10,21 +10,30 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+ use Rattle.goal_lemmas.specs.Loops as loops
+ from Rattle.resolve.crate.needs {𝓁} use
+     definitions-members-impl-Scope-a-add_inherent_methods-add_lent_methods-requires-clause-is_trait-goal,
++    definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-init-goal,
+     definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-preserved-goal,
++    definitions-members-impl-Scope-a-add_inherent_methods-loop-id-init-goal,
+     definitions-members-impl-Scope-a-add_inherent_methods-loop-id-preserved-goal,
++    definitions-members-impl-Scope-a-add_trait_methods-loop-id-init-goal,
+     definitions-members-impl-Scope-a-add_trait_methods-loop-id-preserved-goal,
+     definitions-members-impl-Scope-a-find_by_reference-impl_may_apply-requires-clause-is_impl-goal,
++    definitions-members-impl-Scope-a-find_by_reference-loop-id-2-init-goal,
+     definitions-members-impl-Scope-a-find_by_reference-loop-id-2-preserved-goal,
+     definitions-members-impl-Scope-a-find_by_reference-loop-id-preserved-goal,
+     definitions-members-impl-Scope-a-find_by_reference-present-requires-goal,
+     definitions-members-impl-Scope-a-find_member-impl_may_apply-requires-clause-is_impl-goal,
+     definitions-members-impl-Scope-a-find_member-implies-requires-clause-given-goal,
++    definitions-members-impl-Scope-a-find_member-loop-bounding-init-goal,
+     definitions-members-impl-Scope-a-find_member-loop-bounding-preserved-goal,
++    definitions-members-impl-Scope-a-find_member-loop-id-init-goal,
+     definitions-members-impl-Scope-a-find_member-loop-id-preserved-goal,
++    definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-init-goal,
+     definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-preserved-2-goal,
+     definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-preserved-goal,
++    definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-init-goal,
+     definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-preserved-goal,
+     definitions-members-impl-Scope-a-find_member-present-requires-goal,
++    definitions-members-impl-Scope-a-find_unsized_in_scope-loop-id-init-goal,
+     definitions-members-impl-Scope-a-find_unsized_in_scope-loop-id-preserved-goal,
+     definitions-members-impl-Scope-a-find_unsized_member-impl_may_apply-requires-clause-is_impl-goal,
+     definitions-members-impl-Scope-a-find_unsized_member-loop-id-preserved-goal,
+@@ -48,7 +57,9 @@ from Rattle.resolve.crate.needs {𝓁} use
+     definitions-members-impl-Scope-a-trait_assumed_by-returns-then-are_same-goal,
+     definitions-members-impl-Scope-a-traits_bounding-child-requires-goal,
+     definitions-members-impl-Scope-a-traits_bounding-head-requires-goal,
++    definitions-members-impl-Scope-a-traits_bounding-loop-bound-init-goal,
+     definitions-members-impl-Scope-a-traits_bounding-loop-bound-preserved-goal,
++    definitions-members-impl-Scope-a-traits_bounding-loop-fact-init-goal,
+     definitions-members-impl-Scope-a-traits_bounding-loop-fact-preserved-goal
+ from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
+ from std.List use [], ◌∷◌
+@@ -91,8 +102,7 @@ definitions-members-impl-Scope-a-add_inherent_methods-add_lent_methods-requires-
+     let bounding-item =
+       loops.counted_item bounding-loop bounding-same bounding-steps
+         known.in-Some-next.field-0.now in
+-    first_of
+-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
++    grind usual
+ 
+ pub definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-preserved :
+     definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-preserved-goal
+@@ -212,8 +222,7 @@ definitions-members-impl-Scope-a-find_member-impl_may_apply-requires-clause-is_i
+       rw known.in-Some.is at known.next.ensures.value.lower in
+     let id-test = loops.counted_inside id-loop id-same id-steps in
+     let id-item = loops.counted_item id-loop id-same id-steps known.in-Some.field-0.now in
+-    first_of
+-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
++    grind usual
+ 
+ pub definitions-members-impl-Scope-a-find_member-present-requires :
+     definitions-members-impl-Scope-a-find_member-present-requires-goal
+@@ -226,8 +235,7 @@ definitions-members-impl-Scope-a-find_member-present-requires known =
+       rw known.in-Some.is at known.next.ensures.value.lower in
+     let id-test = loops.counted_inside id-loop id-same id-steps in
+     let id-item = loops.counted_item id-loop id-same id-steps known.in-Some.field-0.now in
+-    first_of
+-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
++    grind usual
+ 
+ pub definitions-members-impl-Scope-a-find_member-loop-id-preserved :
+     definitions-members-impl-Scope-a-find_member-loop-id-preserved-goal
+@@ -283,8 +291,7 @@ definitions-members-impl-Scope-a-find_member-implies-requires-clause-given known
+     let id-then-not-is_empty-item =
+       loops.counted_item id-then-not-is_empty-loop id-then-not-is_empty-same
+         id-then-not-is_empty-steps known.in-Some-next-2.field-0.now in
+-    first_of
+-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
++    grind usual
+ 
+ pub definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-preserved :
+     definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-preserved-goal
+@@ -847,3 +854,58 @@ definitions-members-impl-Scope-a-traits_bounding-loop-fact-preserved known =
+       loops.counted_item fact-loop fact-same fact-steps known.in-Some-next.field-0.now in
+     loops.counted_step fact-loop fact-steps (
+       grind (usual, common_steps))
++
++pub definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-init :
++    definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-init-goal
++definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-add_inherent_methods-loop-id-init :
++    definitions-members-impl-Scope-a-add_inherent_methods-loop-id-init-goal
++definitions-members-impl-Scope-a-add_inherent_methods-loop-id-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-add_trait_methods-loop-id-init :
++    definitions-members-impl-Scope-a-add_trait_methods-loop-id-init-goal
++definitions-members-impl-Scope-a-add_trait_methods-loop-id-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-find_by_reference-loop-id-2-init :
++    definitions-members-impl-Scope-a-find_by_reference-loop-id-2-init-goal
++definitions-members-impl-Scope-a-find_by_reference-loop-id-2-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-find_member-loop-bounding-init :
++    definitions-members-impl-Scope-a-find_member-loop-bounding-init-goal
++definitions-members-impl-Scope-a-find_member-loop-bounding-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-find_member-loop-id-init :
++    definitions-members-impl-Scope-a-find_member-loop-id-init-goal
++definitions-members-impl-Scope-a-find_member-loop-id-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-init :
++    definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-init-goal
++definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-init :
++    definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-init-goal
++definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-find_unsized_in_scope-loop-id-init :
++    definitions-members-impl-Scope-a-find_unsized_in_scope-loop-id-init-goal
++definitions-members-impl-Scope-a-find_unsized_in_scope-loop-id-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-traits_bounding-loop-bound-init :
++    definitions-members-impl-Scope-a-traits_bounding-loop-bound-init-goal
++definitions-members-impl-Scope-a-traits_bounding-loop-bound-init known =
++    grind usual
++
++pub definitions-members-impl-Scope-a-traits_bounding-loop-fact-init :
++    definitions-members-impl-Scope-a-traits_bounding-loop-fact-init-goal
++definitions-members-impl-Scope-a-traits_bounding-loop-fact-init known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Headers/Sizes.antt b/rattle/compiler/resolve/proofs/Answers/Headers/Sizes.antt
+index e2b7ef498433d33ff269ab141ced7be20ad9c4d3..02c9d28df351eedb0f01bdd9f9977856d621c67f 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Headers/Sizes.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Headers/Sizes.antt
+@@ -15,6 +15,7 @@ from Rattle.resolve.crate.needs {𝓁} use
+     headers-sizes-own_bounds-children_at-requires-goal,
+     headers-sizes-own_bounds-head_at-requires-goal,
+     headers-sizes-own_bounds-loop-parameter-preserved-goal,
++    headers-sizes-push_wide-loop-form-init-goal,
+     headers-sizes-push_wide-loop-form-preserved-goal,
+     headers-sizes-wide_heads-loop-walk-preserved-goal
+ from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
+@@ -163,3 +164,8 @@ headers-sizes-push_wide-loop-form-preserved known =
+ pub headers-sizes-wide_heads-loop-walk-preserved : headers-sizes-wide_heads-loop-walk-preserved-goal
+ headers-sizes-wide_heads-loop-walk-preserved known =
+     grind (usual, common_steps)
++
++pub headers-sizes-push_wide-loop-form-init :
++    headers-sizes-push_wide-loop-form-init-goal
++headers-sizes-push_wide-loop-form-init known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Headers/TypeDefinition.antt b/rattle/compiler/resolve/proofs/Answers/Headers/TypeDefinition.antt
+index c64fdec787650ab8d996f5c4c60fd20650380e26..9d227ba3f9451751150a2e1aeaa36251cb077cb8 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Headers/TypeDefinition.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Headers/TypeDefinition.antt
+@@ -10,6 +10,7 @@ use Rattle.goal_lemmas.specs.Loops as loops
+ from Rattle.resolve.crate.needs {𝓁} use
+     headers-type_definition-assume_for_layout-loop-subject-preserved-goal,
+     headers-type_definition-impl-Variants-a-mark_default-returns-clause-variants-goal,
++    headers-type_definition-impl-Variants-a-push-loop-index-preserved-2-goal,
+     headers-type_definition-impl-Variants-a-push-returns-clause-variants-goal,
+     headers-type_definition-impl-Variants-a-push-returns-in-Unit-clause-variants-goal,
+     headers-type_definition-impl-Variants-a-push_discriminant-returns-clause-has-goal,
+@@ -128,3 +129,8 @@ headers-type_definition-possible_keys-loop-bound-preserved known =
+ pub headers-type_definition-push_field-returns : headers-type_definition-push_field-returns-goal
+ headers-type_definition-push_field-returns known =
+     grind (usual, common_steps)
++
++pub headers-type_definition-impl-Variants-a-push-loop-index-preserved-2 :
++    headers-type_definition-impl-Variants-a-push-loop-index-preserved-2-goal
++headers-type_definition-impl-Variants-a-push-loop-index-preserved-2 known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Inferred/Marker.antt b/rattle/compiler/resolve/proofs/Answers/Inferred/Marker.antt
+index ac041bd00596f1bf409aa0d08e0a33f49bf53763..4dfe9c39196c7b95ba5de5a783117a6f46f87e16 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Inferred/Marker.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Inferred/Marker.antt
+@@ -10,6 +10,8 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+ use Rattle.goal_lemmas.specs.Loops as loops
+ from Rattle.resolve.crate.needs {𝓁} use
+     inferred-marker-best_rules-loop-lang-preserved-goal,
++    inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-2-goal,
++    inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-goal,
+     inferred-marker-unpin-has_usable_impl-loop-id-preserved-goal,
+     inferred-marker-unpin-has_usable_impl-present-requires-goal,
+     inferred-marker-impl-Walk-a-has_bound-head_at-requires-goal,
+@@ -384,3 +386,13 @@ inferred-marker-unpin-has_usable_impl-loop-id-preserved known =
+     let id-steps : known.loop-id.id-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+       rw known.in-Some.is at known.next.ensures.value.lower in
+     loops.counted_step known.loop-id.invariant id-steps tt
++
++pub inferred-marker-impl-Walk-a-require_parts-in_bounds-parts :
++    inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-goal
++inferred-marker-impl-Walk-a-require_parts-in_bounds-parts known =
++    grind usual
++
++pub inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-2 :
++    inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-2-goal
++inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-2 known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Resolver/Loaded.antt b/rattle/compiler/resolve/proofs/Answers/Resolver/Loaded.antt
+index c633f19c3dde19a44a377049cb820796858538b8..d83e18f9d8fc3d27b9e2b35cb49ece86e98e0c95 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Resolver/Loaded.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Resolver/Loaded.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project to apply the usual rules directly to selected goals.
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod Loaded {𝓁} ⦃this_target : ThisTarget⦄ where
+@@ -8,6 +9,7 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+ use Rattle.goal_lemmas.specs.Loops as loops
+ from Rattle.resolve.crate.needs {𝓁} use
+     resolver-loaded-impl-Definitions-ids_beyond-loop-item-preserved-goal,
++    resolver-loaded-impl-Definitions-load-loop-interface-2-init-goal,
+     resolver-loaded-impl-Definitions-load-loop-interface-2-preserved-goal,
+     resolver-loaded-impl-Definitions-load-loop-interface-preserved-goal,
+     resolver-loaded-impl-Definitions-load_names-loop-lang-preserved-goal,
+@@ -127,3 +129,8 @@ resolver-loaded-impl-Loaded-with_parts-loop-interface-preserved known =
+     loops.counted_step interface-loop interface-steps (
+       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+         grind (usual, elements)))
++
++pub resolver-loaded-impl-Definitions-load-loop-interface-2-init :
++    resolver-loaded-impl-Definitions-load-loop-interface-2-init-goal
++resolver-loaded-impl-Definitions-load-loop-interface-2-init known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Scope/Bound/Nested.antt b/rattle/compiler/resolve/proofs/Answers/Scope/Bound/Nested.antt
+index 684757b920899fe096d33d0444c4fed31356c5d9..502bad6ddcbd380236734d8465cda662dd55e9a6 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Scope/Bound/Nested.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Scope/Bound/Nested.antt
+@@ -9,6 +9,7 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+ use Rattle.goal_lemmas.specs.Loops as loops
+ from Rattle.resolve.crate.needs {𝓁} use
+     scope-bound-nested-impl-Scope-a-check_own_types-loop-path-preserved-goal,
++    scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-init-goal,
+     scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-preserved-goal,
+     scope-bound-nested-impl-Scope-a-declare_own_types-own_projections-own-requires-clause-subject-goal,
+     scope-bound-nested-impl-Scope-a-declare_projections-loop-path-preserved-goal,
+@@ -97,3 +98,8 @@ scope-bound-nested-impl-Scope-a-with_own_types-loop-path-preserved known =
+     loops.counted_step path-loop path-steps (
+       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+         grind (usual, elements)))
++
++pub scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-init :
++    scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-init-goal
++scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-init known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Scope/Bound/Sharing/Order.antt b/rattle/compiler/resolve/proofs/Answers/Scope/Bound/Sharing/Order.antt
+index 4d0002eb13c96291f6c6e28b9b9b82406e4b4cbf..41e87c3bd5c3d638b870ee2b69ea43255af31bb2 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Scope/Bound/Sharing/Order.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Scope/Bound/Sharing/Order.antt
+@@ -9,10 +9,12 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+ use Rattle.goal_lemmas.specs.Loops as loops
+ from Rattle.resolve.crate.needs {𝓁} use
+     scope-bound-sharing-order-impl-Scope-a-put_families_first-loop-subject-preserved-goal,
++    scope-bound-sharing-order-impl-Scope-a-rank_among-loop-other-init-goal,
+     scope-bound-sharing-order-impl-Scope-a-rank_among-loop-other-preserved-goal,
+     scope-bound-sharing-order-impl-Scope-a-take_followers-are_known_to_differ-requires-clause-a-goal,
+     scope-bound-sharing-order-impl-Scope-a-take_followers-are_known_to_differ-requires-clause-b-goal,
+     scope-bound-sharing-order-impl-Scope-a-take_followers-loop-name-preserved-goal,
++    scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-init-goal,
+     scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-preserved-goal,
+     scope-bound-sharing-order-impl-Scope-a-take_followers-loop-subject-2-preserved-goal,
+     scope-bound-sharing-order-impl-Scope-a-take_followers-loop-subject-preserved-goal,
+@@ -137,8 +139,7 @@ scope-bound-sharing-order-impl-Scope-a-take_followers-are_known_to_differ-requir
+     let other-test = loops.counted_inside other-loop other-same other-steps in
+     let other-item =
+       loops.counted_item other-loop other-same other-steps known.in-Some-next-3.field-0.now in
+-    first_of
+-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
++    grind usual
+ 
+ pub scope-bound-sharing-order-impl-Scope-a-take_followers-are_known_to_differ-requires-clause-b :
+     scope-bound-sharing-order-impl-Scope-a-take_followers-are_known_to_differ-requires-clause-b-goal
+@@ -171,8 +172,7 @@ scope-bound-sharing-order-impl-Scope-a-take_followers-are_known_to_differ-requir
+     let other-test = loops.counted_inside other-loop other-same other-steps in
+     let other-item =
+       loops.counted_item other-loop other-same other-steps known.in-Some-next-3.field-0.now in
+-    first_of
+-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
++    grind usual
+ 
+ pub scope-bound-sharing-order-impl-Scope-a-take_followers-may_be_same_subject-requires-clause-a :
+     scope-bound-sharing-order-impl-Scope-a-take_followers-may_be_same_subject-requires-clause-a-goal
+@@ -305,3 +305,13 @@ scope-bound-sharing-order-impl-Scope-a-take_followers-loop-subject-2-preserved k
+     let other-test = loops.counted_ended other-loop other-same other-steps in
+     loops.counted_step subject-2-loop subject-2-steps (
+       grind (usual, common_steps))
++
++pub scope-bound-sharing-order-impl-Scope-a-rank_among-loop-other-init :
++    scope-bound-sharing-order-impl-Scope-a-rank_among-loop-other-init-goal
++scope-bound-sharing-order-impl-Scope-a-rank_among-loop-other-init known =
++    grind usual
++
++pub scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-init :
++    scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-init-goal
++scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-init known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Scope/Generics.antt b/rattle/compiler/resolve/proofs/Answers/Scope/Generics.antt
+index edf79ac6b494525bea34e9db55e6b921f73ea977..b0f258ff1b8fede96ae8eaf047b6a257275d3928 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Scope/Generics.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Scope/Generics.antt
+@@ -20,7 +20,7 @@ from Rattle.resolve.crate.needs {𝓁} use
+     scope-generics-impl-Scope-a-assume_in_rounds-loop-subject-preserved-goal,
+     scope-generics-impl-Scope-a-assume_outlives-loop-index-preserved-goal,
+     scope-generics-push_all-returns-goal, scope-generics-push_bound-returns-goal
+-from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
++from RattleLemmas.Proofs.Rules use common_steps
+ from std.List use ◌∷◌
+ from std.Path use ◌≡◌
+ 
+@@ -48,8 +48,7 @@ scope-generics-impl-Scope-a-assume_in_rounds-assume_outermost-requires-clause-su
+     let subject-test = loops.counted_inside subject-loop subject-same subject-steps in
+     let subject-item =
+       loops.counted_item subject-loop subject-same subject-steps known.in-Some.field-0.now in
+-    first_of
+-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
++    grind usual
+ 
+ pub scope-generics-impl-Scope-a-assume_in_rounds-loop-subject-preserved :
+     scope-generics-impl-Scope-a-assume_in_rounds-loop-subject-preserved-goal
+diff --git a/rattle/compiler/resolve/proofs/Answers/Scope/Generics/Defaults.antt b/rattle/compiler/resolve/proofs/Answers/Scope/Generics/Defaults.antt
+index fdb24c24d7e2ea22a5bbd59d4b8354134f29749e..d09902a916ac1f1232509e770184cc53f7587ee7 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Scope/Generics/Defaults.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Scope/Generics/Defaults.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project to apply the usual rules directly to selected goals.
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod Defaults {𝓁} ⦃this_target : ThisTarget⦄ where
+@@ -27,3 +28,8 @@ pub scope-generics-defaults-impl-Scope-a-names_parameter_from-loop-walk-preserve
+     goal.scope-generics-defaults-impl-Scope-a-names_parameter_from-loop-walk-preserved-goal
+ scope-generics-defaults-impl-Scope-a-names_parameter_from-loop-walk-preserved known =
+     grind (usual, common_steps)
++
++pub scope-generics-defaults-impl-Scope-a-default_with_witnesses-returns-in_err-whole-clause-keeps :
++    goal.scope-generics-defaults-impl-Scope-a-default_with_witnesses-returns-in_err-whole-clause-keeps-goal
++scope-generics-defaults-impl-Scope-a-default_with_witnesses-returns-in_err-whole-clause-keeps known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Scope/NamedImpl/Arguments.antt b/rattle/compiler/resolve/proofs/Answers/Scope/NamedImpl/Arguments.antt
+index e6e9f93cef4f4005b60a76116978191f65fd411b..e23982d6eb7e7b514f5f4a5f7d2347986cdb1b63 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Scope/NamedImpl/Arguments.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Scope/NamedImpl/Arguments.antt
+@@ -15,6 +15,8 @@ from Rattle.resolve.crate.needs {𝓁} use
+     scope-named_impl-arguments-impl-Scope-a-name_for-returns-in-Some-goal,
+     scope-named_impl-arguments-impl-Scope-a-next_written-returns-clause-has-goal,
+     scope-named_impl-arguments-impl-Scope-a-push_until_name-loop-index-preserved-goal,
++    scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in-Some-clause-keeps-goal,
++    scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-require_for-clause-keeps-goal,
+     scope-named_impl-arguments-impl-Scope-a-push_witnesses-loop-self-preserved-goal
+ from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
+ from std.List use ◌∷◌
+@@ -130,3 +132,13 @@ pub scope-named_impl-arguments-impl-Scope-a-push_witnesses-loop-self-preserved :
+     scope-named_impl-arguments-impl-Scope-a-push_witnesses-loop-self-preserved-goal
+ scope-named_impl-arguments-impl-Scope-a-push_witnesses-loop-self-preserved known =
+     grind (usual, common_steps)
++
++pub scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in-Some-clause-keeps :
++    scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in-Some-clause-keeps-goal
++scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in-Some-clause-keeps known =
++    grind usual
++
++pub scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-require_for-clause-keeps :
++    scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-require_for-clause-keeps-goal
++scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-require_for-clause-keeps known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Scope/Returned.antt b/rattle/compiler/resolve/proofs/Answers/Scope/Returned.antt
+index 10496c10f6c7a413e378cf854695d23f59d38307..398cafb470f01be565a2f4a9f4be25d145ac6ccd 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Scope/Returned.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Scope/Returned.antt
+@@ -27,8 +27,10 @@ from Rattle.resolve.crate.needs {𝓁} use
+     scope-returned-impl-Scope-a-is_in_a_bound-mentions-then-not-is_on_returned-requires-goal,
+     scope-returned-impl-Scope-a-keep-head-requires-goal,
+     scope-returned-impl-Scope-a-keep-loop-part-preserved-goal,
++    scope-returned-impl-Scope-a-keep_captured-loop-lifetime-init-goal,
+     scope-returned-impl-Scope-a-keep_captured-loop-lifetime-preserved-goal,
+     scope-returned-impl-Scope-a-push_trait_bound-returns-clause-all-goal,
++    scope-returned-impl-Scope-a-require_promised-loop-bound-init-goal,
+     scope-returned-impl-Scope-a-require_promised-loop-bound-preserved-goal,
+     scope-returned-impl-Scope-a-require_promised-require-requires-clause-bound-goal,
+     scope-returned-impl-Scope-a-take_unconditional-returns-goal,
+@@ -476,3 +478,13 @@ pub scope-returned-take_bindings-returns-clause-bindings :
+     scope-returned-take_bindings-returns-clause-bindings-goal
+ scope-returned-take_bindings-returns-clause-bindings known =
+     grind (usual, common_steps)
++
++pub scope-returned-impl-Scope-a-keep_captured-loop-lifetime-init :
++    scope-returned-impl-Scope-a-keep_captured-loop-lifetime-init-goal
++scope-returned-impl-Scope-a-keep_captured-loop-lifetime-init known =
++    grind usual
++
++pub scope-returned-impl-Scope-a-require_promised-loop-bound-init :
++    scope-returned-impl-Scope-a-require_promised-loop-bound-init-goal
++scope-returned-impl-Scope-a-require_promised-loop-bound-init known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Scope/Sizes.antt b/rattle/compiler/resolve/proofs/Answers/Scope/Sizes.antt
+index 155ca92d29e3648b7cb15d67b8aa3f76e72745a8..6877531aff1e3b7e24644c07ecef3381b160bd2e 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Scope/Sizes.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Scope/Sizes.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project to apply the usual rules directly to selected goals.
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod Sizes {𝓁} ⦃this_target : ThisTarget⦄ where
+@@ -13,6 +14,7 @@ from Rattle.resolve.crate.needs {𝓁} use
+     scope-sizes-impl-Scope-a-own_lang_trait-matches!head-requires-goal,
+     scope-sizes-impl-Scope-a-without_relaxed_types-is_associated-requires-goal,
+     scope-sizes-impl-Scope-a-without_relaxed_types-loop-subject-preserved-goal,
++    scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-init-goal,
+     scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-preserved-goal,
+     scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-preserved-goal,
+     scope-sizes-impl-Scope-a-without_size_bounds-take_size_bound-requires-clause-subject-goal,
+@@ -167,8 +169,7 @@ scope-sizes-impl-Scope-a-without_size_bounds-take_size_bound-then-matches-requir
+     let subject-2-item =
+       loops.counted_item subject-2-loop subject-2-same subject-2-steps
+         known.in-Some-next.field-0.now in
+-    first_of
+-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
++    grind usual
+ 
+ pub scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-preserved :
+     scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-preserved-goal
+@@ -194,3 +195,8 @@ scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-preserved known =
+     loops.counted_step subject-2-loop subject-2-steps (
+       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+         grind (usual, elements)))
++
++pub scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-init :
++    scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-init-goal
++scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-init known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Scope/Twins.antt b/rattle/compiler/resolve/proofs/Answers/Scope/Twins.antt
+index 17352d89f369a70daccbc6d59d51f6acdbbfc039..52aa296f8eca515a69e7d5a0c8e947f95ddaa91e 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Scope/Twins.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Scope/Twins.antt
+@@ -8,8 +8,10 @@ from Prim.Native.Nat use ◌-◌
+ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+ use Rattle.goal_lemmas.specs.Loops as loops
+ from Rattle.resolve.crate.needs {𝓁} use
++    scope-twins-impl-Scope-a-declare_arguments-loop-index-preserved-goal,
+     scope-twins-impl-Scope-a-declare_arguments-loop-name-preserved-goal,
+     scope-twins-impl-Scope-a-declare_dyn_bound-loop-name-preserved-goal,
++    scope-twins-impl-Scope-a-declare_dyn_bound-make_bound-2-requires-goal,
+     scope-twins-impl-Scope-a-list_lang-returns-clause-listed-goal,
+     scope-twins-impl-Scope-a-listed_type-fixed_parts-fixed-requires-goal,
+     scope-twins-impl-Scope-a-listed_type-loop-bound-preserved-goal,
+@@ -52,8 +54,7 @@ scope-twins-impl-Scope-a-declare_dyn_bound-loop-name-preserved known =
+     let name-test = loops.counted_inside name-loop name-same name-steps in
+     let name-item = loops.counted_item name-loop name-same name-steps known.in-Some.field-0.now in
+     loops.counted_step name-loop name-steps (
+-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+-        grind (usual, elements)))
++      grind usual)
+ 
+ pub scope-twins-impl-Scope-a-list_lang-returns-clause-listed :
+     scope-twins-impl-Scope-a-list_lang-returns-clause-listed-goal
+@@ -188,3 +189,13 @@ scope-twins-impl-Scope-a-push_twins-loop-bound-preserved known =
+     loops.counted_step bound-loop bound-steps (
+       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+         grind (usual, elements)))
++
++pub scope-twins-impl-Scope-a-declare_arguments-loop-index-preserved :
++    scope-twins-impl-Scope-a-declare_arguments-loop-index-preserved-goal
++scope-twins-impl-Scope-a-declare_arguments-loop-index-preserved known =
++    grind usual
++
++pub scope-twins-impl-Scope-a-declare_dyn_bound-make_bound-2-requires :
++    scope-twins-impl-Scope-a-declare_dyn_bound-make_bound-2-requires-goal
++scope-twins-impl-Scope-a-declare_dyn_bound-make_bound-2-requires known =
++    grind usual
+diff --git a/rattle/compiler/resolve/proofs/Answers/Steps/Derive.antt b/rattle/compiler/resolve/proofs/Answers/Steps/Derive.antt
+index 6ffaa414203c0d60371e2a14d6f43520371a850e..3a39f3f4804cc3e1a1be8db3f9ce6fc307681ad2 100644
+--- a/rattle/compiler/resolve/proofs/Answers/Steps/Derive.antt
++++ b/rattle/compiler/resolve/proofs/Answers/Steps/Derive.antt
+@@ -11,6 +11,7 @@ from Rattle.resolve.crate.needs {𝓁} use
+     steps-derive-assume_each-own_type-subject-requires-clause-ty-goal,
+     steps-derive-assume_needs-own_type-subject-requires-clause-ty-goal,
+     steps-derive-derive_by_parameters-loop-index-preserved-goal,
++    steps-derive-derive_by_parameters-plain_bound-condition-requires-clause-has-goal,
+     steps-derive-has_part-loop-walk-preserved-goal,
+     steps-derive-impl-Definitions-add_inherited_by-add_beside-requires-goal,
+     steps-derive-impl-Definitions-add_inherited_by-loop-method-preserved-goal,
+@@ -220,3 +221,8 @@ steps-derive-unwritten_methods-loop-id-preserved known =
+ pub steps-derive-without_witnesses-returns : steps-derive-without_witnesses-returns-goal
+ steps-derive-without_witnesses-returns known =
+     grind (usual, common_steps)
++
++pub steps-derive-derive_by_parameters-plain_bound-condition-requires-clause-has :
++    steps-derive-derive_by_parameters-plain_bound-condition-requires-clause-has-goal
++steps-derive-derive_by_parameters-plain_bound-condition-requires-clause-has known =
++    grind usual
+diff --git a/rattle/tests/prover/advice.sh b/rattle/tests/prover/advice.sh
+index 2a347d96fdc2e597a775148bc70962b766e790ca..41fbafec88c6ec82b872b99fc56f8ef30a0e0cc3 100755
+--- a/rattle/tests/prover/advice.sh
++++ b/rattle/tests/prover/advice.sh
+@@ -167,6 +167,30 @@ told "$plain" 'found 1 error'
+ first_tactic returns grind
+ proofs=()
+ 
++# A request for one goal, in any file, holds for that goal alone and whatever its kind.
++for_goal() {
++  printf 'abbrev pub %s-grind_first? : Unit {0}\n%s-grind_first? = tt\n' "$1" "$1"
++}
++proofs=(--antt "Lib.antt=$work/Lib.antt" --antt "Child.antt=$work/Child.antt")
++printf '%s\n' 'mod Child' > "$work/Lib.antt"
++{ for_goal plain-returns-2; for_goal two-returns-then-a-eq0-clause-same; for_goal two-g-requires; } > "$work/Child.antt"
++told "$plain" 'found 1 error'
++first_tactic returns grind_qf
++told 'fn g(a: u8) requires { a ≡ 3 } {}
++fn two(a: u8) -> u8 ensures same { result ≡ 7 } { g(a); if a == 0 { return 1; } a }' 'found 1 error' 'if a goal is false'
++but_not 'answer each'
++first_tactic g-requires grind
++first_tactic returns-then-a-eq0-clause-same grind
++first_tactic returns-clause-same grind_qf
++for_goal plain-returns > "$work/Child.antt"
++told "$plain" 'found 1 error'
++first_tactic returns grind
++# A private one asks for nothing.
++for_goal plain-returns | sed 's/abbrev pub/abbrev/' > "$work/Child.antt"
++told "$plain" 'found 1 error'
++first_tactic returns grind_qf
++proofs=()
++
+ # A crate with no proofs/ has `auto`, which knows what `&` does, as `grind_qf` alone doesn't.
+ masked='fn f(a: u8, b: u8) -> u8 ensures { result ≤ a } { a & b }'
+ proved "$masked"

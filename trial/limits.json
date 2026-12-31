@@ -1,0 +1,64 @@
+{
+  "written": "before the run",
+  "question": "Does combined.patch shorten the AnTT check, and with it the whole command, in the theorems of resolve and simplify on a Linux runner with four processors?",
+  "arms": {
+    "A": "the parent",
+    "B": "the parent with combined.patch: direct.patch (29 goals of resolve answered by hand), order.patch (the compiler tries the rules first where a crate asks for it) and goals.patch (241 goals of resolve and 177 of simplify that ask for it)"
+  },
+  "estimate": {
+    "elaboration_steps_saved": {
+      "resolve": 64114040,
+      "simplify": 36747330
+    },
+    "steps_from": "Counted in one full run of each crate on a Mac, against runs that tried the facts first everywhere, as the parent does on Linux. Of resolve's, 45.43 million come from the order and 18.68 million from direct.patch.",
+    "seconds_per_million_steps": 0.4051,
+    "seconds_from": "Linux run 52891821311 (T438): 54,422,207 steps of 87 answers of simplify took 22.05 s of the command. It had no resolve, so simplify's figure stands for both.",
+    "expected_s": {
+      "resolve": 26.0,
+      "simplify": 14.9
+    },
+    "low_s": {
+      "resolve": 10.8,
+      "simplify": 6.9
+    },
+    "low_from": "An older traced Linux run gives 0.6505 (resolve) and 0.7245 (simplify) processor seconds per million steps of generated answers, about half of T438's figure. Divided by 3.857, the processors that T438's saving kept busy."
+  },
+  "expected_check_s": {
+    "resolve": [11, 26],
+    "simplify": [7, 15]
+  },
+  "most_without_explanation_s": {
+    "resolve": 39,
+    "simplify": 22
+  },
+  "memory_percent": 5,
+  "may_differ": [
+    "The checked modules in resolve.theorem.cache and simplify.theorem.cache, and AnTT's own record of them there, the file `judged`. No other file that either compiler writes.",
+    "In those modules: what the check of a module read, and the names in proofs/Answers.antt that ask for the new order.",
+    "In resolve also the 29 answers that direct.patch writes by hand, and the bodies that mention them. expected.json has each by name.",
+    "No statement, no answer, no kernel item, no axiom and no limit. The judge compares them declaration by declaration, and one other difference refuses every claim."
+  ],
+  "gain": [
+    "It counts as a gain if A1-B1 and A2-B2 are both positive and both larger than A1-A2 and B1-B2, in the wall time and in the processor time of the AnTT check.",
+    "The whole command stands beside each gain. If it is not resolved, the gain is one of the check only, and no shorter run.",
+    "Generation comes before the check, and the patch hardly touches it, so it is the control. It stands beside each gain too. If it differs in both pairs as well, a part of the gain can be the machine.",
+    "Only the measured mean is claimed. For resolve that is the gain of direct.patch and the order together."
+  ],
+  "loss": [
+    "The whole command of a crate takes longer with the patch in both pairs, by however little. It doesn't matter then what the check shows.",
+    "The Bazel command with both theorems takes longer in both pairs, by however little. That is a loss for both crates.",
+    "The AnTT check takes longer with the patch in both pairs, by more than equal runs differ."
+  ],
+  "withdraw": [
+    "A difference that isn't under may_differ.",
+    "A false goal is accepted in the new order, or refused for another reason, or a control fails.",
+    "The pairs disagree, or a difference is within the noise: then no gain is shown.",
+    "The peak memory, with what lies in swap, is over 5 percent higher in both pairs.",
+    "More is saved than most_without_explanation_s, which is 1.5 times the estimate: that needs an explanation before anybody claims it."
+  ],
+  "open": [
+    "AnTT lets jobs wait while the machine has less than 1 GiB of memory left. On the Mac that made simplify's check take 304 s longer by the clock, with less processor time. The report names each run here in which AnTT said so.",
+    "proof_terms and types run once with each compiler. That shows equal files, and nothing about time.",
+    "Neither the theorem of `prover` itself, which order.patch changes, nor the full test suite runs here."
+  ]
+}

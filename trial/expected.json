@@ -1,0 +1,318 @@
+{
+  "resolve": {
+    "names": 241,
+    "added": [
+      "Rattle-resolve-crate-proofs.Answers.Body.Sizes.body-sizes-impl-BodyScope-a-dyn_has-loop-bound-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-add_inherent_methods-loop-id-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-add_trait_methods-loop-id-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_by_reference-loop-id-2-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_member-loop-bounding-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_member-loop-id-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_unsized_in_scope-loop-id-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-traits_bounding-loop-bound-init",
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-traits_bounding-loop-fact-init",
+      "Rattle-resolve-crate-proofs.Answers.Headers.Sizes.headers-sizes-push_wide-loop-form-init",
+      "Rattle-resolve-crate-proofs.Answers.Headers.TypeDefinition.headers-type_definition-impl-Variants-a-push-loop-index-preserved-2",
+      "Rattle-resolve-crate-proofs.Answers.Inferred.Marker.inferred-marker-impl-Walk-a-require_parts-in_bounds-parts",
+      "Rattle-resolve-crate-proofs.Answers.Inferred.Marker.inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-2",
+      "Rattle-resolve-crate-proofs.Answers.Resolver.Loaded.resolver-loaded-impl-Definitions-load-loop-interface-2-init",
+      "Rattle-resolve-crate-proofs.Answers.Scope.Bound.Nested.scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-init",
+      "Rattle-resolve-crate-proofs.Answers.Scope.Bound.Sharing.Order.scope-bound-sharing-order-impl-Scope-a-rank_among-loop-other-init",
+      "Rattle-resolve-crate-proofs.Answers.Scope.Bound.Sharing.Order.scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-init",
+      "Rattle-resolve-crate-proofs.Answers.Scope.Generics.Defaults.scope-generics-defaults-impl-Scope-a-default_with_witnesses-returns-in_err-whole-clause-keeps",
+      "Rattle-resolve-crate-proofs.Answers.Scope.NamedImpl.Arguments.scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in-Some-clause-keeps",
+      "Rattle-resolve-crate-proofs.Answers.Scope.NamedImpl.Arguments.scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-require_for-clause-keeps",
+      "Rattle-resolve-crate-proofs.Answers.Scope.Returned.scope-returned-impl-Scope-a-keep_captured-loop-lifetime-init",
+      "Rattle-resolve-crate-proofs.Answers.Scope.Returned.scope-returned-impl-Scope-a-require_promised-loop-bound-init",
+      "Rattle-resolve-crate-proofs.Answers.Scope.Sizes.scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-init",
+      "Rattle-resolve-crate-proofs.Answers.Scope.Twins.scope-twins-impl-Scope-a-declare_arguments-loop-index-preserved",
+      "Rattle-resolve-crate-proofs.Answers.Scope.Twins.scope-twins-impl-Scope-a-declare_dyn_bound-make_bound-2-requires",
+      "Rattle-resolve-crate-proofs.Answers.Steps.Derive.steps-derive-derive_by_parameters-plain_bound-condition-requires-clause-has"
+    ],
+    "gone": [
+      "Rattle-resolve-crate-answers.body-sizes-impl-BodyScope-a-dyn_has-loop-bound-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-add_inherent_methods-loop-id-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-add_trait_methods-loop-id-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_by_reference-loop-id-2-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_member-loop-bounding-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_member-loop-id-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_unsized_in_scope-loop-id-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-traits_bounding-loop-bound-init",
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-traits_bounding-loop-fact-init",
+      "Rattle-resolve-crate-answers.headers-sizes-push_wide-loop-form-init",
+      "Rattle-resolve-crate-answers.headers-type_definition-impl-Variants-a-push-loop-index-preserved-2",
+      "Rattle-resolve-crate-answers.inferred-marker-impl-Walk-a-require_parts-in_bounds-parts",
+      "Rattle-resolve-crate-answers.inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-2",
+      "Rattle-resolve-crate-answers.resolver-loaded-impl-Definitions-load-loop-interface-2-init",
+      "Rattle-resolve-crate-answers.scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-init",
+      "Rattle-resolve-crate-answers.scope-bound-sharing-order-impl-Scope-a-rank_among-loop-other-init",
+      "Rattle-resolve-crate-answers.scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-init",
+      "Rattle-resolve-crate-answers.scope-generics-defaults-impl-Scope-a-default_with_witnesses-returns-in_err-whole-clause-keeps",
+      "Rattle-resolve-crate-answers.scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in-Some-clause-keeps",
+      "Rattle-resolve-crate-answers.scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-require_for-clause-keeps",
+      "Rattle-resolve-crate-answers.scope-returned-impl-Scope-a-keep_captured-loop-lifetime-init",
+      "Rattle-resolve-crate-answers.scope-returned-impl-Scope-a-require_promised-loop-bound-init",
+      "Rattle-resolve-crate-answers.scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-init",
+      "Rattle-resolve-crate-answers.scope-twins-impl-Scope-a-declare_arguments-loop-index-preserved",
+      "Rattle-resolve-crate-answers.scope-twins-impl-Scope-a-declare_dyn_bound-make_bound-2-requires",
+      "Rattle-resolve-crate-answers.steps-derive-derive_by_parameters-plain_bound-condition-requires-clause-has"
+    ],
+    "changed": {
+      "Rattle-resolve-crate-answers.body-sizes-impl-BodyScope-a-dyn_has-loop-bound-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-add_inherent_methods-loop-id-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-add_trait_methods-loop-id-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_by_reference-loop-id-2-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_member-loop-bounding-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_member-loop-id-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-find_unsized_in_scope-loop-id-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-traits_bounding-loop-bound-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.definitions-members-impl-Scope-a-traits_bounding-loop-fact-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.headers-sizes-push_wide-loop-form-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.headers-type_definition-impl-Variants-a-push-loop-index-preserved-2": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.inferred-marker-impl-Walk-a-require_parts-in_bounds-parts": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-2": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.resolver-loaded-impl-Definitions-load-loop-interface-2-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-bound-sharing-order-impl-Scope-a-rank_among-loop-other-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-generics-defaults-impl-Scope-a-default_with_witnesses-returns-in_err-whole-clause-keeps": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in-Some-clause-keeps": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-require_for-clause-keeps": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-returned-impl-Scope-a-keep_captured-loop-lifetime-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-returned-impl-Scope-a-require_promised-loop-bound-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-init": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-twins-impl-Scope-a-declare_arguments-loop-index-preserved": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.scope-twins-impl-Scope-a-declare_dyn_bound-make_bound-2-requires": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-answers.steps-derive-derive_by_parameters-plain_bound-condition-requires-clause-has": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Body.Sizes.body-sizes-impl-BodyScope-a-dyn_has-loop-bound-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-add_inherent_methods-loop-bounding-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-add_inherent_methods-loop-id-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-add_trait_methods-loop-id-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_by_reference-loop-id-2-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_member-loop-bounding-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_member-loop-id-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_member-loop-id-then-is_none-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_member-loop-id-then-not-is_empty-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-find_unsized_in_scope-loop-id-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-traits_bounding-loop-bound-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Definitions.Members.definitions-members-impl-Scope-a-traits_bounding-loop-fact-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Headers.Sizes.headers-sizes-push_wide-loop-form-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Headers.TypeDefinition.headers-type_definition-impl-Variants-a-push-loop-index-preserved-2-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Inferred.Marker.inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-2-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Inferred.Marker.inferred-marker-impl-Walk-a-require_parts-in_bounds-parts-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Resolver.Loaded.resolver-loaded-impl-Definitions-load-loop-interface-2-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Bound.Nested.scope-bound-nested-impl-Scope-a-declare_own_types-loop-subject-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Bound.Sharing.Order.scope-bound-sharing-order-impl-Scope-a-rank_among-loop-other-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Bound.Sharing.Order.scope-bound-sharing-order-impl-Scope-a-take_followers-loop-other-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Generics.bounds": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Generics.elements": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.NamedImpl.Arguments.scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in-Some-clause-keeps-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.NamedImpl.Arguments.scope-named_impl-arguments-impl-Scope-a-push_until_name-returns-in_err-require_for-clause-keeps-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Returned.scope-returned-impl-Scope-a-keep_captured-loop-lifetime-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Returned.scope-returned-impl-Scope-a-require_promised-loop-bound-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Sizes.scope-sizes-impl-Scope-a-without_size_bounds-loop-subject-2-init-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Twins.scope-twins-impl-Scope-a-declare_arguments-loop-index-preserved-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Scope.Twins.scope-twins-impl-Scope-a-declare_dyn_bound-make_bound-2-requires-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-proofs.Answers.Steps.Derive.steps-derive-derive_by_parameters-plain_bound-condition-requires-clause-has-goal": [
+        "spelling"
+      ],
+      "Rattle-resolve-crate-theorems.body-sizes-impl-BodyScope-a-dyn_has": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.definitions-members-impl-Scope-a-add_inherent_methods": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.definitions-members-impl-Scope-a-add_trait_methods": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.definitions-members-impl-Scope-a-find_by_reference": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.definitions-members-impl-Scope-a-find_member": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.definitions-members-impl-Scope-a-find_unsized_in_scope": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.definitions-members-impl-Scope-a-traits_bounding": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.headers-sizes-push_wide": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.headers-type_definition-impl-Variants-a-push": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.inferred-marker-impl-Walk-a-require_parts": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.resolver-loaded-impl-Definitions-load": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-bound-nested-impl-Scope-a-declare_own_types": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-bound-sharing-order-impl-Scope-a-rank_among": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-bound-sharing-order-impl-Scope-a-take_followers": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-generics-defaults-impl-Scope-a-default_with_witnesses": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-named_impl-arguments-impl-Scope-a-push_until_name": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-returned-impl-Scope-a-keep_captured": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-returned-impl-Scope-a-require_promised": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-sizes-impl-Scope-a-without_size_bounds": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-twins-impl-Scope-a-declare_arguments": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.scope-twins-impl-Scope-a-declare_dyn_bound": [
+        "body"
+      ],
+      "Rattle-resolve-crate-theorems.steps-derive-derive_by_parameters": [
+        "body"
+      ]
+    }
+  },
+  "simplify": {
+    "names": 177,
+    "added": [],
+    "gone": [],
+    "changed": {}
+  }
+}
