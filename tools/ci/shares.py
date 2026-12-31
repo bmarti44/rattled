@@ -28,6 +28,7 @@ import sys
 import tempfile
 import time
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 import earlier
@@ -38,14 +39,17 @@ import tests
 
 RATTLE = kept_proofs.RATTLE
 TABLE = Path(__file__).with_name("shares.json")  # what each crate's theorem costs, in processor seconds
-MODE = "--define=checked=run"
+MODE = tests.SHARING
+BEFORE_PROOFS = "//tests/before_proofs:before_proofs"
+GRAPH = ("--output=streamed_jsonproto", "--keep_going")
 HANDING = "Hand them to the other parts"  # the step of tests.yml after which a job has nothing more to give
 GIVEN, TAKEN = "build/given-steps", "build/run-steps"
 KINDS = ("contracts", "typing", "theorem")
 # These run tests that read the library's .oantt files, which no step hands over. So they take nothing and have no share.
 # They prove the library themselves, with the same keys, which gives the last job more copies of it to compare.
 ALONE = tests.VARIANTS_PARTS
-EVERY = 45  # seconds. All jobs of the repository together may ask GitHub 1,000 times an hour.
+EVERY = 60  # seconds. All jobs of the repository together may ask GitHub 1,000 times an hour.
+TIMES, TRIES = 3, 2  # how often GitHub may refuse its lists, and how often to fetch one archive
 MOST_WAIT = 15 * 60
 MOST_BYTES = 8_000_000_000  # of one part's steps
 STEP = re.compile(r"((?:[\w+-][\w.+-]*/)+[\w+-][\w.+-]*)\.(contracts|typing|theorem)")
@@ -57,14 +61,18 @@ def table():
 
 
 def plan(costs, parts):
-    """The crates of each part. Every crate has two parts, and each job works this out for itself."""
-    load = {part: 0.0 for part in range(1, parts + 1) if part not in ALONE}
-    chosen = {part: [] for part in range(1, parts + 1)}
+    """The crates of each part. Each job works this out for itself.
+
+    Two parts, or three if their number is odd, have the same crates. So a part finds what it needs in few archives.
+    """
+    makers = [part for part in range(1, parts + 1) if part not in ALONE]
+    count = len(makers) // 2
+    load, chosen = [0.0] * count, [[] for _ in range(count)]
     for label in sorted(costs, key=lambda label: (-costs[label], label)):
-        for part in sorted(load, key=lambda part: (load[part], part))[:2]:
-            chosen[part].append(label)
-            load[part] += costs[label]
-    return chosen
+        least = load.index(min(load))
+        chosen[least].append(label)
+        load[least] += costs[label]
+    return {part: [] for part in range(1, parts + 1)} | {part: chosen[n % count] for n, part in enumerate(makers)}
 
 
 def steps_of(label):
@@ -78,11 +86,12 @@ def mine(part, parts):
 
 
 def allowed():
-    """A run that found two different files for one step leaves a notice. Until it is gone, each part proves everything."""
+    """A run that found two different files for one step leaves a notice. Until it is gone, no part takes another's steps."""
     try:
         since = library.last_disagreement()
     except (*kept_proofs.WRONG, TypeError) as why:
-        since = f"unknown, since GitHub gave no list. {why}"
+        earlier.tell(f"The parts share no proofs, since GitHub didn't say whether an earlier run found a disagreement. {why}")
+        return
     if since:
         earlier.tell(f"The parts share no proofs, since an earlier run found a disagreement: {since}")
     else:
@@ -97,6 +106,8 @@ def prove(part, parts):
     found = set(tests.query(" + ".join(labels), "--keep_going", check=False)) if labels else set()
     if gone := [label for label in labels if label not in found]:
         earlier.tell(f"No longer a target, so correct {TABLE.name}: {', '.join(gone)}")
+    if labels and not found:
+        raise ValueError("Bazel's query named no crate of this share")  # and without a note the report is red
     labels, status = [label for label in labels if label in found], 0
     if labels:
         profile = Path(f"profile-share-{part}.gz").resolve()
@@ -222,10 +233,20 @@ def unpack(path, wanted, there, folder):
 
 
 def needed(part, parts):
-    """The crates in the table that this part's targets need."""
-    labels, there = tests.labels_of(int(part), int(parts)), set(table())
-    text = f"set({' '.join(labels)})"
-    return there & set(tests.query(f"deps({text})", "--keep_going", check=False))
+    """The crates in the table that this part's targets need.
+
+    A query follows both branches of a `select`. One of them has the tests of BEFORE_PROOFS, which need 51 of these crates and
+    which no part asks for. So go down by hand and leave that branch out.
+    """
+    waiting = tests.labels_of(int(part), int(parts))
+    rules = (json.loads(line)["rule"] for line in tests.query(f"deps(set({' '.join(waiting)}))", *GRAPH, check=False))
+    below = {rule["name"]: rule.get("ruleInput", ()) for rule in rules}
+    found, waiting = set(waiting), list(waiting)
+    while waiting:
+        new = set(below.get(waiting.pop(), ())) - found - {BEFORE_PROOFS}
+        found |= new
+        waiting += new
+    return found & set(table())
 
 
 def running():
@@ -241,58 +262,69 @@ def running():
 
 def take(part, parts, most=MOST_WAIT):
     """Wait for the other parts' steps, but never for long. All that arrives appears to Bazel at once."""
-    part, began, run = int(part), time.monotonic(), int(os.environ["GITHUB_RUN_ID"])
+    part, parts, began = int(part), int(parts), time.monotonic()
     if part in ALONE:
         return
-    shares = plan(table(), int(parts))
+    shares = plan(table(), parts)
     labels = needed(part, parts) - set(shares[part])
-    there = {step for step, _ in records()}
     makers = {label: {other for other, its in shares.items() if label in its} for label in labels}
-    asked = {other for its in makers.values() for other in its}
-    earlier.tell(f"Part {part} needs {len(labels)} crates that other parts prove, and can ask {len(asked)} of them.")
-    placed, tried = 0, set()
     with tempfile.TemporaryDirectory(dir=RATTLE / "build") as work:
         folder = Path(work, "steps")
         folder.mkdir()
-        while labels:
-            try:
-                # Ask who runs first. Otherwise a job could hand over its steps and end between the two answers.
-                busy = running()
-                items = earlier.listing(f"runs/{run}/artifacts?per_page=100", "artifacts")
-            except (*kept_proofs.WRONG, TypeError) as why:
-                earlier.tell(f"GitHub didn't list this run's jobs and artifacts. {why}")
-                busy, items = asked, []
-            for item in items:
-                match = re.fullmatch(r"steps-(\d+)", str(item.get("name")))
-                other = int(match[1]) if match else None
-                if other in tried or not any(other in makers[label] for label in labels):
-                    continue
-                tried.add(other)
-                path = Path(work, f"{other}.zip")
-                try:
-                    if item["workflow_run"]["id"] != run or not library.usable(item, "", MOST_BYTES):
-                        raise ValueError("not an artifact of this run, or one of an unexpected size")
-                    target_proofs.download(item, path)
-                    wanted = {f"{steps_of(label)}.{kind}" for label in labels if other in makers[label] for kind in KINDS}
-                    placed += unpack(path, wanted, there, folder)
-                except (
-                    *kept_proofs.WRONG,
-                    TypeError,
-                    RuntimeError,
-                    EOFError,
-                    subprocess.TimeoutExpired,
-                ) as why:
-                    earlier.tell(f"Could not take the steps of part {other}. {why}")
-                finally:
-                    path.unlink(missing_ok=True)
-                labels = {label for label in labels if not any((folder / f"{steps_of(label)}.theorem").glob("*.tar"))}
-            hope = {label for label in labels if makers[label] & busy - tried}
-            if not hope or time.monotonic() - began > most:
-                break
+        try:
+            collect(labels, makers, folder, began + most)
+        finally:
+            # Also if the job's own limit ends this. A step gets its name only after its SHA-256 was checked.
+            folder.rename(RATTLE / TAKEN)
+    got = {label for label in labels if arrived(RATTLE / TAKEN, label)}
+    minutes = (time.monotonic() - began) / 60
+    earlier.tell(f"Part {part} took {len(got)} of the {len(labels)} crates that it needs from others, in {minutes:.0f} minutes.")
+
+
+def arrived(folder, label):
+    return any((folder / f"{steps_of(label)}.theorem").glob("*.tar"))
+
+
+def collect(labels, makers, folder, until):
+    run, there = int(os.environ["GITHUB_RUN_ID"]), {step for step, _ in records()}
+    tried, refused, hopeless = Counter(), 0, 0
+    while labels:
+        try:
+            # Ask who runs first. Otherwise a job could hand over its steps and end between the two answers.
+            busy = running()
+            items = earlier.listing(f"runs/{run}/artifacts?per_page=100", "artifacts")
+        except (*kept_proofs.WRONG, TypeError) as why:
+            earlier.tell(f"GitHub didn't list this run's jobs and artifacts. {why}")
+            refused += 1
+            if refused == TIMES:
+                return
             time.sleep(EVERY)
-        folder.rename(RATTLE / TAKEN)
-    late = f" Making {len(labels)} crates here that didn't come." if labels else ""
-    earlier.tell(f"Took {placed} steps after {time.monotonic() - began:.0f} seconds.{late}")
+            continue
+        for item in items:
+            match = re.fullmatch(r"steps-(\d+)", str(item.get("name")))
+            other = int(match[1]) if match else None
+            wanted = {label for label in labels if other in makers[label]}
+            if not wanted or tried[other] == TRIES:
+                continue
+            tried[other] += 1
+            path = folder.with_name(f"{other}.zip")
+            try:
+                if item["workflow_run"]["id"] != run or not library.usable(item, "", MOST_BYTES):
+                    raise ValueError("not an artifact of this run, or one of an unexpected size")
+                target_proofs.download(item, path)
+                unpack(path, {f"{steps_of(label)}.{kind}" for label in wanted for kind in KINDS}, there, folder)
+                tried[other] = TRIES
+            except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:
+                earlier.tell(f"Could not take the steps of part {other}. {why}")
+            finally:
+                path.unlink(missing_ok=True)
+            labels = {label for label in labels if not arrived(folder, label)}
+        # An archive may be missing from the list for a moment after its upload has ended. So look once more before leaving.
+        hope = any(other in busy and tried[other] < TRIES for label in labels for other in makers[label])
+        hopeless = 0 if hope else hopeless + 1
+        if hopeless == 2 or time.monotonic() > until:
+            return
+        time.sleep(EVERY)
 
 
 def lacking(part, made, taken):
@@ -370,9 +402,10 @@ def compare(folder):
         if copies and digest not in copies:
             disagree(f"part {part} took another {step} than was made, with the key {key}")
         if len(copies.get(digest, ())) < 2:
-            errors.append(f"part {part} took {step}, which two parts have to make, not {len(copies.get(digest, ()))}")
+            errors.append(f"part {part} took {step}, which two parts have to make with this key, not {len(copies.get(digest, ()))}")
     if errors:
-        raise ValueError(f"{len(errors)} faults in the reports. {errors[0]}")
+        # The key has the compressor's hash too. Two images of the machine can differ in that, and then only this job is red.
+        raise ValueError(f"{len(errors)} faults in the reports. {errors[0]}. If no other job is red, run all of them again")
     [results] = folder.glob("results-1-of-*.json")
     count = int(results.stem.rpartition("-")[2])
     if set(reports) != set(range(1, count + 1)):

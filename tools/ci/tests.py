@@ -48,6 +48,7 @@ VARIANTS_PARTS = (4, 7, 9, 10)
 # compilers above. A wrong number only makes a run longer. A folder that isn't in the file has cost about OTHERS.
 COSTS = Path(__file__).with_name("folders.json")
 OTHERS = 9
+SHARING = "--define=checked=run"  # with this, parts hand each other proofs before their tests (shares.py)
 # A part without one of those begins with about START of contracts and logic that other parts make too. A folder from LARGE on
 # goes where there is most room. All others stay in the order of their names, since neighbors often need the same crates.
 START, LARGE = 600, 400
@@ -511,7 +512,9 @@ def main(part, parts, *words):
     except (OSError, RuntimeError) as error:
         print(f"Can't start timing the compiler: {error!r}")
         watch = None
-    ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
+    # The job may take 350 minutes. A sharing one can be at it for 85 when this begins.
+    limit = "240m" if mode == SHARING else "320m"
+    ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
     if variants:
         found[VARIANTS]["variants"] = variants

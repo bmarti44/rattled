@@ -932,7 +932,7 @@ class Ready(unittest.TestCase):
                 lambda it: it.jobs[TESTS][4]["steps"][-1].update(conclusion="success"),
                 {},
                 tests,
-                "asked for earlier x86-64 proofs",
+                "shared proofs between its jobs",
             ),
             (
                 "no word on whether they did",

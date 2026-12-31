@@ -244,7 +244,8 @@ class Run:
             ):
                 checks = [check for check in self.proof_checks if check["step"] == step]
                 if any(check["conclusion"] != "skipped" for check in checks):
-                    self.wrong.append(f"{self.name} asked for earlier {kind} proofs. Start one on `main` or a tag")
+                    what = "shared proofs between its jobs" if step == SHARING else f"asked for earlier {kind} proofs"
+                    self.wrong.append(f"{self.name} {what}. Start one on `main` or a tag")
                     return
                 if not expected or sorted(check["job"] for check in checks) != sorted(expected):
                     self.wrong.append(f"{self.name} lacks a record of fresh proofs for {where}")
