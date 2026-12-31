@@ -2,31 +2,40 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Prints macOS's reports of the programs that crashed in this job. macos.yml runs it when a job has failed.
+"""crashes.py [FOLDER]: prints macOS's reports of the programs that crashed in this job. macos.yml runs it when a job has failed.
 
+No test wants the compiler itself to crash. So its reports come first, with all of its threads, however many others there are, and
+go into FOLDER as macOS wrote them.
 A crash of a system program that a test uses may come once in many thousand runs, and nothing else says where it was.
 Many tests want a program of ours to crash, so those come last. macOS leaves out some, if many crash at once.
 """
 
 import json
+import shutil
+import sys
 import time
 from collections import Counter
 from pathlib import Path
 
 FOLDERS = (Path.home() / "Library/Logs/DiagnosticReports", Path("/Library/Logs/DiagnosticReports"))
 OURS = ("/Users/", "/private/", "/var/")
+COMPILER = "rattle-"  # macOS names a report after the program and the time
 SAID = ("procPath", "parentProc", "captureTime", "exception", "termination", "asi", "vmSummary")
 AT_MOST = 12
 FRAMES = 30
 
 
-def reports():
-    """Each crash since the job's checkout, which wrote this file: its report's name and content. The machine has older ones."""
+def reports(folder=None):
+    """Each crash since the job's checkout, which wrote this file: its report's name and content. The machine has older ones.
+    The compiler's are copied into the folder first, so that one which can't be read isn't lost."""
     began = Path(__file__).stat().st_mtime
     for path in sorted(path for folder in FOLDERS for path in folder.rglob("*.ips")):
         try:
             if path.stat().st_mtime < began:
                 continue
+            if folder and path.name.startswith(COMPILER):
+                folder.mkdir(parents=True, exist_ok=True)
+                shutil.copy(path, folder)
             said = json.loads(path.read_text(encoding="utf-8", errors="replace").partition("\n")[2])
         except (OSError, ValueError) as error:
             print(f"{path.name}: can't be read: {error}")
@@ -35,21 +44,48 @@ def reports():
             yield path.name, said
 
 
-def show(name, said):
-    print(f"== {name}")
-    for key in SAID:
-        print(f"{key}: {said.get(key)}")
+def show_thread(said, thread, most=None):
     images = said.get("usedImages", [])
-    for frame in said["threads"][said.get("faultingThread", 0)].get("frames", [])[:FRAMES]:
+    for frame in thread.get("frames", [])[:most]:
         image = images[frame["imageIndex"]].get("name")
         print(f"  {image} {frame.get('symbol', '')} +{frame.get('symbolLocation', frame.get('imageOffset'))}")
 
 
-if __name__ == "__main__":
+def show(name, said):
+    print(f"== {name}")
+    for key in SAID:
+        print(f"{key}: {said.get(key)}")
+    show_thread(said, said["threads"][said.get("faultingThread", 0)], FRAMES)
+
+
+def show_all(name, said):
+    """For the compiler: also what lies at the address, the registers, and where each thread was. The program has no symbols, so its
+    places are offsets into the file's image."""
+    print(f"== {name}, the compiler itself")
+    for key in (*SAID, "vmRegionInfo", "instructionByteStream", "usedImages"):
+        print(f"{key}: {said.get(key)}")
+    crashed = said.get("faultingThread", 0)
+    print(f"registers: {said['threads'][crashed].get('threadState')}")
+    for number in sorted(range(len(said["threads"])), key=lambda it: it != crashed):
+        print(f"thread {number}{', which crashed' if number == crashed else ''}")
+        show_thread(said, said["threads"][number])
+
+
+def main(folder=None):
     time.sleep(20)  # macOS writes them a little later
-    found = sorted(reports(), key=lambda it: it[1]["procPath"].startswith(OURS))
+    found = sorted(reports(folder), key=lambda it: it[1]["procPath"].startswith(OURS))
     print(f"{len(found)} reports of crashes in this job")
-    for name, said in found[:AT_MOST]:
+    others = []
+    for name, said in found:
+        if name.startswith(COMPILER):
+            show_all(name, said)
+        else:
+            others.append((name, said))
+    for name, said in others[:AT_MOST]:
         show(name, said)
-    for path, times in Counter(said["procPath"] for _, said in found[AT_MOST:]).items():
+    for path, times in Counter(said["procPath"] for _, said in others[AT_MOST:]).items():
         print(f"and {times} of {path}")
+
+
+if __name__ == "__main__":
+    main(*map(Path, sys.argv[1:]))
