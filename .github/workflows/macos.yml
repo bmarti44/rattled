@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # A trial. It repeats the step that crashed in the job "programs 2/6" of run 53007285221, with the compiler, library and AnTT of
-# that run, and keeps what macOS or a debugger says of a crash. It's red if there was one.
+# that run, and keeps what macOS says of a crash. `lldb` refuses our compiler's file, so no debugger watches. A job is red if there was one, or if it had fewer than 20 good runs.
+#
+# A step that crashes once in 29 runs would do so at least once in 86 runs with 95%. So the three jobs that copy the conditions of
+# the crash most closely make 90 between them.
 
 name: macOS
 
@@ -27,14 +30,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: plain-1, mode: plain, limit: 110, copies: 2 }
-          - { name: plain-2, mode: plain, limit: 110, copies: 2 }
-          - { name: alone, mode: plain, limit: 80, copies: 1 }
-          - { name: watched-1, mode: watched, limit: 120, copies: 2 }
-          - { name: watched-2, mode: watched, limit: 120, copies: 2 }
+          - { name: bazel-1, mode: bazel }
+          - { name: bazel-2, mode: bazel }
+          - { name: bazel-3, mode: bazel }
+          - { name: core, mode: core }
     name: ${{ matrix.name }}
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,9 +56,8 @@ jobs:
       - name: Repeat the step
         env:
           MODE: ${{ matrix.mode }}
-          LIMIT: ${{ matrix.limit }}
-          COPIES: ${{ matrix.copies }}
-        run: trial/crash.sh "$MODE" 4500 "$LIMIT" "$COPIES"
+          MOST: 2048 # MiB that are taken at most, to keep memory short
+        run: trial/crash.sh "$MODE" 30 20 11400 1500
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
