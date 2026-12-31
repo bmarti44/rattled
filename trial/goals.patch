@@ -1,0 +1,438 @@
+diff --git a/rattle/compiler/proving/goals/src/plan.rt b/rattle/compiler/proving/goals/src/plan.rt
+--- a/rattle/compiler/proving/goals/src/plan.rt
++++ b/rattle/compiler/proving/goals/src/plan.rt
+@@ -1,6 +1,7 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
+-// Changed by the Rattled project: what is here can be hashed, and the lists over closed items share one walk.
++// Changed by the Rattled project: what is here can be hashed, the lists over closed items share one walk, and a
++// plan notes whether there are opaque types.
+ 
+ //! A crate's functions, each with its uses and its rank.
+ 
+@@ -289,6 +290,10 @@
+     inherited: BTreeMap<ItemId, ItemId>,
+     /// Every declaration of a system call.
+     system_calls: Vec<&'a Item>,
++    /// What each item offers to any function that reaches it. Only [`Self::finish`] needs it, and leaves it empty.
++    offered: BTreeMap<ItemId, Vec<Use>>,
++    /// Whether any item is an opaque type. Without one, no goal mentions any.
++    has_opaque: bool,
+ }
+ 
+ impl<'a> Plan<'a> {
+@@ -304,7 +309,7 @@
+         let items = closed.get();
+         let summarized = Summarized::new(closed, summaries, unstated)?;
+         let definitions = crate::linked::find_all(items);
+-        // Five lists use the same closed items. Get them once for this plan, in their usual order.
++        // Six fields use the same closed items. Get them once for this plan, in their usual order.
+         let all = closed.all();
+         Ok(Plan {
+             krate,
+@@ -344,6 +349,8 @@
+             recursive_types: recursive_types::find_all(&all, summaries),
+             inherited: BTreeMap::new(),
+             system_calls: system_calls::find_declarations(items),
++            offered: BTreeMap::new(),
++            has_opaque: opaque::is_any_opaque(&all),
+         })
+     }
+ 
+diff --git a/rattle/compiler/proving/goals/src/plan/hashed.rt b/rattle/compiler/proving/goals/src/plan/hashed.rt
+--- a/rattle/compiler/proving/goals/src/plan/hashed.rt
++++ b/rattle/compiler/proving/goals/src/plan/hashed.rt
+@@ -140,6 +140,8 @@
+             own_opaque,
+             held,
+             inherited,
++            // Empty in a finished plan.
++            offered: _,
+             // These follow from the items and the summaries.
+             closed: _,
+             summarized: _,
+@@ -151,6 +153,7 @@
+             pointer_methods: _,
+             recursive_types: _,
+             system_calls: _,
++            has_opaque: _,
+             // Each function has a part of its own.
+             added: _,
+             functions: _,
+diff --git a/rattle/compiler/proving/goals/src/plan/inherited.rt b/rattle/compiler/proving/goals/src/plan/inherited.rt
+--- a/rattle/compiler/proving/goals/src/plan/inherited.rt
++++ b/rattle/compiler/proving/goals/src/plan/inherited.rt
+@@ -1,11 +1,12 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Changed by the Rattled project: it asks for the uses without their terms.
+ 
+ //! An impl's methods that only call a default body with a mark or an allowance. None is recursive,
+ //! since it has no source to give a size.
+ 
+ use super::Caller;
+-use crate::plan::ranking::{ranked_callees, without_terms};
++use crate::plan::ranking::ranked_callees;
+ use crate::{Plan, cycles};
+ use base::ItemId;
+ use types::{FunctionRef, OwnerRef};
+@@ -54,7 +55,7 @@
+                     && let Some(mut function) = self.functions.remove(&id)
+                 {
+                     function.caller.below_inherited = first;
+-                    function.uses = without_terms(&self.uses_with_terms(&function));
++                    function.uses = self.uses_alone(&function);
+                     calls.insert(id, ranked_callees(function.uses()));
+                     self.functions.insert(id, function);
+                 }
+diff --git a/rattle/compiler/proving/goals/src/plan/offers.rt b/rattle/compiler/proving/goals/src/plan/offers.rt
+--- a/rattle/compiler/proving/goals/src/plan/offers.rt
++++ b/rattle/compiler/proving/goals/src/plan/offers.rt
+@@ -1,10 +1,12 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Changed by the Rattled project: a plan lists a function's uses without writing the terms of its calls.
+ 
+ //! What the items that a proof reaches offer it.
+ 
+ use crate::plan::Caller;
+ use crate::plan::levels::Numbered;
++use crate::plan::ranking::without_terms;
+ use crate::{
+     Callee, Group, Instance, Offer, Plan, Planned, Reach, Use, Uses, linking, with_number,
+ };
+@@ -15,9 +17,14 @@
+ impl<'a> Plan<'a> {
+     /// As its goals list them.
+     pub fn uses_with_terms(&self, function: &Planned) -> Uses {
+-        self.numbered_uses(function, None)
++        self.numbered_uses(function, None, true)
+     }
+ 
++    /// Just those uses, in the same order. To write a call's term takes far longer than to find it.
++    pub(super) fn uses_alone(&self, function: &Planned) -> Vec<Use> {
++        without_terms(&self.numbered_uses(function, None, false))
++    }
++
+     /// The offer of the default body that a method is, if it has no code of its own.
+     pub fn default_offer(&self, function: &Planned) -> Option<Term> {
+         self.items.shared_default(function.id)?;
+@@ -38,7 +45,7 @@
+     fn use_of_default(&self, function: &Planned, linked: Option<Instance>) -> Option<(Use, Term)> {
+         let default = self.items.shared_default(function.id)?;
+         let lists = self.numbered(function, default, linked);
+-        for (it, term) in self.offered_by(default, function.caller, &lists) {
++        for (it, term) in self.offered_by(default, function.caller, &lists, true) {
+             if let Use::Calls(_, Offer::Plain, _, _) = it {
+                 return Some((it, term));
+             }
+@@ -48,14 +55,21 @@
+ 
+     /// As the link finds them, for this instance of the function.
+     pub fn linked_uses(&self, function: &Planned, instance: Instance) -> Uses {
+-        self.numbered_uses(function, Some(instance))
++        self.numbered_uses(function, Some(instance), true)
+     }
+ 
+-    fn numbered_uses(&self, function: &Planned, linked: Option<Instance>) -> Uses {
++    /// Without terms, those of its calls and of what `offered` holds are placeholders.
++    fn numbered_uses(
++        &self,
++        function: &Planned,
++        linked: Option<Instance>,
++        with_terms: bool,
++    ) -> Uses {
+         let mut uses = Vec::new();
+         for id in &function.reached {
+             let lists = self.numbered(function, *id, linked);
+-            uses.append(&mut self.for_a_proof(*id, self.offered_by(*id, function.caller, &lists)));
++            let offered = self.offered_by(*id, function.caller, &lists, with_terms);
++            uses.append(&mut self.for_a_proof(*id, offered));
+         }
+         uses.append(&mut self.first_uses(&function.reached));
+         uses.append(&mut self.private_uses(&function.reached));
+@@ -104,7 +118,7 @@
+             cycle: None,
+             below_inherited: None,
+         };
+-        self.offered_by(id, caller, &self.at_logic(id))
++        self.offered_by(id, caller, &self.at_logic(id), true)
+     }
+ 
+     /// The same for an instance of one of the crate's functions. `Reach::Cycle` is for its own cycle.
+@@ -116,10 +130,11 @@
+             cycle: function.caller.cycle.filter(|_| is_within),
+             below_inherited: None,
+         };
+-        self.offered_by(function.id, caller, &self.only(function.id, instance))
++        self.offered_by(function.id, caller, &self.only(function.id, instance), true)
+     }
+ 
+-    fn offered_by(&self, id: ItemId, caller: Caller, lists: &Numbered) -> Uses {
++    /// What an item offers to any caller, and so not its calls.
++    pub(super) fn offered_to_all(&self, id: ItemId) -> Uses {
+         let mut uses = match self.declared.get(&id) {
+             Some(entry) => self.uses_of_declaration(&entry.declared, entry.kind),
+             None => Vec::new(),
+@@ -137,7 +152,21 @@
+         if let Some(facts) = self.facts_use(id) {
+             uses.push((Use::Facts(id), facts));
+         }
++        uses
++    }
+ 
++    fn offered_by(
++        &self,
++        id: ItemId,
++        caller: Caller,
++        lists: &Numbered,
++        with_terms: bool,
++    ) -> Uses {
++        let mut uses = match self.offered.get(&id) {
++            Some(offered) if !with_terms => offered.iter().map(|it| (*it, Term::Number(0))).collect(),
++            _ => self.offered_to_all(id),
++        };
++
+         if let Some(callee) = self.callee(id) {
+             for (number, levels) in lists {
+                 for offer in callee.offers() {
+@@ -146,38 +175,38 @@
+                         ..caller
+                     };
+                     let (locked, unlocked) = (
+-                        self.call(caller, &callee, offer, *number, levels),
+-                        self.call(unlocked, &callee, offer, *number, levels),
++                        self.reach_of(caller, &callee, offer),
++                        self.reach_of(unlocked, &callee, offer),
+                     );
++                    uses.push(self.call(&callee, offer, *number, levels, locked, with_terms));
+ 
+                     // Taking a lock only adds to what a proof by hand may use.
+-                    let differs = locked.0 != unlocked.0;
+-                    uses.push(locked);
+-                    if differs {
+-                        uses.push(unlocked);
++                    if locked.0 != unlocked.0 {
++                        uses.push(self.call(&callee, offer, *number, levels, unlocked, with_terms));
+                     }
+                 }
+             }
+         }
+         if let Some(method) = self.pointer_method(id) {
+             let reach = caller.reach;
+-            uses.push((
+-                Use::Calls(id, Offer::Plain, reach, 0),
+-                method.use_term(reach),
+-            ));
++            let term = if with_terms {
++                method.use_term(reach)
++            } else {
++                Term::Number(0)
++            };
++            uses.push((Use::Calls(id, Offer::Plain, reach, 0), term));
+         }
+         uses
+     }
+ 
+-    fn call(
++    /// How a caller reaches it, and the callee itself if both are in one cycle.
++    fn reach_of(
+         &self,
+         caller: Caller,
+         callee: &Callee<'_>,
+         offer: Offer,
+-        number: u64,
+-        levels: &[Level],
+-    ) -> (Use, Term) {
+-        let (id, mut reach, mut size) = (callee.item().id(), caller.reach, quote::none());
++    ) -> (Reach, Option<&Planned>) {
++        let (id, mut reach) = (callee.item().id(), caller.reach);
+ 
+         // What it calls under the lock has to end, even if it doesn't.
+         if caller.has_lock
+@@ -191,11 +220,30 @@
+         if reach == Reach::Lower
+             && let Some(own) = self.in_cycle(caller, id)
+         {
+-            reach = Reach::Cycle;
+-            size = own.size_at(offer, levels);
++            return (Reach::Cycle, Some(own));
+         }
++        (reach, None)
++    }
++
++    fn call(
++        &self,
++        callee: &Callee<'_>,
++        offer: Offer,
++        number: u64,
++        levels: &[Level],
++        (reach, own): (Reach, Option<&Planned>),
++        with_terms: bool,
++    ) -> (Use, Term) {
++        let used = Use::Calls(callee.item().id(), offer, reach, number);
++        if !with_terms {
++            return (used, Term::Number(0));
++        }
++        let size = match own {
++            Some(own) => own.size_at(offer, levels),
++            None => quote::none(),
++        };
+         (
+-            Use::Calls(id, offer, reach, number),
++            used,
+             with_number(number, callee.use_term(offer, reach, size, levels)),
+         )
+     }
+diff --git a/rattle/compiler/proving/goals/src/plan/opaque.rt b/rattle/compiler/proving/goals/src/plan/opaque.rt
+--- a/rattle/compiler/proving/goals/src/plan/opaque.rt
++++ b/rattle/compiler/proving/goals/src/plan/opaque.rt
+@@ -1,6 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
+-// Changed by the Rattled project: what is here can be hashed.
++// Changed by the Rattled project: what is here can be hashed, and nothing looks for opaque types where there are none.
+ 
+ //! Which opaque types each goal mentions.
+ //!
+@@ -13,7 +13,7 @@
+ use statements::opaque_types_under;
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::hash::{DefaultHasher, Hash, Hasher};
+-use types::{Item, Level};
++use types::{Item, ItemRef, KindRef, Level};
+ 
+ /// A future's type.
+ #[derive(Clone, Drop)]
+@@ -81,6 +81,18 @@
+     }
+ }
+ 
++/// Whether one of these is a type that [`statements::is_opaque`] holds for.
++pub(super) fn is_any_opaque(items: &[ItemRef<'_>]) -> bool {
++    for &item in items {
++        if let KindRef::Type(ty) = item.kind()
++            && statements::is_future(ty)
++        {
++            return true;
++        }
++    }
++    false
++}
++
+ impl<'a> Plan<'a> {
+     pub fn opaque_type_of(&self, id: ItemId) -> Option<Opaque> {
+         Some(Opaque::of(statements::opaque_type_of(self.closed.find(id)?)?.item()))
+@@ -93,6 +105,9 @@
+     /// The opaque types with no further levels that these uses mention.
+     pub fn opaque_in(&self, uses: &[Use]) -> Vec<Opaque> {
+         let mut found = Vec::new();
++        if !self.has_opaque {
++            return found;
++        }
+         for it in uses {
+             let Some(item) = self.closed.find(it.id()) else {
+                 continue;
+@@ -109,6 +124,9 @@
+     /// Those with further levels that a function uses, as its goals or this instance of it do.
+     pub fn opaque_asked_by(&self, function: &Planned, linked: Option<Instance>) -> Vec<Opaque> {
+         let mut found = Vec::new();
++        if !self.has_opaque {
++            return found;
++        }
+         for it in function.asked() {
+             if statements::is_opaque(self.items, it.item)
+                 && let Some(item) = self.closed.find(it.item)
+@@ -124,7 +142,9 @@
+     /// The results of impls' methods that a function's own contract mentions.
+     pub fn results_under(&self, function: ItemId) -> Vec<Opaque> {
+         let mut found = Vec::new();
+-        if let Some(item) = self.closed.find(function) {
++        if self.has_opaque
++            && let Some(item) = self.closed.find(function)
++        {
+             let results = item.impl_results();
+             for opaque in opaque_types_under(self.summaries, item) {
+                 if results.iter().any(|it| it.id() == opaque.id()) {
+diff --git a/rattle/compiler/proving/goals/src/plan/ranking.rt b/rattle/compiler/proving/goals/src/plan/ranking.rt
+--- a/rattle/compiler/proving/goals/src/plan/ranking.rt
++++ b/rattle/compiler/proving/goals/src/plan/ranking.rt
+@@ -1,5 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Changed by the Rattled project: each item's own offers are found once, and no call's term is written here.
+ 
+ //! What each function uses, and its rank in a cycle.
+ 
+@@ -12,7 +13,7 @@
+ 
+ impl<'a> Plan<'a> {
+     pub fn finish(&mut self) {
+-        let planned: Vec<Planned> = self.added.iter().map(|it| self.with_uses(it)).collect();
++        let planned = self.plan_all();
+         self.own_opaque = self.find_own_opaque(&planned);
+ 
+         // An `async fn`'s four functions are proved with one table, so they agree on a word's size.
+@@ -37,10 +38,32 @@
+         for cycle in cycles::in_order(&calls) {
+             self.rank_cycle(&BTreeSet::from_iter(cycle));
+         }
++        self.offered = BTreeMap::new();
+     }
+ 
++    /// Every function with its uses. Most items are reached by many functions, so what each offers to all of them
++    /// is found first.
++    fn plan_all(&mut self) -> Vec<Planned> {
++        let planned: Vec<Planned> = self.added.iter().map(|it| self.without_uses(it)).collect();
++        let mut offered = BTreeMap::new();
++        for function in &planned {
++            for id in &function.reached {
++                if !offered.contains_key(id) {
++                    offered.insert(*id, without_terms(&self.offered_to_all(*id)));
++                }
++            }
++        }
++        self.offered = offered;
++        planned.into_iter().map(|it| self.with_uses(it)).collect()
++    }
++
++    fn with_uses(&self, mut function: Planned) -> Planned {
++        function.uses = self.uses_alone(&function);
++        function
++    }
++
+     /// A function that passes on an impl may call its methods, through whatever it passes the impl to.
+-    fn with_uses(&self, function: &Added) -> Planned {
++    fn without_uses(&self, function: &Added) -> Planned {
+         // A destructor has to end, even if its accessor needn't.
+         let is_accessor = function
+             .mentions
+@@ -76,7 +99,7 @@
+             .iter()
+             .any(|id| self.with_negative_words.contains(id));
+ 
+-        let mut planned = Planned {
++        Planned {
+             id: function.id,
+             krate: Name::new(self.krate),
+             name: function.name.clone(),
+@@ -94,9 +117,7 @@
+             thread_locals,
+             rank: 0,
+             of_the_host,
+-        };
+-        planned.uses = without_terms(&self.uses_with_terms(&planned));
+-        planned
++        }
+     }
+ 
+     fn own_thread_locals(&self, reached: &[ItemId]) -> Vec<Declared> {
+@@ -186,7 +207,7 @@
+     /// Its calls within its cycle have another reach, now that the cycle is known.
+     fn find_uses_again(&mut self, id: ItemId) {
+         if let Some(mut function) = self.functions.get(&id).cloned() {
+-            function.uses = without_terms(&self.uses_with_terms(&function));
++            function.uses = self.uses_alone(&function);
+             self.functions.insert(id, function);
+         }
+     }

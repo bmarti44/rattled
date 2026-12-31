@@ -1,0 +1,40 @@
+{
+  "written": "before the run",
+  "question": "Does goals.patch shorten generation and setup in the theorem of proof_terms on a Linux runner with four processors?",
+  "arms": {
+    "A": "the parent with mixed-o3.patch",
+    "B": "A with goals.patch"
+  },
+  "expected_generation_s": {
+    "proof_terms": [4, 13],
+    "resolve": [1, 2]
+  },
+  "most_without_explanation_s": 16,
+  "memory_percent": 5,
+  "gain": [
+    "Generation and setup is theorem.prove less the AnTT check.",
+    "It counts as a gain if A1-B1 and A2-B2 are both positive and both larger than A1-A2 and B1-B2, in wall time and in processor time.",
+    "The whole command must not take longer. Its result stands beside each gain. If it is not resolved, the gain is one of generation and setup only, and no shorter run.",
+    "The AnTT check gets the same input from both, so it is the control. It stands beside each gain too. If it differs in both pairs as well, a part of the gain can be the machine.",
+    "Only the measured mean is claimed. The expected range is an estimate from a sampled run on a Mac and from an earlier Linux run, in which A took 86 s for this."
+  ],
+  "loss": [
+    "Generation and setup, or the whole command, takes longer with the patch in both pairs, by more than equal runs differ. It doesn't matter then what the other one shows.",
+    "In an earlier run on Linux, equal runs of one command differed by 0.7 to 2.5 s. In the one Mac run the whole command took 20.9 s longer with the patch, cause unknown."
+  ],
+  "withdraw": [
+    "One proof file differs between the compilers.",
+    "A wrong proof is accepted, or a control fails.",
+    "The pairs disagree, or a difference is within the noise: then no gain is shown.",
+    "The peak memory, with what lies in swap, is over 5 percent higher in both pairs.",
+    "More than 16 s are saved: that is more than the estimate allows, so it needs an explanation before anybody claims it."
+  ],
+  "open": [
+    "resolve may stay unresolved, since its expected gain is about as large as the noise.",
+    "simplify and types run once with each compiler. That shows equal files, and nothing about time.",
+    "Nothing here measures the time that mixed-o3.patch saves or costs. Both compilers have it.",
+    "A shorter AnTT check is never a gain of the patch.",
+    "The rule can take noise for a gain. In a simulation of a patch without any effect, with 0.6 percent of noise in each run, 6.1 percent of the trials said gain, half of them at most 0.74 s.",
+    "The theorem of goals.patch itself, and the full test suite."
+  ]
+}
