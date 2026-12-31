@@ -480,6 +480,7 @@ def main(part, parts, *words):
     verb = "test" if "PASSED" in targets.values() else "build"  # since `bazel test` fails if it finds no test to run
     command = ["bazelisk", verb, "--noshow_progress", f"--target_pattern_file={names}", f"--build_event_json_file={events}"]
     command.append(f"--profile={Path(f'profile-{part}.gz').resolve()}")  # where the time went, for chrome://tracing
+    command.append("--experimental_record_metrics_for_all_mnemonics")  # or events.json has only 20 kinds of steps
     if NOT_RUN in targets.values():
         command.append("--test_tag_filters=-needs_processor")
     has_antt = named and (RATTLE / "build/antt").exists()  # from an earlier run, as it takes 15 minutes to build
