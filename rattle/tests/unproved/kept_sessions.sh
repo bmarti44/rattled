@@ -113,6 +113,81 @@ until_it() {
     done
 }
 
+# After a first answer from the disk, the session compiles everything. Until that is done, a process answers each edit (see
+# `meanwhile`), and from then on the session does. A case that is about the session itself has to wait for that moment.
+# How long it takes depends on what else the machine does, and the session prints nothing then. No process may start
+# meanwhile, since nothing is edited.
+taken_over() {
+    local end=$((SECONDS + 60))
+    until is_at_rest; do
+        if has_ended || [[ $SECONDS -ge $end ]]; then
+            fail 'the session never came to the end of its first build of everything'
+            exit 1
+        fi
+        sleep 0.02
+    done
+    [[ $(answer 0.3) == none ]] || fail 'it answers again without an edit'
+    started 0
+}
+
+# Whether the session has nothing left to do but wait. A thread that compiles is running, or waits for one that is or for the
+# disk. So once all threads sleep at the same moment, and no process works for the session, that is over. Each thread is
+# looked at twice, since they can't all be seen at once: one that has run in between has another count of its turns, or of its
+# time on a Mac. A thread that waits for a busy processor doesn't count as asleep.
+#
+# There has to be a second such moment, and the thread that serves the edits must have run in between. It is the second one,
+# since the first starts it before any other and then only waits for its end. It wakes by itself only while it waits for the
+# next edit. That is after it has compared its answer with the one that a process gave.
+#
+# So no case here makes an edit just before that, which can get two answers, the first about the text before it. This is a
+# known fault of the session: row B21 of docs/known-problems.csv.
+is_at_rest() {
+    is_idle && python3 - "$server" << 'END'
+import ctypes, os, struct, sys, time
+
+server = int(sys.argv[1])
+tasks = f"/proc/{server}/task"
+if os.path.isdir("/proc/self/task"):
+    def sleepers():
+        found = []
+        for thread in sorted(os.listdir(tasks), key=int):
+            with open(f"{tasks}/{thread}/status") as file:
+                it = dict(line.split(":", 1) for line in file)
+            if it["State"].split()[0] != "S":
+                return None
+            found.append((thread, it["voluntary_ctxt_switches"], it["nonvoluntary_ctxt_switches"]))
+        return found
+else:
+    LIST, INFO, WAITING = 6, 5, 3  # PROC_PIDLISTTHREADS, PROC_PIDTHREADINFO and TH_STATE_WAITING
+    system, threads, info = ctypes.CDLL(None), (ctypes.c_uint64 * 1000)(), ctypes.create_string_buffer(112)
+
+    def sleepers():
+        found = []
+        size = system.proc_pidinfo(server, LIST, ctypes.c_uint64(0), threads, ctypes.sizeof(threads))
+        for thread in threads[:max(size, 0) // 8]:
+            if system.proc_pidinfo(server, INFO, ctypes.c_uint64(thread), info, len(info)) != len(info):
+                return None
+            user, kernel, _, _, state = struct.unpack_from("QQiii", info)
+            if state != WAITING:
+                return None
+            found.append((thread, user, kernel))
+        return found
+
+earlier, end = None, time.monotonic() + 1
+while time.monotonic() < end:
+    try:
+        found = sleepers()
+        if found and len(found) > 1 and found == sleepers():
+            if earlier and found[1] != earlier:
+                raise SystemExit(0)
+            earlier = earlier or found[1]
+    except (ProcessLookupError, FileNotFoundError):
+        pass  # a thread ended in between
+    time.sleep(0.002)
+raise SystemExit(1)
+END
+}
+
 has_ended() { ! kill -0 $server 2> /dev/null; }
 is_idle() { [[ -z $(children | tr -d ' \n') ]]; }
 has_saved() { [[ $(lists kept | wc -l) == "$1" ]] && is_idle; }
@@ -315,6 +390,7 @@ first_answer() {
     from_disk 1
     stems > after
     [[ $(written) == app ]] || fail "it wrote '$(written)' before the first answer"
+    taken_over
     at[app.private]=8; rebuilt
     started 0
     end
@@ -336,6 +412,7 @@ first_answer() {
     built
     started 1
     [[ ! -e with ]] || fail 'the mistake left a program'
+    taken_over
     at[mistake]= at[mid.private]=6; edit
     found=$(answer 60)
     answers_once
@@ -441,16 +518,19 @@ idle_memory() {
 
 meanwhile() {
     local way=--incremental signal writer limit status number
-    title='two edits while the session compiles everything'
+    # `watched_meanwhile` has the same for a session that watches.
+    title='an edit while the session compiles everything, which a process answers'
     hold_build
     from_disk 1
     at[app.private]=2; rebuilt
     started 1
-    at[low.private]=6; rebuilt
+    title+=', one with a mistake'; at[mistake]=up; rebuilt
     started 1
+    title+=', and one without it'; at[mistake]= at[low.private]=6; rebuilt
+    started 1
+    title+=', and then one that the session answers'
     release_build on
-    sleep 1
-    [[ $(answer 0.3) == none ]] || fail 'the session answered again'
+    taken_over
     at[app.private]=3; rebuilt
     started 0
     end
@@ -507,6 +587,49 @@ meanwhile() {
     says_once 'this session has reached its limit'
     end
     [[ $(< with.status) == 0 ]] || fail 'it failed after giving up the warm build'
+}
+
+# Until a session has compiled everything, a process answers each edit, also if the session watches or the edit has a mistake.
+# Nothing can hold the build of one that watches, since it reads no pipe. So its build is long, and the edit comes right after
+# the first answer. Should the build be over by then all the same, the session answers by itself, which is right too. Then
+# there is another turn.
+watched_meanwhile() {
+    local it turn found count mistake way=--watch threads=1
+    title='a crate of many functions'
+    at[low.more]=$(for ((it = 0; it < 3000; it++)); do
+        echo "pub fn g$it(n: u32) -> u32 { let mut it = n; while it > 2 { if it % 3 == 1 { it -= 1 } it = it / 3 + $it; if it < 200 { return it + n % 7; } } it }"
+    done)
+    check 1 any
+    for mistake in '' up; do
+        for turn in 1 2 3 4 5; do
+            title="an edit${mistake:+ with a mistake} while a session that watches compiles everything, turn $turn"
+            begin --watch --disk-cache=on
+            [[ $(answer 60) == ok ]] || fail 'it fails'
+            started 1
+            says_now > /dev/null
+            # Each edit here changes one file, so the session can't see only a part of it.
+            if [[ -n $mistake ]]; then at[mistake]=$mistake; else at[app.private]=$((${at[app.private]} % 5 + 2)); fi
+            edit
+            found=$(answer 60)
+            sleep 0.1
+            count=$(($(all_started) - starts))
+            [[ $count -le 1 ]] || fail "it started $count processes for one edit"
+            as_new "$found"
+            answers_once
+            if [[ $count == 1 ]]; then
+                started 1
+                title+=', and then one that the session answers'
+                taken_over
+                if [[ -n $mistake ]]; then at[mistake]=; else at[app.private]=$((${at[app.private]} % 5 + 2)); fi
+                rebuilt 0
+            fi
+            at[mistake]=
+            end TERM
+            [[ $count == 0 ]] || break
+        done
+        [[ $count == 1 ]] || fail 'the session was always done before it saw the edit'
+    done
+    at[low.more]=
 }
 
 # Cross the threshold on a small edit with a large comment. The reading may come before the
@@ -798,6 +921,7 @@ pauses() {
     begin --watch --disk-cache=on
     built
     started 1
+    taken_over
     at[mistake]=up; rebuilt
     sleep 7
     started 0
@@ -812,7 +936,9 @@ pauses() {
     begin --incremental --disk-cache=on
     built
     started 1
+    taken_over
     at[low.private]=3; rebuilt
+    started 0
     # A file that was young when the session read it is read again in any case, and after this line none is any more.
     title='an edit of an old file, in a session that lines tell when to build'
     sleep 4
@@ -827,7 +953,9 @@ pauses() {
     begin --incremental --disk-cache=on
     built
     started 1
+    taken_over
     at[mistake]=low; rebuilt
+    started 0
     end
     [[ $(< with.status) == 1 ]] || fail "it ends with $(< with.status)"
     # With one thread, `side` comes after the mistake.
@@ -917,6 +1045,7 @@ damaged() {
     begin --watch --disk-cache=on
     built
     started 1
+    taken_over
     sleep 7
     started 0
     flip "$(file_of low rti)" $(($(stat -c %s "$(file_of low rti)") / 2))
@@ -1703,7 +1832,7 @@ many_files() {
 
 case ${!#} in
     within) links_again; failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
-    first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
+    first) first_answer; meanwhile; watched_meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
     past)
         past --watch empty
         past --watch full
