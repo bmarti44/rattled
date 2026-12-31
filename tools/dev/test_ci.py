@@ -2261,7 +2261,14 @@ esac
                 return git("rev-parse", "HEAD")
 
             git("init", "--quiet", "--initial-branch=work")
-            for file in ("antt/a", "rattle/a", "tools/ci/make-room", "tools/ci/measure.py", ".github/workflows/tests.yml"):
+            for file in (
+                "antt/a",
+                "rattle/a",
+                "tools/ci/make-room",
+                "tools/ci/measure.py",
+                "tools/ci/ledger.py",
+                ".github/workflows/tests.yml",
+            ):
                 first = commit(file)
             changed = commit("antt/a")
             later = commit("rattle/a")

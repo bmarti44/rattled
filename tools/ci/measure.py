@@ -9,7 +9,7 @@ end of each part, so a shorter peak can be missed. Disk is what is in use above 
 make-room still deletes, what the command writes stays partly hidden. It also keeps the largest proof of
 the whole run, which may come while the machine has room. Last it says how long tasks of the whole machine
 had to wait for the processors, the disk or memory, as the kernel counts it. The result goes to NAME.json
-and, on GitHub, to the run's summary.
+and, on GitHub, to the run's summary. costs-NAME.json.gz has what used the processors (ledger.py).
 
 The command may use all but 1.5 GiB of the memory, and then swap. GitHub gives a machine up, with its
 log and all results, if a command leaves GitHub's own agent too little to answer.
@@ -25,6 +25,8 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+import ledger
 
 LEFT_GIB = 1.5  # for GitHub's agent
 EVERY = 5  # seconds between two samples
@@ -152,6 +154,7 @@ def main():
     meter, done = Meter(), threading.Event()
     watcher = threading.Thread(target=meter.watch, args=(done,), daemon=True)
     watcher.start()
+    kept = ledger.begin(name)
     with fenced(name, command) as words:
         child = subprocess.Popen(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         for line in child.stdout:
@@ -159,6 +162,8 @@ def main():
             if PART.match(line.strip()):
                 meter.start(line.strip().removeprefix("== "))
         status = child.wait()
+    if kept:
+        kept.finish(f"costs-{name}.json.gz")
     done.set()
     watcher.join()
     meter.sample()
