@@ -792,6 +792,11 @@ class Compare(Case):
         self.reports[2]["unended"] = {STEP: [KEY]}
         self.refused("part 2 began", notice=True)
 
+    def test_each_step_that_did_not_end_is_looked_at(self):
+        """One that nobody proved comes first, and with it another key. Otherwise a proof that the commit breaks could hide it."""
+        self.reports[2] |= {"unended": {OTHER_STEP: [OTHER], STEP: [OTHER, KEY]}, "whole": False}
+        self.refused(f"part 2 began {STEP}", notice=True)
+
     def test_a_step_that_nobody_proved_or_that_has_another_key_leaves_no_notice(self):
         """So a proof that this commit breaks stops no other run."""
         self.reports[2] |= {"made": {}, "unended": {STEP: [OTHER]}, "whole": False}

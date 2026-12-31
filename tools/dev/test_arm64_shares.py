@@ -641,6 +641,24 @@ class Unended(Run):
         self.failed(PLAIN)
         self.refused(f"part {PLAIN} began {step}", notice=True)
 
+    def test_each_step_that_did_not_end_is_looked_at_in_each_report(self):
+        """One that nobody proved comes first, and with it another key. The maker's report got lost, so only the offer shows it."""
+        self.all_four()
+        for name in (PLAIN, ORDERED):
+            with self.subTest(name=name):
+                step = self.tenth(name)[0][0]
+                files = [self.root / it / f"loads-{it}.json" for it in (name, pairs.JOBS[name])]
+                whole = [file.read_text() for file in files]
+                data = json.loads(whole[0])
+                del data["made"][step]
+                data["unended"] = {"a/a.theorem": ["e" * 64], step: ["e" * 64, self.key(step, name)]}
+                files[0].write_text(json.dumps(data))
+                files[1].unlink()
+                self.refused(f"{name} was offered {step} with the key", notice=True)
+                Path(f"{library.STOP}.txt").unlink()
+                for file, text in zip(files, whole):
+                    file.write_text(text)
+
     def test_what_neither_job_proves_leaves_no_notice(self):
         """So a proof that this commit breaks stops no other run."""
         step = next(it for it in sorted(pairs.steps(LINUX, "plain")) if it.endswith("theorem"))
@@ -734,9 +752,9 @@ class BesideAnArchive(Run):
     def test_the_other_job_proved_what_this_one_did_not_end(self):
         for name in (PLAIN, ORDERED):
             with self.subTest(name=name):
-                self.found(name, took=self.both[3:9], dies=self.both[:1])
-                self.shares_alone(pairs.JOBS[name])
-                self.refused(f"part {name} began {self.both[0]} and didn't end it, but it was proved", notice=True)
+                self.found(name, took=self.both[3:9], dies=self.both[:2])
+                self.shares_alone(pairs.JOBS[name], dies=self.both[:1])  # nobody proves the first one
+                self.refused(f"part {name} began {self.both[1]} and didn't end it, but it was proved", notice=True)
                 self.start_again()
 
     def test_this_job_made_what_the_other_one_did_not_end(self):
@@ -752,6 +770,22 @@ class BesideAnArchive(Run):
         why = f"{ORDERED} began {step} and didn't end it, but {PLAIN} has an earlier run's proof with its key {key}"
         self.refused(why, notice=True)
         self.assertEqual(Path(f"{library.STOP}.txt").read_text(), why + "\n")
+
+    def test_each_step_that_an_earlier_run_proved_is_looked_at_in_each_report(self):
+        for name in (PLAIN, ORDERED):
+            with self.subTest(name=name):
+                self.found(name, took=self.both[3:9])
+                self.shares_alone(pairs.JOBS[name])
+                file, step = self.root / pairs.JOBS[name] / f"loads-{pairs.JOBS[name]}.json", self.both[4]
+                data = json.loads(file.read_text())
+                del data["made"][step]
+                data["unended"] = {"a/a.theorem": ["e" * 64], step: ["e" * 64, self.key(step, name)]}
+                file.write_text(json.dumps(data))
+                self.refused(f"{pairs.JOBS[name]} began {step} and didn't end it, but {name} has an earlier run's", notice=True)
+                Path(f"{library.STOP}.txt").unlink()
+                file.write_text(json.dumps(data | {"unended": {step: ["e" * 64]}}))  # nobody proved that
+                self.refused("no report of aarch64-macos")
+                self.start_again()
 
     def test_a_proof_that_the_commit_breaks_leaves_no_notice(self):
         self.found(PLAIN, took=self.both[3:9], dies=self.both[:1])
