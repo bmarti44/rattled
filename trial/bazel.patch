@@ -1,0 +1,139 @@
+diff --git a/rattle/bazel/proofs.bzl b/rattle/bazel/proofs.bzl
+index 8142292..aba21af 100644
+--- a/rattle/bazel/proofs.bzl
++++ b/rattle/bazel/proofs.bzl
+@@ -3,6 +3,7 @@
+ # Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
+ # on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/, and
+ # one step can make the executables of a test program's variants. Proof timings are optional.
++# For one trial, a step says what it hands to AnTT, and how long it takes.
+ 
+ """The actions that prove a crate, which run beside those that compile it.
+ 
+@@ -25,6 +26,7 @@ ProofInfo = provider(
+         "all_records": "A depset of what the contracts steps of it and of all the crates below it read, for trials.",
+         "checks": "A depset of its theorem, its tests' and those of all the crates below it, which a proved build needs.",
+         "contracts": "The File that its direct dependents' proofs read.",
++        "handed": "By step, the File that has Bazel run just that step of the crate, for one trial.",
+         "is_sliced": "Whether a verdict takes only what it reaches of the crate.",
+         "layouts": "A depset of what else its dependents' type checks read, which shows private fields.",
+         "library": "The standard library's crates at or below it, by name, each with its contracts and passed_on.",
+@@ -114,6 +116,34 @@ def _settings(ctx):
+ def axiom_words(ctx):
+     return [word for name in ctx.attr.axioms for word in ["--axiom", name]]
+ 
++def _handed(ctx, step):
++    """What one trial asks of a step: the variables for antt-facade's observer, its threads and whether to trace its files.
++
++    With `--define handed=show` each step says what it hands to AnTT and goes on. With `stop` a theorem ends right before that,
++    but for the crates in `handed_whole`. `handed_threads` and `handed_steps` are for those that end. `handed_traced` has
++    crates to run under strace.
++    """
++    mode, own = ctx.var.get("handed", "off"), "%s:%s" % (ctx.label.package, ctx.label.name)
++    if mode not in ["off", "show", "stop"]:
++        fail("--define handed has to be off, show or stop")
++    if mode == "off":
++        return struct(variables = {}, threads = None, traced = False)
++    if mode == "show" or step != "theorem" or own in ctx.var.get("handed_whole", "").split(","):
++        traced = own in ctx.var.get("handed_traced", "").split(",")
++        return struct(variables = {"RATTLED_HANDED": "show"}, threads = None, traced = traced)
++    steps = {"RATTLED_HANDED_STEPS": ctx.var["handed_steps"]} if "handed_steps" in ctx.var else {}
++    return struct(variables = {"RATTLED_HANDED": "stop"} | steps, threads = ctx.var.get("handed_threads"), traced = False)
++
++def _timed(ctx, step, output, command):
++    """The command in Bash, which says in the end how long it took and how it ended."""
++    if _handed(ctx, step).traced:
++        command = "strace -f -qq -y -s 4096 -e trace=%%file -e signal=none -o %s.trace %s" % (output.path, command)
++    return "\n".join([
++        "TIMEFORMAT='handed-time-v1 %s %s %%R %%U %%S'" % (step, output.short_path),
++        'status=0; time %s "$@" || status=$?' % command,
++        'echo "handed-exit-v1 %s %s $status" >&2; exit $status' % (step, output.short_path),
++    ])
++
+ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_outputs = []):
+     """All that an action needs to run a step, but for the compiler itself."""
+     common = ctx.actions.args()
+@@ -139,7 +169,7 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
+     if step == "theorem" and is_large and not is_library(ctx) and not is_compilers:
+         common.add("--threads", _LARGE_THEOREM_THREADS)
+     else:
+-        common.add("--threads", max(threads, _PROOF_THREADS))
++        common.add("--threads", _handed(ctx, step).threads or max(threads, _PROOF_THREADS))
+ 
+     common.add_all(axiom_words(ctx))
+     common.add("--logic-hashes", logic.hashes)
+@@ -154,7 +184,7 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
+         arguments = [common] + arguments,
+         inputs = depset(inputs + [logic.hashes], transitive = [logic.sources]),
+         outputs = [output] + other_outputs,
+-        env = dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1") if times == "on" else MALLOC_TUNING,
++        env = (dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1") if times == "on" else MALLOC_TUNING) | _handed(ctx, step).variables,
+         execution_requirements = reserved,
+         mnemonic = "Rattle" + step.title().replace("-", ""),
+         progress_message = "Checking the %s of %%{label}" % step,
+@@ -182,8 +212,13 @@ def _run_step(ctx, step, arguments, inputs, other_outputs = [], extension = None
+ 
+     # antt trusts the cache beside a step's output. Declaring it has Bazel empty it first.
+     cache = ctx.actions.declare_directory(output.basename + ".cache")
+-    action = _prover_action(ctx, step, logic, output, ctx.attr.threads, arguments, [logic.checked] + inputs, other_outputs + [cache])
+-    actions_for(ctx, output.extension).run(executable = ctx.executable._rattle, **action)
++    traces = [ctx.actions.declare_file(output.basename + ".trace")] if _handed(ctx, step).traced else []
++    action = _prover_action(ctx, step, logic, output, ctx.attr.threads, arguments, [logic.checked] + inputs, other_outputs + [cache] + traces)
++    if ctx.var.get("handed", "off") == "off":
++        actions_for(ctx, output.extension).run(executable = ctx.executable._rattle, **action)
++    else:
++        command = _timed(ctx, step, output, ctx.executable._rattle.path)
++        ctx.actions.run_shell(command = command, tools = [ctx.executable._rattle], **action)
+     return output, cache
+ 
+ def in_package(file):
+@@ -274,6 +309,7 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
+         alone = options + if_io_tests(ctx, interfaces) + _antt_files(ctx, "--spec", "specs", specs)
+         theorem, cache = _run_crate_step(ctx, "theorem", interfaces, codegen_interfaces, direct, alone, passed + specs + proofs)
+         linked, caches = theorem, [cache]
++        handed = {"contracts": contracts, "theorem": theorem}
+ 
+         # A harness reads the contracts, so its verdict needs a theorem that has their records.
+         if ctx.attr.keeps_tests:
+@@ -288,6 +324,7 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
+ 
+         # A verdict type checks its own slice, so it needn't wait for the whole crate's check.
+         linked = untyped if ctx.attr.sliced else theorem
++        handed = {"contracts": contracts, "theorem": untyped, "typing": theorem}
+         caches = [contracts_cache, cache] + ([] if ctx.attr.sliced else [typing_cache])
+ 
+     if is_library(ctx):
+@@ -299,6 +336,7 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
+         all_records = depset([records], transitive = [dep.all_records for dep in deps]),
+         checks = depset([theorem] if ctx.attr.proves_on_build else [], transitive = [it.checks for it in deps + tests]),
+         contracts = contracts,
++        handed = handed,
+         is_sliced = ctx.attr.sliced,
+         passed_on = passed_on,
+         layouts = depset([layouts], transitive = [layouts_below]),
+@@ -361,8 +399,11 @@ def _checked_logic_impl(ctx):
+     # The output is antt's cache, so with a copy of the base's it checks only the other libraries.
+     bases = [_checked(ctx.attr.base).checked] if ctx.attr.base else []
+     lines = ["cp -RL {0}/. {1}\nchmod -R u+w {1}".format(base.path, output.path) for base in bases]
++    command = 'exec %s "$@"' % ctx.executable._rattle.path
++    if ctx.var.get("handed", "off") != "off":
++        command = _timed(ctx, "logic", output, ctx.executable._rattle.path)
+     actions_for(ctx).run_shell(
+-        command = "\n".join(["set -e"] + lines + ['exec %s "$@"' % ctx.executable._rattle.path]),
++        command = "\n".join(["set -e"] + lines + [command]),
+         tools = [ctx.executable._rattle],
+         **_prover_action(ctx, "logic", logic, output, threads = 1 if ctx.attr.base else 8, arguments = [], inputs = bases)
+     )
+diff --git a/rattle/bazel/rules.bzl b/rattle/bazel/rules.bzl
+index e58a917..2048ee7 100644
+--- a/rattle/bazel/rules.bzl
++++ b/rattle/bazel/rules.bzl
+@@ -375,6 +375,8 @@ def _library_impl(ctx):
+         mir = own.mir,
+         own_proofs = _own_proofs(ctx, proof),
+         crate_theorem = depset([proof.theorem]),
++        # For one trial.
++        **{"handed_" + step: depset([file]) for step, file in proof.handed.items()}
+     )
+     return common + [proof, groups, DefaultInfo(files = depset(transitive = [code, proof.checks]))]
+ 

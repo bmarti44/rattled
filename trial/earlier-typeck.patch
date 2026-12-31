@@ -1,0 +1,100 @@
+diff --git a/rattle/compiler/typeck/proofs/Invariants.antt b/rattle/compiler/typeck/proofs/Invariants.antt
+index b1fb127..f9e2a3a 100644
+--- a/rattle/compiler/typeck/proofs/Invariants.antt
++++ b/rattle/compiler/typeck/proofs/Invariants.antt
+@@ -3,7 +3,7 @@
+ -- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures
+ -- in constants, casts to a pointer with `_`, `?Sized` parameters that are passed on, and borrowed
+ -- constants that raw pointers are made from, an impl with a name is used only where the name is
+--- written, and searches for text, slices and unresolved types behind references.
++-- written, and a search for text or a slice behind a type.
+ 
+ mod invariants {𝓁} where
+ pub mod Tree
+@@ -202,7 +202,6 @@ pub from Rattle.typeck.crate.invariants.Checker.Operators.Discriminants {𝓁} u
+ pub from Rattle.typeck.crate.invariants.Checker.Operators {𝓁} use
+     checker-operators-impl-Checker-src-is_path, checker-operators-impl-Checker-src-stays_put
+ pub from Rattle.typeck.crate.invariants.Checker.Operators.LateCasts {𝓁} use
+-    checker-operators-late_casts-impl-Checker-waits_for_pointee,
+     checker-operators-late_casts-impl-Checker-settle_casts,
+     checker-operators-late_casts-impl-Checker-report_open_pointers,
+     checker-operators-late_casts-impl-Checker-settle_open_pointers,
+diff --git a/rattle/compiler/typeck/proofs/Invariants/Checker/Operators/LateCasts.antt b/rattle/compiler/typeck/proofs/Invariants/Checker/Operators/LateCasts.antt
+index 9184294..1b6c44f 100644
+--- a/rattle/compiler/typeck/proofs/Invariants/Checker/Operators/LateCasts.antt
++++ b/rattle/compiler/typeck/proofs/Invariants/Checker/Operators/LateCasts.antt
+@@ -1,19 +1,13 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
+--- Changed by the Rattled project for casts with `_` and nested references.
++-- Changed by the Rattled project: casts to a pointer with `_`.
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod LateCasts {𝓁} ⦃this_target : ThisTarget⦄ where
+ from Prim.Native.Nat use ◌-◌
+ use Rattle.goal_lemmas.specs.Loops as loops
+ use Rattle.typeck.crate.given {𝓁} as goal
+-from Rattle.typeck.specs.Ids use Grows, HasTy
+-
+-abbrev pub checker-operators-late_casts-impl-Checker-waits_for_pointee :
+-    goal.checker-operators-late_casts-impl-Checker-waits_for_pointee-given {0}
+-checker-operators-late_casts-impl-Checker-waits_for_pointee = record {
+-  loop-self = λ now. HasTy now.self.now.cx now.ty;
+-}
++from Rattle.typeck.specs.Ids use Grows
+ 
+ abbrev pub checker-operators-late_casts-impl-Checker-settle_casts :
+     goal.checker-operators-late_casts-impl-Checker-settle_casts-given {0}
+diff --git a/rattle/compiler/typeck/src/checker/operators/late_casts.rt b/rattle/compiler/typeck/src/checker/operators/late_casts.rt
+index fb8617a..98aae7a 100644
+--- a/rattle/compiler/typeck/src/checker/operators/late_casts.rt
++++ b/rattle/compiler/typeck/src/checker/operators/late_casts.rt
+@@ -1,6 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
+-// Changed by the Rattled project for casts to pointers and between references with `_`.
++// Changed by the Rattled project: casts to a pointer with `_`.
+ 
+ //! A cast waits until the body has shown both of its types.
+ 
+@@ -13,8 +13,8 @@ use base::Span;
+ use types::{Head, Ty, UnknownKind};
+ 
+ impl Checker<'_> {
+-    /// A `*const _` may point to an array or to its element. In `f(x as &_) as &u8`, let the first
+-    /// cast decide the type at which to call `f` before coercing its result to the final reference.
++    /// A `*const _` may point to an array or to its element. A `&_` doesn't wait for an expected type,
++    /// as it can only coerce to a slice or a `dyn`.
+     pub(super) fn cast_has_to_wait(&mut self, from: Ty, to: Ty, expected: Option<Ty>) -> bool
+         requires { HasTy self.old.cx from × HasTy self.old.cx to × HasAnyTy self.old.cx expected }
+         ensures { Grows self.old.cx self.new.cx }
+@@ -25,7 +25,6 @@ impl Checker<'_> {
+             Head::Reference(_) if self.cx.as_pointer(to).is_some() => {
+                 self.holds_unknown(to) && self.refers_to_array(from)
+             }
+-            Head::Reference(_) if self.waits_for_pointee(from, to) => true,
+             Head::Reference(_) | Head::Named(_) => {
+                 self.is_open_target(to)
+                     && !matches!(expected, Some(wanted) if !self.is_open_target(wanted))
+@@ -34,21 +33,6 @@ impl Checker<'_> {
+         }
+     }
+ 
+-    /// A borrow around the call can put its unresolved type behind several references.
+-    /// A slice cast also needs to know the array behind the reference.
+-    fn waits_for_pointee(&self, from: Ty, to: Ty) -> bool
+-        requires { HasTy self.now.cx from × HasTy self.now.cx to }
+-    {
+-        if self.cx.as_reference(to).is_none() && self.cx.as_slice(to).is_none() {
+-            return false;
+-        }
+-        let mut ty = from;
+-        while let Some((_, inner)) = self.cx.as_reference(ty) {
+-            ty = inner;
+-        }
+-        self.is_open(ty)
+-    }
+-
+     fn refers_to_array(&self, ty: Ty) -> bool
+         requires { HasTy self.now.cx ty }
+     {

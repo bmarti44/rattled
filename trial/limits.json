@@ -1,0 +1,72 @@
+{
+  "written": "before the run",
+  "question": "How much of what a proof step hands to AnTT is the same for two compilers with the same prover, and how much of the step stays if AnTT's answer is kept?",
+  "compilers": {
+    "base": "the parent with the observer of handed.patch",
+    "typeck": "the same image. The compiler and the sources that it proves lack the parent's last change to the crate typeck",
+    "facade": "the parent's sources over another image. Its antt-facade lacks the parent's last change to check/held.rs and check/held/folders.rs",
+    "plain": "the ordinary compiler of the parent, without the observer"
+  },
+  "stop": {
+    "least_equal_share_of_theorem_time": 0.7,
+    "most_left_of_a_step": 0.4,
+    "as_in_the_report": [
+      "Stop if less than 70% of the theorem time has equal input, or if over 40% of a step's time is left. Compiler changes then stay at about 33 minutes. If the image pair fails, image changes take 48. Docs runs don't depend on it."
+    ],
+    "how_it_is_counted": [
+      "The theorem time is that of each library and compiler crate in the full run of weights.json. A crate counts with all of its time or not at all. One that the trial didn't measure counts as unequal.",
+      "The 70% are for the pair with the same image, base and typeck.",
+      "The image pair, base and facade, covers only the crates below the four, and the smallest possible change of an image. So it fails if a single measured step has another input.",
+      "What is left of a step is its processor time before AnTT begins and after its answer, with the observer's hashing, against the whole step without that hashing. The 40% are for the theorems of core, std, resolve and simplify together, each run alone and in full. The estimate for all crates stands beside it. If only that is above 40%, the result is unclear and not a pass.",
+      "If a control fails, no number of the trial counts."
+    ],
+    "no_matter_what": [
+      "This trial changes no key and reuses nothing. Good numbers don't allow anybody to keep a result. The design of a key goes to the independent review first."
+    ]
+  },
+  "controls": {
+    "ahead-again": "Five small crates go before all others. Their contracts are made again and their theorems stop again, by the same compiler from the same files. Every sum has to be the same.",
+    "again": "The same with five more, large ones among them, once all crates are there.",
+    "threads": "The same theorems with 2 threads in place of 12. Every sum has to be the same.",
+    "limit": "Another limit of steps for the kernel. The sum has to be another one, by its part `limits`.",
+    "clause": "`ensures { result ≤ 128 }` becomes 129 in one function of block_order. Its contracts and theorem need another sum, and so do those of x64_layout, which reads its contracts.",
+    "option": "file_header may rest on the axiom Prim.Axiom.lem. Its contracts and theorem need another sum, by the part `layout`.",
+    "proof": "A comment more in a proof file of file_header. The theorem needs another sum.",
+    "changed-again": "Where typeck differs from base, base does it again and has to give its own sums, so that chance can't look like the change.",
+    "in-full": "The four theorems in full hand over the same as when they stopped.",
+    "logic": "A comment more in a text of the logic. Contracts and theorem of file_header need another sum, by the part `logic`."
+  },
+  "minutes": {"all": 170, "ahead": 20, "base": 60, "typeck": 60, "again": 15, "full": 20, "facade": 30, "plain": 15, "control": 10, "try": 10},
+  "in_full_below_s": 5,
+  "other_steps": 49999999,
+  "most_done_again": 12,
+  "again": [
+    "library/alloc:alloc",
+    "compiler/base/memo:memo",
+    "compiler/limits:limits",
+    "compiler/backend/codegen/common/routines:x64_routines",
+    "compiler/typeck:typeck"
+  ],
+  "traced": [
+    "compiler/cli/header:file_header",
+    "compiler/base/memo:memo",
+    "compiler/backend/codegen/common/routines:x64_routines"
+  ],
+  "plain": [
+    "compiler/cli/header:file_header",
+    "compiler/base/memo:memo",
+    "compiler/lemmas/std:std_lemmas",
+    "library/global:global"
+  ],
+  "opened": {
+    "how much the process may use": [
+      "/proc/self/limits",
+      "/proc/self/status",
+      "/proc/self/statm",
+      "/proc/self/cgroup",
+      "/proc/meminfo",
+      "/sys/fs/cgroup"
+    ],
+    "the program itself, for the prover's name": ["/proc/self/exe"]
+  }
+}

@@ -1,0 +1,1014 @@
+diff --git a/rattle/compiler/antt-facade/src/check.rs b/rattle/compiler/antt-facade/src/check.rs
+index 5ba0da6..1a38cb6 100644
+--- a/rattle/compiler/antt-facade/src/check.rs
++++ b/rattle/compiler/antt-facade/src/check.rs
+@@ -3,10 +3,12 @@
+ // Changed by the Rattled project: a check can describe some of its definitions, and a name that
+ // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
+ // A process can hold what its checks load. Timings are optional diagnostics. Index the reports used to collect answers.
++// For one trial, an observer says what AnTT is handed.
+ 
+ //! Runs antt on a project.
+ 
+ mod filed;
++pub(crate) mod handed;
+ pub(crate) mod hashed;
+ pub(crate) mod held;
+ mod in_place;
+@@ -112,8 +114,12 @@ impl Leaves {
+ /// A check that exports a library, or checks a folder whole, assumes that its interfaces are from one
+ /// build. Any other makes sure of that, so only its result stands alone.
+ pub fn check(project: Project, cache: &str, threads: usize) -> Report {
++    handed::begins();
+     match held::check((project, PathBuf::from(cache), threads)) {
+-        Ok(report) => report,
++        Ok(report) => {
++            handed::not_seen("a check by a process that holds the library");
++            report
++        }
+         Err((project, cache, threads)) => report_of(move |stack| run(project, cache, threads, stack)),
+     }
+ }
+@@ -145,6 +151,7 @@ pub(crate) fn load(
+     threads: usize,
+     stack: StackBudget,
+ ) -> Result<LibraryChecked, String> {
++    handed::not_seen("a process that loads the library");
+     let (below, filed) = (std::iter::empty(), Filed::needed_by(&project, &cache));
+     let options = CheckOptions {
+         session_wanted: true,
+@@ -173,7 +180,9 @@ fn run(
+     threads: usize,
+     stack: StackBudget,
+ ) -> Result<Accepted, Vec<Error>> {
+-    Run::new(project, cache, threads, stack)?.to_the_end(|_| {})
++    let result = Run::new(project, cache, threads, stack).and_then(|run| run.to_the_end(|_| {}));
++    handed::ended(&result);
++    result
+ }
+ 
+ /// Why an attempt isn't the last one.
+@@ -297,9 +306,11 @@ impl Run {
+     }
+ 
+     fn end(&self, begun: Begun) -> Result<Attempt, Vec<Error>> {
+-        let Begun { mut attempt, roots, mut resolver, options } = begun;
++        let Begun { mut attempt, roots, mut resolver, mut options } = begun;
++        handed::hand_over(self, &attempt, &roots, &resolver, &mut options);
+         let timing = times::start();
+         let checked = check_modules(&roots, &mut resolver, options);
++        handed::answered();
+         if let (Some(began), Ok(done)) = (timing, &checked) {
+             times::report(began, done, self.threads);
+         }
+diff --git a/rattle/compiler/antt-facade/src/check/handed.rs b/rattle/compiler/antt-facade/src/check/handed.rs
+new file mode 100644
+index 0000000..0db70e4
+--- /dev/null
++++ b/rattle/compiler/antt-facade/src/check/handed.rs
+@@ -0,0 +1,729 @@
++// By the Rattled project.
++// SPDX-License-Identifier: Apache-2.0
++
++//! An observer for one trial. It says, as SHA-256 sums on standard error, what a check hands to AnTT, and when. Nothing goes
++//! by it: no key, no file and no result. Without `RATTLED_HANDED` it does nothing. With `show` the check goes on as ever, and
++//! with `stop` the process ends right before AnTT begins, so nothing is proved.
++//!
++//! Whatever AnTT can read is taken apart here with every field named and no `..`. So a new field doesn't compile until someone
++//! says which sum holds it. Anything that this doesn't know ends the process, since a sum that lacks an input is worth nothing.
++
++use std::collections::BTreeSet;
++use std::io::Read;
++use std::io::Write;
++use std::path::Path;
++use std::path::PathBuf;
++use std::sync::Arc;
++use std::sync::Mutex;
++use std::sync::OnceLock;
++use std::sync::PoisonError;
++
++use antt_elab::artifact::ItemEncoder;
++use antt_elab::artifact::kernel_id;
++use antt_elab::interface::Taken;
++use antt_elab::passes;
++use antt_elab::plugin::WithPlugins;
++use antt_elab::project as antt;
++use antt_elab::session::AcceptedAxioms;
++use antt_elab::session::Archive;
++use antt_elab::session::Below;
++use antt_elab::session::Cache;
++use antt_elab::session::CheckOptions;
++use antt_elab::session::FileBelow;
++use antt_elab::session::Modules;
++use antt_elab::session::Own;
++use antt_terms::store::Limits;
++use antt_text::hash::Sha256;
++
++use crate::HOST;
++use crate::check::Attempt;
++use crate::check::BUILT_IN;
++use crate::check::Leaves;
++use crate::check::Run;
++use crate::library::Library;
++use crate::library::Roots;
++use crate::records::records_length;
++use crate::report::Accepted;
++use crate::report::Error;
++use crate::threads;
++
++/// How a process ends that was told to stop where AnTT would begin.
++const STOPPED: u8 = 87;
++/// How one ends that can't say all that AnTT gets.
++const CANNOT: u8 = 88;
++
++/// Paths that nothing has. A trace of the system calls shows by them where AnTT begins and where it is done.
++const BEGINS: &str = "/rattled-antt-begins";
++const IS_DONE: &str = "/rattled-antt-is-done";
++
++#[derive(Clone, Copy, PartialEq)]
++enum Mode {
++    Off,
++    Show,
++    Stop,
++}
++
++fn mode() -> Mode {
++    static MODE: OnceLock<Mode> = OnceLock::new();
++    *MODE.get_or_init(|| match std::env::var_os("RATTLED_HANDED").as_deref().map(|it| it.to_str()) {
++        None => Mode::Off,
++        Some(Some("show")) => Mode::Show,
++        Some(Some("stop")) => Mode::Stop,
++        Some(_) => cannot("RATTLED_HANDED is neither show nor stop"),
++    })
++}
++
++pub(crate) fn cannot(why: &str) -> ! {
++    _ = writeln!(std::io::stderr(), "handed-cannot-v1 {why}");
++    antt_process_sys::exit_now(CANNOT)
++}
++
++/// For the ways to run AnTT that the trial doesn't use.
++pub(crate) fn not_seen(what: &str) {
++    if mode() != Mode::Off {
++        cannot(what);
++    }
++}
++
++#[derive(Default)]
++struct State {
++    /// How many checks this process has begun, and how many times it has handed something to AnTT.
++    checks: usize,
++    handed: usize,
++    /// Of the last check: what was reached, and when.
++    times: Vec<(&'static str, [u64; 2])>,
++}
++
++static STATE: Mutex<State> = Mutex::new(State { checks: 0, handed: 0, times: Vec::new() });
++
++fn state() -> std::sync::MutexGuard<'static, State> {
++    STATE.lock().unwrap_or_else(PoisonError::into_inner)
++}
++
++fn reached(what: &'static str) {
++    let now = now();
++    state().times.push((what, now));
++}
++
++/// Milliseconds since the process began: by the clock, and those of all its threads on the processors.
++#[cfg(target_os = "linux")]
++fn now() -> [u64; 2] {
++    let read = |file: &str| std::fs::read_to_string(file).unwrap_or_else(|_| cannot("no /proc"));
++    let (stat, up) = (read("/proc/self/stat"), read("/proc/uptime"));
++    // The name of the program comes before these, and may have blanks.
++    let fields = Vec::from_iter(stat.rsplit(')').next().unwrap_or_default().split_ascii_whitespace());
++    let ticks = |index: usize| fields.get(index).and_then(|it| it.parse::<u64>().ok()).unwrap_or_else(|| cannot("no times"));
++    let up = up.split('.').take(2).collect::<String>();
++    let up = up.split_ascii_whitespace().next().and_then(|it| it.parse::<u64>().ok()).unwrap_or_else(|| cannot("no uptime"));
++    // Both count in hundredths of a second.
++    [up.saturating_sub(ticks(19)) * 10, (ticks(11) + ticks(12)) * 10]
++}
++
++#[cfg(not(target_os = "linux"))]
++fn now() -> [u64; 2] {
++    static FIRST: OnceLock<std::time::Instant> = OnceLock::new();
++    [FIRST.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64, 0]
++}
++
++/// A SHA-256 of fields, each with its length before it. So two different lists of fields never give the same bytes.
++pub(crate) struct Sum(Sha256);
++
++impl Sum {
++    pub(crate) fn new() -> Sum {
++        Sum(Sha256::new())
++    }
++
++    pub(crate) fn bytes(&mut self, it: &[u8]) -> &mut Sum {
++        self.0.bytes(it);
++        self
++    }
++
++    pub(crate) fn text(&mut self, it: impl AsRef<str>) -> &mut Sum {
++        self.bytes(it.as_ref().as_bytes())
++    }
++
++    pub(crate) fn number(&mut self, it: u64) -> &mut Sum {
++        self.0.u64(it);
++        self
++    }
++
++    pub(crate) fn says(&mut self, it: bool) -> &mut Sum {
++        self.number(it.into())
++    }
++
++    /// How many there are comes first.
++    pub(crate) fn list<T: AsRef<str>>(&mut self, all: impl IntoIterator<Item = T>) -> &mut Sum {
++        let all = Vec::from_iter(all);
++        self.number(all.len() as u64);
++        all.iter().fold(self, |sum, it| sum.text(it))
++    }
++
++    pub(crate) fn end(self) -> String {
++        self.0.finish().to_hex()
++    }
++}
++
++fn sum_of(fill: impl FnOnce(&mut Sum)) -> String {
++    let mut sum = Sum::new();
++    fill(&mut sum);
++    sum.end()
++}
++
++fn text_of(path: &Path) -> &str {
++    path.to_str().unwrap_or_else(|| cannot("a path isn't UTF-8"))
++}
++
++/// A check begins.
++pub(super) fn begins() {
++    if mode() != Mode::Off {
++        let now = now();
++        let mut state = state();
++        state.checks += 1;
++        state.times = vec![("check", now)];
++    }
++}
++
++/// AnTT is asked next. This is the last thing that happens before that.
++pub(super) fn hand_over(
++    run: &Run,
++    attempt: &Attempt,
++    roots: &[String],
++    resolver: &WithPlugins<'static>,
++    options: &mut CheckOptions,
++) {
++    if mode() == Mode::Off {
++        return;
++    }
++    reached("handed");
++    change_a_limit(options);
++
++    let (mut parts, mut names) = (Vec::new(), BTreeSet::from([BUILT_IN.to_string()]));
++    names.extend(roots.iter().cloned());
++
++    parts.push(("prover", sum_of(|sum| _ = sum.text(kernel_id()).text(HOST))));
++    parts.push(("roots", sum_of(|sum| _ = sum.list(roots))));
++    parts.push(("layout", layout(resolver)));
++    let (logic, folders) = logic(run, &mut names);
++    parts.push(("logic", logic));
++    let (libraries, each_library) = libraries(attempt, &mut names);
++    parts.push(("libraries", libraries));
++    let below = taken_apart(options, run.threads, &mut names);
++    parts.extend(below.parts);
++
++    let sum = sum_of(|sum| {
++        for (name, it) in &parts {
++            sum.text(name).text(it);
++        }
++    });
++    let after = after(run, attempt);
++    reached("hashed");
++
++    let mut state = state();
++    state.handed += 1;
++    let mut line = Json::default();
++    line.number("pid", std::process::id().into()).texts("words", &words());
++    line.number("check", state.checks as u64).number("attempt", run.attempts.len() as u64).number("handed", state.handed as u64);
++    line.text("leaves", leaves(&attempt.leaves).0).text("sum", &sum);
++    line.pairs("parts", &parts).pairs("after", &after);
++    line.text("prover", &kernel_id());
++    line.rows("libraries", &each_library).rows("folders", &folders).rows("caches", &below.caches).rows("interfaces", &below.interfaces);
++    line.pairs("places", &places(run, options)).texts("environment", &environment());
++    line.times(&state.times);
++    say("handed-v1", line);
++    if mode() == Mode::Stop {
++        antt_process_sys::exit_now(STOPPED);
++    }
++    _ = std::fs::metadata(BEGINS);
++}
++
++/// For the control that a limit counts. No option of ours changes one, and a process that has this can't prove anything.
++fn change_a_limit(options: &mut CheckOptions) {
++    let Some(steps) = std::env::var_os("RATTLED_HANDED_STEPS") else { return };
++    let steps = steps.to_str().and_then(|it| it.parse().ok()).unwrap_or_else(|| cannot("RATTLED_HANDED_STEPS is no number"));
++    if mode() != Mode::Stop {
++        cannot("a changed limit is only for a process that stops");
++    }
++    options.limits = options.limits.with_max_steps(steps);
++}
++
++/// What a project file would say, as AnTT gets it back from the resolver itself.
++fn layout(resolver: &WithPlugins<'static>) -> String {
++    let Some((project, own)) = resolver.project() else { cannot("the resolver has no project") };
++    let antt::Project { file, libraries, native_extensions, axioms, mounts, unread } = project;
++    sum_of(|sum| {
++        sum.text(text_of(file)).number(libraries.len() as u64);
++        for antt::Library { name, source, deps } in libraries {
++            sum.text(name);
++            match source {
++                antt::Source::Folder { src } => sum.text("folder").text(text_of(src)),
++                antt::Source::Plugin => sum.text("plugin"),
++                antt::Source::Interface { .. } => cannot("a library comes from an interface's own file"),
++            };
++            sum.number(deps.len() as u64);
++            deps.iter().for_each(|it| _ = sum.number(*it as u64));
++        }
++        sum.list(native_extensions).list(axioms).number(mounts.len() as u64);
++        for antt::Mount { by, library, at } in mounts {
++            sum.number(*by as u64).number(*library as u64).text(at);
++        }
++        sum.number(unread.len() as u64);
++        for (library, key) in unread {
++            sum.list(library).text(key);
++        }
++        sum.says(own.is_some()).number(own.unwrap_or_default() as u64).says(resolver.names_are_fixed());
++    })
++}
++
++/// The files of each folder's library, as the host handed them over. AnTT reads them from the disk, and `Hashed` fails the check
++/// if AnTT finds another text, a file that isn't here, or none for one that is.
++fn logic(run: &Run, names: &mut BTreeSet<String>) -> (String, Vec<Vec<String>>) {
++    let (held, mut each) = (&run.project.hashed.libraries, Vec::new());
++    let sum = sum_of(|sum| {
++        sum.number(run.project.folders.len() as u64);
++        for (name, folder) in &run.project.folders {
++            let Some(texts) = held.get(name) else { cannot("nobody has hashed the files of a folder") };
++            let (mut count, mut length) = (0, 0);
++            let own = sum_of(|sum| {
++                for (module, text) in texts.each() {
++                    sum.text(module).text(text);
++                    names.insert(module.clone());
++                    (count, length) = (count + 1, length + text.len());
++                }
++            });
++            sum.text(name).text(&own);
++            each.push(vec![name.clone(), text_of(folder).to_string(), count.to_string(), length.to_string(), own[..16].to_string()]);
++        }
++    });
++    if held.len() != run.project.folders.len() {
++        cannot("the files of a folder that AnTT doesn't get");
++    }
++    (sum, each)
++}
++
++/// The authors' texts, the generated modules and the names of the interfaces' libraries, in AnTT's order.
++fn libraries(attempt: &Attempt, names: &mut BTreeSet<String>) -> (String, Vec<Vec<String>>) {
++    let Some(all) = &attempt.libraries.0 else { cannot("the libraries are gone") };
++    let (mut each, mut known) = (Vec::new(), Vec::<(Arc<Roots>, String)>::new());
++    let sum = sum_of(|sum| {
++        sum.number(all.len() as u64);
++        for library in all {
++            let roots = match known.iter().find(|it| Arc::ptr_eq(&it.0, &library.roots)) {
++                Some((_, sum)) => sum.clone(),
++                None => {
++                    let sum = roots(&library.roots);
++                    known.push((library.roots.clone(), sum.clone()));
++                    sum
++                }
++            };
++            let mut own = Sum::new();
++            let kind = Library::hand_over(library, own.text(roots), names);
++            let own = own.end();
++            sum.text(&own);
++            each.push(vec![library.name.clone(), kind.to_string(), own[..16].to_string()]);
++        }
++    });
++    (sum, each)
++}
++
++/// How the project's paths begin. A snippet is read by them.
++fn roots(roots: &Roots) -> String {
++    sum_of(|sum| {
++        sum.number(roots.len() as u64);
++        for (root, below) in roots {
++            sum.text(root).list(below);
++        }
++    })
++}
++
++struct Apart {
++    parts: Vec<(&'static str, String)>,
++    caches: Vec<Vec<String>>,
++    interfaces: Vec<Vec<String>>,
++}
++
++/// The options, and what they lead to: the limits, the folders of checked files, the interfaces and the tables.
++fn taken_apart(options: &CheckOptions, threads: usize, names: &mut BTreeSet<String>) -> Apart {
++    let CheckOptions {
++        record_info,
++        for_a_report,
++        folds,
++        implicits_shown,
++        no_advice,
++        heads,
++        read_by_others,
++        parts_of_the_goal,
++        whole_types,
++        types_within,
++        computed_types,
++        normal_form_of,
++        limits,
++        allow_holes,
++        interfaces,
++        natives,
++        axioms,
++        cache,
++        cache_below,
++        passes,
++        carry,
++        item_encoder,
++        session_wanted,
++        by_statement,
++        keeps_records,
++        keeps_files,
++        shows_goals,
++        lists_tactics,
++        tells_what_came,
++        progress,
++        places,
++        kernel,
++    } = options;
++    if folds.is_some() || heads.is_some() || progress.is_some() || kernel.is_some() {
++        cannot("an option of the host's that this doesn't know");
++    }
++    if whole_types.is_some() || types_within.is_some() || normal_form_of.is_some() || !parts_of_the_goal.is_empty() {
++        cannot("an option of the editor's");
++    }
++    if !std::ptr::fn_addr_eq(item_encoder.0, ItemEncoder::default().0) {
++        cannot("another encoder than AnTT's own");
++    }
++
++    let Limits { max_bytes, stack, max_steps, arena } = limits;
++    let the_limits = sum_of(|sum| {
++        sum.number(*max_bytes).text(size_of(stack)).number(*max_steps).says(arena.is_some());
++        // Without one AnTT chooses it by the process's limit on its address space.
++        sum.text(format!("{:?}", limits.arena_capacity()));
++    });
++
++    let (mut below, mut caches, mut archives) = (Sum::new(), Vec::new(), Vec::new());
++    below.number(cache_below.len() as u64);
++    for Below { dir, modules, under, archive } in cache_below {
++        below.text(text_of(dir)).list(modules).list(under).says(archive.is_some());
++        let (own, row) = match archive {
++            Some(it) => interface(&**it, names),
++            None => folder(dir, threads),
++        };
++        below.text(own);
++        if archive.is_some() { archives.push(row) } else { caches.push(row) }
++    }
++
++    let own_cache = sum_of(|sum| {
++        sum.says(cache.is_some());
++        if let Some(Cache { dir, threads: saved_beside }) = cache {
++            let (own, row) = folder(dir, threads);
++            sum.number(*saved_beside as u64).text(own);
++            caches.push(row);
++        }
++    });
++
++    let tables = sum_of(|sum| {
++        sum.number(passes.len() as u64);
++        for table in passes {
++            match table {
++                passes::Table::Bytes(it) => _ = sum.bytes(it),
++                passes::Table::InAFile(..) => cannot("a table in a file"),
++            }
++        }
++    });
++
++    let carried = sum_of(|sum| {
++        sum.says(carry.is_some());
++        if let Some(Own { modules, under, shows, shows_if_filed, interface, everywhere, hands_back }) = carry {
++            sum.list(modules).list(under).list(shows).list(shows_if_filed);
++            sum.says(*interface).list(everywhere).says(*hands_back);
++        }
++    });
++
++    let others = sum_of(|sum| {
++        for it in [record_info, for_a_report, implicits_shown, no_advice, computed_types, allow_holes, session_wanted, by_statement, tells_what_came] {
++            sum.says(*it);
++        }
++        match interfaces {
++            Taken::No => _ = sum.text("no"),
++            Taken::Mounted => _ = sum.text("mounted"),
++            Taken::Unlinked => _ = sum.text("unlinked"),
++            Taken::LinkedBy(records) => {
++                sum.text("linked").number(records.len() as u64);
++                records.iter().for_each(|it| _ = sum.bytes(it));
++            }
++            Taken::Linked(_) => cannot("a folder of records"),
++        }
++        sum.list(natives.names()).list(natives.registry().names());
++        match axioms {
++            AcceptedAxioms::TheProjectsAnd(names) => _ = sum.text("the project's and").list(names),
++            AcceptedAxioms::Only(names) => _ = sum.text("only").list(names),
++        }
++        sum.says(places.is_some());
++
++        // A function can't be compared between two programs, but what it says of each module can.
++        sum.number(names.len() as u64);
++        for name in names.iter() {
++            let says = [
++                read_by_others.is_some(),
++                read_by_others.is_some_and(|it| it(name)),
++                keeps_records(name, false),
++                keeps_records(name, true),
++                keeps_files(name),
++                shows_goals(name, false),
++                shows_goals(name, true),
++                lists_tactics(name),
++            ];
++            sum.text(name);
++            says.into_iter().for_each(|it| _ = sum.says(it));
++        }
++    });
++
++    let parts = vec![
++        ("limits", the_limits),
++        ("below", below.end()),
++        ("own cache", own_cache),
++        ("tables", tables),
++        ("carry", carried),
++        ("options", others),
++    ];
++    Apart { parts, caches, interfaces: archives }
++}
++
++/// Of a budget all but the address where the stack ends and the thread that it is for.
++fn size_of(stack: &antt_terms::StackBudget) -> String {
++    let all = format!("{stack:?}");
++    let size = all.split_once(" bytes: ").map(|it| it.1.chars().take_while(char::is_ascii_digit).collect::<String>());
++    size.filter(|it| !it.is_empty()).unwrap_or_else(|| cannot("a stack says nothing of its size"))
++}
++
++/// The bytes of a stored interface: by the sum that it states, and by one that is made of all its parts here.
++fn interface(archive: &dyn Archive, names: &mut BTreeSet<String>) -> (String, Vec<String>) {
++    let failed = |_| cannot("can't read an interface");
++    let mut stated = Vec::new();
++    archive.open(FileBelow::Sum).and_then(|mut it| it.1.read_to_end(&mut stated)).unwrap_or_else(failed);
++    let (all, mut bytes, mut block) = (archive.parts(), 0, vec![0; 1 << 20]);
++    let again = sum_of(|sum| {
++        sum.number(all.len() as u64);
++        for name in &all {
++            let (length, mut part) = archive.open(FileBelow::Part(name)).unwrap_or_else(|_| cannot("can't read a part"));
++            let mut left = length;
++            sum.text(name).number(length);
++            while let Some(read @ 1..) = part.read(&mut block).ok() {
++                sum.0.update(&block[..read]);
++                left = left.saturating_sub(read as u64);
++            }
++            if left != 0 {
++                cannot("a part ends too soon");
++            }
++            bytes += length;
++        }
++        sum.says(archive.begins_anywhere()).says(archive.has_rests());
++    });
++    let stated = stated.iter().map(|it| format!("{it:02x}")).collect::<String>();
++    // The first part's name tells whose interface it is.
++    let first = all.first().cloned().unwrap_or_default();
++    let row = vec![first, stated[..16].to_string(), again[..16].to_string(), all.len().to_string(), bytes.to_string()];
++    names.extend(all);
++    (sum_of(|sum| _ = sum.text(stated).text(again)), row)
++}
++
++/// Each file in or below a folder, by its path from there and its bytes. A folder that isn't there has none.
++fn folder(dir: &Path, threads: usize) -> (String, Vec<String>) {
++    const FAILED: &str = "can't read a folder of checked files";
++    let (mut files, mut open) = (Vec::<(String, PathBuf, String)>::new(), vec![dir.to_path_buf()]);
++    let is_there = dir.try_exists().unwrap_or_else(|_| cannot(FAILED));
++    while let Some(at) = open.pop().filter(|_| is_there) {
++        for entry in std::fs::read_dir(&at).unwrap_or_else(|_| cannot(FAILED)) {
++            let path = entry.unwrap_or_else(|_| cannot(FAILED)).path();
++            let name = text_of(path.strip_prefix(dir).unwrap_or(&path)).to_string();
++            if path.is_dir() {
++                files.push((name + "/", PathBuf::new(), String::new()));
++                open.push(path);
++            } else {
++                files.push((name, path, String::new()));
++            }
++        }
++    }
++    files.sort();
++
++    let length = std::sync::atomic::AtomicUsize::new(0);
++    threads::for_each(files.iter_mut().filter(|it| !it.0.ends_with('/')), threads.min(8), |(_, path, own)| {
++        let bytes = std::fs::read(path).unwrap_or_else(|_| cannot(FAILED));
++        length.fetch_add(bytes.len(), std::sync::atomic::Ordering::Relaxed);
++        *own = Sha256::digest(&bytes).to_hex();
++    });
++    let sum = sum_of(|sum| {
++        sum.says(is_there).number(files.len() as u64);
++        for (name, _, own) in &files {
++            sum.text(name).text(own);
++        }
++    });
++    let row = vec![text_of(dir).to_string(), files.len().to_string(), length.into_inner().to_string(), sum[..16].to_string()];
++    (sum, row)
++}
++
++fn leaves(it: &Leaves) -> (&'static str, &str) {
++    match it {
++        Leaves::Interface(name) => ("interface", name),
++        Leaves::Cache => ("cache", ""),
++        Leaves::Nothing => ("nothing", ""),
++    }
++}
++
++/// What the work after AnTT reads besides AnTT's answer. Someone who keeps what the check gives in the end needs these too, and
++/// someone who keeps AnTT's answer and does that work again doesn't.
++fn after(run: &Run, attempt: &Attempt) -> Vec<(&'static str, String)> {
++    let Run {
++        project,
++        // Where files lie.
++        cache: _,
++        folder: _,
++        threads: _,
++        stack: _,
++        // By the axioms and the names in the folders of checked files.
++        filed: _,
++        undivided,
++        floors,
++        interfaces,
++        looking_for_damage: _,
++        has_looked: _,
++        // Why this isn't the first, if it isn't.
++        attempts,
++        tells_what_came: _,
++    } = run;
++    let Attempt {
++        leaves: left,
++        // The roots but for whole folders, each with the number of its file.
++        modules: _,
++        // Of the libraries, for messages.
++        names: _,
++        checked: _,
++        libraries: _,
++    } = attempt;
++    let mut all = project.left_for_the_end();
++    all.push(("floors", sum_of(|sum| _ = sum.text(floors.encode()))));
++    all.push(("passed on", sum_of(|sum| interfaces.iter().for_each(|it| _ = sum.says(it.1)))));
++    all.push((
++        "leaves",
++        sum_of(|sum| _ = sum.text(leaves(left).0).text(leaves(left).1).number(*undivided as u64).number(attempts.len() as u64)),
++    ));
++    all
++}
++
++/// Where the check runs. AnTT may read these, but what it says and writes may not go by them, so no sum has them.
++fn places(run: &Run, options: &CheckOptions) -> Vec<(&'static str, String)> {
++    let here = std::env::current_dir().unwrap_or_default();
++    vec![
++        ("threads", run.threads.to_string()),
++        ("cache", text_of(&run.folder).to_string()),
++        ("here", text_of(&here).to_string()),
++        ("stack", format!("{:?}", options.limits.stack)),
++    ]
++}
++
++/// The names of the process's variables, and never what they hold.
++fn environment() -> Vec<String> {
++    let mut names = Vec::from_iter(std::env::vars_os().map(|it| it.0.to_string_lossy().into_owned()));
++    names.sort();
++    names
++}
++
++/// The step, and what tells it from other steps.
++fn words() -> Vec<String> {
++    // The compiler begins without Rust's own library, which then knows no words.
++    let line = std::fs::read("/proc/self/cmdline").unwrap_or_default();
++    let mut all = Vec::from_iter(line.split(|it| *it == 0).map(|it| String::from_utf8_lossy(it).into_owned()));
++    if line.is_empty() {
++        all = std::env::args().collect();
++    }
++    let value = |option: &str| all.iter().skip_while(|it| *it != option).nth(1).cloned().unwrap_or_default();
++    vec![all.get(1).cloned().unwrap_or_default(), value("--crate-name"), value("--output"), all.len().to_string()]
++}
++
++/// AnTT has answered.
++pub(super) fn answered() {
++    if mode() != Mode::Off {
++        _ = std::fs::metadata(IS_DONE);
++        reached("answered");
++    }
++}
++
++/// The check is over.
++pub(super) fn ended(result: &Result<Accepted, Vec<Error>>) {
++    if mode() == Mode::Off {
++        return;
++    }
++    reached("ended");
++    let mut line = Json::default();
++    line.number("pid", std::process::id().into()).texts("words", &words());
++    match result {
++        Ok(Accepted { interface, computed, described }) => {
++            let (records, rest) = interface.split_at(records_length(interface));
++            let sum = |bytes: &[u8]| Sha256::digest(bytes).to_hex();
++            line.number("accepted", 1).number("length", rest.len() as u64);
++            line.text("interface", &sum(rest)).text("records", &sum(records));
++            line.text("computed", &sum_of(|sum| computed.iter().for_each(|it| _ = sum.bytes(it))));
++            line.text("described", &sum_of(|sum| _ = sum.list(described)));
++        }
++        Err(errors) => _ = line.number("accepted", 0).number("errors", errors.len() as u64),
++    }
++    reached("said");
++    let state = state();
++    line.number("check", state.checks as u64).number("handed", state.handed as u64).times(&state.times);
++    say("handed-end-v1", line);
++}
++
++fn say(what: &str, line: Json) {
++    let line = format!("{what} {{{}}}\n", line.0.join(", "));
++    // In one call, so that no other thread's line gets into it.
++    if std::io::stderr().lock().write_all(line.as_bytes()).is_err() {
++        antt_process_sys::exit_now(CANNOT);
++    }
++}
++
++/// The fields of one object.
++#[derive(Default)]
++struct Json(Vec<String>);
++
++fn quoted(text: &str) -> String {
++    let mut all = String::from('"');
++    for it in text.chars() {
++        match it {
++            '"' | '\\' => all.extend(['\\', it]),
++            it if it.is_control() => all += &format!("\\u{:04x}", u32::from(it)),
++            it => all.push(it),
++        }
++    }
++    all + "\""
++}
++
++fn in_brackets(all: &[String]) -> String {
++    format!("[{}]", Vec::from_iter(all.iter().map(|it| quoted(it))).join(","))
++}
++
++impl Json {
++    fn field(&mut self, name: &str, value: String) -> &mut Json {
++        self.0.push(format!("{}: {value}", quoted(name)));
++        self
++    }
++
++    fn number(&mut self, name: &str, value: u64) -> &mut Json {
++        self.field(name, value.to_string())
++    }
++
++    fn text(&mut self, name: &str, value: &str) -> &mut Json {
++        self.field(name, quoted(value))
++    }
++
++    fn texts(&mut self, name: &str, all: &[String]) -> &mut Json {
++        self.field(name, in_brackets(all))
++    }
++
++    fn rows(&mut self, name: &str, all: &[Vec<String>]) -> &mut Json {
++        self.field(name, format!("[{}]", Vec::from_iter(all.iter().map(|it| in_brackets(it))).join(",")))
++    }
++
++    fn pairs(&mut self, name: &str, all: &[(&'static str, String)]) -> &mut Json {
++        let all = Vec::from_iter(all.iter().map(|(name, it)| format!("{}: {}", quoted(name), quoted(it))));
++        self.field(name, format!("{{{}}}", all.join(", ")))
++    }
++
++    fn times(&mut self, all: &[(&'static str, [u64; 2])]) -> &mut Json {
++        let all = Vec::from_iter(all.iter().map(|(name, [clock, used])| format!("[{}, {clock}, {used}]", quoted(name))));
++        self.field("times", format!("[{}]", all.join(", ")))
++    }
++}
+diff --git a/rattle/compiler/antt-facade/src/check/hashed.rs b/rattle/compiler/antt-facade/src/check/hashed.rs
+index 12e1736..0c5290c 100644
+--- a/rattle/compiler/antt-facade/src/check/hashed.rs
++++ b/rattle/compiler/antt-facade/src/check/hashed.rs
+@@ -1,6 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
+-// Changed by the Rattled project: compare the texts of a folder before using a loaded library.
++// Changed by the Rattled project: compare the texts of a folder before using a loaded library. For one trial, give all texts.
+ 
+ //! Holds antt to the bytes of a folder that the caller has hashed.
+ 
+@@ -47,6 +47,11 @@ impl Texts {
+         self.modules.keys()
+     }
+ 
++    /// Each module with its text.
++    pub(crate) fn each(&self) -> impl Iterator<Item = (&String, &str)> {
++        self.modules.iter().map(|(name, range)| (name, &self.all[range.clone()]))
++    }
++
+     fn of(&self, module: &str) -> Option<&str> {
+         Some(&self.all[self.modules.get(module)?.clone()])
+     }
+diff --git a/rattle/compiler/antt-facade/src/handles.rs b/rattle/compiler/antt-facade/src/handles.rs
+index 86027cb..5b213b4 100644
+--- a/rattle/compiler/antt-facade/src/handles.rs
++++ b/rattle/compiler/antt-facade/src/handles.rs
+@@ -1,5 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Changed by the Rattled project: for one trial, it gives its numbers in order.
+ 
+ //! antt's numbers for the locations in generated modules.
+ //!
+@@ -28,6 +29,11 @@ pub(crate) struct Handles {
+ }
+ 
+ impl Handles {
++    pub(crate) fn in_order(&self) -> String {
++        let Handles { taken, written } = self;
++        format!("{:?}", (BTreeMap::from_iter(taken), BTreeMap::from_iter(written)))
++    }
++
+     /// Replaces the location ids in a module that has its path.
+     pub(crate) fn number(&mut self, module: &mut Module) {
+         let (mut moved, path) = (BTreeMap::<u32, Vec<u32>>::new(), &module.path);
+diff --git a/rattle/compiler/antt-facade/src/library.rs b/rattle/compiler/antt-facade/src/library.rs
+index 65afd4c..9073c65 100644
+--- a/rattle/compiler/antt-facade/src/library.rs
++++ b/rattle/compiler/antt-facade/src/library.rs
+@@ -1,6 +1,7 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
+ // Changed by the Rattled project: a file knows whether it is from `lemmas/`, and a library gives all its files.
++// For one trial, it says all that AnTT can ask it.
+ 
+ //! The libraries that antt gets from memory, each as a plug-in.
+ 
+@@ -24,6 +25,8 @@ use antt_elab::session::Child;
+ use antt_elab::span::Span;
+ 
+ use crate::HOST;
++use crate::check::handed::Sum as Handed;
++use crate::check::handed::cannot;
+ use crate::module::Module;
+ use crate::module::Sum;
+ use crate::pieces::Pieces;
+@@ -176,6 +179,66 @@ impl Library {
+     }
+ }
+ 
++impl Library {
++    /// Sums up all that AnTT can ask of this library, by the methods that it asks with. The caller adds `roots`, since they are
++    /// shared. Gives the library's kind, and adds the names of its modules.
++    pub(crate) fn hand_over(&self, sum: &mut Handed, names: &mut BTreeSet<String>) -> &'static str {
++        let Library {
++            name,
++            source,
++            // The caller's.
++            roots: _,
++            // Follows from the roots.
++            sum_of_roots: _,
++            sees,
++            // Follow from the source.
++            identities: _,
++        } = self;
++        let kind = match source {
++            Source::Files(_) => "files",
++            Source::Module(_) => "module",
++            Source::Pieces(_) => "pieces",
++            Source::Interface => "interface",
++        };
++        names.insert(name.clone());
++        sum.text(name).text(self.root()).text(kind).text(self.describe()).says(self.at_hand()).list(sees);
++
++        let files = Vec::from_iter(self.files());
++        sum.number(files.len() as u64);
++        for (module, file) in files {
++            // The two others are for messages.
++            let File { text, location_id: _, is_lemma: _ } = file;
++            self.hand_over_module(&module, sum.text(&module).text(text));
++            names.insert(module);
++        }
++
++        // What `fill` replays is in the module's own mark, a SHA-256 of all its fields.
++        let generated = self.generated();
++        sum.number(generated.len() as u64);
++        for module in generated.into_keys() {
++            self.hand_over_module(module, sum.text(module));
++            names.insert(module.to_string());
++        }
++        sum.says(self.at_hand());
++        if self.at_hand() {
++            self.hand_over_module(name, sum);
++        }
++        kind
++    }
++
++    fn hand_over_module(&self, name: &str, sum: &mut Handed) {
++        let PluginModule { built, syntax, identity, keeps_its_imports } =
++            Plugin::module(self, name).unwrap_or_else(|_| cannot("a library without one of its modules"));
++        if !syntax.is_empty() || !Plugin::tactics(self, name).is_empty() {
++            cannot("a library that brings syntax or tactics");
++        }
++        // `Debug` is derived there, so it shows each field.
++        sum.text(format!("{built:?}")).text(identity).says(keeps_its_imports);
++        sum.text(format!("{:?}", Plugin::mark(self, name))).text(format!("{:?}", Plugin::children(self, name)));
++        sum.says(Plugin::stands_below(self));
++    }
++}
++
+ impl Plugin for Library {
+     fn root(&self) -> &str {
+         &self.name
+diff --git a/rattle/compiler/antt-facade/src/project.rs b/rattle/compiler/antt-facade/src/project.rs
+index 4514456..b29a537 100644
+--- a/rattle/compiler/antt-facade/src/project.rs
++++ b/rattle/compiler/antt-facade/src/project.rs
+@@ -1,7 +1,7 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
+ // Changed by the Rattled project: a check can describe definitions and hold back libraries. Private modules that an
+-// interface cannot name can be divided in libraries of their own.
++// interface cannot name can be divided in libraries of their own. For one trial, it says what is left for a check's end.
+ 
+ //! A project: the libraries of one check, each of which may import those added before it.
+ 
+@@ -18,6 +18,7 @@ use antt_elab::session::RestedOn;
+ use crate::check::hashed::Hashed;
+ use crate::check::hashed::Texts;
+ use crate::check::BUILT_IN;
++use crate::check::handed::Sum as Handed;
+ use crate::floors::Floors;
+ use crate::floors::TypedBy;
+ use crate::handles::Handles;
+@@ -493,6 +494,59 @@ impl Project {
+         }
+     }
+ 
++    /// What the end of a check reads of this, after AnTT has answered. AnTT gets the rest too, or it was only for making that.
++    pub(crate) fn left_for_the_end(&self) -> Vec<(&'static str, String)> {
++        let Project {
++            // Handed to AnTT, by its options or its resolver.
++            folders: _,
++            hashed: _,
++            caches: _,
++            // The run has taken them.
++            interfaces: _,
++            looking_for_damage: _,
++            shared: _,
++            libraries: _,
++            indirect: _,
++            stand_in_tables: _,
++            has_few_mounts: _,
++            // They made the modules, or the bounds that the run has.
++            redirects: _,
++            floors: _,
++            typed_by: _,
++            greater_number: _,
++            // A check with one doesn't get this far.
++            problems: _,
++            // Read in the end.
++            whole,
++            axioms,
++            passed_on,
++            records,
++            exports,
++            held_back,
++            reported_alone,
++            computed,
++            described,
++            handles,
++            homes: _,
++        } = self;
++        let sum = |fill: &dyn Fn(&mut Handed)| {
++            let mut sum = Handed::new();
++            fill(&mut sum);
++            sum.end()
++        };
++        vec![
++            ("whole", sum(&|sum| _ = sum.list(whole))),
++            ("axioms", sum(&|sum| axioms.iter().for_each(|(it, place)| _ = sum.text(it.whole_name()).text(place)))),
++            ("homes", sum(&|sum| _ = sum.text(self.exported_homes()).list(exports).list(passed_on))),
++            ("records", sum(&|sum| records.to_vec().iter().for_each(|it| _ = sum.bytes(it)))),
++            ("held back", sum(&|sum| held_back.iter().for_each(|(name, but)| _ = sum.text(name).list(but)))),
++            ("reported alone", sum(&|sum| _ = sum.list(reported_alone))),
++            ("computed", sum(&|sum| computed.iter().for_each(|(module, item)| _ = sum.text(module).text(item)))),
++            ("described", sum(&|sum| described.iter().for_each(|(module, item)| _ = sum.text(module).text(item)))),
++            ("handles", sum(&|sum| _ = sum.text(handles.in_order()))),
++        ]
++    }
++
+     /// Those that later checks can use.
+     pub(crate) fn exported_homes(&self) -> String {
+         let is_exported = |it: &String| self.exports.contains(it) || self.passed_on.contains(it);
