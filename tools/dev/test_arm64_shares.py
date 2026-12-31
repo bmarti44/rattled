@@ -101,7 +101,7 @@ class Plan(unittest.TestCase):
     def test_nothing_else_asks_for_the_order_of_loads(self):
         """A `select` on it gives a crate another key with the other loads. If a file is new here, look which crates of the table
         need what it chooses, and take them out."""
-        words = ["git", "grep", "-lE", r"orders_loads|:loads\b", "--", "*BUILD.bazel", "*.bzl"]
+        words = ["git", "grep", "-lE", "orders_loads|:loads([^a-z_]|$)", "--", "*BUILD.bazel", "*.bzl"]
         found = subprocess.run(words, cwd=ROOT / "rattle", capture_output=True, text=True, check=True).stdout.split()
         folders = ("targets", "targets/cpu/arm64/assembler", "targets/cpu/arm64/witness")
         self.assertEqual(found, [f"{folder}/BUILD.bazel" for folder in folders])
