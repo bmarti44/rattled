@@ -201,20 +201,24 @@ def collect(part, tested="success"):
     """Keep each step's input hash and archive digest, even when another step failed partway through."""
     root = RATTLE / "bazel-out"
     fresh = int(part) == MAKER
-    steps, errors, seen = {}, [], set()
+    steps, errors, seen, files = {}, [], set(), {}
     for folder in sorted(root.glob("*/bin/**/*.record")):
         if not folder.is_dir():
             continue
         step = str(Path(*folder.relative_to(root).parts[2:]))
         try:
             if entry := record(folder, fresh):
+                item = [entry.stem, digest(entry)]
+                files.setdefault((step, item[0]), {})[item[1]] = None
                 if step in seen:
                     steps.pop(step, None)
                     raise ValueError(f"more than one configuration made {step}")
                 seen.add(step)
-                steps[step] = [entry.stem, digest(entry)]
+                steps[step] = item
         except (OSError, ValueError) as why:
             errors.append(why)
+    # Two configurations fail the part in any case. If their files differ with the same key, `compare` leaves a notice too.
+    steps |= {step: [key, *found] for (step, key), found in files.items() if len(found) > 1}
     if errors and not steps:
         raise errors[0]
     if fresh and not steps:
@@ -266,7 +270,7 @@ def compare(folder):
             for step, pair in steps.items():
                 if not (
                     isinstance(pair, list)
-                    and len(pair) == 2
+                    and len(pair) > 1
                     and all(isinstance(item, str) and re.fullmatch("[0-9a-f]{64}", item) for item in pair)
                 ):
                     errors.append(ValueError(f"missing or invalid hashes for {step} in {file.name}"))
@@ -277,6 +281,12 @@ def compare(folder):
             if file.name in (f"library-{MAKER}.json", f"library-{MAKER}-partial.json") and MAKER not in reports:
                 maker_error = maker_error or ValueError(f"couldn't read {file.name}: {why}")
             errors.append(why)
+    for part, steps in reports.items():
+        for step, item in steps.items():
+            if item and len(item) > 2:
+                why = f"part {part} has two different files for {step} with the key {item[0]}. Run all jobs again from scratch"
+                Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")
+                raise ValueError(why)
     if not (made := reports.get(MAKER)):
         why = "no fresh library to compare with"
         if errors:
