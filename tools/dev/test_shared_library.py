@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -641,7 +642,7 @@ exit "$4"
         trial, _, others = workflow.partition("\n  compiler:\n")
         self.assertNotIn("shared_library.py", trial)
         parts = others.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
-        self.assertEqual(workflow.count("shared_library.py"), 5)
+        self.assertEqual(workflow.count("shared_library.py"), 6)
         self.assertIn(
             "!inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'", others
         )
@@ -695,3 +696,106 @@ exit "$4"
         self.assertIn(f"if: ${{{{ failure() && {outcomes} }}}}", final)
         self.assertIn("name: " + library.STOP, final)
         self.assertNotIn("continue-on-error", final)
+
+
+class Attempts(unittest.TestCase):
+    """If only the failed jobs are started again, a disagreement of an earlier attempt still turns the run red."""
+
+    def setUp(self):
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        jobs = workflow.partition("\njobs:\n")[2]
+        self.jobs = dict(re.findall(r"(?ms)^  ([a-z0-9-]+):\n(.*?)(?=^  (?:# .*\n  )*[a-z0-9-]+:\n|\Z)", jobs))
+        [step] = [it for it in self.jobs["all-tests"].split("\n      - ") if "        id: settled\n" in it]
+        self.condition = re.search(r"        if: >-\n +\$\{\{ (.*?) \}\}\n", step, re.DOTALL)[1]
+        self.assertIn("        run: python3 tools/ci/shared_library.py settled\n", step)
+        self.assertIn("          GH_TOKEN: ${{ github.token }}\n", step)
+        self.kept = [{"name": name} for name in ("compiler", "part-1", "part-1", "steps-3", "library-" + KEY)]
+        self.said = io.StringIO()
+
+    def listed(self, path):
+        """As GitHub does it: all attempts' artifacts, two of one name as well, and expired ones too."""
+        self.assertEqual(path, "runs/13/artifacts?per_page=100")
+        found = [{"id": number, "expired": True} | item for number, item in enumerate(self.kept)]
+        return json.dumps({"total_count": len(found), "artifacts": found})
+
+    def settled(self, get=None):
+        with (
+            mock.patch.object(earlier, "get", side_effect=get or self.listed),
+            mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "13", "GITHUB_STEP_SUMMARY": ""}),
+            contextlib.redirect_stdout(self.said),
+        ):
+            library.settled()
+
+    def runs(self, attempt, compiler):
+        """GitHub's own rules for this condition. It takes an empty word for 0 beside a number."""
+        known = {"steps.checkout.outcome": "success", "github.run_attempt": attempt}
+        known["needs.compiler.outputs.attempt"] = compiler or 0
+        text = self.condition.replace("!cancelled()", "True").replace("&&", "and").replace("||", "or")
+        return eval(re.sub(r"[a-z]+(?:\.[a-z_]+)+", lambda word: repr(known[word[0]]), text), {})
+
+    def last(self, *attempts):
+        """What this step does in the last attempt. A job that isn't started again keeps its output from when it ran."""
+        compiler = 0
+        for number, attempt in enumerate(attempts, 1):
+            if attempt.startswith("all"):
+                compiler = number
+            if attempt.endswith("differ"):
+                self.kept.append({"name": "disagreement-x86_64-compiler-2"})
+        if not self.runs(len(attempts), compiler):
+            return "skipped"
+        try:
+            self.settled()
+        except ValueError as why:
+            self.assertIn("left disagreement-x86_64-compiler-2. Run all jobs again", str(why))
+            return "red"
+        return "green"
+
+    def test_what_each_way_to_start_again_gives(self):
+        for attempts, expected in (
+            (["all"], "skipped"),
+            (["all, one was flaky", "failed"], "green"),
+            (["all, one was flaky", "failed, flaky too", "failed"], "green"),
+            (["all, two differ", "failed"], "red"),
+            (["all, two differ", "failed", "failed"], "red"),
+            (["all", "failed, two differ", "failed"], "red"),
+            # Every job began anew, so nothing is left of what the first attempt took.
+            (["all, two differ", "all"], "skipped"),
+            (["all, two differ", "failed", "all"], "skipped"),
+            (["all, two differ", "all, one was flaky", "failed"], "skipped"),
+        ):
+            with self.subTest(attempts=attempts):
+                kept = [*self.kept]
+                self.assertEqual(self.last(*attempts), expected)
+                self.kept = kept
+
+    def test_an_unknown_attempt_of_the_first_job_counts_as_the_first(self):
+        self.assertTrue(self.runs(2, ""))
+        self.assertFalse(self.runs(1, ""))
+
+    def test_each_notice_counts_and_nothing_else(self):
+        self.settled()
+        self.assertIn("No earlier attempt", self.said.getvalue())
+        before = [*self.kept]
+        for name in library.STOPS:
+            self.kept = [*before, {"name": name}]
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, f"left {name}. Run all"):
+                self.settled()
+
+    def test_no_whole_answer_is_no_pass(self):
+        for get, error in (
+            (subprocess.CalledProcessError(1, "gh"), subprocess.CalledProcessError),
+            ([json.dumps({"total_count": 2, "artifacts": [{"id": 1, "name": "compiler"}]})], ValueError),
+        ):
+            with self.subTest(error=error), self.assertRaises(error):
+                self.settled(get)
+
+    def test_the_first_job_says_its_attempt_and_whoever_takes_proofs_needs_it(self):
+        head, _, steps = self.jobs["compiler"].partition("    steps:\n")
+        self.assertRegex(head, r"\n      attempt: \$\{\{ steps\.build\.outputs\.attempt \}\}( #.*)?\n")
+        [build] = [it for it in steps.split("\n      - ") if "        id: build\n" in it]
+        self.assertIn(' "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"\n', build)
+        taking = r"target_proofs\.py get|shared_library\.py get|shares\.py take"
+        takes = {name for name, job in self.jobs.items() if re.search(taking, job)}
+        self.assertEqual(takes, {"test", "arm64"})
+        for name in takes | {"all-tests"}:
+            self.assertRegex(self.jobs[name], r"(?m)^    needs: \[compiler, ")

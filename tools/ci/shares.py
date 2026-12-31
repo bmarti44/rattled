@@ -386,8 +386,6 @@ def compare(folder):
     """Look at every report before saying that one is missing, since only a difference leaves the notice."""
     folder = Path(folder)
     makers, taken, errors, reports = {}, [], [], {}
-    if (notice := folder / f"{library.STOP}.txt").is_file():
-        errors.append(f"an earlier attempt found a disagreement, {notice.read_text(encoding='utf-8').strip()}")
     for file in sorted(folder.glob("steps-*.json")):
         try:
             data = json.loads(file.read_text(encoding="utf-8"))

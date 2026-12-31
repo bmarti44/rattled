@@ -470,7 +470,7 @@ class Workflow(unittest.TestCase):
             re.findall(r"(?ms)^  ([a-z0-9-]+):\n(.*?)(?=^  (?:# .*\n  )*[a-z0-9-]+:\n|\Z)", self.text.partition("\njobs:\n")[2])
         )
         self.assertLessEqual({"compiler", "test", "all-tests"}, set(jobs))
-        self.assertEqual(jobs["all-tests"].count("needs.compiler.outputs.sharing"), 3)
+        self.assertEqual(jobs["all-tests"].count("needs.compiler.outputs.sharing"), 2)
         gate = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
         head, _, its_jobs = gate.partition("\njobs:\n")
         its_jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", its_jobs))
@@ -490,10 +490,6 @@ class Workflow(unittest.TestCase):
             self.assertIn(f"            {name.replace('N', '${{ matrix.part }}')}\n", kept)
         # A part that could bring a file by a pattern alone could bring another part's.
         self.assertNotRegex(kept, r"\n {12}[a-z-]+\*")
-        again = self.step(self.after, "Look for a disagreement in an earlier attempt")
-        self.assertIn("needs.compiler.outputs.sharing && github.run_attempt != 1", again)
-        self.assertIn("          pattern: library-disagreement ", again)
-        self.assertIn("          path: found\n", again)
         self.assertIn(
             "steps.shares.outcome == 'failure'", self.step(self.after, "Stop reusing earlier libraries if the comparison failed")
         )
@@ -650,16 +646,6 @@ class Compare(Case):
     def test_only_the_last_part_left_no_report(self):
         del self.reports[4]
         self.refused("not of 1 to 4")
-
-    def test_a_disagreement_stays_when_its_maker_runs_again(self):
-        self.compare()
-        with tempfile.TemporaryDirectory() as folder:
-            for part, report in self.reports.items():
-                Path(folder, f"steps-{part}.json").write_text(json.dumps(report))
-            Path(folder, "results-1-of-4.json").write_text("{}")
-            Path(folder, f"{shares.library.STOP}.txt").write_text("parts [1, 2] made different files\n")
-            with self.assertRaisesRegex(ValueError, "earlier attempt found a disagreement, parts .1, 2. made different"):
-                shares.compare(folder)
 
     def test_two_makers_that_differ(self):
         self.reports[2]["made"][STEP][KEY] = sha(b"other")
