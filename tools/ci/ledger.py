@@ -8,7 +8,8 @@ What a process used since the last look goes to the Bazel step, the test or the 
 ended and its parent has asked for its status, the kernel adds its time to the parent's. So what it used after the last look
 isn't lost: it is what the parent got beyond what we had seen. If several of a parent's ended between two looks, they share that
 in the ratio of what each had just used, and each gets at most a second more than that. The rest is of those that no look saw,
-under names with "too short". Take it as a lower bound, as some of theirs can have gone to those that ended beside them.
+under names with "too short". That can err both ways: some of theirs can have gone to those that ended beside them, and one that
+had only just begun at the last look gets too little, so that the rest of its time counts as theirs.
 
 A process counts twice if its own parent ended before it, but since the same look. Its whole time then goes to a parent further
 up, where nobody knows whose it is. If that happens often, costs.py's line `unexplained` is negative.
