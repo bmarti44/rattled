@@ -2780,6 +2780,31 @@ esac
         )
         self.assertIn("HANDED_SHA256: ${{ fromJSON(needs.programs.outputs.sha256)[strategy.job-index] }}\n", jobs["tests"])
 
+    def test_the_check_of_a_push_tests_the_tools_of_antts_gate(self):
+        text = (CI.parents[1] / ".github/workflows/check.yml").read_text(encoding="utf-8")
+        step = text.partition("      - name: Test the tools of AnTT's gate, if they change\n")[2].partition("\n\n")[0]
+        script = textwrap.dedent(step.partition("        run: |\n")[2])
+        with tempfile.TemporaryDirectory() as at:
+            for name, body in (
+                ("git", 'echo "$*" >> asked; exit "$CHANGED"'),
+                ("python3", 'echo "$*" >> asked; [ "$RED" != "$2" ]'),
+            ):
+                Path(at, name).write_text(f"#!/bin/sh\n{body}\n")
+                Path(at, name).chmod(0o755)
+            tests = "-B antt/tools/test_tools.py", "-B antt/tools/par-tests/par_tests.py --cases"
+            for changed, red, ran, status in (
+                ("0", "", 0, 0),
+                ("1", "", 2, 0),
+                ("1", "antt/tools/test_tools.py", 1, 1),
+                ("1", "antt/tools/par-tests/par_tests.py", 2, 1),
+            ):
+                Path(at, "asked").write_text("")
+                env = {"PATH": f"{at}:{os.environ['PATH']}", "CHANGED": changed, "RED": red}
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env)
+                asked = Path(at, "asked").read_text().splitlines()
+                self.assertEqual(asked, ["diff --quiet origin/main...HEAD -- antt/devloop.sh antt/tools", *tests[:ran]])
+                self.assertEqual(done.returncode, status)
+
     def test_antts_gate_has_run_only_if_none_of_its_jobs_was_skipped(self):
         text = (CI.parents[1] / ".github/workflows/antt.yml").read_text(encoding="utf-8")
         ran = re.search(r"\n      ran:\n        description: .*\n        value: >-\n((?: {10}.*\n)+)", text)[1]
