@@ -836,7 +836,7 @@ jobs:
   # Proves, for ARM64 Linux and for macOS, the small compiler that writes for it, what else holds only there, and the
   # shared crates that rest on its files. A recheck makes its executables for these systems with these compilers. Most of
   # the crates are below both, so one machine for each system proves them once. The compilers with ordered loads get two
-  # more, which prove much of that again, but nothing has to wait for them.
+  # more, which need much of that too. In a run that shares, each of the two takes half of it from the other.
   arm64:
     name: arm64 (${{ matrix.target }}, ${{ matrix.loads }} loads) # or it would have all the targets in it
     if: ${{ !inputs.targets }}
@@ -946,9 +946,10 @@ jobs:
         if: ${{ steps.sharing.outputs.share && github.run_attempt == 1 }}
         run: python3 tools/ci/arm64_shares.py give ${{ matrix.target }} ${{ matrix.loads }}
 
-      # Never overwritten, since a second attempt hands nothing over.
+      # Never overwritten, since a second attempt hands nothing over. If GitHub refuses it, the other job makes these itself.
       - name: Hand it to the job with the other loads
         if: ${{ steps.given.outputs.given }}
+        continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: given-${{ matrix.target }}-${{ matrix.loads }}

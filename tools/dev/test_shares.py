@@ -499,6 +499,27 @@ class Workflow(unittest.TestCase):
             self.assertIn("if: ${{ env.HANDING }}\n", self.step(self.parts, name))
         self.assertIn("${{ env.SHARING && 'run' ||", self.step(self.parts, "Test"))
 
+    def test_a_part_waits_for_the_others_under_the_names_that_github_gives_them(self):
+        """Under another name none would be running. Each part would soon make the rest itself, and the run would be green."""
+        # A job without a name of its own has its key and the values of its matrix.
+        self.assertNotRegex(self.parts, r"(?m)^    name:")
+        [matrix] = re.findall(r"(?m)^      matrix:\n((?: {8}.*\n)+)", self.parts)
+        self.assertEqual(re.findall(r"(?m)^ {8}([\w-]+):", matrix), ["part"])
+        with (
+            mock.patch.dict(os.environ, GITHUB_RUN_ID="7"),
+            mock.patch.object(shares, "records", return_value=[]),
+            mock.patch.object(shares, "running", side_effect=KeyboardInterrupt) as asked,
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            shares.collect({CRATE}, {CRATE: {4, 12}}, Path("steps"), 0)
+        self.assertEqual(asked.call_args.args, ({"test (4)": 4, "test (12)": 12},))
+
+    def test_a_red_part_still_hands_in_its_report(self):
+        """Otherwise the last job couldn't tell that a file differs, and would leave no notice."""
+        keeping = self.step(self.parts, "Keep the results")
+        self.assertTrue(keeping.startswith("        if: always()\n"))
+        self.assertIn("\n            steps-${{ matrix.part }}.json\n", keeping)
+
     def test_every_attempt_reports_and_the_last_job_always_compares(self):
         reporting = self.step(self.parts, "Record which steps this part made and which it took")
         self.assertIn("if: ${{ !cancelled() && env.SHARING && steps.compiler.outcome == 'success' }}", reporting)

@@ -98,6 +98,25 @@ class Plan(unittest.TestCase):
             file = needs.below("//compiler/cli/executable:executable_file")
             self.assertEqual(ASSEMBLER in file, target == "aarch64-macos")
 
+    def test_nothing_else_asks_for_the_order_of_loads(self):
+        """A `select` on it gives a crate another key with the other loads. If a file is new here, look which crates of the table
+        need what it chooses, and take them out."""
+        words = ["git", "grep", "-lE", r"orders_loads|:loads\b", "--", "*BUILD.bazel", "*.bzl"]
+        found = subprocess.run(words, cwd=ROOT / "rattle", capture_output=True, text=True, check=True).stdout.split()
+        folders = ("targets", "targets/cpu/arm64/assembler", "targets/cpu/arm64/witness")
+        self.assertEqual(found, [f"{folder}/BUILD.bazel" for folder in folders])
+
+    def test_another_run_makes_other_steps_again(self):
+        """With the same ones each time, the rest would never have a second maker."""
+        offered = pairs.steps(LINUX, "plain")
+        with mock.patch.dict(os.environ, GITHUB_SHA="c" * 40):
+            again = []
+            for number in range(460, 471):
+                os.environ["GITHUB_RUN_NUMBER"] = str(number)
+                again.append(pairs.tenth(offered))
+        self.assertFalse(again[0] & again[1])
+        self.assertEqual(set().union(*again), offered)
+
     def test_the_table_names_crates_that_exist(self):
         for label, seconds in pairs.table().items():
             package, _, name = label.removeprefix("//").partition(":")
@@ -133,6 +152,7 @@ class Run(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         self.root = Path(folder.name).resolve()
         self.said, self.artifacts, self.wrong, self.unended = io.StringIO(), {}, {}, set()
+        self.by_loads = set()  # steps that got another key with the other loads on Linux, and that the table still has
         self.enterContext(contextlib.redirect_stdout(self.said))
         rattle = Path("rattle")
         environment = {"GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "7", "GITHUB_RUN_NUMBER": "460", "GITHUB_RUN_ATTEMPT": "1"}
@@ -154,7 +174,8 @@ class Run(unittest.TestCase):
                 (self.root / name / file).write_bytes(b"the same in all")
 
     def key(self, step, name):
-        return sha(f"{step} {name if step == ENCODING else name.rpartition('-')[0]}".encode())
+        own = step == ENCODING or (name in (PLAIN, ORDERED) and step in self.by_loads)
+        return sha(f"{step} {name if own else name.rpartition('-')[0]}".encode())
 
     def all_steps(self, name):
         """Those that a whole build of this job needs."""
@@ -343,14 +364,20 @@ class Shared(Run):
         """The assembler's isn't in the table. If it were, checked.sh would still not find it, or would refuse it."""
         self.all_four()
         self.assertNotIn(ENCODING, self.taken(ORDERED))
+        os.chdir(self.root / "last")  # where nothing is made yet
         for key in (self.key(ENCODING, PLAIN), self.key(ENCODING, ORDERED)):
             given = {ENCODING: [key, sha(b"x"), 1]}
             with zipfile.ZipFile("given.zip", "w") as archive:
                 archive.writestr("given.json", json.dumps(given))
                 archive.writestr(f"{ENCODING}/{key}.tar", b"x")
             Path("steps").mkdir(exist_ok=True)
-            self.assertEqual(pairs.choose(Path("given.zip"), LINUX, "ordered", Path("steps")), 0)
-            self.assertEqual([*Path("steps").iterdir()], [])
+            # Alone it would be the tenth, and so not taken for that reason.
+            with mock.patch.object(pairs, "tenth", return_value=set()):
+                self.assertEqual(pairs.choose(Path("given.zip"), LINUX, "ordered", Path("steps")), 0)
+                self.assertEqual([*Path("steps").iterdir()], [])
+                with mock.patch.object(pairs, "table", return_value={ASSEMBLER: {"linux": 1}}):
+                    self.assertEqual(pairs.choose(Path("given.zip"), LINUX, "ordered", Path("steps")), 1)
+            shutil.rmtree("steps")
 
     def test_a_table_that_is_wrong_costs_time_or_turns_the_run_red(self):
         """With the assembler in the table, the file that arrives has a key for which nobody asks."""
@@ -367,15 +394,37 @@ class Shared(Run):
         self.assertNotIn(ENCODING, report["taken"])
         self.assertIsNotNone(step)
 
+    def test_a_crate_that_came_to_depend_on_the_loads_is_named(self):
+        """The table doesn't know that. The run is red only if too few steps of the tenth are left."""
+        [_, step, *_] = self.tenth(ORDERED)[1]
+        self.by_loads = {step}
+        self.all_four()
+        self.compare()
+        self.named(step)
+
+    def test_so_is_one_of_the_tenth(self):
+        again, taken = self.tenth(ORDERED)
+        self.by_loads = {again[0]}
+        self.all_four()
+        self.refused(f"{ORDERED} took {len(taken)} steps and made only {len(again) - 1} again with the same key")
+        self.named(again[0])
+
+    def named(self, step):
+        what = f"::warning::{ORDERED} neither took these from {PLAIN} nor made them with the same key"
+        self.assertIn(f"{what}. Take their crates out of arm64_shares.json: {step}\n", self.said.getvalue())
+        self.assertEqual(self.said.getvalue().count("::warning::"), 1)
+
     def test_too_few_made_again(self):
         self.all_four()
-        again, _ = self.tenth(ORDERED)
+        again, taken = self.tenth(ORDERED)
+        self.assertEqual(len(again), min(count for count in range(99) if 10 * count >= count + len(taken)))
+        self.compare()
         file = self.root / ORDERED / f"loads-{ORDERED}.json"
         data = json.loads(file.read_text())
-        for step in again:
+        for count, step in reversed([*enumerate(again)]):
             data["made"][step] = {sha(b"another key"): sha(step.encode())}
-        file.write_text(json.dumps(data))
-        self.refused(rf"{ORDERED} took \d+ steps and made only 0 again")
+            file.write_text(json.dumps(data))
+            self.refused(rf"{ORDERED} took {len(taken)} steps and made only {count} again")
 
     def test_a_step_of_the_tenth_that_was_taken(self):
         [step, *_], _ = self.tenth(ORDERED)
@@ -405,7 +454,7 @@ class Shared(Run):
         text = file.read_text()
         for broken, words in (
             (None, f"no report of {ORDERED}"),
-            (json.dumps(json.loads(text) | {"whole": False}), "no whole report"),
+            (json.dumps(json.loads(text) | {"whole": False, "taken": {}}), "no whole report"),
             (json.dumps({key: value for key, value in json.loads(text).items() if key != "offered"}), "unreadable report"),
             ("{", "faults in the reports"),
         ):
@@ -414,6 +463,7 @@ class Shared(Run):
                 if broken:
                     file.write_text(broken)
                 self.refused(words)
+        self.assertNotIn("::warning::", self.said.getvalue(), "a job that failed lacks steps, whatever the table says")
 
     def test_what_both_make_and_no_table_names_is_said(self):
         table = pairs.table()
@@ -475,6 +525,7 @@ class Waiting(Run):
         self.assertEqual(self.waits(listed=[[]], going=[skipped]), 0)
         self.assertEqual(self.asked, 2)
         self.report(PLAIN, shared="")
+        self.assertIn("aarch64-linux, plain loads. Shared nothing.", self.said.getvalue())
         for name in ("aarch64-macos-plain", "aarch64-macos-ordered"):
             self.report(name, shared="")
         self.compare()
@@ -764,12 +815,18 @@ class Workflow(Run):
         self.assertEqual(self.condition("Take the other half, but for a tenth"), f"{share} && github.run_attempt == 1")
         self.assertEqual(self.condition("Pack it for the job with the other loads"), f"{share} && github.run_attempt == 1")
         self.assertEqual(self.condition(pairs.HANDING), "steps.given.outputs.given")
+        # The other job then makes these itself. Without this line the job would end red before it proved its other steps.
+        self.assertIn("\n        continue-on-error: true\n", self.step(pairs.HANDING))
         for step, count in (("sharing", 1), ("given", 1), ("reported", 1), ("earlier", 1), ("prove", 1)):
             self.assertEqual(self.jobs.count(f"\n        id: {step}\n"), count, step)
 
     def test_each_job_of_such_a_run_reports_and_the_last_one_always_compares(self):
         always = "!cancelled() && needs.compiler.outputs.sharing"
+        reporting = self.step("Record which steps this job made and which it took")
         self.assertEqual(self.condition("Record which steps this job made and which it took"), always)
+        # Without the word a job says that it shared nothing. Then the last job has nothing to compare, and is green.
+        self.assertIn("\n          SHARED: ${{ steps.sharing.outputs.share }}\n", reporting)
+        self.assertTrue(reporting.partition("\n        run: ")[2].splitlines()[0].endswith(' "$TESTED" "$SHARED"'))
         self.assertEqual(self.condition("Keep that for the last job"), always)
         self.assertIn("\n          overwrite: true", self.step("Keep that for the last job"))
         self.assertNotIn("overwrite", self.step(pairs.HANDING))
