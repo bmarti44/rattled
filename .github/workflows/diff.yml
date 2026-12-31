@@ -1,13 +1,11 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
+# A trial: AnTT's gate with its large test programs in pieces, where its time goes, and what an optimized build of the test
+# programs costs and saves.
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +15,70 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [gate 1, gate 2, gate 3, level3 1, level3 2, build 1, build 2]
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 40
+      - name: Measure
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          FMT_CHECK: 1
+        run: bash trial/gate.sh ${{ matrix.what }}
+      - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: gate-447 ${{ matrix.what }}
+          path: kept
+          overwrite: true
+          retention-days: 14
+
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [walks, imports]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 40
+      - run: bash trial/lab.sh ${{ matrix.what }}
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lab-447 ${{ matrix.what }}
+          path: kept
+          overwrite: true
+          retention-days: 14
+
+  # As the last job of Tests does it. Each step says its own, also after another one failed.
+  account:
+    if: ${{ !cancelled() }}
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-447 *
+          path: kept
+      - name: Require each test to have run in one part of the gate
+        run: python3 -B antt/tools/par-tests/par_tests.py account kept/*' gate '*/account.json
+      - name: Require the same of the shares at level 3
+        if: ${{ !cancelled() }}
+        run: python3 -B antt/tools/par-tests/par_tests.py account kept/*' level3 '*/account.json
+      - name: Require a refusal of accounts that were spoiled
+        if: ${{ !cancelled() }}
+        run: python3 -B trial/faults.py kept/*' gate '*/account.json
