@@ -1,0 +1,71 @@
+# What Cargo makes the compiler's image from. lay_out_image in ../image.sh copies this into the workspace, and nothing else:
+# to the same place there, or to the one in the second column. A folder stands for all that it has, and a link for what it
+# leads to. So a source that isn't here is missing in the build, and no edit of it can be taken for one that changes nothing.
+#
+# With a dash, a file or folder stays where it is and may be absent. Those say how to build: Cargo and rustup look for their
+# settings there, and the scripts are ours. tools/ci/compiler-inputs hashes all this. With the same hash a kept image serves.
+
+antt/Cargo.toml
+antt/Cargo.lock
+antt/crates/antt-appendvec/Cargo.toml
+antt/crates/antt-appendvec/src
+antt/crates/antt-bytes/Cargo.toml
+antt/crates/antt-bytes/src
+antt/crates/antt-elab/Cargo.toml
+antt/crates/antt-elab/build.rs
+antt/crates/antt-elab/prelude
+antt/crates/antt-elab/src
+antt/crates/antt-formats/Cargo.toml
+antt/crates/antt-formats/src
+antt/crates/antt-ide/Cargo.toml
+antt/crates/antt-ide/src
+antt/crates/antt-matches/Cargo.toml
+antt/crates/antt-matches/src
+antt/crates/antt-meter/Cargo.toml
+antt/crates/antt-meter/src
+antt/crates/antt-native/Cargo.toml
+antt/crates/antt-native/modules
+antt/crates/antt-native/src
+antt/crates/antt-process-sys/Cargo.toml
+antt/crates/antt-process-sys/src
+antt/crates/antt-refiner/Cargo.toml
+antt/crates/antt-refiner/src
+antt/crates/antt-tactics/Cargo.toml
+antt/crates/antt-tactics/src
+antt/crates/antt-terms/Cargo.toml
+antt/crates/antt-terms/src
+antt/crates/antt-text/Cargo.toml
+antt/crates/antt-text/src
+antt/crates/antt-tree/Cargo.toml
+antt/crates/antt-tree/src
+antt/crates/antt-values/Cargo.toml
+antt/crates/antt-values/src
+antt/kernels/judge/Cargo.toml
+antt/kernels/judge/src
+antt/Cargo.lock                        Cargo.lock
+rattle/bootstrap/image/Cargo.toml      Cargo.toml
+rattle/bootstrap/image/allocator.rs    allocator.rs
+rattle/bootstrap/image/library.rs      library.rs
+rattle/bootstrap/image/main.rs         main.rs
+rattle/bootstrap/image/memory.rs       memory.rs
+rattle/compiler/antt-facade/src        facade/src
+
+# Cargo has to find these, but it would compile them only with --cfg=antt_recheck. The image is built without it, so the rest
+# of them isn't here.
+antt/kernels/proved/Cargo.toml
+antt/kernels/proved/src/lib.rs
+antt/kernels/proved/kernel/Cargo.toml
+antt/kernels/proved/kernel/src/lib.rs
+antt/kernels/proved/store/Cargo.toml
+antt/kernels/proved/store/src/lib.rs
+antt/kernels/proved/wide/Cargo.toml
+antt/kernels/proved/wide/src/lib.rs
+
+.cargo                                 -
+antt/.cargo                            -
+antt/rust-toolchain                    -
+antt/rust-toolchain.toml               -
+rattle/bazel/rust.bzl                  -
+rattle/bootstrap/for-musl.sh           -
+rattle/bootstrap/image.sh              -
+rattle/bootstrap/image/sources         -
