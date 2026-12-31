@@ -35,7 +35,7 @@ EVERY = 5  # seconds between two samples
 SAY_EVERY = 600  # seconds between two signs of life
 PART = re.compile(r"^(Stage \d+|== .+)$")
 # What a proof step says of its time, and Bazel's line before that. A log has none unless someone asked for it.
-TIMES = re.compile(r"\b(?:rattle-time|antt-time|proof-family)-v1 |\bINFO: From (?:Checking|Taking|Running) the ")
+TIMES = re.compile(r"\b(?:rattle-time|antt-time|proof-family|proof-tactic)-v1 |\bINFO: From (?:Checking|Taking|Running) the ")
 PROOF = re.compile(r"\S*\brattle theorem ")  # not the sandbox that it runs in
 LOOK_SHARE = 100  # after a look at all processes it waits this many times what that took, but not at a new peak
 

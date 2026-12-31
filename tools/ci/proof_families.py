@@ -13,7 +13,7 @@ import argparse
 import re
 import sys
 
-START = re.compile(r"(?:^|\s)(proof-family|antt-time|rattle-time)-v1(?:\s|$)")
+START = re.compile(r"(?:^|\s)(proof-family|proof-tactic|antt-time|rattle-time)-v1(?:\s|$)")
 WORD = re.compile(r"[a-zA-Z0-9_?.-]{1,160}")
 
 

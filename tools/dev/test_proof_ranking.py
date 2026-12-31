@@ -21,6 +21,23 @@ FAMILIES = [
 ]
 
 
+# The proofs of a crate, by tactic. 100 steps and 10 s of `answers`, and 3 s that a reused one took to load.
+PROOFS = [
+    "proof-family-v1 7 begin a 5 1 13000000 1000000",
+    "proof-family-v1 7 answers 5 1 13000000 1000000 0 9000000 100 9 9 0 0 90 10 0 0 0",
+    "proof-family-v1 7 end",
+]
+TACTICS = [
+    "proof-tactic-v1 7 begin",
+    "proof-tactic-v1 7 failed answers grind 2 60 6000000",
+    "proof-tactic-v1 7 gave answers grind 3 10 1000000",
+    "proof-tactic-v1 7 rest answers - 5 30 6000000",
+    "proof-tactic-v1 7 declaration answers 8000000 500000 70000000 1 60000000 A-crate-answers b-proof-tactic-v1",
+    "proof-tactic-v1 7 declaration goals 4000000 100 0 0 0 A c?d",
+    "proof-tactic-v1 7 end 5",
+]
+
+
 def check(count=5, reused=2, elab=5000000, kernel=3000000, workers=3, elapsed=4000000):
     return f"antt-time-v1 7 check {workers} {elapsed} {count} {reused} {elab} {kernel}"
 
@@ -145,6 +162,55 @@ class Ranking(unittest.TestCase):
         self.assertIn("//compiler/a:a, theorem", out)
         self.assertIn("A row of AnTT's is damaged, 2 times", problems)
 
+    def with_tactics(self, tactics=TACTICS, crate="a"):
+        log = theorem(crate, families=[*PROOFS, *tactics])
+        return [check(reused=1, elab=13000000, kernel=1000000, elapsed=5000000) if " check " in line else line for line in log]
+
+    def test_calls_of_tactics(self):
+        [step] = self.read(self.with_tactics())
+        grind = {("answers", "grind", "failed"): 6, ("answers", "grind", "gave"): 1, ("answers", "-", "rest"): 6}
+        self.assertEqual(step.tactics, grind)
+        self.assertEqual(step.calls["answers", "grind", "failed"], 2)
+        self.assertEqual([it[-1] for it in step.dearest], ["A-crate-answers.b-proof-tactic-v1", "A.c?d"])
+        status, out, _ = self.main(lines=self.with_tactics())
+        self.assertEqual(status, 0)
+        self.assertIn(" 6.0 s  46.2%  answers            grind failed                   2 calls", out)
+        self.assertIn(" 6.0 s  46.2%  answers            in no call that AnTT kept      5 declarations", out)
+        self.assertIn(" 8.00    0.50   70.00   60.00  answers            A-crate-answers.b-proof-tactic-v1", out)
+        # A compiler that doesn't say it leaves no word of it.
+        self.assertNotIn("tactic", self.main(lines=self.with_tactics([]))[1])
+        kept = ranking.total(self.read([*self.with_tactics(), *theorem("c"), *self.with_tactics(crate="b")]))
+        self.assertIn(["answers", "grind", "failed", 12, 4], kept["tactics"])
+        self.assertIn("grind failed                   4 calls", self.main("--total", lines=self.with_tactics() * 2)[1])
+
+    def test_two_reports_on_tactics_in_one_step(self):
+        log = self.with_tactics()
+        log[2:2] = [log[2], *PROOFS, *TACTICS]
+        [step] = self.read(log)
+        self.assertEqual((step.tactics["answers", "grind", "failed"], len(step.dearest)), (12, 4))
+
+    def test_damaged_calls_of_tactics_leave_the_rest_of_the_step(self):
+        for name, tactics, said in (
+            ("cut", TACTICS[:4], "cut off"),
+            ("no head", TACTICS[1:], "mixed, or one is cut off"),
+            ("two heads", TACTICS[:1] + TACTICS, "mixed"),
+            ("another's row", [*TACTICS[:2], TACTICS[2].replace("v1 7", "v1 8"), *TACTICS[3:]], "mixed"),
+            ("a row less", TACTICS[:2] + TACTICS[3:], "missing"),
+            ("other steps", [*TACTICS[:3], TACTICS[3].replace(" 30 ", " 31 "), *TACTICS[4:]], "don't add up"),
+            ("other time", [*TACTICS[:3], TACTICS[3].replace(" 6000000", " 6000001"), *TACTICS[4:]], "don't add up"),
+            ("another family", [*TACTICS[:3], TACTICS[3].replace("answers", "goals"), *TACTICS[4:]], "damaged"),
+            ("no number", [*TACTICS[:3], TACTICS[3].replace(" 30 ", " x "), *TACTICS[4:]], "damaged"),
+            ("half a row", [*TACTICS[:4], TACTICS[4][:60], *TACTICS[5:]], "damaged"),
+            ("twice", TACTICS + TACTICS, "don't add up"),
+        ):
+            with self.subTest(name):
+                problems = []
+                [step] = ranking.steps(self.with_tactics(tactics), problems)
+                self.assertEqual((step.tactics, step.dearest), ({}, []))
+                self.assertEqual(sum(step.work.values()), 14)
+                self.assertEqual(len(problems), 1)
+                self.assertIn(said, problems[0])
+
     def test_a_step_that_failed_or_was_cut_off(self):
         """Without its last row it has no time for `prove`, but AnTT's check counts, and the next step isn't mixed up with it."""
         [first, second] = self.read(theorem()[:-2] + theorem("b"))
@@ -173,7 +239,7 @@ class Ranking(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("All of 2 theorem, 1 typing.", out)
         self.assertIn("Elaboration 15.0 s and the kernel, with preparing, 9.0 s", out)
-        self.assertEqual(ranking.total([]), {"steps": {}, "elapsed": {}, "work": []})
+        self.assertEqual(ranking.total([]), {"steps": {}, "elapsed": {}, "work": [], "tactics": []})
 
     def test_selecting_a_crate(self):
         log = [*theorem(), *theorem("b", load=3000000)]

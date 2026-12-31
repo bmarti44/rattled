@@ -328,6 +328,8 @@ gh run view RUN --log | python3 tools/ci/proof_ranking.py --crate resolve
 
 The second reader has one ranking for each theorem: the phases of the command by the clock, and inside AnTT's check the families by phase. It says of each row whether that was measured or [split by steps](#what-all-proofs-of-a-run-cost-inside). `--total` adds up all steps in the log.
 
+For `answers` and `proofs` it then ranks the tactics, with the calls that gave the term apart from those that failed. AnTT keeps the five dearest calls of each declaration of 10,000 steps or more. What they leave out has a row of its own. The 30 dearest declarations follow, with their steps in failed calls.
+
 On a Linux checkout with a timing-capable `build/rattle`, run the following in `rattle/`. This builds prerequisites and the proofs of `resolve` with and without its tests. Both variants can appear as `resolve`.
 
 ```sh

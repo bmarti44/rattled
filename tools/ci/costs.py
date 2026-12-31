@@ -32,6 +32,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import proof_ranking
+import proof_tactics
 
 MOST, INSIDE = 30, 12  # rows of the ranking, and of what ran inside a test
 TIMED = "variants-time-v1"
@@ -463,7 +464,7 @@ def inside_proofs(kept):
     found = kept["proofs"]
     if not (work := found["work"]):
         return []
-    whole, made = sum(seconds for *_, seconds, _ in work), Counter()
+    whole, made = sum(seconds for *_, seconds, _ in work) or 1, Counter()
     for item in kept["items"]:
         made[item["kind"].removeprefix("Rattle").lower()] += item["made"]
     rows = [
@@ -495,9 +496,21 @@ def inside_proofs(kept):
         f"- In all, elaboration {minutes(elaboration)} and the kernel, with preparing, {minutes(kernel)} worker minutes, measured"
     )
     waiting = sum(phases["waiting"] for phases in found["elapsed"].values())
+    lines.append(f"- Workers of AnTT's checks that waited, or did what it doesn't count: {minutes(waiting)} minutes, a difference")
+    if not (tactics := found["tactics"]):
+        return lines
+    whole = sum(seconds for *_, seconds, _ in tactics) or 1
+    rows = [
+        [f"`{family}`", proof_tactics.named(tactic, result), minutes(seconds), f"{100 * seconds / whole:.1f}%", str(number)]
+        for family, tactic, result, seconds, number in tactics[:MOST]
+    ]
     return [
         *lines,
-        f"- Workers of AnTT's checks that waited, or did what it doesn't count: {minutes(waiting)} minutes, a difference",
+        "",
+        "Elaborating `answers` and `proofs`, by tactic. Their measured time is split by steps. AnTT keeps the five dearest calls",
+        "of each declaration of 10,000 steps or more. The last column counts those calls, or the declarations.",
+        "",
+        *table(["Family", "Tactic", "Worker minutes", "Share", "Number"], rows),
     ]
 
 

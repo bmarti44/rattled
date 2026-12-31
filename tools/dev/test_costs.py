@@ -311,7 +311,7 @@ class ReportTest(unittest.TestCase):
     def test_what_the_proofs_said_of_their_time(self):
         """Added up over the jobs, the share that a part proves first included. A damaged file leaves the others."""
 
-        def rows(crate, family, elab=60000000):
+        def rows(crate, family, elab=60000000, tactics=()):
             return "\n".join(
                 [
                     f"INFO: From Checking the theorem of //compiler/{crate}:{crate}:",
@@ -320,6 +320,7 @@ class ReportTest(unittest.TestCase):
                     f"proof-family-v1 7 begin {crate} 4 0 {elab} 120000000",
                     f"proof-family-v1 7 {family} 4 0 {elab} 120000000 0 9 4 9 9 0 0 3 1 0 0 0",
                     "proof-family-v1 7 end",
+                    *tactics,
                     f"rattle-time-v1 {crate} theorem.prove 150000000\n",
                 ]
             )
@@ -341,9 +342,19 @@ class ReportTest(unittest.TestCase):
         self.assertIn("- theorem, minutes by the clock, over all its steps: AnTT's check 6.0, generating 4.0", page)
         self.assertIn("- In all, elaboration 5.0 and the kernel, with preparing, 8.0 worker minutes, measured", page)
         self.assertIn("what it doesn't count: 5.0 minutes, a difference", page)
+        self.assertNotIn("by tactic", page)
         self.assertIn("part-2/times-part-2.log.gz is no use", page)
         self.assertIn("part-3/times-part-3.log.gz is cut off", page)
         self.assertIn("part-3/times-part-3.log.gz: A row of AnTT's is damaged, 2 times", page)
+        # A newer compiler says what the tactics cost, too.
+        tactics = ("begin", "failed answers grind 9 3 45000000", "rest answers - 4 1 15000000", "end 2")
+        log = rows("c", "answers", tactics=[f"proof-tactic-v1 7 {row}" for row in tactics])
+        self.keep("part-4/times-part-4.log.gz", packed(log))
+        self.keep("part-5/times-part-5.log.gz", packed(log))
+        page = self.report()[1]
+        self.assertIn(
+            "| `answers` | grind failed | 1.5 | 75.0% | 18 |\n| `answers` | in no call that AnTT kept | 0.5 | 25.0% | 8 |", page
+        )
 
     def test_nothing(self):
         for jobs in (None, "", "no json", "[]", "{}"):
