@@ -703,8 +703,8 @@ exit "$4"
         self.assertIn("Get the results\n        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}", final)
         self.assertLess(final.index(compare), final.index("tools/ci/tests.py rest found"))
         self.assertIn("path: " + library.STOP + ".txt", final)
-        outcomes = "(steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure')"
-        self.assertIn(f"if: ${{{{ failure() && {outcomes} }}}}", final)
+        outcomes = " || ".join(f"steps.{step}.outcome == 'failure'" for step in ("comparison", "shares", "loads"))
+        self.assertIn(f"if: ${{{{ failure() && ({outcomes}) }}}}", final)
         self.assertIn("name: " + library.STOP, final)
         self.assertNotIn("continue-on-error", final)
 
