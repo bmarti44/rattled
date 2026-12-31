@@ -325,6 +325,18 @@ class SharedLibrary(unittest.TestCase):
                     said = Path(f"{library.STOP}.txt").read_text()
                     self.assertRegex(said, f"began library/core/core.theorem.record and didn't end it, but .* its key {KEY}\n")
 
+    def test_each_step_that_did_not_end_is_looked_at(self):
+        """One that nobody proved comes first, and with it another key. Otherwise a proof that the commit breaks could hide it."""
+        other = "1" * 64  # so that it comes first
+        for number, (step, key) in enumerate([("library/a/a.theorem", other), *((self.step[:-7], key) for key in (other, KEY))]):
+            (self.rattle / kept_proofs.BEGUN / f"{key}.0000000{number}").write_text(step + "\n")
+        with self.assertRaisesRegex(ValueError, "part 1 began library/a/a.theorem with the key 1"):
+            library.collect("1", "failure")
+        Path("library-4.json").write_text(json.dumps({self.step: [KEY, KEY]}))
+        with self.assertRaisesRegex(ValueError, f"part 1 began {self.step} and didn't end it, but part 4 has a proof"):
+            library.compare(".")
+        self.assertTrue(Path(f"{library.STOP}.txt").exists())
+
     def test_an_empty_record_without_a_mark_is_a_fault(self):
         for part in ("1", "4"):
             self.collected(part, began=KEY)
