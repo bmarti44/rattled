@@ -104,6 +104,10 @@ beside refused "Bazel doesn't say that the step for the verdict ran" "" \
 
 unaccepted="the kernels don't accept"
 beside refused "$unaccepted" "no definition \`Rattle-small-crate-code.own\` is installed" 'rm -r small.theorem.cache/*'
+# As a step with --no-module-files leaves it, and with all its files too.
+beside refused "a step left no module files, so the kernels have nothing to check: " "" \
+  'rm -r small.theorem.cache/* && touch small.theorem.cache/no-module-files'
+beside refused "a step left no module files, so the kernels have nothing to check: " "" 'touch ../digits/digits.theorem.cache/no-module-files'
 beside refused "a folder that the proof rests on can't be read" "digits.theorem.cache" 'rm -r ../digits/digits.theorem.cache'
 beside refused "$unaccepted" "Program.oantt\" is damaged" 'printf x | dd conv=notrunc bs=1 seek=5000 of=small.verdict.cache/Program.oantt'
 
@@ -119,7 +123,7 @@ beside refused "$unaccepted" "does not name them: \"Postulates.digit\"" "sed -i 
 beside refused "the proof rests on axioms that aren't listed: Prim.Axiom.lem" "" "sed -i '/^axiom Prim.Axiom.lem/,/^\$/d' $list"
 beside refused "$unaccepted" "\"Listed.1\": 1:1: TypeMismatch" "sed -i '/\"Postulates.digit\"/s/10/11/' $list"
 beside refused "its list of axioms can't be read" "" "sed -i 's/\"Postulates.digit\"/\"Postulates.other\"/' $list"
-all_passed 13
+all_passed 15
 
 # The folder for this package's verdicts is on another disk. A copy to there could be cut, so the last step has to be a
 # rename.

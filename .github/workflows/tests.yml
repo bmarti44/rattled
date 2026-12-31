@@ -437,6 +437,9 @@ jobs:
         part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]') }}
     env:
       PROOF_TIMES: ${{ inputs.proof_times }}
+      # Most theorem steps of the compiler's crates then leave no files of the modules that AnTT checked (rattle/bazel/proofs.bzl).
+      # It is in the steps' keys, so all these jobs have to say the same.
+      MODULE_FILES: ${{ github.ref_type == 'branch' && github.ref_name != 'main' && 'needed' || '' }}
       SHARING: ${{ needs.compiler.outputs.sharing }}
       HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}
     steps:
@@ -885,6 +888,7 @@ jobs:
       # Whether a job of this run can take proofs or keep them for others, in any attempt. Then each of the four reports what it
       # made and took, and the last job compares, also if the parts share nothing or run on a large machine.
       REPORTS: ${{ github.ref_type == 'branch' && github.ref_name != 'main' && 'yes' || '' }}
+      MODULE_FILES: ${{ github.ref_type == 'branch' && github.ref_name != 'main' && 'needed' || '' }} # as in the job `test`
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

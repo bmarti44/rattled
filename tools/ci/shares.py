@@ -159,7 +159,7 @@ def build(name, labels, *options, early=()):
             *options,
             MODE,
         ]
-        command += [*kept_proofs.marking(RATTLE), *kept_proofs.timed()]
+        command += [*kept_proofs.marking(RATTLE), *kept_proofs.of_steps()]
         command += [f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
         status = subprocess.run(command, cwd=RATTLE).returncode
     # No test has run yet. What a step makes from now on counts as late.

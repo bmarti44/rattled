@@ -45,9 +45,10 @@ jobs:
 
       - name: Test which steps Bazel can take from an earlier proof
         run: |
-          read=(rattle/bazel/{BUILD.bazel,checked.bzl,checked.sh,proofs.bzl,rules.bzl} tools/dev/check_kept.py)
+          read=(rattle/bazel/{BUILD.bazel,checked.bzl,checked.sh,dev.bzl,proofs.bzl,rules.bzl} tools/dev/check_kept.py)
           read+=(rattle/{BUILD.bazel,.bazelversion,.bazelrc,MODULE.bazel,MODULE.bazel.lock} tools/dev/pinned.py)
-          read+=(rattle/{compiler,compiler/resolve,compiler/base/memo,library/core,tests/library/whole}/BUILD.bazel)
+          read+=(rattle/{compiler,compiler/resolve,compiler/base,compiler/base/memo,compiler/encoding}/BUILD.bazel)
+          read+=(rattle/{library/core,tests/library/whole}/BUILD.bazel)
           read+=(tools/ci/kept_proofs.py)
           read+=(tools/ci/receipts.py)
           git diff --quiet origin/main...HEAD -- "${read[@]}" || python3 -B tools/dev/check_kept.py
