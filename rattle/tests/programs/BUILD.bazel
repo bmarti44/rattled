@@ -1,10 +1,18 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the variants of `digits`, `prefixes`, `distinct_entries`, `socket_bytes` and
-# the example `handout`, more time for all of them, the checked logic and library for variants,
-# and what they take in place of `exclusive`.
+# the example `handout`, more time for all of them, the checked logic and library for variants, also the logic that the
+# library is proved with, and what they take in place of `exclusive`.
 
 load("//bazel:logic.bzl", "logic_test")
+
+# The build proves the library with this logic, which has no program's host. The test finds its list in bazel/logic.hashes,
+# and what the build has checked of it in bazel/checked_logic.
+filegroup(
+    name = "library_logic_hashes",
+    srcs = ["//bazel:logic"],
+    output_group = "hashes",
+)
 
 logic_test(
     name = "variants_test",
@@ -20,6 +28,8 @@ logic_test(
         "promise_variants.sh",
         "text_variants.sh",
         "thread_local_variants.sh",
+        ":library_logic_hashes",
+        "//bazel:checked_logic",
         "//examples/handout:handout_files",
         "//library/access:access_files",
         "//library/alloc:alloc_files",
