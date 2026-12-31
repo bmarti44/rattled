@@ -367,19 +367,23 @@ class Division(unittest.TestCase):
         self.at = Path(folder.name).resolve()
         (self.at / "antt").mkdir()
         (self.at / "antt/tools").symlink_to(ANTT / "tools")
-        # Each function that has steps only says its name here, and Cargo and the tools say what they are asked.
-        text = (ANTT / "devloop.sh").read_text()
-        functions = re.findall(r"(?ms)^(\w+)\(\) \{\n(.*?)^\}\n", text)
+        self.text = (ANTT / "devloop.sh").read_text()
+        functions = re.findall(r"(?ms)^(\w+)\(\) \{\n(.*?)^\}\n", self.text)
         self.long = [name for name, body in functions if re.search(r'^ *step "', body, re.MULTILINE)]
-        for name in self.long:
-            share = " ${SHARE:-all}" if name == "the_tests" else ""
-            text = re.sub(rf"(?ms)^{name}\(\) \{{\n.*?^\}}\n", lambda _, it=f'{name}() {{ step "{name}{share}"; }}\n': it, text)
-        (self.at / "antt/devloop.sh").write_text(text)
+        self.stand_in(self.long)
         for name in ("cargo", "python3"):
             program = self.at / "bin" / name
             program.parent.mkdir(exist_ok=True)
             program.write_text(f'#!/bin/sh\necho "{name} incremental=$CARGO_INCREMENTAL $*" >> "$SAID"\n')
             program.chmod(0o755)
+
+    def stand_in(self, names):
+        """Each of these functions only says its name here, and Cargo and the tools say what they are asked."""
+        text = self.text
+        for name in names:
+            share = " ${SHARE:-all}" if name == "the_tests" else ""
+            text = re.sub(rf"(?ms)^{name}\(\) \{{\n.*?^\}}\n", lambda _, it=f'{name}() {{ step "{name}{share}"; }}\n': it, text)
+        (self.at / "antt/devloop.sh").write_text(text)
 
     def run_it(self, *arguments):
         """The steps of the run, and what it asked of Cargo and of the tools for the test programs."""
@@ -430,6 +434,31 @@ class Division(unittest.TestCase):
             shares = {f"the_tests {part}/{parts - 1}": 1 for part in range(1, parts)}
             building = {step: parts - 2 for step in whole if "are built" in step}  # besides the first's
             self.assertEqual(together, whole - Counter(["the_tests all"]) + Counter(shares) + Counter(building))
+
+    def test_the_long_tests_run_unless_it_is_a_landing(self):
+        # Their marks and names are counted in the sources first.
+        (self.at / "antt/crates").symlink_to(ANTT / "crates")
+        self.stand_in([name for name in self.long if name != "the_tests"])
+        out, long = self.at / "out", "tools/par-tests/landing-skip-tests.txt"
+        for arguments, option, share in (
+            ([], "--ignored", ""),
+            (["--landing"], "--without", ""),
+            (["--part=2/3"], "--ignored", "--share 2/2 "),
+            *([[f"--job=tests-{part}/3", "--handed=file"], "--ignored", f"--share {part}/3 "] for part in (1, 2, 3)),
+        ):
+            with self.subTest(arguments):
+                _, asked = self.run_it(*arguments)
+                runs = [it.partition("par_tests.py ")[2] for it in asked if "par_tests.py run" in it]
+                files = f"{out}/test-programs.json --times {out}/times.tsv", f"--account {out}/account.json"
+                self.assertEqual(runs, [f"run {files[0]} {option} {long} {share}{files[1]}"])
+
+    def test_a_lane_that_nobody_waits_for_fails_the_run(self):
+        self.assertIn("the_judges_builds", self.run_it("--job=checks-2")[0])
+        self.text = self.text.replace('for l in "${AUDITS[@]}"; do join "$l"; done\n', "")
+        self.stand_in(self.long)
+        status, said = self.run_it("--job=checks-2")
+        self.assertEqual(status, 1, said)
+        self.assertIn("nothing waited for these lanes", said)
 
     def test_a_job_that_there_is_not_does_not_start(self):
         for arguments in (
