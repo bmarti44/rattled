@@ -9,6 +9,7 @@
 // A verdict can write several executables of the program that it checked, and leaves none after a failure.
 // A process that holds the library can run each step in a copy.
 // RATTLED_PROOF_TIMES=1 reports elapsed times on stderr. Contracts assemble the declarations once.
+// A theorem step takes `--no-module-files`.
 
 //! What each proving step reads and writes.
 
@@ -1343,6 +1344,9 @@ fn start(arguments: &Arguments<'_>) -> Result<(Prover, KnownLogic), String>
     );
     for name in &arguments.library_crates {
         prover.add_library_crate(name);
+    }
+    if arguments.leaves_no_files {
+        prover.leave_no_files();
     }
     Ok((prover, known))
 }

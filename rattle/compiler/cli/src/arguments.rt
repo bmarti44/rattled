@@ -6,6 +6,7 @@
 // `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, a value may follow
 // an equals sign, `--disk-cache`, `--session-memory` and `--for-session`. A theorem step can run again for each line of its
 // standard input, can hold the library, and can make proofs that a later run may take.
+// With `--no-module-files` it leaves no file of what antt checked.
 // A verdict can write several executables, each with options of its own.
 
 //! The command line.
@@ -71,6 +72,10 @@ options, whose values may also follow an equals sign, as in --threads=4:
   --keeps-proofs            for a theorem step whose OUTPUT.cache will be there when the step runs again:
                             make proofs that stay good when only lines have moved. That takes a little
                             longer, so without this they are about their own lines
+  --no-module-files         for a theorem step whose OUTPUT.cache nobody reads: leave no files of the
+                            modules that antt checks there. It checks each as usual, and the theorem is
+                            the same. The folder has to be empty and gets one file that says so. No
+                            step can go on from it, and antt's kernels can't check the theorem again
   --disk-cache=on           have a dev build of several crates take each one that hasn't changed from the
                             user's cache, ~/.cache/rattled/crates, and keep there what it makes. It
                             makes one program as usual, reusing code where it can. The first build
@@ -287,6 +292,8 @@ pub struct Arguments<'a> {
     /// Whether a later run may find this one's proofs. A process that goes on always does.
     pub keeps_proofs: bool,
     pub holds_library: bool,
+    /// Whether nobody will read what this step's cache would have of the modules that antt checked.
+    pub leaves_no_files: bool,
     pub watches: bool,
     disk_cache: Option<DiskCache>,
     /// How many bytes a session may hold.
@@ -360,6 +367,7 @@ impl<'a> Arguments<'a> {
             is_incremental: false,
             keeps_proofs: false,
             holds_library: false,
+            leaves_no_files: false,
             watches: false,
             disk_cache: None,
             session_memory: None,
@@ -421,6 +429,8 @@ impl<'a> Arguments<'a> {
                 arguments.is_incremental = true;
             } else if word.as_str() == "--keeps-proofs" {
                 arguments.keeps_proofs = true;
+            } else if word.as_str() == "--no-module-files" {
+                arguments.leaves_no_files = true;
             } else if word.as_str() == "--holds-library" {
                 arguments.holds_library = true;
             } else if word.as_str() == "--watch" {
@@ -640,6 +650,12 @@ impl<'a> Arguments<'a> {
         }
         if self.keeps_proofs && (self.is_trial || !matches!(self.step, Step::Theorem)) {
             return Err(String::from("error: only the `theorem` step takes `--keeps-proofs`, and not with `--trial`"));
+        }
+        let goes_on = self.is_trial || self.is_incremental || self.keeps_proofs;
+        if self.leaves_no_files && (goes_on || !matches!(self.step, Step::Theorem)) {
+            return Err(String::from(
+                "error: only the `theorem` step takes `--no-module-files`, and not with `--trial`, `--incremental` or `--keeps-proofs`",
+            ));
         }
         if self.disk_cache.is_some() && !matches!(self.step, Step::Build) {
             return Err(String::from("error: only `build` takes `--disk-cache`"));
@@ -955,7 +971,7 @@ impl<'a> Arguments<'a> {
 fn takes_no_value(option: &str) -> bool {
     matches!(option,
         "--baseline" | "--help" | "--unproved" | "--unchecked" | "--proved" | "--incremental"
-        | "--keeps-proofs" | "--holds-library" | "--watch" | "--untracked" | "--tests"
+        | "--keeps-proofs" | "--no-module-files" | "--holds-library" | "--watch" | "--untracked" | "--tests"
         | "--sliced" | "--whole-crates" | "--mir" | "--whole-program" | "--notes" | "--trial" | "--no-callees"
         | "--explain" | "--no-fallback"
     )
