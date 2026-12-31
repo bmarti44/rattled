@@ -311,7 +311,7 @@ class KeptAntt(unittest.TestCase):
             self.assertEqual((self.root / name / "rattle/build/kept-antt").exists(), bool(outputs), said)
             return outputs
 
-        self.assertEqual(found("whole"), {"name": "antt-key", "files": files})
+        self.assertEqual(found("whole"), {"name": "antt-key", "key": "key", "files": files})
         self.assertEqual(found("damaged", lambda folder: os.truncate(folder / "antt.tar", 5000)), {})
         self.assertEqual(found("program", lambda folder: (folder / "files").unlink()), {})
         self.assertEqual(found("outside", repository=2), {})
@@ -338,6 +338,15 @@ class KeptAntt(unittest.TestCase):
             ):
                 names.add(kept_antt.name())
         self.assertEqual(len(names), 3)
+        # Two workflows write the first part of their own machine's name out.
+        for machine, system in (("aarch64", "linux"), ("arm64", "darwin")):
+            with (
+                mock.patch.object(kept_antt, "asked", lambda *words: ""),
+                mock.patch.object(kept_antt, "system", lambda: ""),
+                mock.patch.object(kept_antt.platform, "machine", lambda machine=machine: machine),
+                mock.patch.object(kept_antt.sys, "platform", system),
+            ):
+                self.assertRegex(kept_antt.name(), f"^antt-{machine}-{system}-[0-9a-f]{{16}}$")
 
 
 if __name__ == "__main__":
