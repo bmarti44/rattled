@@ -526,6 +526,20 @@ class Scripts(unittest.TestCase):
         self.assertEqual(said.getvalue().splitlines(), [f"[measure] {it}" for it in guard.found])
         self.assertEqual(len(guard.found), 2)
 
+    def test_the_full_run_builds_with_the_limit(self):
+        """A server that starts in a step without it would have to end later, and what it has loaded would be lost."""
+        text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8").replace("\\\n", "")
+        builds = [line.strip() for line in text.splitlines() if re.search(r'bazelisk (build|test)|"\$\{build\[@\]\}"', line)]
+        self.assertEqual(
+            [line for line in builds if "tools/ci/measure.py " not in line],
+            [
+                "bazelisk build --noshow_progress @antt_src//:antt",  # this half of its job may not use sudo, and measure.py does
+                "build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)",
+                '"${build[@]}" //targets/aarch64-linux/tests:rattle.whole',  # its server is the one of the line before
+            ],
+        )
+        self.assertEqual(len(builds), 5)
+
     def test_a_machine_without_systemd_says_so_and_starts_nothing(self):
         """As on a Mac. It would have no limit, and nobody would notice."""
         with (
