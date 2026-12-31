@@ -476,7 +476,6 @@ def main(part, parts, *words):
     command.append(f"--profile={Path(f'profile-{part}.gz').resolve()}")  # where the time went, for chrome://tracing
     if NOT_RUN in targets.values():
         command.append("--test_tag_filters=-needs_processor")
-    has_antt = named and (RATTLE / "build/antt").exists()  # from an earlier run, as it takes 15 minutes to build
     has_proofs = named and part != "rest" and (RATTLE / "build/checked").exists()  # as kept_proofs.py makes it
     if not NEED_MODULES.isdisjoint(targets):
         has_proofs = False
@@ -493,8 +492,6 @@ def main(part, parts, *words):
             options = [option for option in options if not option.startswith("--define=checked=")]
             mode = "--define=checked=off"
             options.append(mode)
-    if has_antt and not os.environ.get("CHECKED_BY"):
-        command.append("--//bazel:antt=//:build/antt")
     if has_proofs and not mode and not os.environ.get("CHECKED_BY"):
         command.append("--define=checked=keep")
     memory = None
@@ -508,7 +505,7 @@ def main(part, parts, *words):
         # A Bazel config can select another compiler or take proofs without saying which it took.
         command.append("--symlink_prefix=bazel-")  # fixed_compiler.py reads bazel-bin
         command.append(mode or ("--define=checked=keep" if has_proofs else "--define=checked=off"))
-        command.append("--//bazel:antt=//:build/antt" if has_antt else "--//bazel:antt=@antt_src//:antt")
+        command.append("--//bazel:antt=@antt_src//:antt")
         command.append("--//bazel:rattle=//:bootstrapped")
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     try:
