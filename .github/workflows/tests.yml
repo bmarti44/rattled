@@ -8,8 +8,12 @@
 # change touches one of upstream's folders, or what this runs through.
 #
 # With everything, the tests may run with a compiler that an earlier run finished. Its SHA-256 goes to each job, and the
-# job same-compiler makes the compiler again and compares. On a different machine macos-std does the same with AnTT
-# before it downloads anything the tests use. The last job needs both. A merge waits for both comparisons too.
+# job same-compiler makes the compiler again and compares. The last job needs that, and a merge waits for it.
+#
+# One job hands AnTT to all others as Bazel compiles it, the program and the libraries that the compiler links. It takes what an
+# earlier run compiled from the same sources, or compiles them itself, and on main and tags it always does. On another machine
+# macos-std compiles it from the commit before it downloads anything, and compares every file (tools/ci/kept_antt.py).
+# The last job and a merge wait for that too.
 #
 # With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
 # machine of our own. It has a runner with that label for each of these four jobs. tools/ci/own-machine
@@ -70,19 +74,16 @@ jobs:
           CHECKED_BY: ${{ inputs.checked_by }}
         run: |
           image=$(tools/ci/compiler-inputs image)
-          antt=$(tools/ci/compiler-inputs antt)
           compiler=$(tools/ci/compiler-inputs)
-          printf '%s\n' "name=rattle-$compiler" "parts=parts-$image" "antt=antt-$antt" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "name=rattle-$compiler" "parts=parts-$image" >> "$GITHUB_OUTPUT"
           if [ "$CHECKED_BY" = main ]; then
             tools/ci/fixed_compiler.py get
-            tools/ci/earlier.py "antt-$antt" rattle/build antt || true
           elif [ "$CHECKED_BY" ]; then
             echo "error: checked_by must be main or empty"
             exit 1
           else
             tools/ci/get-compiler . trial
           fi
-          [ ! -f rattle/build/antt ] || echo "has_antt=true" >> "$GITHUB_OUTPUT"
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Later runs find these by their names, which have a hash of the sources.
@@ -104,13 +105,37 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Keep AnTT as an earlier run built it
-        if: ${{ steps.build.outputs.has_antt }}
+      - name: Look for AnTT as an earlier run compiled it
+        id: earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/kept_antt.py find
+
+      # Now, not after the tests, so that what is kept has nothing else that Bazel made here. If this fails, the tests say why.
+      - name: Compile AnTT if there is none and a target needs it
+        id: made
+        if: ${{ !steps.earlier.outputs.name }}
+        continue-on-error: true
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: tools/ci/kept_antt.py make
+
+      # Also one that this run took, since an artifact goes after a week.
+      - name: Keep AnTT for later runs
+        if: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
+        continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ steps.build.outputs.antt }}
-          path: rattle/build/antt
+          name: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
+          path: rattle/build/kept-antt
           retention-days: 7
+          if-no-files-found: error
+
+      - name: Put the earlier one where Bazel finds it
+        if: ${{ steps.earlier.outputs.name }}
+        env:
+          FILES: ${{ steps.earlier.outputs.files }}
+        run: tools/ci/kept_antt.py take
 
       - name: Get proof steps that earlier trials kept
         id: kept
@@ -127,9 +152,9 @@ jobs:
           CHECKED_BY: ${{ steps.build.outputs.checked_by }}
         run: |
           # What the compiler's build left goes, so that Bazel has the room, and finds a checkout with only these files more.
-          git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt -e '/rattle/build/checked*'
+          git clean -ffdxq -e /rattle/build/rattle -e '/rattle/build/checked*'
           git status --short --ignored && ls rattle/build
-          chmod +x rattle/build/* # an artifact doesn't keep that, and AnTT may be there
+          chmod +x rattle/build/* # an artifact doesn't keep that
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
           read -rd '' -a targets <<< "$TARGETS" || true
           tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
@@ -179,34 +204,6 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-      # tests.py passes words starting with -- to Bazel. What Bazel builds with them may differ from what the job
-      # macos-std makes from the same sources. It compares any AnTT that the tests took byte for byte.
-      - name: See if this trial has made an AnTT for later runs
-        id: made
-        if: ${{ always() && steps.build.outcome == 'success' && !steps.build.outputs.has_antt }}
-        env:
-          TARGETS: ${{ inputs.targets }}
-        run: |
-          if [[ $TARGETS =~ (^|[[:space:]])-- ]]; then
-            why="this trial passes options to Bazel"
-          elif [ ! -f rattle/bazel-bin/external/+antt_src+antt_src/antt ]; then
-            why="this trial needed none"
-          else
-            echo "antt=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "NO ANTT IS KEPT for later runs, since $why. To have one, name \`//antt:std\` without options" |
-            tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Keep AnTT for later runs
-        if: ${{ always() && steps.made.outputs.antt }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.antt }}
-          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
-          retention-days: 7
-          if-no-files-found: error
-
   compiler:
     if: ${{ !inputs.targets }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
@@ -217,8 +214,6 @@ jobs:
     outputs:
       sha256: ${{ steps.build.outputs.sha256 }}
       built_with: ${{ steps.build.outputs.built_with }}
-      antt: ${{ steps.build.outputs.antt }}
-      antt_name: ${{ steps.build.outputs.antt_name }}
       library: ${{ steps.shared.outputs.library }}
       sharing: ${{ steps.sharing.outputs.sharing }}
     steps:
@@ -258,20 +253,14 @@ jobs:
             exit 1
           fi
           image=$(tools/ci/compiler-inputs image)
-          antt=$(tools/ci/compiler-inputs antt)
           compiler=$(tools/ci/compiler-inputs)
-          printf '%s\n' "name=rattle-$compiler" "parts=parts-$image" "antt_name=antt-$antt" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "name=rattle-$compiler" "parts=parts-$image" >> "$GITHUB_OUTPUT"
           tools/ci/get-compiler . "$MODE"
           [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
           [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
           digest=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)
           echo "sha256=$digest" >> "$GITHUB_OUTPUT"
-          # If no earlier run has AnTT as Bazel built it, each of the jobs that need it builds its own.
-          if [ "$MODE" ] && tools/ci/earlier.py "antt-$antt" rattle/build antt; then
-            digest=$(sha256sum < rattle/build/antt | cut -d ' ' -f 1)
-            echo "antt=$digest" >> "$GITHUB_OUTPUT"
-          fi
 
       # Two of the test jobs prove each crate in shares.json, and the others take it (tools/ci/shares.py). This output
       # stays if single jobs are started again. Then those prove their share again too, but take nothing.
@@ -299,7 +288,6 @@ jobs:
           overwrite: true
           path: |
             rattle/build/rattle
-            rattle/build/antt
           retention-days: 7
 
       # Later runs find these by their names, which have a hash of the sources.
@@ -320,6 +308,68 @@ jobs:
           path: rattle/build/kept
           retention-days: 7
           if-no-files-found: ignore
+
+  # AnTT as Bazel compiles it, for all jobs that need it. It is beside the job above, which takes longer after a change of
+  # AnTT. So nothing waits for this one then, and otherwise it only downloads what an earlier run made. A step that fails here
+  # just leaves each job to compile its own.
+  compile-antt:
+    if: ${{ !inputs.targets }}
+    runs-on: ubuntu-24.04 # also if there is a machine, since macos-std has to get the same files with this system's linker
+    timeout-minutes: 60
+    permissions:
+      actions: read # to find what an earlier run compiled
+      contents: read
+    outputs:
+      name: >-
+        ${{ steps.kept.outcome == 'success' && steps.made.outputs.name
+            || steps.again.outcome == 'success' && steps.earlier.outputs.name || '' }}
+      files: ${{ steps.made.outputs.files || steps.earlier.outputs.files }}
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A release's evidence comes from main or from a tag, and there it is compiled in this run. So it is if somebody starts
+      # all jobs again, since the earlier one may be why the first attempt failed.
+      - name: Look for one that an earlier run compiled
+        id: earlier
+        if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/kept_antt.py find
+
+      - name: Compile it
+        id: made
+        if: ${{ !steps.earlier.outputs.name }}
+        continue-on-error: true
+        timeout-minutes: 40
+        run: tools/ci/kept_antt.py make
+
+      # Later runs find it by its name, which has a hash of the sources. The jobs of this run take it from there too.
+      - name: Keep the AnTT that this run built
+        id: kept
+        if: ${{ steps.made.outputs.name }}
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.made.outputs.name }}
+          path: rattle/build/kept-antt
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Keep the earlier one for another week
+        id: again
+        if: ${{ steps.earlier.outputs.name }}
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.earlier.outputs.name }}
+          path: rattle/build/kept-antt
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
 
   # Makes the compiler again from what is published and the commit alone. It never runs beside the tests, which run
   # what an earlier run made and may become root on their machine.
@@ -375,7 +425,7 @@ jobs:
 
   test:
     if: ${{ !inputs.targets }}
-    needs: compiler
+    needs: [compiler, compile-antt]
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     permissions:
       actions: read
@@ -411,8 +461,23 @@ jobs:
         id: compiler
         env:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
-          ANTT: ${{ needs.compiler.outputs.antt }}
         run: tools/ci/take-compiler compiler
+
+      - name: Get AnTT as one job compiled it
+        if: ${{ needs.compile-antt.outputs.name }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compile-antt.outputs.name }}
+          path: rattle/build/kept-antt
+
+      - name: Put it where Bazel finds it, or compile it here
+        env:
+          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+          MACHINE: ${{ inputs.machine }}
+        run: |
+          [ "$MACHINE" ] || exec tools/ci/kept_antt.py take
+          tools/ci/kept_antt.py program # its Bazel compiles Rust with other options, so it has no use for the rest
+          tools/ci/use-antt
 
       # No test has run on this machine yet. If a proof fails here, the tests still run, and then this job is red.
       - name: Prove this part's share of what several parts need
@@ -738,7 +803,7 @@ jobs:
   # that one is built first. It runs here, with this machine's image, and no proof covers it.
   macos-std:
     if: ${{ !inputs.targets }}
-    needs: compiler
+    needs: [compiler, compile-antt]
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
     steps:
@@ -757,27 +822,10 @@ jobs:
           cd rattle
           bazelisk build --noshow_progress @antt_src//:antt
 
-      - name: Keep the AnTT that this run built
-        if: ${{ !needs.compiler.outputs.antt }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ needs.compiler.outputs.antt_name }}
-          path: rattle/bazel-bin/external/+antt_src+antt_src/antt
-          retention-days: 7
-
       - name: Compare AnTT with the one that the tests run with
         env:
-          SHA256: ${{ needs.compiler.outputs.antt }}
-        run: |
-          made=$(sha256sum < rattle/bazel-bin/external/+antt_src+antt_src/antt)
-          if [ -z "$SHA256" ]; then
-            echo "Each job builds AnTT from source. Here it gave $made" | tee -a "$GITHUB_STEP_SUMMARY"
-          elif [ "$made" = "$SHA256  -" ]; then
-            echo "Made again, AnTT has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "error: the tests ran with another AnTT, $SHA256. If you start all jobs again, each builds its own"
-            exit 1
-          fi
+          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+        run: tools/ci/kept_antt.py compare
 
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -788,7 +836,6 @@ jobs:
       - name: Take it if it is the right one
         env:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
-          ANTT: ${{ needs.compiler.outputs.antt }}
         run: tools/ci/take-compiler compiler
 
       - name: Build the one for macOS
@@ -830,7 +877,7 @@ jobs:
   arm64:
     name: arm64 (${{ matrix.target }}, ${{ matrix.loads }} loads) # or it would have all the targets in it
     if: ${{ !inputs.targets }}
-    needs: compiler
+    needs: [compiler, compile-antt]
     permissions:
       actions: read # to compare proofs with a full run that reached main
       contents: read
@@ -884,8 +931,19 @@ jobs:
       - name: Take it if it is the right one
         env:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
-          ANTT: ${{ needs.compiler.outputs.antt }}
         run: tools/ci/take-compiler compiler
+
+      - name: Get AnTT as one job compiled it
+        if: ${{ needs.compile-antt.outputs.name }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compile-antt.outputs.name }}
+          path: rattle/build/kept-antt
+
+      - name: Put it where Bazel finds it, or compile it here
+        env:
+          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+        run: tools/ci/kept_antt.py take
 
       - name: Build the small compiler for ARM64 Linux
         if: matrix.target == 'aarch64-linux' && matrix.loads == 'plain'
@@ -964,7 +1022,7 @@ jobs:
   all-tests:
     name: all tests
     if: ${{ !cancelled() && !inputs.targets }} # so a whole run that failed is red, and only a small one skips this
-    needs: [compiler, same-compiler, test, antt, model, macos-std, arm64]
+    needs: [compiler, compile-antt, same-compiler, test, antt, model, macos-std, arm64]
     runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
     permissions:
       actions: read # to list the jobs, for the report of what cost the most
@@ -1037,8 +1095,19 @@ jobs:
       - name: Take it if it is the right one
         env:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
-          ANTT: ${{ needs.compiler.outputs.antt }}
         run: tools/ci/take-compiler compiler
+
+      - name: Get AnTT as one job compiled it
+        if: ${{ needs.compile-antt.outputs.name }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compile-antt.outputs.name }}
+          path: rattle/build/kept-antt
+
+      - name: Put it where Bazel finds it, or compile it here
+        env:
+          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+        run: tools/ci/kept_antt.py take
 
       - name: Run the tests that a part left, for lack of AVX-512
         run: |

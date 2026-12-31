@@ -1364,45 +1364,29 @@ esac
             plain(folder)
             (folder / "antt").write_text("antt")
 
-        def with_a_link_to_antt(folder):
-            plain(folder)
-            (folder.parent / "elsewhere").write_text("antt")
-            (folder / "antt").symlink_to(folder.parent / "elsewhere")
-
         cases = {
-            "ours": (plain, "ours", None, True),
-            "another": (plain, "another", None, False),
-            "none named": (plain, None, None, False),
-            "a link": (link, "ours", None, False),
-            "a package beside it": (package, "ours", None, False),
-            "a hidden file beside it": (hidden, "ours", None, False),
-            "a folder": (lambda folder: (folder / "rattle").mkdir(), "ours", None, False),
-            "nothing": (lambda folder: None, "", None, False),
-            "AnTT too": (with_antt, "ours", "antt", True),
-            "AnTT and another compiler": (with_antt, "another", "antt", False),
-            "another AnTT": (with_antt, "ours", "another", False),
-            "AnTT that isn't named": (with_antt, "ours", None, False),
-            "AnTT that isn't there": (plain, "ours", "antt", False),
-            "a link to AnTT": (with_a_link_to_antt, "ours", "antt", False),
+            "ours": (plain, "ours", True),
+            "another": (plain, "another", False),
+            "none named": (plain, None, False),
+            "a link": (link, "ours", False),
+            "a package beside it": (package, "ours", False),
+            "a hidden file beside it": (hidden, "ours", False),
+            "a folder": (lambda folder: (folder / "rattle").mkdir(), "ours", False),
+            "nothing": (lambda folder: None, "", False),
+            "AnTT beside it": (with_antt, "ours", False),
         }
-        for case, (fill, named, antt, good) in cases.items():
+        for case, (fill, named, good) in cases.items():
             with self.subTest(case), tempfile.TemporaryDirectory() as folder:
                 script, unpacked = Path(folder, "tools/ci/take-compiler"), Path(folder, "compiler")
                 script.parent.mkdir(parents=True)
-                for name in ("take-compiler", "use-antt"):
-                    shutil.copy(CI / name, script.parent)
+                shutil.copy(CI / "take-compiler", script.parent)
                 unpacked.mkdir()
                 fill(unpacked)
-                digests = ["" if text is None else hashlib.sha256(text.encode()).hexdigest() for text in (named, antt)]
-                settings = {**os.environ, "SHA256": digests[0], "ANTT": digests[1]}
-                done = subprocess.run([script, "compiler"], cwd=folder, env=settings, capture_output=True)
-                taken = Path(folder, "rattle/build/rattle")
-                self.assertEqual((done.returncode == 0, taken.exists()), (good, good), done.stderr)
-                files = ["antt", "rattle"] if antt else ["rattle"]
-                self.assertEqual(sorted(it.name for it in taken.parent.glob("*")), files if good else [])
-                option = Path(folder, "rattle/user.bazelrc")  # which Bazel reads, so only for an AnTT that was compared
-                said = option.read_text() if option.exists() else ""
-                self.assertEqual(said, "build --//bazel:antt=//:build/antt\n" if good and antt else "")
+                digest = "" if named is None else hashlib.sha256(named.encode()).hexdigest()
+                done = subprocess.run([script, "compiler"], cwd=folder, env={**os.environ, "SHA256": digest}, capture_output=True)
+                self.assertEqual(done.returncode == 0, good, done.stderr)
+                taken = Path(folder, "rattle/build").glob("*")
+                self.assertEqual([it.name for it in taken], ["rattle"] if good else [])
 
     @unittest.skipUnless(shutil.which("zstd") and shutil.which("sha256sum"), "GitHub's machines have both")
     def test_another_compiler_under_a_commits_name_is_refused(self):
@@ -1612,7 +1596,8 @@ esac
                 with patches[0], patches[1], contextlib.redirect_stdout(io.StringIO()):
                     tests.main(part, 1, *named)
                 self.assertNotIn("--define=proof_times=on", run.call_args.args[0])
-                self.assertEqual("--//bazel:antt=//:build/antt" in run.call_args.args[0], bool(named))
+                # Bazel finds AnTT as another job compiled it (kept_antt.py), so no run says which one to take.
+                self.assertFalse([arg for arg in run.call_args.args[0] if arg.startswith("--//bazel:antt=")])
                 modes = [arg for arg in run.call_args.args[0] if arg.startswith("--define=checked=")]
                 self.assertEqual(modes, wanted)
                 costs = Path(f"proofs-{part}.json.gz")
@@ -1936,36 +1921,26 @@ esac
         ):
             self.assertEqual(re.findall(r"--define checked=(\w+)", (root / file).read_text(encoding="utf-8")), [mode], file)
 
-    def test_only_a_trial_without_bazel_options_keeps_an_antt_that_it_built(self):
+    def test_a_trial_keeps_antt_before_bazel_makes_anything_else(self):
         workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        steps = workflow.partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0].split("\n\n")
-        made = next(it for it in steps if "        id: made\n" in it)
-        keep = next(it for it in steps if "- name: Keep AnTT for later runs\n" in it)
-        self.assertLess(steps.index(made), steps.index(keep))
-        self.assertIn("TARGETS: ${{ inputs.targets }}\n", made)
-        self.assertIn("&& !steps.build.outputs.has_antt }}\n", made)
-        self.assertIn("if: ${{ always() && steps.made.outputs.antt }}\n", keep)
-        kept = re.search(r"^          path: (.*)$", keep, re.MULTILINE)[1]
-        script = textwrap.dedent(made.partition("        run: |\n")[2])
-        for targets, built, wanted in (
-            ("//a", False, False),
-            ("//antt:std", True, True),
-            ("//a--b\t//c-d", True, True),
-            ("--compilation_mode=dbg //antt:std", True, False),
-            ("//antt:std\n--config=other", True, False),
-            ("//a\t--define=checked=off //b", True, False),
-        ):
-            with self.subTest(targets=targets), tempfile.TemporaryDirectory() as folder:
-                if built:
-                    Path(folder, kept).parent.mkdir(parents=True)
-                    Path(folder, kept).touch()
-                page, output = Path(folder, "page"), Path(folder, "output")
-                settings = {"PATH": os.environ["PATH"], "TARGETS": targets}
-                settings.update(GITHUB_STEP_SUMMARY=str(page), GITHUB_OUTPUT=str(output))
-                command = ["bash", "-eo", "pipefail", "-c", script]
-                subprocess.run(command, cwd=folder, env=settings, check=True, capture_output=True)
-                self.assertEqual(output.exists() and output.read_text() == "antt=true\n", wanted)
-                self.assertEqual(page.exists() and "NO ANTT IS KEPT" in page.read_text(), not wanted)
+        trial = workflow.partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
+        before = trial.partition("      - name: Test\n")[0]
+        actions = re.findall(r"^        run: tools/ci/kept_antt.py (\w+)$", trial, re.MULTILINE)
+        self.assertEqual(actions, ["find", "make", "take"])
+        self.assertEqual(before.count("tools/ci/kept_antt.py"), 3)
+        make, keep, take = re.search(
+            r"(      - name: Compile AnTT if .*?\n\n).*?(      - name: Keep AnTT for later runs\n.*?\n\n)(.*?\n\n)",
+            before,
+            re.DOTALL,
+        ).groups()
+        self.assertIn("if: ${{ !steps.earlier.outputs.name }}\n", make)
+        self.assertIn("TARGETS: ${{ inputs.targets }}\n", make)
+        self.assertIn("name: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}\n", keep)
+        self.assertIn("path: rattle/build/kept-antt\n", keep)
+        # Bazel already has what this job compiled itself.
+        self.assertIn("if: ${{ steps.earlier.outputs.name }}\n", take)
+        self.assertIn("FILES: ${{ steps.earlier.outputs.files }}\n", take)
+        self.assertNotRegex(before, "bazelisk|tests.py")
 
     def test_a_job_takes_what_the_parts_leave_to_other_targets(self):
         jobs = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
@@ -2018,22 +1993,16 @@ esac
         self.assertIn("run: tools/ci/before_a_merge.py wait", steps["Wait for the first part of the tests"])
         independent, loading, _ = jobs["macos-std"].partition("      - name: Get its compiler\n")
         self.assertTrue(loading)
-        self.assertIn("\n    needs: compiler\n", independent)
+        self.assertIn("\n    needs: [compiler, compile-antt]\n", independent)
         self.assertIn("\n    runs-on: ubuntu-24.04 #", independent)
-        self.assertNotRegex(independent, "download-artifact|continue-on-error|sudo|use-antt|take-compiler|earlier.py")
+        self.assertNotRegex(
+            independent, "download-artifact|continue-on-error|sudo|use-antt|take-compiler|earlier.py|antt.py (?!compare)"
+        )
         self.assertEqual(
             re.findall(r"^      - name: (.*)$", independent, re.M),
-            [
-                "Get the commit",
-                "Make AnTT again",
-                "Keep the AnTT that this run built",
-                "Compare AnTT with the one that the tests run with",
-            ],
+            ["Get the commit", "Make AnTT again", "Compare AnTT with the one that the tests run with"],
         )
-        self.assertEqual(re.findall(r"^        if: (.*?)(?: #|$)", independent, re.M), ["${{ !needs.compiler.outputs.antt }}"])
-        self.assertIn(
-            "      - name: Keep the AnTT that this run built\n        if: ${{ !needs.compiler.outputs.antt }}", independent
-        )
+        self.assertNotRegex(independent, r"(?m)^        if:")
         checks = []
         for name in ("same-compiler", "all-tests"):
             first = jobs[name].partition("    steps:\n")[2].partition("\n\n")[0]
@@ -2066,7 +2035,7 @@ esac
         # A request for main's compiler must rule out saving it even if the step omits its commit from the report.
         self.assertEqual(re.findall(r" if: (.*?\}\})", keeps[0]), ["${{ !inputs.checked_by }}"])
         # Bazel finds nothing else of what the compiler's build left.
-        clean = "git clean -ffdxq -e /rattle/build/rattle -e /rattle/build/antt -e '/rattle/build/checked*'\n"
+        clean = "git clean -ffdxq -e /rattle/build/rattle -e '/rattle/build/checked*'\n"
         self.assertLess(jobs["trial"].index(clean), jobs["trial"].index('tools/ci/tests.py 1 1 "${targets[@]}"'))
         # GitHub skips a job if one that it needs failed, was cancelled or was skipped, unless its condition says otherwise.
         self.assertNotRegex(same, "download-artifact|continue-on-error|sudo")
@@ -2076,10 +2045,20 @@ esac
         first = "github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished'"
         self.assertEqual(mode, "${{ " + first + " || '' }}")
         self.assertIn('[ "$(sha256sum < "$RUNNER_TEMP/again/rattle/build/rattle")" = "$SHA256  -" ] ||', same)
+        # So it is with AnTT. If this job looked for no earlier one or found none, it compiles it.
+        antt = jobs["compile-antt"]
+        looks, made = re.search(r"        id: earlier\n(.*?)\n\n.*?        id: made\n(.*?)\n\n", antt, re.DOTALL).groups()
+        self.assertIn("        if: ${{ " + first.removesuffix(" && 'finished'") + " }}\n", looks)
+        self.assertIn("        run: tools/ci/kept_antt.py find", looks)
+        self.assertIn("        if: ${{ !steps.earlier.outputs.name }}\n", made)
+        self.assertIn("        run: tools/ci/kept_antt.py make", made)
+        # tools/ci/ready.py reads from this step that a run on main took none.
+        self.assertIn(
+            "- name: Keep the AnTT that this run built\n        id: kept\n        if: ${{ steps.made.outputs.name }}\n", antt
+        )
         # AnTT's independent job builds from source whether the others took one or not.
-        self.assertIn('if [ "$MODE" ] && tools/ci/earlier.py "antt-$antt" rattle/build antt; then\n', jobs["compiler"])
         self.assertIn("bazelisk build --noshow_progress @antt_src//:antt\n", independent)
-        self.assertIn('elif [ "$made" = "$SHA256  -" ]; then', independent)
+        self.assertLess(independent.index("bazelisk build"), independent.index("run: tools/ci/kept_antt.py compare\n"))
         self.assertNotIn("take-compiler", same)
         self.assertNotIn("use-antt", same)
         # Whoever gets the compiler of the first job checks it before the next step, and nobody unpacks it anywhere else.
@@ -2090,7 +2069,18 @@ esac
                     self.assertTrue(step.endswith("          path: compiler"), name)
                     self.assertTrue(following.endswith("        run: tools/ci/take-compiler compiler"), name)
                     self.assertIn("SHA256: ${{ needs.compiler.outputs.sha256 }}\n", following)
-                    self.assertIn("ANTT: ${{ needs.compiler.outputs.antt }}\n", following)
+        files = "FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}\n"
+        self.assertIn(files, independent)
+        for name in ("test", "arm64", "all-tests"):
+            self.assertRegex(jobs[name], r"\n    needs: \[compiler, compile-antt[],]")
+            before, taken = jobs[name].split("      - name: Get AnTT as one job compiled it\n")
+            get, put = taken.split("\n\n")[:2]
+            self.assertTrue(before.endswith("        run: tools/ci/take-compiler compiler\n\n"), name)
+            self.assertIn("          name: ${{ needs.compile-antt.outputs.name }}\n          path: rattle/build/kept-antt", get)
+            self.assertNotIn("continue-on-error", get)
+            self.assertIn(files, put)
+            self.assertRegex(put, r"tools/ci/kept_antt.py take(\n|$)")
+            self.assertNotRegex(put, "continue-on-error|        if:")
         users = {name for name, job in jobs.items() if "take-compiler" in job}
         own = {"trial", "same-compiler"}  # these make or fetch what they use
         self.assertEqual(users, {name for name, job in jobs.items() if "tests.py" in job or "bazelisk" in job} - own)
@@ -2110,11 +2100,11 @@ esac
         workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         job = workflow.partition("\n  same-compiler:\n")[2].partition("\n  test:\n")[0]
         job += workflow.partition("\n  macos-std:\n")[2].partition("      - name: Get its compiler\n")[0]
-        _, build, compiler, make_antt, antt = [
+        _, build, compiler, make_antt = [
             textwrap.dedent(script) for script in re.findall(r"        run: \|\n((?:          .*\n)+)", job)
         ]
         self.assertIn("          LAST: ${{ needs.compiler.outputs.built_with }}\n", job)
-        self.assertEqual(re.findall(r"SHA256: \$\{\{ needs.compiler.outputs\.(\w+) \}\}", job), ["sha256", "antt"])
+        self.assertEqual(re.findall(r"SHA256: \$\{\{ needs.compiler.outputs\.(\w+) \}\}", job), ["sha256"])
         # Give each build its own checkout. Both leave the right bytes even when the build fails.
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -2123,7 +2113,6 @@ esac
             for file, script in (
                 (
                     "bazelisk",
-                    "mkdir -p bazel-bin/external/+antt_src+antt_src\nprintf a > bazel-bin/external/+antt_src+antt_src/antt\n"
                     '[ -z "$GH_TOKEN" ] && exit "$BAZEL"',
                 ),
                 (
@@ -2147,13 +2136,8 @@ esac
                 env["RUNNER_TEMP"] = str(root / (bazel + cargo))
                 self.assertEqual(run(build, CARGO=cargo), int(cargo))
                 self.assertEqual(run(make_antt, BAZEL=bazel), int(bazel))
-            for script, right in ((compiler, b"r"), (antt, b"a")):
-                for content in (right, b"x"):
-                    status = run(script, SHA256=hashlib.sha256(content).hexdigest())
-                    self.assertEqual(status == 0, right == content)
-            self.assertEqual(run(antt, SHA256=""), 0)
-            (root / "rattle/bazel-bin/external/+antt_src+antt_src/antt").unlink()
-            self.assertNotEqual(run(antt, SHA256=""), 0)
+            for content in (b"r", b"x"):  # test_kept_antt.py has the comparison of AnTT
+                self.assertEqual(run(compiler, SHA256=hashlib.sha256(content).hexdigest()) == 0, content == b"r")
 
     @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
     def test_the_archive_of_antts_tests_on_a_mac(self):
@@ -2208,9 +2192,10 @@ esac
         again = jobs["same-compiler"]
         self.assertIn("    if: needs.compiler.outputs.mode\n", again)
         self.assertIn('get-compiler . "" "$LAST"', again)
-        for takes in ("earlier.py", "download-artifact", "use-antt"):
+        for takes in ("earlier.py", "download-artifact", "use-antt", "kept_antt.py"):
             self.assertNotIn(takes, again)
-        self.assertEqual([job for job in jobs if "earlier.py" in jobs[job]], ["compiler"])
+        self.assertEqual([job for job in jobs if re.search(r"earlier\.py|kept_antt\.py", jobs[job])], ["compiler"])
+        self.assertIn("        if: ${{ steps.build.outputs.mode }}\n", jobs["compiler"].partition("        id: earlier\n")[2][:80])
         # Both add up the same files, and all jobs that run them compare.
         files = "sha256sum antt image rattle whole whole.ordered"
         self.assertTrue(files in again and files in jobs["compiler"])
@@ -2527,22 +2512,18 @@ esac
         arm = (folder / "arm64-linux.yml").read_text(encoding="utf-8")
         mac = (folder / "macos.yml").read_text(encoding="utf-8")
         # A named trial fills the cache that the full run and the two cross builds can read.
+        self.assertEqual(tests.count("image=$(tools/ci/compiler-inputs image)"), 2)
+        self.assertEqual(tests.count('=parts-$image"'), 2)
+        self.assertEqual(tests.count("name: ${{ steps.build.outputs.parts }}"), 2)
         for kind in ("antt", "image"):
-            self.assertEqual(tests.count(f"{kind}=$(tools/ci/compiler-inputs {kind})"), 2)
             self.assertIn(f"{kind}=$(../../tools/ci/compiler-inputs {kind})", arm)
             self.assertIn(f"{kind}=$(mac_inputs {kind})", mac)
-        self.assertEqual(tests.count('=antt-$antt"'), 2)
-        self.assertEqual(tests.count('=parts-$image"'), 2)
-        self.assertEqual(tests.count("name: ${{ steps.build.outputs.antt }}"), 2)
-        self.assertEqual(tests.count("name: ${{ steps.build.outputs.parts }}"), 2)
-        self.assertIn("name: ${{ needs.compiler.outputs.antt_name }}", tests)
-        self.assertIn("name: antt-${{ steps.build.outputs.antt }}", arm)
+        # kept_antt.py makes the name of AnTT for x86-64, and says it to the step that keeps it.
+        for workflow in (tests, arm, mac):
+            self.assertIn("run: tools/ci/kept_antt.py find\n", workflow)
+            self.assertNotIn('earlier.py "antt-$antt"', workflow)
         self.assertIn("name: antt-aarch64-linux-${{ needs.compiler.outputs.antt }}", arm)
         self.assertIn("name: antt-aarch64-macos-${{ needs.library.outputs.antt }}", mac)
-        self.assertEqual(tests.count('earlier.py "antt-$antt"'), 2)
-        self.assertIn('earlier.py "antt-$antt"', arm)
-        self.assertIn("antt=$(tools/ci/compiler-inputs antt)", mac)
-        self.assertIn('earlier.py "antt-$antt"', mac)
         for system, workflow in (("linux", arm), ("macos", mac)):
             self.assertIn(f'earlier.py "antt-aarch64-{system}-$antt"', workflow)
         script = (CI / "get-compiler").read_text(encoding="utf-8")
