@@ -55,7 +55,7 @@ programs run each test once. Each start goes to the share with the least to do u
 and each test of those in pieces was given to just one.
 
 --times adds lines to FILE, as times.py beside this tool describes them: how long each crate took to compile, each program to
-run and each single test. Without it nothing is measured. A program with 'harness = false' has no single tests that it could tell.
+run and each single test. Without it nothing is measured. A program with 'harness = false' tells of its parts only if it runs in pieces.
 
 Exit status: 0, every program passed, at once or in that second run. 1, at least one failed. 2, nothing can be said: wrong usage, the build
 failed, a --skip or a line of FILE names nothing, or there is no program to run.
@@ -435,12 +435,13 @@ def tests_of_the_cut(programs, longest, ignored):
     for p in programs:
         if p["name"] not in longest:
             continue
-        if p.get("harness") is False:
+        # (a program without Rust's harness is cut too, if it knows the options that list its parts and run them by name)
+        everything = listed_by(p)
+        if not everything:
             stop(
-                "tools/par-tests/long-tests.txt names '%s', which cannot run its tests by name"
+                "tools/par-tests/long-tests.txt names '%s', which lists no test"
                 % p["name"]
             )
-        everything = listed_by(p)
         wanted[p["name"]] = (everything - listed_by(p, "--ignored")) | set(
             ignored.get(p["name"], ())
         )
@@ -518,7 +519,14 @@ def run(argv):
     everything = starts.of_all(
         programs, seconds, longest, wanted, parts, processors()
     )
-    ordered = starts.divided(everything, parts)[part - 1]
+    shares = starts.divided(everything, parts)
+    ordered = shares[part - 1]
+    # (`account` holds the shares together that the machines were given. This holds the division itself, on each.)
+    wrong = starts.missing(
+        [starts.account(everything, s, wanted, k, parts) for k, s in enumerate(shares, 1)]
+    )
+    if wrong:
+        stop("the tests were not divided well: " + "; ".join(wrong))
     if "--account" in options:
         told = starts.account(everything, ordered, wanted, part, parts)
         pathlib.Path(options["--account"]).write_text(json.dumps(told))
@@ -734,6 +742,10 @@ def cases():
             "the accounts of all shares add up",
             s == 0 and "4 tests of %s, each in just one of 2 shares" % large["name"] in o and "2 whole programs" in o,
         )
+        expect(
+            "one program twice in the list is no division",
+            "were not divided well" in outcome([ok, ok])[1] and outcome([ok, ok])[0] == 2,
+        )
         expect("the account of one share is missing", accounts(files[0])[0] == 1)
         expect("a share is there twice", accounts(files[0], files[0], files[1])[0] == 1)
         for what, variables in (
@@ -882,7 +894,7 @@ def cases():
         expect(
             "a digit that is no number: status 2", outcome([ok], "--pool", "²")[0] == 2
         )
-        gone = dict(ok, program=str(pathlib.Path(d) / "not-there"))
+        gone = dict(ok, name="p:gone", program=str(pathlib.Path(d) / "not-there"))
         s, o = outcome([gone, ok])
         expect(
             "a program that is not there is a failure, told in words",

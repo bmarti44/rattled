@@ -6,7 +6,6 @@
 # and nothing else, and the tool names it at the end of its run. A name that no program has any more does nothing.
 # To correct it, add up the lines `program` in the artifacts antt-gate-1 and antt-gate-2 of a run of Tests.
 6137 antt-elab:antt_elab (unit tests)
-2276 antt:incremental_oracle
 1722 antt:walks_oracle
 422 antt:parallel_oracle
 330 antt:one_session_oracle
@@ -26,6 +25,7 @@
 55 antt:cli_feature_edits
 44 antt-elab:fmt_properties
 43 antt:omega
+40 antt:incremental_oracle
 37 antt:unused_oracle
 36 antt:cli_dir_cache
 36 antt:unifier_rules
