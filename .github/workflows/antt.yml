@@ -6,9 +6,9 @@
 # here reads, doesn't start it.
 #
 # First one machine builds the test programs, while two others do all that needs none of them: the checks of the sources, clippy,
-# the release profile, the recursion audit and the audit builds. Then three machines share the test programs. They get them from
-# the first, and refuse any but those of this run and this commit (antt/tools/par-tests/handed.py). Each writes which tests it
-# was given, and the last job of tests.yml adds that up. So each program and each test runs on just one of them.
+# the release profile, the recursion audit and the audit builds. Then three machines share the test programs. Each gets those of
+# its share from the first, and refuses any but those of this run and this commit (antt/tools/par-tests/handed.py). Each writes
+# which tests it was given, and the last job of tests.yml adds that up. So each program and each test runs on just one of them.
 #
 # With `machine` all of it runs at once on that large machine, in the job `checks (all)`.
 
@@ -79,7 +79,7 @@ jobs:
         id: part
         run: |
           (cd antt && rustup toolchain install)
-          tools/ci/measure.py antt antt/devloop.sh --job=programs --handed="$RUNNER_TEMP/programs.tar.zst"
+          tools/ci/measure.py antt antt/devloop.sh --job=programs/3 --handed="$RUNNER_TEMP/handed"
           echo ran=true >> "$GITHUB_OUTPUT"
 
       # The doc-tests run after the packing. If one fails, the test programs still run, and show what else is wrong. Without
@@ -87,14 +87,39 @@ jobs:
       - name: Say which programs these are
         id: packed
         if: ${{ !cancelled() }}
-        run: sha256sum "$RUNNER_TEMP/programs.tar.zst" | sed 's/^\([0-9a-f]*\).*/sha256=\1/' | tee -a "$GITHUB_OUTPUT"
+        run: |
+          cd "$RUNNER_TEMP/handed"
+          sha256sum 1-of-3.tar.zst 2-of-3.tar.zst 3-of-3.tar.zst | tee sums
+          jq -cnR '[inputs | split(" ")[0]] | "sha256=" + tojson' -r < sums | tee -a "$GITHUB_OUTPUT"
 
-      - name: Hand them to the other machines
+      - name: Hand the first machine those of its share
         if: ${{ !cancelled() && steps.packed.outputs.sha256 }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: antt-programs
-          path: ${{ runner.temp }}/programs.tar.zst
+          name: antt-programs-1
+          path: ${{ runner.temp }}/handed/1-of-3.tar.zst
+          compression-level: 0
+          retention-days: 3 # for a job that is started again
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Hand the second machine those of its share
+        if: ${{ !cancelled() && steps.packed.outputs.sha256 }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-programs-2
+          path: ${{ runner.temp }}/handed/2-of-3.tar.zst
+          compression-level: 0
+          retention-days: 3 # for a job that is started again
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Hand the third machine those of its share
+        if: ${{ !cancelled() && steps.packed.outputs.sha256 }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-programs-3
+          path: ${{ runner.temp }}/handed/3-of-3.tar.zst
           compression-level: 0
           retention-days: 3 # for a job that is started again
           if-no-files-found: error
@@ -198,18 +223,18 @@ jobs:
       - name: Get the test programs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: antt-programs
+          name: antt-programs-${{ matrix.part }}
           path: ${{ runner.temp }}/handed
 
       - name: Run this part of AnTT's own gate
         id: part
         env:
-          HANDED_SHA256: ${{ needs.programs.outputs.sha256 }}
+          HANDED_SHA256: ${{ fromJSON(needs.programs.outputs.sha256)[strategy.job-index] }}
           SHARE: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
           (cd antt && rustup toolchain install)
-          tools/ci/measure.py antt antt/devloop.sh --job="tests-$SHARE" --handed="$RUNNER_TEMP/handed/programs.tar.zst"
+          tools/ci/measure.py antt antt/devloop.sh --job="tests-$SHARE" --handed="$RUNNER_TEMP/handed"
           echo ran=true >> "$GITHUB_OUTPUT"
 
       - name: Keep what used the processors

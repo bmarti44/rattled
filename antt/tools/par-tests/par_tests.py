@@ -14,6 +14,7 @@ sixteen at a time, took nine and a half.
                                                                          build the programs, write what to run to LIST
     par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE]
                                                                          run them, at most --pool at a time
+    par_tests.py needs LIST --share K/N [--ignored FILE]                 names the programs that a machine needs to run that share
     par_tests.py account FILE...                                         say whether the shares ran everything once
     par_tests.py --cases                                                 test this tool on stand-ins; builds nothing
 
@@ -63,6 +64,7 @@ failed, a --skip or a line of FILE names nothing, or there is no program to run.
 """
 
 import concurrent.futures
+import contextlib
 import functools
 import json
 import os
@@ -466,6 +468,56 @@ def tests_of_the_cut(programs, longest, ignored):
     return wanted
 
 
+def division(programs, names_tests, ignored_too, parts):
+    """Every start of the whole run, those of each share, the tests to run of each program that is cut, and the ignored tests named."""
+    ignored = ignored_tests(programs, names_tests) if names_tests else []
+    seconds, longest = (
+        dict(slow_first()),
+        starts.table(HERE / "long-tests.txt", 3),
+    )
+    named = {p["name"][: -len(" --ignored")]: p["tests"] for p in ignored}
+    wanted = tests_of_the_cut(programs, longest, named if ignored_too else {})
+    if ignored_too:
+        programs = programs + [
+            p for p in ignored if p["name"][: -len(" --ignored")] not in wanted
+        ]
+    everything = starts.of_all(
+        programs, seconds, longest, wanted, parts, processors()
+    )
+    return everything, starts.divided(everything, parts), wanted, ignored
+
+
+def list_of(path):
+    try:
+        programs = json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError) as e:
+        stop("%s cannot be read: %s" % (path, e))
+    if not programs:
+        stop(path + " names no program")
+    return programs
+
+
+def share_of(words):
+    share = re.fullmatch(r"([1-9])/([1-9])", words)
+    return (int(share[1]), int(share[2])) if share and share[1] <= share[2] else None
+
+
+def needs(argv):
+    """The programs that `run` with the same share starts, and those that it asks for their tests to divide them."""
+    usage = "usage: par_tests.py needs LIST --share K/N [--ignored FILE]"
+    options = dict(zip(argv[1::2], argv[2::2]))
+    share = share_of(options.get("--share", ""))
+    if len(argv) % 2 == 0 or len(argv) != 1 + 2 * len(options) or set(options) - {"--share", "--ignored"} or not share:
+        stop(usage)
+    programs, names_tests = list_of(argv[0]), options.get("--ignored")
+    with contextlib.redirect_stdout(sys.stderr):  # what it says of an old list is no path
+        _, shares, wanted, ignored = division(programs, names_tests, bool(names_tests), share[1])
+    asked = {*wanted, *(p["name"][: -len(" --ignored")] for p in ignored)}
+    needed = {p["program"] for p in shares[share[0] - 1]}
+    needed |= {p["program"] for p in programs if p["name"] in asked}
+    print("\n".join(sorted(needed)))
+
+
 def add_up(files):
     """Whether the shares whose accounts these are ran each program and test once."""
     try:
@@ -505,33 +557,15 @@ def run(argv):
         or int(options.get("--pool", "16")) < 1
     ):
         stop(usage)
-    share = re.fullmatch(r"([1-9])/([1-9])", options.get("--share", "1/1"))
-    if not share or share[1] > share[2]:
+    share = share_of(options.get("--share", "1/1"))
+    if not share:
         stop(usage)
     pool, times = int(options.get("--pool") or pool_that_fits()), options.get("--times")
-    try:
-        programs = json.loads(pathlib.Path(argv[0]).read_text())
-    except (OSError, ValueError) as e:
-        stop("%s cannot be read: %s" % (argv[0], e))
-    if not programs:
-        stop(argv[0] + " names no program")
     names_tests = options.get("--ignored") or options.get("--without")
-    ignored = ignored_tests(programs, names_tests) if names_tests else []
-    seconds, longest = (
-        dict(slow_first()),
-        starts.table(HERE / "long-tests.txt", 3),
+    part, parts = share
+    everything, shares, wanted, ignored = division(
+        list_of(argv[0]), names_tests, "--ignored" in options, parts
     )
-    named = {p["name"][: -len(" --ignored")]: p["tests"] for p in ignored}
-    wanted = tests_of_the_cut(
-        programs, longest, named if "--ignored" in options else {}
-    )
-    if "--ignored" in options:
-        programs += [p for p in ignored if p["name"][: -len(" --ignored")] not in wanted]
-    part, parts = int(share[1]), int(share[2])
-    everything = starts.of_all(
-        programs, seconds, longest, wanted, parts, processors()
-    )
-    shares = starts.divided(everything, parts)
     ordered = shares[part - 1]
     # (`account` holds the shares together that the machines were given. This holds the division itself, on each.)
     wrong = starts.missing(
@@ -793,6 +827,30 @@ def cases():
             )
         in_shares(3)
         expect("shares of another division don't add up", accounts(files[0], files[1])[0] == 1)
+        # What a machine with one share is handed has to do for that share, and for the division, which asks some programs for their tests.
+        three, lst = [large, ok, after], pathlib.Path(d) / "three.json"
+        lst.write_text(json.dumps(three))
+
+        def without(lost, *share):
+            return outcome([dict(p, program=p["program"] + ".gone" * (p["program"] in lost)) for p in three], *share)
+
+        named, each = {p["program"] for p in three}, []
+        for k in (1, 2):
+            share = ["--share", "%d/2" % k, "--ignored", str(names_tests)]
+            r = subprocess.run([sys.executable, __file__, "needs", str(lst), *share], capture_output=True, text=True)
+            each.append(set(r.stdout.splitlines()))
+            expect("share %d runs with only the programs that it needs" % k, r.returncode == 0 and without(named - each[-1], *share)[0] == 0)
+            for lost in sorted(each[-1]):
+                s, o = without({lost}, *share)
+                expect("share %d is red without %s" % (k, lost), s != 0 and "No such file" in o)
+        expect("each share needs the one that is cut, and not all others", each[0] & each[1] == {large["program"]} and each[0] | each[1] == named)
+        # (this one has a single test to run, so just one share starts it, and the other still asks it for its tests)
+        lst.write_text(json.dumps([dict(stand_in("one", '[ "$2" = --ignored ] || echo "t::a: test"'), name=large["name"]), ok, after]))
+        each = []
+        for k in (1, 2):
+            r = subprocess.run([sys.executable, __file__, "needs", str(lst), "--share", "%d/2" % k], capture_output=True, text=True)
+            each.append({pathlib.Path(p).name for p in r.stdout.splitlines()})
+        expect("a share needs one that is cut also if it has no piece of it", all("one" in it for it in each) and each[0] | each[1] == {"one", "ok", "after"})
         # (this one has a harness of its own, which doesn't know --ignored)
         same = stand_in("same", '[ "$1" != --list ] || echo "t::a: test"')
         s, o = outcome([dict(same, name=large["name"]), ok])
@@ -1002,6 +1060,8 @@ if __name__ == "__main__":
         build(sys.argv[2:])
     elif sys.argv[1:2] == ["run"]:
         run(sys.argv[2:])
+    elif sys.argv[1:2] == ["needs"]:
+        needs(sys.argv[2:])
     elif sys.argv[1:2] == ["account"]:
         add_up(sys.argv[2:])
     else:

@@ -3,11 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Hands the test programs that one machine built to others, which then test without building.
 
-    handed.py pack ROOT FILE           packs what par_tests.py built in ROOT, devloop.sh's directory, and all that the tests start
+    handed.py pack ROOT FILE           packs what par_tests.py built in ROOT, devloop.sh's directory, and all that the tests start.
+                                       Of the test programs only those whose paths it reads, one a line (par_tests.py needs)
     handed.py take ROOT FILE SHA256    unpacks it in ROOT
 
 A machine that takes FILE runs these programs in place of its own build. So it fails, and tests nothing, unless FILE has the
-SHA-256 that the builder told, and its programs are of the commit that is checked out here, with nothing changed. They hold
+SHA-256 that the builder told, and its programs are of the commit that is checked out here, with nothing changed. FILE has the
+list of all test programs, but only those of one share, and that run fails if one of its own isn't there. They hold
 absolute paths too, so ROOT and the checkout have to lie where the builder had them. Nor may ROOT hold programs already.
 
 Exit status: 0, done. 2, there is nothing to test with, and the last line says why.
@@ -45,11 +47,18 @@ def about(root, tree):
     return {"commit": git(tree, "rev-parse", "HEAD"), "tree": str(tree), "root": str(root)}
 
 
-def programs_of(root):
-    """The paths of the test programs, each of which has to be there."""
-    programs = [pathlib.Path(p["program"]) for p in json.loads((root / LIST).read_text())]
+def listed(root):
+    """The paths of all test programs that were built."""
+    return {pathlib.Path(p["program"]) for p in json.loads((root / LIST).read_text())}
+
+
+def programs_of(root, needed):
+    """The same of the needed ones, each of which has to be there."""
+    programs = sorted({pathlib.Path(p) for p in needed})
     if not programs:
-        stop(f"{root / LIST} names no program")
+        stop("nobody said which programs are needed")
+    if others := sorted(set(programs) - listed(root)):
+        stop(f"{root / LIST} doesn't name {others[0]}")
     for program in programs:
         if not program.is_relative_to(root) or not os.access(program, os.X_OK) or not program.is_file():
             stop(f"{program} is no program in {root}")
@@ -75,12 +84,12 @@ def pipe(first, second, words=""):
         stop(f"{first[0]} ended with status {one.returncode}, and {second[0]} with {two.returncode}")
 
 
-def pack(root, file, tree=TREE):
-    programs = programs_of(root)
-    (root / ABOUT).write_text(json.dumps(about(root, tree)))
+def pack(root, file, needed, tree=TREE):
+    programs = programs_of(root, needed)
+    (root / ABOUT).write_text(json.dumps(about(root, tree) | {"programs": [str(p) for p in programs]}))
     # Tests also start antt's own programs, and write below cargo's `tmp`. Cargo names all of them by absolute paths.
     found = [p for top in BUILT for p in (root / top).rglob("*") if p.is_file() and not p.is_symlink() and os.access(p, os.X_OK)]
-    found = {p for p in found if not p.name.startswith(("build-script-", "build_script_"))} | {*programs}
+    found = {p for p in found if not p.name.startswith(("build-script-", "build_script_"))} - listed(root) | {*programs}
     found |= {root / top / "tmp" for top in BUILT if (root / top / "tmp").is_dir()}
     names = [LIST, ABOUT, *sorted(str(p.relative_to(root)) for p in found)]
     # The programs are much alike, so zstd looks back far. A file that is half written has another name.
@@ -105,16 +114,18 @@ def take(root, file, told, tree=TREE):
         stop(f"{file} has the SHA-256 {found}, and the builder told '{told}'")
     root.mkdir(parents=True, exist_ok=True)
     pipe(["zstd", "-dcq", "--long=27", str(file)], ["tar", "-C", str(root), "-xf", "-"])
-    if (whose := json.loads((root / ABOUT).read_text())) != here:
+    whose = json.loads((root / ABOUT).read_text())
+    needed = whose.pop("programs", [])
+    if whose != here:
         stop(f"these programs are of {whose}, and this is {here}")
-    print(f"   {len(programs_of(root))} test programs of {here['commit']} taken, SHA-256 {told}")
+    print(f"   {len(programs_of(root, needed))} test programs of {here['commit']} taken, SHA-256 {told}")
 
 
 def main(argv):
     if len(argv) not in (3, 4) or argv[0] != ("pack" if len(argv) == 3 else "take"):
         stop("usage: handed.py pack ROOT FILE, or handed.py take ROOT FILE SHA256")
     root, file = (pathlib.Path(os.path.abspath(it)) for it in argv[1:3])
-    pack(root, file) if argv[0] == "pack" else take(root, file, argv[3])
+    pack(root, file, sys.stdin.read().splitlines()) if argv[0] == "pack" else take(root, file, argv[3])
 
 
 if __name__ == "__main__":
