@@ -711,6 +711,29 @@ class TargetProofs(unittest.TestCase):
         for upload, names in leaves.items():
             for name in names:
                 self.assertIn(name, library.STOPS, upload)
+        # The notices of parts that looked before stay for 14 days, and a branch with the older workflow can still leave one.
+        self.assertLessEqual({9, 11, 12}, {*library.COMPILER_PARTS})
+
+    def test_each_comparison_that_fails_uploads_its_notice(self):
+        """A later run and a second attempt know of a disagreement only by these uploads."""
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        compared = "steps.compared.outcome == 'failure'"
+        final = "(steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure')"
+        for name, file, when in (
+            ("disagreement-x86_64-compiler-${{ matrix.part }}", "disagreement-x86_64-compiler", compared),
+            (
+                "disagreement-${{ matrix.target }}-${{ matrix.loads }}",
+                "disagreement-${{ matrix.target }}-${{ matrix.loads }}",
+                compared,
+            ),
+            (library.STOP, library.STOP, final),
+        ):
+            with self.subTest(name=name):
+                [step] = [it for it in workflow.split("\n      - ") if f"\n          name: {name}\n" in it]
+                self.assertEqual(re.findall(r"\n        if: (.*)", step), [f"${{{{ failure() && {when} }}}}"])
+                self.assertEqual(re.findall(r"\n          path: (.*)", step), [f"{file}.txt"])
+                self.assertIn("\n          retention-days: 14\n", step)
+                self.assertNotIn("continue-on-error", step)
 
     def test_only_the_cross_proof_jobs_can_consume_target_archives(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
