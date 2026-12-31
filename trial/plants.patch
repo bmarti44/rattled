@@ -1,0 +1,130 @@
+--- a/rattle/compiler/cli/rattle/src/build/incremental.rt
++++ b/rattle/compiler/cli/rattle/src/build/incremental.rt
+@@ -17,9 +17,9 @@
+ use super::executable::Executable;
+ use super::kept::Kept;
+ use super::round::{self, Bases};
+-use super::saving::Saver;
++use super::saving::{AT_ONCE, Saver};
+ use super::specialized::Export;
+-use super::turns::Turns;
++use super::turns::{NEVER_OVER, Turns};
+ use super::waiting::{Reply, milliseconds, pause_after, rest, wait_for_line};
+ use super::watched::{Found, Watch};
+ use crate::memory::Memory;
+@@ -31,12 +31,19 @@
+ use limits::{MEMORY_PAUSE_MILLISECONDS, WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS, WORKER_STACK_BYTES};
+ use object::Object;
+ use pool::Pool;
++use std::fs;
+ use std::io;
+ use std::sync::{Arc, Mutex};
+ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+ use std::thread::{self, Builder};
+ use std::time::Duration;
+ 
++// PLANTED FAULTS: a build with a mistake is saved too, and the session repeats what a process has said.
++static SAVES_MISTAKES: AtomicBool = AtomicBool::new(false);
++static REPEATS: AtomicBool = AtomicBool::new(false);
++// PLANTED FAULT: the first compile of everything never ends.
++static NEVER_DONE: AtomicBool = AtomicBool::new(false);
++
+ /// `reason` is why this program can't have a cache on the disk, if it can't.
+ #[never_panics]
+ #[unconfined]
+@@ -47,6 +54,11 @@
+     memory: &Memory,
+     reason: Option<String>,
+ ) -> Result<(), String> {
++    NEVER_OVER.store(fs::metadata("plant-never_over").is_ok(), Relaxed);
++    AT_ONCE.store(fs::metadata("plant-at_once").is_ok(), Relaxed);
++    SAVES_MISTAKES.store(fs::metadata("plant-saves_mistakes").is_ok(), Relaxed);
++    NEVER_DONE.store(fs::metadata("plant-never_done").is_ok(), Relaxed);
++    REPEATS.store(fs::metadata("plant-repeats").is_ok(), Relaxed);
+     // The compiler's own file may be another one later.
+     let starter = Starter::new(arguments).map(|it| Arc::new(it));
+     let mut build = Build {
+@@ -235,6 +247,7 @@
+             if !memory.is_over() && super::stream_in(arguments, listed).is_none() {
+                 let _ = self.objects(arguments, listed, pool, memory);
+             }
++            while NEVER_DONE.load(Relaxed) {}
+             self.turns.end();
+             // The reader can be waiting indefinitely for the next line. A measurement of the last step may
+             // still be on its way. Wake on the line itself, or in time to see the next measurement.
+@@ -340,7 +353,7 @@
+             };
+             let reply = self.reply_to(arguments, outcome);
+             let is_said = match answered.take() {
+-                Some(mut session) => session.has_said(&reply),
++                Some(mut session) => session.has_said(&reply) && !REPEATS.load(Relaxed),
+                 None => false,
+             };
+             match self.answer_and_wait(&reply, is_said, arguments, listed, pool, memory) {
+@@ -366,7 +379,7 @@
+     ) -> io::Result<Next> {
+         if !is_said {
+             reply.print(arguments)?;
+-            if reply.is_built {
++            if reply.is_built || SAVES_MISTAKES.load(Relaxed) {
+                 self.saver.note_build();
+             }
+         }
+--- a/rattle/compiler/cli/rattle/src/build/saving.rt
++++ b/rattle/compiler/cli/rattle/src/build/saving.rt
+@@ -15,6 +15,7 @@
+ use std::io::{ErrorKind, Read};
+ use std::process::{Child, ExitStatus, Stdio};
+ use std::sync::{Arc, Mutex};
++use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+ use std::thread::{self, Builder};
+ use std::time::{Duration, Instant};
+ 
+@@ -42,6 +43,9 @@
+     said: Vec<String>,
+ }
+ 
++// PLANTED FAULT: a save begins at once.
++pub static AT_ONCE: AtomicBool = AtomicBool::new(false);
++
+ impl Saver {
+     /// `reason` is why this session can't have a cache, if it can't. It says so if it was asked for one.
+     #[never_panics]
+@@ -114,7 +118,7 @@
+             self.look_after();
+         } else if let Some(built) = self.built
+             && let Ok(now) = Instant::try_now()
+-            && now.saturating_duration_since(built) >= Duration::from_millis(SAVE_PAUSE_MILLISECONDS)
++            && (AT_ONCE.load(Relaxed) || now.saturating_duration_since(built) >= Duration::from_millis(SAVE_PAUSE_MILLISECONDS))
+         {
+             self.start();
+         }
+--- a/rattle/compiler/cli/rattle/src/build/turns.rt
++++ b/rattle/compiler/cli/rattle/src/build/turns.rt
+@@ -5,7 +5,11 @@
+ //! `apart`). So at any time one of them writes the program, and an edit has the processors almost to itself.
+ 
+ use std::sync::{Arc, Mutex, MutexGuard};
++use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+ 
++// PLANTED FAULT: processes go on answering although the session has compiled everything.
++pub static NEVER_OVER: AtomicBool = AtomicBool::new(false);
++
+ #[derive(Clone, Drop)]
+ pub struct Turns {
+     /// A process has this lock as long as it works. The value says whether the session has compiled everything. From then
+@@ -31,12 +35,12 @@
+     #[never_panics]
+     pub fn begin(&self) -> Option<MutexGuard<'_, bool>> {
+         let are_over = self.are_over.lock();
+-        if *are_over { None } else { Some(are_over) }
++        if *are_over && !NEVER_OVER.load(Relaxed) { None } else { Some(are_over) }
+     }
+ 
+     #[never_panics]
+     pub fn are_over(&self) -> bool {
+-        *self.are_over.lock()
++        *self.are_over.lock() && !NEVER_OVER.load(Relaxed)
+     }
+ 
+     /// Waits for the process that works, if one does, and lets no other one begin.
