@@ -28,7 +28,7 @@ no test of this workspace reads one when it runs; what env!() reads was fixed wh
 A failed program is told in cargo's words too: 'error: test failed, to rerun pass ...'.
 Otherwise than under cargo: every program runs, also after one has failed, and the failed ones are named
 together at the end. A program's output is printed when it ends, so the order differs from run to run. The
-programs named in slow-first.txt, beside this file, start first, in that order. That list only orders the work.
+programs named in slow-first.txt, beside this file, start first, the longest before the others. That list only orders the work.
 If it is out of date the run takes longer and says so; nothing is skipped.
 Unless told, 16 run at a time, or fewer on a small machine: half as many as it has processors or GiB of free memory.
 An assertion that bounds a time or needs free memory may say '[needs a calm machine]' in its message. If a program fails in
@@ -216,10 +216,10 @@ def build(argv):
 
 
 def slow_first():
-    """The name and the seconds of each program in the file, in its order."""
+    """The name of each program in the file, with its processor seconds and how many processors it can keep busy."""
     return [
-        (name, seconds)
-        for seconds, name in starts.table(HERE / "slow-first.txt", 2)[""]
+        (name, (seconds, threads))
+        for seconds, threads, name in starts.table(HERE / "slow-first.txt", 3)[""]
     ]
 
 
