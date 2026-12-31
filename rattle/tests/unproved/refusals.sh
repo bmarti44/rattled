@@ -80,6 +80,12 @@ done
 refuses 'takes `--keeps-proofs`' verdict --keeps-proofs
 refuses 'takes `--keeps-proofs`' interface --keeps-proofs app.rt
 refuses 'takes `--keeps-proofs`' theorem --trial --keeps-proofs app.rt
+refuses '`--no-module-files` takes no value' theorem --no-module-files=yes app.rt
+for step in verdict 'interface app.rt' 'contracts app.rt' 'typing app.theorem' 'theorem --trial app.rt' \
+    'theorem --incremental app.rt' 'theorem --keeps-proofs app.rt' 'theorem --incremental --holds-library app.rt'; do
+    # shellcheck disable=SC2086 # each is a step and its words
+    refuses 'takes `--no-module-files`, and not with `--trial`, `--incremental` or `--keeps-proofs`' $step --no-module-files
+done
 refuses 'takes `--disk-cache`' verdict --disk-cache=on
 refuses 'takes `--disk-cache`' interface --disk-cache=auto app.rt
 refuses 'takes `auto`, `on` or `off`' build --unproved --disk-cache=yes "core=$core" app=app.rt,core
