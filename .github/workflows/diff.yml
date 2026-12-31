@@ -1,13 +1,12 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
+# A trial: do two machines compile AnTT's test programs, and what its gate's checks build, to the same bytes? And in another folder?
+# Which files does the compiler open? How large is what would be kept, and how long does it take to fetch? The gate's own jobs run
+# here, with trial/rustc in place of the compiler, which only notes each call. Different bytes don't make it red, a missing answer does.
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -16,37 +15,146 @@ defaults:
   run:
     shell: bash
 
+env:
+  FMT_CHECK: 1
+
 jobs:
-  diff:
+  compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [programs, checks]
+        machine: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      PART: ${{ matrix.part }}
+      MACHINE: ${{ matrix.machine }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: tools/ci/make-room 40
+      - name: Compile as the gate does
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
+          (cd antt && rustup toolchain install)
+          mkdir -p "$RUNNER_TEMP"/{calls,out}
+          export TRIAL_CALLS=$RUNNER_TEMP/calls RUSTC_WRAPPER=$PWD/trial/rustc
+          if [ "$PART" = programs ]; then
+            tools/ci/measure.py programs antt/devloop.sh --job=programs --handed="$RUNNER_TEMP/programs.tar.zst"
+          else
+            tools/ci/measure.py checks-2 antt/devloop.sh --job=checks-2
+            tools/ci/measure.py checks-1 antt/devloop.sh --job=checks-1
+          fi
+      # The first machine also packs them, since only one has to.
+      - name: List what each call wrote
+        if: ${{ !cancelled() }}
+        run: |
+          pack=()
+          [ "$MACHINE" != 1 ] || pack=(--pack "$RUNNER_TEMP/packed")
+          python3 trial/outputs.py "$RUNNER_TEMP/calls" "$RUNNER_TEMP/out/calls.json" "${pack[@]}"
+          df -h /
+      # The name of the other folder is as long, so that nothing in a file moves. Here strace notes each file that a call opens.
+      - name: Compile again in another folder
+        if: ${{ !cancelled() && matrix.part == 'programs' && matrix.machine == 2 }}
+        run: |
+          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
+          sudo apt-get install -y -q strace | tail -1
+          first=$(echo ~/.cache/antt-devloop/*) here=$PWD there=$(dirname "$PWD")/another
+          rm -rf "$RUNNER_TEMP/programs.tar.zst" "$first"
+          cp -a "$here" "$there"
+          mkdir "$RUNNER_TEMP/other-calls"
+          cd "$there"
+          TRIAL_TRACE=1 TRIAL_CALLS=$RUNNER_TEMP/other-calls RUSTC_WRAPPER=$here/trial/rustc \
+            tools/ci/measure.py other antt/devloop.sh --job=programs --handed="$RUNNER_TEMP/programs.tar.zst"
+          second=$(echo ~/.cache/antt-devloop/*)
+          python3 "$here/trial/outputs.py" "$RUNNER_TEMP/other-calls" "$RUNNER_TEMP/out/other.json" \
+            --as "$there=$here" --as "$(basename "$second")=$(basename "$first")"
+          jq -n --arg a "$there" --arg b "$here" --arg c "$(basename "$second")" --arg d "$(basename "$first")" '[[$a, $b], [$c, $d]]' \
+            > "$RUNNER_TEMP/out/pairs.json"
+      - name: Say which files the compiler opened
+        if: ${{ !cancelled() && matrix.part == 'programs' && matrix.machine == 2 }}
+        working-directory: antt
+        run: |
+          tar -C "$RUNNER_TEMP" -cf - other-calls | zstd -q -T0 -o "$RUNNER_TEMP/out/traces.tar.zst"
+          python3 ../trial/opened.py "$RUNNER_TEMP/other-calls" | tee "$RUNNER_TEMP/out/opened.txt"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
         with:
-          name: difference
-          path: difference
+          name: list-${{ matrix.part }}-${{ matrix.machine }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.part == 'programs' && matrix.machine == 1 }}
+        with:
+          name: kept-each
+          path: ${{ runner.temp }}/packed/calls
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.part == 'programs' && matrix.machine == 1 }}
+        with:
+          name: kept-all
+          path: ${{ runner.temp }}/packed/all.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  compare:
+    needs: compile
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: list-*
+          path: ${{ runner.temp }}/lists
+      - run: |
+          cd "$RUNNER_TEMP/lists"
+          for it in list-*; do mv "$it" "${it#list-}"; done
+          python3 "$GITHUB_WORKSPACE/trial/compare.py" .
+
+  # Three machines, since in trial 452 the same archive took one of them 28 seconds and another 227.
+  fetch:
+    needs: compile
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: echo "BEGAN=$EPOCHSECONDS" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kept-each
+          path: ${{ runner.temp }}/each
+      - name: Unpack each call's files
+        run: |
+          fetched=$EPOCHSECONDS
+          # shellcheck disable=SC2016 # the inner shell expands it
+          find "$RUNNER_TEMP/each" -name '*.tar.zst' -print0 | xargs -0 -P 4 -I {} sh -c 'zstd -dcq "$1" | tar -xPf -' _ {}
+          echo "one archive for each call: fetched in $((fetched - BEGAN)) s, unpacked in $((EPOCHSECONDS - fetched)) s," \
+            "$(du -sh "$RUNNER_TEMP/each" | cut -f1) packed, $(du -sh ~/.cache/antt-devloop | cut -f1) unpacked" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(find ~/.cache/antt-devloop -type f | wc -l)" -gt 500
+          rm -rf ~/.cache/antt-devloop "$RUNNER_TEMP/each"
+          echo "BEGAN=$EPOCHSECONDS" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kept-all
+          path: ${{ runner.temp }}/all
+      - name: Unpack the one archive
+        run: |
+          fetched=$EPOCHSECONDS
+          zstd -dcq --long=27 "$RUNNER_TEMP/all/all.tar.zst" | tar -xPf -
+          echo "one archive for all: fetched in $((fetched - BEGAN)) s, unpacked in $((EPOCHSECONDS - fetched)) s," \
+            "$(du -sh "$RUNNER_TEMP/all" | cut -f1) packed" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(find ~/.cache/antt-devloop -type f | wc -l)" -gt 500
