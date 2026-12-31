@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -688,11 +689,28 @@ class TargetProofs(unittest.TestCase):
         self.assertNotIn("continue-on-error", comparing)
         self.assertIn("name: disagreement-x86_64-compiler-${{ matrix.part }}", comparing)
         self.assertIn("path: disagreement-x86_64-compiler.txt", comparing)
-        self.assertEqual(library.COMPILER_PARTS, (1, 2, 3, 9, 11, 12))
-        for part in library.COMPILER_PARTS:
-            self.assertIn(f"disagreement-x86_64-compiler-{part}", library.STOPS)
         self.assertIn("matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name", keeping)
         self.assertIn("path: rattle/build/target-proofs/*.tar", keeping)
+
+    def test_a_lookup_reads_each_notice_that_a_job_can_leave(self):
+        """The parts and builds come from the workflow, so one that begins to take proofs can't be forgotten in the list."""
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        lookup = workflow.split("id: theorems\n", 1)[1].split("      - name:", 1)[0]
+        [parts] = re.findall(r"contains\(fromJSON\('(\[[0-9,]+\])'\), matrix\.part\)", lookup)
+        builds = re.findall(r"          - target: (\S+)\n            loads: (\S+)\n", workflow.split("\n  arm64:\n", 1)[1])
+        self.assertEqual(len(builds), 4)
+        leaves = {
+            "library-disagreement": ["library-disagreement"],
+            "disagreement-x86_64-compiler-${{ matrix.part }}": [
+                f"disagreement-x86_64-compiler-{part}" for part in json.loads(parts)
+            ],
+            "disagreement-${{ matrix.target }}-${{ matrix.loads }}": [f"disagreement-{target}-{loads}" for target, loads in builds],
+        }
+        uploads = re.findall(r"uses: actions/upload-artifact@.*\n        with:\n          name: (.*disagreement.*)\n", workflow)
+        self.assertEqual(sorted(uploads), sorted(leaves))
+        for upload, names in leaves.items():
+            for name in names:
+                self.assertIn(name, library.STOPS, upload)
 
     def test_only_the_cross_proof_jobs_can_consume_target_archives(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()

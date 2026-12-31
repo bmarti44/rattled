@@ -28,7 +28,9 @@ RATTLE = kept_proofs.RATTLE
 FOLDER = "build/shared-library"
 STOP = "library-disagreement"
 # Keep reading the original notice as well as the one from each part. Two parts can disagree in the same run.
-COMPILER_PARTS = (1, 2, 3, 9, 11, 12)
+# In tests.yml, parts 1, 2, 3 and 13 look for earlier compiler theorems. Before, 9, 11 and 12 did too. A notice lives for 14
+# days, so those three can go 14 days after the last run of a branch with the older workflow.
+COMPILER_PARTS = (1, 2, 3, 9, 11, 12, 13)
 STOPS = [STOP, "disagreement-x86_64-compiler", *(f"disagreement-x86_64-compiler-{part}" for part in COMPILER_PARTS)] + [
     f"disagreement-aarch64-{system}-{loads}" for system in ("linux", "macos") for loads in ("plain", "ordered")
 ]
