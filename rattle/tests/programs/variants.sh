@@ -5,7 +5,7 @@
 # limits, `dyn`s whose impls disagree, the variants of `digits`, and what ARM64 refuses. All programs that there are
 # get checked, share the library's outputs, and more of them run at once on a large machine. For ARM64 most verdicts make MIR.
 # The build has checked the logic and the sliced library. Each edit has a copy of its own. An edited crate of the library
-# is proved with the build's own options, so that only what the edit touches is checked again.
+# is proved with the build's own options, so that only what the edit touches is checked again. The log says what each step took.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -128,10 +128,28 @@ antt_files() {
 
 # step STEP FOLDER ARGUMENT...
 step() {
-    local output=$out/${2##*/}.$1
+    local output=$out/${2##*/}.$1 status=0 TIMEFORMAT=$'elapsed=%3R\tuser=%3U\tsystem=%3S'
     [[ ! -L $output ]] || own "$output" || return
-    "$RATTLE" $1 --library-crates $standard \
-        --crate-name ${2##*/} --threads 8 --output "$output" ${unproved[$2]:-} "${@:3}"
+
+    touch "$work/step"
+    {
+        time "$RATTLE" $1 --library-crates $standard --crate-name ${2##*/} --threads 8 --output "$output" \
+            ${unproved[$2]:-} "${@:3}" 2>&3 3>&- || status=$?
+    } 3>&2 2> "$work/time"
+    note_step $2 $1 $status "$output.cache"
+    return $status
+}
+
+# note_step CRATE STEP STATUS CACHE: writes down what the step took. Of what antt checked for it, `made` counts the modules
+# whose file this step wrote, and `kept` those whose file it left as it was.
+note_step() {
+    local made=0 kept=0
+    if [[ -d $4 ]]; then
+        made=$(find "$4" -path "$4/records" -prune -o -name '*.oantt' -newer "$work/step" -print | wc -l)
+        kept=$(find "$4" -path "$4/records" -prune -o -name '*.oantt' ! -newer "$work/step" -print | wc -l)
+    fi
+    printf 'variants-time-v1\tstep\tprogram=%s\tcrate=%s\tstep=%s\tstatus=%s\t%s\tmade=%s\tkept=%s\n' \
+        "$program" $1 $2 $3 "$(< "$work/time")" $made $kept >> "$work/times"
 }
 
 # own OUTPUT: a step that makes one of the library's outputs again gets a place of its own for it, with a copy of what
@@ -1288,6 +1306,13 @@ if grep -rh '#\[system_call' "$here/core/src" | grep -v '"report"'; then
     exit 1
 fi
 
+# note_program: writes down what the whole program took, also if it fails.
+note_program() {
+    local status=1
+    [[ ! -e $work/passed ]] || status=0
+    printf 'variants-time-v1\tprogram\tprogram=%s\tstatus=%s\telapsed=%s\n' $program $status $((SECONDS - began)) >> "$work/times"
+}
+
 # Each program gets its own copy, so that several are checked at once and one failure hides no other's. The library's
 # outputs are gigabytes, so all read the same ones through links. Before writing, step replaces a link with a private copy.
 in_copy() {
@@ -1297,9 +1322,10 @@ in_copy() {
     work=$work/$1
     here=$work/programs
     out=$work/out
-    trap 'rm -rf "$out"' EXIT # What a program adds can be large too.
+    program=$1
+    began=$SECONDS
+    trap 'note_program; rm -rf "$out"' EXIT # What a program adds can be large too.
 
-    local began=$SECONDS
     "check_$1"
     echo "$1 took $((SECONDS - began)) seconds"
     touch "$work/passed"
@@ -1348,6 +1374,10 @@ for program in $programs; do
 done
 wait
 
+# These come first, since a report of a failure shows the end.
+for program in $programs; do
+    cat "$work/$program/times" || true
+done
 status=0
 for program in $programs; do
     cat "$work/$program.log"
