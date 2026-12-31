@@ -1610,6 +1610,8 @@ impl Elaborating {
 
 #[cfg(test)]
 thread_local! {
+    /// For tests: how many groups were copied on this thread for what a look-up goes by ([`Handed::Lent`]).
+    pub(crate) static COPIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// For tests: after each group that was kept on this thread, how many were then waiting.
     pub(crate) static KEPT_AT_ONCE: std::cell::RefCell<Vec<usize>> =
         const { std::cell::RefCell::new(Vec::new()) };

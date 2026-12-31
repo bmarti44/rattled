@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: groups that a plug-in gives away fare as those that it lends.
 
 //! The incremental oracle's edits, made under a plug-in that FILLS the fixture's modules.
 //!
@@ -151,7 +152,10 @@ impl Admit for Filler<'_, '_, '_, '_> {
         let built = built.of_any_table();
         let out = match (&group.kind, AHEAD.get()) {
             (ScopedKind::Function { .. }, but @ 1..) if !group.ast.len().is_multiple_of(but) => {
-                self.m.submit_ahead(self.lent, &built)
+                match GIVES.get() {
+                    true => self.m.give_ahead(self.lent, built),
+                    false => self.m.submit_ahead(self.lent, &built),
+                }
             }
             _ => {
                 let out = self.m.submit(self.lent, &built);
@@ -935,12 +939,18 @@ pub(super) fn installed(c: &LibraryChecked) -> usize {
         .count()
 }
 
-/// Groups that are submitted ahead fare as those whose verdicts the plug-in waits for: all of them ahead, or every second; on this thread alone, or with helpers.
+/// Groups that are submitted ahead fare as those whose verdicts the plug-in waits for: all of them ahead, or every second; on this thread alone, or with helpers;
+/// lent, or given away. What a look-up goes by is written into a group that is given away, and into a copy of one that is lent: `M` has all of that. A clause passes over a `⦃c⦄`, a
+/// `where` block has an instance of its own, and a definition is refused.
 #[test]
 fn groups_that_are_submitted_ahead_fare_as_those_that_are_waited_for() {
     let base = "pub data N : Type 0 where\n  z : N\n  s : N → N\n\nunfoldable pub up : N → N\nup z = z\nup (s n) = s (up n)\n";
     let a = "from incr.Base use N, up\n\nunfoldable pub twice : N → N\ntwice q = up (up q)\n";
-    let m = "from incr.Base use N, z, s, up\nfrom incr.A use twice\n\nhelped : (q : N) → Id N (twice q) q\nhelped q = refl\n\nv : N\nv = up z\n\ncites : (q : N) → Id N (twice q) q\ncites q = go\n  where\n    go : Id N (twice q) q\n    go = helped q\n\nf : N\nf = z z\n\nabbrev f-again : N\nf-again = z\n\nopens : Id N v z\nunfolding v up\nopens = refl\n\nlast : N\nlast = s v\n";
+    let m = "from incr.Base use N, z, s, up\nfrom incr.A use twice\n\nhelped : (q : N) → Id N (twice q) q\nhelped q = refl\n\nv : N\nv = up z\n\ncites : (q : N) → Id N (twice q) q\ncites q = go\n  where\n    go : Id N (twice q) q\n    go = helped q\n\nf : N\nf = z z\n\nabbrev f-again : N\nf-again = z\n\nopens : Id N v z\nunfolding v up\nopens = refl\n\nlast : N\nlast = s v\n\n\
+        record Tagged (A : Type 0) : Type 0 where\n  tag : N\n\nabbrev tag : (A : Type 0) ⦃c : Tagged A⦄ → N\ntag A ⦃c⦄ = c.tag\n\n\
+        instance abbrev of_n : Tagged N\nof_n = record { tag = v }\n\npasses : (A : Type 0) ⦃c : Tagged A⦄ → N\npasses A = s (tag A)\n\n\
+        looks : Id N (tag N) v\nlooks = refl\n\nbelow : N → N\nbelow z = tag N\nbelow (s q) = go\n  where\n    instance of_u : Tagged N\n    of_u = of_n\n    go : N\n    go = tag N\n\n\
+        lacks : N\nlacks = tag (Type 0)\n";
     super::with_large_stack(move |stack| {
         let root = std::env::temp_dir().join(format!("antt-ahead-{}", std::process::id()));
         let (src, cache) = (root.join("src"), root.join("cache"));
@@ -970,8 +980,9 @@ fn groups_that_are_submitted_ahead_fare_as_those_that_are_waited_for() {
             };
             paths.map(serve).into()
         };
+        let copies = std::cell::Cell::new(0);
         // (cold, and then with the modules below in the cache, from which items come by need)
-        let told = |ahead: usize, helpers: usize, allow_holes: bool| {
+        let told = |ahead: usize, helpers: usize, gives: bool, allow_holes: bool| {
             let _ = std::fs::remove_dir_all(&cache);
             ["", "-- edited\n"].map(|more| {
                 let _ = std::fs::remove_dir_all(cache.join("records"));
@@ -979,10 +990,14 @@ fn groups_that_are_submitted_ahead_fare_as_those_that_are_waited_for() {
                     session_over(&tree(more), AtTickets::One, Some(&cache), false, stack);
                 opts.allow_holes = allow_holes;
                 AHEAD.set(ahead);
+                GIVES.set(gives);
+                crate::session::COPIED.set(0);
                 crate::session::ahead::HELPERS.set(Some(helpers));
                 let c = check_modules(&roots, &mut resolve, opts).expect("the session opens");
                 crate::session::ahead::HELPERS.set(None);
                 AHEAD.set(0);
+                GIVES.set(false);
+                copies.set(copies.get() + crate::session::COPIED.get());
                 let each = |d: &crate::session::DeclReport| {
                     let steps = (d.steps.elaboration, d.steps.kernel);
                     format!(
@@ -996,21 +1011,55 @@ fn groups_that_are_submitted_ahead_fare_as_those_that_are_waited_for() {
             })
         };
         for allow_holes in [false, true] {
-            let waited = told(0, 0, allow_holes);
+            let waited = told(0, 0, false, allow_holes);
+            let copied = copies.take();
+            assert!(copied > 0);
             assert_eq!(ASKED_TOO_EARLY.take(), 0);
-            for (ahead, helpers) in [(usize::MAX, 0), (usize::MAX, 3), (2, 1)] {
-                let there = told(ahead, helpers, allow_holes);
+            for (ahead, helpers, gives) in [
+                (usize::MAX, 0, false),
+                (usize::MAX, 3, false),
+                (2, 1, false),
+                (usize::MAX, 0, true),
+                (usize::MAX, 3, true),
+                (2, 1, true),
+            ] {
+                let there = told(ahead, helpers, gives, allow_holes);
                 for (a, b) in waited.iter().zip(&there) {
                     assert_eq!(
                         (&a.0, &a.1),
                         (&b.0, &b.1),
-                        "{ahead} {helpers} {allow_holes}"
+                        "{ahead} {helpers} {gives} {allow_holes}"
                     );
-                    assert!(a == b, "other files: {ahead} {helpers} {allow_holes}");
+                    let files = (&a.2, &a.3) == (&b.2, &b.3);
+                    assert!(
+                        files,
+                        "other files: {ahead} {helpers} {gives} {allow_holes}"
+                    );
                 }
+                assert_eq!(copies.take() < copied, gives);
                 assert!(ASKED_TOO_EARLY.take() > 0 || ahead == 2);
             }
         }
+        // A print shows each group as the plug-in made it, so without what admission writes into a group.
+        let printed = |gives: bool| {
+            let (mut resolve, _, opts) =
+                session_over(&tree(""), AtTickets::One, None, false, stack);
+            AHEAD.set(usize::MAX);
+            GIVES.set(gives);
+            let of = format!("{ROOT}.M");
+            let told = print_modules(&[of], &mut resolve, opts).expect("it opens");
+            AHEAD.set(0);
+            GIVES.set(false);
+            assert!(
+                told.prints[0].1.text.contains("passes A = s (tag A)"),
+                "{:#?}",
+                told.prints
+            );
+            (told.prints, said(&told.checked))
+        };
+        let (lent, given) = (printed(false), printed(true));
+        assert!(lent.0 == given.0, "{:#?}\n{:#?}", lent.0, given.0);
+        assert_eq!(lent.1, given.1);
         let _ = std::fs::remove_dir_all(&root);
     })
 }
@@ -1018,6 +1067,8 @@ fn groups_that_are_submitted_ahead_fare_as_those_that_are_waited_for() {
 thread_local! {
     /// Functions are submitted ahead, but for one in so many; 0: none is.
     static AHEAD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Whether those are given away ([`Filling::give_ahead`]).
+    static GIVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Of how many rows [`Filling::is_admitted`] would not tell before [`Filling::settle`].
     static ASKED_TOO_EARLY: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// [`Fills::first_handle`] in the checks that this thread runs from now on.
