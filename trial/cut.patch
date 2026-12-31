@@ -1,0 +1,28 @@
+--- a/rattle/compiler/antt/src/project.rt
++++ b/rattle/compiler/antt/src/project.rt
+@@ -665,6 +665,10 @@
+     {
+         let ahead = self.send_ahead(pool);
+         pool.dismiss_workers();
++        // Only in the trial: all that comes before antt's check is done, and nothing else is measured.
++        if threads > 0 {
++            stop_before_check();
++        }
+         let report = self.run(cache, threads, ahead)?;
+         Ok(Interface::from_bytes(facade::interface(&report).to_vec()))
+     }
+@@ -891,6 +895,14 @@
+     let mut locations = Locations::new(0);
+     let report = facade::misread(&raw_files(&mut locations, files));
+     errors_of(&report, &locations, &Locations::new(FIRST_LARGE_ID))
++}
++
++/// Says so itself, since a `panic!` says nothing in this crate, and gives the process a status of its own.
++#[never_panics]
++#[unconfined]
++fn stop_before_check() -> ! {
++    let _ = std::io::Write::write_all(&mut std::io::stderr(), b"the trial stops before the check of antt\n");
++    std::process::exit(86)
+ }
+ 
+ fn errors_of(report: &facade::Report, locations: &Locations, large: &Locations) -> Vec<Error>

@@ -1,0 +1,33 @@
+{
+  "written": "before the run",
+  "question": "Does table.patch shorten what comes before the AnTT check on a Linux runner with four processors?",
+  "sameness": "Trial 446 showed it, run 53026391964: all 25,106 files as in trial 441, the theorem steps of core and types equal between compilers, a wrong proof refused in the same words, all refusal tests passed, and at most 0.3 percent more memory in a whole step. That counts here since this job has to have the same base and to build 446's compiler B again, to the byte.",
+  "compilers": {
+    "B": "B of trial 446: the parent with mixed-o3, goals, stating and table.patch. It makes the inputs",
+    "cutA, cutB": "without and with table.patch, and with cut.patch: they stop right before the AnTT check. What they write is deleted at once"
+  },
+  "the_stop": [
+    "In trial 446 cut.patch used panic!, which prints nothing in a crate that is neither unconfined nor has checks (docs/REFERENCE.md, A panic aborts). So nothing in the log told it from another panic. Now the stop writes its own line and gives status 86.",
+    "First all three compilers prove a small crate. B has to go on where the others stop, and to begin its check between their last mark and the end of its own generating phase. Otherwise the job ends there.",
+    "Each run has to have the same marks, the line once and at the end, status 86, no word of AnTT's check, and no file."
+  ],
+  "time": [
+    "Each theorem has eight measured runs in the order A B B A A B B A. One run before all of them doesn't count.",
+    "Each neighbouring A and B are a pair. A difference is resolved if all four pairs agree and their mean is over three standard errors.",
+    "It is a gain if the processor time is less and resolved, and the elapsed time is less in the mean of the pairs with A first and of those with B first. It is a shorter run only if the elapsed time is resolved too.",
+    "It is a loss if either time is more and resolved.",
+    "table.patch stays if there is a gain in proof_terms or simplify and a loss in neither. If no gain shows, it is left out."
+  ],
+  "expected_percent": {
+    "proof_terms": [1, 5],
+    "simplify": [1, 7]
+  },
+  "why_these": "As in trial 446, but as shares of the measured time, since runners differ by 1.7 times: 1 to 5 of about 95 s and 1 to 6 of about 80 s on trial 441's EPYC 7763. On the Xeon 6975P-C of trial 446 that would be 0.6 to 3 s and 0.5 to 4 s. It is a weak estimate from an old profile.",
+  "most_without_explanation_percent": 10,
+  "memory_percent": 5,
+  "open": [
+    "The rule takes noise for a gain in about 3 percent of all cases, for each theorem. With the 1.2 processor seconds by which one run varied in trial 441, it finds a gain of 4 processor seconds in 89 percent (simulated).",
+    "It says nothing of other crates, of ARM64 or of a full run, and stating.patch isn't timed: both compilers have it.",
+    "The proofs of the changed crates come with the branch's own runs."
+  ]
+}
