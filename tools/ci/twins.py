@@ -14,9 +14,9 @@ programs with variants that those targets need. It fails if one isn't there, if 
 or if a step here wrote an executable for a program that Bazel doesn't list. So a part of a full run passes without a comparison
 only if it has no such program.
 
-The commit chooses the sample, so each run takes others. With SAMPLE, each program comes up once in 20 runs or more often. At
-least one program in a sample must distinguish two code generators. If a branch changes what decides which executable goes where,
-MODE below, its run compares all.
+The commit chooses the sample, so each run takes others. With SAMPLE, each program comes up once in 20 runs on average, and about a
+third of them not within 20. At least one program in a sample must distinguish two code generators, unless each has only one file
+here. If a branch changes what decides which executable goes where, MODE below, its run compares all.
 """
 
 import hashlib
