@@ -226,26 +226,33 @@ class Shares(unittest.TestCase):
         folder = ANTT / "tools/par-tests"
         with mock.patch.object(sys, "path", [str(folder), *sys.path]):
             run = runpy.run_path(str(folder / "par_tests.py"))["side_by_side"]
-        lock, busy, most, draw = threading.Lock(), 0, 0, random.Random(1)
+        lock, busy, most, running, draw = threading.Lock(), 0, 0, [0], random.Random(1)
 
         def work(start):
             nonlocal busy, most
             with lock:
                 busy += min(start["threads"], 8)
                 most = max(most, busy)
+                running.append(running[-1] + 1)
             time.sleep(start["seconds"])
             with lock:
+                running.append(running[-1] - 1)
                 busy -= min(start["threads"], 8)
             return start["name"]
 
         starts = [{"name": n, "threads": draw.choice([1, 2, 4, 8, 64]), "seconds": draw.random() / 100} for n in range(60)]
-        self.assertEqual(sorted(run(starts, 8, work)), list(range(60)))
+        self.assertEqual(sorted(run(starts, 8, 60, work)), list(range(60)))
         self.assertEqual((busy, most), (0, 8))
+        self.assertGreater(max(running), 3)
+        for limit in (1, 3):  # programs at a time, however many places are free
+            running[:] = [0]
+            self.assertEqual(sorted(run(starts, 8, limit, work)), list(range(60)))
+            self.assertEqual((busy, running[-1], max(running)), (0, 0, limit))
         # One that fits nowhere is an error. It once made the tool wait for nothing, over and over.
         with self.assertRaisesRegex(RuntimeError, "8 of 8 places are free, and nothing runs"):
-            list(run([{"threads": math.nan}], 8, work))
+            list(run([{"threads": math.nan}], 8, 60, work))
         with self.assertRaisesRegex(OSError, "no room"):
-            list(run(starts, 8, mock.Mock(side_effect=OSError("no room"))))
+            list(run(starts, 8, 60, mock.Mock(side_effect=OSError("no room"))))
 
     def test_the_lists_of_times_are_read(self):
         folder = ANTT / "tools/par-tests"
