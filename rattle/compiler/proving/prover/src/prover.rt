@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `describe`, `has_library` and `use_cache` are new.
+// Changed by the Rattled project: `describe`, `has_library`, `use_cache` and `leave_no_files` are new.
 
 //! What every step shares.
 
@@ -74,6 +74,7 @@ pub struct Prover {
     threads: usize,
     /// The standard library's crates.
     pub(crate) library: Vec<Name>,
+    leaves_no_files: bool,
 }
 
 impl Prover {
@@ -85,6 +86,7 @@ impl Prover {
             cache: String::from(cache),
             threads,
             library: Vec::new(),
+            leaves_no_files: false,
         }
     }
 
@@ -97,6 +99,13 @@ impl Prover {
     /// For a step that has a folder of its own.
     pub fn use_cache(&mut self, cache: &str) {
         self.cache = String::from(cache);
+    }
+
+    /// Has no check leave a file of what it checked. See [`Project::leave_no_files`]. A step can make several checks in its folder,
+    /// but none of a theorem step needs the files of another.
+    #[never_panics]
+    pub fn leave_no_files(&mut self) {
+        self.leaves_no_files = true;
     }
 
     /// Checks the logic into the cache, for the other steps to share.
@@ -142,6 +151,9 @@ impl Prover {
         project.number_greater_level_by(&types, "level_number_max");
         if let Some(checked) = &self.logic.checked {
             project.add_cache(checked);
+        }
+        if self.leaves_no_files {
+            project.leave_no_files();
         }
         project
     }

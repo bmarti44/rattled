@@ -38,6 +38,7 @@ mapfile -t folders < <(find -L . -type d -name '*.theorem.cache' -prune | sort)
 # The bytes of each crate's machine code have a module. It once had the same name in every crate.
 assembled=0
 for folder in "${folders[@]}"; do
+  [ ! -e "$folder/no-module-files" ] || { echo "the step that made $folder was told to leave no module files"; exit 1; }
   [ -n "$(find -L "$folder" -type f -name '*.oantt' -print -quit)" ] || {
     echo "no checked modules in $folder"
     exit 1

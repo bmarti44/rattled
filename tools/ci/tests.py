@@ -531,7 +531,7 @@ def main(part, parts, *words):
             command.append(shared())
     if mode in [f"--define=checked={kind}" for kind in kept_proofs.COMPARED]:
         command += kept_proofs.marking(RATTLE)
-    options += kept_proofs.timed()
+    options += kept_proofs.of_steps()
     command += options
     if os.environ.get("CHECKED_BY"):
         # A Bazel config can select another compiler or take proofs without saying which it took.

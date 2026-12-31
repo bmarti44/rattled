@@ -148,11 +148,12 @@ class Prove(Case):
         self.assertIn("This job will be red", self.said.getvalue())
 
     def test_its_steps_have_the_keys_of_the_tests_steps(self):
-        """Both commands of a part ask for the times, or a part would prove its share again."""
-        for asked in ("on", ""):
-            with mock.patch.dict(os.environ, PROOF_TIMES=asked):
+        """Both commands of a part ask for the times and for files alike, or a part would prove its share again."""
+        for asked, files in (("on", ""), ("", ""), ("", "needed")):
+            with mock.patch.dict(os.environ, PROOF_TIMES=asked, MODULE_FILES=files):
                 self.prove(0)
             self.assertEqual("--define=proof_times=on" in self.command, asked == "on")
+            self.assertEqual("--define=module_files=needed" in self.command, files == "needed")
             self.assertEqual(self.command[-2:], ["--output_groups=crate_theorem", CRATE])
 
     def test_a_crate_that_is_gone_is_left_out(self):
@@ -673,16 +674,18 @@ class Wiring(Case):
         """A setting of only one side gives a step another key. Then nobody finds it, and each part proves it again."""
         crates = f"--define=shared={','.join(sorted(label for group in REAL_TABLE() for label in group))}"
         marks = (self.rattle / kept_proofs.BEGUN).resolve()
-        for asked, more in (("on", ["--define=proof_times=on"]), ("", [])):
+        fewer = "--define=module_files=needed"
+        for asked, files, more in (("on", "needed", ["--define=proof_times=on", fewer]), ("", "needed", [fewer]), ("", "", [])):
             for part in range(1, 18):
-                with self.subTest(asked=asked, part=part), mock.patch.dict(os.environ, PROOF_TIMES=asked):
+                settings = mock.patch.dict(os.environ, PROOF_TIMES=asked, MODULE_FILES=files)
+                with self.subTest(asked=asked, files=files, part=part), settings:
                     share, tested = self.commands(part)
                     self.assertEqual(len(share), int(part not in shares.ALONE))
                     for command in (*share, tested):
-                        settings = {shares.MODE, crates, f"--define=begun={marks}", *more}
-                        self.assertEqual({it for it in command if "define" in it}, settings)
+                        defines = {shares.MODE, crates, f"--define=begun={marks}", *more}
+                        self.assertEqual({it for it in command if "define" in it}, defines)
                         self.assertIn(f"--sandbox_writable_path={marks}", command)
-        # The variable is the whole job's, whichever attempt it is, and measure.py's sudo passes it on.
+        # The variables are the whole job's, whichever attempt it is, and measure.py's sudo passes them on.
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         parts = text.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
         self.assertEqual(parts.count("PROOF_TIMES"), 1)

@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: stacks_test, kept_test and held_test are new.
+# Changed by the Rattled project: stacks_test, kept_test, held_test and no_files_test are new.
 
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//bazel:rust.bzl", "RUSTC_FLAGS")
@@ -64,6 +64,7 @@ rust_test(
         "parsed",
         "parts",
         "linking",
+        "no_files",
         "pieces",
         "terms",
     ]

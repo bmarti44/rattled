@@ -137,7 +137,7 @@ def build(name, labels, *options, early=()):
             *options,
             MODE,
         ]
-        command += [*kept_proofs.marking(RATTLE), *kept_proofs.timed()]
+        command += [*kept_proofs.marking(RATTLE), *kept_proofs.of_steps()]
         command += [f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
         status = subprocess.run(command, cwd=RATTLE).returncode
     file.write_text(json.dumps({"labels": labels, "status": status}), encoding="utf-8")

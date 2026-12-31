@@ -3,6 +3,7 @@
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
 // A process can hold what its checks load. Timings are optional diagnostics. Index the reports used to collect answers.
+// A check can leave no module's file.
 
 //! Runs antt on a project.
 
@@ -11,6 +12,7 @@ pub(crate) mod hashed;
 pub(crate) mod held;
 mod in_place;
 mod lookup;
+mod no_files;
 mod renames;
 mod times;
 
@@ -145,6 +147,7 @@ pub(crate) fn load(
     threads: usize,
     stack: StackBudget,
 ) -> Result<LibraryChecked, String> {
+    no_files::begin(&project, &cache)?;
     let (below, filed) = (std::iter::empty(), Filed::needed_by(&project, &cache));
     let options = CheckOptions {
         session_wanted: true,
@@ -227,6 +230,7 @@ impl Run {
             let cache = cache.display();
             return Err(fail(format!("antt had a fault of its own in an earlier check; remove {cache}")));
         }
+        no_files::begin(&project, &cache).map_err(fail)?;
         if let Some(name) = project.find_shadowing_folder() {
             return Err(fail(format!("a library can't be named `{name}`")));
         }
@@ -352,6 +356,8 @@ impl Run {
         match after {
             After::ErrorsInLayers => self.project.rejoin_layers(self.threads),
             After::ErrorsWithFewMounts => self.project.has_few_mounts = false,
+            // (nor can it take an earlier attempt's files if those left none)
+            After::AcceptedOverFiles if self.project.leaves_no_files => {}
             After::AcceptedOverFiles => {
                 let cannot = |error| fail(format!("can't use {}: {error}", self.cache.display()));
                 self.folder = new_folder_in(&self.cache).map_err(cannot)?;
@@ -638,10 +644,17 @@ fn options(
     // little change to what is generated.
     let has_files = project.libraries.iter().any(|it| it.files().next().is_some());
     let keeps_records: fn(&str, bool) -> bool = match leaves {
+        _ if project.leaves_no_files => |_, _| false,
         Leaves::Nothing if has_files => |name, was_checked| was_checked || is_piece(name),
         Leaves::Cache => |_, was_checked| was_checked,
         _ if dir.read_dir().is_ok_and(|mut it| it.next().is_some()) => |_, was_checked| was_checked,
         _ => |_, _| false,
+    };
+
+    // antt checks a module without a file as it checks any other. It keeps the lists of what it read only for the file.
+    let keeps_files: fn(&str) -> bool = match project.leaves_no_files {
+        true => |_| false,
+        false => |_| true,
     };
 
     let stand_ins = project.stand_in_tables.iter();
@@ -657,6 +670,7 @@ fn options(
             antt_meter::left(u64::MAX)
         }))),
         keeps_records,
+        keeps_files,
         read_by_others: Some(is_in_specs),
         session_wanted: !project.computed.is_empty() || !project.described.is_empty(),
         ..CheckOptions::on(stack)
