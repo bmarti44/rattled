@@ -232,8 +232,8 @@ class Run(unittest.TestCase):
         os.chdir(self.root / name)
         pairs.main("report", *name.rsplit("-", 1), tested, shared)
 
-    def take(self, name, listed=None, going=None, most=900):
-        """`listed` and `going` are GitHub's answers, one after the other, and the last one stays."""
+    def take(self, name, listed=None, going=None, most=None):
+        """`listed` and `going` are GitHub's answers, one after the other, and the last one stays. Its own limit unless given."""
         os.chdir(self.root / name)
         items = [self.item(it) for it in self.artifacts]
         jobs = [self.job(pairs.JOBS[name])]
@@ -254,7 +254,7 @@ class Run(unittest.TestCase):
             mock.patch.object(proofs, "download", side_effect=lambda item, path: path.write_bytes(self.artifacts[item["name"]])),
             mock.patch.object(pairs.time, "monotonic", side_effect=lambda: next(clock)),
         ):
-            pairs.main("take", *name.rsplit("-", 1), most)
+            pairs.main("take", *name.rsplit("-", 1), *([most] if most else []))
 
     def item(self, name, run=7):
         item = {"name": name, "id": 5, "workflow_run": {"id": run, "head_branch": "work"}, "created_at": "2026-12-31"}
@@ -262,7 +262,9 @@ class Run(unittest.TestCase):
 
     def job(self, name, status="in_progress", handed="queued"):
         target, loads = name.rsplit("-", 1)
-        return {"name": f"arm64 ({target}, {loads} loads)", "status": status, "steps": [{"name": pairs.HANDING, "status": handed}]}
+        steps = [{"name": pairs.HANDING, "status": handed}]
+        job = {"name": f"arm64 ({target}, {loads} loads)", "started_at": "2026-12-31T00:00:00Z"}
+        return job | {"status": status, "steps": steps}
 
     def taken(self, name):
         """The steps that arrived, each with its files."""
