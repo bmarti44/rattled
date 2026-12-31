@@ -18,14 +18,17 @@ sys.path.insert(0, str(ROOT / "rattle/targets/aarch64-macos/tests"))
 import crashes  # noqa: E402
 
 
-def report(path, threads=1, crashed=0):
+def report(path, threads=1, crashed=0, frames=1):
     said = {
         "procPath": path,
         "exception": {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV", "subtype": "KERN_INVALID_ADDRESS at 0x10"},
         "vmRegionInfo": "0x10 is not in any region.",
         "faultingThread": crashed,
         "usedImages": [{"name": path.rpartition("/")[2]}],
-        "threads": [{"frames": [{"imageIndex": 0, "imageOffset": 1000 * number + 7}]} for number in range(threads)],
+        "threads": [
+            {"frames": [{"imageIndex": 0, "imageOffset": 1000 * number + 7 + frame} for frame in range(frames)]}
+            for number in range(threads)
+        ],
     }
     said["threads"][crashed]["threadState"] = {"far": {"value": 16}}
     return json.dumps({"app_name": path.rpartition("/")[2]}) + "\n" + json.dumps(said, indent=1)
@@ -64,8 +67,8 @@ class CrashesTest(unittest.TestCase):
 
     def test_the_compiler_is_first_and_whole_behind_thirty_others(self):
         self.add_others()
-        own = self.add("rattle-2026-12-31-100100.ips", report("/Users/runner/*/rattle", threads=11, crashed=4))
-        said = self.said(self.kept)
+        own = self.add("rattle-2026-12-31-100100.ips", report("/Users/runner/*/rattle", threads=11, crashed=4, frames=40))
+        said = self.said(str(self.kept))  # as from the command line
         self.assertTrue(
             said.startswith("31 reports of crashes in this job\n== rattle-2026-12-31-100100.ips, the compiler itself\n"), said[:200]
         )
@@ -74,6 +77,7 @@ class CrashesTest(unittest.TestCase):
             self.assertIn(part, own_part)
         self.assertEqual(re.findall(r"^thread (\d+)", own_part, re.M), ["4", "0", "1", "2", "3", "5", "6", "7", "8", "9", "10"])
         self.assertIn("thread 4, which crashed\n  rattle  +4007\n", own_part)
+        self.assertEqual(own_part.count("\n  rattle  +"), 11 * 40)
         self.assertEqual([it.name for it in self.kept.iterdir()], [own.name])
         self.assertEqual((self.kept / own.name).read_bytes(), own.read_bytes())
 
@@ -81,8 +85,9 @@ class CrashesTest(unittest.TestCase):
         self.add_others()
         for second in range(14):  # more of the compiler's than there may be of others
             self.add(f"rattle-2026-12-31-1001{second:02}.ips", report("/Users/runner/*/rattle"))
-        said = self.said()
+        said = self.said(str(self.kept))
         self.assertEqual(said.count(", the compiler itself"), 14)
+        self.assertEqual(len(list(self.kept.iterdir())), 14)
         self.assertEqual(said.count("\n== bash-"), 12)
         self.assertNotIn("== overflow-", said)
         self.assertTrue(said.endswith("and 18 of /private/var/folders/x/overflow\n"), said[-200:])
@@ -92,6 +97,13 @@ class CrashesTest(unittest.TestCase):
         said = self.said(self.kept)
         self.assertIn(f"{own.name}: can't be read", said)
         self.assertEqual([it.name for it in self.kept.iterdir()], [own.name])
+
+    def test_a_report_that_cannot_be_copied_is_still_read(self):
+        self.add("rattle-2026-12-31-100100.ips", report("/Users/runner/*/rattle"))
+        with mock.patch.object(crashes.shutil, "copy", side_effect=OSError(28, "No space left on device")):
+            said = self.said(str(self.kept))
+        self.assertIn("can't be kept: [Errno 28]", said)
+        self.assertIn("rattle-2026-12-31-100100.ips, the compiler itself", said)
 
     def test_an_older_report_and_another_program_are_not_kept(self):
         self.add("rattle-2026-12-30-100100.ips", report("/Users/runner/*/rattle"), age=3600)
@@ -104,14 +116,21 @@ class CrashesTest(unittest.TestCase):
     def test_each_job_that_runs_the_compiler_on_a_mac_uploads_its_reports(self):
         workflow = (ROOT / ".github/workflows/macos.yml").read_text(encoding="utf-8")
         jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:    .*\n|\n|  #.*\n)+)", workflow, re.M))
-        for job in ("itself", "check-compiler", "tests"):
+        for job, name in (
+            ("pack-macos", "pack-macos-${{ matrix.machine }}"),
+            ("itself", "itself"),
+            ("check-compiler", "check-compiler"),
+            ("tests", "${{ env.NAME }}"),
+        ):
             with self.subTest(job=job):
                 steps = jobs[job].split("\n      - ")
                 at = next(number for number, step in enumerate(steps) if '"$CRASHES" "$RUNNER_TEMP/crashes"' in step)
+                self.assertTrue(steps[at].startswith("if: failure()\n"), steps[at])
                 for wanted in (
-                    "if: failure()",
+                    "if: failure()\n",
+                    f"name: mac-crashes-{name}\n",
                     "uses: actions/upload-artifact@",
-                    "path: ${{ runner.temp }}/crashes",
+                    "path: ${{ runner.temp }}/crashes\n",
                     "if-no-files-found: ignore",
                 ):
                     self.assertIn(wanted, steps[at + 1])

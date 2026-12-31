@@ -25,17 +25,25 @@ AT_MOST = 12
 FRAMES = 30
 
 
+def keep(path, folder):
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, folder)
+    except OSError as error:
+        print(f"{path.name}: can't be kept: {error}")
+
+
 def reports(folder=None):
     """Each crash since the job's checkout, which wrote this file: its report's name and content. The machine has older ones.
-    The compiler's are copied into the folder first, so that one which can't be read isn't lost."""
+    The compiler's are copied into the folder first, so that one which can't be read isn't lost. One that can't be copied is
+    still read."""
     began = Path(__file__).stat().st_mtime
     for path in sorted(path for folder in FOLDERS for path in folder.rglob("*.ips")):
         try:
             if path.stat().st_mtime < began:
                 continue
             if folder and path.name.startswith(COMPILER):
-                folder.mkdir(parents=True, exist_ok=True)
-                shutil.copy(path, folder)
+                keep(path, folder)
             said = json.loads(path.read_text(encoding="utf-8", errors="replace").partition("\n")[2])
         except (OSError, ValueError) as error:
             print(f"{path.name}: can't be read: {error}")
@@ -73,7 +81,7 @@ def show_all(name, said):
 
 def main(folder=None):
     time.sleep(20)  # macOS writes them a little later
-    found = sorted(reports(folder), key=lambda it: it[1]["procPath"].startswith(OURS))
+    found = sorted(reports(folder and Path(folder)), key=lambda it: it[1]["procPath"].startswith(OURS))
     print(f"{len(found)} reports of crashes in this job")
     others = []
     for name, said in found:
@@ -88,4 +96,4 @@ def main(folder=None):
 
 
 if __name__ == "__main__":
-    main(*map(Path, sys.argv[1:]))
+    main(*sys.argv[1:])
