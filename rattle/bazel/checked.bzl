@@ -16,7 +16,9 @@ In that mode the logic, tests and verdicts are always fresh. The x86-64 test par
 library as well. Their inputs and records stay separate.
 With `run` the contracts, typing and theorem steps of every crate take what another job of the same run made
 (../../tools/ci/shares.py). Each step has a folder of its own in build/run-steps, and only the files in it are inputs. So
-steps that this job made itself stay as they are when those of other jobs arrive. Otherwise this does nothing.
+steps that this job made itself stay as they are when those of other jobs arrive. With `--define shared=//A:B,//C:D` too,
+only the steps of these crates do. All others run as with `off`, which saves reading every input once more for the key.
+Otherwise this does nothing.
 """
 
 CHECKED_ATTRIBUTES = {
@@ -57,6 +59,9 @@ def actions_for(ctx, extension = None):
     )
     if mode in ["targets", "run"]:
         if extension not in ["contracts", "typing", "theorem"] or ctx.label.repo_name != Label("//:checked").repo_name:
+            return ctx.actions
+        own_name = "//%s:%s" % (ctx.label.package, ctx.label.name)
+        if mode == "run" and "shared" in ctx.var and own_name not in ctx.var["shared"].split(","):
             return ctx.actions
     elif not compiler and (mode in ["off", "compiler"] or not (large or _is_released(ctx.label))):
         return ctx.actions
