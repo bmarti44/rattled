@@ -1345,13 +1345,13 @@ at_once=$(($(nproc) / 4))
 ((at_once <= free / 8)) || at_once=$((free / 8))
 ((at_once >= 4)) || at_once=4
 # With VARIANTS=2/3 it takes the second of three parts, so that several machines can share the work, and with a name just that
-# program. The longest start first. The seconds are from an ARM64 machine with 4 processors. They only divide and order, and a
-# program without a number counts as one of 100.
-seconds="cells 2190 digits_std 1700 digits_core 1500 integers 1330 streams 1200 operators 1190 iterators 1160 slices 1160 moves
-1090 options 1020 refusals 1000 sending 990 strings 990 system 960 guard 950 elementary 920 raw_pointers 850 assuming
-820 defaults 820 collections 810 strs 760 boxes 670 allowing 550 destructors 490 waits 490 shapes 440 quadratic 420
-hello 410 writers 340 text 320 noting 310 counter 280 digits_word 280 set 240 vec 240 separate 230 linux 220 keyed 190
-tied 180 allocator 170 families 160"
+# program. The longest start first. The seconds are from x86-64 machines with 4 processors, with 4 programs at once. They only
+# divide and order, and a program without a number counts as one of 30.
+seconds="cells 1030 sending 880 operators 860 slices 840 integers 820 iterators 820 elementary 810 refusals 710
+options 640 strings 640 moves 630 guard 600 streams 600 digits_core 560 assuming 550 system 520 digits_std 490 boxes
+480 collections 470 waits 410 strs 390 raw_pointers 360 defaults 320 allowing 300 destructors 300 quadratic 200 hello
+190 counter 170 linux 150 shapes 150 noting 140 asm_identity 130 allocator 120 writers 110 keyed 100 text 90 tied 90
+vec 90 marks 80 cp 70 families 70 separate 60 set 60"
 programs=$(compgen -A function check_ | sed 's/^check_//')
 wanted=${VARIANTS:-1/1}
 case $wanted in
@@ -1364,7 +1364,7 @@ case $wanted in
         programs=$(
             awk '
                 NR == FNR { for (i = 1; i < NF; i += 2) takes[$i] = $(i + 1); next }
-                { print ($1 in takes ? takes[$1] : 100), $1 }
+                { print ($1 in takes ? takes[$1] : 30), $1 }
             ' <(echo $seconds) <(echo "$programs") | sort -k1,1nr -k2,2 |
                 awk -v part="${wanted%/*}" -v parts="${wanted#*/}" '
                     { least = 1; for (i = 2; i <= parts; i++) if (sum[i] < sum[least]) least = i }
