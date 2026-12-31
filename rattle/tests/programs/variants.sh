@@ -4,7 +4,8 @@
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its table
 # limits, `dyn`s whose impls disagree, the variants of `digits`, and what ARM64 refuses. All programs that there are
 # get checked, share the library's outputs, and more of them run at once on a large machine. For ARM64 most verdicts make MIR.
-# The build has checked the logic and the sliced library. Each edit has a copy of its own.
+# The build has checked the logic and the sliced library. Each edit has a copy of its own. An edited crate of the library
+# is proved with the build's own options, so that only what the edit touches is checked again.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -13,8 +14,10 @@ set -euo pipefail
 work=$1
 shift
 logic=(--untracked --logic-hashes "$LOGIC_HASHES")
+library_logic=(--untracked --logic-hashes "$LIBRARY_LOGIC_HASHES")
 while (($#)); do
     logic+=(--logic "$1=$2")
+    ! grep -q "^$1 " "$LIBRARY_LOGIC_HASHES" || library_logic+=(--logic "$1=$2")
     shift 2
 done
 
@@ -74,6 +77,14 @@ done
 # No crate passes on these crates' contracts.
 standard=core,os,access,heap,global,alloc,std
 
+# The depth of types at which the build proves each of them, for every program that nests no less.
+declare -A type_depth
+for name in ${standard//,/ }; do
+    type_depth[$name]=$(sed -n 's/^ *needs_type_depth = \([0-9]*\),$/--max-type-depth \1/p' "$here/$name/BUILD.bazel")
+    [[ -n ${type_depth[$name]} ]] || ! grep -q needs_type_depth "$here/$name/BUILD.bazel" ||
+        { echo "library/$name's BUILD.bazel gives its needs_type_depth in a form that isn't read here"; exit 1; }
+done
+
 # Of these a verdict takes only what the program reaches, as in a real build.
 declare -A sliced
 for name in ${standard//,/ }; do
@@ -131,8 +142,15 @@ own() {
     [[ ! -d $checked ]] || { cp -rL "$checked" "$1.cache" && chmod -R u+w "$1.cache"; }
 }
 
+# The build proves the library with the logic that has no program's host, and at its own depths (../../bazel/proofs.bzl). Both
+# are part of what a proof is about. With others antt checks more than half of core again, even if nothing was edited.
 proving_step() {
-    step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC"
+    case ,$standard,$1 in
+        *,$2,*contracts | *,$2,*theorem)
+            step "$@" ${type_depth[$2]} "${library_logic[@]}" --checked-logic "$CHECKED_LIBRARY_LOGIC" ;;
+        *,$2,*typing) step "$@" "${library_logic[@]}" --checked-logic "$CHECKED_LIBRARY_LOGIC" ;;
+        *) step "$@" "${logic[@]}" --checked-logic "$CHECKED_LOGIC" ;;
+    esac
 }
 
 build_crate() {

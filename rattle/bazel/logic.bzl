@@ -1,7 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a library can also be in the base already, a compiler's target can have other ones, and a
-# Mac's `sha256sum` is found. A test can read what a build checked of the logic.
+# Mac's `sha256sum` is found. A test can read what a build checked of the logic, and which
+# of its libraries another logic has.
 
 """The antt sources that the compiler reads when it proves a crate."""
 
@@ -121,6 +122,16 @@ def _logic_test_impl(ctx):
     tools = [ctx.executable.compiler] if ctx.attr.compiler else []
     checked = [ctx.attr.checked_logic[LogicInfo].checked] if ctx.attr.checked_logic else []
     words = ["RATTLE=" + tool.short_path for tool in tools] + ["CHECKED_LOGIC=" + folder.short_path for folder in checked] + words
+    if ctx.attr.library_logic:
+        # Its folders are among the test's own, so the names in its list are enough to find them.
+        library = ctx.attr.library_logic[LogicInfo]
+        own = ctx.attr._logic[LogicInfo].roots
+        for name, root in library.roots.items():
+            if own.get(name) != root:
+                fail("the test's logic has another %s than %s" % (name, ctx.attr.library_logic.label))
+        given = [library.hashes, library.checked]
+        words = ["LIBRARY_LOGIC_HASHES=" + given[0].short_path, "CHECKED_LIBRARY_LOGIC=" + given[1].short_path] + words
+        checked += given
     ctx.actions.write(script, "#!/bin/sh\nexec env %s\n" % " ".join(words + ['"$@"']), is_executable = True)
     return [DefaultInfo(executable = script, runfiles = ctx.runfiles([ctx.executable.program, hashes] + tools + checked + ctx.files.data + ctx.files._logic))]
 
@@ -132,6 +143,7 @@ logic_test = rule(
         "checked_logic": attr.label(doc = "The program finds what a build has checked of the logic in $CHECKED_LOGIC, and needn't check it again.", providers = [LogicInfo]),
         "compiler": attr.label(doc = "The program finds it in $RATTLE.", executable = True, cfg = "target"),
         "data": attr.label_list(allow_files = True),
+        "library_logic": attr.label(doc = "The checked logic with which the build proves the library. The program finds its list in $LIBRARY_LOGIC_HASHES, and what a build has checked of it in $CHECKED_LIBRARY_LOGIC.", providers = [LogicInfo]),
         "program": attr.label(allow_files = True, executable = True, cfg = "target"),
         "_logic": attr.label(default = "//bazel:linux_logic"),
     },
