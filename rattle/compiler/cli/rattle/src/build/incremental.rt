@@ -20,7 +20,7 @@ use super::round::{self, Bases};
 use super::saving::Saver;
 use super::specialized::Export;
 use super::turns::Turns;
-use super::waiting::{Reply, has_passed, milliseconds, pause_after, rest, wait_for_line};
+use super::waiting::{Reply, milliseconds, pause_after, rest, wait_for_line};
 use super::watched::{Found, Watch};
 use crate::memory::Memory;
 use crate::notes;
@@ -459,12 +459,14 @@ impl Build {
     }
 
     /// It ends early, and says so, if a file that was edited lately has other times.
+    /// A sleep of a few milliseconds can take several times as long as it was asked to, so the clock ends the pause too.
+    /// That may jump or stand still, so the pause never has more sleeps than would fit into it.
     #[never_panics]
     #[unconfined]
     fn pause(&mut self, length: u64) -> bool {
         let start = milliseconds();
         for _glance in 0..length / WATCH_GLANCE_MILLISECONDS {
-            if has_passed(length, start) {
+            if milliseconds().saturating_sub(start) >= length {
                 break;
             }
             let _ = thread::try_sleep(Duration::from_millis(WATCH_GLANCE_MILLISECONDS));

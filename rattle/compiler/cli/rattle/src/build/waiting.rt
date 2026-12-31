@@ -29,14 +29,6 @@ pub fn pause_after(look: u64) -> u64 {
     pause.max(WATCH_PAUSE_MILLISECONDS)
 }
 
-/// Whether so many milliseconds have passed since `start`. A sleep of a few can take several times as long as it was asked
-/// to, so a pause of many asks this before each. The clock may jump or stand still, so the pause counts its sleeps too.
-#[never_panics]
-#[unconfined]
-pub fn has_passed(milliseconds_asked: u64, start: u64) -> bool {
-    milliseconds().saturating_sub(start) >= milliseconds_asked
-}
-
 /// After two builds in a row were too late, let the writer have twice as long as the last build took.
 /// The clock may jump, so never wait longer than a second.
 #[never_panics]
