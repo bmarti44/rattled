@@ -1,0 +1,14 @@
+{
+  "written": "2026-12-31, before the run",
+  "today": "Trial 450: 22 library theorems checked 1,120,754 declarations again, and none came from a record. Elaboration and kernel took 77.5 of the 149.2 processor minutes of all library theorems.",
+  "basis": "On a Mac, with records from an earlier refused proof of core, 131,014 of 131,898 declarations came from records. In trial 450 digits_core took 84 to 99% from its own records, and elaboration and kernel fell from 95 to between 2 and 6 processor seconds. Another profile puts the making of records at 0.32 to 0.50 ms of processor time for each declaration.",
+  "expected": {
+    "library, after over before": [0.5, 0.8],
+    "of the declarations checked again in options, defaults and cells, from records": [0.85, 0.999],
+    "digits_core": "no gain in its first proof, since a trial of some functions divides core into other modules than the build",
+    "a proof that also writes records, over one that doesn't, processor time": [1.02, 1.2],
+    "a record that lacks the read that went stale": "refused, since another read of the same thing goes stale too",
+    "a record that lacks all reads about the changed function": "taken, and the wrong function is proved. On a Mac a small crate showed that"
+  },
+  "a gain, after over before in a part": 0.95
+}

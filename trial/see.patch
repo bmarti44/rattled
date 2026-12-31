@@ -1,0 +1,29 @@
+diff --git a/rattle/tests/programs/variants.sh b/rattle/tests/programs/variants.sh
+index 6cc079c7db..46974c0316 100755
+--- a/rattle/tests/programs/variants.sh
++++ b/rattle/tests/programs/variants.sh
+@@ -10,6 +10,8 @@
+ # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
+ # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
+ set -euo pipefail
++SEEN_RATTLE=$(realpath "$RATTLE") SEEN_MADE=$(realpath -s "$(dirname "$0")/../made/standard") RATTLE=$SEE
++export SEEN_RATTLE SEEN_MADE
+ 
+ work=$1
+ shift
+@@ -1325,6 +1327,7 @@ in_copy() {
+     mkdir -p "$work/$1/out"
+     cp -r "$work"/{original,programs} "$work/$1"
+     ln -s "$out"/* "$work/$1/out"
++    for made in ${WITH_RECORDS:+"$WITH_RECORDS"/*.cache}; do ln -sfn "$made" "$work/$1/out/${made##*/}"; done
+     work=$work/$1
+     here=$work/programs
+     out=$work/out
+@@ -1352,6 +1355,7 @@ options 640 strings 640 moves 630 guard 600 streams 600 digits_core 560 assuming
+ 480 collections 470 waits 410 strs 390 raw_pointers 360 defaults 320 allowing 300 destructors 300 quadratic 200 hello
+ 190 counter 170 linux 150 shapes 150 noting 140 asm_identity 130 allocator 120 writers 110 keyed 100 text 90 tied 90
+ vec 90 marks 80 cp 70 families 70 separate 60 set 60"
++source "$TRIAL/records.sh"
+ programs=$(compgen -A function check_ | sed 's/^check_//')
+ wanted=${VARIANTS:-1/1}
+ case $wanted in
