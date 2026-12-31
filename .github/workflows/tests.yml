@@ -413,7 +413,8 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           PARTS: ${{ strategy.job-total }}
-        run: tools/ci/measure.py "share-$PART" python3 tools/ci/shares.py prove "$PART" "$PARTS"
+        # measure.py writes prove-PART.json, and `prove` leaves share-PART.json for the report.
+        run: tools/ci/measure.py "prove-$PART" python3 tools/ci/shares.py prove "$PART" "$PARTS"
 
       - name: Pack them for the other parts
         id: given
@@ -574,6 +575,7 @@ jobs:
             part-*.json
             library-*.json
             steps-*.json
+            prove-*.json
             profile-*.gz
             proofs-*.json.gz
 
