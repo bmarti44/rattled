@@ -1418,13 +1418,23 @@ class Workflow(Run):
         return run, (job, f"`{mode}`", "`target_proofs.py`" if itself else "none", by)
 
     def test_a_proof_or_a_comparison_that_fails_makes_its_job_red(self):
-        """So nothing may stand behind the command that could hide how it ended, and the proofs need no condition."""
-        self.assertNotRegex(self.step("Prove"), r"(?m)^        (if|continue-on-error):")
-        self.assertRegex(self.step("Prove"), r"\n          tools/ci/measure\.py arm64 .* \$\{\{ matrix\.targets \}\}\n(\n|\Z)")
-        for name, script, folder in COMPARISONS:
-            step = self.step(name, self.last)
-            self.assertNotIn("continue-on-error:", step)
-            self.assertRegex(step, rf"\n        run: python3 tools/ci/{re.escape(script)} compare {folder}\n(\n|\Z)")
+        """Each step runs as on GitHub, with a command in place of the proofs or the comparison. The proofs need no condition."""
+        self.assertIn("\ndefaults:\n  run:\n    shell: bash\n", self.text)
+        self.assertNotRegex(self.step("Prove"), r"(?m)^        if:")
+        steps = [("Prove", self.jobs, "tools/ci/measure.py arm64 ")]
+        steps += [(name, self.last, f"python3 tools/ci/{script} compare {folder}\n") for name, script, folder in COMPARISONS]
+        for name, text, command in steps:
+            step = self.step(name, text) + "\n"
+            self.assertNotRegex(step, r"(?m)^        (continue-on-error|shell):")
+            [(one, more)] = re.findall(r"(?m)^        run: (?:([^|\n].*\n)|\|\n((?: {10}.*\n|\n)+))", step)
+            script = re.sub(r"\$\{\{.*?\}\}", "x", one or more)
+            self.assertEqual(script.count(command), 1, name)
+            script = script.replace("tools/ci/measure.py", "measure")
+            for status in (0, 7):
+                said = f"measure() {{ return {status}; }}\npython3() {{ return {status}; }}\n{script}"
+                clean = {"PATH": os.environ["PATH"]}
+                ran = REALLY_RUN(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", said], env=clean, capture_output=True)
+                self.assertEqual(ran.returncode, status, (name, ran.stderr))
 
     def test_the_tables_of_the_threat_model_say_which_comparison_runs(self):
         """For each way that a full run and a job can go. Once two ARM64 jobs could pack what nobody compared."""
