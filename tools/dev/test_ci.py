@@ -3334,15 +3334,14 @@ esac
             self.assertEqual(result["empty"], [0, "", ""])
             self.assertEqual(found["gone"], ["a.contracts", "a.verdict"])  # the steps' files, for none lies there
 
-            first, said = recorded(proof_costs.FIRST, with_files=False)
+            named, said = recorded("named", with_files=False)
             self.assertIn("hashed nothing", said)
-            self.assertEqual(first, {it: found[it] for it in ("processors", "kinds", "steps", "together", "tests")})
+            self.assertEqual(named, {it: found[it] for it in ("processors", "kinds", "steps", "together", "tests")})
             with mock.patch.object(os, "getuid", return_value=os.getuid() + 1):  # another job on the same machine
                 again = recorded()[0]
-                self.assertEqual((again["steps"], again["gone"]), ({}, ["a.contracts", "a.verdict"]))  # by the first part
-                for file in ("a.contracts", "a.verdict"):
-                    (rattle / file).write_bytes(ours)
-                self.assertEqual(recorded()[0]["gone"], [])
+                self.assertEqual((again["steps"], again["gone"]), ({}, []))
+            (rattle / "a.contracts").write_bytes(ours)
+            self.assertEqual(recorded()[0]["gone"], ["a.verdict"])
 
             with mock.patch.object(proof_costs, "hashes", side_effect=ValueError("planted")):
                 watch = proof_costs.Watch(rattle, proc)

@@ -23,8 +23,7 @@ keep only timings and the names that explain them. The files of two runs answer 
 
 If parts share proofs, shares.py compares those without a key by these hashes, so they come first. It hashes what is left itself.
 
-A merge waits for the part `first`, so that one has only the times. The part after it runs in the same folder and has all
-files. The times of the two add up, since Bazel runs a step in only one of them. No fault in `Watch` changes how a run ends.
+No fault in `Watch` changes how a run ends.
 """
 
 import gzip
@@ -40,7 +39,6 @@ from pathlib import Path
 
 EVERY, MOST_SECONDS = 2, 45
 SHARES = Path(__file__).with_name("shares.json")  # the crates whose steps have a key if parts share proofs
-FIRST = "proofs-first.json.gz"
 # Callers read contracts, so whether these stay the same decides the most. They come first.
 WANTED = ("contracts", "below", "layouts", "records", "typing", "rti", "rtc", "theorem", "linked-theorem", "verdict")
 # What the contracts, typing and theorem steps write, by the crate's path below bazel-bin.
@@ -100,9 +98,7 @@ class Watch:
             said = "nothing"
             if with_files:
                 outputs, left = hashes(self.rattle)
-                first = file.with_name(FIRST)
-                before = json.loads(gzip.decompress(first.read_bytes()))["steps"] if first.exists() else {}
-                gone = sorted(it for it in {*before, *steps} if not (self.rattle / it).exists())
+                gone = sorted(it for it in steps if not (self.rattle / it).exists())
                 content.update(outputs=outputs, left=left, gone=gone)
                 size = sum(it[0] for it in outputs.values()) / 1e9
                 said = f"{len(outputs)} files, {size:.1f} GB; {len(left)} are left out and {len(gone)} are gone"
