@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -49,7 +49,7 @@ class Layers(unittest.TestCase):
             "workflow_run": self.run,
             "size_in_bytes": 1000,
             "digest": f"sha256:{KEY}",
-            "created_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
 
     def outputs(self):
@@ -86,7 +86,7 @@ class Layers(unittest.TestCase):
                 layers.pack()
 
     def test_only_a_recent_complete_supplier_under_this_compiler_key(self):
-        old = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+        old = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
         with (
             mock.patch.object(layers.earlier, "artifacts") as lookup,
             mock.patch.object(layers.library, "complete", return_value=False) as complete,
