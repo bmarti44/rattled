@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what is said of misplaced fields, names that look like others,
-// open types and another run.
+// open types and another run. Share the pool with validation.
 
 //! Checks each statement against its item's description, so that `compiler/proving/statements` isn't trusted.
 
@@ -56,7 +56,7 @@ pub fn validate<'a>(
         ids.push(it.item.id());
         items.push(it.item);
     }
-    let (choices, faults) = validation::choices_for(&items, summaries);
+    let (choices, faults) = validation::choices_for(&items, summaries, pool);
 
     let (mut all, debugs) = (BTreeMap::new(), statements::derived_debug_methods(located));
     for it in located {

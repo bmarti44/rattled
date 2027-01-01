@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to tell validation when it needs a second scope.
 
 //! The bounds whose methods a `drop` doesn't assume.
 //!
@@ -14,14 +15,19 @@ use crate::scope::{Slot, Sort, Value};
 use crate::terms::Terms;
 use types::{DropUse, ItemRef, LangItem};
 
+/// Only these contracts can leave a bound idle.
+pub fn may_have_idle_bounds(item: ItemRef<'_>) -> bool {
+    item.items().get().is_supplied(item.id()) || matches!(item.name(), "drop" | "drops_nothing")
+}
+
 /// Each one's witness, after its slot.
 pub fn idle_bounds<'a>(terms: &mut Terms<'a>) -> Result<Vec<(Slot, Value<'a>)>, Error> {
     let mut idle = Vec::new();
-    let is_supplied = terms.item.items().get().is_supplied(terms.item.id());
-    if !is_supplied && !matches!(terms.item.name(), "drop" | "drops_nothing") {
+    if !may_have_idle_bounds(terms.item) {
         return Ok(idle);
     }
 
+    let is_supplied = terms.item.items().get().is_supplied(terms.item.id());
     let own = terms.scope.own();
     for slot in &terms.scope.slots_of(Sort::Witness) {
         if is_supplied {
