@@ -2926,9 +2926,13 @@ esac
         full = "!inputs.targets"  # the compiler's job, which was cut off above, has this too
         checks = "needs.needed.outputs.needed || inputs.machine"
         self.assertEqual(conditions, {"test": [full], "model": [f"{full} && !inputs.checked_by"], "checks": [checks]})
-        # There it does nothing at all, not even what could fail.
-        idle = [step for step in takes["checks"].split("\n      - ")[1:] if "needs.needed.outputs.needed" not in step]
-        self.assertEqual([step.partition("\n")[0] for step in idle], ["if: ${{ !inputs.machine }}"])
+        # There it does nothing at all, not even what could fail. So the whole condition of each step counts.
+        when = [re.search(r"(?m)^ *if: \$\{\{ (.*) \}\}$", step) for step in takes["checks"].split("\n      - ")[1:]]
+        needed = "needs.needed.outputs.needed"
+        kept = f"!cancelled() && {needed}"
+        self.assertEqual(
+            [it and it[1] for it in when], [needed, "!inputs.machine", needed, kept, kept, f"{kept} && inputs.machine"]
+        )
         # One Bazel would run those with this tag one by one, once all others have ended. What a test reserves can keep it alone
         # on a small machine: Bazel gives two thirds of the memory, there 10.7 GB, and starts one that wants more by itself.
         files = subprocess.run(
