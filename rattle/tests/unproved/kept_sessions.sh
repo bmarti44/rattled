@@ -406,7 +406,7 @@ from_disk() {
 }
 
 first_answer() {
-    local way=--incremental
+    local way=--incremental found
     title='fewer than half of the crates have files'
     rm -rf kept/.cache
     check 1 app low mid up
@@ -463,10 +463,18 @@ first_answer() {
     started 1
     [[ ! -e with ]] || fail 'the mistake left a program'
     taken_over
+    stems > before
     at[mistake]= at[mid.private]=6; rebuilt 0
     end TERM
-    # The session has written nothing itself. Only if the comparison took so long that a save was due, that may have.
-    if [[ $(all_started) == 1 ]]; then check 1 mid; else check 1 any; fi
+    # The session has written nothing itself. Only if the comparison took so long that a save was due, that may have, and it may
+    # have ended too soon for that. A new process makes what is missing, and nothing else.
+    stems > after
+    found=$(written)
+    case $(all_started)$found in
+        1 | 2) check 1 mid ;;
+        2mid) check 1 ;;
+        *) fail "it started $(all_started) processes, which wrote '$found'" ;;
+    esac
 }
 
 # Once all the sources fit, the helper reads low.rt once, to compare its text. The session reads it next.
