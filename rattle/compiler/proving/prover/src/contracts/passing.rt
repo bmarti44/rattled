@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: index declarations and collect used summaries only for exports.
 
 //! What a crate passes on of the contracts below it, so that a crate reads only its direct dependencies'.
 //!
@@ -19,9 +20,10 @@ use crate::select::among;
 use antt::{Module, Project};
 use base::{IdVec, ItemId, ItemPath, Name};
 use codegen::{Named, Unit};
+use mir::PackedDeclaration;
 use pool::Pool;
 use statements::{Library, name_of};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A definition's name, with the id of the item that it is about, and whether it is a description.
 pub(crate) type Owned = Named<bool>;
@@ -123,7 +125,12 @@ pub(crate) fn pass_on(
 ) -> Vec<Contracts>
     panics_only_if { AnttMayPanic }
 {
+    // Reachability can make item ids that the step must check for collisions, even when
+    // there is nothing to export. The summaries only refer to ids already made.
     let kept = reached(headers, own, below, pool);
+    if below.iter().all(|it| library.contains(&it.krate)) {
+        return Vec::new();
+    }
     let summarized = with_used(&kept, headers, below);
 
     let mut passed = Vec::new();
@@ -151,14 +158,22 @@ fn reached(headers: &Headers, own: &Unit, below: &[Contracts], pool: &Pool) -> B
     for it in own.declarations() {
         in_declaration(it.item().get(), &mut pending);
     }
+    let mut declarations = Vec::new();
     for contracts in below {
         pending.extend_from_slice(contracts.hidden_types.as_slice());
+        // Like Unit::declaration, take the first match in each crate, in the order of `below`.
+        let listed = contracts.declarations.declarations();
+        let mut first = HashMap::with_capacity(listed.len());
+        for it in listed {
+            first.entry(it.id()).or_insert(it.item());
+        }
+        declarations.push(first);
     }
 
     let mut kept = BTreeSet::new();
     while let Some(id) = pending.pop() {
         if kept.insert(id) {
-            add_mentions(below, id, &mut pending);
+            add_mentions(&declarations, id, &mut pending);
             pending.append(&mut headers.definitions.items().inherited_methods(id));
         }
     }
@@ -181,10 +196,14 @@ fn with_used(kept: &BTreeSet<ItemId>, headers: &Headers, below: &[Contracts]) ->
 }
 
 #[never_panics]
-fn add_mentions(below: &[Contracts], id: ItemId, pending: &mut Vec<ItemId>) {
-    for contracts in below {
-        if let Some(it) = contracts.declarations.declaration(id) {
-            in_declaration(it.item().get(), pending);
+fn add_mentions(
+    declarations: &[HashMap<ItemId, &PackedDeclaration>],
+    id: ItemId,
+    pending: &mut Vec<ItemId>,
+) {
+    for first in declarations {
+        if let Some(it) = first.get(&id) {
+            in_declaration(it.get(), pending);
         }
     }
 }
