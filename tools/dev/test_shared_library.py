@@ -792,7 +792,10 @@ exit "$4"
         outcomes = " || ".join(f"steps.{step}.outcome == 'failure'" for step in ("comparison", "shares", "loads"))
         self.assertIn(f"if: ${{{{ failure() && ({outcomes}) }}}}", final)
         self.assertIn("name: " + library.STOP, final)
-        self.assertNotIn("continue-on-error", final)
+        # Only one step may fail: the one that keeps what nobody needs but the report of what cost the most.
+        may_fail = [step for step in final.split("\n      - ") if "continue-on-error" in step]
+        self.assertEqual([step.partition("\n")[0] for step in may_fail], ["name: Keep what this job used the processors for"])
+        self.assertIn("\n          path: costs-*.json.gz\n", may_fail[0])
 
 
 class Attempts(unittest.TestCase):
