@@ -291,7 +291,7 @@ gh api --paginate "repos/bmarti44/rattled/actions/runs/RUN/jobs?per_page=100" --
 python3 tools/ci/costs.py costs jobs.jsonl
 ```
 
-A run without the artifact `costs-all-tests` is older, and its total can't be compared with a newer one's. What its last job used is missing, or it is in `part-rest`, and what a large machine's first tests used is in `first`. The command leaves out both.
+Without the artifact `costs-all-tests` the report is incomplete, and its total can't be compared with another run's. The upload may have failed, or the workflow is older than it. What `.github/workflows/tests.yml` says at the run's commit tells which. Before that artifact, the last job's measurements are missing or in `part-rest`, and those of a large machine's first tests are in `first`. The command leaves out both.
 
 A run from before there were ledgers has Bazel's own figure for each kind of step. The report splits it between the steps by the samples in `proofs-PART.json.gz` and by how long each ran. Bazel used to name only the 20 kinds with the most steps, so for the others only the samples count there. We tried this on [a run](https://github.com/bmarti44/rattled/actions/runs/52930074350) of 22 such jobs. The table came to Bazel's 224,231 processor seconds for the kinds that Bazel named, and 4.7% of what the processors did stayed unexplained.
 
