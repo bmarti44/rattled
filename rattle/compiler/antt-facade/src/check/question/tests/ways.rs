@@ -721,7 +721,7 @@ fn a_mark_tells_which_part_of_a_question_is_another() {
     };
     let before = told_of(build.over("checked", IS_SMALL));
     let fields = named_in(&before["sums"]);
-    assert!(fields.len() == 24 && fields.values().all(|it| it.len() == 16), "{fields:?}");
+    assert!(fields.len() == 25 && fields.values().all(|it| it.len() == 16), "{fields:?}");
 
     // A text and a checked file of which antt has no need.
     let mut more_text = build.over("checked", IS_SMALL);
