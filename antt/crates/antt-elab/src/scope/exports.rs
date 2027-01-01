@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project. Track modules read behind given arguments and search twice only for shared spellings.
+// Changed by the Rattled project. Track modules read behind given arguments, shorten spelling searches and remember the parameter count.
 
 //! What a module exports, and what a file has asked of other modules' tables.
 
@@ -359,6 +359,8 @@ impl Eq for Exports {}
 /// What is made of a table when it is first asked for. A copy begins without it, since its rows or its file may change, and no comparison looks at it.
 #[derive(Default)]
 struct OnceAsked {
+    /// [`Exports::parameter_count`] for a table without late rows.
+    parameters: std::sync::OnceLock<u32>,
     /// [`ModuleExports::other_files`]
     other_files: std::sync::OnceLock<Box<[FileId]>>,
     /// [`ModuleExports::declared_apart`]
@@ -566,6 +568,17 @@ impl Exports {
         self.1 = OnceAsked::default();
         self.2.iter_mut().for_each(|it| it.all = Default::default());
         self.3.iter_mut().for_each(|it| it.all = Default::default());
+    }
+
+    /// Passing a name through a module asks this even when the module takes no terms.
+    /// Cloning the table, inserting a row or attaching a shelf resets `OnceAsked`.
+    fn parameter_count(&self) -> u32 {
+        let count = || self.named(PARAMETERS).len() as u32;
+        // A late row can become visible. Each miss must still tell the session to try again.
+        if self.3.is_some() {
+            return count();
+        }
+        *self.1.parameters.get_or_init(count)
     }
 
     /// Every export of that spelling: several when constructors share it.
@@ -1092,7 +1105,7 @@ impl ModuleExports {
 
     /// [`Self::takes`], and 1 if the module takes terms too, else 0.
     pub(crate) fn takes_in_all(&self) -> (u32, u32) {
-        (self.takes, self.names.named(PARAMETERS).len() as u32)
+        (self.takes, self.names.parameter_count())
     }
 
     /// Whether it was taken with nothing for its terms, so that a line may still apply it.
@@ -1856,4 +1869,37 @@ fn a_spelling_finds_exactly_its_rows_in_insertion_order() {
             assert_eq!(table.named(spelling), expected);
         }
     }
+}
+
+#[test]
+fn the_parameter_count_follows_insertions_and_late_rows() {
+    let row = || Import::lent_as(PARAMETERS.into(), GlobalId(1), None);
+    let mut names = Exports::default();
+    assert_eq!(names.parameter_count(), 0);
+    let mut copy = names.clone();
+    names.insert(row());
+    assert_eq!(names.parameter_count(), 1);
+    names.insert(row());
+    assert_eq!(names.parameter_count(), 2);
+    assert_eq!(copy.parameter_count(), 0);
+
+    let missed = Arc::new(AtomicBool::new(false));
+    let late = Unseen {
+        of: ("M".into(), 1, FileId(1)),
+        home: 1,
+        row: row(),
+        found: Default::default(),
+    };
+    copy.and_later(vec![late], &missed);
+    for _ in 0..2 {
+        assert_eq!(copy.parameter_count(), 0);
+        assert!(missed.swap(false, Ordering::Relaxed));
+    }
+    let (rows, at) = copy
+        .waits(Some(PARAMETERS))
+        .expect("awaiting the parameter row");
+    rows.is_found(at.unwrap(), GlobalId(2), false);
+    assert_eq!(copy.parameter_count(), 1);
+    assert!(!missed.load(Ordering::Relaxed));
+    assert_eq!(names.parameter_count(), 2);
 }
