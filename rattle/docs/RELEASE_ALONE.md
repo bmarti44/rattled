@@ -100,7 +100,7 @@ With the default `--disk-cache=auto`, the runner keeps proofs. Unproved builds c
 rattle-run --unproved --watch --output app store
 ```
 
-This builds `store` each time you save a source file. It writes the executable to `app` and leaves it there when you interrupt the session. Keep `app.partial`, `app.axioms` and `app.left_out` free for the same session. Leave room on the filesystem for a temporary name such as `app.0.partial`. Choose an output on a file system that supports hard links, since the session uses one to name a program made by a helper process. It never runs the program. Each completed build prints one line.
+This builds `store` each time you save a source file. It writes the executable to `app` and leaves it there when you interrupt the session. Keep `app.partial`, `app.axioms` and `app.left_out` free for the same session. Leave room on the filesystem for a temporary name such as `app.0.partial`. It never runs the program. Each completed build prints one line.
 
 - `built, not proved` means `app` is ready to run.
 - `failed` follows the diagnostics. The previous `app` has been removed.

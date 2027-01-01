@@ -7,16 +7,20 @@
 // an equals sign, `--disk-cache`, `--session-memory` and `--for-session`. A theorem step can run again for each line of its
 // standard input, can hold the library, and can make proofs that a later run may take.
 // With `--no-module-files` it leaves no file of what antt checked.
-// A verdict can write several executables, each with options of its own. A source is one in any spelling, and what isn't an
-// earlier output isn't deleted for a new one.
+// A verdict can write several executables, each with options of its own. A source is one in any spelling, and a step knows each
+// file that it writes.
 
 //! The command line.
 
 use crate::apart::Wish;
-use crate::disk;
+use crate::disk::{self, Form};
 use driver::{Proofs, Tests};
 use limits::{CompilationConfig, EffortConfig};
+use outputs::Found;
 use runtime::RuntimeConfig;
+
+/// What a contracts step writes beside its output. `rattle/src/proofs/beside.rt` says what each has.
+const BESIDE_CONTRACTS: [&str; 3] = ["below", "layouts", "records"];
 
 pub const USAGE: &str = "\
 usage: rattle STEP --crate-name NAME --output FILE [OPTION]... INPUT...
@@ -49,6 +53,9 @@ steps:
   test-list ROOT          write each test's id and name, and how it has to end
 
 options, whose values may also follow an equals sign, as in --threads=4:
+  --output FILE             what to write. An old one goes before anything is read: a program, a file of a
+                            compiler, a link or an empty file. Over anything else no step begins, but
+                            one that writes a text for a reader replaces any text
   --unproved                allow an executable with no verdict; build and link require this
   --unchecked               leave out what code has if no theorem covers it: the checks of indexes,
                             overflow, division and casts, and the need for `unsafe` where only a
@@ -577,51 +584,88 @@ impl<'a> Arguments<'a> {
 
     #[unconfined]
     fn check_outputs(&self) -> Result<(), String> {
-        let (axioms, partial) = (disk::axioms_beside(self.output), disk::partial_path(self.output));
-        let left_out = disk::left_out_beside(self.output);
-        let mut written = vec![self.output, axioms.as_str(), left_out.as_str()];
-        if self.is_incremental {
-            written.push(partial.as_str());
+        if let Some(path) = self.codegen_output.or(self.export_output)
+            && disk::is_same_file(path, self.output)
+        {
+            return Err(format!("error: both outputs are {path}"));
         }
-        if let Some(path) = self.codegen_output.or(self.export_output) {
-            if disk::is_same_file(path, self.output) {
-                return Err(format!("error: both outputs are {path}"));
-            }
-            written.push(path);
+        // That of the logic step is a folder, and not in the list.
+        self.check_writing(self.output)?;
+        for (path, _) in &self.outputs() {
+            self.check_writing(path)?;
         }
-
-        for &path in &written {
+        for (path, _) in &self.lists_of_others() {
             self.check_writing(path)?;
         }
         Ok(())
     }
 
-    /// Before a step that reads sources deletes its old outputs. Only the sources say which other files they name, so each output
-    /// has to be one of an earlier run. Nobody can tell that of a text, so this says nothing of a step that writes one.
-    #[unconfined]
-    pub fn check_old_outputs(&self) -> Result<(), String> {
-        let has_binary_output = match self.step {
-            Step::Build
-            | Step::Interface
-            | Step::CodegenInterface
-            | Step::Mir
-            | Step::Object
-            | Step::Bodies
-            | Step::Contracts => true,
-            Step::Theorem => !self.is_trial,
-            _ => false,
+    /// Each file that the step writes, and how to tell an old one. An output that isn't here can't be written a second time,
+    /// since nothing writes over a file.
+    fn outputs(&self) -> Vec<(String, Form)> {
+        let form = match self.step {
+            Step::Logic => return Vec::new(),
+            Step::Shims => Form::Shims,
+            Step::Interpret | Step::Expand | Step::Explain | Step::Refused | Step::TestList => Form::Text,
+            Step::Theorem if self.explains => Form::Text,
+            Step::Typing if self.is_sliced => Form::Passed,
+            Step::Verdict if self.writes_mir => Form::Mir,
+            _ => Form::Binary,
         };
-        if !has_binary_output {
-            return Ok(());
+        let mut all = vec![(String::from(self.output), form)];
+        for path in [self.codegen_output, self.export_output] {
+            if let Some(path) = path {
+                all.push((String::from(path), Form::Binary));
+            }
         }
-        disk::check_old(self.output)?;
-        if let Some(path) = self.codegen_output.or(self.export_output) {
-            disk::check_old(path)?;
+        if matches!(self.step, Step::Verdict) {
+            all.append(&mut lists_beside(self.output));
+        }
+        if matches!(self.step, Step::Contracts) {
+            for extension in BESIDE_CONTRACTS {
+                all.push((format!("{}.{extension}", self.output), Form::Binary));
+            }
         }
         if self.is_incremental && matches!(self.step, Step::Build) {
-            disk::check_old(&disk::partial_path(self.output))?;
+            all.push((disk::partial_path(self.output), Form::Binary));
         }
-        Ok(())
+        all
+    }
+
+    /// What earlier runs left at the outputs. Ask this of all of a step's groups of options before it takes any away. It fails
+    /// if something else lies at one of them.
+    #[unconfined]
+    pub fn old_outputs(&self) -> Result<Vec<Found>, String> {
+        let mut old = Vec::new();
+        for (path, form) in &self.outputs() {
+            if let Some(found) = disk::find_old(path, *form)? {
+                old.push(found);
+            }
+        }
+        for (path, form) in &self.lists_of_others() {
+            if let Ok(Some(found)) = disk::find_old(path, *form) {
+                old.push(found);
+            }
+        }
+        Ok(old)
+    }
+
+    /// No list of an earlier verdict stays beside what another step writes. Anything else there is in nobody's way.
+    fn lists_of_others(&self) -> Vec<(String, Form)> {
+        match self.step {
+            Step::Verdict | Step::Logic => Vec::new(),
+            _ => lists_beside(self.output),
+        }
+    }
+
+    /// Takes away what this process may have left at the outputs, and leaves what it hasn't.
+    #[unconfined]
+    pub fn clear_outputs(&self) -> Result<(), String> {
+        let mut outcome = Ok(());
+        for (path, form) in &self.outputs() {
+            outcome = outcome.and(disk::clear(path, *form));
+        }
+        outcome
     }
 
     /// A name can come to refer to an input while an incremental step waits for its next request.
@@ -798,6 +842,7 @@ impl<'a> Arguments<'a> {
             || has_file(&self.codegen_interfaces, path)
             || has_file(&self.if_io_tests, path)
             || has_file(&self.contracts, path)
+            || has_file_beside(&self.contracts, path)
             || has_file(&self.records, path)
             || has_file(&self.bodies, path)
             || has_file_of(&self.antt_files, path)
@@ -1195,6 +1240,27 @@ fn has_file(files: &[&str], path: &str) -> bool {
     for &it in files {
         if disk::is_same_file(it, path) {
             return true;
+        }
+    }
+    false
+}
+
+/// What a verdict writes beside an executable.
+fn lists_beside(executable: &str) -> Vec<(String, Form)> {
+    vec![
+        (disk::axioms_beside(executable), Form::Axioms),
+        (disk::left_out_beside(executable), Form::LeftOut),
+    ]
+}
+
+/// The same for the files that a contracts step writes beside each.
+#[unconfined]
+fn has_file_beside(contracts: &[&str], path: &str) -> bool {
+    for &it in contracts {
+        for extension in BESIDE_CONTRACTS {
+            if disk::is_same_file(&format!("{it}.{extension}"), path) {
+                return true;
+            }
         }
     }
     false

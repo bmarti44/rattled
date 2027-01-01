@@ -41,6 +41,7 @@ rattle_binary(
         "//compiler/base",
         "//compiler/cli",
         "//compiler/cli/executable:executable_file",
+        "//compiler/cli/outputs",
         "//compiler/cli/plain:plain_executable",
         "//compiler/cli/sparse:sparse_file",
         "//compiler/driver",

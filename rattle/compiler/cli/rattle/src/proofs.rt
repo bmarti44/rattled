@@ -58,14 +58,14 @@ pub fn logic(arguments: &Arguments<'_>) -> Result<(), String>
 {
     let ((known, files), list) = (known_logic_of(arguments)?, list_in(arguments.output));
     begin_logic(&known, arguments.output)?;
-    disk::remove_old(&list)?;
+    disk::remove(&list)?;
     let prover = Prover::new(
         logic_of(arguments, files)?,
         arguments.output,
         arguments.threads.unwrap_or(1),
     );
     prover.check_logic().map_err(without_sources)?;
-    disk::write(&list, &known.stamp(&[]))
+    disk::overwrite(&list, &known.stamp(&[]))
 }
 
 /// antt trusts what the folder has already, so that has to be from these libraries too.
@@ -78,7 +78,7 @@ fn begin_logic(known: &KnownLogic, folder: &str) -> Result<(), String> {
         return Err(format!("error: {folder} was made from other files; empty it"));
     }
     std::fs::create_dir_all(folder).map_err(|error| disk::cannot("create", folder, &error))?;
-    disk::write(&begun, &known.stamp(&[]))
+    disk::overwrite(&begun, &known.stamp(&[]))
 }
 
 /// The file that says which libraries a checked logic has.
@@ -428,7 +428,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 #[unconfined]
 fn clear_theorem(arguments: &Arguments<'_>) -> Result<(), String> {
     arguments.check_writing(arguments.output)?;
-    disk::remove_old(arguments.output)
+    arguments.clear_outputs()
 }
 
 /// Writing a theorem can fail after its first bytes. If those can't be removed, report both errors and stop.
@@ -461,6 +461,8 @@ fn repeat(
             records.cancel_repeat();
             return Err(format!("error: can't empty {cache} to check again; remove it"));
         }
+        // An attempt that passed has written its theorem.
+        clear_theorem(arguments)?;
         // The attempt before has ended its pool's threads.
         let pool = Pool::new(pool.threads());
         outcome = check_anew(arguments, records, &pool);
@@ -1025,7 +1027,7 @@ pub fn typing(arguments: &Arguments<'_>) -> Result<(), String>
     // A verdict reads the untyped theorem, and type checks its own slice.
     if arguments.is_sliced {
         Ids::new().with_own()?;
-        return disk::write(arguments.output, b"passed\n");
+        return disk::write(arguments.output, disk::PASSED);
     }
     let proved = read_stored(proved)?;
     let mut ids = Ids::new();
@@ -1117,7 +1119,7 @@ fn write_lists(
 #[unconfined]
 fn without_outputs(all: &[&Arguments<'_>], mut message: String) -> String {
     for it in all {
-        if let Err(other) = disk::remove_old_output(it.output) {
+        if let Err(other) = it.clear_outputs() {
             message.push('\n');
             message.push_str(&other);
         }
