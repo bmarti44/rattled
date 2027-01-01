@@ -1238,6 +1238,12 @@ jobs:
           mapfile -t accounts < <(find gate -name account.json)
           python3 -B antt/tools/par-tests/par_tests.py account "$SHARES" "${accounts[@]}"
 
+      - name: Check the completed cases against the builder's list
+        if: ${{ steps.gate.outputs.needed && !inputs.machine }}
+        run: |
+          mapfile -t accounts < <(find gate -name account.json)
+          python3 -B antt/tools/par-tests/histories.py check gate/antt-gate-required/required.json 3 "${accounts[@]}"
+
       - name: Get the results
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

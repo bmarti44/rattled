@@ -2841,7 +2841,7 @@ esac
         # The same paths pick the files that are there.
         script = script.replace(before, "git ls-files -- ").replace(after, "")
         found = subprocess.run(["bash", "-euc", script], cwd=CI.parents[1], check=True, capture_output=True, text=True).stdout
-        account = {f"antt/tools/par-tests/{name}.py" for name in ("par_tests", "starts", "handed")}
+        account = {f"antt/tools/par-tests/{name}.py" for name in ("par_tests", "starts", "handed", "histories")}
         self.assertLessEqual({"tools/ci/measure.py", "tools/dev/test_ci.py", *account}, {*found.splitlines()})
 
     def test_a_workflow_can_start_each_script(self):
@@ -2855,13 +2855,17 @@ esac
         # The four fixture tests split 16 workers. Overriding that count changes the owner of an edit.
         self.assertEqual([line for line in gate.splitlines() if "ANTT_ORACLE_THREADS" in line.partition("#")[0]], [])
         # On GitHub's machines each of the three keeps its account, and a large machine keeps the one of all.
-        self.assertEqual(re.findall(r"\n          name: (antt-gate-.*)", gate), ["antt-gate-all", "antt-gate-${{ matrix.part }}"])
+        self.assertEqual(
+            re.findall(r"\n          name: (antt-gate-.*)", gate),
+            ["antt-gate-required", "antt-gate-all", "antt-gate-${{ matrix.part }}"],
+        )
+        self.assertIn('histories.py list ~/.cache/antt-devloop/*/test-programs.json "$SHA256" "$RUNNER_TEMP/required.json"', gate)
         self.assertEqual(gate.count("~/.cache/antt-devloop/*/account.json\n"), 2)
         # The action leaves an earlier attempt's account in place if it finds no file now. So that is an error.
         keeps = [step for step in gate.split("\n      - ") if "/account.json\n" in step]
         self.assertEqual([step.count("\n          if-no-files-found: error\n") for step in keeps], [1, 1])
         last = text.partition("\n  all-tests:\n")[2]
-        asks, gets, adds_up = steps = [step for step in last.split("\n      - ") if "gate" in step]
+        asks, gets, adds_up, completed = steps = [step for step in last.split("\n      - ") if "gate" in step]
         self.assertEqual(sorted(steps, key=last.index), steps)
         # The first step asks in each run. If it had a condition, the gate could be left out and nobody would notice.
         self.assertNotIn("\n        if: ", asks)
@@ -2871,6 +2875,8 @@ esac
         for step, does in (gets, "pattern: antt-gate-*\n"), (adds_up, 'par_tests.py account "$SHARES" "${accounts[@]}"\n'):
             self.assertIn("\n        if: ${{ steps.gate.outputs.needed }}\n", step)
             self.assertIn(does, step)
+        self.assertIn("\n        if: ${{ steps.gate.outputs.needed && !inputs.machine }}\n", completed)
+        self.assertIn('histories.py check gate/antt-gate-required/required.json 3 "${accounts[@]}"', completed)
         # ARM64's parts are added up too, in a job of its own that has no condition.
         arm = (folder / "arm64-linux.yml").read_text(encoding="utf-8")
         parts, accounts = re.findall(r"(?ms)^  (?:antt|antt-accounts):\n(.*?)(?=^  \S|\Z)", arm)
