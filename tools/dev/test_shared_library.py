@@ -830,6 +830,7 @@ exit "$4"
         # Only one step may fail: the one that keeps what nobody needs but the report of what cost the most.
         may_fail = [step for step in final.split("\n      - ") if "continue-on-error" in step]
         self.assertEqual([step.partition("\n")[0] for step in may_fail], ["name: Keep what this job used the processors for"])
+        self.assertRegex(may_fail[0], r"\n        continue-on-error: true( #.*)?\n")
         self.assertIn("\n          path: costs-*.json.gz\n", may_fail[0])
 
 
