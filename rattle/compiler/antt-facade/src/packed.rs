@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a packed term can be copied.
+// Changed by the Rattled project. A packed term can be copied and its tree gives a size hint.
 
 //! Keeps a module's terms small until antt asks for them. As trees, a crate's proofs take gigabytes.
 
@@ -175,6 +175,11 @@ pub(crate) struct Tree<'a> {
 }
 
 impl Tree<'_> {
+    /// Positions in preorder, including repeated uses of a shared term.
+    pub(crate) fn node_count(&self) -> usize {
+        self.ends.len()
+    }
+
     /// It is `Term::Missing` if some nodes are left over.
     pub(crate) fn root(&self) -> Subterm<'_> {
         let count = self.ends.len();
