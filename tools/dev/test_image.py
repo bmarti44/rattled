@@ -13,6 +13,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 import merge
@@ -30,6 +31,7 @@ STEPS = r"""
 export CARGO_TARGET_DIR=$PWD/build/cargo
 musl=target workspace=build/cargo/image image=build/cargo/target/release/image
 lay_out_image() { :; }
+require_plain_files() { for file; do test -f "$file" && test ! -L "$file" || return 1; done; }
 build_antt() {
   echo antt >> built
   mkdir -p build/cargo/release
@@ -45,9 +47,15 @@ generate_sources() {
 compile_with_prover() { echo shims > build/stage2/antt.shims; echo "${IMPORTS:-imports}" > build/stage2/rattle.imports; }
 build_image() {
   echo image >> built
-  mkdir -p "$CARGO_TARGET_DIR/target/release"
+  mkdir -p "$CARGO_TARGET_DIR/target/release" "$workspace"
   echo 'Compiling antt-facade '
-  cat ../antt/{listed,forgotten} build/stage2/{antt.shims,rattle.imports} > "$CARGO_TARGET_DIR/target/release/image"
+  if [ "${2:-}" ]; then
+    (cd "$workspace" && RATTLED_STAGE2="$OLDPWD/$2" bash "$OLDPWD/bootstrap/for-musl.sh" true --crate-name image)
+  else
+    cp build/stage2/{antt.shims,rattle.imports} "$workspace"
+  fi
+  if [ "${DAMAGE_COPY:-}" ]; then echo bad > "$workspace/$DAMAGE_COPY"; fi
+  cat ../antt/{listed,forgotten} "$workspace"/{antt.shims,rattle.imports} > "$CARGO_TARGET_DIR/target/release/image"
 }
 optimize() { :; }
 link() { cat "$5" > "$2/$3"; }
@@ -436,12 +444,38 @@ class Image(unittest.TestCase):
                     self.assertFalse([it for it in kept.iterdir() if "poison" in it.read_text()])
                     self.assertTrue((kept / "antt").exists())
 
-    def get_compiler(self, folder, change, mode, earlier):
+    @unittest.skipUnless(TOOLS, "GitHub's machines have them")
+    def test_the_first_job_uses_both_fresh_inputs_even_when_the_published_ones_differ(self):
+        for stale in (None, "antt.shims", "rattle.imports"):
+            with self.subTest(stale), tempfile.TemporaryDirectory() as folder:
+                done, checkout, _, _, _ = self.get_compiler(Path(folder), {"antt/listed": "new\n"}, "finished", None, stale)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn("reproduced the sources", done.stdout)
+                root = checkout / "rattle"
+                self.assertEqual(Counter((root / "built").read_text().split()), {"antt": 1, "image": 1})
+                for name in ("rattle", "kept/image"):
+                    self.assertEqual((root / "build" / name).read_text(), "new\nold\nshims\nimports\n")
+                for name in ("antt.shims", "rattle.imports"):
+                    self.assertEqual((root / "build/kept" / name).read_bytes(), (root / "build/stage2" / name).read_bytes())
+                self.assertEqual((root / "build/kept/antt").read_text(), "fresh\nold\n")
+
+    @unittest.skipUnless(TOOLS, "GitHub's machines have them")
+    def test_a_different_copy_of_either_input_stops_the_first_job(self):
+        for damage in ("antt.shims", "rattle.imports"):
+            with self.subTest(damage), tempfile.TemporaryDirectory() as folder:
+                made = self.get_compiler(Path(folder), {"antt/listed": "new"}, "finished", None, damage=damage)
+                done, checkout = made[:2]
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("used different files from stage 2", done.stderr)
+                self.assertFalse((checkout / "rattle/build/rattle").exists())
+
+    def get_compiler(self, folder, change, mode, earlier, stale=None, damage=""):
         checkout, release, bin, tools = (folder / it for it in ("checkout", "release", "bin", "tools"))
         for it in (checkout, release, bin, tools):
             it.mkdir(parents=True)
         subprocess.run([*GIT, "init", "--quiet"], cwd=checkout, check=True)
         first = {"antt/listed": "old\n", "antt/forgotten": "old\n", "antt/program": "old\n", "rattle/bootstrap/steps.sh": STEPS}
+        first["rattle/bootstrap/for-musl.sh"] = (ROOT / "rattle/bootstrap/for-musl.sh").read_text()
         commit(checkout, **first, **{LIST: f"antt/listed\n{LIST} -\n", "rattle/bootstrap/mounts/generate.sh": "#!/bin/sh\n"})
         (checkout / "rattle/bootstrap/mounts/generate.sh").chmod(0o755)
 
@@ -454,6 +488,8 @@ class Image(unittest.TestCase):
         # What the workflow Compiler published for the first commit.
         program = "published, writes others\n" if earlier == "others" else "published\n"
         files = {**parts(), "antt": program, "antt.shims": "shims\n", "rattle.imports": "imports\n"}
+        if stale:
+            files[stale] = "different\n"
         with tarfile.open(folder / "kept.tar", "w") as packed:
             for name, text in files.items():
                 (release / name).write_text(text)
@@ -511,6 +547,7 @@ esac
         if install := shutil.which("ginstall"):  # macOS's own can't make folders
             (bin / "install").symlink_to(install)
         settings = {**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "a/b"}
+        settings["DAMAGE_COPY"] = damage
         words = [mode, "rattle-last"] if mode == "compare" else [mode]
         command = ["bash", tools / "get-compiler", checkout, *words]
         done = subprocess.run(command, env=settings, capture_output=True, text=True, timeout=60)
