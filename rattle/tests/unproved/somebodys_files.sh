@@ -143,18 +143,32 @@ if [[ $OSTYPE == darwin* ]]; then
     /bin/chmod +a 'everyone deny readattr' notes
     python3 - << 'END' &
 import os
+rounds = 0
 while True:
     os.symlink("/dev/null", "next")
     os.rename("next", "out")
     os.link("notes", "next")
     os.rename("next", "out")
+    rounds += 1
+    if rounds == 2:
+        open("swapping", "w").close()
 END
     swaps=$!
-    for it in {1..400}; do step interface --crate-name core --output out tiny.rt 2> errors || true; done
-    kill $swaps && wait $swaps 2> /dev/null || true
+    for it in {1..600}; do [[ ! -e swapping ]] || break; sleep 0.1; done
+    wrote=0
+    for it in {1..400}; do ! step interface --crate-name core --output out tiny.rt 2> errors || wrote=$((wrote + 1)); done
+    kill $swaps && wait $swaps 2> /dev/null && status=0 || status=$?
+    # It has swapped them to the end, and the steps have seen both.
+    [[ -e swapping && $status == 143 ]] || fail "nothing swapped the device and the notes: $status"
+    [[ $wrote -gt 0 && $wrote -lt 400 ]] || fail "$wrote of 400 steps wrote to the device"
     /bin/chmod -N notes
     stays notes
-    rm -f next out out.*.partial
+    rm -f next out out.*.partial swapping tiny.rt
+else
+    # Elsewhere no file has a second fork, so a path that leaves no room for its name is as good as any.
+    : > out
+    takes "a long path" interface "${options[@]}" --output "$(printf './%.0s' {1..2038})out" app.rt
+    [[ -s out ]] || fail "there is nothing at the long path"
 fi
 # A file has another name until it is whole, and that one can be too long.
 long=$(printf 'n%.0s' {1..250})

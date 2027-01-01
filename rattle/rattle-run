@@ -108,6 +108,8 @@ elif [ ${#memory[@]} != 0 ]; then
   exit 2
 fi
 
+# GNU's stat would take this name for its standard input.
+[[ $output != - ]] || output=./-
 # A name without a source's extension can still refer to it. Check the file listing the crates and every root, including
 # those before the crate of main. A session also moves the old program aside and removes a verdict's lists.
 outputs=("$output")
@@ -162,7 +164,8 @@ for file in "${outputs[@]}"; do
 done
 
 # Neither the output nor a session's previous program may replace the compiler. Check before even leaving a marker.
-build=$(dirname -- "$(realpath -- "$0")")/build
+build=$(realpath -- "$0") # on a line of its own, so that it can't fail unseen
+build=$(dirname -- "$build")/build
 # In a checkout the compiler can be a link. The loader looks beside the executable, even if it has another name.
 rattle=$(realpath -- "$build/rattle" 2> /dev/null) || rattle=''
 dylib=$build/rattle.dylib
@@ -202,30 +205,43 @@ keep_installation() {
 # also claims the output, or a session could start between its check and the last rename.
 claims='' work='' probe='' staging='' numbered='' candidate=''
 
+system=$(uname)
+
 # Whether FILE is an old program, and may go. A source can name any file below its root's folder, as in include_str!("notes.txt").
 # Only the compiler finds that out, and by then FILE is gone. So look at the file itself: a program begins with these bytes on
 # Linux, or on a Mac. A link may go too, since what it leads to stays. The compiler does the same for its own outputs (find_old in
 # compiler/cli/src/outputs.rt).
 is_old() {
-  local start fork=$1/..namedfork/rsrc LC_ALL=C
-  # On a Mac, an empty file can have a second fork with something in it. A path of 1024 bytes or more can't show that.
-  if [[ -L $1 || -f $1 && ! -s $1 && ! -s $fork && ${#fork} -lt 1024 ]]; then return 0; fi
-  [[ -f $1 && -r $1 ]] || return 1
+  local start
+  [[ ! -L $1 ]] || return 0
+  [[ -f $1 ]] || return 1
+  if [[ ! -s $1 ]]; then
+    # On a Mac, an empty file can have a second fork with something in it.
+    [[ $system != Darwin ]] || { look "$1/..namedfork/rsrc" && [[ -z $seen || $seen == *' '*' 0 '* ]]; }
+    return
+  fi
+  [[ -r $1 ]] || return 1
   start=$(head -c 4 < "$1" | od -An -tx1 | tr -d ' \n') || return 1
   [[ $start == 7f454c46 || $start == cffaedfe ]]
 }
 
-# Whether FILE is such a program, and still the one that was looked at, or nothing. Then `seen` is empty. If that can't be told,
-# it says why, and FILE stays.
+# look FILE: sets `seen` to what tells the file there from any other, or to nothing if none is there. If it can't tell, it fails
+# and says why. Of a missing `stat`, `env` says the same as `stat` of a missing file, so the shell has to find none either.
 identity=(env LC_ALL=C stat -c '%d %i %s %y')
-stat --version > /dev/null 2>&1 || identity=(env LC_ALL=C stat -f '%d %i %z %Fm') # macOS has another one
+"${identity[@]}" -- / > /dev/null 2>&1 || identity=(env LC_ALL=C stat -f '%d %i %z %Fm') # macOS has another one
+look() {
+  if seen=$("${identity[@]}" -- "$1" 2>&1) && [[ -n $seen ]]; then return; fi
+  if [[ $seen == *': No such file or directory' && ! -e $1 && ! -L $1 ]]; then seen=''; return; fi
+  echo "$seen" >&2
+  return 1
+}
+
+# Whether FILE is such a program, and still the one that was looked at, or nothing. Then `seen` is empty.
 may_go() {
-  if ! seen=$("${identity[@]}" -- "$1" 2>&1); then
-    [[ $seen == *': No such file or directory' ]] || { echo "$seen" >&2; return 1; }
-    seen=''
-    return
-  fi
-  is_old "$1" && [[ $("${identity[@]}" -- "$1" 2> /dev/null) == "$seen" ]]
+  local first
+  look "$1" || return
+  first=$seen
+  [[ -z $first ]] || { is_old "$1" && look "$1" && [[ $seen == "$first" ]]; }
 }
 
 clean_up() {
@@ -317,6 +333,7 @@ claim() {
 }
 trap 'clean_up' EXIT
 if [ -n "$output" ]; then
+  "${identity[@]}" -- / > /dev/null # without it, no look at FILE says anything
   # A command substitution would strip a newline at the end of the folder's name.
   parent=.
   if [[ $output == */* ]]; then parent=${output%/*}; parent=${parent:-/}; fi
@@ -394,7 +411,7 @@ enter() {
   # shellcheck disable=SC2174
   [ ! -L "${1%/*}" ] && [ ! -L "$1" ] && (umask 077 && mkdir -p -m 700 "${1%/*}" "$1") && cd -P "$1" &&
     [ "$(find .. . -prune -type d -user "$(id -u)" -perm 700 | wc -l)" -eq 2 ] &&
-    { [ "$(uname)" != Darwin ] || [ "$(/bin/ls -lde .. . | wc -l)" -eq 2 ]; } || return
+    { [ "$system" != Darwin ] || [ "$(/bin/ls -lde .. . | wc -l)" -eq 2 ]; } || return
   [ -e made-by-rattle-run ] || echo 'rattle-run deletes this folder when it was not used for two weeks.' > made-by-rattle-run || true
   touch . || true
 }

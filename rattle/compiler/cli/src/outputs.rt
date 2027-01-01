@@ -173,12 +173,11 @@ pub fn find_old(path: &str, form: Form) -> Result<Option<Own>, String> {
 
 #[unconfined]
 fn has_other_fork(path: &str) -> Result<bool, String> {
-    let fork = format!("{path}/..namedfork/rsrc");
-    match fs::metadata(&fork) {
-        // Only a Mac finds something below a file.
-        Err(error) if error.kind() == ErrorKind::NotADirectory => Ok(false),
-        found => Ok(seen(&fork, found)?.is_some_and(|it| it.size() > 0)),
+    if std::env::consts::IS_LINUX {
+        return Ok(false);
     }
+    let fork = format!("{path}/..namedfork/rsrc");
+    Ok(seen(&fork, fs::metadata(&fork))?.is_some_and(|it| it.size() > 0))
 }
 
 fn is_module(path: &str) -> bool {
