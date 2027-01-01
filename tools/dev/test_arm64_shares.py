@@ -1424,7 +1424,9 @@ class Workflow(Run):
         for name, script, folder in COMPARISONS:
             step = self.step(name, self.last)
             self.assertNotRegex(step, r"(?m)^        (continue-on-error|shell):")
-            self.assertRegex(step, rf"(?m)^        run: python3 tools/ci/{re.escape(script)} compare {folder}( +#.*)?$")
+            # (a plain word of YAML can go on in the next line)
+            [run] = re.findall(r"(?ms)^        run: (.*)\Z", step)
+            self.assertRegex(run, rf"\Apython3 tools/ci/{re.escape(script)} compare {folder}( +#.*)?(\n *(#.*)?)*\Z")
         step = self.step("Prove") + "\n"
         self.assertNotRegex(step, r"(?m)^        (if|continue-on-error|shell):")
         [script] = re.findall(r"(?m)^        run: \|\n((?: {10}.*\n|\n)+)", step)
