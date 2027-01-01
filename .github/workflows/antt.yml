@@ -123,7 +123,8 @@ jobs:
 
   checks:
     needs: needed
-    if: ${{ needs.needed.outputs.needed }}
+    # A large machine has a runner for this job, and would wait for ever if it never came. So it comes, and then has nothing to do.
+    if: ${{ needs.needed.outputs.needed || inputs.machine }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
     # GitHub puts the outputs of all parts together, and of one name keeps the last. So each part speaks for itself. For the tests
@@ -147,6 +148,7 @@ jobs:
 
       - name: Run this part of AnTT's own gate
         id: part
+        if: ${{ needs.needed.outputs.needed }}
         run: |
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
           (cd antt && rustup toolchain install)
@@ -154,7 +156,7 @@ jobs:
           echo ran_${{ matrix.part }}=true >> "$GITHUB_OUTPUT"
 
       - name: Keep what used the processors
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.needed.outputs.needed }}
         continue-on-error: true # it is only for the report of what cost the most
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -163,7 +165,7 @@ jobs:
           overwrite: true
 
       - name: Keep where the time went
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.needed.outputs.needed }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: antt-times-checks-${{ matrix.part }}
@@ -173,7 +175,7 @@ jobs:
 
       # Only a large machine runs the tests here.
       - name: Keep the account of the tests that it was given
-        if: ${{ !cancelled() && inputs.machine }}
+        if: ${{ !cancelled() && needs.needed.outputs.needed && inputs.machine }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: antt-gate-all
