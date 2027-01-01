@@ -810,7 +810,7 @@ def cases():
         for retry in ("m::a", "m::b"):
             busy = stand_in(
                 "then-calm",
-                'if [ "$1" = --logfile ]; then echo "failed m::a" > "$2"; '
+                'if [ "$1" = --logfile ]; then echo "failed m::a <1.500s>" > "$2"; '
                 f'echo "running 1 test"; echo "---- {retry} stdout ----"; echo "{CALM}"; '
                 'echo "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out"; exit 101; fi; '
                 'echo "ok $4" > "$6"; echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"',

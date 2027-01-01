@@ -80,15 +80,22 @@ def program_id(p):
 
 def listed(p, *more):
     lines = subprocess.check_output([p["program"], "--list", "--format", "terse", *more], cwd=p["folder"], text=True).splitlines()
-    names = {line.removesuffix(": test") for line in lines if line.endswith(": test")}
+    names = {line.rpartition(": ")[0] for line in lines if line.endswith((": test", ": benchmark"))}
     if len(names) != len(lines):
         raise ValueError(f"{p['name']} listed a duplicate or an unknown kind of test")
     return names
 
 
-def required(programs, sha256):
-    if not re.fullmatch("[a-f0-9]{64}", sha256):
+def digests(text):
+    """One archive for everyone, or a builder's ordered list with one archive per share."""
+    values = json.loads(text) if text.startswith("[") else [text]
+    if not values or not all(isinstance(s, str) and re.fullmatch("[a-f0-9]{64}", s) for s in values):
         raise ValueError("missing or invalid digest of the programs")
+    return values if text.startswith("[") else text
+
+
+def required(programs, sha256):
+    sha256 = digests(sha256)
     extra = Path(__file__).with_name("landing-skip-tests.txt")
     include = {}
     for line in extra.read_text().splitlines():
@@ -137,9 +144,14 @@ def ordered(rows):
 def check(expected, parts, accounts):
     if parts < 1 or sorted(a["share"] for a in accounts) != [[i + 1, parts] for i in range(parts)]:
         raise ValueError(f"expected one account for each of {parts} shares")
+    sums = expected["sha256"]
+    if isinstance(sums, str):
+        sums = [sums] * parts
+    if len(sums) != parts:
+        raise ValueError("missing or extra archive digest")
     cases, done = {}, {}
     for account in accounts:
-        if account["sha256"] != expected["sha256"]:
+        if account["sha256"] != sums[account["share"][0] - 1]:
             raise ValueError("a share ran different programs")
         for key, names in account["ran"]:
             if key in cases and (not names or not cases[key]):
