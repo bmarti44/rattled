@@ -1,0 +1,88 @@
+diff --git a/rattle/compiler/proving/prover/src/generated.rt b/rattle/compiler/proving/prover/src/generated.rt
+index 685e45a..2a3f319 100644
+--- a/rattle/compiler/proving/prover/src/generated.rt
++++ b/rattle/compiler/proving/prover/src/generated.rt
+@@ -314,2 +314,3 @@ fn prove_all<'a, 'k>(
+     for round in cuts(items.len(), round_size(pool)) {
++        crate::timeline::begins("round");
+         let done = std::mem::replace(&mut early, Vec::new());
+@@ -317,2 +318,3 @@ fn prove_all<'a, 'k>(
+         let attempted = generator.attempt_all(round.within(items), done, closures, &gates, pool);
++        crate::timeline::begins("collect");
+         let mut making = Vec::new();
+diff --git a/rattle/compiler/proving/prover/src/lib.rt b/rattle/compiler/proving/prover/src/lib.rt
+index 7883b96..7495757 100644
+--- a/rattle/compiler/proving/prover/src/lib.rt
++++ b/rattle/compiler/proving/prover/src/lib.rt
+@@ -38,2 +38,3 @@ mod target;
+ mod theorem;
++mod timeline;
+ mod verdict;
+diff --git a/rattle/compiler/proving/prover/src/theorem.rt b/rattle/compiler/proving/prover/src/theorem.rt
+index ce984ef..98a34f0 100644
+--- a/rattle/compiler/proving/prover/src/theorem.rt
++++ b/rattle/compiler/proving/prover/src/theorem.rt
+@@ -265,2 +265,3 @@ impl Prover {
+     {
++        crate::timeline::begins("plan");
+         let krate = source.name;
+@@ -326,2 +327,3 @@ impl Prover {
+ 
++        crate::timeline::begins("functions");
+         define_functions(&mut src, whole);
+@@ -348,2 +350,3 @@ impl Prover {
+         };
++        crate::timeline::begins("early");
+         let (of_closures, early) = read_all(
+@@ -369,2 +372,3 @@ impl Prover {
+         };
++        crate::timeline::begins("project");
+         let over = match begun {
+@@ -395,2 +399,3 @@ impl Prover {
+ 
++        crate::timeline::begins("goals");
+         // The generated proofs cite the goals, and are rewritten as they are made.
+@@ -399,2 +404,3 @@ impl Prover {
+ 
++        crate::timeline::begins("generate");
+         let mut answers = authored.answers(krate, &headers);
+@@ -430,2 +436,3 @@ impl Prover {
+ 
++        crate::timeline::begins("cite");
+         let dangling = dangling::check(source, solved, &plan, &headers);
+@@ -509,2 +516,3 @@ impl Prover {
+         }
++        crate::timeline::begins("check");
+         let outcome = check_and_assemble(
+diff --git a/rattle/compiler/proving/prover/src/timeline.rt b/rattle/compiler/proving/prover/src/timeline.rt
+new file mode 100644
+index 0000000..2493526
+--- /dev/null
++++ b/rattle/compiler/proving/prover/src/timeline.rt
+@@ -0,0 +1,26 @@
++// By the Rattled project.
++// SPDX-License-Identifier: Apache-2.0
++
++//! Only in a trial: says on the standard error when a stage of a theorem step begins, and what the process has used by then.
++
++ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
++
++use std::io::{self, Write};
++use std::time::{SystemTime, UNIX_EPOCH};
++
++/// The stage that begins, the time in microseconds, the bytes that the process holds, and Linux's own line about it.
++#[unconfined]
++pub(crate) fn begins(stage: &str)
++    panics_only_if { AnttMayPanic }
++{
++    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
++        Ok(it) => it.as_micros(),
++        Err(_) => 0,
++    };
++    let own = match std::fs::read_to_string("/proc/self/stat") {
++        Ok(it) => it,
++        Err(_) => String::from("-\n"),
++    };
++    let text = format!("rattled-stage-v1 {stage} {now} {} {own}", antt::held_memory());
++    let _ = io::stderr().write_all(text.as_bytes());
++}

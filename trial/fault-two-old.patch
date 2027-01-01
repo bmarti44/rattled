@@ -1,0 +1,12 @@
+diff --git a/rattle/compiler/proving/prover/src/theorem/stating.rt b/rattle/compiler/proving/prover/src/theorem/stating.rt
+index d4f098f..4dc8c1d 100644
+--- a/rattle/compiler/proving/prover/src/theorem/stating.rt
++++ b/rattle/compiler/proving/prover/src/theorem/stating.rt
+@@ -52,4 +52,7 @@ pub fn state_goals(
+     for it in &selected.functions {
+         let (function, id) = (it.function, it.function.id());
++        if function.name().starts_with("fails_") {
++            return Err(vec![Error::NoSize(Name::new(function.name()), statements::Error::AtSearchLimit)]);
++        }
+         let location = headers.locations.get(&plan.written_as(id)).copied();
+         goals.set_signature(plan.signature_of(id));

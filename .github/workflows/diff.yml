@@ -1,15 +1,12 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +14,76 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  files:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 3
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Verify the trial and its patches
+        run: bash trial/job.sh check
+      - name: Prepare the standard runner before sampling
+        run: |
+          source tools/ci/make-room 37
+          wait "$!"
+          df -h / /mnt
+      - name: Get what built the base's compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+        run: bash trial/job.sh acquire
+      - name: Build the compilers without and with the change, and three with a planted fault
+        run: bash trial/job.sh compilers
+      - name: Try threads and errors, then compare four cold runs and small crates
+        # The script stops by itself after 190 minutes and still reports what it has.
+        timeout-minutes: 205
+        run: bash trial/job.sh measure
+      - name: Keep the measurements even on failure
+        if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-goals-side-by-side-files
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
+
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+
+      - name: Make room
+        run: tools/ci/make-room 32
+      - name: Get the change's own compiler
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash trial/proofs.sh compiler
+      # As the workflow Tests keeps it, so that a later run of the same sources needn't build it.
+      - name: Keep this compiler
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.build.outputs.name }}
+          path: |
+            rattle/build/rattle
+            rattle/build/built-with
+          retention-days: 7
+      - name: Prove the changed crate and run the tests of the theorem step
+        run: bash trial/proofs.sh test
+      - name: Have both kernels check all that this theorem rests on
+        if: ${{ !cancelled() }} # also if one of the tests failed. It needs the proof itself
+        run: bash trial/proofs.sh kernels
+      - name: Keep the results even on failure
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-goals-side-by-side-proofs
+          path: proofs-results
+          retention-days: 7
+          if-no-files-found: ignore

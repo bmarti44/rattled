@@ -1,0 +1,12 @@
+diff --git a/rattle/compiler/proving/prover/src/theorem.rt b/rattle/compiler/proving/prover/src/theorem.rt
+index fc2216a..be09dc0 100644
+--- a/rattle/compiler/proving/prover/src/theorem.rt
++++ b/rattle/compiler/proving/prover/src/theorem.rt
+@@ -401,5 +401,6 @@ impl Prover {
+         crate::timeline::begins("goals");
+         // The generated proofs cite the goals, and are rewritten as they are made.
+-        let functions = pool.map(&in_scope.functions, |it| state_function(&plan, it, &headers));
++        let mut functions = pool.map(&in_scope.functions, |it| state_function(&plan, it, &headers));
++        functions.reverse();
+         let mut goals = state_with_laws(&plan, &in_scope, &headers, functions, &laws)?;
+         hiding.rewrite_on(&Library::Goals.path(krate), &mut goals, pool);

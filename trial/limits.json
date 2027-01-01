@@ -1,0 +1,47 @@
+{
+  "written": "before the run",
+  "question": "Is a theorem step's stage that states the goals shorter by the clock on a Linux runner with four processors if threads share out the functions, with the same files?",
+  "arms": {
+    "A": "the base, uses-direct 2991da8362, with stages.patch",
+    "B": "the base with the one commit of goals-side-by-side, with stages.patch. Its generated sources are the base's, so that both stamp their files alike"
+  },
+  "expected_goals_share": {
+    "proof_terms": [0.4, 0.7],
+    "resolve": [0.35, 0.7],
+    "simplify": [0.35, 0.7]
+  },
+  "expected_seconds": {
+    "proof_terms": [3.0, 5.5],
+    "resolve": [0.7, 1.5],
+    "simplify": [0.7, 1.5]
+  },
+  "most_without_explanation_share": 0.75,
+  "memory_percent": 5,
+  "gain": [
+    "The main number is the stage `goals` of stages.patch, by the clock: from the last declaration before the goals are stated until they are all stated and rewritten. Nothing else differs between the compilers.",
+    "It counts as a gain if A1-B1 and A2-B2 are both positive and both larger than A1-A2 and B1-B2, in seconds and as a ratio to the rounds after it, which do the same work in both.",
+    "Only the measured mean is claimed, in seconds and as a share of the mean of A1 and A2. Each crate is judged alone.",
+    "Generation and setup, the whole command and the AnTT check stand beside each gain. If the whole command isn't resolved, this is no shorter run.",
+    "The expected shares and seconds are estimates from samples of run 52981936955, where the stage had about 2, 8 and 2 s in simplify, proof_terms and resolve."
+  ],
+  "loss": [
+    "The stage, generation and setup, or the whole command takes longer with the change in both pairs, by more than equal runs differ. It doesn't matter then what the others show."
+  ],
+  "withdraw": [
+    "One file of the proofs differs between the compilers, in the three crates, the small ones or all that they rest on: then the change is wrong, whatever it saves.",
+    "One, two and eight threads write different files, or tell different errors for a crate with two.",
+    "The comparison doesn't name a difference that was planted, or results in the wrong order pass the test or change no file.",
+    "The peak memory, with what lies in swap, is over 5 percent higher in both pairs.",
+    "The stage takes more additional processor time than it saves by the clock, in both pairs.",
+    "More than three quarters are saved: four processors can't do that, so it needs an explanation before anybody claims it."
+  ],
+  "recorded": [
+    "The memory that the process holds when each round of functions begins, when its answers have come and when they are collected, and the most of the whole step. They decide nothing here. They are for the question whether the next round could begin before the last one is collected."
+  ],
+  "open": [
+    "A runner has four processors, so eight threads mean four there.",
+    "No source is known that has an error at this place. So the two errors are planted, in both compilers in the same way.",
+    "The small crates run once with each compiler. That shows equal files, and nothing about time.",
+    "The job proofs says whether the theorem of the changed crate holds, with both kernels, and whether the tests of the theorem step pass. The full run isn't part of this trial."
+  ]
+}

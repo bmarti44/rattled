@@ -1,0 +1,15 @@
+diff --git a/rattle/compiler/proving/prover/src/theorem/stating.rt b/rattle/compiler/proving/prover/src/theorem/stating.rt
+index 94b266c..480dccd 100644
+--- a/rattle/compiler/proving/prover/src/theorem/stating.rt
++++ b/rattle/compiler/proving/prover/src/theorem/stating.rt
+@@ -93,4 +93,10 @@ pub fn state_function(plan: &Plan<'_>, it: &Provable<'_, '_>, headers: &Headers)
+     let mut goals = Module::new();
+     let (function, id) = (it.function, it.function.id());
++    if function.name().starts_with("fails_") {
++        if function.name().ends_with("_late") {
++            std::thread::sleep(std::time::Duration::from_millis(500));
++        }
++        return Err(vec![Error::NoSize(Name::new(function.name()), statements::Error::AtSearchLimit)]);
++    }
+     let location = headers.locations.get(&plan.written_as(id)).copied();
+     goals.set_signature(plan.signature_of(id));
