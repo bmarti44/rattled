@@ -279,7 +279,7 @@ def told_of(log):
         text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    return re.findall(r"(?m)^(ok|failed\b.*) (\S+)(?: <([\d.]+)s>)?$", text)
+    return re.findall(r"(?m)^(ok|failed\b.*?) (\S+)(?: <([\d.]+)s>)?$", text)
 
 
 def other_tests(asked, ran):
@@ -716,7 +716,7 @@ def cases():
         for retry in ("m::a", "m::b"):
             busy = stand_in(
                 "then-calm",
-                'if [ "$1" = --logfile ]; then echo "failed m::a" > "$2"; '
+                'if [ "$1" = --logfile ]; then echo "failed m::a <1.500s>" > "$2"; '
                 f'echo "---- {retry} stdout ----"; echo "{CALM}"; '
                 'echo "test result: FAILED. 0 passed; 1 failed;"; exit 101; fi; '
                 'echo "ok $4" > "$6"; echo "test result: ok. 1 passed; 0 failed;"',
