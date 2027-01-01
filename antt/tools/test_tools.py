@@ -10,6 +10,7 @@ import random
 import re
 import runpy
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -397,7 +398,9 @@ class Division(unittest.TestCase):
         for name in ("cargo", "python3"):
             program = self.at / "bin" / name
             program.parent.mkdir(exist_ok=True)
-            program.write_text(f'#!/bin/sh\necho "{name} incremental=$CARGO_INCREMENTAL $*" >> "$SAID"\n')
+            # (Python takes the lock on the folder, as in a real run)
+            lock = f'case "$2" in *fcntl*) exec "{sys.executable}" "$@" ;; esac\n' if name == "python3" else 'eval "$CARGO_DOES"\n'
+            program.write_text(f'#!/bin/sh\n{lock}echo "{name} incremental=$CARGO_INCREMENTAL $*" >> "$SAID"\n')
             program.chmod(0o755)
 
     def stand_in(self, names):
@@ -408,15 +411,22 @@ class Division(unittest.TestCase):
             text = re.sub(rf"(?ms)^{name}\(\) \{{\n.*?^\}}\n", lambda _, it=f'{name}() {{ step "{name}{share}"; }}\n': it, text)
         (self.at / "antt/devloop.sh").write_text(text)
 
+    def started(self, *arguments, **variables):
+        out, said = self.at / "out", self.at / "said"
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CARGO", "RUST", "DEVLOOP", "FMT_CHECK"))}
+        env.update(PATH=f"{self.at / 'bin'}:{env['PATH']}", DEVLOOP_TARGET_DIR=str(out), SAID=str(said), HANDED_SHA256="the-hash")
+        command = ["bash", self.at / "antt/devloop.sh", *arguments]
+        pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
+        return subprocess.Popen(command, cwd=self.at, env=env | variables, **pipes)
+
     def run_it(self, *arguments):
         """The steps of the run, and what it asked of Cargo and of the tools for the test programs."""
         out, said = self.at / "out", self.at / "said"
         shutil.rmtree(out, ignore_errors=True)
         said.write_text("")
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("CARGO", "RUST", "DEVLOOP", "FMT_CHECK"))}
-        env.update(PATH=f"{self.at / 'bin'}:{env['PATH']}", DEVLOOP_TARGET_DIR=str(out), SAID=str(said), HANDED_SHA256="the-hash")
-        command = ["bash", self.at / "antt/devloop.sh", *arguments]
-        done = subprocess.run(command, cwd=self.at, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        run = self.started(*arguments)
+        printed, _ = run.communicate()
+        done = subprocess.CompletedProcess(run.args, run.returncode, printed)
         if done.returncode:
             return done.returncode, done.stdout
         rows = [line.split("\t") for line in (out / "times.tsv").read_text().splitlines()]
@@ -487,6 +497,66 @@ class Division(unittest.TestCase):
         status, said = self.run_it("--job=checks-2")
         self.assertEqual(status, 1, said)
         self.assertIn("nothing waited for these lanes", said)
+
+    def until(self, what, seconds=60):
+        """A busy machine may take its time, and a fault shows by taking all of it."""
+        end = time.monotonic() + seconds
+        while not (found := what()):
+            self.assertLess(time.monotonic(), end, "it didn't happen")
+            time.sleep(0.02)
+        return found
+
+    def end(self, number):
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(number, signal.SIGKILL)
+
+    def test_two_runs_in_one_folder_follow_each_other(self):
+        """A landing once left its list of programs to a whole run that waited for its other checks."""
+        out, holds, goes = self.at / "out", self.at / "holds", self.at / "goes"
+        out.mkdir()
+        (self.at / "said").write_text("")
+        # The first builds its programs, and leaves a process behind, as a compiler's cache does. That holds nobody up.
+        waits = f'sleep 300 > /dev/null 2>&1 & echo $! > "{holds}"; while [ ! -e "{goes}" ]; do sleep 0.02; done'
+        waits = f'[ -e "{holds}" ] || {{ {waits}; }}'
+        first = self.started("--landing", CARGO_DOES=waits)
+        self.addCleanup(first.kill)
+        self.addCleanup(goes.touch)
+        behind = int(self.until(lambda: holds.exists() and holds.read_text().strip()))
+        self.addCleanup(self.end, behind)
+        kept = (out / "times.tsv").read_text()
+        second = self.started("--job=checks-2")
+        self.addCleanup(second.kill)
+        self.assertIn(f"another run is at work in {out}.", second.stdout.readline())
+        time.sleep(0.3)
+        self.assertEqual((second.poll(), (out / "times.tsv").read_text()), (None, kept))
+        goes.touch()
+        printed, _ = first.communicate(timeout=60)
+        self.assertEqual(first.returncode, 0, printed)
+        self.assertIn("devloop green", printed)
+        printed, _ = second.communicate(timeout=60)
+        self.assertEqual(second.returncode, 0, printed)
+        # Only the first had a step of this name, and now the folder is the second's.
+        self.assertIn("\tprepare_sources\n", kept)
+        self.assertNotIn("\tprepare_sources\n", (out / "times.tsv").read_text())
+
+    def test_nothing_of_a_lane_that_was_killed_goes_on(self):
+        """The system ends a program when memory is short, and not what that had started. Its tests would go on beside the next run."""
+        child = self.at / "child"
+        body = f"""bash -c 'bash -c "echo \\$\\$ > {child}; exec sleep 60" & wait' & until [[ -s {child} ]]; do sleep 0.02; done"""
+        for end, status in (("kill -KILL $! $BASHPID", 137), ("kill -KILL $!; wait $!", 137), ("exit 3", 3)):
+            with self.subTest(end):
+                child.unlink(missing_ok=True)
+                text = (self.at / "antt/devloop.sh").read_text()
+                self.assertEqual(text.count('clippy() { step "clippy"; }\n'), 1)
+                (self.at / "antt/devloop.sh").write_text(text.replace('clippy() { step "clippy"; }\n', f"clippy() {{\n{body}\n{end}\n}}\n"))
+                said = self.run_it("--job=checks-1")
+                self.stand_in(self.long)
+                self.assertEqual(said[0], status, said[1])
+                self.assertIn(f"the step above failed (lane clippy, status {status})", said[1])
+                number = int(child.read_text())
+                self.addCleanup(self.end, number)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(number, 0)
 
     def test_a_job_that_there_is_not_does_not_start(self):
         for arguments in (

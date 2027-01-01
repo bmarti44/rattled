@@ -1,3 +1,4 @@
+# Changed by the Rattled project: the names have to be just those of the tests with this list's reason.
 # Long tests that are marked #[ignore], so that './devloop.sh --landing', 'cargo test' and 'bazel test' leave them out.
 # The run without --landing runs them all (par_tests.py run --ignored): on trunk after landings, and every night.
 # Both fail unless the names below are just those of the tests with this list's #[ignore] reason, each once.
