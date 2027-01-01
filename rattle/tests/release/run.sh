@@ -528,6 +528,14 @@ if compgen -G '.rattle-run.*'; then fails "a refused output left a claim"; fi
 : > replaced
 for it in 1 2; do rattle-run --unproved --output replaced includes.rs > out 2> err || fails "replaced: build $it"; done
 runs 5 "" "" ./replaced
+# On a Mac, an empty one can have a second fork with something in it.
+if [ "$(uname -s)" = Darwin ]; then
+  : > forked
+  echo kept > forked/..namedfork/rsrc
+  refuses "forked is there and isn't a program" rattle-run --unproved --output forked includes.rs
+  [ "$(cat forked/..namedfork/rsrc)" = kept ] || fails "forked: its second fork is gone"
+  rm forked
+fi
 # A link goes, and what it leads to stays.
 ln -s notes.txt lead
 rattle-run --unproved --output lead includes.rs > out 2> err || fails "lead: a link is in the way"

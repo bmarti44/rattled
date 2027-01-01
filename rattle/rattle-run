@@ -13,9 +13,10 @@
 # below first: NAME=FILE,CRATE... has its root, seen from the folder, and the other ones that it names. The last one is the program.
 # With --unproved, nothing is proved. A program in Rattle's own dialect then checks its arithmetic on integers, its
 # indexes and its casts while it runs, and nothing else of what a proof would show. With --output, it is written there and
-# doesn't run. An old FILE is deleted before the build starts, if it is a program, a link or empty. Anything else stays, and
-# nothing is built: a source may include it. What comes to lie there during the build stays too, and then the program isn't
-# written. The build's own files lie beside it meanwhile, in .rattle-run.*, and stay there if it is killed. With -O3 it is
+# doesn't run. An old FILE is deleted before the build starts, if it is a program of any origin, a link or has no contents.
+# Anything else stays, and nothing is built: a source may include it. What comes to lie there during the build stays too, and
+# then the program isn't written. Only another program is replaced, since of several builds the last one counts.
+# The build's own files lie beside it meanwhile, in .rattle-run.*, and stay there if it is killed. With -O3 it is
 # optimized, which takes longer. Like every build, this is a development build: only verdict.sh gives a verdict that counts.
 #
 # With --watch it is a session: it goes on, and builds again each time that a source is saved. It runs nothing. After each build
@@ -207,7 +208,8 @@ claims='' work='' probe='' staging='' numbered='' candidate=''
 # compiler/cli/src/outputs.rt).
 is_old() {
   local start
-  if [[ -L $1 || -f $1 && ! -s $1 ]]; then return 0; fi
+  # On a Mac, an empty file can have a second fork with something in it.
+  if [[ -L $1 || -f $1 && ! -s $1 && ! -s $1/..namedfork/rsrc ]]; then return 0; fi
   [[ -f $1 && -r $1 ]] || return 1
   start=$(head -c 4 < "$1" | od -An -tx1 | tr -d ' \n') || return 1
   [[ $start == 7f454c46 || $start == cffaedfe ]]
