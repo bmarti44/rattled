@@ -57,9 +57,26 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Start sampling the machine
+        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+
       - name: See whether the gate's outcome can differ from main's
         id: gate
         run: tools/ci/antt-gate | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() }}
+        run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
+
+      - name: Keep the processor samples
+        if: ${{ !cancelled() }}
+        continue-on-error: true # diagnostics only
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-antt-needed
+          path: costs-samples.json.gz
+          overwrite: true
+          if-no-files-found: ignore
 
   programs:
     needs: needed
@@ -74,6 +91,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Start sampling the machine
+        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
 
       - run: tools/ci/make-room 40
 
@@ -102,13 +122,19 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() }}
+        run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
+
       - name: Keep what used the processors
         if: ${{ !cancelled() }}
         continue-on-error: true # it is only for the report of what cost the most
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: costs-antt-programs
-          path: costs-antt.json.gz
+          path: |
+            costs-antt.json.gz
+            costs-samples.json.gz
           overwrite: true
 
       # The end of the gate's log names what took longest. This has each step and each crate that was built.
@@ -147,12 +173,17 @@ jobs:
           persist-credentials: false
 
       - if: ${{ !inputs.machine }}
-        run: tools/ci/make-room 40
+        run: |
+          python3 -B tools/ci/samples.py start || echo "No samples this time"
+          tools/ci/make-room 40
 
       - name: Run this part of AnTT's own gate
         id: part
         if: ${{ needs.needed.outputs.needed }}
         run: |
+          if [ -d "$RUNNER_TEMP/processor-samples" ]; then
+            trap 'python3 -B tools/ci/samples.py stop || echo "Samples unavailable"' EXIT
+          fi
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
           (cd antt && rustup toolchain install)
           tools/ci/measure.py antt antt/devloop.sh ${{ matrix.part != 'all' && format('--job=checks-{0}', matrix.part) || '' }}
@@ -164,7 +195,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: costs-antt-checks-${{ matrix.part }}
-          path: costs-antt.json.gz
+          path: |
+            costs-antt.json.gz
+            costs-samples.json.gz
           overwrite: true
 
       - name: Keep where the time went
@@ -204,6 +237,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Start sampling the machine
+        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+
       - run: tools/ci/make-room 40
 
       - name: Get the test programs
@@ -223,13 +259,19 @@ jobs:
           tools/ci/measure.py antt antt/devloop.sh --job="tests-$SHARE" --handed="$RUNNER_TEMP/handed/programs.tar.zst"
           echo ran=true >> "$GITHUB_OUTPUT"
 
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() }}
+        run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
+
       - name: Keep what used the processors
         if: ${{ !cancelled() }}
         continue-on-error: true # it is only for the report of what cost the most
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: costs-antt-tests-${{ matrix.part }}
-          path: costs-antt.json.gz
+          path: |
+            costs-antt.json.gz
+            costs-samples.json.gz
           overwrite: true
 
       # times.tsv has each test program and each single test. The last job of tests.yml adds up the accounts.

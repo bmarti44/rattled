@@ -99,8 +99,8 @@ class SampleTest(unittest.TestCase):
             }
             for name in ("part-1", "part-2"):
                 (root / name).mkdir()
-                (root / name / "samples.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
-            (root / "part-1" / "samples-damaged.json.gz").write_bytes(b"bad")
+                (root / name / "costs-samples.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
+            (root / "part-1" / "costs-samples-damaged.json.gz").write_bytes(b"bad")
             report, lines = costs.report(root)
         found = report["samples"]
         self.assertEqual(set(found["jobs"]), {"test (1)", "test (2)"})

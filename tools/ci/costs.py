@@ -210,7 +210,8 @@ def job(folder, problems):
             return None
 
     for file in sorted(folder.glob("costs-*.json.gz")):
-        found += filter(None, [tried(from_ledger, file)])
+        if not file.name.startswith("costs-samples"):
+            found += filter(None, [tried(from_ledger, file)])
     for file in sorted(folder.glob("profile-*.gz")):
         if (read := tried(events, file)) is None:
             continue
