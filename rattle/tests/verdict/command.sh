@@ -83,7 +83,7 @@ stale() {
   "$work/bin/bazelisk" --ignore_all_rc_files --output_base="$work/other" build --lockfile_mode=error \
     --@rules_rust//rust/toolchain/channel=nightly --incompatible_strict_action_env --//bazel:rattle=//:bootstrapped \
     --experimental_convenience_symlinks=ignore //tests/prover/axioms:logic
-  cp -rL "$work"/other/execroot/_main/bazel-out/*/bin/tests/prover/axioms/logic "$work/stale"
+  cp -rL "$work"/other/execroot/_main/bazel-out/*/bin/tests/prover/axioms/logic.logic "$work/stale"
   "$work/bin/bazelisk" --ignore_all_rc_files --output_base="$work/other" shutdown
 }
 edited tests/prover/axioms/postulates/src/Lib.antt 's/< 10/< 12/' stale
@@ -112,7 +112,7 @@ beside refused "a step has files that the kernels don't read" "small.verdict.cac
   'mkdir small.verdict.cache/run-0 && cp small.verdict.cache/Program.oantt small.verdict.cache/run-0'
 
 # This program has `core`, so there is also a refusal among very many files.
-package=$classical beside refused "$unaccepted" "the kernel refuses this (TypeMismatch)" "rm -r ../logic && cp -r '$work/stale' ../logic"
+package=$classical beside refused "$unaccepted" "the kernel refuses this (TypeMismatch)" "rm -r ../logic.logic && cp -r '$work/stale' ../logic.logic"
 
 list=small.verdict.axioms
 beside refused "$unaccepted" "does not name them: \"Postulates.digit\"" "sed -i '/^axiom Postulates.digit/,/^\$/d' $list"
