@@ -367,6 +367,31 @@ class BothWays(Marks):
         with mock.patch.dict(os.environ, BOTH_WAYS="yes"), self.assertRaises(SystemExit):
             both_ways.turn()
 
+    def test_a_full_run_that_asks_both_ways_needs_a_branch_that_never_merges(self):
+        """Once its commit is in main, main would take it for a red run of all tests (test_merge.py)."""
+        for name, asked, starts in (
+            ("trial/both", "0", True),
+            ("work", "1", False),
+            ("on-trial/both", "0", False),
+            ("work", "", True),
+        ):
+            with mock.patch.dict(os.environ, GITHUB_REF_TYPE="branch", GITHUB_REF_NAME=name, BOTH_WAYS=asked):
+                if starts:
+                    both_ways.start()
+                else:
+                    with self.assertRaisesRegex(SystemExit, "from a commit of its own on a branch trial/"):
+                        both_ways.start()
+        with mock.patch.dict(os.environ, GITHUB_REF_TYPE="tag", GITHUB_REF_NAME="trial/both", BOTH_WAYS="0"):
+            self.assertRaises(SystemExit, both_ways.start)
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        compiler = workflow.partition("\n  compiler:\n")[2].partition("\n  compile-antt:\n")[0]
+        before, _, after = compiler.partition("\n          python3 tools/ci/both_ways.py start\n")
+        self.assertIn("          BOTH_WAYS: ${{ inputs.both_ways }}\n", before)
+        self.assertIn("          tools/ci/get-compiler . ", after)  # which may take 20 minutes
+        # It says how, and a whole run is what it speaks of.
+        text = (ROOT / "docs/BUILD_TIMES.md").read_text(encoding="utf-8")
+        self.assertIn("git switch -c trial/both-ways && git commit --allow-empty", text)
+
     def test_only_these_files_know_how_to_ask_both_ways(self):
         """Not verdict.sh, the recheck, a release, or what a program's test runs."""
 

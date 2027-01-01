@@ -278,7 +278,7 @@ jobs:
             echo "error: checked_by requires named targets"
             exit 1
           fi
-          python3 tools/ci/both_ways.py turn
+          python3 tools/ci/both_ways.py start
           if [ "$BOTH_WAYS" ] && [ "$MACHINE" ]; then
             echo "error: only a run on GitHub's machines asks AnTT both ways"
             exit 1

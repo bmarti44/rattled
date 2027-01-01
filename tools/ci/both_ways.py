@@ -3,7 +3,7 @@
 """A run whose proof steps ask AnTT both ways: with the project as the compiler made it, as every step does, and by the bytes of
 its question. A step compares the two answers and all files that AnTT leaves, and fails if they differ.
 
-    both_ways.py turn                    before anything else: whether this run may ask both ways
+    both_ways.py start                   before anything else: whether this full run may ask both ways
     both_ways.py compare FOLDER FOUND    in the last job: each job has a whole report, and what it left to others was compared
 
 A step's outputs are those of the usual way, so a run that compared nothing would look as green as any other. Each check leaves a
@@ -34,7 +34,8 @@ Bazel throws away what a failed step wrote, so all this comes from the marks alo
 about to differ. So that stays too, and so does a mark that nobody can read, but a new run of the same commit can do better. The
 same holds for a job that asked and left no report, as its machine was lost. The last job asks GitHub which attempts there were.
 
-A run never asks for this on main or a tag, and verdict.sh, a release and the recheck don't know the option.
+A run never asks for this on main or a tag, and verdict.sh, a release and the recheck don't know the option. A full run asks only on
+a branch trial/..., which never merges. If its commit got into main, ../dev/merge.py would take it for a red run of all tests.
 """
 
 import json
@@ -95,6 +96,12 @@ def turn(options=()):
     if os.environ.get("GITHUB_REF_TYPE") == "tag" or os.environ.get("GITHUB_REF_NAME") == "main":
         raise SystemExit("error: the proofs of main and of a tag are asked for as usual alone")
     return asked
+
+
+def start():
+    """A full run that leaves out most tests says nothing of main. So its commit had better not get there."""
+    if turn() and not os.environ.get("GITHUB_REF_NAME", "").startswith("trial/"):
+        raise SystemExit("error: a full run asks AnTT both ways only from a commit of its own on a branch trial/...")
 
 
 def options(rattle, asked, once=()):
@@ -503,4 +510,4 @@ def compare(folder, found):
 
 
 if __name__ == "__main__":
-    {"turn": turn, "compare": compare}[sys.argv[1]](*sys.argv[2:])
+    {"start": start, "compare": compare}[sys.argv[1]](*sys.argv[2:])
