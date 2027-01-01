@@ -30,6 +30,7 @@ from unittest import mock
 CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
 import before_a_merge  # noqa: E402
+import costs  # noqa: E402
 import diff  # noqa: E402
 import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
@@ -611,8 +612,8 @@ class Scripts(unittest.TestCase):
         """
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         text = re.sub(r"\$\{\{ matrix\.part \}\}", "$PART", text)
-        for job, count in (("test", 6), ("macos-std", 3), ("arm64", 4)):
-            [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S)", text)
+        for job, count in (("trial", 3), ("compile-antt", 1), ("test", 6), ("macos-std", 3), ("arm64", 4), ("all-tests", 2)):
+            [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S|\Z)", text)
             steps = steps.split("\n      - ")
             measured = r'[ (]tools/ci/measure\.py "?([\w$-]+)'  # not ../tools, which would leave it in rattle/
             names = [(at, name) for at, step in enumerate(steps) for name in re.findall(measured, step)]
@@ -622,6 +623,43 @@ class Scripts(unittest.TestCase):
                 kept = [step for step in kept if {f"costs-{name}.json.gz", "costs-*.json.gz"} & {*step.split()}]
                 self.assertEqual(len(kept), 1, name)
                 self.assertRegex(kept[0], r"\n        if: (always\(\)|\$\{\{ .*!cancelled\(\).* \}\})\n", name)
+            if job == "trial":
+                self.assert_the_ledgers_outlive_the_cleaning(steps, [name for _, name in names])
+            if job == "all-tests":
+                self.assert_the_report_has_its_own_jobs_ledgers(steps, [name for _, name in names])
+        named = {folder: costs.called(folder) for folder in ("part-rest", "costs-compile-antt", "part-3", "first")}
+        self.assertEqual([*named.values()], ["all tests", "compile-antt", "test (3)", "test (1)"])
+
+    def assert_the_ledgers_outlive_the_cleaning(self, steps, names):
+        [clean] = [line.strip() for step in steps for line in step.splitlines() if " git clean " in line]
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["git", "init", "--quiet"], cwd=folder, check=True)
+            kept = {*(f"costs-{name}.json.gz" for name in names), "rattle/build/rattle", "rattle/build/checked/a.tar"}
+            for name in (*kept, "rattle/build/cargo/x", "rattle/build/costs-x.json.gz", "x/costs-x.json.gz"):
+                Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(folder, name).touch()
+            subprocess.run(["bash", "-euc", clean], cwd=folder, check=True)
+            left = {str(it.relative_to(folder)) for it in Path(folder).rglob("*") if it.is_file()}
+            self.assertEqual({it for it in left if not it.startswith(".git/")}, kept)
+
+    def assert_the_report_has_its_own_jobs_ledgers(self, steps, names):
+        """These aren't ledgers, so the report says that they are no use. It says nothing of one that it doesn't look at."""
+        [step] = [step for step in steps if step.startswith("name: Say what cost the most\n")]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "tools").symlink_to(CI.parent)
+            for name in names:
+                Path(folder, f"costs-{name}.json.gz").write_text("x")
+            for name, script in (("gh", "mkdir -p costs"), ("timeout", 'shift; exec "$@"')):
+                file = Path(folder, "bin", name)
+                file.parent.mkdir(exist_ok=True)
+                file.write_text(f"#!/bin/sh\n{script}\n")
+                file.chmod(0o755)
+            env = {"PATH": f"{folder}/bin:{os.environ['PATH']}", "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "a/b"}
+            script = textwrap.dedent(step.partition("        run: |\n")[2])
+            done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env=env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            for name in names:
+                self.assertIn(f"part-rest/costs-{name}.json.gz is no use", done.stdout)
 
     def test_a_machine_without_systemd_says_so_and_starts_nothing(self):
         """As on a Mac. It would have no limit, and nobody would notice."""
