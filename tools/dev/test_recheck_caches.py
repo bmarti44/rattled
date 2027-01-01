@@ -2,6 +2,7 @@
 """Whether the recheck of a verdict gets every cache that the proof left, and no others."""
 
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -79,6 +80,21 @@ class Caches(unittest.TestCase):
                 _, done = self.run_with("tests/programs/boxes", left)
                 self.assertNotEqual(done.returncode, 0)
                 self.assertIn(f"error: no {step} of {crate} in ", done.stderr)
+
+
+class Readers(unittest.TestCase):
+    def test_each_names_the_folder_of_a_checked_logic_with_its_ending(self):
+        """That of //A/B:NAME is A/B/NAME.logic. A test of the verdict once still read A/B/NAME. Only a full run would show that."""
+        shown = subprocess.check_output(["git", "ls-files", "-z", ":/*BUILD.bazel", ":/*.sh", ":/*.py", ":/*.yml"], cwd=RATTLE)
+        texts = {Path(it): (RATTLE / it).read_text(encoding="utf-8") for it in shown.decode().split("\0") if it}
+        rule = re.compile(r'^(?:rattle|checked)_logic\(\n    name = "(\w+)"', re.MULTILINE)
+        names = {name for text in texts.values() for name in rule.findall(text)}
+        self.assertLessEqual({"checked_logic", "front_logic", "logic", "with_x86"}, names)
+        old = re.compile(rf"""(?:\bbin["}}]*|\.\.)/(?:[\w.*-]+/)*(?:{"|".join(sorted(names))})(?![\w./-])""")
+        once = 'cp -rL "$work"/other/bazel-out/*/bin/tests/axioms/logic "$work"', "rm -r ../logic && cp -r stale ../logic"
+        self.assertTrue(all(map(old.search, once)))
+        found = [f"{it}: {line}" for it, text in texts.items() for line in text.splitlines() if old.search(line)]
+        self.assertEqual([it for it in found if Path(__file__).name not in it], [])
 
 
 if __name__ == "__main__":
