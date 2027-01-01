@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the tools and scripts here that have no cases of their own. devloop.sh runs them. They need no antt."""
 
+import concurrent.futures
 import contextlib
 import hashlib
 import io
@@ -228,28 +229,47 @@ class Shares(unittest.TestCase):
         folder = ANTT / "tools/par-tests"
         with mock.patch.object(sys, "path", [str(folder), *sys.path]):
             run = runpy.run_path(str(folder / "par_tests.py"))["side_by_side"]
-        lock, busy, most, running, draw = threading.Lock(), 0, 0, [0], random.Random(1)
+        changed, busy, most, running, begun, may_end = threading.Condition(), 0, 0, [0], set(), 0
+        draw, limit, wait = random.Random(1), 60, concurrent.futures.wait
+        starts = [{"name": n, "threads": draw.choice([1, 2, 4, 8, 64])} for n in range(60)]
 
         def work(start):
-            nonlocal busy, most
-            with lock:
+            nonlocal busy, most, may_end
+            with changed:
+                begun.add(start["name"])
                 busy += min(start["threads"], 8)
                 most = max(most, busy)
                 running.append(running[-1] + 1)
-            time.sleep(start["seconds"])
-            with lock:
+                changed.notify_all()
+                self.assertTrue(changed.wait_for(lambda: may_end, 60))
+                may_end -= 1
                 running.append(running[-1] - 1)
                 busy -= min(start["threads"], 8)
             return start["name"]
 
-        starts = [{"name": n, "threads": draw.choice([1, 2, 4, 8, 64]), "seconds": draw.random() / 100} for n in range(60)]
-        self.assertEqual(sorted(run(starts, 8, 60, work)), list(range(60)))
-        self.assertEqual((busy, most), (0, 8))
-        self.assertGreater(max(running), 3)
-        for limit in (1, 3):  # programs at a time, however many places are free
-            running[:] = [0]
+        def one_ends(jobs, **how):
+            """Here the tool waits for an end. So all that it gave out run at once by now, however slow this machine is."""
+            nonlocal may_end
+            with changed:
+                all_run = changed.wait_for(lambda: running[-1] == len(jobs), 30)
+                may_end += 1 if all_run else len(starts)  # (all may end then, or each would wait in vain)
+                changed.notify_all()
+                self.assertTrue(all_run, "a start has not begun")
+                following = next((it for it in starts if it["name"] not in begun), None)
+                if following and len(jobs) < limit and busy + min(following["threads"], 8) <= 8:
+                    may_end = len(starts)
+                    self.fail("there is room for the next")
+            return wait(jobs, **how)
+
+        with mock.patch("concurrent.futures.wait", one_ends):
             self.assertEqual(sorted(run(starts, 8, limit, work)), list(range(60)))
-            self.assertEqual((busy, running[-1], max(running)), (0, 0, limit))
+            self.assertEqual((busy, most), (0, 8))
+            self.assertGreater(max(running), 3)
+            for limit in (1, 3):  # programs at a time, however many places are free
+                running[:] = [0]
+                begun.clear()
+                self.assertEqual(sorted(run(starts, 8, limit, work)), list(range(60)))
+                self.assertEqual((busy, running[-1], max(running)), (0, 0, limit))
         # One that fits nowhere is an error. It once made the tool wait for nothing, over and over.
         with self.assertRaisesRegex(RuntimeError, "8 of 8 places are free, and nothing runs"):
             list(run([{"threads": math.nan}], 8, 60, work))
