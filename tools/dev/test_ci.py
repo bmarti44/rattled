@@ -531,6 +531,19 @@ class Scripts(unittest.TestCase):
         self.assertEqual(said.getvalue().splitlines(), [f"[measure] {it}" for it in guard.found])
         self.assertEqual(len(guard.found), 2)
 
+    def test_a_limit_that_is_raised_by_less_than_the_line_shows(self):
+        proc = self.a_machine(("bazel(a)", "/jobs/one/a", "a.scope"))
+        guard = measure.Guard("part-1")
+        with mock.patch.object(measure.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+            guard.look()
+            self.assertFalse(guard.fault)
+            limit = proc.with_name("cgroup") / "system.slice/a.scope/memory.max"
+            limit.write_text(f"{int(limit.read_text()) + 2**20}\n")
+            guard.look()
+        self.assertEqual(len(guard.found), 1)  # the same words
+        run.assert_called_once()
+        self.assertRegex(guard.fault, r"at most 14\.5 GiB of memory, though .* has 15204352 KiB and not 15205376\. So the command")
+
     def test_what_a_server_without_the_limit_does_to_the_result(self):
         """A look sees it while the command runs. A short command ends before the first look, so there is one more at the end."""
         warnings.simplefilter("ignore", ResourceWarning)  # measure.py leaves its pipe to the end of the program
