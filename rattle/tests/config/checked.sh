@@ -264,13 +264,17 @@ keyless() {
 keyless "[ \"\$1\" = step ]; $two_files"
 [ "$(cat bin/out/*)" = $'a\nb' ]
 left - - began made
-for ends in false 'kill -9 $$' 'kill -9 $PPID' :; do
+for ends in false 'kill -9 $$' 'kill -9 $PPID'; do
   if keyless "$ends"; then
     echo "passed without a key after: $ends"
     exit 1
   fi
   left - - began
 done
+# Nor does one that leaves no output. Then the receipt is never whole, and keeps the name that nobody reads.
+if keyless :; then echo 'passed without an output'; exit 1; fi
+rm receipts/new.*
+left - - began
 # Each output has the hash of its whole file, also in another module's folder.
 printf '%s\n' bin/external/other/out bin/external/other/one > outputs
 mkdir -p bin/external/other
