@@ -1208,6 +1208,20 @@ class Workflow(Run):
         for step, count in (("sharing", 1), ("given", 1), ("reported", 1), ("earlier", 1), ("prove", 1)):
             self.assertEqual(self.jobs.count(f"\n        id: {step}\n"), count, step)
 
+    def test_a_job_without_zstd_asks_for_no_keys_at_any_attempt(self):
+        """Only the first attempt looks for an archive, and stops there without it. At a second one, these lines alone decide."""
+        sharing = self.step("Share with the job with the other loads, unless an earlier run has the proofs")
+        [line] = re.findall(r"(?m)^        run: (.*)$", sharing)
+        os.chdir(self.root / PLAIN)
+        for zstd, said, mode in (("yes", "share=yes\n", "run"), ("", "", "note")):
+            Path("outputs").write_text("")
+            clean = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": "outputs", "ZSTD": zstd}
+            REALLY_RUN(["bash", "-e", "-c", "command() { [[ $* = '-v zstd' && $ZSTD ]]; }\n" + line], env=clean, check=True)
+            self.assertEqual(Path("outputs").read_text(), said)
+            shared = said.strip().removeprefix("share=")
+            _, whole = self.asked(LINUX, "plain", SHARED=shared, EARLIER="skipped", ZSTD=zstd)
+            self.assertEqual([word for word in whole if "checked=" in word], [f"--define=checked={mode}"])
+
     def test_each_job_of_such_a_run_reports_and_the_last_one_always_compares(self):
         always = "!cancelled() && needs.compiler.outputs.sharing"
         reporting = self.step("Record which steps this job made and which it took")

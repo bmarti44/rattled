@@ -948,10 +948,11 @@ jobs:
 
       # If the parts of this run share and there was no earlier archive, the job with the other loads makes half of what both
       # need, and this one the other half. A second attempt makes all, and reports what it made for the one that took it.
+      # Steps with a key are packed with zstd. A second attempt doesn't look for an archive, so ask here whether it is there.
       - name: Share with the job with the other loads, unless an earlier run has the proofs
         id: sharing
         if: ${{ needs.compiler.outputs.sharing && steps.earlier.outcome != 'failure' && !steps.earlier.outputs.found }}
-        run: echo "share=yes" >> "$GITHUB_OUTPUT"
+        run: if command -v zstd > /dev/null; then echo "share=yes" >> "$GITHUB_OUTPUT"; fi
 
       # No test has run on this machine yet.
       - name: Prove this job's half
