@@ -628,7 +628,6 @@ cat > moves/link << 'END'
 #!/bin/bash
 from=${@: -2:1} to=${@: -1}
 to=${to#./}
-echo "$to" >> named
 if [ "$to" = moved ]; then
   [ "$(dirname "$from")/.." -ef . ] || { echo "it wasn't made beside its destination"; exit 1; }
   # A session must also stay away from the output while the build of a proved program is about to publish it.
@@ -647,7 +646,7 @@ fi
 if [ "$(uname -s)" = Linux ]; then
   [ "$(stat -c %d -- "$from")" = "$(stat -c %d -- "$(dirname -- "$to")")" ] || { echo "it is copied"; exit 1; }
 fi
-PATH=${PATH#*:} exec link "$@"
+PATH=${PATH#*:} link "$@" && echo "$to" >> named
 END
 chmod +x moves/link
 if [ "$(uname -s)" = Darwin ]; then other=$(mktemp -d); else other=$(mktemp -d -p /dev/shm); fi
