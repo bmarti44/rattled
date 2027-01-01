@@ -537,7 +537,7 @@ class Report:
         kept = self.evidence / str(last["id"]) / "run.json"
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_text(json.dumps({"run": last, "jobs": jobs}, indent=1), encoding="utf-8")
-        green = row.needs(last["conclusion"] == "success", f"The last one, {name}, isn't green: {last['conclusion']}")
+        green = row.needs(last["counts"] == "success", f"The last one, {name}, isn't green: {last['counts']}")
         changed = git("diff", "--name-only", last["head_sha"], self.commit, "--", *merge.TESTED, *merge.NATIVE).split()
         same = row.needs(not changed, f"Since {name}, what needs tests has changed, such as {', '.join(changed[:3])}")
         here = {job.removeprefix(called) for job, how in run.jobs.items() if job.startswith(called) and how == "success"}

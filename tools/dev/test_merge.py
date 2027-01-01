@@ -141,7 +141,7 @@ class Refusals(unittest.TestCase):
         now = datetime(2026, 12, 29, 12, tzinfo=timezone.utc)
 
         def said(how, hours, has_new_code):
-            last = {"id": 41, "conclusion": how, "created_at": f"{now - timedelta(hours=hours):%Y-%m-%dT%H:%M:%SZ}"}
+            last = {"id": 41, "counts": how, "created_at": f"{now - timedelta(hours=hours):%Y-%m-%dT%H:%M:%SZ}"}
             return merge.waits_for(merge.NATIVE[0], last, has_new_code, now)
 
         for how in ("failure", "timed_out", "startup_failure"):
@@ -232,12 +232,13 @@ class MovingMain(unittest.TestCase):
             if command[0] == "git":
                 return run(*command)
             path, _, only = command[-1].partition("?")
-            if of := re.fullmatch(r".*/runs/(\d+)(/attempts/\d+)?/jobs", path):
-                named = [(one, of[2] == f"/attempts/{one['run_attempt']}") for one in runs if str(one["id"]) == of[1]]
-                return json.dumps([{"jobs": [job]} for one, this in named for job in one["jobs" if this else "last"]])
-            if at := re.fullmatch(r".*/runs/(\d+)", path):
-                one = next(one for one in runs if str(one["id"]) == at[1])
-                return json.dumps({"run_attempt": one.get("now", one["run_attempt"])})
+            if of := re.fullmatch(r".*/runs/(\d+)(/attempts/\d+/jobs|/jobs|)", path):
+                one = next(one for one in runs if str(one["id"]) == of[1] and one["path"] not in merge.NATIVE)
+                if not of[2]:
+                    return json.dumps(one | one.get("now", {}))
+                listed = one["jobs" if of[2] == f"/attempts/{one['run_attempt']}/jobs" else "last"]
+                totals = one.get("totals", [len(listed)] * max(1, len(listed)))  # as each page says
+                return json.dumps([{"jobs": listed[at : at + 1], "total_count": total} for at, total in enumerate(totals)])
             *_, asked = path.split("/")
             if asked == "comments":
                 return json.dumps([[{"author_association": "OWNER", "body": body}] for body in comments])
@@ -450,12 +451,40 @@ class MovingMain(unittest.TestCase):
         run[0]["last"] = [{"id": 99, "name": name, "conclusion": None} for name in ("test", merge.ALL)]
         said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
         self.assertIn("tests.yml isn't green on main, in run 6", said)
-        # If GitHub says by then that there is another attempt, nothing goes in, whatever the first one said.
+        # If GitHub says by then that there is another attempt, or another end, nothing goes in, whatever the first look said.
+        ended = {"status": "completed", "conclusion": "failure"}
         for how in (None, "failure", "success"):
-            run = self.after(6, self.third, how, paths=[merge.TESTS])
-            run[0]["now"] = 2
-            with self.assertRaisesRegex(SystemExit, "run 6 was started again"):
-                self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])
+            for now in ({"run_attempt": 2}, {"status": "queued"}, {"conclusion": "timed_out"}, *[ended] * (how is None)):
+                run = self.after(6, self.third, how, paths=[merge.TESTS])
+                run[0]["now"] = now
+                with self.subTest(how=how, now=now), self.assertRaisesRegex(SystemExit, "run 6 has changed while"):
+                    self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])
+
+    def test_a_list_of_jobs_that_is_not_whole_lets_nothing_in(self):
+        """It can lack the very job that failed. GitHub says with each page how many jobs there are."""
+        code, _ = self.code()
+        older = [*self.after(5, self.third, paths=merge.NATIVE), *self.after(4, self.first, paths=[merge.TESTS])]
+        bad, good, last = ("model", "failure"), ("model", "success"), (merge.ALL, None)
+
+        def said(jobs, totals, ids=(1, 2)):
+            run = self.after(6, self.third, None, paths=[merge.TESTS], jobs=jobs)
+            for job, number in zip(run[0]["jobs"], ids):
+                job["id"] = number
+            run[0]["totals"] = totals
+            return self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
+
+        self.assertEqual(said([good, last], [2, 2]), "")
+        self.assertIn("in run 6", said([bad, last], [2, 2]))
+        for jobs, totals, *ids in (
+            ([last], [2]),  # it lacks one
+            ([good, last], [3, 3]),
+            ([last, last], [2, 2], (1, 1)),  # it has one twice in place of another
+            ([good, last], [1, 1]),
+            ([good, last], [3, 2]),  # one came or went between two pages
+            ([good, last], [2, 3]),
+        ):
+            with self.subTest(jobs=jobs, totals=totals), self.assertRaisesRegex(SystemExit, "jobs of run 6 isn't whole"):
+                said(jobs, totals, *ids)
 
     def test_no_code_goes_in_a_day_after_the_last_green_run(self):
         judged = {"comments": [INTENT, JUDGE]}
