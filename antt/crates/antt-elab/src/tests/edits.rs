@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: compare the three runs in place, sorting only for draws.
+// Changed by the Rattled project: compare in place. Split only between whole workers with private caches.
 
 //! The incremental oracle's edits, made under a HOST.
 //!
@@ -106,13 +106,22 @@ struct Tally {
 /// there, and every edit where ANTT_EDITS_ALL is set, as the nightly run sets it. (A landing's own gate leaves these tests out:
 /// tools/par-tests/landing-skip-tests.txt.) ANTT_EDITS_THREADS threads (6) share the edits, each over a copy of the fixture of its own.
 fn the_edits_under_a_host(how: AtTickets, one_in: usize) {
+    workers(how, one_in, 0, 1);
+}
+
+fn workers(how: AtTickets, one_in: usize, part: usize, parts: usize) {
     let one_in = match std::env::var_os("ANTT_EDITS_ALL") {
         Some(_) => 1,
         None => one_in,
     };
     let threads = std::env::var("ANTT_EDITS_THREADS").ok();
     let threads: usize = threads.and_then(|n| n.parse().ok()).unwrap_or(6).max(1);
-    let shares: Vec<_> = (0..threads)
+    // A re-run on one thread has only one history.
+    if part >= threads {
+        return;
+    }
+    let shares: Vec<_> = (part..threads)
+        .step_by(parts)
         .map(|share| {
             let (first, step) = (share * one_in, threads * one_in);
             std::thread::spawn(move || a_share_of_the_edits(how, first, step, false))
@@ -185,7 +194,7 @@ fn a_share_of_the_edits(how: AtTickets, first: usize, step: usize, blind: bool) 
             before.insert(path, told);
         }
         let mut t = Tally::default();
-        for edit in edits().into_iter().skip(first).step_by(step) {
+        for (index, edit) in edits().into_iter().enumerate().skip(first).step_by(step) {
             let edited = tree.join(&edit.file);
             let of = &before[&edited];
             let mut after = of.src.clone();
@@ -259,6 +268,18 @@ fn a_share_of_the_edits(how: AtTickets, first: usize, step: usize, blind: bool) 
                 }
             }
             std::fs::write(&edited, &of.src).expect("put back");
+            super::history::finished(|| {
+                serde_json::json!([
+                    first,
+                    index,
+                    edit.file,
+                    edit.kind,
+                    edit.site,
+                    edit.range.start,
+                    edit.range.end,
+                    edit.text
+                ])
+            });
         }
         super::entry::IMPORTS_FROM.set(None);
         let _ = std::fs::remove_dir_all(&scratch);
@@ -268,8 +289,18 @@ fn a_share_of_the_edits(how: AtTickets, first: usize, step: usize, blind: bool) 
 
 #[test]
 #[ignore = "a minute or more: devloop.sh runs it without --landing"]
-fn every_edit_with_a_ticket_for_each_place() {
-    the_edits_under_a_host(AtTickets::Each, 1);
+fn every_edit_with_a_ticket_for_each_place_1() {
+    ticket_part(0);
+}
+
+#[test]
+#[ignore = "a minute or more: devloop.sh runs it without --landing"]
+fn every_edit_with_a_ticket_for_each_place_2() {
+    ticket_part(1);
+}
+
+fn ticket_part(part: usize) {
+    workers(AtTickets::Each, 1, part, 2);
 }
 
 /// No ticket: a host that places what it builds at ranges of its text.

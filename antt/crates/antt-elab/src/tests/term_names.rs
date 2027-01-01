@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: divide the independent files between two starts.
 
 //! What a host asks of a term in its own text, with no session: the names that the term binds and mentions
 //! ([`names_in_term`]), and its tokens ([`tokens_in_term`]). The plug-ins are the two guests of [`super::extent`].
@@ -641,15 +642,30 @@ fn on_an_import_line(decls: &[Span], at: Span, src: &str) -> bool {
 /// free has its site elsewhere; and the scopes alone give each mention's binder.
 #[test]
 #[ignore = "a minute or more: devloop.sh runs it without --landing"]
-fn the_walk_of_a_file_and_the_scope_checker_agree() {
+fn the_walk_of_a_file_and_the_scope_checker_agree_1() {
+    walk_part(0);
+}
+
+#[test]
+#[ignore = "a minute or more: devloop.sh runs it without --landing"]
+fn the_walk_of_a_file_and_the_scope_checker_agree_2() {
+    walk_part(1);
+}
+
+fn walk_part(part: usize) {
     use crate::plugin::{BoundKind, names_in_file};
-    super::with_large_stack(|stack| {
+    super::with_large_stack(move |stack| {
         let (mut read, mut wrong) = (0, Vec::new());
         // the files that are passed over: those that cannot be driven through an entry, and those that use a plug-in's syntax
         let (mut not_driven, mut with_syntax) = (0, 0);
-        for path in super::print::files(&["fixtures/surface/accept", "lib/src"]) {
-            let src = std::fs::read_to_string(&path).expect("read");
-            let Some(driven) = super::entry::printed(&path, &src, stack, None, false) else {
+        let all = super::print::files(&["fixtures/surface/accept", "lib/src"]);
+        // Keep the whole corpus floor. Every file in each half must also be driven.
+        assert!(all.len() > 600, "{}", all.len());
+        let files = all.iter().skip(part).step_by(2);
+        let expected = files.len();
+        for path in files {
+            let src = std::fs::read_to_string(path).expect("read");
+            let Some(driven) = super::entry::printed(path, &src, stack, None, false) else {
                 not_driven += 1;
                 continue;
             };
@@ -798,13 +814,14 @@ fn the_walk_of_a_file_and_the_scope_checker_agree() {
                 }
                 upto = at.end;
             }
+            super::print::finished(path);
         }
         assert_eq!(
             (not_driven, with_syntax),
             (0, 0),
             "every file is held against the table"
         );
-        assert!(read > 600, "{read}");
+        assert_eq!(read, expected);
         // (one of each kind of complaint in each file)
         let mut shown: Vec<&String> = Vec::new();
         for w in &wrong {

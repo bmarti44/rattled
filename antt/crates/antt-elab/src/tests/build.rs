@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a sequence is read again in a tree of its own, which is counted.
+// Check independent files in two parts, keeping all readings of each file together.
 
 //! The surface builder (src/build.rs) held against antt's own scope checker: every group the scope
 //! checker makes of a text is built again through the builder's public formers and must come out
@@ -1005,27 +1006,26 @@ pub(super) fn canon(g: &Scoped) -> Scoped {
 /// every declaration alike.
 #[test]
 #[ignore = "a minute or more: devloop.sh runs it without --landing"]
-fn every_group_of_the_fixtures_and_the_library_is_rebuilt_the_same() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut files: Vec<std::path::PathBuf> = Vec::new();
-    for dir in [
-        "fixtures/surface/accept",
-        "fixtures/surface/reject",
-        "fixtures/surface/report",
-        "lib/src",
-    ] {
-        let mut dirs = vec![root.join(dir)];
-        while let Some(d) = dirs.pop() {
-            for e in std::fs::read_dir(&d).unwrap_or_else(|e| panic!("{}: {e}", d.display())) {
-                let p = e.expect("entry").path();
-                if p.is_dir() {
-                    dirs.push(p);
-                } else if p.extension().is_some_and(|x| x == "antt") {
-                    files.push(p);
-                }
-            }
-        }
-    }
+fn every_group_of_the_fixtures_and_the_library_is_rebuilt_the_same_1() {
+    rebuild_part(0);
+}
+
+#[test]
+#[ignore = "a minute or more: devloop.sh runs it without --landing"]
+fn every_group_of_the_fixtures_and_the_library_is_rebuilt_the_same_2() {
+    rebuild_part(1);
+}
+
+fn rebuild_part(part: usize) {
+    let files = super::print::half(
+        &[
+            "fixtures/surface/accept",
+            "fixtures/surface/reject",
+            "fixtures/surface/report",
+            "lib/src",
+        ],
+        part,
+    );
     let (groups, skipped, n) = replay_all(files, None);
     assert!(
         groups > 1_000,
@@ -1128,6 +1128,9 @@ fn replay_all(
                     let (n, ok) = antt_terms::with_large_stack(move |stack| {
                         super::entry::replayed_through_the_builder(&p, &text, stack, dir)
                     });
+                    if cache.is_none() {
+                        super::print::finished(f);
+                    }
                     let mut counted = counted.lock().unwrap();
                     counted.0 += n;
                     counted.1 += usize::from(!ok);
