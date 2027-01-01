@@ -186,16 +186,7 @@ proving_step() {
 build_crate() {
     local dependency=${depends_on[$1]:-} root=$(ls "$here/$1"/src/{lib,main}.rt 2> /dev/null)
     if [[ -n $dependency ]]; then
-        if [[ $dependency == "$fixed" ]]; then
-            # The only other inputs are read-only links. own would replace them before an edit.
-            local file
-            for file in "$out"/core.{interface,codegen-interface,contracts,contracts.below,contracts.layouts}; do
-                [[ -L $file && -f $file ]] || { echo "changed input: $file" >&2; exit 1; }
-            done
-            diff -r "$work/original/$dependency" "$here/$dependency" >&2 || exit 1
-        else
-            build_crate $dependency || return
-        fi
+        if [[ $dependency == "$fixed" ]]; then still_fixed; else build_crate $dependency || return; fi
     fi
 
     local name=${1##*/} direct="$(library $1) ${dependency##*/}"
@@ -234,6 +225,21 @@ fix_dependency() {
         cmp "$file" "$work/first/${file##*/}"
     done
     fixed=$1
+}
+
+# still_fixed: before each client uses the shared library, it still has to be what both builds made, and from the same files.
+# Its only other input is the build's core, which is there as links. Bazel's files behind them are read-only, and own replaces a
+# link before a step writes. This ends the whole program, or a case that has to fail could pass because of what changed. It
+# says so on stdout, since `proves` and `fails` read stderr.
+still_fixed() {
+    local file links
+    links=("$out"/core.{interface,codegen-interface,contracts,contracts.below,contracts.layouts})
+    [[ $(readlink "${links[@]}") == "$(printf '%s\n' "${links[@]/#$out/$built}")" ]] ||
+        { echo "since $fixed was built, a link to core has changed"; exit 1; }
+    for file in "$work"/first/*; do
+        cmp "$file" "$out/${file##*/}" 2>&1 || { echo "since $fixed was built, its ${file##*/} has changed"; exit 1; }
+    done
+    diff -r "$work/original/$fixed" "$here/$fixed" 2>&1 || { echo "since $fixed was built, its source has changed"; exit 1; }
 }
 
 build() {
@@ -1364,6 +1370,7 @@ in_copy() {
     mkdir -p "$work/$1/out"
     cp -r "$work"/{original,programs} "$work/$1"
     ln -s "$out"/* "$work/$1/out"
+    built=$out
     work=$work/$1
     here=$work/programs
     out=$work/out

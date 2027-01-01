@@ -113,16 +113,17 @@ class Shared(unittest.TestCase):
             for name in ("original/arena/src/lib.rt", "programs/arena/src/lib.rt", "programs/boxes/src/main.rt"):
                 (work / name).parent.mkdir(parents=True)
                 (work / name).write_text("fn it() {}\n", encoding="utf-8")
-            for name in ("made", "out"):
+            for name in ("built", "out"):
                 (work / name).mkdir()
             for name in ("interface", "codegen-interface", "contracts", "contracts.below", "contracts.layouts"):
-                (work / f"made/core.{name}").write_text(f"core's {name}\n", encoding="utf-8")
-                (work / f"out/core.{name}").symlink_to(work / f"made/core.{name}")
+                (work / f"built/core.{name}").write_text(f"core's {name}\n", encoding="utf-8")
+                (work / f"out/core.{name}").symlink_to(work / f"built/core.{name}")
             stub = work / "rattle"
             stub.write_text(self.COMPILER.strip().replace("PLANT", plant).replace("WORK", str(work)), encoding="utf-8")
             stub.chmod(0o755)
-            lines = [f"work={work} here={work}/programs out={work}/out RATTLE={stub}", self.NAMES]
-            lines += [function(name) for name in ("outputs", "step", "note_step", "own", "build_crate", "fix_dependency")]
+            lines = [f"work={work} here={work}/programs out={work}/out built={work}/built RATTLE={stub}", self.NAMES]
+            names = ("outputs", "step", "note_step", "own", "build_crate", "fix_dependency", "still_fixed")
+            lines += [function(name) for name in (*names, "note_program", "in_copy")]
             return subprocess.run(
                 ["bash", "-euo", "pipefail", "-c", "\n".join([*lines, command])], capture_output=True, text=True, check=False
             )
@@ -154,6 +155,37 @@ class Shared(unittest.TestCase):
                 self.assertNotEqual(ran.returncode, 0)
                 self.assertIn(f"arena.{name}", ran.stdout + ran.stderr)
                 self.assertNotIn("shared", ran.stdout)
+
+    def test_the_links_of_a_program_lead_to_the_library(self):
+        check = "check_x() { fix_dependency arena; build_crate boxes; echo shared; }"
+        ran = self.run_with(f"{check}; out=$built; in_copy x")
+        self.assertEqual((ran.returncode, ran.stdout.splitlines()[:1]), (0, ["shared"]), ran.stdout + ran.stderr)
+
+    def test_no_client_uses_a_shared_file_that_has_changed(self):
+        """As if a case had written it. A client that is refused because of that isn't refused for its own edit."""
+        cases = [(f'echo more >> "$out/arena.{name}"', f"its arena.{name} has changed") for name in self.OUTPUTS]
+        cases += [
+            ('rm "$out/arena.typing"', "its arena.typing has changed"),
+            ('echo >> "$here/arena/src/lib.rt"', "its source has changed"),
+            ('touch "$here/arena/src/more.rt"', "its source has changed"),
+            ('cp "$built/core.contracts" "$work"; ln -sf "$work/core.contracts" "$out"', "a link to core has changed"),
+            ('ln -sf "$built/core.interface" "$out/core.contracts"', "a link to core has changed"),
+            ('own "$out/core.contracts"; cp "$built/core.contracts" "$out"', "a link to core has changed"),
+            ('rm "$out/core.contracts.below"', "a link to core has changed"),
+        ]
+        client = 'if build_crate boxes 2> "$work/errors"; then echo proved; else echo refused; fi'
+        kept = 'mkdir "$work/kept"; cp -RP "$out" "$here" "$work/kept"'
+        again = 'rm -r "$out" "$here"; cp -RP "$work"/kept/* "$work"'
+        lines = [f"{again}; echo ==; ({edit}; {client}) || echo ended" for edit, _ in [(":", ""), *cases]]
+        ran = self.run_with("\n".join([f"fix_dependency arena; {client}; {kept}", *lines]))
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        before, unchanged, *found = ran.stdout.split("==\n")
+        self.assertEqual([before, unchanged], ["proved\n", "proved\n"])
+        for (edit, said), lines in zip(cases, found):
+            with self.subTest(edit=edit):
+                self.assertEqual(lines.splitlines()[-2:], [f"since arena was built, {said}", "ended"])
+                self.assertNotRegex(lines, "(?m)^(proved|refused)$")
+        self.assertEqual(len(found), len(cases))
 
 
 if __name__ == "__main__":
