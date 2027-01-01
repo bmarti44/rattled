@@ -2,4 +2,4 @@ line-length = 132
 target-version = "py39"
 
 [lint]
-select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "FA102"] # FA102: a Mac's own Python is 3.9, and can't read `int | None`

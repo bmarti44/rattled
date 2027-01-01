@@ -81,6 +81,10 @@ class PlantedFaults(unittest.TestCase):
         self.append("tools/ci/measure.py", "import os\n")
         self.assertEqual(self.check(), "FAIL python")
 
+    def test_an_annotation_that_python_3_9_cannot_read(self):
+        self.append("tools/ci/measure.py", "\n\ndef same(limit: int | None):\n    return limit\n")
+        self.assertEqual(self.check(), "FAIL python")
+
     def test_shell(self):
         self.append("tools/ci/compiler-inputs", "echo $undefined_thing\n")
         self.assertEqual(self.check(), "FAIL shell")
@@ -343,6 +347,17 @@ class Selection(unittest.TestCase):
         tree = SimpleNamespace(changed=["antt/crates/antt/tests/common/mod.rs", "antt/lib/Prim.antt", "docs/x.md"])
         self.assertEqual(check.not_run(tree, {"antt": ["--bins"]}), ["antt/lib", "the test programs of the crate antt"])
         self.assertEqual(check.not_run(tree, {}), ["antt/lib"])
+
+
+class OldPython(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "only a Mac has it")
+    def test_a_mac_s_own_python_loads_the_tools(self):
+        """`./dev` runs with it if no newer one comes first. Ruff knows the grammar of 3.9, but not what its modules lack."""
+        folders = [HERE, HERE.parent / "ci"]
+        names = sorted(file.stem for folder in folders for file in folder.glob("*.py") if not file.name.startswith("test_"))
+        code = f"import sys; sys.path[:0] = {[*map(str, folders)]}; import {', '.join(names)}"
+        done = subprocess.run(["/usr/bin/python3", "-B", "-c", code], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 if __name__ == "__main__":
