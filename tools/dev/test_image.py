@@ -102,6 +102,46 @@ class Image(unittest.TestCase):
             commit(folder, **{"antt/docs/a.md": "x", "rattle/compiler/x.rt": "x"})
             self.assertEqual((key(folder, "image"), key(folder, "wide")), before)
 
+    def test_a_link_to_a_folder_is_no_source(self):
+        """The image's build follows every link, also those in a folder behind another one. Git follows only the first."""
+        listed = "antt/crates/a/src\nx/facade/src  facade/src\nx/absent/settings  -\n"
+        sources = {"antt/crates/a/src/lib.rs": "a", "x/facade/src/lib.rs": "x", "far/off.rs": "one", "far/deep/er.rs": "one"}
+        for case, links, files, refused in (
+            ("to a file", {"x/facade/src/off.rs": "../../../far/off.rs"}, {}, None),
+            ("to a link to a file", {"x/facade/src/off.rs": "../../other.rs", "x/other.rs": "../far/off.rs"}, {}, None),
+            ("to a file, through a folder's link", {"x/facade/src/off.rs": "../../way/off.rs", "x/way": "../far"}, {}, None),
+            # Its folder is counted. What the link in there leads to isn't.
+            ("to a folder", {"x/facade/src/way": "../../../near", "near/off.rs": "../far/off.rs"}, {}, "x/facade/src/way"),
+            ("to a folder of files alone", {"antt/crates/a/src/deep": "../../../../far"}, {}, "antt/crates/a/src/deep"),
+            ("to a link to a folder", {"x/facade/src/way": "../../on", "x/on": "../far"}, {}, "x/facade/src/way"),
+            ("out of the repository", {"x/facade/src/way.rs": "/etc/hosts"}, {}, "x/facade/src/way.rs"),
+            ("to nothing", {"x/facade/src/way.rs": "gone.rs"}, {}, "x/facade/src/way.rs"),
+            ("above a source", {"x/facade": "../y/facade"}, {"y/facade/src/lib.rs": "x"}, "x/facade"),
+            ("at the top", {"x": "y"}, {"y/facade/src/lib.rs": "x"}, "x"),
+            ("above what may be absent", {"x/absent": "../far"}, {}, "x/absent"),
+            ("a source itself", {"x/facade/src": "../../far"}, {}, "x/facade/src"),
+            ("the list itself", {LIST: "../../../list"}, {"list": listed}, LIST),
+            ("above the list", {"rattle/bootstrap": "../started"}, {"started/image/sources": listed}, LIST),
+        ):
+            with self.subTest(case), tempfile.TemporaryDirectory() as folder:
+                subprocess.run([*GIT, "init", "--quiet"], cwd=folder, check=True)
+                behind = tuple(f"{name}/" for name in links)
+                for name, target in links.items():
+                    Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
+                    Path(folder, name).symlink_to(target)
+                kept = {LIST: listed, **sources, **files}
+                commit(folder, **{name: text for name, text in kept.items() if name not in links and not name.startswith(behind)})
+                for kind in ("image", "wide", ""):
+                    done = subprocess.run([CI / "compiler-inputs", kind], cwd=folder, capture_output=True, text=True)
+                    self.assertEqual((done.returncode != 0, not done.stdout), (bool(refused),) * 2, done.stderr)
+                    self.assertRegex(done.stderr, f"^error: {re.escape(refused)} .*\n$" if refused else "^$")
+                self.assertTrue(key(folder, "antt"))  # which is made from nothing of this
+                if not refused:
+                    before = [key(folder, kind) for kind in ("image", "wide", "")]
+                    commit(folder, **{"far/off.rs": "two"})
+                    for one, kind in zip(before, ("image", "wide", ""), strict=True):
+                        self.assertNotEqual(key(folder, kind), one, kind)
+
     def test_another_recipe_changes_the_wide_hash_alone(self):
         with tempfile.TemporaryDirectory() as folder:
             tools, checkout = Path(folder, "tools"), Path(folder, "checkout")
