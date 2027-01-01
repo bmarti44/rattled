@@ -19,7 +19,7 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-from receipts_for_tests import leave
+from receipts_for_tests import leave, row, write
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
@@ -72,8 +72,7 @@ class TargetProofs(unittest.TestCase):
             (self.root / file).parent.mkdir(parents=True)
             (self.root / file).write_text(file)
         (self.root / kept_proofs.BEGUN).mkdir()  # tests.py makes it before the build
-        (self.root / "bazel-out/k8-fastbuild/bin").mkdir(parents=True)
-        (self.root / "bazel-bin").symlink_to("bazel-out/k8-fastbuild/bin")
+        (self.root / "bazel-out").mkdir()
         Path("zstd").write_bytes(b"one version")
         self.entries = {f"{i:064x}.tar": str(i).encode() for i in range(27)}
 
@@ -176,7 +175,7 @@ class TargetProofs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from the earlier proof"):
             proofs.compare(*T, "success")
         self.assertTrue(self.notice.is_file())
-        self.assertIn(key, self.notice.read_text())
+        self.assertIn(key[:-4], self.notice.read_text())
         self.assertFalse(self.output.exists())
         self.assertEqual(self.offered(), [True] * 3)
         self.assertEqual(self.offered(stop=self.notice), [False] * 3)
@@ -184,11 +183,10 @@ class TargetProofs(unittest.TestCase):
     def test_a_refused_entry_made_again_outside_the_sample_is_also_compared(self):
         self.ready()
         key = next(self.copies.glob("*.tar")).name
-        self.step(key).unlink()  # The step refused the copy, so it writes a fresh record instead of a marker.
-        self.step(key, b"fresh output")
+        self.step(key, b"fresh output")  # The step refused the copy, so it writes a fresh record instead of a marker.
         with self.assertRaisesRegex(ValueError, "differs from the earlier proof"):
             proofs.compare(*T, "success")
-        self.assertIn(key, self.notice.read_text())
+        self.assertIn(key[:-4], self.notice.read_text())
         self.assertFalse(self.output.exists())
 
     def test_a_change_to_the_compressor_rules_out_the_whole_archive(self):
@@ -245,28 +243,39 @@ class TargetProofs(unittest.TestCase):
             self.assertEqual(len(list(pending.glob("*.tar"))), 24)
             self.assertEqual(len(json.loads((pending / "sample.json").read_text())), 3)
 
-    def step(self, name, data=None, *, compiler=False):
-        suffix = "compiler-record" if compiler else "record"
-        folder = self.root / "bazel-bin" / "compiler" / name[:-4] / f"crate.theorem.{suffix}"
-        folder.mkdir(parents=True, exist_ok=True)
-        file = folder / (name if data is not None else name[:-4] + ".taken")
-        file.write_bytes(data or b"")
+    def step(self, name, data=None, *, compiler=False, crate="crate", again=False):
+        """A step that was made or taken, in place of what it did before. Or it ran again, and the first receipts stay."""
+        if not again:
+            self.forget(name)
+        what, kind = "taken" if data is None else "made", "compiler-record" if compiler else "record"
+        data = self.entries.get(name, b"") if data is None else data
+        it = leave(self.root, what, self.named(name, crate), name[:-4], data, configuration="k8-fastbuild", kind=kind)
+        [file] = (self.root / it.place(f"{it.step}.{kind}")).iterdir()
         return file
 
-    def begin(self, name, *, ended=None):
-        """The receipts of checked.sh, where `ended` is what it made. The step can have several, one for each attempt."""
-        step = f"compiler/{name[:-4]}/crate.theorem"
-        if ended is None:
-            leave(self.root, "began", step, name[:-4], configuration="k8-fastbuild")
-        else:
-            leave(self.root, "made", step, name[:-4], ended, configuration="k8-fastbuild")
+    @staticmethod
+    def named(name, crate="crate"):
+        return f"compiler/{name[:-4]}/{crate}.theorem"
 
-    def lost(self, name, began=True):
-        """Of a step that didn't end well Bazel leaves the folder that it had made for the record. One that never began has none."""
-        folder = self.root / "bazel-bin/compiler" / name[:-4]
-        shutil.rmtree(folder)
-        if began:
-            (folder / "crate.theorem.record").mkdir(parents=True)
+    def begin(self, name, *, ended=None):
+        """The receipts of checked.sh alone, where `ended` is what it made. The step can have several, one for each attempt."""
+        it = row("began" if ended is None else "made", self.named(name), name[:-4], ended or b"", configuration="k8-fastbuild")
+        write(self.root, it, "began")
+        if ended is not None:
+            write(self.root, it)
+
+    def forget(self, name):
+        """As if the step had never run."""
+        for file in (self.root / kept_proofs.BEGUN).iterdir():
+            if f"/{name[:-4]}/" in file.read_text():
+                file.unlink()
+        shutil.rmtree(self.root / "bazel-out/k8-fastbuild/bin/compiler" / name[:-4], ignore_errors=True)
+
+    def lost(self, name):
+        """It began and didn't end. Then Bazel leaves the folder that it had made for the record."""
+        self.forget(name)
+        (self.root / f"bazel-out/k8-fastbuild/bin/{self.named(name)}.record").mkdir(parents=True)
+        self.begin(name)
 
     def ready(self):
         self.get(archive(self.entries))
@@ -287,7 +296,7 @@ class TargetProofs(unittest.TestCase):
         self.assertIn("disagreement-x86_64-compiler", library.STOPS)
         self.copies.mkdir()
         (self.copies / "sample.json").write_text("invalid")
-        self.step("wrong.tar")
+        leave(self.root, "taken", "library/core/core.theorem", "9" * 64)  # which nobody has in the compiler's folder
         with mock.patch.dict(os.environ, PART="12"):
             self.get(archive(self.entries), pair=proofs.COMPILER)
             where = self.root / proofs.THEOREMS
@@ -298,8 +307,6 @@ class TargetProofs(unittest.TestCase):
             for key, data in self.entries.items():
                 self.assertEqual((where / key).exists(), key not in expected)
                 self.step(key, data if key in expected else None, compiler=True)
-                if key in expected:
-                    self.begin(key, ended=data)
             proofs.compare(*proofs.COMPILER, "success")
             self.assertFalse(self.output.exists())
             self.assertFalse((self.root / proofs.FOLDER).exists())
@@ -317,7 +324,7 @@ class TargetProofs(unittest.TestCase):
         return key, self.step(key, compiler=True)
 
     def test_check_one_actual_hit_when_the_sample_missed_every_theorem_in_this_part(self):
-        key, taken = self.missed_sample()
+        key, _ = self.missed_sample()
         other = self.step("f" * 64 + ".tar", b"fresh", compiler=True)
 
         def build(command, *, cwd):
@@ -331,8 +338,7 @@ class TargetProofs(unittest.TestCase):
             where = self.root / proofs.THEOREMS
             self.assertFalse((where / key).exists())
             self.assertEqual(json.loads((where / "sample.json").read_text())[key], hashlib.sha256(self.entries[key]).hexdigest())
-            taken.unlink()
-            self.step(key, self.entries[key], compiler=True)
+            self.step(key, self.entries[key], compiler=True, again=True)
             return subprocess.CompletedProcess(command, 0)
 
         with mock.patch.object(proofs.subprocess, "run", side_effect=build) as run:
@@ -344,14 +350,12 @@ class TargetProofs(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_the_record_must_identify_one_compiler_rule(self):
-        key, taken = self.missed_sample()
+        key, _ = self.missed_sample()
         for name in ["all", "all-targets", "wrong:rule", "..."]:
             with self.subTest(name=name), mock.patch.object(proofs.subprocess, "run") as build:
-                new = taken.parent.with_name(f"{name}.theorem.compiler-record")
-                taken.parent.rename(new)
+                self.step(key, compiler=True, crate=name)
                 with self.assertRaisesRegex(ValueError, "which target"):
                     proofs.compare(*proofs.COMPILER, "success", "compiler")
-                new.rename(taken.parent)
                 build.assert_not_called()
                 self.assertTrue((self.root / proofs.THEOREMS / key).exists())
 
@@ -360,8 +364,7 @@ class TargetProofs(unittest.TestCase):
 
         def wrong(command, *, cwd):
             self.assertIn("--define=checked=compiler", command)
-            taken.unlink()
-            taken.parent.rmdir()
+            shutil.rmtree(taken.parent)
             other = next(k for k in json.loads((self.root / proofs.THEOREMS / "sample.json").read_text()) if k != key)
             self.step(other, self.entries[other], compiler=True)
             return subprocess.CompletedProcess(command, 0)
@@ -374,16 +377,15 @@ class TargetProofs(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_a_different_answer_in_the_second_build_also_stops_sharing(self):
-        key, taken = self.missed_sample()
+        key, _ = self.missed_sample()
 
         def wrong(command, *, cwd):
-            taken.unlink()
-            self.step(key, b"different", compiler=True)
+            self.step(key, b"different", compiler=True, again=True)
             return subprocess.CompletedProcess(command, 1)
 
         with mock.patch.object(proofs.subprocess, "run", side_effect=wrong), self.assertRaisesRegex(ValueError, "differs"):
             proofs.compare(*proofs.COMPILER, "success", "compiler")
-        self.assertIn(key, Path("disagreement-x86_64-compiler.txt").read_text())
+        self.assertIn(key[:-4], Path("disagreement-x86_64-compiler.txt").read_text())
         self.assertFalse(self.output.exists())
 
     def test_a_second_build_that_does_not_end_also_stops_sharing(self):
@@ -392,11 +394,13 @@ class TargetProofs(unittest.TestCase):
             with self.subTest(began=began):
                 shutil.rmtree(self.root / proofs.THEOREMS, ignore_errors=True)
                 key, taken = self.missed_sample()
+                theorem = taken.parent.with_suffix("")
 
-                def stopped(command, *, cwd, key=key, taken=taken, began=began):
+                def stopped(command, *, cwd, key=key, taken=taken, began=began, theorem=theorem):
                     marks = str((self.root / kept_proofs.BEGUN).resolve())
                     self.assertLessEqual({f"--define=begun={marks}", f"--sandbox_writable_path={marks}"}, {*command})
                     shutil.rmtree(taken.parent)
+                    theorem.unlink()
                     if began:
                         taken.parent.mkdir()
                         self.begin(key)
@@ -404,8 +408,8 @@ class TargetProofs(unittest.TestCase):
 
                 with (
                     mock.patch.object(proofs.subprocess, "run", side_effect=stopped),
-                    # The empty record beside the mark is no second fault.
-                    self.assertRaisesRegex(ValueError, "^1 bad proof records. .* began with the key .* proved before")
+                    # That it began is one fault, and the disagreement another. The empty record beside the receipt is none.
+                    self.assertRaisesRegex(ValueError, "^2 bad proof records. .* began with the key .* proved before")
                     if began
                     else self.assertRaises(subprocess.CalledProcessError),
                 ):
@@ -413,11 +417,10 @@ class TargetProofs(unittest.TestCase):
                 self.assertEqual(Path("disagreement-x86_64-compiler.txt").exists(), began)
 
     def test_an_unsuccessful_rebuild_cannot_validate_the_initial_run(self):
-        key, taken = self.missed_sample()
+        key, _ = self.missed_sample()
 
         def unsuccessful(command, *, cwd):
-            taken.unlink()
-            self.step(key, self.entries[key], compiler=True)
+            self.step(key, self.entries[key], compiler=True, again=True)
             return subprocess.CompletedProcess(command, 1)
 
         with (
@@ -441,8 +444,7 @@ class TargetProofs(unittest.TestCase):
             entry = self.step(f"{i:064x}.tar", bytes(size), compiler=True)
             paths.append(entry)
             if cpu is not None:
-                label = entry.parent.relative_to(self.root / "bazel-bin").as_posix().removesuffix(".compiler-record")
-                steps["bazel-out/k8-fastbuild/bin/" + label] = cpu
+                steps[entry.parent.relative_to(self.root).as_posix().removesuffix(".compiler-record")] = cpu
         with mock.patch.dict(os.environ, PART="2"), mock.patch.object(proofs, "THEOREM_BYTES", proofs.ZIP_RESERVE + 4):
             proofs.compare(*proofs.COMPILER, "success")
             self.assertFalse(self.output.exists())  # missing profile
@@ -461,18 +463,17 @@ class TargetProofs(unittest.TestCase):
 
     def test_only_unambiguous_positive_times_and_nonempty_steps_can_enter_the_selection(self):
         made, steps = {}, {}
-        root = self.root / "bazel-bin"
         for i, cost in enumerate((2.5, True, "3", 0, None, -1, float("inf"), float("nan"), 13, 7)):
             key = f"{i:064x}.tar"
             entry = self.step(key, b"proof" if i != 8 else b"", compiler=True)
-            made[key] = entry
-            path = entry.parent.relative_to(root).as_posix().removesuffix(".compiler-record")
-            steps[f"bazel-out/k8-fastbuild/bin/{path}"] = cost
+            made[key] = entry, "its SHA-256"
+            path = entry.parent.relative_to(self.root).as_posix().removesuffix(".compiler-record")
+            steps[path] = cost
             if i == 9:
-                steps[f"bazel-out/other/bin/{path}"] = 12
+                steps[path.replace("k8-fastbuild", "other")] = 12
         Path("proofs-2.json.gz").write_bytes(gzip.compress(json.dumps({"steps": steps}).encode()))
         first = next(iter(made))
-        self.assertEqual(proofs.select_theorems(made, root), {first: made[first]})
+        self.assertEqual(proofs.select_theorems(made), {first: made[first]})
 
     def test_compiler_lookup_stays_in_its_stage_and_enforces_its_own_limit(self):
         size = sum(map(len, self.entries.values()))
@@ -507,6 +508,15 @@ class TargetProofs(unittest.TestCase):
         staged = self.root / proofs.FOLDER
         self.assertEqual(self.entries, {p.name: p.read_bytes() for p in staged.iterdir()})
 
+    def test_what_changed_after_its_step_is_never_packed(self):
+        for name, data in self.entries.items():
+            file = self.step(name, data)
+        file.write_bytes(b"another")
+        with self.assertRaisesRegex(ValueError, "isn't what its step made"):
+            proofs.compare(*T, "success")
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.root / proofs.FOLDER).exists())
+
     def test_a_job_using_earlier_proofs_cannot_publish_any(self):
         self.ready()
         proofs.compare(*T, "success")
@@ -522,20 +532,18 @@ class TargetProofs(unittest.TestCase):
 
     def test_differing_fresh_records_are_not_published(self):
         key = next(iter(self.entries))
-        first = self.step(key, b"fresh")
-        another = first.parent.with_name("another.record")
-        another.mkdir()
-        (another / key).write_bytes(b"different")
+        self.step(key, b"fresh")
+        self.step(key, b"different", crate="another", again=True)
         with self.assertRaisesRegex(ValueError, "two fresh copies"):
             proofs.compare(*T, "success")
-        self.assertIn(key, self.notice.read_text())
+        self.assertIn(key[:-4], self.notice.read_text())
         self.assertFalse(self.output.exists())
 
     def test_a_taken_record_has_to_be_empty(self):
         expected = self.ready()
         name = next(iter(self.entries.keys() - expected.keys()))
         self.step(name).write_bytes(b"partial")
-        with self.assertRaisesRegex(ValueError, "no matching source"):
+        with self.assertRaisesRegex(ValueError, f"has a damaged record crate.theorem.record/{name[:-4]}.taken"):
             proofs.compare(*T, "success")
         self.assertFalse(self.output.exists())
 
@@ -613,7 +621,6 @@ class TargetProofs(unittest.TestCase):
     def test_a_taken_record_cannot_replace_a_proof_that_is_due(self):
         self.ready()
         key = sorted(self.entries)[16]  # The first key due in run 50 of a 27-entry archive.
-        self.step(key, b"").unlink()
         (self.copies / key).write_bytes(self.entries[key])
         self.step(key)
         with self.assertRaisesRegex(ValueError, "no matching source"):
@@ -621,17 +628,29 @@ class TargetProofs(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_report_disagreements_even_after_an_error_in_another_step(self):
+        """Such as a record that nobody knows, or an earlier proof that can't be read and comes first."""
         sample = self.ready()
         name = next(iter(sample))
         self.step(name, b"different")
-        self.step("0" * 63 + "z.tar", b"incomplete")
-        with self.assertRaises(ValueError):
+        unknown = self.root / "bazel-out/k8-fastbuild/bin/compiler/a/a.theorem.record"
+        unknown.mkdir(parents=True)
+        (unknown / ("0" * 63 + "z.tar")).write_bytes(b"incomplete")
+        refused = min(self.copies.glob("*.tar"))
+        self.step(refused.name, b"fresh")  # It refused its copy, and nobody can say now what that was.
+        real = library.digest
+
+        def digest(file):
+            if file == refused:
+                raise OSError("the disk is broken")
+            return real(file)
+
+        with mock.patch.object(library, "digest", side_effect=digest), self.assertRaisesRegex(ValueError, "^3 bad .* differs"):
             proofs.compare(*T, "failure")
-        self.assertIn(name, self.notice.read_text())
+        self.assertRegex(self.notice.read_text(), f"^{self.named(name)} differs from the earlier proof with the key {name[:-4]}\n$")
         self.assertFalse(self.output.exists())
 
-    def unended(self, name, *, result="failure", notice=True, count=1):
-        # The mark says all. An empty record beside it is no fault of its own.
+    def unended(self, name, *, result="failure", notice=True, count=2):
+        # That it began is one fault, and the disagreement another. An empty record beside the receipt is none of its own.
         end = f"{name[:-4]} and didn't end{', but it was proved before' if notice else ''}"
         with self.assertRaisesRegex(ValueError, f"^{count} bad proof records. .* {end}"):
             proofs.compare(*T, result)
@@ -640,13 +659,11 @@ class TargetProofs(unittest.TestCase):
 
     def test_a_step_of_the_tenth_that_did_not_end_stops_the_next_lookups(self):
         """Its checker says no now, or it died, or it was stopped at a limit. The mark is the same, also if Bazel died with it."""
-        first, second, _ = self.ready()
-        self.begin(second, ended=self.entries[second])
-        self.begin(first)
+        first, *_ = self.ready()
         self.lost(first)
         # An older version of it was refused as well. That one has no earlier answer, and doesn't hide this one.
         self.begin("0" * 60 + "beef.tar")
-        self.unended(first, count=2)
+        self.unended(first, count=3)
         self.assertRegex(self.notice.read_text(), f"^compiler/.*/crate.theorem began with the key {first[:-4]} and didn't end")
         self.assertEqual(self.offered(), [True] * 3)
         self.assertEqual(self.offered(stop=self.notice), [False] * 3)
@@ -654,30 +671,28 @@ class TargetProofs(unittest.TestCase):
     def test_a_second_attempt_does_not_make_up_for_the_first(self):
         first, *_ = self.ready()
         self.begin(first)
-        self.begin(first, ended=self.entries[first])
         self.unended(first, result="success")
 
     def test_a_second_attempt_proves_what_no_earlier_run_did(self):
         self.ready()
         name = "f" * 64 + ".tar"
-        self.step(name, b"fresh")
         self.begin(name)
-        self.begin(name, ended=b"fresh")
-        self.unended(name, result="success")
+        self.step(name, b"fresh", again=True)
+        self.unended(name, result="success", notice=False, count=1)
 
     def test_a_step_of_the_tenth_whose_record_got_lost_is_no_answer_either(self):
         """But what it made is known, and counts if it is another file than before."""
         first, *_ = self.ready()
+        self.forget(first)
         self.begin(first, ended=self.entries[first])
-        self.lost(first)
-        gone = f"the record {first} of bazel-out/k8-fastbuild/bin/compiler/{first[:-4]}/crate.theorem is gone"
         for result in ("failure", "success"):
-            with self.assertRaisesRegex(ValueError, f"^2 bad proof records.|{gone}"):
+            with self.assertRaisesRegex(ValueError, f"^2 bad proof records. .*/{first[:-4]}/crate.theorem was made and is gone"):
                 proofs.compare(*T, result)
         self.assertFalse(self.notice.exists())
         self.assertFalse(self.output.exists())
+        self.forget(first)
         self.begin(first, ended=b"another")
-        with self.assertRaisesRegex(ValueError, f"came out different from the earlier proof with the key {first[:-4]}"):
+        with self.assertRaisesRegex(ValueError, f"differs from the earlier proof with the key {first[:-4]}"):
             proofs.compare(*T, "failure")
         self.assertIn(first[:-4], self.notice.read_text())
 
@@ -685,37 +700,36 @@ class TargetProofs(unittest.TestCase):
         self.ready()
         name = next(self.copies.glob("*.tar")).name  # outside the tenth
         self.lost(name)
-        self.begin(name)
         self.unended(name)
 
     def test_a_step_that_no_earlier_run_proved_leaves_no_notice(self):
         """So a proof that this commit breaks doesn't stop other runs. It has a key of its own."""
         self.ready()
         name = "f" * 64 + ".tar"
-        self.step(name)
         self.lost(name)
-        with self.assertRaisesRegex(ValueError, "^1 bad proof records. expected one file in .*crate.theorem.record, not 0"):
+        self.unended(name, notice=False, count=1)
+        for file in (self.root / kept_proofs.BEGUN).glob("*.began"):
+            if name[:-4] in file.read_text():
+                file.unlink()
+        with self.assertRaisesRegex(ValueError, "^1 bad proof records. .*crate.theorem has a record that no receipt speaks of"):
             proofs.compare(*T, "failure")
-        self.begin(name)
-        self.unended(name, notice=False)
+        self.assertFalse(self.notice.exists())
 
     def test_a_step_of_the_tenth_that_never_began_leaves_no_notice(self):
         """Something before it failed, and that turns the job red. Or no target needs it any more, and all is well."""
-        first, *others = self.ready()
-        self.lost(first, began=False)
-        for name in others:
-            self.begin(name, ended=self.entries[name])
+        first, *_ = self.ready()
+        self.forget(first)
         for result in ("failure", "success"):
             proofs.compare(*T, result)
         self.assertFalse(self.notice.exists())
 
     def test_without_marks_nobody_can_say_what_began(self):
         self.ready()
-        (self.root / kept_proofs.BEGUN).rmdir()
+        (self.root / kept_proofs.BEGUN).rename("moved")
         for result in ("failure", "success"):
             with self.assertRaisesRegex(ValueError, "nothing says which steps began"):
                 proofs.compare(*T, result)
-        (self.root / kept_proofs.BEGUN).mkdir()
+        Path("moved").rename(self.root / kept_proofs.BEGUN)
         (self.root / kept_proofs.BEGUN / "new.12345678").touch()  # a step was stopped before its command began
         proofs.compare(*T, "failure")
         (self.root / kept_proofs.BEGUN / "other").touch()
@@ -725,9 +739,7 @@ class TargetProofs(unittest.TestCase):
 
     def test_no_reuse_without_any_fresh_comparison(self):
         for key in self.ready():
-            file = self.step(key, b"")
-            file.unlink()
-            file.parent.rmdir()
+            self.forget(key)
         with self.assertRaisesRegex(ValueError, "no fresh proof"):
             proofs.compare(*T, "success")
         # If the build failed before it reached the sample, leave the original proof error to explain why.

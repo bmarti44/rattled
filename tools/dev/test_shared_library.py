@@ -18,12 +18,13 @@ from pathlib import Path
 from unittest import mock
 
 from on_github import tests as upstream
-from receipts_for_tests import forget, leave, sha
+from receipts_for_tests import forget, leave, row, say, sha
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
+import receipts  # noqa: E402
 import shared_library as library  # noqa: E402
 
 KEY = "4" * 64
@@ -55,27 +56,18 @@ class SharedLibrary(unittest.TestCase):
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(b"first")
         (self.rattle / kept_proofs.BEGUN).mkdir()  # tests.py makes it before the build
-        self.step = "library/core/core.theorem.record"
-        self.folder = self.rattle / "bazel-out/k8-fastbuild/bin" / self.step
-        self.folder.mkdir(parents=True)
+        self.step = "library/core/core.theorem"
+        self.folder = self.rattle / f"bazel-out/k8-fastbuild/bin/{self.step}.record"
+        (self.rattle / "bazel-out").mkdir()
+        self.notice = Path(f"{library.STOP}.txt")
 
-    def leave(self, what, key=KEY, data=b"proof", step="", configuration="k8-fastbuild"):
-        """What a step of the library leaves: its record and its receipt. What it takes is in build/checked."""
-        step = step or self.step.removesuffix(".record")
-        folder = self.rattle / "bazel-out" / configuration / "bin" / f"{step}.record"
-        folder.mkdir(parents=True, exist_ok=True)
-        if what != "began":
-            (folder / f"{key}.{'taken' if what == 'taken' else 'tar'}").write_bytes(b"" if what == "taken" else data)
-        return leave(self.rattle, what, step, key, data, configuration=configuration)
+    def leave(self, what, key=KEY, data=b"proof", step="", configuration="k8-fastbuild", **settings):
+        """What a step of the library leaves. What it takes is in build/checked."""
+        return leave(self.rattle, what, step or self.step, key, data, configuration=configuration, **settings)
 
     def small(self, data=b"small", name="memo"):
         """A crate without a key, which every part makes itself."""
-        step = f"compiler/base/{name}/{name}.theorem"
-        file = self.rattle / "bazel-out/k8-fastbuild/bin" / step
-        file.parent.mkdir(parents=True)
-        file.write_bytes(data)
-        leave(self.rattle, "made", step, data=data, configuration="k8-fastbuild")
-        return str(file.relative_to(self.rattle))
+        return self.leave("made", "", data, f"compiler/base/{name}/{name}.theorem").place()
 
     def clear(self):
         """As another part's machine finds it."""
@@ -250,68 +242,74 @@ class SharedLibrary(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertFalse((self.rattle / "build/checked").exists())
 
-    def test_every_step_taken_must_match_one_fresh_step_in_the_same_run(self):
+    def collect(self, part, fault=None, tested="success"):
+        """A part's report. Its name is the same whether it is whole or not, so no second one can contradict it."""
+        with self.assertRaisesRegex(ValueError, f"^part {part}: .*{fault}") if fault else contextlib.nullcontext():
+            library.collect(str(part), tested)
+        Path(f"results-{part}-of-4.json").write_text("{}")
+        self.assertEqual(json.loads(Path(f"library-{part}.json").read_text())["whole"], not fault)
+
+    def differ(self, words):
+        with self.assertRaisesRegex(ValueError, f"^{words}"):
+            library.compare(".")
+        self.assertRegex(self.notice.read_text(), f"^{words}")
+        self.notice.unlink()
+
+    def refused(self, words):
+        with self.assertRaisesRegex(ValueError, words):
+            library.compare(".")
+        self.assertFalse(self.notice.exists(), "it fails the run without claiming a disagreement")
+
+    def fresh(self, *parts):
+        """These made the whole library, and a crate without a key."""
         self.leave("made", data=b"fresh")
-        for part in range(1, 5):
-            Path(f"results-{part}-of-4.json").write_text("{}")
-            library.collect(str(part))
+        self.small()
+        for part in parts:
+            self.collect(part)
+
+    def test_every_step_taken_must_match_one_fresh_step_in_the_same_run(self):
+        self.fresh(1, 2, 3, 4)
         self.assertFalse(self.output.exists())  # A second attempt never publishes a library.
         library.compare(".")
         self.clear()
         self.leave("taken", data=b"fresh")
         self.small()
-        with self.assertRaisesRegex(ValueError, "used a stored proof"):
-            library.collect("4")
-        Path("library-4-partial.json").unlink()
-        library.collect("1")
-        steps = {self.step: [KEY, sha(b"fresh")]}
-        self.assertLessEqual(steps.items(), json.loads(Path("library-1.json").read_text()).items())
-        self.assertLessEqual(steps.items(), json.loads(Path("library-4.json").read_text()).items())
+        self.collect(4, "the fresh build used a stored proof for library/core/core.theorem")
+        self.clear()
+        self.fresh(4)
+        self.clear()
+        self.leave("taken", data=b"fresh")
+        self.small()
+        self.collect(1)
         library.compare(".")
+        for key, data, words in (
+            (KEY, b"different", f"part 2 made {self.step}, but part 1 took another file from an earlier run with the same key"),
+            ("7" * 64, b"fresh", f"part 1 took {self.step} with the key {'7' * 64}, but no fresh step matches it"),
+        ):
+            self.clear()
+            self.leave("taken", key, data)
+            self.small()
+            self.collect(1)
+            self.differ(words)
+            kept = Path("library-2.json").read_text()
+            Path("library-2.json").unlink()  # Even when another part failed.
+            self.differ(words.replace("part 2", "part 3"))
+            Path("library-2.json").write_text(kept)
         self.clear()
-        self.leave("taken", data=b"different")
-        library.collect("1")
-        with self.assertRaisesRegex(ValueError, "no fresh step matches"):
-            library.compare(".")
-        self.clear()
-        self.leave("taken", "7" * 64, b"fresh")
-        library.collect("1")
-        with self.assertRaisesRegex(ValueError, "no fresh step matches"):
-            library.compare(".")
-        notice = Path(library.STOP + ".txt")
-        self.assertIn(self.step, notice.read_text())
-        notice.unlink()
+        self.fresh(1)
         Path("library-2.json").unlink()
-        with self.assertRaisesRegex(ValueError, "no fresh step matches"):
-            library.compare(".")  # Even when another part failed.
-        self.assertIn(self.step, notice.read_text())
-        notice.unlink()
-        Path("library-1.json").write_text(json.dumps({"files": {"bazel-out/k8-opt/bin/a/a.typing": [KEY]}, "open": []}))
-        with self.assertRaisesRegex(ValueError, "missing library report"):
-            library.compare(".")
+        self.refused("missing library report for part 2")
         Path("results-2-of-4.json").unlink()
-        with self.assertRaisesRegex(ValueError, "missing results"):
-            library.compare(".")
-
-        self.assertFalse(notice.exists())  # A missing report fails the run without claiming a disagreement.
+        self.refused("missing results for part 2")
 
     def test_what_a_part_made_although_it_could_take_it_is_compared_too(self):
         """Its copy was refused, or it made the step in another configuration. Each key and file counts."""
-        self.leave("made", data=b"fresh")
-        for part in range(1, 5):
-            Path(f"results-{part}-of-4.json").write_text("{}")
-            library.collect(str(part))
+        self.fresh(1, 2, 3, 4)
         self.clear()
         self.leave("taken", data=b"fresh")
         self.leave("made", data=b"other", configuration="k8-opt")
-        library.collect("2")
-        with self.assertRaisesRegex(ValueError, f"part 1 and part 2 had different files for {self.step} with the key {KEY}"):
-            library.compare(".")
-        self.assertIn(self.step, Path(library.STOP + ".txt").read_text())
-        for wrong in (1, {self.step: [KEY]}, {self.step: {KEY: "x"}}, {self.step: {"x": [KEY]}}, {self.step: {KEY: []}}):
-            Path("library-2.json").write_text(json.dumps(json.loads(Path("library-3.json").read_text()) | {"copies": wrong}))
-            with self.assertRaisesRegex(ValueError, "unreadable list copies in library-2.json"):
-                library.compare(".")
+        self.collect(2)
+        self.differ(f"part 2 (made|took) {self.step}( from an earlier run)?, but part 1 made another file with the same key {KEY}")
 
     def test_the_files_of_steps_without_a_key_are_compared_too(self):
         """Most parts of a run that takes the library make the compiler's crates, each without a key."""
@@ -319,244 +317,150 @@ class SharedLibrary(unittest.TestCase):
             self.clear()
             self.leave("made", data=b"fresh")
             path = self.small(data)
-            library.collect(str(part))
-            Path(f"results-{part}-of-4.json").write_text("{}")
-        with self.assertRaisesRegex(ValueError, f"parts 1 and 3 made different files for {path}"):
-            library.compare(".")
-        self.assertIn(path, Path(library.STOP + ".txt").read_text())
-        whole = json.loads(Path("library-2.json").read_text())
-        Path("library-3.json").write_text(json.dumps(whole | {"files": {}}))
-        with self.assertRaisesRegex(ValueError, "part 3 has no whole list of the files that it made"):
-            library.compare(".")
-        Path("library-3.json").write_text(json.dumps(whole | {"files": {f"{path}.other": [KEY]}, "open": [path]}))
-        with self.assertRaisesRegex(ValueError, f"part 3 began {path} and didn't end it, but part 1 made it"):
-            library.compare(".")
+            self.collect(part)
+        self.differ(f"part 3 made {path}, but part 1 made another file")
+
+    def test_the_theorems_of_the_compiler_are_compared_too(self):
+        """With a key they have a sample of their own, but it tells nothing of a file that only these parts can compare."""
+        theorem = "compiler/resolve/resolve.theorem"
+        self.fresh(3, 4)
+        for first, second in (("made", "taken"), ("taken", "taken"), ("made", "made")):
+            for part, what, data in ((1, first, b"one"), (2, second, b"another")):
+                self.clear()
+                self.small()
+                # The files themselves are equal. Their archives are not.
+                self.leave(what, data=data, step=theorem, files={theorem: b"same"}, kind="compiler-record")
+                self.collect(part)
+            did, others = ("made" if what == "made" else "took" for what in (second, first))
+            later = "( from an earlier run)?"
+            self.differ(f"part 2 {did} {theorem}{later}, but part 1 {others} another file{later} with the same key {KEY}")
 
     def test_a_compiler_theorem_that_one_part_proved_and_another_did_not_end(self):
         """Two parts that prove a whole compiler each make these. One has a key for it, and the other may have none."""
-        step = "compiler/resolve/resolve.theorem"
-        for key in ("", KEY):
-            for part, what in ((1, "began"), (2, "made")):
-                self.clear()
-                self.small()
-                if what == "began" or key:
-                    self.leave(what, key or KEY, step=step)
-                else:
-                    self.small(name="resolve")
-                    leave(self.rattle, "made", step, configuration="k8-fastbuild")
-                    (self.rattle / "bazel-out/k8-fastbuild/bin" / step).parent.mkdir(parents=True)
-                    (self.rattle / "bazel-out/k8-fastbuild/bin" / step).touch()
-                with self.assertRaisesRegex(ValueError, "didn't end") if what == "began" else contextlib.nullcontext():
-                    library.collect(str(part), "failure" if what == "began" else "success")
-            path = f"bazel-out/k8-fastbuild/bin/{step}"
-            with self.assertRaisesRegex(ValueError, f"part 1 began {path} and didn't end it, but part 2 made it"):
-                library.compare(".")
-            self.assertIn(path, Path(library.STOP + ".txt").read_text())
-            Path(library.STOP + ".txt").unlink()
+        theorem = "compiler/resolve/resolve.theorem"
+        for what in ("made", "taken"):
+            for key in ("", KEY) if what == "made" else (KEY,):
+                for part, did in ((1, "began"), (2, what)):
+                    self.clear()
+                    self.small()
+                    self.leave(did, key or ("" if did == what else KEY), step=theorem, kind="compiler-record")
+                    self.collect(part, "didn't end" if did == "began" else None, "failure" if did == "began" else "success")
+                name = theorem if key else f"bazel-out/k8-fastbuild/bin/{theorem}"
+                self.differ(f"part 1 began {name} and didn't end it, but part 2 (made|took) it")
 
     def collected(self, part, *, made=None, taken=None, began=None, stored=None):
         """The report of a part that made this step, took it, or began it and didn't end it, with this key. Without any of
         these something before the step failed."""
         self.clear()
+        self.small()
         for what, key in (("made", made), ("taken", taken), ("began", began)):
             if key:
                 self.leave(what, key)
         if stored:
             (self.rattle / "build/checked").mkdir()
             (self.rattle / "build/checked" / f"{stored}.tar").write_bytes(b"proof")
-        if made or taken:
-            library.collect(part)
-        else:
-            why = f"part {part}: library/core/core.theorem began with the key {began}" if began else "did not"
-            with self.assertRaisesRegex(ValueError, why):
-                library.collect(part, "failure")
-        Path(f"results-{part}-of-4.json").write_text("{}")
+        why = f"library/core/core.theorem began with the key {began}" if began else "did not"
+        self.collect(part, None if made or taken else why, "success" if made or taken else "failure")
 
     def test_a_step_that_one_part_proved_and_another_began_and_did_not_end(self):
         """It was refused, died or was stopped. Part 4 makes all steps, and the others take them or make what they lack."""
         other = "7" * 64
+        end = f"{self.step} and didn't end it, but part"
+        path, later = f"bazel-out/k8-fastbuild/bin/{end}", "took it from an earlier run"
         for case, first, last, notice in (
-            ("part 4 refuses what part 1 took", {"taken": KEY}, {"began": KEY}, True),
-            ("part 4 refuses what part 1 proved", {"made": KEY}, {"began": KEY}, True),
-            ("part 1 refuses what part 4 proved", {"began": KEY}, {"made": KEY}, True),
-            ("part 1 refuses its copy, and then the step", {"began": KEY, "stored": KEY}, None, True),
-            ("both refuse it", {"began": KEY}, {"began": KEY}, False),
-            ("part 4 refuses another version", {"taken": KEY}, {"began": other}, False),
-            ("it never began in part 1", {}, {"made": KEY}, False),
+            ("part 4 refuses what part 1 took", {"taken": KEY}, {"began": KEY}, f"part 4 began {end} 1 {later}"),
+            ("part 4 refuses what part 1 proved", {"made": KEY}, {"began": KEY}, f"part 4 began {end} 1 made it"),
+            ("part 1 refuses what part 4 proved", {"began": KEY}, {"made": KEY}, f"part 1 began {end} 4 made it"),
+            (
+                "part 1 refuses its copy, and then the step",
+                {"began": KEY, "stored": KEY},
+                None,
+                f"part 1 began {end} 1 was offered it",
+            ),
+            ("both refuse it", {"began": KEY}, {"began": KEY}, None),
+            ("part 4 refuses it with another key", {"taken": KEY}, {"began": other}, f"part 4 began {path} 1 {later}"),
+            ("it never began in part 1", {}, {"made": KEY}, None),
         ):
             with self.subTest(case):
                 for file in [*Path().glob("library-*"), *Path().glob("results-*")]:
                     file.unlink()
-                for part, what in (("1", first), ("4", last)):
+                for part, what in ((1, first), (4, last)):
                     if what is not None:
                         self.collected(part, **what)
-                with self.assertRaisesRegex(ValueError, "didn't end it, but .* has a proof with its key" if notice else "."):
-                    library.compare(".")
-                self.assertEqual(Path(f"{library.STOP}.txt").exists(), notice)
-                if notice:
-                    said = Path(f"{library.STOP}.txt").read_text()
-                    self.assertRegex(said, f"began library/core/core.theorem.record and didn't end it, but .* its key {KEY}\n")
+                self.differ(notice) if notice else self.refused("part [14] has no whole report|missing")
 
-    def test_each_step_that_did_not_end_is_looked_at(self):
-        """One that nobody proved comes first, and with it another key. Otherwise a proof that the commit breaks could hide it."""
-        other = "1" * 64  # so that it comes first
-        marks = [("library/a/a.theorem", other), *((self.step[:-7], key) for key in (other, KEY, "f" * 64))]
-        for step, key in marks:
-            self.leave("began", key, step=step)
-        with self.assertRaisesRegex(ValueError, "part 1: library/a/a.theorem began with the key 1"):
-            library.collect("1", "failure")
-        Path("library-4.json").write_text(json.dumps({self.step: [KEY, KEY]}))
-        with self.assertRaisesRegex(ValueError, f"part 1 began {self.step} and didn't end it, but part 4 has a proof"):
-            library.compare(".")
-        self.assertTrue(Path(f"{library.STOP}.txt").exists())
-
-    def test_a_record_without_a_receipt_is_a_fault(self):
-        for part in ("1", "4"):
+    def test_what_has_no_receipt_is_a_fault_in_every_part(self):
+        """Also in one that takes nothing. test_receipts.py has each kind of it."""
+        for part in (1, 4):
             self.clear()
             self.leave("made")
             forget(self.rattle)
-            with self.assertRaisesRegex(ValueError, f"core.theorem.record/{KEY}.tar has no receipt"):
-                library.collect(part)
-            (self.folder / f"{KEY}.tar").unlink()
-            with self.assertRaisesRegex(ValueError, "expected one file in .*library/core/core.theorem.record, not 0"):
-                library.collect(part)
-
-    def test_a_list_that_nobody_can_read_hides_no_other(self):
-        self.collected("1", began=KEY, stored=KEY)
-        for unreadable in ("text", {self.step: 1}, {self.step: [{}]}, ["x"]):
-            Path("library-2-partial.json").write_text(json.dumps({library.UNENDED: unreadable}))
-            with self.assertRaisesRegex(ValueError, "didn't end it, but part 1 has a proof with its key"):
-                library.compare(".")
-        Path("library-1-partial.json").unlink()
-        Path("library-4.json").write_text(json.dumps({self.step: [KEY, KEY]}))
-        Path("library-2-partial.json").rename("library-2.json")
-        with self.assertRaisesRegex(ValueError, "unreadable list unended in library-2.json"):
-            library.compare(".")
-
-    def test_every_part_needs_the_receipts(self):
-        """Also one that takes nothing. What it makes without a key is compared as well."""
-        self.leave("made")
-        shutil.rmtree(self.rattle / kept_proofs.BEGUN)
-        for part in ("4", "1"):
-            with self.assertRaisesRegex(ValueError, "nothing says which steps began"):
-                library.collect(part)
-        shutil.rmtree(self.folder)
-        with self.assertRaisesRegex(ValueError, "nothing says which steps began"):
-            library.collect("1")
+            self.collect(part, f"core.theorem has a record that no receipt speaks of: core.theorem.record/{KEY}.tar")
+            self.clear()
+            self.leave("made")
+            (self.rattle / "bazel-out/k8-opt/bin" / receipts.LOGICS[1]).mkdir(parents=True)
+            (self.rattle / "bazel/BUILD.bazel").touch()
+            self.collect(part, f"{receipts.LOGICS[1]} has no receipt")
+            self.clear()
+            shutil.rmtree(self.rattle / kept_proofs.BEGUN)
+            self.collect(part, "nothing says which steps began")
+            (self.rattle / kept_proofs.BEGUN).mkdir()
 
     def test_a_failed_part_still_reports_the_steps_it_took(self):
         self.leave("taken", data=b"from main")
-        self.folder.with_name("a.record").mkdir()  # Another step failed before leaving an entry.
-        with self.assertRaises(ValueError):
-            library.collect("1")
-        self.assertEqual(json.loads(Path("library-1-partial.json").read_text())[self.step], [KEY, sha(b"from main")])
+        self.leave("began", step="library/a/a.theorem")  # Another step failed before leaving an entry.
+        self.collect(1, "library/a/a.theorem began", "failure")
+        [_, it] = receipts.reports(".", "library")[0][1]["steps"]
+        self.assertEqual((it.what, it.step, it.key, it.archive), ("taken", self.step, KEY, sha(b"from main")))
+
+    def test_a_stored_proof_that_nobody_can_read_hides_no_other(self):
+        """Nor does it keep the part from leaving its report."""
+        self.leave("began", step="library/a/a.theorem")
+        self.leave("began", "7" * 64)
+        (self.rattle / "build/checked").mkdir()
+        (self.rattle / f"build/checked/{KEY}.tar").mkdir()
+        (self.rattle / f"build/checked/{'7' * 64}.tar").write_bytes(b"proof")
+        self.small()
+        self.collect(1, "a.theorem began", "failure")
+        self.assertIn("unreadable copy of library/a/a.theorem", Path("library-1.json").read_text())
+        self.differ(f"part 1 began {self.step} and didn't end it, but part 1 was offered it with the same key {'7' * 64}")
 
     def test_incomplete_fresh_build_can_show_a_disagreement_but_cannot_supply_a_library(self):
         self.leave("made", data=b"fresh")
-        with self.assertRaisesRegex(ValueError, "did not finish"):
-            library.collect("4", "failure")
-        with self.assertRaises(FileNotFoundError):
+        self.small()
+        self.collect(4, "it did not finish successfully", "failure")
+        with self.assertRaisesRegex(ValueError, "a partial report supplies no library"):
             library.pack()
         self.assertFalse(self.output.exists())
-        reader = Path("library-1.json")
-        reader.write_text(json.dumps({"absent": [KEY, KEY]}))
-        with self.assertRaisesRegex(ValueError, "partial library report for part 4"):
-            library.compare(".")
-        notice = Path(library.STOP + ".txt")
-        self.assertFalse(notice.exists())
-        reader.write_text(json.dumps({self.step: [KEY, KEY]}))
-        with self.assertRaisesRegex(ValueError, "no fresh step matches"):
-            library.compare(".")
-        self.assertIn(self.step, notice.read_text())
+        small = row("made", "a/a.typing")
+        say("library-1.json", 1, small, row("taken", "library/absent/absent.theorem", KEY), shared=False)
+        self.refused("library-4.json: part 4 has no whole report")
+        say("library-1.json", 1, small, row("taken", self.step, "7" * 64), shared=False)
+        self.differ(f"part 1 took {self.step} with the key {'7' * 64}, but no fresh step matches it")
 
-    def test_a_duplicate_cannot_hide_the_complete_fresh_report(self):
-        standard = {"example": [KEY, KEY]}
-        Path("library-4-partial.json").write_text(json.dumps(standard))
-        Path("library-4.json").write_text(json.dumps(standard))
-        Path("library-1.json").write_text(json.dumps(standard))
-        with self.assertRaisesRegex(ValueError, "more than one library report"):
-            library.compare(".")
-        self.assertFalse(Path(library.STOP + ".txt").exists())
-        Path("library-1.json").write_text(json.dumps({"example": [KEY, "b" * 64]}))
-        Path("library-4-partial.json").write_text("{}")
-        with self.assertRaisesRegex(ValueError, "part 1 took example"):
-            library.compare(".")
-        self.assertTrue(Path(library.STOP + ".txt").exists())
-
-    def test_a_complete_report_still_establishes_a_missing_step_despite_a_partial_duplicate(self):
-        Path("library-4.json").write_text(json.dumps({"core": [KEY, KEY]}))
-        Path("library-4-partial.json").write_text("{}")
-        Path("library-1.json").write_text(json.dumps({"std": [KEY, KEY]}))
-        with self.assertRaisesRegex(ValueError, "part 1 took std"):
-            library.compare(".")
-        self.assertIn("part 1 took std", Path(library.STOP + ".txt").read_text())
-
-    def test_both_a_missing_fresh_report_and_a_bad_reader_are_reported(self):
-        Path("library-2.json").write_text("null")
-        with self.assertRaisesRegex(ValueError, "no fresh library.*expected steps by name in library-2"):
-            library.compare(".")
-
-    def test_describe_the_complete_report_first_if_neither_can_be_read(self):
-        Path("library-4.json").write_text("null")
-        Path("library-4-partial.json").write_text("{")
-        with self.assertRaisesRegex(ValueError, "couldn't read library-4[.]json"):
-            library.compare(".")
-
-    def test_describe_an_unreadable_fresh_report(self):
-        for name in ("library-4.json", "library-4-partial.json"):
-            for contents in ("{", "null"):
-                with self.subTest(name=name, contents=contents):
-                    Path(name).write_text(contents)
-                    with self.assertRaisesRegex(ValueError, f"couldn't read {name}"):
-                        library.compare(".")
-                    Path(name).unlink()
-
-    def test_a_readable_partial_report_keeps_the_name_of_the_failed_complete_one(self):
-        Path("library-4.json").write_text("{")
-        Path("library-4-partial.json").write_text(json.dumps({"core": [KEY, KEY]}))
-        with self.assertRaisesRegex(ValueError, "couldn't read library-4[.]json"):
-            library.compare(".")
-
-    def test_a_malformed_fresh_report_cannot_establish_a_missing_step(self):
-        Path("library-4.json").write_text(json.dumps({"broken": None}))
-        Path("library-2.json").write_text(json.dumps({"std": [KEY, KEY]}))
-        with self.assertRaisesRegex(ValueError, "invalid hashes"):
-            library.compare(".")
-        self.assertFalse(Path(library.STOP + ".txt").exists())
-        Path("library-4.json").write_text(json.dumps({"core": [KEY, KEY]}))
-        with self.assertRaisesRegex(ValueError, "part 2 took std"):
-            library.compare(".")
-        self.assertTrue(Path(library.STOP + ".txt").exists())
-
-    def test_an_unreadable_report_cannot_hide_a_disagreement(self):
+    def test_only_what_a_fresh_step_shows_to_be_wrong_leaves_a_notice(self):
+        """A report of part 4 that is damaged can't say that it made no such step."""
+        core, std = ("library/core/core.theorem", "library/std/std.theorem")
+        taken = row("taken", std, KEY)
+        small = row("made", "a/a.typing")
+        say("library-2.json", 2, small, taken, shared=False)
+        for wrong in ("{", "null", "[]"):
+            Path("library-4.json").write_text(wrong)
+            self.refused("no fresh library to compare with in part 4. library-4.json: ")
+        say("library-4.json", 4, [1], row("made", core, KEY), shared=False)
+        self.refused("library-4.json: unreadable step")
+        say("library-4.json", 4, row("made", core, KEY), row("made", std), shared=False)
+        self.differ(f"part 2 took {std} with the key {KEY}, but no fresh step matches it")
         Path("library-1.json").write_text("{")
-        Path("library-2.json").write_text(json.dumps({"core": [KEY, "e" * 64]}))
-        Path("library-4.json").write_text(json.dumps({"core": [KEY, KEY]}))
-        notice = Path(library.STOP + ".txt")
-        with self.assertRaisesRegex(ValueError, "part 2 took core"):
-            library.compare(".")
-        self.assertIn("part 2 took core", notice.read_text())
-        notice.unlink()
-        Path("library-2.json").write_text(Path("library-4.json").read_text())
-        with self.assertRaises(json.JSONDecodeError):
-            library.compare(".")
-        self.assertFalse(notice.exists())
+        self.differ(f"part 2 took {std}")
+        say("library-4.json", 4, row("made", core, KEY), row("made", std, KEY), shared=False)
+        self.refused("library-1.json: JSONDecodeError")
 
-    def test_bad_hash_pairs_do_not_count_as_evidence(self):
-        good = [KEY, KEY]
-        for part in (1, 4):
-            for pair in (None, [KEY], [KEY, 4], ["invalid", KEY]):
-                with self.subTest(part=part, pair=pair):
-                    for which in (1, 4):
-                        Path(f"library-{which}.json").write_text(json.dumps({"core": pair if which == part else good}))
-                    with self.assertRaisesRegex(ValueError, f"invalid hashes for core in library-{part}"):
-                        library.compare(".")
-                    self.assertFalse(Path(library.STOP + ".txt").exists())
-        Path("library-1.json").write_text(json.dumps({"core": None, "std": good}))
-        Path("library-4.json").write_text(json.dumps({"core": good, "std": [KEY, "b" * 64]}))
-        with self.assertRaisesRegex(ValueError, "part 1 took std"):
-            library.compare(".")
-        self.assertTrue(Path(library.STOP + ".txt").exists())
+    def test_no_report_of_the_same_part_can_contradict_another(self):
+        """Once a partial one had another name, and both could be there."""
+        self.fresh(1, 2, 3, 4)
+        Path("library-4-partial.json").write_text(Path("library-4.json").read_text())
+        self.refused("library-4-partial.json: .*another part's report")
 
     def test_malformed_older_metadata_cannot_hide_a_usable_new_copy(self):
         item = {"id": 17, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
@@ -666,12 +570,11 @@ exit "$4"
         proof = self.folder / f"{KEY}.tar"
         proof.rename(self.rattle / "another")
         proof.symlink_to((self.rattle / "another").resolve())
-        with self.assertRaisesRegex(ValueError, "unknown record"):
-            library.collect("4")
+        self.collect(4, f"no receipt speaks of: core.theorem.record/{KEY}.tar")
         proof.unlink()
-        with self.assertRaisesRegex(ValueError, f"the record {KEY}.tar of .* is gone"):
-            library.collect("4")
-        self.assertEqual([file.name for file in Path().glob("library-*.json")], ["library-4-partial.json"])
+        self.collect(4, "no receipt speaks of: core.theorem.record/")
+        shutil.rmtree(self.folder)
+        self.collect(4, f"the record {KEY}.tar of .* is gone")
 
     def test_only_what_the_steps_made_is_packed(self):
         """Another file under the same name would be another run's answer."""
@@ -685,34 +588,26 @@ exit "$4"
     def test_no_fresh_library_cannot_certify_a_result(self):
         with self.assertRaisesRegex(ValueError, "no fresh library"):
             library.compare(".")
-        with self.assertRaises(ValueError):
-            library.collect("4")  # empty record
-        self.folder.rmdir()
-        with self.assertRaisesRegex(ValueError, "did not record"):
-            library.collect("4")
+        self.small()
+        self.collect(4, "it did not record a fresh library")
+        self.refused("no fresh library to compare with in part 4")
+        self.folder.mkdir(parents=True)
+        self.collect(4, "core.theorem has a record that no receipt speaks of")
 
     def test_a_second_configuration_cannot_hide_a_step(self):
         self.leave("made", data=b"fresh")
         self.leave("made", data=b"fresh", configuration="other")
-        with self.assertRaisesRegex(ValueError, "more than one configuration"):
-            library.collect("4")
-        with self.assertRaisesRegex(ValueError, "no whole|partial library report"):
-            library.compare(".")
-        self.assertFalse(Path(f"{library.STOP}.txt").exists(), "the files are equal")
+        self.collect(4, f"more than one configuration made {self.step}")
+        self.refused("part 4 has no whole report")  # The files are equal.
         self.clear()
         self.leave("made", data=b"fresh")
         self.leave("made", data=b"different", configuration="other")
-        with self.assertRaisesRegex(ValueError, "more than one configuration"):
-            library.collect("4")
-        self.assertEqual([file.name for file in Path().glob("library-*.json")], ["library-4-partial.json"])
-        with self.assertRaisesRegex(ValueError, f"part 4 had different files for {self.step}"):
-            library.compare(".")
-        self.assertTrue(Path(f"{library.STOP}.txt").exists())
+        self.collect(4, f"more than one configuration made {self.step}")
+        self.differ(f"part 4 made {self.step}, but part 4 made another file with the same key {KEY}")
 
     def test_a_missing_last_part_is_detected(self):
-        made = {"files": {"bazel-out/k8-opt/bin/a/a.typing": [KEY]}, "open": []}
         for i in range(1, 5):
-            Path(f"library-{i}.json").write_text(json.dumps({"core": [KEY, KEY]} | made))
+            say(f"library-{i}.json", i, row("made", self.step, KEY), shared=False)
             Path(f"results-{i}-of-5.json").write_text("{}")
         with self.assertRaisesRegex(ValueError, "missing results for part 5"):
             library.compare(".")
@@ -850,8 +745,7 @@ exit "$4"
         self.assertEqual(copying.count("continue-on-error: true"), 2)
         self.assertNotIn("continue-on-error", parts.partition("      - name: Pack a copy")[0])
         self.assertLess(parts.index("shared_library.py collect"), parts.index("shared_library.py pack"))
-        for name in ("library-${{ matrix.part }}.json", "library-${{ matrix.part }}-partial.json"):
-            self.assertIn(f"            {name}\n", parts)
+        self.assertIn("            library-${{ matrix.part }}.json\n", parts)
         final = others.partition("    name: all tests")[2]
         # A run whose jobs hand each other steps has the second comparison in place of the first. Each branch run has one.
         ready = "${{ !cancelled() && steps.checkout.outcome == 'success' && "

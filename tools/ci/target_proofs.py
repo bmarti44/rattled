@@ -175,10 +175,9 @@ def check_one(taken, where, expected, mode):
     commit = os.environ["GITHUB_SHA"]
     key = min(taken, key=lambda entry: hashlib.sha256((commit + entry).encode()).digest())
     # proofs.bzl uses the owning label as the output name, including the .tests suffix.
-    path = taken[key].relative_to(RATTLE / "bazel-bin").as_posix()
-    owner = re.fullmatch(r"(compiler(?:/[\w+-][\w.+-]*)+)/([\w+-][\w.+-]*)\.theorem\.compiler-record", path)
+    owner = re.fullmatch(r"(compiler(?:/[\w+-][\w.+-]*)+)/([\w+-][\w.+-]*)\.theorem", taken[key])
     if not owner or owner[2] in {"all", "all-targets"}:
-        raise ValueError(f"cannot tell which target wrote {path}")
+        raise ValueError(f"cannot tell which target wrote {taken[key]}")
     label = f"//{owner[1]}:{owner[2]}"
     earlier.tell(f"The sample missed this part. Checking {label} from scratch for {key}.")
     expected[key] = library.digest(where / key)
@@ -202,7 +201,7 @@ def check_one(taken, where, expected, mode):
     built = subprocess.run(command, cwd=RATTLE)
     earlier.tell(f"Rechecking {label} took {time.monotonic() - start:.1f} seconds. Exit status {built.returncode}.")
     if built.returncode:
-        compare(*COMPILER, "failure")
+        compare(*COMPILER, "failure", required=key)
         built.check_returncode()
     compare(*COMPILER, "success", required=key)
 
@@ -219,70 +218,44 @@ def compare(target, loads, tested, mode="", *, required=None):
     sample = where / "sample.json"
     fresh = not sample.exists()
     expected = {} if fresh else json.loads(sample.read_text(encoding="utf-8"))
-    taken, made, matched, errors = {}, {}, set(), []
-    root = RATTLE / "bazel-bin"
-    notice = Path(f"disagreement-{target}-{loads}.txt")
-    pattern = "**/*.compiler-record" if compiler else "**/*.record"
-    found, unknown = receipts.read(RATTLE)
-    begun = receipts.unended(found)
-    open_ones = {it.step for it in begun}
-    for folder in sorted(root.glob(pattern)):
-        if not folder.is_dir() or any(part.endswith((".runfiles", ".cache")) for part in folder.parts):
+    taken, made, matched = {}, {}, set()
+    steps, errors = receipts.read(RATTLE)
+    # check_one had this one made again, so its record no longer says that it was taken.
+    steps = [it for it in steps if not (it.what == "taken" and f"{it.key}.tar" == required)]
+    errors += receipts.faults(RATTLE, steps, all_marked=False)
+
+    def differ(why):
+        with open(f"disagreement-{target}-{loads}.txt", "a", encoding="utf-8") as notice:
+            notice.write(why + "\n")
+        errors.insert(0, why)
+
+    for it in steps:
+        if not it.key or (compiler and not it.step.startswith("compiler/")):
             continue
-        step = folder.relative_to(root).as_posix().removesuffix(".compiler-record").removesuffix(".record")
-        if step in open_ones and receipts.unfinished(folder):
-            continue
+        key = f"{it.key}.tar"
+        source = where / key
         try:
-            entry = kept_proofs.only(folder)
-            if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name) or entry.is_symlink() or not entry.is_file():
-                raise ValueError(f"invalid target proof record in {folder}")
-            key = entry.with_suffix(".tar").name
-            source = where / key
             if source.is_symlink() or (source.exists() and (not source.is_file() or not source.stat().st_size)):
-                raise ValueError(f"invalid earlier proof for {folder}")
-            if entry.suffix == ".taken":
-                if fresh or key in expected or not source.is_file() or entry.stat().st_size:
-                    raise ValueError(f"no matching source for {folder}")
-                taken[key] = folder
-                continue
-            # A refused entry can leave a fresh result as well. Compare that one too.
-            want = expected.get(key)
-            if not fresh and source.is_file():
-                want = library.digest(source)
-            if key in made and library.digest(entry) != library.digest(made[key]):
-                why = f"two fresh copies differ for {key}"
-                notice.write_text(why + "\n", encoding="utf-8")
-                raise ValueError(why)
-            if want is not None:
-                if library.digest(entry) != want:
-                    why = f"{folder} differs from the earlier proof for {key}"
-                    notice.write_text(why + "\n", encoding="utf-8")
-                    raise ValueError(why)
-                matched.add(key)
-            if not entry.stat().st_size:
-                raise ValueError(f"empty proof for {folder}")
-            made[key] = entry
+                raise ValueError(f"invalid earlier proof for {it.step}")
+            if it.what == "began":
+                if key in expected or source.exists():
+                    differ(f"{receipts.said(it)}, but it was proved before")
+            elif it.what == "taken":
+                if fresh or key in expected or not source.exists():
+                    raise ValueError(f"no matching source for {it.step}")
+                taken[key] = it.step
+            else:
+                # A refused entry can leave a fresh result as well. Compare that one too.
+                want = library.digest(source) if source.exists() and not fresh else expected.get(key)
+                if want and want != it.archive:
+                    differ(f"{it.step} differs from the earlier proof with the key {it.key}")
+                elif want:
+                    matched.add(key)
+                if key in made and made[key].archive != it.archive:
+                    differ(f"two fresh copies differ for {it.step} with the key {it.key}")
+                made[key] = it
         except (OSError, ValueError) as why:
             errors.append(why)
-    made_here = [it for it in found if it.what == "made" and it.key]
-    for it in made_here:
-        want, source = expected.get(f"{it.key}.tar"), where / f"{it.key}.tar"
-        if want is None and not fresh and source.is_file():
-            want = library.digest(source)
-        if want not in (None, it.archive):
-            why = f"{it.step} came out different from the earlier proof with the key {it.key}"
-            notice.write_text(why + "\n", encoding="utf-8")
-            errors.insert(0, why)
-    errors += receipts.gone(RATTLE, made_here)
-    for it in begun:
-        why = receipts.said(it)
-        if it.key and (f"{it.key}.tar" in {*expected, *made} or (where / f"{it.key}.tar").exists()):
-            why += ", but it was proved before"
-            notice.write_text(why + "\n", encoding="utf-8")
-            errors.insert(0, why)
-        else:
-            errors.append(why)
-    errors += unknown
     label = "x86-64 compiler" if compiler else f"{target}, {loads} loads"
     earlier.tell(f"{label}. Took {len(taken)} steps, made {len(made)}, matched {len(matched)} fresh copies.")
     if errors:
@@ -298,16 +271,18 @@ def compare(target, loads, tested, mode="", *, required=None):
     if not made:
         raise ValueError("found no fresh proofs")
     if fresh:
+        record = ".compiler-record" if compiler else ".record"
+        files = {key: (RATTLE / it.place(it.step + record) / key, it.archive) for key, it in made.items()}
         if compiler:
             if os.environ["PART"] != MAKER:
                 raise ValueError("only the full compiler job may publish its theorems")
-            made = select_theorems(made, root)
-            if not made:
+            files = select_theorems(files)
+            if not files:
                 return
-        pack(target, loads, made)
+        pack(target, loads, files)
 
 
-def select_theorems(made, root):
+def select_theorems(made):
     """One archive for all the compiler jobs. Prefer the most processor time saved per compressed byte."""
     try:
         with gzip.open(f"proofs-{MAKER}.json.gz", "rt", encoding="utf-8") as profile:
@@ -316,11 +291,11 @@ def select_theorems(made, root):
         for path, seconds in steps.items():
             _, sep, label = path.partition("/bin/")
             if sep:
-                # Two configurations for the same output give us no reliable cost for the entry in bazel-bin.
+                # Two configurations for the same output give us no reliable cost for either.
                 costs[label] = None if label in costs else seconds
         candidates = []
-        for key, entry in made.items():
-            step = entry.parent.relative_to(root).as_posix().removesuffix(".compiler-record")
+        for key, (entry, _) in made.items():
+            step = entry.parent.relative_to(RATTLE).as_posix().partition("/bin/")[2].removesuffix(".compiler-record")
             if not step.startswith("compiler/") or not step.endswith(".theorem"):
                 continue
             cost = costs.get(step)
@@ -342,16 +317,19 @@ def select_theorems(made, root):
 
 
 def pack(target, loads, made):
-    """Stage only the files this job made. A partial copy must never be uploaded."""
+    """Stage only what the receipts of this job speak of, by the SHA-256 in them. A partial copy must never be uploaded."""
+    for entry, archive in made.values():
+        if library.digest(entry) != archive:
+            raise ValueError(f"{entry} isn't what its step made or took")
     try:
         limit = THEOREM_BYTES if (target, loads) == COMPILER else LIMIT
-        if sum(entry.stat().st_size for entry in made.values()) > limit - ZIP_RESERVE:
+        if sum(entry.stat().st_size for entry, _ in made.values()) > limit - ZIP_RESERVE:
             earlier.tell("Skipping the oversized proof archive.")
             return
         key = name(target, loads)
         folder = RATTLE / FOLDER
         folder.mkdir()
-        for filename, entry in made.items():
+        for filename, (entry, _) in made.items():
             try:
                 os.link(entry, folder / filename)
             except OSError:

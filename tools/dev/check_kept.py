@@ -134,18 +134,31 @@ def sha256(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
 
+def unended(top):
+    return [it for it in receipts.read(top)[0] if it.what == "began"]
+
+
+def check_fits(top, when, without=None):
+    """Nothing is wrong with the receipts and Bazel's folder, but that these steps didn't end."""
+    steps, errors = receipts.read(top)
+    steps = [it for it in steps if it != without]
+    errors += receipts.faults(top, steps)
+    if errors != [receipts.said(it) for it in steps if it.what == "began"]:
+        sys.exit(f"error: {when} the receipts and Bazel's folder don't fit: {errors}")
+
+
 def check_made(top, mode, kind, has_key):
-    """What the receipts say of the step that passes, and of it again after another job's copy has arrived."""
+    """What the receipts say of the step that passes."""
     step = f"{kind}/passes/passes.theorem"
     found, errors = receipts.read(top)
-    [began, made] = [it for it in found if it.step == step]
+    [made] = [it for it in found if it.step == step]  # which also began, with all else the same, or `read` would say so
     [file] = [it for it in top.glob(f"bazel-out/*/bin/{step}")]
     [*records] = [it for folder in file.parent.glob(f"{file.name}.*record") for it in folder.iterdir()]
     archive = sha256(records[0]) if records else ""
     says = (made.what, made.configuration, made.key, made.archive, made.outputs)
     expected = ("made", str(file.relative_to(top)).removesuffix(f"/{step}"), records[0].stem if records else "", archive)
-    if errors or (*expected, {step: sha256(file)}) != says or (began.what, began.id) != ("began", made.id):
-        sys.exit(f"error: with checked={mode} the receipts say {began} and {made}, not {expected}. {errors}")
+    if errors or (*expected, {step: sha256(file)}) != says:
+        sys.exit(f"error: with checked={mode} the receipts say {made}, not {expected}. {errors}")
     if bool(made.key) != has_key or len(records) != has_key:
         sys.exit(f"error: with checked={mode} a step has the key {made.key!r}, and {len(records)} records")
     return step, made, records
@@ -178,7 +191,6 @@ def check_unended(*options):
                 (top / kind / name / "source").write_text(name)
                 (top / kind / name / "BUILD.bazel").write_text(f'load("//bazel:step.bzl", "step")\n\n{rule}\n')
         bazel = [pinned.path("bazelisk"), "build", "--noshow_progress", "--keep_going", "--lockfile_mode=off", *options]
-        unended = lambda: receipts.unended(receipts.read(top)[0])  # noqa: E731
         try:
             for mode, kind, has_key in (
                 ("run", "compiler", True),
@@ -192,7 +204,7 @@ def check_unended(*options):
                 subprocess.run([bazel[0], "clean"], cwd=top, check=True)  # as on a machine of its own
                 command = [*bazel, f"--define=checked={mode}", *kept_proofs.marking(top)]
                 subprocess.run([*command, *(f"//{kind}/{name}" for name in ENDS if name != "stopped")], cwd=top)
-                left = [it.step for it in unended()]
+                left = [it.step for it in unended(top)]
                 if left != [f"{kind}/{name}/{name}.theorem" for name in ("dies", "refused")]:
                     sys.exit(f"error: with checked={mode} these steps began and didn't end: {left}")
                 step, made, records = check_made(top, mode, kind, has_key)
@@ -200,22 +212,18 @@ def check_unended(*options):
                 running = subprocess.Popen([*command, f"//{kind}/stopped"], cwd=top, start_new_session=True)
                 try:
                     until = time.monotonic() + 120
-                    while len(unended()) == len(left) and running.poll() is None and time.monotonic() < until:
+                    while len(unended(top)) == len(left) and running.poll() is None and time.monotonic() < until:
                         time.sleep(0.5)
                 finally:
                     os.killpg(running.pid, signal.SIGTERM)
                     running.wait(timeout=60)
-                more = [it.step for it in unended() if it.step not in left]
+                more = [it.step for it in unended(top) if it.step not in left]
                 if more != [f"{kind}/stopped/stopped.theorem"]:
                     sys.exit(f"error: with checked={mode} a step that was stopped with Bazel left {more}")
+                check_fits(top, f"with checked={mode}")  # which says so too if one of these has an entry in its record
                 folders = {step: [*top.glob(f"bazel-out/*/bin/{step}.*record")] for step in left + more}
-                if ended := [step for step, its in folders.items() if not all(map(receipts.unfinished, its))]:
-                    sys.exit(f"error: with checked={mode} these steps didn't end but have an entry: {ended}")
                 print(f"with checked={mode} a step that was refused, died or was stopped leaves only its first receipt")
                 print(f"  and for its record {', '.join(f'{len(its)} empty for {step}' for step, its in folders.items())}")
-                faults = receipts.astray(top, receipts.read(top)[0])
-                if faults:
-                    sys.exit(f"error: with checked={mode} the receipts and Bazel's folder don't fit: {faults}")
                 if mode == "run":
                     arrived = top / "build/run-steps" / step / records[0].name
                     arrived.parent.mkdir(parents=True)
@@ -224,8 +232,7 @@ def check_unended(*options):
                     [*_, last] = [it for it in receipts.read(top)[0] if it.what == "taken"] or [None]
                     if not last or (last.step, last.key, last.archive) != (step, made.key, sha256(arrived)):
                         sys.exit(f"error: the step took {arrived}, but its receipt says {last}")
-                    if faults := receipts.astray(top, [it for it in receipts.read(top)[0] if it.id != made.id]):
-                        sys.exit(f"error: after a step was taken the receipts and Bazel's folder don't fit: {faults}")
+                    check_fits(top, "after a step was taken", without=made)
                     shutil.rmtree(top / "build/run-steps")
                     print("  and one that is taken leaves one with the SHA-256 of what arrived")
         finally:
