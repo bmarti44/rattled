@@ -516,8 +516,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PART: ${{ matrix.part }}
           PARTS: ${{ strategy.job-total }}
-        # If the limit ends it, the part makes what it lacks. 137 is for one that didn't even end at its first signal.
-        run: timeout --signal=INT --kill-after=1m 40m python3 tools/ci/shares.py take "$PART" "$PARTS" || [[ $? = 124 || $? = 137 ]]
+        # This is the longest that a part waits, whatever it is doing then. It makes what it lacks, and what has arrived whole
+        # stays. 137 is for one that didn't even end at its first signal.
+        run: timeout --signal=INT --kill-after=1m 30m python3 tools/ci/shares.py take "$PART" "$PARTS" || [[ $? = 124 || $? = 137 ]]
 
       # One Bazel in one folder does both parts, so the second takes what the first made.
       - name: Test what a merge waits for
@@ -981,7 +982,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          timeout --signal=INT --kill-after=1m 20m
+          timeout --signal=INT --kill-after=1m 15m
           python3 tools/ci/arm64_shares.py take ${{ matrix.target }} ${{ matrix.loads }} || [[ $? = 124 || $? = 137 ]]
 
       - name: Prove
