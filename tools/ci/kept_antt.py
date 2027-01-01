@@ -7,7 +7,7 @@
     kept_antt.py make       compiles it from source and packs it. With TARGETS, only if one of these needs it
     kept_antt.py take       puts it where Bazel finds it, before the first build. If it can't, it compiles AnTT here
     kept_antt.py program    unpacks only the program, for use-antt
-    kept_antt.py compare    after a build from source, fails unless that gave the same files
+    kept_antt.py compare    after a build from source, fails unless that gave the files of the list, or if there is no list
 
 A build of @antt_src//:antt compiles the program, all of AnTT's libraries, which the compiler's facade links too, and a few
 tools that compile them. `make` packs every file that these steps write and Bazel's own record of them, its action cache.
@@ -15,9 +15,10 @@ Bazel takes a file in place of a step only if the record has the step's command,
 the hash that it had there. So after a change it compiles what the change touches, and so it does if a file is missing.
 
 The packed list has the SHA-256 of each file, and the job that packed it passes the list's own hash on by itself, as FILES.
-`take` writes no file that isn't in the list with these bytes. The record says nothing about a file that isn't there, so no
-proof comes in this way. Another job compiles AnTT from the commit alone, and `compare` fails unless that gives the same list.
-Nothing here says that a kept one is right. That comparison does.
+So that is there even if the upload failed, and what a job then compiles itself has to match it too. `take` writes no file
+that isn't in the list with these bytes. The record says nothing about a file that isn't there, so no proof comes in this
+way. Another job compiles AnTT from the commit alone, and `compare` fails unless that gives the same list. Nothing here says
+that a kept one is right. That comparison does.
 
 Bazel's --disk_cache would be the usual way to hand steps on. But Bazel 9.3.1 doesn't look at the hash of what it takes from
 there, and once a build is without that option, it makes all these steps again. With it, proofs would fill the disk twice.
@@ -251,7 +252,8 @@ def compare():
     text = written()
     print(text, system(), sep="\n")
     if not (listed := os.environ.get("FILES")):
-        earlier.tell("No job handed AnTT over, so each compiles it. The log has the files that this gave here")
+        # A green step would look like a comparison, and a merge waits for one.
+        sys.exit("error: no job made a list of AnTT's files to compare these with. If you start all jobs again, it is made again")
     elif hashed(text) == listed:
         earlier.tell(f"Compiled again, AnTT has the same bytes in all {len(contents(text))} files")
     else:

@@ -314,7 +314,8 @@ jobs:
 
   # AnTT as Bazel compiles it, for all jobs that need it. It is beside the job above, which takes longer after a change of
   # AnTT. So nothing waits for this one then, and otherwise it only downloads what an earlier run made. A step that fails here
-  # just leaves each job to compile its own.
+  # just leaves each job to compile its own. If the upload failed, these still have to match the list, which goes on as an
+  # output. Only if this one couldn't compile AnTT is there no list, and then macos-std is red, since it has nothing to compare.
   compile-antt:
     if: ${{ !inputs.targets }}
     runs-on: ubuntu-24.04 # also if there is a machine, since macos-std has to get the same files with this system's linker
@@ -475,7 +476,7 @@ jobs:
 
       - name: Put it where Bazel finds it, or compile it here
         env:
-          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+          FILES: ${{ needs.compile-antt.outputs.files }}
           MACHINE: ${{ inputs.machine }}
         run: |
           [ "$MACHINE" ] || exec tools/ci/kept_antt.py take
@@ -802,7 +803,7 @@ jobs:
 
       - name: Compare AnTT with the one that the tests run with
         env:
-          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+          FILES: ${{ needs.compile-antt.outputs.files }}
         run: tools/ci/kept_antt.py compare
 
       - name: Get its compiler
@@ -921,7 +922,7 @@ jobs:
 
       - name: Put it where Bazel finds it, or compile it here
         env:
-          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+          FILES: ${{ needs.compile-antt.outputs.files }}
         run: tools/ci/kept_antt.py take
 
       - name: Build the small compiler for ARM64 Linux
@@ -1187,7 +1188,7 @@ jobs:
 
       - name: Put it where Bazel finds it, or compile it here
         env:
-          FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}
+          FILES: ${{ needs.compile-antt.outputs.files }}
         run: tools/ci/kept_antt.py take
 
       - name: Run the tests that a part left, for lack of AVX-512
