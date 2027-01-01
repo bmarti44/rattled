@@ -665,8 +665,12 @@ first_answer() {
     started save
     stems > after
     [[ $(written) == mid ]] || fail "it wrote '$(written)', and not mid"
+    cp before before_save
     rest=none end TERM
     all_kept
+    # By now these bodies count as old ones, which `contents` leaves out. Compare those that the session has written, too.
+    cp before_save before
+    contents
 }
 
 # Once all the sources fit, the helper reads low.rt once, to compare its text. The session reads it next.
@@ -1429,6 +1433,7 @@ long_program() {
     answers_once
     hold_save 3
     echo "the save that is killed had written $(lists kept | wc -l) of 31 crates"
+    stems > before14
     kill -9 $helper
     sleep 7
     started none
@@ -1439,6 +1444,8 @@ long_program() {
     answers_once
     until_saved has_saved 31
     started save
+    stems > after
+    [[ -z $(comm -23 before14 after) ]] || fail 'the save after a killed one made a crate again that was written'
     title='a session that is killed during a save'
     rm -rf $crates/*
     : > held_back
