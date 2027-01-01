@@ -245,6 +245,9 @@ class OnGithub(unittest.TestCase):
             for more in ([], ["--define=checked=run"]):
                 words = [*more, "--define=unfiled=//compiler/resolve:resolve", *named]
                 self.assertIn("leave out module files", upstream.main(part, parts, *words))
+        self.main(upstream.VARIANTS, "--define=checked=run", "--config=another")
+        command = self.ran.call_args[0][0]
+        self.assertGreater(command.index("--define=unfiled="), command.index("--config=another"))
 
     def shares(self, *results):
         """Writes one part's results for each, and gathers them."""
@@ -590,7 +593,8 @@ class OnGithub(unittest.TestCase):
 
     def test_options_are_for_bazel(self):
         self.main("--norun_validations", "//a:x_test")
-        self.assertEqual((self.ran.call_args[0][0][-1], Path("targets").read_text()), ("--norun_validations", "//a:x_test"))
+        self.assertEqual(self.ran.call_args[0][0][-2:], ["--norun_validations", "--define=unfiled="])
+        self.assertEqual(Path("targets").read_text(), "//a:x_test")
         with self.assertRaisesRegex(SystemExit, "only for the targets that you name"):
             on_github.test("--help")
 

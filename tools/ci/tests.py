@@ -521,7 +521,7 @@ def main(part, parts, *words):
     options, named = ([word for word in words if word.startswith("--") is wanted] for wanted in (True, False))
     if not named and any(word.split("=", 2)[:2] == ["--test_env", "VARIANTS"] for word in options):
         return "error: the parts of a full run set VARIANTS themselves"
-    if any("unfiled=" in word for word in options):
+    if any(word.startswith("--define=unfiled=") for word in options):
         return "error: only the parts of a full run leave out module files, since another part makes them (shares.py)"
     if os.environ.get("CHECKED_BY") and not named:
         return "error: main's compiler checks only the targets that you name"
@@ -608,6 +608,8 @@ def main(part, parts, *words):
         command += kept_proofs.marking(RATTLE)
     options += kept_proofs.timed()
     command += options
+    if named:
+        command.append("--define=unfiled=")  # the last one counts, also after one from a config
     if os.environ.get("CHECKED_BY"):
         # A Bazel config can select another compiler or take proofs without saying which it took.
         command.append("--symlink_prefix=bazel-")  # fixed_compiler.py reads bazel-bin
