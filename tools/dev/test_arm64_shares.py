@@ -1448,12 +1448,15 @@ class Workflow(Run):
         """And it takes nothing from an earlier run."""
         for name in (
             "Get the results",
+            "Require that no attempt found a disagreement since all jobs were started",
             "Require two equal copies made in this run for each step taken",
             "Get what the ARM64 jobs made and took",
             COMPARES,
         ):
             ours, theirs = (re.sub(r"(?m) *#.*", "", self.step(name, job)).rstrip() for job in (self.both, self.last))
             self.assertEqual(ours, theirs)
+        # The second of these asks GitHub what earlier attempts left.
+        self.assertRegex(self.both.partition("    steps:\n")[0], r"\n    permissions:\n      actions: read( #.*)?\n")
         known = {"github.ref_type": "branch", "github.ref_name": "work", "github.run_attempt": 1}
         name = "Look for this compiler's target proofs in a full run that reached main"
         self.assertEqual([self.runs(name, known | {"inputs.both_ways": turn}) for turn in ("", "0", "1")], [True, False, False])

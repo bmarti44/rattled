@@ -1361,6 +1361,9 @@ jobs:
     if: ${{ !cancelled() && !inputs.targets && inputs.both_ways }}
     needs: [compiler, compile-antt, test, macos-std, arm64]
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read # to see what earlier attempts left
+      contents: read
     timeout-minutes: 30
     steps:
       - name: Fail unless each job that this one needs has passed
@@ -1392,6 +1395,15 @@ jobs:
           pattern: both-*
           path: both
 
+      # As in the job above.
+      - name: Require that no attempt found a disagreement since all jobs were started
+        id: settled
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.run_attempt != 1 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ needs.compiler.outputs.attempt }}
+        run: python3 tools/ci/shared_library.py settled "$SINCE"
+
       # Only the first part that makes such a step asked both ways.
       - name: Require two equal copies made in this run for each step taken
         id: shares
@@ -1417,13 +1429,13 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 tools/ci/both_ways.py compare both found
 
-      # All runs stop sharing after such a notice. So a step whose own two ways differ leaves none, nor one that died: that says
-      # nothing of how other runs ask.
-      - name: Stop reusing earlier libraries if two jobs disagree, though each step was compared
-        if: ${{ failure() && steps.both.outcome == 'success' && (steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure') }}
+      # All runs stop sharing after a notice of the first name. So a step whose own two ways differ leaves none, nor one that died:
+      # that says nothing of how other runs ask. The second name is only for a later attempt of this run.
+      - name: Keep that two jobs disagree, and stop reusing earlier libraries if each step was compared
+        if: ${{ failure() && (steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: library-disagreement
+          name: ${{ steps.both.outcome == 'success' && 'library-disagreement' || 'disagreement-of-this-run-alone' }}
           path: library-disagreement.txt
           retention-days: 14
           if-no-files-found: ignore

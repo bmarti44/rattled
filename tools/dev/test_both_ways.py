@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import arm64_shares  # noqa: E402
 import both_ways  # noqa: E402
+import earlier  # noqa: E402
+import shared_library  # noqa: E402
 import shares  # noqa: E402
 import tests  # noqa: E402
 
@@ -387,7 +389,8 @@ class Jobs(unittest.TestCase):
                 steps[name], r"\n        if: \$\{\{ !cancelled\(\) && steps.checkout.outcome == 'success'( && .*)? \}\}\n"
             )
         # Whoever opens the last job sees at its end which step differs, and in what.
-        commands = ["shares.py compare found", "arm64_shares.py compare loads", "both_ways.py compare both found"]
+        compares = ["shares.py compare found", "arm64_shares.py compare loads", "both_ways.py compare both found"]
+        commands = ['shared_library.py settled "$SINCE"', *compares]
         self.assertEqual(re.findall(r"\n        run: python3 tools/ci/(.*)", last), commands)
         # The test jobs look for earlier proofs only if they don't share, and then such a run stops at once.
         whether, *others = (
@@ -413,6 +416,32 @@ class Jobs(unittest.TestCase):
         ):
             self.assertIn(f"{condition} }}}}\n", workflow.split(step)[1].split("\n\n")[0])
         self.assertIn("\n          exit 1\n", workflow.split(others[0])[1].split("      - name:")[0])
+
+    def test_a_disagreement_of_two_jobs_outlasts_a_second_attempt_even_if_other_runs_go_on_sharing(self):
+        """Other runs go on if a step wasn't compared, since a fault of the new way alone says nothing of them."""
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  both-ways:\n")[2]
+        [step] = [it for it in workflow.split("\n      - name: ") if "          path: library-disagreement.txt\n" in it]
+        failed = "(steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure')"
+        self.assertIn(f"\n        if: ${{{{ failure() && {failed} }}}}\n", step)
+        [[stops, stays]] = re.findall(
+            r"\n          name: \$\{\{ steps.both.outcome == 'success' && '(\S+)' \|\| '(\S+)' \}\}\n", step
+        )
+        self.assertEqual([name in shared_library.STOPS for name in (stops, stays)], [True, False])
+        began = {"run_started_at": "2027-01-01T12:00:00Z"}
+        for name in (stops, stays, "both-3-1"):
+            kept = [{"id": 1, "name": name, "created_at": "2027-01-01T14:00:00Z"}]
+            answers = [json.dumps(it) for it in (began, {"total_count": 1, "artifacts": kept})]
+            with (
+                self.subTest(name),
+                mock.patch.object(earlier, "get", side_effect=answers),
+                mock.patch.dict(os.environ, GITHUB_RUN_ID="13"),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                if name == "both-3-1":
+                    shared_library.settled("1")
+                else:
+                    with self.assertRaisesRegex(ValueError, f"an earlier attempt left {name}"):
+                        shared_library.settled("1")
 
 
 # The rules, what a job runs, and what starts it.
