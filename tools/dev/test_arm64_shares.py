@@ -1263,17 +1263,35 @@ class Workflow(Run):
 
     def test_a_job_without_zstd_asks_for_no_keys_at_any_attempt(self):
         """Only the first attempt looks for an archive, and stops there without it. At a second one, these lines alone decide."""
-        sharing = self.step("Share with the job with the other loads, unless an earlier run has the proofs")
-        [line] = re.findall(r"(?m)^        run: (.*)$", sharing)
         os.chdir(self.root / PLAIN)
         for zstd, said, mode in (("yes", "share=yes\n", "run"), ("", "", "note")):
-            Path("outputs").write_text("")
-            clean = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": "outputs", "ZSTD": zstd}
-            REALLY_RUN(["bash", "-e", "-c", "command() { [[ $* = '-v zstd' && $ZSTD ]]; }\n" + line], env=clean, check=True)
-            self.assertEqual(Path("outputs").read_text(), said)
+            self.assertEqual(self.sharing(zstd=zstd, earlier="skipped"), (0, said))
             shared = said.strip().removeprefix("share=")
             _, whole = self.asked(LINUX, "plain", SHARED=shared, EARLIER="skipped", ZSTD=zstd)
             self.assertEqual([word for word in whole if "checked=" in word], [f"--define=checked={mode}"])
+
+    def sharing(self, *, zstd="yes", earlier="success"):
+        """How the step ends that decides whether this job shares, and what it says, by the workflow's own lines."""
+        step = self.step("Share with the job with the other loads, unless an earlier run has the proofs")
+        self.assertIn("\n          EARLIER: ${{ steps.earlier.outcome }}\n", step)
+        said = "command() { [[ $* = '-v zstd' && $ZSTD ]]; }\n" + step.partition("        run: |\n")[2]
+        Path("outputs").write_text("")
+        clean = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": "outputs", "ZSTD": zstd, "EARLIER": earlier}
+        ran = REALLY_RUN(["bash", "-eo", "pipefail", "-c", said], env=clean, capture_output=True, text=True)
+        return ran.returncode, Path("outputs").read_text()
+
+    def test_a_job_whose_lookup_left_proofs_and_no_answer_is_red_before_it_shares(self):
+        """It would never compare them. An attempt without a lookup leaves no folder, and one that found nothing an empty one."""
+        os.chdir(self.root / PLAIN)
+        checked = Path("rattle", kept_proofs.KEPT)
+        shutil.rmtree(checked, ignore_errors=True)
+        self.assertEqual(self.sharing(earlier="skipped"), (0, "share=yes\n"))
+        checked.mkdir()
+        self.assertEqual(self.sharing(), (0, "share=yes\n"))
+        for left in ("sample.json", f"{'a' * 64}.tar"):
+            (checked / left).touch()
+            self.assertEqual(self.sharing(), (1, ""))
+            (checked / left).unlink()
 
     def test_each_job_of_such_a_run_reports_and_the_last_one_always_compares(self):
         always = "!cancelled() && needs.compiler.outputs.sharing"

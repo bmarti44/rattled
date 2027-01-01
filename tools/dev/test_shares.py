@@ -934,14 +934,43 @@ class Wiring(Case):
         self.assertTrue(report["whole"], report["errors"])
         self.assertEqual(len(report["steps"]), 3 * len(plan))
 
-    def commands(self, part):
-        """What Bazel is asked for this part's share and for its tests, by the workflow's own lines and variables."""
+    @staticmethod
+    def asked(part, **variables):
+        """How the step ends that runs this part's tests, and what it asks for, by the workflow's own lines."""
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         parts = text.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
         test = parts.partition("      - name: Test\n")[2].partition("\n      - ")[0].partition("        run: |\n")[2]
         said = "sudo() { :; }\nmeasure() { printf '%s\\n' \"$@\"; }\n" + test.replace("tools/ci/measure.py", "measure")
-        variables = {"PATH": os.environ["PATH"], "PART": str(part), "PARTS": "17", "CHECKED": "run", "THEOREMS": "false"}
-        ran = subprocess.run(["bash", "-euc", said], env=variables, capture_output=True, text=True, check=True).stdout.split()
+        variables = {"PATH": os.environ["PATH"], "PART": str(part), "PARTS": "17", "GITHUB_OUTPUT": "outputs"} | variables
+        return subprocess.run(["bash", "-euo", "pipefail", "-c", said], env=variables, capture_output=True, text=True)
+
+    def test_a_part_whose_lookup_left_theorems_and_no_answer_is_red_before_its_tests(self):
+        """Nothing would compare them. A lookup that found nothing leaves no folder, or an empty one in the part that keeps some."""
+        theorems = self.rattle / "build/compiler-theorems"
+        for left, answer, mode in (
+            (None, "", "note"),
+            ((), "compiler", "compiler"),
+            (("sample.json",), "compiler", "compiler"),
+            (("sample.json",), "", None),
+            (("sample.json",), "false", None),
+        ):
+            with self.subTest(left=left, answer=answer):
+                shutil.rmtree(theorems, ignore_errors=True)
+                if left is not None:
+                    theorems.mkdir()
+                for file in left or ():
+                    (theorems / file).touch()
+                ran = self.asked(2, CHECKED="note", THEOREMS=answer)
+                self.assertEqual((ran.returncode, "tools/ci/tests.py" in ran.stdout), (0, True) if mode else (1, False))
+                if mode:
+                    self.assertEqual(ran.stdout.split()[-1], f"--define=checked={mode}")
+        shutil.rmtree(theorems)
+
+    def commands(self, part):
+        """What Bazel is asked for this part's share and for its tests, by the workflow's own lines and variables."""
+        ran = self.asked(part, CHECKED="run", THEOREMS="false")
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        ran = ran.stdout.split()
         self.assertEqual(ran[:4], [f"part-{part}", "tools/ci/tests.py", str(part), "17"])
         tests, ready = shares.tests, mock.Mock(return_value=mock.Mock(returncode=0))
         labels = tests.NEED_MODULES if part in shares.ALONE else {"//a:a_test"}

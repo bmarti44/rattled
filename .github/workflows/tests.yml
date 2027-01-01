@@ -587,6 +587,10 @@ jobs:
             if [ "$CHECKED" = share ]; then CHECKED=compiler+share; else CHECKED=compiler; fi
             echo "mode=$CHECKED" >> "$GITHUB_OUTPUT"
             options+=(--cache_test_results=no)
+          elif [ "$(ls -A rattle/build/compiler-theorems 2> /dev/null)" ]; then
+            # Nothing would compare these then.
+            echo "error: the lookup left an earlier run's theorems and no answer. Start this job again" >&2
+            exit 1
           fi
           tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" "${options[@]}" ${CHECKED:+"--define=checked=$CHECKED"}
 
@@ -953,7 +957,15 @@ jobs:
       - name: Share with the job with the other loads, unless an earlier run has the proofs
         id: sharing
         if: ${{ needs.compiler.outputs.sharing && steps.earlier.outcome != 'failure' && !steps.earlier.outputs.found }}
-        run: if command -v zstd > /dev/null; then echo "share=yes" >> "$GITHUB_OUTPUT"; fi
+        env:
+          EARLIER: ${{ steps.earlier.outcome }}
+        run: |
+          # If the lookup found nothing, its folder is empty. Else its answer got lost, and a job that shares wouldn't compare.
+          if [ "$EARLIER" = success ] && [ "$(ls -A rattle/build/checked)" ]; then
+            echo "error: the lookup left an earlier run's proofs and no answer. Start this job again" >&2
+            exit 1
+          fi
+          if command -v zstd > /dev/null; then echo "share=yes" >> "$GITHUB_OUTPUT"; fi
 
       # No test has run on this machine yet.
       - name: Prove this job's half
