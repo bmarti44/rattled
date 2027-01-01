@@ -144,27 +144,117 @@ class CrashesTest(unittest.TestCase):
         self.assertEqual(said.count(", the compiler itself"), 1)
         self.assertEqual([it.name for it in self.kept.iterdir()], [own.name])
 
-    def test_each_job_that_runs_the_compiler_on_a_mac_uploads_its_reports(self):
-        workflow = (ROOT / ".github/workflows/macos.yml").read_text(encoding="utf-8")
-        jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:    .*\n|\n|  #.*\n)+)", workflow, re.M))
-        for job, name in (
-            ("pack-macos", "pack-macos-${{ matrix.machine }}"),
-            ("itself", "itself"),
-            ("check-compiler", "check-compiler"),
-            ("tests", "${{ env.NAME }}"),
+
+# The jobs on a Mac that start no compiler of ours. Each other one has to keep the compiler's reports. So a new job has to do
+# that, or gets a line here.
+WITHOUT = {
+    "arm-model.yml compare": "AnTT and programs of C",
+    "macos-numbers.yml compare": "programs of C",
+    "macos.yml assumed": "programs of C",
+    "macos.yml antt": "AnTT's tests",
+    "macos.yml antt-build": "builds AnTT's tests",
+    "macos.yml antt-tests": "AnTT's tests",
+    "macos.yml library": "builds the compiler's library from Rust",
+    "macos.yml same-library": "builds the compiler's library from Rust",
+    "macos.yml run": "programs that Linux made",
+    "macos.yml run-foreign": "programs that Linux made",
+    "macos.yml run-proved": "programs that Linux made",
+    "macos.yml run-threads": "programs that Linux made",
+}
+SCRIPT = "rattle/targets/aarch64-macos/tests/crashes.py"
+UPLOAD = "uses: actions/upload-artifact@"
+WHEN = ("if: failure()\n", "if: failure() && runner.os == 'macOS'\n")
+
+
+def jobs_on_macs(workflows):
+    """The name and the text of each, and the text before its workflow's jobs."""
+    for file, text in workflows.items():
+        before, _, jobs = re.sub(r"(?m)^ *#.*\n| +#.*$", "", text).partition("\njobs:\n")
+        parts = re.split(r"(?m)^  ([\w-]+):\n", jobs)
+        for job, body in zip(parts[1::2], parts[2::2]):
+            head = body.partition("\n    steps:\n")[0]
+            machine = re.search(r"(?m)^ *runs-on: (.*)", head)
+            if machine and re.search(r"macos-\w", head if "matrix." in machine[1] else machine[1], re.I):
+                yield f"{file} {job}", body, before
+
+
+def faults(workflows):
+    """What is wrong with the jobs on a Mac."""
+    found = {name: (body, before) for name, body, before in jobs_on_macs(workflows)}
+    wrong = [f"{name}: there is no such job on a Mac" for name in WITHOUT if name not in found]
+    for name, (body, before) in found.items():
+        if name in WITHOUT:
+            if re.search(r"\brattle-run\b|\bbazelisk\b|build/rattle --", body):
+                wrong.append(f"{name}: it starts the compiler")
+            continue
+        head, _, text = body.partition("\n    steps:\n")
+        steps = re.split(r"(?m)^      - ", text)[1:]
+        at = next((number for number, step in enumerate(steps) if '"$CRASHES" "$RUNNER_TEMP/crashes"' in step), None)
+        if at is None or at + 1 == len(steps):
+            wrong.append(f"{name}: it doesn't keep the compiler's crash reports, as the job tests of macos.yml does")
+            continue
+        first, asks, keeps, rest = steps[0], steps[at], steps[at + 1], steps[at + 2 :]
+        # The script passes over each report that is older than its own file.
+        folder = re.search(r"(?m)^          path: (\S+)", first)
+        only = re.search(r"(?m)^          sparse-checkout: (\S+)", first)
+        if "uses: actions/checkout@" not in first or (only and only[1] != SCRIPT):
+            wrong.append(f"{name}: the script isn't there before the first program starts")
+        named = re.search(r"(?m)^ +CRASHES: (\S+)", head) or re.search(r"(?m)^  CRASHES: (\S+)", before)
+        if not named or named[1] != (folder[1] + "/" if folder else "") + SCRIPT:
+            wrong.append(f"{name}: CRASHES doesn't name the script")
+        if not asks.startswith(WHEN) or not keeps.startswith(WHEN):
+            wrong.append(f"{name}: it has to ask for the reports, and upload them, if it failed")
+        artifact = re.search(r"(?m)^          name: mac-crashes-(.+)", keeps)
+        if (
+            UPLOAD not in keeps
+            or not artifact
+            or "path: ${{ runner.temp }}/crashes\n" not in keeps
+            or "if-no-files-found: ignore" not in keeps
         ):
-            with self.subTest(job=job):
-                steps = jobs[job].split("\n      - ")
-                at = next(number for number, step in enumerate(steps) if '"$CRASHES" "$RUNNER_TEMP/crashes"' in step)
-                self.assertTrue(steps[at].startswith("if: failure()\n"), steps[at])
-                for wanted in (
-                    "if: failure()\n",
-                    f"name: mac-crashes-{name}\n",
-                    "uses: actions/upload-artifact@",
-                    "path: ${{ runner.temp }}/crashes\n",
-                    "if-no-files-found: ignore",
-                ):
-                    self.assertIn(wanted, steps[at + 1])
+            wrong.append(f"{name}: it doesn't upload the reports")
+        elif "matrix:" in head and "${{" not in artifact[1]:
+            wrong.append(f"{name}: two of its machines would upload to one name")
+        if any(UPLOAD not in step for step in rest):
+            wrong.append(f"{name}: something runs after the reports were asked for")
+    return wrong
+
+
+class WorkflowsTest(unittest.TestCase):
+    def setUp(self):
+        folder = ROOT / ".github/workflows"
+        self.workflows = {path.name: path.read_text(encoding="utf-8") for path in sorted(folder.glob("*.y*ml"))}
+
+    def planted(self, file, old, new, times=1):
+        self.assertEqual(self.workflows[file].count(old), times, old)
+        return faults(self.workflows | {file: self.workflows[file].replace(old, new)})
+
+    def test_each_job_that_runs_the_compiler_on_a_mac_keeps_its_reports(self):
+        self.assertEqual(faults(self.workflows), [])
+        keep = {name for name, _, _ in jobs_on_macs(self.workflows)} - set(WITHOUT)
+        known = {"release.yml try", *(f"macos.yml {job}" for job in ("pack-macos", "itself", "check-compiler", "tests"))}
+        self.assertLessEqual(known, keep)
+
+    def test_a_job_that_does_not_is_noticed(self):
+        asks = """      - if: failure() && runner.os == 'macOS'\n        run: '"$CRASHES" "$RUNNER_TEMP/crashes"'\n"""
+        name = "mac-crashes-try-${{ matrix.system }}"
+        for old, new, said in (
+            (asks, "", "doesn't keep the compiler's crash reports"),
+            (f"name: {name}", "name: others", "doesn't upload the reports"),
+            (f"name: {name}", "name: mac-crashes-try", "to one name"),
+            ("          path: own\n", "", "CRASHES doesn't name the script"),
+            (f"sparse-checkout: {SCRIPT}", "sparse-checkout: README.md", "isn't there before"),
+            (asks, asks.replace("failure() && ", ""), "if it failed"),
+        ):
+            with self.subTest(said=said):
+                wrong = self.planted("release.yml", old, new)
+                self.assertEqual([it for it in wrong if not it.startswith("release.yml try: ")], [])
+                self.assertIn(said, "\n".join(wrong))
+
+    def test_a_new_job_on_a_mac_is_noticed(self):
+        job = "\n  new:\n    runs-on: macos-26\n    steps:\n      - run: some/script.sh\n"
+        text = self.workflows["projects.yml"].rstrip("\n") + "\n" + job
+        self.assertEqual(len(faults(self.workflows | {"projects.yml": text})), 1)
+        self.assertEqual(len(self.planted("macos.yml", "tests/antt.sh build programs.tar.zst", "x; bazelisk build //a")), 1)
 
 
 if __name__ == "__main__":

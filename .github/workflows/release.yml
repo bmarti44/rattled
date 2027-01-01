@@ -212,7 +212,18 @@ jobs:
         system: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-26]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 90
+    env:
+      CRASHES: own/rattle/targets/aarch64-macos/tests/crashes.py # as in macos.yml
     steps:
+      # Nothing else of the repository is here, as a user has none. The script shows only reports that are newer than its own
+      # file, so it has to be here before the compiler starts.
+      - if: runner.os == 'macOS'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: rattle/targets/aarch64-macos/tests/crashes.py
+          sparse-checkout-cone-mode: false
+          path: own
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: "{release,sums-2}" # and not the proofs, which take 7 GB
@@ -361,6 +372,14 @@ jobs:
             ${{ runner.temp }}/guide/statement
             ${{ runner.temp }}/guide/made
           if-no-files-found: error
+      - if: failure() && runner.os == 'macOS'
+        run: '"$CRASHES" "$RUNNER_TEMP/crashes"'
+      - if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mac-crashes-try-${{ matrix.system }}
+          path: ${{ runner.temp }}/crashes
+          if-no-files-found: ignore # the compiler didn't crash
 
   arm64:
     permissions:
