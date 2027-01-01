@@ -168,6 +168,31 @@ class Layers(unittest.TestCase):
             shares.compare(".")
         self.assertTrue(Path(f"{shares.receipts.STOP}.txt").exists())
 
+    def test_a_lost_list_is_red_unless_the_compiler_job_made_none(self):
+        self.made()
+        layers.pack()
+        offered = json.loads(self.outputs()["fresh"])
+        offered[LOGIC][1] = sha(b"different")
+        Path("results-1-of-2.json").touch()
+        for part in (1, 2):
+            steps = [row("made", step, KEY, early=True) for step in STEPS]
+            say(f"steps-{part}.json", part, row("made", "compiler/front_logic.logic"), *steps)
+        shares.compare(".")
+        short = {step: offered[step] for step in STEPS[1:]}
+        for fresh in ("", "{}", "{", json.dumps(short), json.dumps(offered)[:-9]):
+            with (
+                self.subTest(fresh),
+                mock.patch.dict(os.environ, MADE_LAYERS="yes", FRESH_LAYERS=fresh),
+                self.assertRaisesRegex(ValueError, "early steps"),
+            ):
+                shares.compare(".")
+        with mock.patch.dict(os.environ, MADE_LAYERS="yes"), self.assertRaisesRegex(ValueError, "early steps"):
+            shares.compare(".")
+        self.assertFalse(Path(f"{shares.receipts.STOP}.txt").exists())  # no two files differ
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        self.assertIn("made: ${{ steps.start.outcome == 'success' && 'yes' || '' }}", workflow)
+        self.assertIn("MADE_LAYERS: ${{ needs.compiler.outputs.made }}", workflow)
+
     def test_logic_and_unlisted_contracts_still_need_two_early_makers_with_the_same_key(self):
         Path("results-1-of-3.json").touch()
         plain = row("made", "compiler/front_logic.logic")

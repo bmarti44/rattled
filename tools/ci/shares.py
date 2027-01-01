@@ -480,8 +480,9 @@ def report(part, tested):
 def compare(folder):
     """Look at every report before saying that one is missing, since only a difference leaves the notice."""
     reports, errors = receipts.reports(folder, "steps")
-    offered = {}
-    if fresh := os.environ.get("FRESH_LAYERS"):
+    offered, fresh = {}, os.environ.get("FRESH_LAYERS", "")
+    # GitHub itself says whether the compiler job began the early steps. Their list comes from the script, and can be lost.
+    if fresh or os.environ.get("MADE_LAYERS"):
         try:
             offered = listed(fresh)
         except ValueError as why:
