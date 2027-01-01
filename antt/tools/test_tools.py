@@ -750,6 +750,37 @@ class Division(unittest.TestCase):
                 files = f"{out}/test-programs.json --times {out}/times.tsv", f"--account {out}/account.json"
                 self.assertEqual(runs, [f"run {files[0]} {option} {long} {share}{files[1]}"])
 
+    def test_a_long_test_that_the_list_lacks_fails_the_run_wherever_it_is(self):
+        """It would run in no gate. Its mark can be in any member of the workspace."""
+        mark = '#[ignore = "a minute or more: devloop.sh runs it without --landing"]\n'
+        at = self.at / "antt"
+        (at / "tools").unlink()  # a folder with the same tools, but for one that it can write to
+        (at / "tools").mkdir()
+        for tool in (ANTT / "tools").iterdir():
+            if tool.name != "agda2antt":
+                (at / "tools" / tool.name).symlink_to(tool)
+        for file in (ANTT / "crates").rglob("*.rs"):
+            if mark in (text := file.read_text()):
+                copy = at / file.relative_to(ANTT)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                copy.write_text(text)
+        members = re.search(r"(?m)^members = \[(.*)\]$", (ANTT / "Cargo.toml").read_text())[1]
+        members = [it.strip(' "') for it in members.split(",")]
+        for member in members:
+            (at / member.rstrip("*") / "src").mkdir(parents=True, exist_ok=True)
+        self.stand_in([name for name in self.long if name != "the_tests"])
+        self.assertIsInstance(self.run_it("--part=2/3")[0], Counter)
+        for member in members:
+            with self.subTest(member):
+                planted = at / member.replace("*", "planted") / "src/planted.rs"
+                planted.parent.mkdir(parents=True, exist_ok=True)
+                planted.write_text(mark)
+                status, said = self.run_it("--part=2/3")
+                self.assertEqual(status, 1, said)
+                [(marked, listed)] = re.findall(r"(\d+) tests are ignored as .* names (\d+)\.", said)
+                self.assertEqual(int(marked), int(listed) + 1)
+                planted.unlink()
+
     def test_a_lane_that_nobody_waits_for_fails_the_run(self):
         self.assertIn("the_judges_builds", self.run_it("--job=checks-2")[0])
         self.text = self.text.replace('for l in "${AUDITS[@]}"; do join "$l"; done\n', "")
