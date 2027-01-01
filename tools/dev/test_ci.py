@@ -2696,32 +2696,41 @@ esac
 
     def test_antts_gate_has_run_only_if_none_of_its_jobs_was_skipped(self):
         text = (CI.parents[1] / ".github/workflows/antt.yml").read_text(encoding="utf-8")
-        ran = re.search(r"\n      ran:\n        description: .*\n        value: \$\{\{ (.*) \}\}\n", text)[1]
-        self.assertEqual(re.findall(r"\bjobs\.(\w+)\.outputs\.ran\b", ran), ["programs", "tests", "checks"])
-        ran = re.sub(r"\bjobs\.(\w+)\.outputs\.ran\b", r"\1", ran).replace("inputs.", "")
-        ran = ran.replace("&&", "and").replace("||", "or")
-        names = ("machine", "programs", "checks", "tests")
-        cases = [dict(zip(names, case)) for case in itertools.product(("", "a-label"), *3 * [("", "true")])]
-        good = [tuple(case.values()) for case in cases if eval(ran, {}, case)]
-        self.assertLessEqual({eval(ran, {}, case) for case in cases}, {"", "true"})  # as tools/ci/antt-gate reads it
-        # A large machine runs all of it in the job `checks`.
-        large = [("a-label", programs, "true", tests) for programs in ("", "true") for tests in ("", "true")]
-        self.assertEqual(good, [("", "true", "true", "true"), *large])
+        ran = re.search(r"\n      ran:\n        description: .*\n        value: >-\n((?: {10}.*\n)+)", text)[1]
+        ran = re.fullmatch(r"\$\{\{ (.*) \}\}", " ".join(ran.split()))[1].replace("&&", "and").replace("||", "or")
+        ran = re.sub(r"\bjobs\.(\w+)\.outputs\.ran(\w*)", r"\1\2", ran).replace("inputs.", "")
+        names = ("programs", "tests", "checks_1", "checks_2", "checks_all")
+        self.assertEqual({*re.findall(r"\w+", ran)}, {"machine", "and", "or", *names})
+        for machine, whole in (("", names[:-1]), ("a-label", names[-1:])):
+            for said in itertools.product(("", "true"), repeat=len(names)):
+                case = dict(zip(names, said), machine=machine)
+                if machine and any(said[:-1]):
+                    continue  # the job `checks` has one part on a large machine, and there are no other jobs
+                expected = "true" if all(case[name] for name in whole) else ""  # as tools/ci/antt-gate reads it
+                self.assertEqual(eval(ran, {}, case), expected, case)
+        # Of outputs with one name GitHub keeps the last, so that one part would speak for another that is missing. Each of the
+        # shares of the tests keeps an account as well, which the last job of tests.yml adds up.
+        checks = text.partition("\n  checks:\n")[2].partition("\n  tests:\n")[0]
+        outputs = re.search(r"\n    outputs:\n((?: {6}.*\n)+)", checks)[1]
+        every = "".join(f"      ran_{part}: ${{{{ steps.part.outputs.ran_{part} }}}}\n" for part in ("all", 1, 2))
+        self.assertEqual(outputs, every)
+        self.assertNotRegex(text, r"\b(exclude|include):")
         # A job says so only after its part of the gate has passed.
         parts = re.findall(r"        id: part\n(?:        env:\n(?: {10}.*\n)+)?        run: \|\n((?: {10}.*\n)+)", text)
         self.assertEqual(len(parts), 3)
-        self.assertEqual(text.count("      ran: ${{ steps.part.outputs.ran }}\n"), 3)
-        self.assertEqual(text.count("ran=true"), 3)
-        for part in parts:
-            script = re.sub(r"\$\{\{.*?\}\}", "", textwrap.dedent(part))
+        self.assertEqual(text.count("      ran: ${{ steps.part.outputs.ran }}\n"), 2)
+        self.assertEqual(len(re.findall(r"echo ran.*=true", text)), 3)
+        for part, number in ((parts[0], ""), (parts[1], "1"), (parts[1], "2"), (parts[1], "all"), (parts[2], "")):
+            script = re.sub(r"\$\{\{.*?\}\}", "", textwrap.dedent(part).replace("${{ matrix.part }}", number))
+            says = f"ran_{number}=true\n" if number else "ran=true\n"
             for passes in (True, False):
                 with self.subTest(script=script, passes=passes), tempfile.TemporaryDirectory() as folder:
                     at, output = Path(folder), Path(folder) / "output"
                     (at / "antt").mkdir()
-                    says = f'#!/bin/sh\necho "$*" >> "{at}/asked"\n'
+                    asked = f'#!/bin/sh\necho "$*" >> "{at}/asked"\n'
                     for name, end in (("bin/rustup", "exit 0"), ("tools/ci/measure.py", f"exit {int(not passes)}")):
                         (at / name).parent.mkdir(parents=True)
-                        (at / name).write_text(says + end + "\n")
+                        (at / name).write_text(asked + end + "\n")
                         (at / name).chmod(0o755)
                     env = {
                         "PATH": f"{at}/bin:{os.environ['PATH']}",
@@ -2732,7 +2741,7 @@ esac
                     done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env, capture_output=True)
                     self.assertRegex((at / "asked").read_text(), r"\nantt antt/devloop\.sh( --job=.*)?\n\Z")
                     self.assertEqual(done.returncode == 0, passes)
-                    self.assertEqual(output.read_text() if output.exists() else "", "ran=true\n" if passes else "")
+                    self.assertEqual(output.read_text() if output.exists() else "", says if passes else "")
         # Without the programs their job is red, so that the tests can't be skipped unseen.
         script = text.partition("        id: packed\n")[2].partition("        run: ")[2].partition("\n\n")[0]
         with tempfile.TemporaryDirectory() as folder:

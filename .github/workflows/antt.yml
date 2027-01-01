@@ -28,7 +28,9 @@ on:
       # A job that was skipped doesn't make the gate red, and what an earlier attempt kept would still be there.
       ran:
         description: true, if none of its jobs was skipped. One that failed makes the gate red
-        value: ${{ (inputs.machine || jobs.programs.outputs.ran && jobs.tests.outputs.ran) && jobs.checks.outputs.ran }}
+        value: >-
+          ${{ inputs.machine && jobs.checks.outputs.ran_all
+              || jobs.programs.outputs.ran && jobs.tests.outputs.ran && jobs.checks.outputs.ran_1 && jobs.checks.outputs.ran_2 }}
 
 permissions:
   contents: read
@@ -124,8 +126,12 @@ jobs:
     if: ${{ needs.needed.outputs.needed }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
+    # GitHub puts the outputs of all parts together, and of one name keeps the last. So each part speaks for itself. For the tests
+    # below one name will do, since their accounts show whether a part is missing.
     outputs:
-      ran: ${{ steps.part.outputs.ran }}
+      ran_all: ${{ steps.part.outputs.ran_all }}
+      ran_1: ${{ steps.part.outputs.ran_1 }}
+      ran_2: ${{ steps.part.outputs.ran_2 }}
     strategy:
       fail-fast: false
       matrix:
@@ -145,7 +151,7 @@ jobs:
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
           (cd antt && rustup toolchain install)
           tools/ci/measure.py antt antt/devloop.sh ${{ matrix.part != 'all' && format('--job=checks-{0}', matrix.part) || '' }}
-          echo ran=true >> "$GITHUB_OUTPUT"
+          echo ran_${{ matrix.part }}=true >> "$GITHUB_OUTPUT"
 
       - name: Keep what used the processors
         if: ${{ !cancelled() }}
