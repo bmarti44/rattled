@@ -216,7 +216,8 @@ jobs:
       built_with: ${{ steps.build.outputs.built_with }}
       library: ${{ steps.shared.outputs.library }}
       sharing: ${{ steps.sharing.outputs.sharing }}
-      layers: ${{ steps.earlier.outputs.layers || steps.published.outputs.artifact-id }}
+      early: ${{ steps.shared.outputs.early }}
+      layers: ${{ steps.shared.outputs.layers || steps.published.outputs.artifact-id }}
       fresh: ${{ steps.layers.outputs.fresh }}
       restored: ${{ steps.restore.outputs.times }}
       attempt: ${{ steps.build.outputs.attempt }} # of this job. If only others are started again, it stays as it is
@@ -286,21 +287,28 @@ jobs:
 
       - name: Look for library proofs from a full run of a commit in main
         id: shared
-        if: >-
-          ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'
-              && !steps.sharing.outputs.sharing }}
+        if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PROOF_TIMES: ${{ inputs.proof_times }}
-        run: tools/ci/proof-lookup 3m python3 tools/ci/shared_library.py find || test "$?" = 124
+          WHOLE: ${{ steps.sharing.outcome == 'success' && !steps.sharing.outputs.sharing && 'yes' || '' }}
+          FINISHED: ${{ (steps.build.outputs.taken || !steps.build.outputs.built_with) && 'yes' || '' }}
+        # Either the whole library without sharing, or just the early steps. Keep profiling in the parts.
+        run: |
+          if [ "$WHOLE" ]; then
+            tools/ci/proof-lookup 3m python3 tools/ci/shared_library.py find || test "$?" = 124
+          elif [ "$PROOF_TIMES" != on ]; then
+            echo "early=yes" >> "$GITHUB_OUTPUT"
+            if [ "$FINISHED" ]; then
+              tools/ci/proof-lookup 30s python3 tools/ci/layers.py find || test "$?" = 124
+            fi
+          fi
 
       # Never execute a finished compiler here. The assembler of a new one can check these steps while
       # uploading the compiler and Cargo files. A failed check, including a timeout, fails this job.
       - name: Start the base logic and the contracts through std
         id: start
-        if: ${{ steps.sharing.outputs.sharing && steps.build.outputs.built_with && !steps.build.outputs.taken }}
-        env:
-          PROOF_TIMES: ${{ inputs.proof_times }}
+        if: ${{ steps.sharing.outputs.sharing && steps.build.outputs.built_with && !steps.build.outputs.taken && steps.shared.outputs.early }}
         run: |
           cd "$GITHUB_WORKSPACE"
           export GITHUB_OUTPUT="$RUNNER_TEMP/layers.outputs"
@@ -310,14 +318,6 @@ jobs:
             timeout -k 30s 12m python3 tools/ci/layers.py make || status=$?
             echo "$status" > "$RUNNER_TEMP/layers.status"
           ' </dev/null >"$RUNNER_TEMP/layers.log" 2>&1 &
-
-      - name: Look for the early steps of a finished compiler
-        id: earlier
-        if: ${{ steps.sharing.outputs.sharing && steps.start.outcome == 'skipped' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PROOF_TIMES: ${{ inputs.proof_times }}
-        run: tools/ci/proof-lookup 30s python3 tools/ci/layers.py find || test "$?" = 124
 
       - name: Hand the compiler to the other jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -608,7 +608,7 @@ jobs:
       # With a finished compiler and no usable bundle, keep part 4's fresh steps for later runs.
       - name: Pack the early steps from the library
         id: layers
-        if: ${{ env.HANDING && !needs.compiler.outputs.layers && matrix.part == 4 }}
+        if: ${{ env.HANDING && needs.compiler.outputs.early && !needs.compiler.outputs.layers && matrix.part == 4 }}
         run: python3 tools/ci/layers.py pack
 
       - name: Keep the early steps for this compiler
@@ -1298,9 +1298,9 @@ jobs:
 
       - name: Require two equal copies made in this run for each step taken
         id: shares
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
         env:
           FRESH_LAYERS: ${{ needs.compiler.outputs.fresh }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
         run: python3 tools/ci/shares.py compare found
 
       # Each of the four reports, unless this is main or a tag.
