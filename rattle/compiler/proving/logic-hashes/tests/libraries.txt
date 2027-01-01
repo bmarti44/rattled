@@ -1,0 +1,48 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The libraries that a compiler is built with, which are what a verdict and a contract are stated with. Where a line names
+# targets too, only their compilers have that library. Each name stands here by hand, so a change to the logic in
+# ../../../../bazel/BUILD.bazel has to be made here too.
+
+std
+native
+collections
+seplogic
+RattleIntegers
+RattleTrees
+RattleIeee
+RattleLanguage
+RattleTypeCheck
+RattleMemory
+RattleDenotation
+RattleMachine
+RattleGuarantees
+RattleLinuxInputs
+RattleAssembly
+RattleRoutines
+RattleCallTable
+RattleLinux
+RattleAssertions
+RattleTriples
+RattleOwnership
+RattleSpecs
+RattleLinuxSignatures
+RattleMacos aarch64-macos
+RattleMacosSignatures aarch64-macos
+RattleSystem
+RattleDescriptions
+RattleGenerated
+RattleSep
+RattleTypes
+RattleContracts
+RattleStatements
+RattleCoroutines
+RattleTyping
+RattleFutures
+RattleGlue
+reals
+RattleFloats
+RattleForeign
+RattleSwapping
+RattleTarget aarch64-linux aarch64-macos
