@@ -12,6 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import costs
+import sample_report
 import samples
 
 
@@ -56,6 +57,79 @@ class ScheduleTest(unittest.TestCase):
 
 
 class SampleTest(unittest.TestCase):
+    def test_only_the_right_lifetime_gets_a_sample(self):
+        command = costs.Command("prove", 500, 20, 4, 6)
+        command.intervals = [
+            [10, 98, 115, "RattleContracts", "a.contracts", "rattle"],
+            [10, 113, 125, "TestRunner", "//tests:variants_test", "bash"],
+        ]
+        github = (500, 540, [("Prove", 500, 520), ("Keep the results", 520, 540)])
+        data = {
+            "epoch": 400,
+            "symbols": ["", "[unknown]", "antt_judge::make", "memcpy", "antt_elab::work"],
+            "rows": [[110, 10, "worker", 2, 4, 1], [114, 10, "worker", 3, 4, 2], [121, 10, "node", 1, 0, 1]],
+        }
+        self.assertEqual(
+            list(sample_report.joined(data, [command], github)),
+            [
+                (("Prove", "RattleContracts", "a.contracts", "rattle", "kernel", "antt_judge::make"), 1),
+                (("Prove", "TestRunner", "//tests:variants_test", "bash", "elaboration", "memcpy"), 2),
+                (("Keep the results", "outside ledger", "", "node", "upload step", "[unknown]"), 1),
+            ],
+        )
+
+    def test_one_leaf_per_sample_across_jobs_and_unseen_seconds_remain_unknown(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            data = {
+                "version": 1,
+                "epoch": 400,
+                "rate": 2,
+                "status": "perf",
+                "seconds": 10,
+                "processors": 4,
+                "looks": 200,
+                "dropped": 0,
+                "counts": {"pgfault": 5, "memory_some": 2.5},
+                "waits": {"futex": 3},
+                "cpu": 0.1,
+                "series": [[100, 30, 7, 2, 1, 4]],
+                "symbols": ["", "[unknown]", *(f"function{i}" for i in range(41))],
+                "rows": [[100, 10, "rattle", i, 2, 1] for i in range(2, 43)],
+            }
+            for name in ("part-1", "part-2"):
+                (root / name).mkdir()
+                (root / name / "samples.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
+            (root / "part-1" / "samples-damaged.json.gz").write_bytes(b"bad")
+            report, lines = costs.report(root)
+        found = report["samples"]
+        self.assertEqual(set(found["jobs"]), {"test (1)", "test (2)"})
+        self.assertEqual(found["functions"]["function0"], 1)
+        self.assertEqual(found["phases"]["unknown"], 19)
+        self.assertEqual(sum(found["phases"].values()), 60)
+        self.assertEqual(found["counts"]["pgfault"], 10)
+        self.assertEqual(len([line for line in lines if line.startswith("| `function")]), 40)
+        self.assertIn("samples-damaged", report["problems"][0])
+
+    def test_phases_prefer_the_leaf_to_the_caller(self):
+        for name, expected in (
+            ("sha256_update", "hashing inputs"),
+            ("driver::imports::read", "loading interfaces"),
+            ("proof_terms::gen", "making proofs"),
+            ("antt_refiner::apply", "elaboration"),
+            ("antt_tactics::rewrite", "tactics"),
+            ("antt_judge::go", "kernel"),
+            ("writev", "writing"),
+            ("__x64_sys_read", "system calls"),
+            ("do_user_addr_fault", "page faults"),
+            ("futex_wait", "locks"),
+            ("malloc", "allocator"),
+            ("copy_process", "process starts"),
+            ("lld::link", "linking"),
+            ("deflate", "compression"),
+        ):
+            self.assertEqual(sample_report.phase(name, "antt_judge::read", "rattle", "Test"), expected, name)
+
     def test_leaf_and_nearest_distinct_caller_including_last_at_eof(self):
         stream = """      rattle  41  111.500000:
             7f2 antt_judge::go

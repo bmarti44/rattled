@@ -362,7 +362,8 @@ class Ledger:
         for (number, start), (end, process) in self.intervals.items():
             unit = process.unit
             kind = ("TestRunner" if unit.test else unit.kind or "other steps") if unit else process.place
-            intervals.append([int(number), seconds(int(start)), round(end, 3), kind, unit.name if unit else "", process.name])
+            program = re.sub(r"[^\w.()+-]", "?", process.comm)[:40]
+            intervals.append([int(number), seconds(int(start)), round(end, 3), kind, unit.name if unit else "", program])
         return {
             "version": 1,
             "name": self.name,

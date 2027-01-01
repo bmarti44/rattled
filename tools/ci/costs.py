@@ -31,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 import proof_ranking
+import sample_report
 
 MOST, INSIDE = 30, 12  # rows of the ranking, and of what ran inside a test
 TIMED = "variants-time-v1"
@@ -128,6 +129,7 @@ class Command:
     def __init__(self, name, began, seconds, processors, busy):
         self.name, self.began, self.seconds, self.processors, self.busy = name, began, seconds, processors, busy
         self.disk = self.stolen = self.unused = None
+        self.intervals = []
         self.items, self.others, self.kinds, self.inside = [], Counter(), {}, {}
         self.series, self.waited, self.ledger, self.profile, self.faults = [], [], False, False, (0, "")
 
@@ -150,6 +152,7 @@ def from_ledger(file):
     it.items += [(name, "a program", number, seconds) for name, (number, seconds) in kept["programs"].items()]
     it.others, it.inside = Counter(kept["others"]), {label: inside for label, (_, _, inside) in kept["tests"].items()}
     it.disk, it.stolen, it.unused = kept.get("waited_for_disk"), kept.get("taken_by_the_host"), kept.get("idle")
+    it.intervals = kept.get("intervals", [])
     count, last = kept.get("failed_looks", it.faults)
     it.ledger, it.faults, at = True, (int(count), str(last)), kept["began"]
     for after, busy in kept["looks"]:
@@ -461,6 +464,7 @@ def report(folder, jobs_file=None):
         "others": {name: round(seconds, 1) for name, seconds in others.items()},
         "commands": [len(commands), sum(it.ledger for it in commands)],
         "schedule": schedule(github, created),
+        "samples": sample_report.collect(folders, jobs, github, problems, called),
         "repeated": repeated(jobs),
         "unused": {
             key: sum(getattr(it, key) or 0 for it in commands)
@@ -658,9 +662,10 @@ def overview(kept):
 
 def page(kept):
     problems = [f"- {it}" for it in kept["problems"][:40]]
+    intro = [*overview(kept), *sample_report.page(kept["samples"])]
     if not kept["seconds"]:
-        return [*overview(kept), "### What cost the most", "", "No job left anything to rank.", "", *problems]
-    lines = [*overview(kept), *the_costliest(kept), *inside_tests(kept), *inside_proofs(kept), *each_job(kept)]
+        return [*intro, "### What cost the most", "", "No job left anything to rank.", "", *problems]
+    lines = [*intro, *the_costliest(kept), *inside_tests(kept), *inside_proofs(kept), *each_job(kept)]
     if kept["bazel"]:
         most = [f"{kind} {minutes(ours)} of {minutes(bazel)}" for kind, (bazel, ours) in list(kept["bazel"].items())[:8]]
         lines += [
@@ -673,7 +678,8 @@ def page(kept):
 
 def main(folder, jobs_file=None):
     kept, lines = report(Path(folder), Path(jobs_file) if jobs_file else None)
-    Path("costs.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
+    with Path("costs.json").open("w", encoding="utf-8") as file:
+        json.dump(kept, file, indent=1)
     print("\n".join(lines))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
