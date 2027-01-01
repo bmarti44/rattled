@@ -18,7 +18,7 @@ use crate::check::question::folder::Folder;
 use crate::check::question::folder::LIST;
 
 /// The host says there for which logic it began the folder, before it asks for anything.
-const HOSTS: &str = "begun";
+pub(super) const HOSTS: &str = "begun";
 
 pub(super) enum Own {
     Nothing,

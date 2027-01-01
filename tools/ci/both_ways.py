@@ -17,6 +17,11 @@ and is red if a step has no mark, or one that says that it wasn't compared. Only
 - `axiom`: the target may use an axiom. What AnTT infers in an axiom's statement can differ from one check to the next.
 - `nothing`: there is nothing to prove, and the theorem is empty.
 
+A question's name stands for all that an answer can hang on, and a kept answer would go by it from one job to another. So if two
+steps of a run ask the same, in whichever jobs, both have to keep the same of AnTT's answer. If not, that is a difference like one
+between the two ways. Only a job that asked both times still has both outputs, and it keeps them. What a job handed to others is
+in an archive, which such a run keeps as long.
+
 The turn, 0 or 1, says which half of the questions goes by its bytes first. Both ways share a process, so after a run on each turn
 each question has gone each way in a process that had nothing of the other yet.
 
@@ -30,6 +35,7 @@ A run never asks for this on main or a tag, and verdict.sh, a release and the re
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -50,7 +56,16 @@ ONE = re.compile(r"(question-us|bytes|today-us|project-us|by-bytes-us) (\d+)")
 HELD = re.compile(r"((?:before|question|today|project|by-bytes)-kb) (\d+) (\d+)")
 READ = re.compile(r"(today-read|by-bytes-read|looked-at) (\d+) bytes of interfaces, read in (\d+) us, xxh64 in (\d+) us")
 LISTED = re.compile(r"compared (\d+) bytes of a checked folder in (\d+) us")
+# And in sums: of each field of the question, of what AnTT opened of the logic, and of each part that the step keeps of the answer.
+SUMS = r"(?: \w+=[0-9a-f]{16})+"
+TOLD = {
+    "sums": re.compile(SUMS),
+    "opened": re.compile(r" \d+ files of checked folders, [0-9a-f]{64}"),
+    "answer": re.compile(rf" no|{SUMS}"),
+}
 MOST = 20  # faults that a report names
+KEPT = 3  # questions with two answers of which a job keeps both outputs
+FEW = 100  # If fewer questions were asked in several jobs, their answers say little about those of all others.
 
 
 def turn(options=()):
@@ -117,12 +132,13 @@ def key_of(output):
 
 
 def marks(rattle):
-    """What each check said: the folder in which it wrote, how it was answered, its numbers, and what differed."""
+    """What each check said: the folder in which it wrote, how it was answered, its numbers, what differed, and what it asked and
+    got. That is the question's name, and then a sum for each of TOLD."""
     for file in sorted(it for it in (rattle / MARKS).iterdir() if it.name != DIFFERS):
         if not (match := MARK.fullmatch(file.name)):
             raise ValueError(f"unknown mark {file.name}")
         place, how, *lines = [*file.read_text(encoding="utf-8").splitlines(), "", ""][: None if match[2] else 2]
-        numbers, why, fault = Counter(), [], ""
+        numbers, why, fault, told = Counter(), [], "", {}
         for line in filter(None, lines):
             word, _, rest = line.partition(" ")
             if one := ONE.fullmatch(line):
@@ -133,6 +149,8 @@ def marks(rattle):
                 numbers.update({f"{read[1]}-{what}": int(read[at]) for at, what in enumerate(("bytes", "us", "xxh64-us"), 2)})
             elif listed := LISTED.fullmatch(line):
                 numbers.update({"listed-bytes": int(listed[1]), "listed-us": int(listed[2])})
+            elif word in TOLD and TOLD[word].fullmatch(f" {rest}"):
+                told[word] = rest
             elif word in ("why", "uncompared"):
                 why.append(rest)
             elif word == "fault":
@@ -145,10 +163,13 @@ def marks(rattle):
             why = ["it began and didn't end"]
         elif how not in ("both, by the bytes first", "both, by the bytes last") and (how != "today" or not why):
             raise ValueError(f"the mark {file.name} doesn't say how the check was answered, but {how!r}")
+        elif not (why or fault or {"sums", "answer"} <= told.keys()):
+            raise ValueError(f"the mark {file.name} doesn't say what was asked, or what the step keeps of the answer")
         kept = file.name.removesuffix(".ended")
         if fault and (rattle / MARKS / DIFFERS / kept).is_dir():
             fault += f", with both outputs in {DIFFERS}/{kept}"
-        yield place, "; ".join(why) or BOTH, numbers + Counter({"checks": 1, how: 1}), fault
+        asked = [match[1], *(told.get(word, "") for word in TOLD)]
+        yield place, "; ".join(why) or BOTH, numbers + Counter({"checks": 1, how: 1}), fault, asked
 
 
 def add(total, its):
@@ -165,15 +186,18 @@ def with_axioms():
 
 
 def looked_at(rattle, once, axioms):
-    """How each step of this job went, with its keys, the numbers of each, what wasn't compared, and what differed."""
-    said, counted, found, numbers, errors, differed = {}, {}, {}, {}, [], []
-    for place, how, its, fault in marks(rattle):
+    """How each step of this job went, with its keys, the numbers of each, what each asked and got, what wasn't compared, and what
+    differed."""
+    said, counted, asking, found, numbers, questions, files, errors, differed = {}, {}, {}, {}, {}, {}, {}, [], []
+    for place, how, its, fault, question in marks(rattle):
         if fault:  # which ended the step
             step = re.sub(r"^bazel-out/[^/]+/bin/|\.cache$", "", place)
             differed.append(f"{step}: {fault}")
             continue
         said.setdefault(place, set()).add(how)
         add(counted.setdefault(place, Counter()), its)
+        if how == BOTH:
+            asking.setdefault(place, []).append(question)
     for place, step, output in steps(rattle):
         label, (key, was_taken), asked = label_of(step), key_of(output), said.pop(place, set())
         if asked == {BOTH}:
@@ -194,10 +218,58 @@ def looked_at(rattle, once, axioms):
             errors.append(f"{step} ran, and no check of it left a mark")
         found.setdefault(how, {}).setdefault(step, []).append(key)
         add(numbers.setdefault(step, Counter()), counted.get(place, {}))
+        if place in asking:
+            questions.setdefault(step, []).extend(asking[place])
+            files.setdefault(step, [output, rattle / place])
     errors += [f"a check in {place} belongs to no step that ended: {'; '.join(sorted(asked))}" for place, asked in said.items()]
     if not once and not found.get(BOTH):
         errors.append("no step went both ways")
-    return found, numbers, errors, differed
+    for name, answers in unequal({"this job": questions}):
+        kept = keep(rattle, name, [files[step] for step, _ in answers.values()])
+        differed.append(in_words(name, answers) + kept)
+    return found, numbers, questions, errors, differed
+
+
+def answered(jobs):
+    """For each question that has a name, all its answers, and each step that got it with its job."""
+    found = {}
+    for job, questions in jobs.items():
+        for step, its in questions.items():
+            for name, _, _, answer in its:
+                if name != "none":
+                    found.setdefault(name, {}).setdefault(answer, []).append((step, job))
+    return found
+
+
+def unequal(jobs):
+    """Each question with several answers, and the first step that got each."""
+    for name, answers in sorted(answered(jobs).items()):
+        if len(answers) > 1:
+            yield name, {answer: steps[0] for answer, steps in answers.items()}
+
+
+def in_words(name, answers):
+    parts = [dict(part.split("=") for part in answer.split() if part != "no") for answer in answers]
+    others = [part for part in parts[0] if len({its.get(part) for its in parts}) > 1]
+    what = "one of them no" if "no" in answers else f"with other {' and '.join(others)}"
+    where = ", and ".join(f"{step} in {job}" for step, job in answers.values())
+    return f"the question {name} got {len(answers)} answers, {what}: {where}"
+
+
+def keep(rattle, name, outputs):
+    """Copies what steps of this job made, for the first few such questions. Returns words that say where, below the marks."""
+    folder = rattle / MARKS / DIFFERS
+    if len(list(folder.glob("*-answers"))) >= KEPT:
+        return ""
+    try:
+        for number, files in enumerate(outputs, 1):
+            to = folder / f"{name}-answers" / str(number)
+            to.mkdir(parents=True)
+            for file in {it for it in files if it.exists()}:  # of a checked logic, both are the folder
+                (shutil.copytree if file.is_dir() else shutil.copy2)(file, to / file.name)
+    except OSError as why:
+        return f", and its outputs can't be kept: {why!r}"
+    return f", with both outputs in {DIFFERS}/{name}-answers"
 
 
 def report(rattle, part, asked, once=()):
@@ -205,11 +277,11 @@ def report(rattle, part, asked, once=()):
     file = Path(f"both-{part}.json")
     file.unlink(missing_ok=True)
     try:
-        found, numbers, errors, differed = looked_at(rattle, set(once), with_axioms())
+        found, numbers, questions, errors, differed = looked_at(rattle, set(once), with_axioms())
     except (OSError, ValueError, subprocess.CalledProcessError) as why:
-        found, numbers, errors, differed = {}, {}, [f"nothing says which steps went both ways. {why!r}"], []
+        found, numbers, questions, errors, differed = {}, {}, {}, [f"nothing says which steps went both ways. {why!r}"], []
     numbers = {step: its for step, its in numbers.items() if its}
-    data = {"turn": asked, "errors": errors, "differed": differed, "steps": found, "numbers": numbers}
+    data = {"turn": asked, "errors": errors, "differed": differed, "steps": found, "numbers": numbers, "questions": questions}
     file.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
     return said_of([data]) + faults(errors, differed), last_words(errors, differed)
 
@@ -217,7 +289,7 @@ def report(rattle, part, asked, once=()):
 def last_words(errors, differed):
     """An error for the end of a job's log. A difference stands on the run's page too, since it's what such a run looks for."""
     if differed:
-        print(f"::error title=The two ways of asking AnTT differ::{differed[0]}")
+        print(f"::error title=AnTT gave one question two answers::{differed[0]}")
     more = len(differed) + len(errors) - 1
     return f"error: {[*differed, *errors][0]}{f', and {more} more' if more else ''}" if more >= 0 else ""
 
@@ -260,6 +332,48 @@ def said_of(reports):
     return lines
 
 
+def said_of_answers(jobs, groups):
+    """How many questions were asked in several jobs, each with a machine of its own. If they are few, that shows little."""
+    found = answered(jobs)
+    several = {name: answers for name, answers in found.items() if len({job for its in answers.values() for _, job in its}) > 1}
+    same = sum(len(answers) == 1 for answers in several.values())
+    first = [next(iter(answers.values()))[0][0] for answers in several.values()]
+    kinds = Counter(next((kind for kind in KINDS if step.endswith(f".{kind}")), "logic") for step in first)
+    count, others = asked_otherwise(jobs, groups)
+    few = "These are so few that they say little about whether a question gets the same answer everywhere"
+    return [
+        f"{len(several)} of {len(found)} questions were asked in more than one job, and {same} of them got the same answer in each",
+        *(f"{n} of these were asked by a step of the kind {kind}" for kind, n in sorted(kinds.items())),
+        *[few] * (len(several) < FEW),
+        f"{count} steps were asked both ways in more than one job of a target, and {len(others)} of them had another question",
+        *(f"- ANOTHER QUESTION: {it}" for it in others[:MOST]),
+    ]
+
+
+def asked_otherwise(jobs, groups):
+    """How many steps several jobs of a group asked, and those of them whose question was another. It's the same step if it has the
+    same path. Nothing is wrong with these, but an answer that one job keeps would be of no use to the other."""
+    count, others = 0, []
+    for group in groups:
+        its = {job: questions for job, questions in jobs.items() if job.partition(",")[0] in group}
+        for step in sorted({step for questions in its.values() for step in questions}):
+            (first, one), *rest = [(job, questions[step]) for job, questions in its.items() if step in questions]
+            count += bool(rest)
+            for job, other in rest:
+                if [name for name, *_ in one] != [name for name, *_ in other]:
+                    others.append(f"{step} in {first} and {job}, with other {' and '.join(fields(one, other))}")
+                    break
+    return count, others
+
+
+def fields(one, other):
+    """Those in which two steps' questions differ."""
+    if len(one) != len(other):
+        return ["number of checks"]
+    sums = [[dict(it.split("=") for it in question[1].split()) for question in step] for step in (one, other)]
+    return sorted({name for a, b in zip(*sums) for name in a if a[name] != b.get(name)}) or ["bytes"]
+
+
 def uncompared(reports):
     """What these jobs left to each other, and none of them compared. A step without a key is known by its path alone."""
     compared = {}
@@ -290,6 +404,14 @@ def compare(folder, found):
         for attempt, data in sorted(its.items())
         for it in data["differed"]
     ]
+    # Each attempt had a machine of its own.
+    asked = {
+        name + (f", attempt {attempt}" if attempt > 1 else ""): data["questions"]
+        for name, its in sorted(attempts.items())
+        for attempt, data in sorted(its.items())
+    }
+    found_by_one = " ".join(differed)
+    differed += [in_words(name, answers) for name, answers in unequal(asked) if name not in found_by_one]
     [results] = Path(found).glob("results-1-of-*.json")
     parts = [str(part) for part in range(1, int(results.stem.rpartition("-")[2]) + 1)]
     # The same path is another step in another group, since that is for another target.
@@ -302,7 +424,7 @@ def compare(folder, found):
         errors.append("the jobs had different turns")
     for group in groups:
         errors += uncompared([reports[name] for name in group if name in reports])
-    earlier.tell("\n".join(said_of(reports.values()) + faults(errors, differed)))
+    earlier.tell("\n".join(said_of(reports.values()) + said_of_answers(asked, groups) + faults(errors, differed)))
     if words := last_words(errors, differed):
         raise SystemExit(words)
 

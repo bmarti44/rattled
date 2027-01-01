@@ -4,6 +4,7 @@
 //! A sum over all of a project that a yes can hang on. It is made from the project itself and knows nothing of the bytes. So if
 //! those leave something out, the project that is built from them has another sum.
 
+use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
@@ -103,8 +104,26 @@ impl Sums {
 
     /// Of them all.
     pub(super) fn whole(&self) -> Digest {
-        sum_by(|to| self.0.hash(to))
+        self.but(&[])
     }
+
+    /// Of all but these fields.
+    pub(super) fn but(&self, names: &[&str]) -> Digest {
+        sum(&Vec::from_iter(self.0.iter().filter(|it| !names.contains(&it.0))))
+    }
+}
+
+/// For a mark, which only has to show where two questions differ.
+impl fmt::Display for Sums {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("sums")?;
+        self.0.iter().try_for_each(|(name, sum)| write!(f, " {name}={}", start_of(*sum)))
+    }
+}
+
+/// Enough to tell two values apart that nobody made to agree.
+pub(super) fn start_of(sum: Digest) -> String {
+    sum.to_hex()[..16].to_string()
 }
 
 pub(super) fn sum(value: &impl Hash) -> Digest {
