@@ -29,6 +29,7 @@ import shared_library as library  # noqa: E402
 import target_proofs as proofs  # noqa: E402
 
 T = "aarch64-macos", "plain"
+ME = "-".join(T)
 RUN = {"id": 8, "repository_id": 1, "head_repository_id": 1, "head_sha": "b" * 40, "head_branch": "work"}
 GOOD = dict(RUN, event="workflow_dispatch", path=".github/workflows/tests.yml", conclusion="success", run_attempt=1, run_number=49)
 ITEM = {"id": 77, "created_at": "2026-12-01T04:00:00Z", "workflow_run": RUN, "size_in_bytes": 1, "digest": "sha256:" + "b" * 64}
@@ -63,6 +64,7 @@ class TargetProofs(unittest.TestCase):
                 GITHUB_SHA="a" * 40,
                 GITHUB_RUN_NUMBER="50",
                 GITHUB_STEP_SUMMARY="",
+                FOUND="",
             ),
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -172,7 +174,7 @@ class TargetProofs(unittest.TestCase):
         self.step(next(self.copies.glob("*.tar")).name)
         self.step(good, self.entries[good])
         self.step(key, self.entries[key])
-        with self.assertRaisesRegex(ValueError, "differs from the earlier proof"):
+        with self.assertRaisesRegex(ValueError, "was offered another file with the same key"):
             proofs.compare(*T, "success")
         self.assertTrue(self.notice.is_file())
         self.assertIn(key[:-4], self.notice.read_text())
@@ -184,7 +186,7 @@ class TargetProofs(unittest.TestCase):
         self.ready()
         key = next(self.copies.glob("*.tar")).name
         self.step(key, b"fresh output")  # The step refused the copy, so it writes a fresh record instead of a marker.
-        with self.assertRaisesRegex(ValueError, "differs from the earlier proof"):
+        with self.assertRaisesRegex(ValueError, "was offered another file with the same key"):
             proofs.compare(*T, "success")
         self.assertIn(key[:-4], self.notice.read_text())
         self.assertFalse(self.output.exists())
@@ -229,8 +231,10 @@ class TargetProofs(unittest.TestCase):
             mock.patch.object(proofs.subprocess, "run", side_effect=write_zip),
         ):
             proofs.get(*pair)
+        # The workflow hands this on to each comparison. Each step has an output file of its own.
+        os.environ["FOUND"] = "yes" if self.output.exists() and "found=yes\n" in self.output.read_text() else ""
         if pair != proofs.COMPILER:
-            # A job that found nothing shares with another one instead. Each step has an output file of its own.
+            # A job that found nothing shares with another one instead.
             found = (library.destination(self.root, proofs.location(*pair)) / "sample.json").exists()
             self.assertEqual(self.output.read_text() if self.output.exists() else "", "found=yes\n" if found else "")
             self.output.unlink(missing_ok=True)
@@ -302,7 +306,7 @@ class TargetProofs(unittest.TestCase):
             where = self.root / proofs.THEOREMS
             expected = json.loads((where / "sample.json").read_text())
             self.assertEqual(len(expected), 3)
-            self.assertEqual(self.output.read_text(), "checked=compiler\n")
+            self.assertEqual(self.output.read_text(), "found=yes\nchecked=compiler\n")
             self.output.unlink()
             for key, data in self.entries.items():
                 self.assertEqual((where / key).exists(), key not in expected)
@@ -311,7 +315,7 @@ class TargetProofs(unittest.TestCase):
             self.assertFalse(self.output.exists())
             self.assertFalse((self.root / proofs.FOLDER).exists())
             self.step(next(iter(expected)), b"wrong", compiler=True)
-            with self.assertRaisesRegex(ValueError, "differs from the earlier proof"):
+            with self.assertRaisesRegex(ValueError, "was offered another file with the same key"):
                 proofs.compare(*proofs.COMPILER, "failure")
             self.assertTrue(Path("disagreement-x86_64-compiler.txt").exists())
 
@@ -319,6 +323,7 @@ class TargetProofs(unittest.TestCase):
         with mock.patch.dict(os.environ, PART="12"):
             self.get(archive(self.entries), pair=proofs.COMPILER)
         self.output.unlink()
+        os.environ["FOUND"] = "yes"
         where = self.root / proofs.THEOREMS
         key = next(where.glob("*.tar")).name
         return key, self.step(key, compiler=True)
@@ -383,10 +388,42 @@ class TargetProofs(unittest.TestCase):
             self.step(key, b"different", compiler=True, again=True)
             return subprocess.CompletedProcess(command, 1)
 
-        with mock.patch.object(proofs.subprocess, "run", side_effect=wrong), self.assertRaisesRegex(ValueError, "differs"):
+        with mock.patch.object(proofs.subprocess, "run", side_effect=wrong), self.assertRaisesRegex(ValueError, "another file"):
             proofs.compare(*proofs.COMPILER, "success", "compiler")
         self.assertIn(key[:-4], Path("disagreement-x86_64-compiler.txt").read_text())
         self.assertFalse(self.output.exists())
+
+    def test_the_second_build_has_to_make_what_was_taken_and_not_what_lies_there_now(self):
+        """Something replaced the archive after the step had taken it, and the second build makes just what is in there now."""
+        key, _ = self.missed_sample()
+        (self.root / proofs.THEOREMS / key).write_bytes(b"replaced")
+
+        def build(command, *, cwd):
+            self.step(key, b"replaced", compiler=True, again=True)
+            return subprocess.CompletedProcess(command, 0)
+
+        with (
+            mock.patch.object(proofs.subprocess, "run", side_effect=build),
+            self.assertRaisesRegex(ValueError, f"another file( from an earlier run)? with the same key {key[:-4]}"),
+        ):
+            proofs.compare(*proofs.COMPILER, "success", "compiler")
+        self.assertIn(key[:-4], Path("disagreement-x86_64-compiler.txt").read_text())
+        self.assertFalse(self.output.exists())
+
+    def test_what_was_taken_is_still_compared_if_the_list_gets_lost_during_the_second_build(self):
+        key, _ = self.missed_sample()
+
+        def build(command, *, cwd):
+            (self.root / proofs.THEOREMS / "sample.json").unlink()
+            self.step(key, b"different", compiler=True, again=True)
+            return subprocess.CompletedProcess(command, 0)
+
+        with (
+            mock.patch.object(proofs.subprocess, "run", side_effect=build),
+            self.assertRaisesRegex(ValueError, "^2 bad .* took another file from an earlier run with the same key"),
+        ):
+            proofs.compare(*proofs.COMPILER, "success", "compiler")
+        self.assertTrue(Path("disagreement-x86_64-compiler.txt").exists())
 
     def test_a_second_build_that_does_not_end_also_stops_sharing(self):
         """It is refused or runs into the 15 minutes. If something before it failed, that is no answer about this theorem."""
@@ -409,7 +446,7 @@ class TargetProofs(unittest.TestCase):
                 with (
                     mock.patch.object(proofs.subprocess, "run", side_effect=stopped),
                     # That it began is one fault, and the disagreement another. The empty record beside the receipt is none.
-                    self.assertRaisesRegex(ValueError, "^2 bad proof records. .* began with the key .* proved before")
+                    self.assertRaisesRegex(ValueError, "^2 bad proof records. .* began .* and didn't end it, but .* offered it")
                     if began
                     else self.assertRaises(subprocess.CalledProcessError),
                 ):
@@ -488,7 +525,7 @@ class TargetProofs(unittest.TestCase):
             self.assertFalse((Path(stage) / "checked").exists())
             self.assertEqual(len(list(pending.glob("*.tar"))), 24)
             self.assertEqual(len(json.loads((pending / "sample.json").read_text())), 3)
-            self.assertEqual(self.output.read_text(), "checked=compiler\n")
+            self.assertEqual(self.output.read_text(), "found=yes\nchecked=compiler\n")
 
     def test_a_partial_compiler_download_cannot_enable_reuse_in_a_reader(self):
         with mock.patch.dict(os.environ, PART="1"):
@@ -561,6 +598,70 @@ class TargetProofs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid earlier proof"):
             proofs.compare(*T, "success")
         self.assertFalse(self.output.exists())
+
+    def test_what_was_set_aside_goes_before_an_archive_that_should_not_be_there(self):
+        name = next(iter(self.ready()))
+        (self.copies / name).write_bytes(b"other")
+        self.step(name, b"other")
+        with self.assertRaisesRegex(ValueError, "was offered another file with the same key"):
+            proofs.compare(*T, "success")
+        self.assertIn(name[:-4], self.notice.read_text())
+
+    def test_without_its_list_a_job_that_found_proofs_is_no_fresh_one(self):
+        """Once a sample that came out differently passed then, and was packed for later runs."""
+        name = next(iter(self.ready()))
+        self.step(name, b"different")
+        for other in self.entries:
+            if other != name:
+                self.step(other, self.entries[other])  # so that nothing was taken
+        sample = self.copies / "sample.json"
+        whole = sample.read_text()
+        for wrong in (None, "", whole[:-9], "{}", "[]", "null", json.dumps({name: "short"}), json.dumps({"../x": "a" * 64})):
+            with self.subTest(wrong=wrong):
+                sample.unlink(missing_ok=True)
+                if wrong is not None:
+                    sample.write_text(wrong)
+                with self.assertRaisesRegex(ValueError, "^1 bad .* nothing says which earlier proofs were set aside"):
+                    proofs.compare(*T, "success")
+                self.assertFalse(self.output.exists())
+                self.assertFalse((self.root / proofs.FOLDER).exists())
+        sample.write_text(whole)
+        with self.assertRaisesRegex(ValueError, "was offered another file with the same key"):
+            proofs.compare(*T, "success")
+
+    def test_a_job_that_found_nothing_has_nothing_there(self):
+        """Or what the lookup said got lost on the way."""
+        self.ready()
+        with mock.patch.dict(os.environ, FOUND=""), self.assertRaisesRegex(ValueError, "the lookup found no earlier proof, but "):
+            proofs.compare(*T, "success")
+        self.assertFalse(self.output.exists())
+        with mock.patch.dict(os.environ, FOUND="no"), self.assertRaises(KeyError):
+            proofs.compare(*T, "success")
+
+    def test_what_nobody_can_read_hides_no_other(self):
+        """The list, or the size of a record. All else is still compared, and nothing is packed."""
+        self.ready()
+        refused = min(self.copies.glob("*.tar"))
+        self.step(refused.name, b"fresh")
+        sample, real = self.copies / "sample.json", os.path.getsize
+        whole, other = sample.read_text(), self.named(max(self.entries.keys() - json.loads(sample.read_text()).keys()))
+
+        def getsize(path):
+            if f"{other}.record" in str(path):
+                raise OSError("the disk is broken")
+            return real(path)
+
+        for text, broken, count in ((whole[:-9], real, 2), (whole, getsize, 2), ("", getsize, 3)):
+            sample.write_text(text)
+            with (
+                self.subTest(text=text, broken=broken),
+                mock.patch.object(os.path, "getsize", side_effect=broken),
+                self.assertRaisesRegex(ValueError, f"^{count} bad proof records. .* was offered another file with the same key"),
+            ):
+                proofs.compare(*T, "success")
+            self.assertIn(refused.stem, self.notice.read_text())
+            self.notice.unlink()
+            self.assertFalse(self.output.exists())
 
     def test_a_different_commit_changes_the_sample(self):
         sample = self.ready()
@@ -644,15 +745,18 @@ class TargetProofs(unittest.TestCase):
                 raise OSError("the disk is broken")
             return real(file)
 
-        with mock.patch.object(library, "digest", side_effect=digest), self.assertRaisesRegex(ValueError, "^3 bad .* differs"):
+        with mock.patch.object(library, "digest", side_effect=digest), self.assertRaisesRegex(ValueError, "^3 bad .* another file"):
             proofs.compare(*T, "failure")
-        self.assertRegex(self.notice.read_text(), f"^{self.named(name)} differs from the earlier proof with the key {name[:-4]}\n$")
+        same = f"was offered another file with the same key {name[:-4]}"
+        self.assertRegex(self.notice.read_text(), f"^part {ME} made {self.named(name)}, but part {ME} {same}\n$")
         self.assertFalse(self.output.exists())
 
     def unended(self, name, *, result="failure", notice=True, count=2):
         # That it began is one fault, and the disagreement another. An empty record beside the receipt is none of its own.
-        end = f"{name[:-4]} and didn't end{', but it was proved before' if notice else ''}"
-        with self.assertRaisesRegex(ValueError, f"^{count} bad proof records. .* {end}"):
+        end = f"{self.named(name)} began with the key {name[:-4]} and didn't end"
+        if notice:
+            end = f"part {ME} began {self.named(name)} and didn't end it, but part {ME} .* it with the same key {name[:-4]}"
+        with self.assertRaisesRegex(ValueError, f"^{count} bad proof records. {end}"):
             proofs.compare(*T, result)
         self.assertEqual(self.notice.exists(), notice)
         self.assertFalse(self.output.exists())
@@ -664,7 +768,7 @@ class TargetProofs(unittest.TestCase):
         # An older version of it was refused as well. That one has no earlier answer, and doesn't hide this one.
         self.begin("0" * 60 + "beef.tar")
         self.unended(first, count=3)
-        self.assertRegex(self.notice.read_text(), f"^compiler/.*/crate.theorem began with the key {first[:-4]} and didn't end")
+        self.assertRegex(self.notice.read_text(), f"^part {ME} began {self.named(first)} and didn't end it, .* was offered it")
         self.assertEqual(self.offered(), [True] * 3)
         self.assertEqual(self.offered(stop=self.notice), [False] * 3)
 
@@ -678,7 +782,8 @@ class TargetProofs(unittest.TestCase):
         name = "f" * 64 + ".tar"
         self.begin(name)
         self.step(name, b"fresh", again=True)
-        self.unended(name, result="success", notice=False, count=1)
+        self.unended(name, result="success")
+        self.assertIn(f"{ME} made it", self.notice.read_text())
 
     def test_a_step_of_the_tenth_whose_record_got_lost_is_no_answer_either(self):
         """But what it made is known, and counts if it is another file than before."""
@@ -692,7 +797,7 @@ class TargetProofs(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.forget(first)
         self.begin(first, ended=b"another")
-        with self.assertRaisesRegex(ValueError, f"differs from the earlier proof with the key {first[:-4]}"):
+        with self.assertRaisesRegex(ValueError, f"was offered another file with the same key {first[:-4]}"):
             proofs.compare(*T, "failure")
         self.assertIn(first[:-4], self.notice.read_text())
 
@@ -847,6 +952,7 @@ class TargetProofs(unittest.TestCase):
         )
         self.assertIn('echo "mode=$CHECKED" >> "$GITHUB_OUTPUT"', test)
         self.assertIn("MODE: ${{ steps.tested.outputs.mode }}", comparing)
+        self.assertIn("\n          FOUND: ${{ steps.theorems.outputs.found }}\n", comparing)
         self.assertIn('target_proofs.py compare x86_64 compiler "$TESTED" "$MODE"', comparing)
         self.assertNotIn("continue-on-error", comparing)
         self.assertIn("name: disagreement-x86_64-compiler-${{ matrix.part }}", comparing)
@@ -924,6 +1030,7 @@ class TargetProofs(unittest.TestCase):
         # A job that shares found no archive to compare with, and arm64_shares.py packs its proofs.
         self.assertIn("if: ${{ !cancelled() && steps.earlier.outcome == 'success' && !steps.sharing.outputs.share }}", compare)
         self.assertIn("target_proofs.py compare", compare)
+        self.assertIn("\n          FOUND: ${{ steps.earlier.outputs.found }}\n", compare)
         self.assertIn("name: disagreement-${{ matrix.target }}-${{ matrix.loads }}", targets)
         self.assertIn("--define=checked=targets --cache_test_results=no", targets)
         for file in ("rattle/verdict.sh", "tools/ci/recheck", ".github/workflows/release.yml"):
