@@ -1,11 +1,15 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it runs a copy of the program, and can hand that on to be compared with the proved one.
 
 # A compiler that always fails meets the contract, and so does one whose output always traps. This one is neither.
 # At each level it compiles its own source, and the result then writes the same bytes.
+# With an argument, that names where the program goes that did all this.
 set -euo pipefail
-CRATES={crates} PATHS={paths} PROGRAM={program} out=$TEST_TMPDIR
+CRATES={crates} PATHS={paths} out=$(mktemp -d)
+PROGRAM=$out/verified
+trap 'rm -rf "$out"' EXIT
 tar c --format=ustar --dereference --hard-dereference -T "$PATHS" > "$out/sources"
 mapfile -t crates < "$CRATES"
 library=$(sed -n 's|=library/.*||p' "$CRATES" | paste -sd,)
@@ -16,6 +20,7 @@ compile() { "$1" compile --threads 8 --unproved $2 < "$out/mir"; }
 # Writing over a copy keeps it executable, even where chmod does nothing.
 # The program itself is read-only.
 cp /usr/bin/true "$out/next"
+cp {program} "$PROGRAM"
 
 mir "$PROGRAM" > "$out/mir"
 for level in --baseline "" "-O3 --whole-program"; do
@@ -24,3 +29,4 @@ for level in --baseline "" "-O3 --whole-program"; do
   mir "$out/next" | cmp - "$out/mir"
   compile "$out/next" "$level" | cmp - "$out/next"
 done
+[ $# = 0 ] || mv "$PROGRAM" "$1"

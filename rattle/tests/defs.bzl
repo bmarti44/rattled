@@ -5,7 +5,8 @@
 # test can have module files or be of a crate that nothing proves, and can run the step for the MIR,
 # and a theorem_test can prove all crates below its own, and a limit on address space works on macOS too,
 # and a program is proved once for all code generators, can be tested before that, and with --define=twins=together is
-# checked once for all of them too, and a test with a loopback takes less of a processor.
+# checked once for all of them too, and a test with a loopback takes less of a processor,
+# and other rules can compile a program early.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -63,7 +64,11 @@ def _program_of(ctx):
     """
     if not ctx.attr.before_proofs or VerdictInfo not in ctx.attr.program:
         return ctx.executable.program, ctx.attr.program
-    info = ctx.attr.program[VerdictInfo]
+    return compile_early(ctx, ctx.attr.program[VerdictInfo]), None
+
+def compile_early(ctx, info):
+    """Compiles a program before anything is proved, from what its verdict compiles. Only a comparison of the two files makes a
+    test of this one say something of the other."""
     early = ctx.actions.declare_file(ctx.label.name + ".early")
     arguments = ctx.actions.args().add("verdict").add_all(info.words).add("--threads", 2).add("--output", early)
     arguments.add_all(info.hints, before_each = "--bodies").add_all(info.bodies)
@@ -80,7 +85,7 @@ def _program_of(ctx):
         mnemonic = "RattleEarly",
         progress_message = "Compiling %{label} before its proofs",
     )
-    return early, None
+    return early
 
 def _run_test_impl(ctx):
     program, brings = _program_of(ctx)
