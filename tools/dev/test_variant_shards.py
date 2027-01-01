@@ -90,6 +90,23 @@ class Shards(unittest.TestCase):
         lost = whole[2]["says"]["programs"].pop()
         self.assertEqual(variant_shards.wrong_with(whole, 1, 4, "1/1"), [f"{lost} didn't run in run 1"])
 
+    def test_only_the_runs_that_bazel_counted(self):
+        """Their numbers begin at 1, as those of shards and attempts do."""
+        again = four(run=2)
+        odd = "shard {} of run {}, attempt {}, is none that Bazel counted".format
+        for more, runs, wrong in (
+            (again, 2, []),
+            (again, 1, [odd(shard, 2, 1) for shard in range(1, 5)]),
+            (four(run=0), 1, [odd(shard, 0, 1) for shard in range(1, 5)]),
+            (four(run=0), 0, [odd(shard, 0, 1) for shard in range(1, 5)]),
+            ([((1, 0, 1), again[0][1])], 1, [odd(0, 1, 1)]),
+            ([((1, 1, 0), again[0][1])], 1, [odd(1, 1, 0)]),
+        ):
+            with self.subTest(more=more[0][0], runs=runs):
+                said = variant_shards.wrong_with(ran(*four(), *more), runs, 4, "2/4")
+                self.assertEqual([it for it in said if "none that" in it], wrong)
+                self.assertEqual(not said, not wrong)
+
     def test_no_run_completes_another(self):
         self.assertEqual(self.wrong(*four(), *four(run=2)), [])
         half = self.wrong(*four()[:2], *four(run=2)[2:])

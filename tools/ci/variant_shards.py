@@ -74,6 +74,9 @@ def wrong_with(shards, runs=0, of=0, wanted=""):
         return [f"shard {shard} of run {run} doesn't say what it finished" for run, shard in silent]
     times = Counter((it["run"], it["shard"], it["attempt"]) for it in shards)
     wrong = [f"shard {shard} of run {run} is there {n} times" for (run, shard, _), n in sorted(times.items()) if n > 1]
+    for run, shard, attempt in sorted(times):  # Bazel counts all three from 1
+        if min(run, shard, attempt) < 1 or run > (runs or run):
+            wrong.append(f"shard {shard} of run {run}, attempt {attempt}, is none that Bazel counted")
     if len({(says["share"], says["of"]) for says in found.values()}) > 1:
         return [*wrong, "the shards are of different shares, or of different numbers of shards"]
     share, its_of = next((says["share"], says["of"]) for says in found.values())
