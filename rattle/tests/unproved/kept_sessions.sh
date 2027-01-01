@@ -9,16 +9,17 @@
 # argument is `within`, `first` or `past`.
 source "$(dirname "$0")/kept_crates.sh"
 
-starts=0 input= output= server= alive= mode= ended= way=--watch
+starts=0 input= output= server= alive= mode= ended= way=--watch held=()
 trap 'status=$?
     [[ -z $server ]] || kill -9 $(children) $server 2> /dev/null || true
-    [[ -z ${helper-} ]] || ! is_standing $helper || kill -9 $helper 2> /dev/null || true
+    [[ ${#held[@]} == 0 ]] || end_held
     [[ $status == 0 ]] || echo "it ended in the case '"'\$title'"', with the status $status"' EXIT
 
 # A session starts each of its processes by the path that it had itself when it began. While these tests run, another file is at
 # that path, the recorder: it writes down when it was started and what for, and then becomes the compiler. So each process is in
 # `helpers` before it can do anything, with its time, its purpose and its number, however busy the machine is. Whoever sees what
-# it did can rely on that, and so can whoever looks once all of them have ended.
+# it did can rely on that, and so can whoever looks once all of them have ended. Only a process that is killed before the
+# recorder has come that far leaves no line, and that was no compiler yet.
 #
 # The session itself has to begin as the compiler. On Linux that one has a file without a name. The system gives its path with
 # ` (deleted)` at the end, and the recorder is at just that path. A Mac can't start such a file. There the session's own file is
@@ -53,17 +54,19 @@ else
     disown
 fi
 
-# becomes COMMAND: the file at the session's path writes a start down, and then does that.
+# becomes [COMMAND]: the file at the session's path writes a start down, and then does that, or is the compiler in use.
 #
 # For a save it takes the time from the system, since this process may have had to wait for a processor until it came to that.
-# Linux says it to 10 ms, as the ticks between the start of the machine and that of the process. A Mac says just the second.
+# Linux says it to 10 ms, as the ticks between the start of the machine and that of the process, and a Mac to the microsecond.
+#
+# If it can't write a start down, it says that in the pipe `alive`, where `settle` finds it, and does nothing else.
 #
 # If there is a file `held_back`, a save stands still before it begins, and then gives way to everything else (see `hold_save`).
 becomes() {
     {
-        printf '#!%s\nplace=%q\n' "$BASH" "$PWD"
+        printf '#!%s\nplace=%q\nstarted_at=%q\n' "$BASH" "$PWD" "$started_at"
         cat << 'END'
-kind=none
+kind=unknown
 for word; do [[ $word != --for-session=* ]] || { kind=${word#*=} kind=${kind%%:*}; }; done
 began=${EPOCHREALTIME/[.,]/}
 if [[ $kind == save ]]; then
@@ -78,24 +81,31 @@ if [[ $kind == save ]]; then
         done
         began=$((now - (10#${up/./} - fields[19]) * 10000))
     else
-        second=$(date -d "$(LC_ALL=C ps -o lstart= -p $$)" +%s)
-        ((began < (second + 1) * 1000000)) || began=$(((second + 1) * 1000000))
+        began=$(python3 -c "$started_at" $$)
     fi
 fi
-printf '%d.%06d %s %d\n' $((began / 1000000)) $((began % 1000000)) "$kind" $$ >> "$place/helpers"
+[[ $began =~ ^[0-9]+$ ]] &&
+    printf '%d.%06d %s %d\n' $((began / 1000000)) $((began % 1000000)) "$kind" $$ >> "$place/helpers" ||
+    { echo 'the start of a process could not be written down' > "$place/alive"; exit 1; }
 if [[ $kind == save && -e $place/held_back ]]; then
     renice -n 19 $$ > /dev/null 2>&1
     kill -STOP $$
 fi
 END
-        echo "$1"
+        echo "${1:-exec $(printf %q "$rattle") \"\$@\"}"
     } > recorder
     chmod +x recorder
     mv -f recorder "$again"
 }
 
-# The compiler in use, which a test may have changed.
-becomes_itself() { becomes "exec $(printf %q "$rattle") \"\$@\""; }
+# On a Mac: when that process was started, in microseconds. With PROC_PIDTBSDINFO the system gives it as the last two numbers.
+started_at='
+import ctypes, sys
+
+info = (ctypes.c_uint64 * 17)()
+size = ctypes.CDLL(None).proc_pidinfo(int(sys.argv[1]), 3, ctypes.c_uint64(0), info, ctypes.sizeof(info))
+print(info[15] * 1000000 + info[16] if size == ctypes.sizeof(info) else "unknown")
+'
 
 # On a Mac: turns this process into that program, which stands still before its first instruction.
 standing='
@@ -135,7 +145,7 @@ begin() {
     [[ -p alive ]] || mkfifo alive
     if [[ ${plain-} != yes ]]; then
         if [[ -n ${nameless-} ]]; then
-            becomes_itself
+            becomes
             program=("/proc/self/fd/$nameless")
         else
             sessions=$((sessions + 1))
@@ -158,7 +168,7 @@ begin() {
     exec {output}<&"${SESSION[0]}" {alive}< alive
     if [[ ${program[0]} == python3 ]]; then
         until_it is_standing $server
-        becomes_itself
+        becomes
         kill -CONT $server
     fi
 }
@@ -171,24 +181,42 @@ children() {
     fi
 }
 
-all_started() { wc -l < helpers; }
-has_started() { [[ $(($(all_started) - starts)) -ge $1 ]]; }
+has_started() { [[ $(($(wc -l < helpers) - starts)) -ge $1 ]]; }
 
-# What the session has started since the last time, such as `first save`, or `none`.
-kinds() {
-    local found
-    found=$(tail -n +$((starts + 1)) helpers | cut -d ' ' -f 2 | xargs)
-    echo "${found:-none}"
+# Reads once what the session has started since the last time: its `kinds`, as `first save`, and the `pids`. Nobody reads that
+# part of the record again. So what is judged is also what is counted, and a process that comes later counts for the next time.
+# Each of its saves has to be in time.
+look() {
+    local line lines form=$'^[0-9]+\\.[0-9]{6} (first|build|save) ([0-9]+)\n$'
+    kinds=() pids=()
+    mapfile -s $starts lines < helpers
+    for line in "${lines[@]}"; do
+        [[ $line =~ $form ]] || { fail "this is no start of a process: '$line'"; exit 1; }
+        kinds+=("${BASH_REMATCH[1]}") pids+=("${BASH_REMATCH[2]}")
+    done
+    in_time "${lines[@]}"
 }
 
-# started KIND..: the session has started just these since the last time, or `none`. A save has to be the one that is due.
+# started KIND..: the session has started just these since the last time, or `nothing`.
 started() {
-    local found
     sleep 0.1
-    found=$(kinds)
-    [[ $found == "$*" ]] || fail "it started '$found', and not '$*'"
-    [[ " $* " != *' save '* ]] || in_time
-    starts=$(all_started)
+    look
+    [[ ${kinds[*]:-nothing} == "$*" ]] || fail "it started '${kinds[*]:-nothing}', and not '$*'"
+    starts=$((starts + ${#kinds[@]}))
+}
+
+# began KIND..: the same, but the save that is due may have begun, too, and counts for the next time.
+began() {
+    look
+    counted "$@"
+}
+
+counted() {
+    local found=${kinds[*]} expected="$*"
+    [[ $expected != nothing ]] || expected=
+    [[ $found == "$expected" || $found == "${expected:+$expected }save" ]] ||
+        fail "it started '${found:-nothing}', and not '$*', after which only a save may be due"
+    starts=$((starts + $(wc -w <<< "$expected")))
 }
 
 # times NUMBER KIND: that kind so many times.
@@ -216,14 +244,14 @@ stop() {
 
 settle() {
     local status=0 left
-    read -r -t $patience -u "$alive" || status=$?
-    [[ $status == 1 ]] || { fail 'a process goes on without its session'; exit 1; }
+    read -r -t $patience -u "$alive" left || status=$?
+    [[ $status == 1 ]] || { fail "${left:-a process goes on without its session}"; exit 1; }
     left=$(cat <&"$output")
     exec {output}<&- {alive}<&-
     [[ -z $left || -n ${may_answer-} ]] || fail "it has answered once more, with '$left'"
     case ${rest-} in
-        any) ;;
-        '') only_the_save ;;
+        any) look ;; # these sessions make only builds, and one of several texts may have needed more than one
+        '') began nothing ;;
         *) started $rest ;;
     esac
     starts=0 server=
@@ -261,7 +289,7 @@ taken_over() {
         sleep 0.02
     done
     [[ $(answer 0.3) == none ]] || fail 'it answers again without an edit'
-    started none
+    started nothing
 }
 
 # Whether the session has nothing left to do but wait. A thread that compiles is running, or waits for one that is or for the
@@ -325,7 +353,6 @@ END
 has_ended() { ! kill -0 $server 2> /dev/null; }
 is_idle() { [[ -z $(children | tr -d ' \n') ]]; }
 has_saved() { [[ $(lists kept | wc -l) == "$1" ]] && is_idle; }
-has_begun() { [[ $(lists kept | wc -l) -ge $1 ]]; }
 has_said() { grep -qF -- "$1" with.said; }
 is_building() { [[ ! -e with ]]; } # each build first takes the old program away
 is_another() { [[ $(stems) != "$(< before)" ]]; }
@@ -424,8 +451,8 @@ says_now() {
 # built [KIND..]: the session has to answer once, as a new process does.
 #
 # On a busy machine this can take longer than the five seconds after which a session that watches saves its crates. So where
-# such a save is due, this says what has started since the last time, or `none`. What comes after that has to be the save, and
-# counts for the next `started`.
+# such a save is due, this says what has started since the last time, or `nothing`. What comes after that has to be the save,
+# and counts for the next `started`.
 built() {
     local found
     found=$(answer)
@@ -435,17 +462,7 @@ built() {
     fi
     as_new "$found"
     answers_once
-    [[ $# == 0 ]] || only_the_save
-}
-
-# began KIND..: as `started`, but the save that is due may have begun too, and counts for the next time.
-began() {
-    local found expected=
-    found=$(kinds)
-    [[ $* == none ]] || expected="$* "
-    [[ $found == "$*" || $found == "${expected}save" ]] || fail "it started '$found', and not '$*'"
-    starts=$((starts + $(wc -w <<< "$expected")))
-    only_the_save
+    [[ $# == 0 ]] || began nothing
 }
 
 # as_new ANSWER: compares that, what the session says and its program with what a new process gives.
@@ -479,14 +496,6 @@ asked() {
     built "$@"
 }
 
-# The save that is due after the last answer, and no other process.
-one_save() {
-    sleep 7
-    until_saved has_started 1
-    until_it is_idle
-    started save
-}
-
 # How many seconds after an answer the save that is due then may begin at most.
 #
 # It is due after five, and the session counts them from when it has printed the answer. It begins the save at its next look at
@@ -500,53 +509,71 @@ one_save() {
 latest=15
 [[ $(uname) != Darwin ]] || latest=75
 
-# until_saved COMMAND..: waits for what the save after the last build brings, and checks when that save began. Once it has, it
-# is small work, so this doesn't wait as long as for an answer. The longest, of 31 crates, was over 8.1 s after the answer.
-until_saved() {
-    patience=$((latest + 45)) until_it "$@"
-    [[ $(kinds) == save ]] || fail "it started '$(kinds)', and not one save"
-    in_time
+# one_save [COMMAND..]: waits for the save that is due after the last answer, for what it brings, and for its end. No other
+# process may start. Once it has begun it is small work, so this doesn't wait as long as for an answer. The longest, of 31
+# crates, was over 8.1 s after the answer.
+one_save() {
+    local patience=$((latest + 45))
+    until_it has_started 1
+    [[ $# == 0 ]] || until_it "$@"
+    until_it is_idle
+    started save
 }
 
-# hold_save NUMBER: waits for the save that is due, lets it work until that many crates have files, and has it stand still then.
-# So a case has all the time it needs while a save is in the middle of its work. It is counted, and `helper` is its process.
+# hold_save: waits for the save that is due, and has it stand still once it has written three crates more. So a case has all the
+# time it needs while a save is in the middle of its work. It is counted, and `helper` is its process.
 #
 # With the file `held_back` it has stood still since it began. From there it works for 5 ms at a time, and nobody counts before
-# it stands still again. It gives way to everything else, so a busy machine can't let it get far before this stops it.
+# it stands still again. It gives way to everything else. But this shell can also have to wait for a processor, and then the
+# save may get past the middle, or be done. So this gives 1 once 25 of the 31 crates have files, and such a save has to come to
+# its end.
 hold_save() {
-    local end=$((SECONDS + patience))
+    local end=$((SECONDS + patience)) found wanted=$(($(lists kept | wc -l) + 3))
     patience=$((latest + 45)) until_it has_started 1
     started save
-    helper=$(tail -n 1 helpers | cut -d ' ' -f 3)
+    [[ ${kinds[*]} == save ]] || exit 1
+    helper=${pids[0]} held+=(${pids[0]})
     until_it stands_or_ended
-    until [[ $(lists kept | wc -l) -ge $1 || $SECONDS -ge $end ]]; do
+    until found=$(lists kept | wc -l) && [[ $found -ge $wanted || $SECONDS -ge $end ]]; do
         kill -CONT $helper 2> /dev/null || break
         sleep 0.005
         kill -STOP $helper 2> /dev/null || break
         until_it stands_or_ended
     done
-    if ! is_standing $helper || [[ $(lists kept | wc -l) -lt $1 ]]; then
-        fail "the save didn't come to stand still in the middle of its work, with $(lists kept | wc -l) crates"
+    found=$(lists kept | wc -l)
+    if [[ $found -ge 25 ]]; then
+        kill -CONT $helper 2> /dev/null || true
+        until_it is_idle
+        has_saved 31 || fail "the save ended with only $(lists kept | wc -l) of 31 crates"
+        return 1
+    fi
+    if [[ $found -lt $wanted ]] || ! is_standing $helper; then
+        fail "the save ended, or never stood in the middle of its work: $found crates have files, and $wanted were wanted"
         exit 1
     fi
+}
+# A session that is at fault can leave one behind that stands still.
+end_held() {
+    local it
+    for it in "${held[@]}"; do ! is_standing $it || kill -9 $it 2> /dev/null || true; done
 }
 stands_or_ended() { is_standing $helper || [[ " $(children | xargs) " != *" $helper "* ]]; }
 
 # The last edit was answered by the session itself or by one process that it started. `by` says which.
 by_either() {
-    by='the session'
-    [[ $(kinds) != build* ]] || by='a process'
-    if [[ $by == 'a process' ]]; then began build; else began none; fi
+    look
+    if [[ ${kinds[0]-} == build ]]; then
+        by='a process'
+        counted build
+    else
+        by='the session'
+        counted nothing
+    fi
 }
 
-# What has started since the last time is at most the save that is due.
-only_the_save() {
-    [[ $(kinds) == none || $(kinds) == save ]] || fail "it started '$(kinds)', and only a save may be due"
-    in_time
-}
-
-# Each save since the last time came when one is due. In a session that watches, that is neither sooner than five seconds after
-# the last build nor later than `latest` after its answer. Any other session saves once its input has ended.
+# in_time LINE..: each save among these lines of the record came when one is due. In a session that watches, that is neither
+# sooner than five seconds after the last build nor later than `latest` after its answer. Any other session saves once its input
+# has ended.
 #
 # The first goes by the time of the program, which the session writes before it answers. That time and ours are from the same
 # clock of the system. A file gets it as of the clock's last tick, at most 10 ms before, and a coarse file system rounds it down
@@ -559,8 +586,8 @@ only_the_save() {
 in_time() {
     local wrong built=0
     [[ ! -e with ]] || built=$(stat -c %.3Z with)
-    wrong=$(tail -n +$((starts + 1)) helpers | awk -v built="$built" -v answered="$(< answered)" -v latest=$latest \
-        -v mode="$mode" -v ended="${ended:-0}" '
+    wrong=$(printf %s "$@" | awk -v built="$built" -v answered="$(< answered)" -v latest=$latest -v mode="$mode" \
+        -v ended="${ended:-0}" '
         $2 != "save" { next }
         mode == "--watch" && ($1 - built < 4.98 || $1 - answered > latest) {
             printf " %.3f s after the program and %.3f after the answer", $1 - built, $1 - answered
@@ -623,7 +650,7 @@ first_answer() {
     from_disk 1
     stems > after
     [[ $(written) == 'app up' ]] || fail "it wrote '$(written)' before the first answer"
-    rest=none end
+    rest=nothing end
     all_kept
 
     title='an edit while the session was away'
@@ -637,7 +664,7 @@ first_answer() {
     [[ $(written) == app ]] || fail "it wrote '$(written)' before the first answer"
     taken_over
     at[app.private]=8; rebuilt
-    started none
+    started nothing
     rest=save end
     all_kept
 
@@ -648,7 +675,7 @@ first_answer() {
     built
     started first
     from_disk 2
-    rest=none end
+    rest=nothing end
     check 1 app low mid up
 
     title='a mistake in the first text, and the same answer when the session takes over'
@@ -659,14 +686,12 @@ first_answer() {
     [[ ! -e with ]] || fail 'the mistake left a program'
     taken_over
     stems > before
-    at[mistake]= at[mid.private]=6; rebuilt none
-    until_saved is_another
-    until_it is_idle
-    started save
+    at[mistake]= at[mid.private]=6; rebuilt nothing
+    one_save is_another
     stems > after
     [[ $(written) == mid ]] || fail "it wrote '$(written)', and not mid"
     cp before before_save
-    rest=none end TERM
+    rest=nothing end TERM
     all_kept
     # By now these bodies count as old ones, which `contents` leaves out. Compare those that the session has written, too.
     cp before_save before
@@ -715,7 +740,7 @@ measure_small_build() {
     begin --incremental --disk-cache=off
     built
     number=$(awk '/^VmHWM:/ { print $2 * 1024 + 16777216 }' "/proc/$server/status")
-    rest=none end
+    rest=nothing end
 }
 
 # Cross the 16 MiB margin with an edit of fixed size. A watch rereads a recent file.
@@ -728,7 +753,7 @@ comment_bytes=$((72 << 20))
 # a sum without the last 31 pages of each of 4 processors and each of 3 kinds. So no number of copies may end near the limit.
 # With 72 MiB three copies end at 244 MiB on ARM64 Linux, where the limit is between 240 and 254. In 31 runs the peak was 0.0
 # to 4.0 MiB past it, and once it read 0.2 MiB less. With 96 MiB two copies end at 220 MiB there and three at 316, so each
-# stays at least 20 MiB away from it. On x86-64 the limit is between 129 and 133 MiB, one copy ends at 109 and two at 205.
+# stays at least 20 MiB away from it. On x86-64 the limit is between 129 and 135 MiB, one copy ends at 109 and two at 205.
 handover_bytes=$((96 << 20))
 
 # large_comment [BYTES]: a comment of that size.
@@ -796,7 +821,7 @@ meanwhile() {
     release_build on
     taken_over
     at[app.private]=3; rebuilt
-    started none
+    started nothing
     rest=save end
     all_kept
 
@@ -805,7 +830,7 @@ meanwhile() {
         hold_build
         if [[ -d /proc/self/task ]]; then limit=$(awk '/^VmHWM/ { print $2 * 1400 }' /proc/$server/status); fi
         cp with first
-        rest=none end "$signal"
+        rest=nothing end "$signal"
         release_build stop
         case $signal in
             '') status=0 ;;
@@ -823,7 +848,7 @@ meanwhile() {
     at[app.private]=4; edit
     echo >&"$input"
     [[ $(answer 1) == none ]] || fail 'it answered while there was not enough room'
-    started none
+    started nothing
     release_build on
     built
     # The limit comes from a session that had touched only a part of the executable (see `measure_small_build`). So the build
@@ -833,7 +858,7 @@ meanwhile() {
     if [[ $by == 'a process' ]]; then
         says_once 'this session has reached its limit'
         [[ $(highest) -gt $((limit - (3 << 19))) ]] || fail "it gives up below its limit of $limit, with $(highest) bytes at most"
-        found=none
+        found=nothing
     else
         found=save
     fi
@@ -856,12 +881,12 @@ meanwhile() {
     cmp with first || fail 'a handover without a line changed the program'
     # Also keep the earlier bound on the pages left after subtracting file mappings.
     released_memory "$((limit + (32 << 20)))" || fail 'the warm build did not cross the limit and release its memory'
-    started none
+    started nothing
     mv small.rt low.rt
     at[app.private]=5; rebuilt
     started build
     says_once 'this session has reached its limit'
-    rest=none end
+    rest=nothing end
     [[ $(< with.status) == 0 ]] || fail 'it failed after giving up the warm build'
 }
 
@@ -895,7 +920,7 @@ watched_meanwhile() {
                 title+=', and then one that the session answers'
                 taken_over
                 if [[ -n $mistake ]]; then at[mistake]=; else at[app.private]=$((${at[app.private]} % 5 + 2)); fi
-                rebuilt none
+                rebuilt nothing
             fi
             at[mistake]=
             end TERM
@@ -916,7 +941,7 @@ idle_limit() {
         title="the ordinary wait after a build with $way, above the memory limit"
         begin "$way" --disk-cache=off --session-memory="$number"
         built
-        started none
+        started nothing
         before=$(does with)
         below_limit || fail 'the small build reached the limit before the edit'
         if [[ $way == --watch ]]; then chmod 644 "$again"; fi
@@ -948,14 +973,15 @@ idle_limit() {
         [[ $(answer 0.3) == none ]] || fail 'it answered without a request'
         idle_memory || fail 'the session did not cross the limit and release its memory while idle'
         # So far one may have been for the large edit.
-        starts=$(all_started)
+        look
+        starts=$((starts + ${#kinds[@]}))
         answers_once 0.01
         put low.txt 9
         asked
         started build
         [[ $(does with) != "$before" ]] || fail 'it missed an edit of an included file'
         says_once 'this session has reached its limit'
-        if [[ $way == --watch ]]; then rest=none end TERM; else rest=none end; fi
+        if [[ $way == --watch ]]; then rest=nothing end TERM; else rest=nothing end; fi
     done
 
     # A late reading must not cancel the save that was due after an answer.
@@ -967,8 +993,7 @@ idle_limit() {
         expected='app low mid up'
         if [[ $way == --watch ]]; then
             # The save of the first build comes before the edit. So what is written from then on is from the one in question.
-            until_saved has_saved 4
-            started save
+            one_save has_saved 4
             expected=app
         fi
         stems > before
@@ -985,15 +1010,13 @@ idle_limit() {
         as_new "$found"
         answers_once
         until_it has_said 'this session has reached its limit'
-        if [[ $by == 'a process' ]]; then found=none; else found=save; fi
+        if [[ $by == 'a process' ]]; then found=nothing; else found=save; fi
         echo "$title: $by has answered, and what is due then: $found"
         if [[ $way == --watch ]]; then
-            [[ $found == none ]] || until_saved is_another
-            until_it is_idle
-            started $found
-            rest=none end TERM
+            [[ $found == nothing ]] || one_save is_another
+            rest=nothing end TERM
         else
-            started none
+            started nothing
             rest=$found end
             [[ $(< with.status) == 0 ]] || fail 'the session failed at the end of its input'
         fi
@@ -1010,7 +1033,7 @@ idle_limit() {
     title='a missing include when the session lets go'
     begin --watch --disk-cache=off --session-memory="$number"
     built
-    started none
+    started nothing
     {
         sed 's/"low.txt"/"later.txt"/' low.rt
         large_comment
@@ -1034,7 +1057,7 @@ idle_limit() {
     put top.rs 'pub fn get() -> u8 { 1 }'
     begin --watch --disk-cache=off --session-memory="$number"
     built
-    started none
+    started nothing
     {
         echo 'low::first!(d); pub fn get() -> u8 { d::get() }'
         large_comment
@@ -1197,23 +1220,20 @@ pauses() {
     mark=$(stat -c '%i %Z' with)
     as_new "$found"
     answers_once
-    until_saved has_saved 4
-    started save
+    one_save has_saved 4
     early=$(lists kept | xargs stat -c %.3Z | too_soon)
     [[ -z $early ]] || fail "it writes files $early seconds after a build"
     [[ $(stat -c '%i %Z' with) == "$mark" ]] && cmp with first || fail 'the save has changed the program'
     title='an edit in a session'
     stems > before
     at[mid.private]=6; rebuilt
-    until_saved is_another
-    until_it is_idle
+    one_save is_another
     stems > after
     [[ $(written) == mid ]] || fail "it wrote '$(written)', and not mid"
-    started save
     title='nothing is edited any more'
     sleep 7
-    started none
-    title='a session that was interrupted'; rest=none end INT
+    started nothing
+    title='a session that was interrupted'; rest=nothing end INT
     all_kept
 
     title='a session with a mistake'
@@ -1223,11 +1243,11 @@ pauses() {
     taken_over
     at[mistake]=up; rebuilt
     sleep 7
-    started none
+    started nothing
     title='the mistake is gone'
     at[mistake]= at[up.private]=4; rebuilt
     one_save
-    rest=none end KILL
+    rest=nothing end KILL
     all_kept
 
     title='a session that lines tell when to build'
@@ -1237,14 +1257,14 @@ pauses() {
     started first
     taken_over
     at[low.private]=3; rebuilt
-    started none
+    started nothing
     # A file that was young when the session read it is read again in any case, and after this line none is any more.
     title='an edit of an old file, in a session that lines tell when to build'
     answers_once 4
     echo >&"$input"
     built
     at[low.private]=6; rebuilt
-    started none
+    started nothing
     rest=save end
     [[ $(< with.status) == 0 && $(does with) == "$(does without)" ]] || fail 'its end has changed the program'
     all_kept
@@ -1254,8 +1274,8 @@ pauses() {
     started first
     taken_over
     at[mistake]=low; rebuilt
-    started none
-    rest=none end
+    started nothing
+    rest=nothing end
     [[ $(< with.status) == 1 ]] || fail "it ends with $(< with.status)"
     # With one thread, `side` comes after the mistake.
     title='a mistake that nobody has told the session of'
@@ -1276,8 +1296,8 @@ pauses() {
     built
     at[low.private]=4; rebuilt
     sleep 7
-    started none
-    rest=none end TERM
+    started nothing
+    rest=nothing end TERM
     [[ ! -e kept/.cache ]] || fail 'it wrote something'
 }
 
@@ -1291,19 +1311,17 @@ in_vain() {
     at[mid.more]=$large
     begin --watch --disk-cache=on
     built first
-    until_saved has_saved 5
+    one_save has_saved 5
     sleep 6
-    started save
+    started nothing
     [[ $(saved) == 'low mid up side app' ]] || fail "it has kept '$(saved)'"
     title='the function is gone'
     stems > before
     at[mid.more]=; rebuilt
-    until_saved is_another
-    until_saved has_saved 5
+    one_save has_saved 5
     stems > after
     [[ $(written) == 'app mid up' ]] || fail "it wrote '$(written)' after removing an exported function"
-    started save
-    rest=none end TERM
+    rest=nothing end TERM
     all_kept
     size=$(du -sb $crates | cut -f 1)
     title='a function that only the backend refuses, with one thread'
@@ -1311,9 +1329,9 @@ in_vain() {
     threads=1 at[mid.more]=$large
     begin --watch --disk-cache=on
     built first
-    until_saved has_saved 5
+    one_save has_saved 5
     [[ $(saved) == 'low mid up side app' ]] || fail "it has kept '$(saved)'"
-    rest=save end TERM
+    rest=nothing end TERM
     all_kept
     threads=4 at[mid.more]=
 
@@ -1325,14 +1343,13 @@ in_vain() {
     touch -d tomorrow $big/list
     begin --watch --disk-cache=on
     built first
-    until_saved has_said 'this session keeps no more of it there'
+    one_save has_said 'this session keeps no more of it there'
     [[ $(lists kept | wc -l) -lt 6 ]] || fail 'the cache has room for all of it'
-    started save
     at[low.private]=5; rebuilt
     sleep 7
-    started none
+    started nothing
     says_once "note: the disk cache can't hold all of this program, so this session keeps no more of it there"
-    rest=none end TERM
+    rest=nothing end TERM
     at[order]='low mid up app'
     rm -rf kept/.cache
 }
@@ -1346,23 +1363,22 @@ damaged() {
     started first
     taken_over
     sleep 7
-    started none
+    started nothing
     flip "$(file_of low rti)" $(($(stat -c %s "$(file_of low rti)") / 2))
     sign "$(list_of low)"
     at[mid.private]=7; rebuilt
     one_save
     [[ -z $(list_of low) ]] || fail 'the damaged file still has a list'
     at[mid.private]=8; rebuilt
-    until_saved has_saved 4
-    started save
-    rest=none end TERM
+    one_save has_saved 4
+    rest=nothing end TERM
     all_kept
 }
 
 # A program whose save takes some seconds with one thread, and an edit in the middle of it. It replaces the sources, so it
 # comes last.
 long_program() {
-    local crate it plain during helper before=0 threads=1
+    local crate it plain during helper before=0 threads=1 edits=11 killed
     write_app() {
         echo "#![allow(unproved_code)] fn main() -> u8 { (c39::all(5) % 50) as u8 + ${at[app.private]} }"
     }
@@ -1397,62 +1413,77 @@ long_program() {
         echo $((($(date +%s%N) - start) / 1000000))
         [[ $found == ok ]]
     }
+    next_edit() {
+        edits=$((edits + 1))
+        during=$(timed $edits) || fail "edit $edits fails, or there was another answer before it"
+    }
+    # Has the save that is due stand still in the middle of its work. What it has written by then has to stay from then on. If
+    # it has got past that, there is one more try, with an empty cache.
+    hold_in_the_middle() {
+        answers_once
+        if ! hold_save; then
+            echo "the save was done before this shell could stop it, so there is another one"
+            from_nothing
+            hold_save || { fail 'the save was done twice before this shell could stop it'; exit 1; }
+        fi
+        stems | tee now >> to_stay
+        before=$(wc -l < now)
+    }
+    from_nothing() {
+        rm -rf $crates/*
+        : > to_stay
+        next_edit
+        answers_once
+    }
+    all_stay() {
+        stems > after
+        [[ -z $(comm -23 <(sort -u to_stay) after) ]] || fail 'a later save made a crate again that was written'
+    }
 
     title='an edit during a save'
     rm -rf kept/.cache
     : > held_back
+    : > to_stay
     begin --watch --disk-cache=on
     [[ $(answer) == ok ]] || fail 'it fails'
     began first
     plain=$(timed 11) || fail 'edit 11 fails, or there was another answer before it'
-    for it in 12 13; do
-        answers_once
-        hold_save $((before + 3))
-        stems > before$it
-        before=$(wc -l < before$it)
+    for it in 1 2; do
+        hold_in_the_middle
         # The save stands still in the middle of its work. If the session waited for it, there would be no answer.
-        during=$(timed $it) || fail "edit $it fails, or there was another answer before it"
+        next_edit
         answers_once 0.5
         echo "an edit takes $plain ms, and during a save, which had written $before of 31 crates by then, $during ms"
         is_idle || fail 'the save goes on after the edit'
-        [[ $(stems) == "$(< before$it)" ]] || fail 'the save has written something after the edit'
-        [[ $before -lt 31 ]] || fail 'the save was over before the edit'
+        [[ $(stems) == "$(< now)" ]] || fail 'the save has written something after the edit'
         [[ $during -lt $((plain + 700)) ]] || fail 'the edit waited for the save'
-        started none
+        started nothing
     done
     title='the end of all these saves'
     rm held_back
-    until_saved has_saved 31
-    started save
-    stems > after
-    for it in 12 13; do [[ -z $(comm -23 before$it after) ]] || fail 'a later save made a crate again that was written'; done
+    one_save has_saved 31
+    all_stay
     title='a save that is killed'
-    rm -rf $crates/*
     : > held_back
-    timed 14 > /dev/null || fail 'edit 14 fails, or there was another answer before it'
-    answers_once
-    hold_save 3
-    echo "the save that is killed had written $(lists kept | wc -l) of 31 crates"
-    stems > before14
+    from_nothing
+    hold_in_the_middle
+    echo "the save that is killed had written $before of 31 crates"
     kill -9 $helper
+    killed="note: what keeps this session's crates on the disk ended early, signal: 9 (SIGKILL)"
+    until_it has_said "$killed"
+    # It doesn't try again before the next edit.
     sleep 7
-    started none
-    says_once "note: what keeps this session's crates on the disk ended early, signal: 9 (SIGKILL)"
+    started nothing
+    says_once "$killed"
     title='the save after one that was killed'
     rm held_back
-    timed 15 > /dev/null || fail 'edit 15 fails, or there was another answer before it'
-    answers_once
-    until_saved has_saved 31
-    started save
-    stems > after
-    [[ -z $(comm -23 before14 after) ]] || fail 'the save after a killed one made a crate again that was written'
+    next_edit
+    one_save has_saved 31
+    all_stay
     title='a session that is killed during a save'
-    rm -rf $crates/*
     : > held_back
-    timed 16 > /dev/null || fail 'edit 16 fails, or there was another answer before it'
-    answers_once
-    hold_save 3
-    before=$(lists kept | wc -l)
+    from_nothing
+    hold_in_the_middle
     stop KILL
     kill -CONT $helper
     sleep 1
@@ -1460,10 +1491,10 @@ long_program() {
     # It may be done with one more, and by itself it would be done with all of them.
     during=$(lists kept | wc -l)
     echo "the save whose session is killed had written $before of 31 crates by then, and $during at its end"
-    [[ $before -lt 25 ]] || fail 'the save was over too soon for this case'
     [[ $during -le $((before + 1)) ]] || fail "the save went on without its session, from $before crates to $during"
-    rest=none settle
+    rest=nothing settle
     rm held_back
+    end_held
     title='a new process after that'
     run kept with --disk-cache=on
     run empty without --disk-cache=off
@@ -1741,7 +1772,7 @@ links_again() {
     at[app.private]=$initial
     rebuilt
     [[ -x with ]] || fail 'the program did not come back'
-    started none
+    started nothing
     end
     at[low.more]=$before
 }
@@ -1767,7 +1798,7 @@ said_once() {
         built build
         [[ $(grep -c 'low::deep' with.said) -gt 0 ]] || fail 'there is no note to look for'
         at[low.private]=7; rebuilt build
-        rest=none end TERM
+        rest=nothing end TERM
         says_once 'from nothing, since the disk cache is off'
         [[ ! -e kept/.cache ]] || fail 'it wrote something'
         # It compiles each crate by itself, so it may have more notes than a new process, but each of them once.
@@ -1785,7 +1816,7 @@ said_once() {
     at[order]=alone at[start]=alone
     begin --watch --session-memory=1 --disk-cache=on
     built build
-    rest=none end TERM
+    rest=nothing end TERM
     says_once 'note: this session uses no disk cache, since it has only one crate to compile'
     says_once 'a new process makes each build, from nothing, since it has only one crate to compile'
     at[order]='low mid up app' at[start]=app
@@ -1800,9 +1831,8 @@ said_once() {
     rm -rf kept/.cache
     begin --watch --disk-cache=on --session-memory=$number
     built first
-    until_saved has_saved 4
-    started save
-    at[low.private]=9; rebuilt none
+    one_save has_saved 4
+    at[low.private]=9; rebuilt nothing
     ! grep -q 'has reached its limit' with.said || fail 'what the save needs counts as its own'
     end TERM
 }
@@ -1814,8 +1844,7 @@ of_no_use() {
     title='a session within its limit whose cache has no place'
     begin --watch --disk-cache=on
     built first
-    until_saved has_said 'this session uses no disk cache, since it can'
-    started save
+    one_save has_said 'this session uses no disk cache, since it can'
     at[low.private]=6; rebuilt
     one_save
     says_once 'note: this session uses no disk cache, since it can'
@@ -1886,7 +1915,7 @@ replaced() {
             says_now > /dev/null
             [[ $(answer 1) == none ]] || fail 'it builds again and again'
             started build
-            becomes_itself
+            becomes
             next; rebuilt build
             title='a compiler that nobody may start for a while'
             chmod 644 "$again"
@@ -1896,7 +1925,7 @@ replaced() {
             says_now > /dev/null
             chmod 755 "$again"
             next; rebuilt build
-            rest=none end TERM
+            rest=nothing end TERM
         else
             edit
             [[ $(answer 20) == none ]] || fail 'it goes on with another compiler'
@@ -1918,9 +1947,9 @@ replaced() {
     says_once 'note: this session keeps no more on the disk, since another program is at '
     next; rebuilt
     sleep 7
-    started none
+    started nothing
     says_once 'keeps no more on the disk'
-    rest=none end TERM
+    rest=nothing end TERM
 
     # This one is done with everything, and then waits for as long as `held` is there.
     begin --watch --session-memory=1
@@ -2008,7 +2037,7 @@ END
     : > once
     next; rebuilt
     started build build
-    rest=none end TERM
+    rest=nothing end TERM
 
     # Linux can start a file that has no name any more, but only as long as somebody has it open.
     if [[ -d /proc/self/fd ]]; then
@@ -2020,7 +2049,7 @@ END
         plain=yes begin --watch --session-memory=1
         [[ $(answer) == failed ]] || fail 'it says nothing of a process that never began'
         says_once "error: the compiler can't start itself again"
-        rest=none end
+        rest=nothing end
         [[ $(< with.status) == 1 ]] || fail "it ends with $(< with.status)"
         exec 9<&-
         rattle=$first
@@ -2137,7 +2166,7 @@ many_files() {
         begin $way --session-memory=1
         built build
         at[low.private]=$((${#way} % 5 + 2)); rebuilt build
-        rest=none end TERM
+        rest=nothing end TERM
     done
     at[low.more]=
     rm ${long}_*
