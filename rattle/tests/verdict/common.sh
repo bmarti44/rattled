@@ -30,16 +30,27 @@ of_target() { sed -nE "s/^$1: ?//p" "$about"; }
 # what FAULT says, in the folder of the program's outputs.
 cache=$work/cache
 startup=
+modules=
 if [[ ${part:-all} != all ]]; then
   # Each server lives for only a few commands. Have HotSpot use its quick compiler for them.
   startup=--host_jvm_args=-XX:TieredStopAtLevel=1
   cache=$verdict_cache
+  if [[ $cache == "$VERDICT_TEST_CACHE/ours" && -d $VERDICT_TEST_CACHE/modules ]]; then
+    modules=$VERDICT_TEST_CACHE/modules
+  fi
 fi
 cat > "$work/bin/bazelisk" << END
 #!/bin/bash
 set -euo pipefail
 built=\${*: -1}
 [[ " \$* " != *" build "* ]] || set -- "\$@" --disk_cache="$cache"
+# Only the final in-tree build sees the independently compared archives. The input
+# key and the check with both kernels in verdict.sh remain the same.
+if [[ -n "$modules" && " \$* " == *" --output_groups=+verdict "* ]]; then
+  ln -s "$modules" build/run-steps
+  set -- "\$@" --define=checked=run --define=shared=//library/core:core,//library/std:std --define=verdict_modules=yes
+  [[ ! -e "$modules/../timed" ]] || set -- "\$@" --define=proof_times=on
+fi
 "$(command -v bazelisk)" $startup "\$@"
 if [ -n "\${FAULT:-}" ] && [[ " \$* " == *" --output_groups=+verdict "* ]]; then
   built=\${built#//}

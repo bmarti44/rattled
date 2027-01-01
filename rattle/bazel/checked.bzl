@@ -89,6 +89,14 @@ def actions_for(ctx, extension = None):
     mode = ctx.var.get("checked", "off")
     if mode not in ["off", "note", "record", "take", "keep", "share", "targets", "compiler", "compiler+share", "run"]:
         fail("--define checked has to be off, note, record, take, keep, share, targets, compiler, compiler+share or run")
+    # Only in the two verdict tests' private checkout. Their archives also contain
+    # the complete cache. All other steps (including typing) keep running normally.
+    modules = mode == "run" and ctx.var.get("verdict_modules") == "yes"
+    if modules:
+        if "begun" in ctx.var or "unfiled" in ctx.var:
+            fail("verdict_modules needs its own checkout with no receipts or unfiled steps")
+        if extension not in ["theorem", "contracts"] or ctx.label.package not in ["library/core", "library/std"]:
+            return ctx.actions
     has_key = _has_key(ctx, mode, extension)
     is_ours = ctx.label.repo_name == Label("//:checked").repo_name
     receipt = ["--begun", ctx.var["begun"]] if "begun" in ctx.var and mode != "take" else []
@@ -99,7 +107,7 @@ def actions_for(ctx, extension = None):
     def run_shell(command, tools, arguments, inputs, outputs, progress_message, **kwargs):
         # Other proof steps use the outputs alone. Tests of the individual .oantt files
         # need a fresh build or `record` (NEED_MODULES in tools/ci/tests.py).
-        results = _as_file(ctx, [file for file in outputs if file.extension != "cache"], expand_directories = False)
+        results = _as_file(ctx, [file for file in outputs if modules or file.extension != "cache"], expand_directories = False)
         if not has_key:
             words = receipt + ["--no-key", ctx.bin_dir.path, ctx.label.repo_name, "", "", results, "", command, "", ""]
             # Of an output that came from a cache there would be no receipt.
@@ -137,7 +145,9 @@ def actions_for(ctx, extension = None):
             record = ctx.actions.declare_directory(outputs[0].basename + suffix)
             words, outputs = words + [record.path], outputs + [record]
             kwargs["progress_message"] = progress_message
-            kwargs["execution_requirements"] = kwargs["execution_requirements"] | {"no-cache": ""}
+            # Keep the verdict tests' per-invocation disk cache. Every archive is a declared input.
+            if not modules:
+                kwargs["execution_requirements"] = kwargs["execution_requirements"] | {"no-cache": ""}
 
         ctx.actions.run_shell(
             command = 'exec bash %s "$@"' % ctx.file._checked_script.path,

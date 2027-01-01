@@ -30,6 +30,7 @@ import fixed_compiler
 import kept_proofs
 import proof_costs
 import sandboxes
+import verdict_modules
 from measure import TIMES
 
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
@@ -636,6 +637,11 @@ def main(part, parts, *words):
         if cache:
             Path(cache, "first").mkdir()
             Path(cache, "ours").mkdir()
+            if source := os.environ.get("VERDICT_TEST_MODULES"):
+                run = [os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]]
+                verdict_modules.install(Path(source), Path(cache), run)
+                if kept_proofs.timed():
+                    Path(cache, "timed").touch()
             command.append(f"--test_env=VERDICT_TEST_CACHE={cache}")
         ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
