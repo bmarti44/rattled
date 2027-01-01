@@ -1065,6 +1065,7 @@ class Wiring(Case):
 
 class Compare(Case):
     """Parts 1 and 2 of four make the crate before their tests, and parts 3 and 4 take it. Each makes a small step without a key.
+    Parts 1 and 2 also make the base logic and the contracts through std, which test_layers.py is about.
 
     test_receipts.py has what holds for the jobs of every kind: which files have to be equal, and what a report must have.
     """
@@ -1076,9 +1077,12 @@ class Compare(Case):
         self.reports = {part: [made if part < 3 else taken] for part in (1, 2, 3, 4)}
         self.more = {}
 
+    def layers(self, part):
+        return [row("made", step, KEY, early=True) for step in sorted(shares.LAYERS)] if part < 3 else []
+
     def write(self, folder):
         for part, steps in self.reports.items():
-            say(Path(folder, f"steps-{part}.json"), part, self.small, *steps, **self.more.get(part, {}))
+            say(Path(folder, f"steps-{part}.json"), part, self.small, *steps, *self.layers(part), **self.more.get(part, {}))
         Path(folder, "results-1-of-4.json").write_text("{}")
 
     def compare(self):
@@ -1096,7 +1100,8 @@ class Compare(Case):
     def test_equal_copies_pass(self):
         self.compare()
         self.assertIn("1 steps were taken 2 times. Two parts or more made each from scratch", self.said.getvalue())
-        self.assertIn("2 files of proof steps were made by two parts or more", self.said.getvalue())
+        # The crate, the small step, the logic, and four files of each of the seven contracts.
+        self.assertIn(f"{3 + 4 * 7} files of proof steps were made by two parts or more", self.said.getvalue())
 
     def test_a_run_that_shared_nothing_says_so(self):
         self.compare()
@@ -1179,7 +1184,7 @@ class Compare(Case):
         with tempfile.TemporaryDirectory() as folder:
             self.write(folder)
             for part, steps in self.reports.items():
-                say(Path(folder, f"steps-{part}.json"), part, *steps)
+                say(Path(folder, f"steps-{part}.json"), part, *steps, *self.layers(part))
             with self.assertRaisesRegex(ValueError, "no two parts made the same file"):
                 shares.compare(folder)
 
