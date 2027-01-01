@@ -533,8 +533,17 @@ if [ "$(uname -s)" = Darwin ]; then
   : > forked
   echo kept > forked/..namedfork/rsrc
   refuses "forked is there and isn't a program" rattle-run --unproved --output forked includes.rs
+  # Such a path can be too long for a look at the fork, though not for the file.
+  refuses "forked is there and isn't a program" rattle-run --unproved --output "$(printf './%.0s' {1..505})forked" includes.rs
   [ "$(cat forked/..namedfork/rsrc)" = kept ] || fails "forked: its second fork is gone"
-  rm forked
+  rm -f forked
+  # Nobody can look at this one, so it must not pass for none.
+  echo kept > hidden
+  /bin/chmod +a 'everyone deny readattr' hidden
+  refuses "hidden is there and isn't a program" rattle-run --unproved --output hidden includes.rs
+  /bin/chmod -N hidden || true
+  [ "$(cat hidden)" = kept ] || fails "hidden: a file that can't be looked at is gone"
+  rm -f hidden
 fi
 # A link goes, and what it leads to stays.
 ln -s notes.txt lead
@@ -550,7 +559,9 @@ rm ./- lead also_other
 # name. Some file systems have no links.
 mkdir swaps
 printf '#!/bin/bash\n[ ! -e swap ] || mv swap raced\n[ ! -e no-links ] || exit 1\nexec %q "$@"\n' "$(command -v link)" > swaps/link
-chmod +x swaps/link
+# The same right after a look inside what lies there. The first look finds nothing there, or a program to remove.
+printf '#!/bin/bash\n%q "$@"\n[ ! -e late ] || mv late raced\n' "$(command -v head)" > swaps/head
+chmod +x swaps/{link,head}
 swapped() { env PATH="$PWD/swaps:$PATH" rattle-run --unproved --output raced includes.rs; }
 for it in links no-links; do
   : > "$it"
@@ -562,8 +573,18 @@ for it in links no-links; do
   echo mine > swap
   refuses "something else has come to lie at raced, so it stays" swapped
   if [ -e swap ] || [ "$(cat raced)" != mine ]; then fails "raced, $it: it wrote over what came during the build"; fi
+  rm raced
+  cp copy swap
+  echo mine > late
+  refuses "something else has come to lie at raced, so it stays" swapped
+  if [ -e late ] || [ "$(cat raced)" != mine ]; then fails "raced, $it: it wrote over what came after its last look"; fi
   rm "$it" raced
 done
+cp copy raced
+echo mine > late
+refuses "raced is there and isn't a program" swapped
+if [ -e late ] || [ "$(cat raced)" != mine ]; then fails "raced: it removed what came after its first look"; fi
+rm raced
 if compgen -G '.rattle-run.*'; then fails "a file that came meanwhile left a claim"; fi
 ln -s "$PWD/release/build/release/library" installed
 for it in release/rattle-run release/build/rattle release/build/release/new release/build/release/library/new installed/new; do

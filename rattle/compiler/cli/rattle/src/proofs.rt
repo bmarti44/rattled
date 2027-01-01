@@ -59,7 +59,7 @@ pub fn logic(arguments: &Arguments<'_>) -> Result<(), String>
 {
     let ((known, files), list) = (known_logic_of(arguments)?, list_in(arguments.output));
     begin_logic(&known, arguments.output)?;
-    if let Some(old) = Own::at(&list) {
+    if let Some(old) = Own::at(&list)? {
         old.take_away()?;
     }
     let prover = Prover::new(
@@ -76,8 +76,13 @@ pub fn logic(arguments: &Arguments<'_>) -> Result<(), String>
 #[unconfined]
 fn begin_logic(known: &KnownLogic, folder: &str) -> Result<(), String> {
     let begun = format!("{folder}/begun");
-    let old = Own::at(&begun);
-    let is_used = std::fs::read_dir(folder).is_ok_and(|mut it| it.next().is_some());
+    let old = Own::at(&begun)?;
+    let entry = match std::fs::read_dir(folder) {
+        Ok(mut entries) => entries.next().transpose(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    };
+    let is_used = entry.map_err(|error| disk::cannot("read", folder, &error))?.is_some();
     if is_used && !matches!(disk::read(&begun), Ok(list) if known.adds_to(&list)) {
         return Err(format!("error: {folder} was made from other files; empty it"));
     }
@@ -691,7 +696,7 @@ fn steps() -> (Result<(), String>, Vec<Own>)
         };
         // antt has just given this theorem its name.
         let made = match Own::at(&output) {
-            Some(it) if outcome.is_ok() && writes_output => vec![it],
+            Ok(Some(it)) if outcome.is_ok() && writes_output => vec![it],
             _ => Vec::new(),
         };
         if let Err(error) = waiting::answer(&outcome, "") {

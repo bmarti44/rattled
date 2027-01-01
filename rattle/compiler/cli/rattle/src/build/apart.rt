@@ -189,11 +189,11 @@ impl Session {
     }
 
     /// A helper can have lost the race to publish, or its program can have been replaced since.
-    /// Never let a retry or the in-memory build undo that refusal on its own.
+    /// Never let a retry or the in-memory build undo that refusal on its own. If it can't tell, that is a no.
     #[never_panics]
     #[unconfined]
     pub fn may_take_over(&self, path: &str) -> bool {
-        self.published.as_ref().is_some_and(|it| it.is_there()) || Own::at(path).is_none()
+        self.published.as_ref().is_some_and(|it| matches!(it.is_there(), Ok(true))) || matches!(Own::at(path), Ok(None))
     }
 
     /// Nobody needs an answer about a text that is gone, and an error is one too. So this builds until there is one about

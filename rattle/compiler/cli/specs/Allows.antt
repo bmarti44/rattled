@@ -145,6 +145,7 @@ allowances = [
   ("disk::is_file", calls_named [ "newfstatat", "statx" ]),
   ("disk::is_same_file", calls_named [ "newfstatat", "statx" ]),
   ("disk::is_special", calls_named [ "newfstatat", "statx" ]),
+  ("disk::look", calls_named [ "newfstatat", "statx" ]),
   ("disk::object_in", unrestricted),
   ("disk::read_object", unrestricted),
   ("disk::read_run", calls_named [ "pread64" ]),
