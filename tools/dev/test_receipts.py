@@ -378,7 +378,7 @@ class Compare(Case):
             ("k8-opt", "k8-fastbuild"),
             (1, 2),
             (True, False),
-            ("nothing", "", ".records", "archive"),
+            ("nothing", "", ".below", ".layouts", ".records", "archive"),
         ):
             ended = [what != "began" for what in whats]
             if any(what in ("taken", "offered") and not key for what, key in zip(whats, keys)):
@@ -426,6 +426,36 @@ class Compare(Case):
         self.say(2, row("made", STEP), small=False)
         self.say(3, row("made", STEP, OTHER), small=False)
         self.assertEqual(self.compare(), (set(), []))
+
+    def test_only_who_made_a_file_counts_as_its_maker(self):
+        """Each of these jobs made or took the step. With a key and without one are two questions here."""
+        keyed, plain = (STEP, KEY), (self.made.place(), "")
+        for executions, expected in (
+            ((("made", KEY), ("made", KEY), ("taken", KEY)), {keyed}),
+            ((("made", KEY), ("taken", KEY), ("taken", KEY)), set()),
+            ((("made", KEY), ("made", ""), ("taken", KEY)), set()),
+            ((("made", ""), ("made", ""), ("taken", KEY)), {plain}),
+            ((("made", KEY), ("made", OTHER), ("made", "")), set()),
+            ((("made", KEY), ("made", KEY), ("made", ""), ("made", "")), {keyed, plain}),
+        ):
+            with self.subTest(executions=executions):
+                for part, (what, key) in enumerate(executions, start=1):
+                    self.say(part, row(what, STEP, key), row("made", f"library/{part}/{part}.theorem"), small=False)
+                self.assertEqual(self.compare(), (expected, []))
+                for file in Path(".").glob("steps-*.json"):
+                    file.unlink()
+
+    def test_the_third_execution_of_a_step_is_compared_too(self):
+        """Whichever of them differs or didn't end, and also if one job had all three."""
+        odd = (row("made", STEP, KEY, b"other"), row("taken", STEP, KEY, b"other"), row("began", STEP, KEY))
+        same = (row("made", STEP, KEY), row("taken", STEP, KEY))
+        for third, where, alone in itertools.product(odd, range(3), (False, True)):
+            with self.subTest(third=third.what, where=where, alone=alone):
+                its = [*same[:where], third, *same[where:]]
+                for part in (1, 2, 3):
+                    self.say(part, *(its if alone else [its[part - 1]]), small=False, whole=third.what != "began")
+                other = "(another file|and didn't end it, but part [123] (made|took) it)"
+                self.differ(f"part [123] (made|took|began) {STEP}.* {other} with the same key {KEY}")
 
     def test_different_archives_with_one_key(self):
         same, later = f"another file with the same key {KEY}", "from an earlier run"

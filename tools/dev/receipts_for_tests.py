@@ -20,8 +20,8 @@ def sha(data):
 
 
 def paths(name):
-    """All that a step of this kind leaves."""
-    return [name, *(name + more for more in receipts.MORE if name.endswith(".contracts"))]
+    """All that a step of this kind leaves, as the rule has it. receipts.py has a list of its own."""
+    return [name, *(name + more for more in (".below", ".layouts", ".records") if name.endswith(".contracts"))]
 
 
 def row(what, name, key="", data=b"proof", *, files=None, configuration="k8-opt", early=False):
