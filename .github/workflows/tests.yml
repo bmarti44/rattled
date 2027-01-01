@@ -216,7 +216,6 @@ jobs:
       built_with: ${{ steps.build.outputs.built_with }}
       library: ${{ steps.shared.outputs.library }}
       sharing: ${{ steps.sharing.outputs.sharing }}
-      twins: ${{ steps.twins.outputs.twins }}
       attempt: ${{ steps.build.outputs.attempt }} # of this job. If only others are started again, it stays as it is
     steps:
       - name: Get the commit
@@ -273,13 +272,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/shares.py allowed
-
-      # In such a run one step also gives a test program and its variants their verdict. twins.py compares some of these with
-      # separate steps, or all if the branch changed what says which executable goes where.
-      - name: Say how many shared verdict steps the test jobs compare
-        id: twins
-        if: ${{ steps.sharing.outputs.sharing }}
-        run: python3 tools/ci/twins.py size
 
       - name: Look for library proofs from a full run of a commit in main
         id: shared
@@ -684,14 +676,11 @@ jobs:
           retention-days: 2
           if-no-files-found: error
 
-      # No contract says which executable a shared step wrote where, so this makes some or all again with a step for each. The
-      # parts on GitHub's machines share these steps when they share proofs. Else each executable had a step of its own.
+      # No contract says which executable a shared step wrote where, so this makes them all again with a step for each. The
+      # parts on GitHub's machines share no such step.
       - name: Compare shared verdict steps with separate ones
-        if: ${{ inputs.machine || env.SHARING }}
-        env:
-          HOW_MANY: ${{ !inputs.machine && needs.compiler.outputs.twins || 'all' }}
-          PART: ${{ matrix.part }}
-        run: tools/ci/measure.py "twins-$PART" tools/ci/twins.py "$HOW_MANY"
+        if: ${{ inputs.machine }}
+        run: tools/ci/measure.py twins tools/ci/twins.py all
 
   # Up to the empty line, tools/ci/antt-gate compares this job with main's.
   antt:
