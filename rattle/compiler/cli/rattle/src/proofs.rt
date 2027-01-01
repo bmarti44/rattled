@@ -28,6 +28,7 @@ use crate::inputs::{Inputs, StoredInputs, hash_of_read};
 use crate::sources::Sources;
 use antt::{Interface, StoredInterface};
 use base::{IdVec, Name};
+use cli::apart::FileStamp;
 use cli::arguments::{Arguments, name_and_path};
 use cli::header::{self, Kind};
 use cli::outputs::Own;
@@ -697,16 +698,16 @@ fn steps() -> (Result<(), String>, Vec<Own>)
         if let Err(error) = room {
             return (Err(error), Vec::new());
         }
-        let outcome = match antt::last_step() {
-            antt::Stepped::Ran(outcome) => outcome,
+        // The theorem is ours only as the file that antt named, and not as what lies there now.
+        let (outcome, made) = match antt::last_step() {
+            antt::Stepped::Ran(Ok(file)) => match FileStamp::read(&file) {
+                Some(it) => (Ok(()), vec![Own::new(&output, it)]),
+                None => (Ok(()), Vec::new()),
+            },
+            antt::Stepped::Ran(Err(why)) => (Err(why), Vec::new()),
             antt::Stepped::Lost(why) => {
                 return (Err(format!("error: `--holds-library` ends here, and gives no further answer: {why}")), Vec::new());
             }
-        };
-        // antt has just given this theorem its name.
-        let made = match Own::at(&output) {
-            Ok(Some(it)) if outcome.is_ok() && writes_output => vec![it],
-            _ => Vec::new(),
         };
         if let Err(error) = waiting::answer(&outcome, "") {
             return (Err(format!("error: can't use a standard stream: {error}")), made);
