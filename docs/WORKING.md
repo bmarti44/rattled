@@ -2,6 +2,8 @@
 
 [AGENTS.md](../AGENTS.md) is the short version. The parts that don't exist yet say which phase of [the roadmap](../ROADMAP.md) brings them, or are listed there under "Now".
 
+Tasks, changes and their reviews are on Landing Right. [Its page](LANDING_RIGHT.md) says what is there and what stays on GitHub.
+
 ## Checking work against the intent
 
 - **Everything goes through it before work starts:** issues, pull requests, tasks, agents' own ideas and review findings. If the owner asks for something that doesn't fit, say so and let them decide.

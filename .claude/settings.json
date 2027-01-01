@@ -1,5 +1,48 @@
 {
   "env": {
     "CLAUDE_CODE_SHELL": "/bin/bash"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v ldr >/dev/null; then ldr hook session-start --agent claude; fi"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v ldr >/dev/null; then ldr hook prompt --agent claude; fi"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v ldr >/dev/null; then ldr hook post-tool --agent claude; fi"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v ldr >/dev/null; then ldr hook stop --agent claude; fi"
+          }
+        ]
+      }
+    ]
   }
 }
