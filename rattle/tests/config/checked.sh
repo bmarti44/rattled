@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step that takes its outputs or makes them.
+# Changed by the Rattled project: a step that takes its outputs or makes them, and one that leaves no module files.
 
 # Runs checked.sh on a made-up step, whose output is a folder of two files.
 set -euo pipefail
@@ -263,18 +263,19 @@ key=$(basename "$entry" .tar)
 hash() { sha256sum | cut -d ' ' -f 1; }
 out=$(printf '%s  ./%s\n' "$(echo a | hash)" a "$(echo b | hash)" b | hash)
 
-# left KEY ARCHIVE WHAT..: there are these receipts of one step, and no other.
+# left KEY ARCHIVE WHAT..: there are these receipts of one step, and no other. MODULES is what it says of its module files.
 left() {
-  local what archive output number='' file expected=("${@:3}") files=(receipts/*)
+  local what archive output files_left number='' file expected=("${@:3}") files=(receipts/*)
   [ ${#files[@]} = ${#expected[@]} ] || { echo "expected ${expected[*]}, got ${files[*]}"; exit 1; }
   for what in "${expected[@]}"; do
     file=$(echo receipts/*."$what")
     [[ $file =~ ^receipts/([[:alnum:]]{8})\.$what$ ]] || { echo "expected a receipt .$what, got ${files[*]}"; exit 1; }
     [ "${number:=${BASH_REMATCH[1]}}" = "${BASH_REMATCH[1]}" ] || { echo "two numbers: ${files[*]}"; exit 1; }
-    archive=- output=-
+    archive=- output=- files_left=-
+    [ "$what" != made ] || files_left=${modules:--}
     [ "$what" = began ] || [ "$2" = - ] || archive=$(hash < "$2")
     [ "$what" = began ] || output=$out
-    diff <(printf '%s\n' bin out "$1" "$archive" "$output  out") "$file" || { echo "a wrong receipt .$what"; exit 1; }
+    diff <(printf '%s\n' bin out "$1" "$archive" "$files_left" "$output  out") "$file" || { echo "a wrong receipt .$what"; exit 1; }
   done
   rm receipts/*
 }
@@ -297,6 +298,29 @@ for ends in false 'kill -9 $$' 'kill -9 $PPID' "$two_files; ln -s .. bin/out/c" 
   [ -z "$(ls made)" ]
   left "$key" - began
 done
+
+# A step says whether it left module files. With --unfiled its command gets a word more, under the same key.
+own='bash command "$@"'
+fresh="$two_files; rm -rf bin/out.cache; mkdir -p bin/out.cache/long; cd bin/out.cache"
+told="$fresh; "'if [ "${2-}" = --no-module-files ]; then touch no-module-files; else touch long/A.oantt; fi'
+run record "$told" step
+entry=$(echo checked/*)
+key=$(basename "$entry" .tar)
+modules=filed left "$key" "$entry" began made
+begun+=(--unfiled)
+run record "$told" step
+[ "$(echo checked/*)" = "$entry" ] || { echo '--unfiled changes the key'; exit 1; }
+modules=unfiled left "$key" "$entry" began made
+# What it takes came without these files.
+run keep false step
+left "$key" "$entry" taken
+# Its folder has to say that it has none, and has to have none.
+for leaves in : 'touch A.oantt' 'touch A.oantt no-module-files' 'touch long/A.oantt no-module-files'; do
+  refuses 'module files' record "$fresh; $leaves" step
+  left "$key" - began
+done
+begun=(--begun receipts) own='bash command'
+rm -r checked/* bin/out.cache
 
 # A step without a key leaves receipts too. Nobody can take it, so it needs no list of its inputs and packs nothing.
 keyless() {
@@ -323,7 +347,7 @@ printf '%s\n' bin/external/other/out bin/external/other/one > outputs
 mkdir -p bin/external/other
 echo 'cd bin/external/other; mkdir out; echo a > out/a; echo b > out/b; echo one > one' > command
 bash "$script" "${begun[@]}" --no-key bin other "" "" outputs "" "$own" "" ""
-diff <(printf '%s\n' bin out - - "$out  out" "$(echo one | hash)  one") receipts/*.made
+diff <(printf '%s\n' bin out - - - "$out  out" "$(echo one | hash)  one") receipts/*.made
 rm receipts/*
 echo bin/out > outputs
 
