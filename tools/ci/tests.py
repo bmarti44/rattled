@@ -27,6 +27,7 @@ from itertools import groupby
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import balance
 import fixed_compiler
 import kept_proofs
 import pace
@@ -180,8 +181,13 @@ def compilers_below(labels):
     return query(f"set({' '.join(COMPILERS)}) intersect deps(set({' '.join(labels)}))")
 
 
+def through():
+    """Follow a test's inputs even when it uses a program through an alias or a group of files."""
+    return (json.loads(line)["rule"] for line in query("kind('^(filegroup|alias) ', //...)", "--output=streamed_jsonproto"))
+
+
 def groups(labels, needed, parts, sharing):
-    """The labels of each part of a full run, where `needed` has those that need each whole compiler. No folder is divided.
+    """The labels of each part of a full run, where `needed` has those that need each whole compiler.
 
     If the parts don't share proofs, one that proves a whole compiler gets nothing else. In run 52768169404 part 2 filled 73 GB
     that way, and in run 52930074350, with more folders, all 82 GB of its machine.
@@ -211,6 +217,14 @@ def groups(labels, needed, parts, sharing):
     prices = {name: costs.get(name, OTHERS) for name in folders}
     places = distribute(prices, load.copy(), dict.fromkeys(load, 1))
     times = pace.times(parts) if sharing else {}
+    if parts == 17 and isinstance(labels, dict) and all(labels.values()):
+        initial = finish(found, places, folders)
+        ordinary = {p: value for p, value in times.items() if p not in VARIANTS_PARTS}
+        if len(ordinary) >= 2 and any(balance.machine(value)[0] for value in ordinary.values()):
+            pinned = {label for label in labels if label.startswith(f"{LONELY}:large_code")}
+            return balance.divide(labels, initial, ordinary, pinned.union(*needed.values()), through())
+        return initial
+    times = {p: rate for p, value in times.items() if (rate := balance.machine(value)[0])}
     active = times.keys() - set(VARIANTS_PARTS)
     if len(active) >= 2:
         # Keep the four library jobs exactly as they are. They take nothing from the other parts. Move only ordinary
@@ -230,6 +244,10 @@ def groups(labels, needed, parts, sharing):
         saved = sum(price * (times[places[name]] - times[proposed[name]]) for name, price in moving.items()) / 100
         if saved > 4 * 4 * (parts + 1):
             places.update(proposed)
+    return finish(found, places, folders)
+
+
+def finish(found, places, folders):
     for name, part in places.items():
         found[part - 1] += folders[name]
     for part in VARIANTS_PARTS:
@@ -306,8 +324,8 @@ def part_of(weights, alone, part, parts):
 
 def labels_of(part, parts):
     """What this part of a full run builds and tests if the parts share proofs."""
-    labels = all_targets([]).keys()
-    return group_of(labels, users(labels), part, parts, sharing=True)
+    rules = all_targets([])
+    return group_of(rules, users(rules.keys()), part, parts, sharing=True)
 
 
 def variants_of(part):
@@ -484,8 +502,8 @@ def gathered(folder):
 
 def planned(parts, *options):
     """One job lists this, and runs none of it. It asks Bazel for the targets and works out the parts itself."""
-    labels, parts = all_targets([]).keys(), int(parts)
-    found = groups(labels, users(labels) if parts > 1 else {}, parts, SHARING in options)
+    labels, parts = all_targets([]), int(parts)
+    found = groups(labels, users(labels.keys()) if parts > 1 else {}, parts, SHARING in options)
     Path(f"targets-of-{parts}.json").write_text(json.dumps({"targets": sorted(labels), "parts": found}, indent=0), encoding="utf-8")
     print(f"{len(labels)} targets, and {sum(map(len, found))} results to come from {parts} parts")
 
@@ -632,7 +650,7 @@ def main(part, parts, *words):
         return f"error: {min(gone)} is no target any more\n  Correct COMPILERS, LONG or NEED_MODULES in tools/ci/tests.py"
     is_whole = not named and parts in (1, "1")
     needed = {} if named or is_whole else users(rules.keys())  # these queries go over all targets
-    chosen = rules if named else group_of(rules.keys(), needed, int(part), int(parts), mode == SHARING)
+    chosen = rules if named else group_of(rules, needed, int(part), int(parts), mode == SHARING)
     variants = "" if named or is_whole else variants_of(int(part))
     if variants:
         options.append(f"--test_env=VARIANTS={variants}")

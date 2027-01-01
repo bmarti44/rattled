@@ -1,0 +1,122 @@
+"""Give ready machines work in whole programs after their shares of the proofs."""
+
+import json
+from collections import defaultdict
+from pathlib import Path
+
+import pace
+
+# Median estimates on a 9V74 from runs 53146121848, 53114260998, 53097867180 and 52993165883.
+# The cost of a stem includes its builds and tests. Use the middle cost of its rule class below 40 processor
+# seconds. The fixed amount per part includes its proof, waiting and work without a matching stem, expressed
+# in processor seconds at 3.4 busy processors. A price never adds or removes a target.
+PRICES = Path(__file__).with_name("programs.json")
+BEFORE_PROOFS = "//tests/before_proofs:before_proofs"
+
+
+def stem(label, rules):
+    folder, name = label.split(":", 1)
+    base = folder + ":" + name.removesuffix("_test").partition(".")[0]
+    return base if base in rules else label
+
+
+def families(rules, through=()):
+    """The program, its other builds and every target that uses it. A test can join two programs."""
+    children = defaultdict(list)
+    links = defaultdict(set)
+    programs = set()
+    # File groups, aliases and output files connect targets but have no result of their own.
+    for rule in through:
+        for dep in rule.get("ruleInput", ()):
+            children[dep].append(rule["name"])
+    for label, rule in rules.items():
+        for output in rule.get("ruleOutput", ()):
+            children[label].append(output)
+        base = stem(label, rules)
+        links[label].add(base)
+        links[base].add(label)
+        # Bazel follows both branches of select. BEFORE_PROOFS is the optional compiler, never the program being tested.
+        if label != BEFORE_PROOFS and rule["ruleClass"].endswith(("binary", "join")):
+            programs.add(label)
+        for dep in rule.get("ruleInput", ()):
+            children[dep].append(label)
+    todo = list(programs)
+    while todo:
+        program = todo.pop()
+        for child in children[program]:
+            links[child].add(program)
+            links[program].add(child)
+            if child not in programs:
+                programs.add(child)
+                todo.append(child)
+    seen = set()
+    for label in sorted(rules):
+        if label in seen:
+            continue
+        group = {label}
+        todo = [label]
+        while todo:
+            new = links[todo.pop()] - group
+            todo.extend(new)
+            group.update(new)
+        seen.update(group)
+        yield sorted(name for name in group if name in rules)
+
+
+def machine(value):
+    time, _, delay = str(value).partition("+")
+    return int(time), int(delay or 0)
+
+
+def divide(rules, initial, readings, pinned, through=()):
+    """Use the cheapest predicted finish for each group, longest first. A queued machine gets at most its old load."""
+    prices = json.loads(PRICES.read_text(encoding="utf-8"))
+    owners = {label: p for p, labels in enumerate(initial, 1) for label in labels}
+    speed, delay = {}, {}
+    for p, value in readings.items():
+        speed[p], delay[p] = machine(value)
+    # A waiting machine may be as slow as a 7763. Budget as if it could be as fast as a 9V45 when removing work.
+    duration = {p: speed[p] or max(pace.MODELS.values()) for p in speed}
+    # Processor seconds times relative time. Allow 3.4 busy processors per machine.
+    load = {p: prices["fixed"][p - 1] * duration[p] + 340 * delay[p] for p in speed}
+    left = dict.fromkeys(speed, 0)
+    moves, chosen = {}, {}
+    for group in families(rules, through):
+        bases = {stem(label, rules) for label in group}
+        costs = {name: prices["units"].get(name, prices["classes"].get(rules[name]["ruleClass"], 0)) for name in bases}
+        fixed = {owners[label] for label in group if label in pinned}
+        if any(owners[label] not in load for label in group) or len(fixed) > 1:
+            for name, cost in costs.items():
+                p = owners[name]
+                if p in load:
+                    load[p] += cost * duration[p]
+            continue
+        cost = sum(costs.values())
+        for name, weight in costs.items():
+            left[owners[name]] += weight
+        if fixed or not cost:
+            dest = next(iter(fixed), owners[group[0]])
+            load[dest] += cost * duration[dest]
+            left[dest] -= cost
+            chosen.update(dict.fromkeys(group, dest))
+        else:
+            moves[tuple(group)] = cost
+    # left tracks how much of the original cost has yet to be reassigned, including the work that stays put.
+    if any(left[p] < 0 for p in left if not speed[p]):
+        return initial
+    for group in sorted(moves, key=lambda group: (-moves[group], group)):
+        old, cost = owners[group[0]], moves[group]
+        possible = (p for p in load if speed[p] or left[p] >= cost)
+        dest = min(possible, key=lambda p: (load[p] + cost * duration[p], p != old, p))
+        left[dest] -= cost
+        load[dest] += cost * duration[dest]
+        chosen.update(dict.fromkeys(group, dest))
+    # Charge four seconds per job of observing and reading the plan at four processors.
+    saved = sum(amount * (speed[p] or min(pace.MODELS.values())) for p, amount in left.items())
+    if saved <= 100 * 4 * 4 * (len(initial) + 1):
+        return initial
+    result = [[] for _ in initial]
+    for i, labels in enumerate(initial, 1):
+        for label in labels:
+            result[chosen.get(label, i) - 1].append(label)
+    return result
