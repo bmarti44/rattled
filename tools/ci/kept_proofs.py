@@ -9,7 +9,8 @@ These are the proofs of the logic and standard library, and the theorem step of 
 When that folder exists, tests.py has Bazel take the results or make and record those missing.
 Tests of individual .oantt files need a fresh build.
 rattle/bazel/checked.sh names an entry by a hash of all that its step reads and of how the step runs. It refuses one that is
-damaged or another step's, and makes the step again. A step's results are proofs or what is built, and no test's pass.
+damaged, another step's or gives other files than the step had left, and makes the step again. A step's results are proofs or
+what is built, and no test's pass.
 
 A run keeps only what it made. Compiler theorems have their own artifact so they can't crowd out the library. Neither
 artifact changes. GitHub says which run and commit made it. To make all entries worthless, raise the number in checked.sh.

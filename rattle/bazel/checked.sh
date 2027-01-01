@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a step can take its outputs if they are there and else make and pack them, and the hash
-# is of the compiler that runs, the command, the environment and this script too.
+# is of the compiler that runs, the command, the environment and this script too. What it takes has to be what was packed.
 
 # Takes [--compress] [--begun FOLDER] [--no-key] BIN REPOSITORY COMPILER INPUTS OUTPUTS ENVIRONMENT COMMAND CHECKED RECORD
 # ARGUMENT.., where INPUTS and OUTPUTS list files. REPOSITORY is Bazel's name for this workspace, which is empty unless another
@@ -85,32 +85,30 @@ bin+=${repository:+/external/$repository}
 mapfile -t results < "$outputs"
 results=("${results[@]#"$bin/"}")
 
-# digest_of OUTPUT: the SHA-256 of a whole file, or one for all the files of a folder with their names.
-digest_of() {
-  local sum
-  if [ -d "$bin/$1" ]; then
-    sum=$(cd "$bin/$1" && find . ! -type d -print0 | sort -z | xargs -0r sha256sum -- | sha256sum)
-  else
-    sum=$(sha256sum < "$bin/$1")
-  fi
-  echo "${sum%% *}"
+# hashes_in FOLDER: each output there, after the SHA-256 of the whole file or one for all the files of a folder with their names.
+hashes_in() {
+  local sum result
+  for result in "${results[@]}"; do
+    if [ -d "$1/$result" ]; then
+      sum=$(cd "$1/$result" && find . ! -type d -print0 | sort -z | xargs -0r sha256sum -- | sha256sum) || return
+    else
+      sum=$(sha256sum < "$1/$result") || return
+    fi
+    printf '%s  %s\n' "${sum%% *}" "$result"
+  done
 }
 
-# receipt WHAT [ARCHIVE]: says what became of this step. It gets its name only when it is whole. What was taken has a hash of each
-# output too, since the archive's says nothing to a job that made the same files without a key.
-id=
+# receipt WHAT [ARCHIVE]: says what became of this step. It gets its name only when it is whole. What was taken has the hashes of
+# its outputs too, since the archive's says nothing to a job that made the same files without a key.
+id='' hashes=''
 receipt() {
   [ "$begun" ] || return 0
-  local new digest result archive=-
+  local new archive=-
   new=$(mktemp "$begun/new.XXXXXXXX")
   id=${id:-${new##*.}}
   [ $# = 1 ] || archive=$(sha256sum < "$2")
   printf '%s\n' "$configuration" "${results[0]}" "$key" "${archive%% *}" > "$new"
-  for result in "${results[@]}"; do
-    digest=-
-    [ "$1" = began ] || digest=$(digest_of "$result")
-    printf '%s  %s\n' "$digest" "$result" >> "$new"
-  done
+  if [ "$1" = began ]; then printf -- '-  %s\n' "${results[@]}"; else echo "$hashes"; fi >> "$new"
   mv -n "$new" "$begun/$id.$1"
   [ ! -e "$new" ] || refuse "there is a receipt $id.$1 already"
 }
@@ -131,7 +129,7 @@ refuse() {
   exit 1
 }
 
-# take ENTRY: runs in a subshell, since a refusal ends it.
+# take ENTRY: prints the hashes of what it took. It runs in a subshell, since a refusal ends it.
 take() (
   has_only_files "$1" || refuse "$1 has a link, a special file or a name that leaves its folder"
   # What was unpacked is checked again, and whose it is, before it gets its place.
@@ -139,15 +137,27 @@ take() (
   trap 'rm -rf "$taken"' EXIT
   tar "${reading[@]}" --no-same-owner --no-same-permissions -mxf "$1" -C "$taken" "${results[@]}" key || refuse "$1 is damaged"
   [ -z "$(find "$taken" ! -type d ! \( -type f -links 1 \))" ] || refuse "$1 hides a link or a special file"
-  [ "$(< "$taken/key")" = "$key" ] || refuse "$1 is damaged"
+  [ "$(head -n 1 "$taken/key")" = "$key" ] || refuse "$1 is damaged"
+  hashes=$(hashes_in "$taken") && [ "$hashes" = "$(tail -n +2 "$taken/key")" ] || refuse "$1 gave other files than the step had left"
   for result in "${results[@]}"; do
     rm -rf "${bin:?}/$result" && mv "$taken/$result" "$bin/$result" || exit 2
   done
+  echo "$hashes"
 )
 
-if [ -z "$has_key" ]; then
+# run ARGUMENT..: the step itself, and the hashes of what it leaves. It can write into RECORD too, so that is emptied first.
+run() {
   receipt began
   bash -c "$command" - "$@"
+  if [ "$record" ]; then
+    rm -rf "$record"
+    mkdir "$record"
+  fi
+  hashes=$(hashes_in "$bin") || refuse "${results[0]} isn't there, or has a link or something else that is no file"
+}
+
+if [ -z "$has_key" ]; then
+  run "$@"
   receipt made
   exit
 fi
@@ -155,7 +165,7 @@ fi
 entry=$checked/$key.tar
 if [ "$checked" ] && [ -f "$entry" ]; then
   status=0
-  take "$entry" || status=$?
+  hashes=$(take "$entry") || status=$?
   if [ $status = 0 ]; then
     [ -z "$record" ] || touch "$record/$key.taken"
     receipt taken "$entry"
@@ -169,15 +179,12 @@ elif [ -z "$record" ]; then
   exit 1
 fi
 
-receipt began
-bash -c "$command" - "$@"
-# The step can write here too.
-rm -rf "$record"
-mkdir "$record"
-# An entry ends with its own hash, so one that is cut or renamed shows.
+run "$@"
+# An entry ends with its own hash and those of its files. So one shows that is cut or renamed, and so does a file that came out of
+# it with other bytes. Nobody may make that one again and compare.
 last=$(mktemp -d)
 trap 'rm -f "$record/packing"; rm -r "$last"' EXIT
-echo "$key" > "$last/key"
+printf '%s\n' "$key" "$hashes" > "$last/key"
 # A failed test job can still compare the steps that finished. Publish each archive only once it is complete.
 entry=$record/packing
 tar "${compression[@]}" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,a-st --hard-dereference \
