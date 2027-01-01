@@ -591,9 +591,9 @@ The theorem step stated the goals of a crate's functions one after another. Now 
 | The rounds of proofs after it | 63.96 → 65.73 s | 41.73 → 41.55 s | 69.53 → 69.60 s |
 | All of generation and setup | 78.68 → 79.57 s | 56.22 → 53.65 s | 97.90 → 92.96 s |
 
-Only `proof_terms` clearly reaches the AnTT check sooner, by 4.9 s. In `resolve`, two equal runs differed by more than one of the two pairs saved.
+Only `proof_terms` clearly reaches the AnTT check sooner, by 4.9 s. It was proved last in all four runs. In `resolve`, two equal runs differed by more than one of the two pairs saved.
 
-**In `simplify` the step gains nothing.** Its rounds took 2.0 s and 1.6 s longer after the change, and equal runs differed by at most 1.0 s. That is more than the goals saved. We don't know why. The rounds do the same work, and the other two theorems don't show it.
+**For `simplify` the run shows no gain.** Its rounds took 2.0 s and 1.6 s longer after the change, and equal runs differed by at most 1.0 s. That is more than the goals saved. We don't know whether the change is the reason. Bazel chose which theorem came first: it proved `simplify` after `resolve` in both runs before the change, and ahead of it in both runs after. In [an earlier trial](https://github.com/bmarti44/rattled/actions/runs/52989174856) the same compiler took 0.3 s and 3.4 s longer for generation and setup when `simplify` came first. So its place may explain all of it, or nothing. Only a run that proves each theorem by itself can tell.
 
 None of the three whole commands is shown to be shorter, since equal runs differed by 4 to 31 s. Stating the goals takes 1 to 4 s more processor time than before.
 
