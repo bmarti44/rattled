@@ -69,6 +69,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -633,17 +634,24 @@ def cases():
                 "rerun": "-p p --test " + name,
             }
 
-        def outcome(programs, *more):
+        # (each takes a second or two: one that hangs fails here, and not at the limit of a whole job)
+        def outcome(programs, *more, limit=120):
             lst = pathlib.Path(d) / "list.json"
             lst.write_text(json.dumps(programs))
-            r = subprocess.run(
+            with subprocess.Popen(
                 [sys.executable, __file__, "run", str(lst), *more],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                timeout=120,  # (each takes a second or two: one that hangs fails here, and not at the limit of a whole job)
-            )
-            return r.returncode, r.stdout
+                start_new_session=True,
+            ) as r:
+                try:
+                    said, _ = r.communicate(timeout=limit)
+                except BaseException:
+                    # (the programs that it started are in its group, and would run on without it)
+                    os.killpg(r.pid, signal.SIGKILL)
+                    raise
+            return r.returncode, said
 
         ok = stand_in("ok", 'echo "in $(pwd) at $CARGO_MANIFEST_DIR"')
         bad = stand_in("bad", "echo broken; exit 101")
@@ -651,6 +659,23 @@ def cases():
         after = stand_in("after", "sleep 0.3; echo ran-after-the-failure")
         s, o = outcome([ok])
         expect("one passing program: status 0", s == 0)
+        its_id = pathlib.Path(d) / "id"
+        hangs = stand_in("hangs", 'echo $$ > "%s"; exec sleep 300' % its_id)
+        for limit in (2, 10, 50):  # (a busy machine may not have started it after two seconds)
+            try:
+                outcome([hangs], limit=limit)
+            except subprocess.TimeoutExpired:
+                if its_id.exists() and its_id.read_text().strip():
+                    break
+        gone = None
+        for _ in range(100):  # (the system takes a moment to clear it away)
+            try:
+                os.kill(int(its_id.read_text()), 0)
+                time.sleep(0.1)
+            except ProcessLookupError:
+                gone = True
+                break
+        expect("a program that hangs here ends with its runner", gone)
         times = pathlib.Path(d) / "times.tsv"
         logs = stand_in(
             "logs",
