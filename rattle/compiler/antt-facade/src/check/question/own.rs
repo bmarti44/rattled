@@ -14,10 +14,11 @@ use std::sync::PoisonError;
 
 use antt_text::hash::Digest;
 
+use crate::check::Leaves;
 use crate::check::question::folder::Folder;
 use crate::check::question::folder::LIST;
 
-/// The host says there for which logic it began the folder, before it asks for anything.
+/// The host says there for which logic it began the folder, before it asks for anything. Only a check of whole folders has it.
 pub(super) const HOSTS: &str = "begun";
 
 pub(super) enum Own {
@@ -45,13 +46,18 @@ impl fmt::Display for Own {
 static LEFT: Mutex<BTreeMap<PathBuf, Vec<Digest>>> = Mutex::new(BTreeMap::new());
 
 impl Own {
-    pub(super) fn of(folder: &Path) -> io::Result<Own> {
+    pub(super) fn of(folder: &Path, leaves: &Leaves) -> io::Result<Own> {
         let mut found = files_below(folder)?;
-        found.remove(Path::new(HOSTS));
+        let is_of_logic = matches!(leaves, Leaves::Cache);
+        if is_of_logic {
+            found.remove(Path::new(HOSTS));
+        }
         let mut left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
         if found.is_empty() {
             left.remove(folder);
-            return Ok(Own::Nothing);
+            // Whether any other check is accepted, and what it leaves, can hang on whether its folder has anything at all.
+            let has_any = folder.read_dir().is_ok_and(|mut it| it.next().is_some());
+            return Ok(if has_any && !is_of_logic { Own::Unknown } else { Own::Nothing });
         }
         if let Some(names) = left.get(folder) {
             return Ok(Own::After(names.clone()));

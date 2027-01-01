@@ -27,6 +27,7 @@ use antt_text::hash::Digest;
 use antt_text::hash::Sha256;
 
 use crate::check::filed;
+use crate::check::no_files;
 use crate::records::IN_CACHE;
 
 /// The list's name in its folder. Its lines are those of `sha256sum`.
@@ -51,8 +52,12 @@ pub(crate) struct Folder {
 }
 
 impl Folder {
-    /// It fails if the folder has no list that antt could go by.
+    /// It fails if the folder has no list that antt could go by, or if its step left no files of modules. A check refuses such a
+    /// folder, and the list doesn't tell.
     pub(super) fn open(dir: &Path) -> Result<Folder, String> {
+        if no_files::is_marked(dir) {
+            return Err("its step left no files of modules".to_string());
+        }
         let list = std::fs::read(dir.join(LIST)).map_err(|error| format!("{LIST}: {error}"))?;
         let mut files = BTreeMap::new();
         for line in str::from_utf8(&list).map_err(|error| format!("{LIST}: {error}"))?.lines() {

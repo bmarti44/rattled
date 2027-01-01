@@ -22,6 +22,7 @@ use std::time::Instant;
 
 use antt_text::hash::Digest;
 
+use crate::check::Leaves;
 use crate::check::question::Places;
 use crate::check::question::Question;
 use crate::check::question::answer;
@@ -87,7 +88,7 @@ pub(super) fn both_ways(
     by_bytes_first: impl Fn(&Question) -> bool,
 ) -> Result<Report, String> {
     let (began, before) = (Instant::now(), held("before"));
-    let own = Own::of(folder).unwrap_or(Own::Unknown);
+    let own = Own::of(folder, &Leaves::of(&project)).unwrap_or(Own::Unknown);
     let parts = Question::of(&project, &own);
     let parts = parts.and_then(|it| Ok((it, copy_of(folder).map_err(cannot("copy", folder))?)));
 

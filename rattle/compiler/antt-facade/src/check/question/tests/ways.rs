@@ -18,6 +18,7 @@ use antt_terms::StackBudget;
 use antt_text::hash::Digest;
 
 use crate::check::FAULT;
+use crate::check::Leaves;
 use crate::check::question::Places;
 use crate::check::question::Question;
 use crate::check::question::answer;
@@ -479,7 +480,7 @@ fn what_a_steps_own_folder_has_is_part_of_its_question() {
     let build = with_logic("own-folder");
     let own = build.place("own");
     let named = |text: &str| {
-        let own = Own::of(&own).unwrap();
+        let own = Own::of(&own, &Leaves::Interface(String::new())).unwrap();
         let (question, _) = Question::of(&build.over("checked", text), &own).unwrap();
         (own.to_string(), question.unnamed.is_none().then_some(question.name))
     };
@@ -503,12 +504,54 @@ fn what_a_steps_own_folder_has_is_part_of_its_question() {
     assert!(both(IS_SMALL).is_accepted());
     fs::remove_dir_all(&own).unwrap();
     assert_eq!(named(IS_SMALL).0, "nothing");
-    // The host says here what it began.
     fs::create_dir_all(&own).unwrap();
-    fs::write(own.join("begun"), "now").unwrap();
     assert_eq!(named(IS_SMALL), ("nothing".to_string(), first));
     fs::write(own.join("stray"), "something").unwrap();
     assert_eq!(named(IS_SMALL), ("unknown".to_string(), None));
+}
+
+/// The host says in the folder of a logic what it began. In that of any other check this is a stray file like all others. Such a
+/// check can leave other files then, and one that is to leave no files of modules refuses anything but an empty folder.
+#[test]
+fn what_the_host_began_counts_as_nothing_only_in_the_folder_of_a_logic() {
+    let build = with_logic("begun-folder");
+    let asked = |own: &str| {
+        let own = build.place(own);
+        let mut project = build.over("checked", IS_SMALL);
+        project.leave_no_files();
+        let state = Own::of(&own, &Leaves::of(&project)).unwrap();
+        let (question, _) = Question::of(&project, &state).unwrap();
+        let name = question.unnamed.is_none().then_some(question.name);
+        (name, unmarked(project, &own, 2, false).unwrap().is_accepted())
+    };
+    let (name, is_accepted) = asked("bare");
+    assert!(name.is_some() && is_accepted);
+
+    fs::create_dir_all(build.place("begun")).unwrap();
+    fs::write(build.place("begun/begun"), "now").unwrap();
+    assert_eq!(asked("begun"), (None, false));
+    assert_eq!(Own::of(&build.place("begun"), &Leaves::Cache).unwrap().to_string(), "nothing");
+
+    fs::create_dir_all(build.place("holds-a-folder/empty")).unwrap();
+    let state = Own::of(&build.place("holds-a-folder"), &Leaves::Interface(String::new())).unwrap();
+    assert_eq!(state.to_string(), "unknown");
+}
+
+/// A check refuses a checked folder whose step left no files of modules, though its list and its records are the same.
+#[test]
+fn a_question_over_a_folder_without_module_files_has_no_name() {
+    let build = with_logic("without-files");
+    let asked = |own: &str| {
+        let (question, _) = taken_apart(&build.over("checked", IS_SMALL));
+        let report = unmarked(build.over("checked", IS_SMALL), &build.place(own), 2, own == "after").unwrap();
+        (question.unnamed.is_none().then_some(question.name), report)
+    };
+    let (name, report) = asked("before");
+    assert!(name.is_some() && report.is_accepted());
+    fs::write(build.place("checked/no-module-files"), "").unwrap();
+    let (name, report) = asked("after");
+    assert_eq!(name, None);
+    assert!(first_error(&report).1.contains("has no module files"));
 }
 
 /// A logic that adds to another begins with a copy of that one's checked folder.
@@ -517,7 +560,7 @@ fn a_folder_that_an_earlier_step_listed_is_named_by_its_list() {
     let build = with_logic("copied");
     copy(&build.place("checked"), &build.place("more"));
     let more = build.place("more");
-    let state = || Own::of(&more).unwrap().to_string();
+    let state = || Own::of(&more, &Leaves::Cache).unwrap().to_string();
     let listed = state();
     assert!(listed.starts_with("listed "), "{listed}");
     fs::write(more.join("begun"), "now").unwrap();
