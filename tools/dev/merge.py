@@ -37,6 +37,7 @@ TESTED = (
 TESTS = ".github/workflows/tests.yml"
 OURS = ((".github/workflows/check.yml", "push"), (TESTS, "workflow_dispatch"))
 ALL = "all tests"  # the last job of TESTS. It is green only if each other one is
+TRIAL = "trial"  # the job of TESTS for a few named tests. It skips ALL then, and a full run skips this one
 EARLY = "before a merge"  # in runs from before January 2027. It let a commit into main while the rest of its run went on
 # These two run programs on Macs and on ARM64 Linux, for hours. So nobody waits for them: they start on main when a change to
 # TESTED or to one of them has gone in. While the last run of AFTER there is red, no change to TESTED follows but what mends
@@ -114,6 +115,8 @@ def last_ended(workflow, main):
                     last = [job["conclusion"] for job in listed if job["name"] == ALL]
                     if how != "cancelled":
                         how = jobs.get(ALL)  # A run of a few tests is green too, but it skips this job.
+                    if jobs.get(TRIAL, "skipped") != "skipped" and last == ["skipped"]:
+                        how = "skipped"  # also if it was started again. GitHub keeps what a run was asked for
                     if last[1:] or (how == "success" and not is_green(one, listed)):
                         how = "failure"
                     if jobs.get(EARLY) == "success" and {*jobs.values()} - {None, "success", "skipped"}:

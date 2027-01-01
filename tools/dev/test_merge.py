@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -359,6 +360,26 @@ class MovingMain(unittest.TestCase):
         again = self.after(6, self.third, "cancelled", attempt=2, paths=[merge.TESTS], jobs=[(merge.ALL, "skipped")])
         said = self.judge(code, comments=[INTENT, JUDGE], after=[*native, *again, *green])[0]
         self.assertIn("tests.yml isn't green on main, in run 6", said, "a red one that was started again and cancelled")
+        # A trial that was started again says no more, however it ends. It hides no run of all tests, and none can look like one.
+        none = (merge.ALL, "skipped")
+        for how, jobs, counts in (
+            ("cancelled", [(merge.TRIAL, "cancelled"), none], False),
+            ("failure", [(merge.TRIAL, "failure"), none], False),
+            (None, [(merge.TRIAL, None), none], False),
+            ("cancelled", [(merge.TRIAL, "skipped"), none], True),
+            ("cancelled", [(merge.TRIAL, "skipped"), (merge.ALL, "cancelled")], True),
+            ("cancelled", [(merge.TRIAL, "cancelled"), (merge.ALL, "cancelled")], True),
+            ("cancelled", [(merge.TRIAL, "cancelled"), none, none], True),
+            ("cancelled", [(merge.TRIAL, "cancelled")], True),
+            ("cancelled", [(merge.TRIAL, "cancelled"), (merge.EARLY, "success"), none], True),
+        ):
+            again = self.after(9, self.third, how, attempt=2, paths=[merge.TESTS], jobs=jobs)
+            for older, number in ((green, None), (red, 6)):
+                said = self.judge(code, comments=[INTENT, JUDGE], after=[*native, *again, *older])[0]
+                number = 9 if counts else number
+                self.assertEqual(
+                    re.findall(r"tests\.yml isn't green on main, in run (\d+)", said), [str(number)] * bool(number), jobs
+                )
 
     def test_a_run_of_main_is_green_only_if_its_one_last_job_is_too(self):
         code, _ = self.code()
