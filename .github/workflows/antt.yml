@@ -17,6 +17,10 @@ name: AnTT's gate
 on:
   workflow_call:
     inputs:
+      sample_machine:
+        description: Profile only the trial/where full run on hosted Linux runners
+        type: boolean
+        default: false
       machine:
         description: The label of a large machine of our own, if not GitHub's
         type: string
@@ -40,6 +44,7 @@ defaults:
     shell: bash
 
 env:
+  SAMPLE_MACHINE: ${{ inputs.sample_machine && !inputs.machine && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/trial/where' }}
   FMT_CHECK: 1 # so a file with another format fails, instead of being changed here
 
 jobs:
@@ -58,18 +63,19 @@ jobs:
           fetch-depth: 0
 
       - name: Start sampling the machine
-        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       - name: See whether the gate's outcome can differ from main's
         id: gate
         run: tools/ci/antt-gate | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       - name: Keep the processor samples
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         continue-on-error: true # diagnostics only
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -93,7 +99,8 @@ jobs:
           persist-credentials: false
 
       - name: Start sampling the machine
-        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       - run: tools/ci/make-room 40
 
@@ -123,7 +130,7 @@ jobs:
           overwrite: true
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       - name: Keep what used the processors
@@ -174,7 +181,7 @@ jobs:
 
       - if: ${{ !inputs.machine }}
         run: |
-          python3 -B tools/ci/samples.py start || echo "No samples this time"
+          if [ "$SAMPLE_MACHINE" = true ]; then tools/ci/perf-window tools/ci/samples.py start; fi
           tools/ci/make-room 40
 
       - name: Run this part of AnTT's own gate
@@ -238,7 +245,8 @@ jobs:
           persist-credentials: false
 
       - name: Start sampling the machine
-        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       - run: tools/ci/make-room 40
 
@@ -260,7 +268,7 @@ jobs:
           echo ran=true >> "$GITHUB_OUTPUT"
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       - name: Keep what used the processors
