@@ -10,7 +10,7 @@
 // wrote.
 // A process that holds the library can run each step in a copy.
 // RATTLED_PROOF_TIMES=1 reports elapsed times on stderr. Contracts assemble the declarations once.
-// A theorem step takes `--no-module-files`.
+// A theorem step takes `--no-module-files`, and frees its session before it proves.
 
 //! What each proving step reads and writes.
 
@@ -893,11 +893,14 @@ fn check_once(
         return Ok(());
     }
 
+    // The step needs its memory for antt's check, and `sources` has all that an error quotes.
+    let definitions = session.take_definitions();
+    drop((batches, session));
     let checked = prover.check_theorem(
         sources.krate(),
-        session.take_definitions(),
-        &mir,
-        &bodies,
+        definitions,
+        mir,
+        bodies,
         contracts,
         &interfaces,
         specs,
@@ -914,14 +917,12 @@ fn check_once(
             panics_only_if { ⊥ }
         { sources.render(&errors) },
     );
-    // If the process is about to exit, freeing these would only waste time. Otherwise each check would leave
+    // If the process is about to exit, freeing it would only waste time. Otherwise each check would leave
     // its own behind, until antt finds that the process holds too much.
     if (arguments.is_incremental && !arguments.holds_library) || records.has_to_repeat() {
         drop(sources);
-        drop((bodies, mir, batches, session));
     } else {
         std::mem::forget(sources);
-        std::mem::forget((bodies, mir, batches, session));
     }
     let proved = proved?;
     records.check_misplaced(true)?;
