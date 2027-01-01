@@ -26,6 +26,7 @@
 # earlier run. It takes that too only as bytes, and never the proof checker beside it, which would run here. With `compare`
 # the second job starts the image early if it can, checking all the generated sources with the proof checker built from
 # this checkout before it uses the image. Its image has to be the kept one if the list says that they are the same.
+# On a miss the first job can build the libraries beside AnTT. Only the last crate waits for the files of stage 2.
 
 # shellcheck disable=SC2154 # steps.sh sets image and musl
 
@@ -67,14 +68,22 @@ finished() {
   recent "$with" && touch build/taken
 }
 
-# earlier_image: takes the image that an earlier run made from just this, also by the wide hash, with what that was, and nothing
-# else of that run. The AnTT that this job has goes beside it, since a later run looks for both under this name.
-earlier_image() {
+# Look once, even if we ask before stage 2 to avoid starting an image that we already have. Keep this download
+# separate from the published files. An earlier run may supply bytes, never the program that writes a table here.
+looked='' found=''
+find_image() {
+  if [ "$looked" ]; then [ "$found" ]; return; fi
+  looked=yes
   local files=(image inputs wide antt.shims rattle.imports)
   rm -rf build/earlier
   mkdir build/earlier
   "$tools/earlier.py" "parts-$(< build/inputs)" build/earlier "${files[@]}" || return
   cmp build/earlier/wide build/wide || return
+  found=yes
+}
+
+earlier_image() {
+  find_image || return
   rm -rf build/kept
   mv build/earlier build/kept
   cp build/cargo/release/antt build/kept
@@ -163,13 +172,17 @@ require_same_image() {
   fi
 }
 
+keep_image() {
+  cp build/{inputs,wide} build/stage2/{antt.shims,rattle.imports} build/cargo/release/antt "$image" build/kept
+}
+
 # The image for the two files that stage 2 has written. Cargo builds it, unless a kept one serves.
 make_image() {
   if ! image_serves && ! { [ "$mode" = finished ] && earlier_image && image_serves; }; then
     cargo_builds_antt
     build_image
     require_same_image
-    cp build/{inputs,wide} build/stage2/{antt.shims,rattle.imports} build/cargo/release/antt "$image" build/kept
+    keep_image
   fi
   install -D build/kept/image "$image"
 }
@@ -190,7 +203,9 @@ first_image() {
   local manifest=$PWD/$workspace/Cargo.toml
   (cd ../antt && cargo fetch --manifest-path "$manifest" --target "$musl")
   export CARGO_TARGET_DIR=$PWD/$early/target
-  build_image > "$early/log" 2>&1
+  local barrier=
+  if [ "$mode" = finished ]; then barrier=$early; fi
+  build_image release "$barrier" > "$early/log" 2>&1
 }
 
 check_sources() {
@@ -201,6 +216,23 @@ check_sources() {
     cargo_builds_antt
   fi
   generate_sources
+  if [ "$mode" = finished ]; then
+    bootstrap/mounts/generate.sh
+    compile_with_prover build/last build/stage2
+    require_plain_files build/stage2/{antt.shims,rattle.imports}
+    cp build/stage2/{antt.shims,rattle.imports} "$early"
+    touch "$early/ready"
+  fi
+}
+
+# The comparison job checks the generated source tree as before. The first job always runs stage 2 with freshly
+# generated sources. Check the actual bytes that went into Cargo's isolated workspace, including the link input.
+same_generated() {
+  if [ "$mode" = finished ]; then
+    cmp "$workspace/antt.shims" build/stage2/antt.shims && cmp "$workspace/rattle.imports" build/stage2/rattle.imports
+  else
+    diff -r --brief "$early/generated" build/compiler
+  fi
 }
 
 # The jobs are separate process groups as in bootstrap.sh. If a signal arrives before
@@ -245,13 +277,14 @@ stop_comparison() {
 }
 
 ready=
-if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/wide; then
+if { [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/wide; } ||
+  { [ "$mode" = finished ] && [ -s build/inputs ] && ! same build/inputs && ! find_image; }; then
   early=$(mktemp -d build/compare.XXXXXXXX)
   checking='' building='' interrupted=''
   trap stop_comparison EXIT
   # A separate job keeps errexit in the steps even though we inspect the result of wait.
-  compare_job checking begin_comparison
-  if wait "$checking"; then
+  if [ "$mode" = compare ]; then compare_job checking begin_comparison; fi
+  if [ "$mode" = finished ] || wait "$checking"; then
     # Install the toolchain once, before either job can use it.
     compare_job checking prepare_antt
     wait "$checking"
@@ -269,9 +302,10 @@ if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/wide; then
     wait "$checking"
     checking=
     fresh_antt=yes
-    if wait "$building" && diff -r --brief "$early/generated" build/compiler; then
+    if wait "$building" && same_generated; then
       install -D "$early/target/$musl/release/image" "$image"
       require_same_image
+      if [ "$mode" = finished ]; then keep_image; fi
       ready=yes
       echo "The fresh AnTT reproduced the sources of the early image"
     fi
@@ -284,6 +318,10 @@ if [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/wide; then
     checking=
   fi
   if [ ! "$ready" ]; then
+    if [ "$mode" = finished ]; then
+      echo "error: the early build failed or used different files from stage 2" >&2
+      exit 1
+    fi
     echo "Making stage 2 again, starting with the fresh AnTT"
     [ ! -d build/compiler ] || mv build/compiler "$early/unconfirmed"
     mv build/stage2 "$early/unused"

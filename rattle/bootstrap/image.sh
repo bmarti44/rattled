@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: these were a part of steps.sh, and the workspace has only what image/sources lists.
+# In a cold build only the last crate has to wait for stage 2.
 
 # The compiler's image, which has antt, for steps.sh. What a kept image was made with is in here and in image/sources, and
 # in nothing else. So whatever makes another image has to change one of the two, not only a script that calls this.
@@ -53,15 +54,21 @@ require_listed_sources() {
       END { if (!complete) print "error: Cargo has no whole record of what the image is made from"; exit bad || !complete }' >&2 || exit 1
 }
 
-# build_image [PROFILE]. From stage 2 on they share one image. So that everyone's is the same, it gets none of the
+# build_image [PROFILE [WAIT_DIR]]. From stage 2 on they share one image. So that everyone's is the same, it gets none of the
 # caller's variables. Cargo still reads its configuration files. The profile `quick` makes $quick_image, which does the
 # same and is slow.
 build_image() {
+  local barrier=()
   lay_out_image
-  require_plain_files build/stage2/{antt.shims,rattle.imports}
-  cp build/stage2/{antt.shims,rattle.imports} $workspace
+  if [ "${2:-}" ]; then
+    # In an empty target directory the binary has to be built. Its wrapper takes these files once stage 2 is done.
+    barrier=(RATTLED_STAGE2="$PWD/$2")
+  else
+    require_plain_files build/stage2/{antt.shims,rattle.imports}
+    cp build/stage2/{antt.shims,rattle.imports} $workspace
+  fi
   env -i -C ../antt PATH="$PATH" HOME="$HOME" ${CARGO_HOME:+"CARGO_HOME=$CARGO_HOME"} ${RUSTUP_HOME:+"RUSTUP_HOME=$RUSTUP_HOME"} \
-    RUSTFLAGS="$RUSTFLAGS" RUSTC_WRAPPER="$RUSTC_WRAPPER" \
+    RUSTFLAGS="$RUSTFLAGS" RUSTC_WRAPPER="$RUSTC_WRAPPER" "${barrier[@]}" \
     cargo rustc --profile "${1:-release}" ${JOBS:+--jobs "$JOBS"} --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
     --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1
   require_same_crates $workspace/Cargo.lock
