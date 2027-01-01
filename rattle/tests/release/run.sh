@@ -537,6 +537,16 @@ if [ "$(uname -s)" = Darwin ]; then
   refuses "forked is there and isn't a program" rattle-run --unproved --output "$(printf './%.0s' {1..505})forked" includes.rs
   [ "$(cat forked/..namedfork/rsrc)" = kept ] || fails "forked: its second fork is gone"
   rm -f forked
+  # So can the one that a short path leads to. This one has 1000 bytes before the file's name.
+  first=$(printf 'd%.0s' {1..100}) deep=$PWD
+  while [ ${#deep} -lt 880 ]; do deep+=/$first; done
+  deep+=/$first$first
+  mkdir -p "${deep:0:1000}"
+  ln -s "${deep:0:1000}" short
+  (cd short && : > forked && echo kept > forked/..namedfork/rsrc)
+  refuses "short/forked is there and isn't a program" rattle-run --unproved --output short/forked includes.rs
+  [ "$(cd short && cat forked/..namedfork/rsrc)" = kept ] || fails "short/forked: its second fork is gone"
+  rm -r short "$first"
   # Nobody can look at this one, so it must not pass for none.
   echo kept > hidden
   /bin/chmod +a 'everyone deny readattr' hidden
@@ -544,7 +554,20 @@ if [ "$(uname -s)" = Darwin ]; then
   /bin/chmod -N hidden || true
   [ "$(cat hidden)" = kept ] || fails "hidden: a file that can't be looked at is gone"
   rm -f hidden
+else
+  : > plain
+  rattle-run --unproved --output "$(printf './%.0s' {1..505})plain" includes.rs > out 2> err || fails "plain: its path is too long"
+  runs 5 "" "" ./plain
 fi
+# Without `stat`, nothing tells what lies there. `env` has the same words for that as `stat` for a missing file.
+mkdir without
+IFS=: read -ra folders <<< "$PATH"
+for it in "${folders[@]}"; do ln -s "$it"/* without/ 2> /dev/null || true; done
+rm -f without/stat
+refuses ": No such file or directory" env PATH="$PWD/without" rattle-run --unproved --output notes.txt includes.rs
+[ "$(cat notes.txt)" = kept ] || fails "notes.txt: it went, as nothing could look at it"
+echo kept > notes.txt
+rm -r without
 # A link goes, and what it leads to stays.
 ln -s notes.txt lead
 rattle-run --unproved --output lead includes.rs > out 2> err || fails "lead: a link is in the way"
@@ -555,14 +578,16 @@ echo kept > ./-
 refuses "- is there and isn't a program" rattle-run --unproved --output - includes.rs < replaced
 [ "$(cat ./-)" = kept ] || fails "-: it took its input for the file"
 rm ./- lead also_other
+rattle-run --unproved --output - includes.rs > out 2> err < replaced || fails "-: it took its input for a file that is there"
+runs 5 "" "" ./-
 # What comes there during the build stays, unless it is a program too. So this puts one there right before the program gets its
 # name. Some file systems have no links.
 mkdir swaps
-printf '#!/bin/bash\n[ ! -e swap ] || mv swap raced\n[ ! -e no-links ] || exit 1\nexec %q "$@"\n' "$(command -v link)" > swaps/link
+printf '#!/bin/bash\n[ ! -e swap ] || mv swap "$TO"\n[ ! -e no-links ] || exit 1\nexec %q "$@"\n' "$(command -v link)" > swaps/link
 # The same right after a look inside what lies there. The first look finds nothing there, or a program to remove.
-printf '#!/bin/bash\n%q "$@"\n[ ! -e late ] || mv late raced\n' "$(command -v head)" > swaps/head
+printf '#!/bin/bash\n%q "$@"\n[ ! -e late ] || mv late "$TO"\n' "$(command -v head)" > swaps/head
 chmod +x swaps/{link,head}
-swapped() { env PATH="$PWD/swaps:$PATH" rattle-run --unproved --output raced includes.rs; }
+swapped() { env TO="./${1:-raced}" PATH="$PWD/swaps:$PATH" rattle-run --unproved --output "${1:-raced}" includes.rs; }
 for it in links no-links; do
   : > "$it"
   for before in none old; do
@@ -584,7 +609,11 @@ cp copy raced
 echo mine > late
 refuses "raced is there and isn't a program" swapped
 if [ -e late ] || [ "$(cat raced)" != mine ]; then fails "raced: it removed what came after its first look"; fi
-rm raced
+cp copy ./-
+echo mine > late
+refuses "- is there and isn't a program" swapped - < replaced
+if [ -e late ] || [ "$(cat ./-)" != mine ]; then fails "-: it removed what came after its first look"; fi
+rm raced ./-
 if compgen -G '.rattle-run.*'; then fails "a file that came meanwhile left a claim"; fi
 ln -s "$PWD/release/build/release/library" installed
 for it in release/rattle-run release/build/rattle release/build/release/new release/build/release/library/new installed/new; do
