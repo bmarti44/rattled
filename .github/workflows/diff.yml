@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,66 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  scripts:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 20
     steps:
-      - name: Get the commit
+      - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          fetch-depth: 10
+      - name: Test the gate and exercise the early image with planted faults
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
+          python3 -B antt/tools/test_tools.py
+          python3 -B antt/tools/par-tests/par_tests.py --cases
+          python3 -B tools/dev/test_image.py
+          python3 -B tools/dev/test_ci.py Scripts.test_an_early_image_counts_only_with_the_fresh_sources
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+  stack:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - *checkout
+      - name: Check the actual ARM64 build with the refiner still at level one
+        run: bash trial/gate.sh arm
 
-      - name: Keep the difference
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - *checkout
+      - name: Check the same stack limits on x86-64 as on ARM64
+        run: bash trial/gate.sh x86
+      - name: Check each worker and edit on the same machine in both orders
+        if: ${{ !cancelled() }}
+        run: bash trial/gate.sh oracle
+      - &keep
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: cold-${{ github.job }}
+          path: out
+          retention-days: 21
+
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - *checkout
+      - name: Download the same published inputs for every build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash trial/image.sh fetch
+      - name: Make the cold compiler and compare images and compilers in both orders
+        run: bash trial/image.sh builds
+      - *keep
+      - name: Time three theorems with each distinct image and compare all their module files
+        run: bash trial/image.sh times
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cold-theorems
+          path: out/times
+          retention-days: 21
