@@ -1,6 +1,6 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""The test jobs of a branch run prove large crates that several of them need twice in all, and hand them on.
+"""The test jobs of a branch run prove large crates that several of them need two or four times in all, and hand them on.
 
     shares.py allowed              in the job before them, says whether this run may
     shares.py prove PART PARTS     proves this part's share, before any test runs on the machine

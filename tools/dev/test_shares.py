@@ -82,6 +82,9 @@ class Plan(unittest.TestCase):
     def test_two_parts_have_each_crate_but_those_that_prove_the_library_anyway_all_of_it(self):
         plan = shares.plan(shares.table(), 17)
         self.assertEqual(set(plan), set(range(1, 18)))
+        # By name, since all else here goes by the table. Without one of them each part would make it again.
+        library = {f"//library/{name}:{name}" for name in ("alloc", "core", "heap", "std")}
+        self.assertEqual({label for label in shares.costs() if label.startswith("//library/")}, library)
         for label in shares.costs():
             makers = [part for part, labels in plan.items() if label in labels]
             if label.startswith("//library/"):
@@ -90,6 +93,9 @@ class Plan(unittest.TestCase):
                 self.assertEqual(len(makers), 2, label)
         self.assertTrue(all(len(set(labels)) == len(labels) for labels in plan.values()))
         self.assertEqual([part for part, labels in plan.items() if not labels], [*shares.EARLY])
+        # Part 7's own tests need these. It has them only by the order of the two groups. If the table moves them, turn that.
+        for name in ("blocks", "deflate"):
+            self.assertIn(f"//examples/zlib/{name}:{name}", plan[7])
 
     def test_makers_come_in_groups_so_that_few_archives_have_all(self):
         self.assertEqual(sum(map(len, shares.table())), len(shares.costs()), "a crate in two groups")
@@ -212,6 +218,24 @@ class Give(Case):
         self.assertEqual(given, {STEP: [KEY, sha(b"proof"), 5]})
         self.assertEqual((self.rattle / shares.GIVEN / STEP / f"{KEY}.tar").read_bytes(), b"proof")
         self.assertEqual(Path("outputs").read_text(), "given=1\n")
+
+    def test_a_part_that_takes_nothing_proves_the_library_gives_it_and_answers_for_it(self):
+        core, part = "//library/core:core", shares.ALONE[0]
+        self.record(OTHER_STEP)
+        with (
+            mock.patch.object(shares, "table", return_value=[{core: 7}, {CRATE: 100}]),
+            mock.patch.object(shares.tests, "query", return_value=[core]),
+            mock.patch.object(shares.subprocess, "run", return_value=mock.Mock(returncode=0)) as ran,
+            mock.patch.object(shares, "needed", return_value={core}),
+            mock.patch.object(shares, "collect") as collect,
+        ):
+            shares.prove(str(part), "17")
+            shares.give(str(part), "17")
+            shares.take("1", "17")
+        self.assertEqual(ran.call_args.args[0][-2:], ["--output_groups=crate_theorem", core])
+        self.assertEqual([*json.loads((self.rattle / shares.GIVEN / "given.json").read_text())], [OTHER_STEP])
+        self.assertEqual(shares.lacking(part, {}, {}), ["it didn't make library/core/core.theorem of its share"])
+        self.assertEqual(collect.call_args.args[:2], ({core}, {core: {*shares.ALONE}}))  # whom the others ask for it
 
     def test_a_step_that_did_not_end_keeps_no_other_back(self):
         """Else one wrong proof would have all parts make everything themselves."""
