@@ -16,11 +16,15 @@ since a part first checks those of every crate below its share. What isn't in th
 checked.sh, so nothing compares those steps. checked.sh finds a step only under its key, which covers the compiler, the
 command, the environment and every input. A part never takes a step of its own share, and is red if it can't make one.
 
+The last job names the crates that fit by the times of its run and that the file lacks. The ray tracer's are left out. Only two
+parts need those, so if two others made them for these, they'd be made as often as now.
+
 Only a branch other than main does this, on GitHub's own machines, and only in the first attempt are steps handed over. A part
 that runs again proves its share and reports again, but makes all else itself. main, tags, releases and trials never share.
 A step that is missing, late or damaged is made by the part that needs it, so that only costs time.
 """
 
+import gzip
 import hashlib
 import json
 import os
@@ -55,6 +59,7 @@ ALONE = tests.VARIANTS_PARTS
 LIBRARY = "//library/"
 # This part builds what lets nothing run beside it while the others prove their shares. It needs no proof. Then it takes theirs.
 EARLY = {tests.LONELY_PART: [f"{tests.LONELY}:large_code{name}_test" for name in ("", ".baseline", "_optimized")]}
+LEAST = 10  # processor seconds of a theorem from which on a crate belongs in the table, if two parts or more need it
 EVERY = 60  # seconds. All jobs of the repository together may ask GitHub 1,000 times an hour.
 TIMES, TRIES = 3, 2  # how often GitHub may refuse its lists, and how often to fetch one archive
 # A maker has handed over its share about USUAL after its job began: 16 to 29 minutes in runs 52993165883 and 53013757558, half
@@ -518,6 +523,28 @@ def compare(folder):
         print("::warning::No part of this run took a proof from another, so sharing only cost time")
     steps = {(step, key) for step, key, _, _ in taken}
     earlier.tell(f"{len(steps)} steps were taken {len(taken)} times. Two parts or more made each from scratch, with equal bytes.")
+    if found := fitting(folder):
+        crates = [f"{crate} ({', '.join(f'{seconds:.0f} s in part {part}' for part, seconds in its)})" for crate, its in found]
+        why = f"Two parts or more needed at least {LEAST} s for the theorem of these, but {TABLE.name} lacks them"
+        earlier.tell(f"{why}: {'; '.join(crates)}")
+
+
+def fitting(folder):
+    """The crates that fit the table and aren't in it, with the processor seconds of each part's theorem, the costliest first.
+    proof_costs.py looked at the processes every 2 seconds. This only says where to look, so a file that is missing is no fault."""
+    listed, found = {steps_of(label) for label in costs()}, {}
+    for file in sorted(Path(folder).glob("proofs-*.json.gz")):
+        try:
+            part = int(file.name.removeprefix("proofs-").removesuffix(".json.gz"))
+            steps = json.loads(gzip.decompress(file.read_bytes()))["steps"]
+            for step, seconds in steps.items():
+                crate = re.fullmatch(r"bazel-out/[^/]+/bin/(.+)\.theorem", step)
+                if crate and crate[1] not in listed and seconds >= LEAST:
+                    found.setdefault(crate[1], []).append((part, seconds))
+        except (*kept_proofs.WRONG, TypeError, AttributeError, EOFError) as why:
+            earlier.tell(f"{file.name} doesn't say what its part's steps cost. {why!r}")
+    several = [(crate, sorted(its)) for crate, its in found.items() if len(its) > 1]
+    return sorted(several, key=lambda each: (-sum(seconds for _, seconds in each[1]), each[0]))
 
 
 def main(action, *args):
