@@ -51,7 +51,8 @@ one of them that it leaves out would run nowhere, and one with another reason ma
 
 A program that long-tests.txt names is run in pieces: each test that stands there by itself, and the others in a few piles, all by
 their names. What to run is what the program lists when asked. Afterward its own log has to name the same tests, each once.
-So a test that is new, or that gets another name, runs too, and one that was left out fails the run.
+So a test that is new, or that gets another name, runs too, and one that was left out fails the run. So does one that failed by this
+log, whatever status the program ends with.
 A program that runs whole has to come to the end of Rust's harness: its last words count the tests that its log names, and with the
 ignored ones they are all that it said it has at first. One that a test ends early with status 0 would else pass for all of them.
 If a test runs another such program, that one has to come to its end too.
@@ -280,12 +281,13 @@ def second_run(p, status, said):
 
 
 def told_of(log):
-    """The name and the seconds of each test that a program's own log names as run, a benchmark too. Without --times there are no seconds."""
+    """How each test ended that a program's own log names as run, a benchmark too, with its name and its seconds. That is `ok`, or words
+    that begin with `failed`. Without --times there are no seconds."""
     try:
         text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    return re.findall(r"(?m)^(?:ok|failed\b.*?) (\S+)(?: <([\d.]+)s>)?$", text)
+    return re.findall(r"(?m)^(ok|failed\b.*?) (\S+)(?: <([\d.]+)s>)?$", text)
 
 
 def cut_short(said, ran):
@@ -356,16 +358,18 @@ def run_one(p, times=None):
     if log:
         ran = told_of(log.name)
         log.close()
-        for name, seconds in ran:
+        for _, name, seconds in ran:
             if times and seconds:
                 note(times, "test", seconds, p.get("of", p["name"]), name)
+        failed, wrong = [name for how, name, _ in ran if how != "ok"], ""
         # (101 is what Rust's harness ends with if a test failed. Those may run again, and nobody would then look for one left out.)
-        if p.get("tests") and status in (0, 101):
-            wrong = other_tests(p["tests"], [name for name, _ in ran])
-            said, status = said + wrong, 1 if wrong else status
+        if failed and status == 0:
+            wrong = "par_tests.py: it ended with status 0, and its own log says that these failed: %s\n" % " ".join(failed)
+        elif p.get("tests") and status in (0, 101):
+            wrong = other_tests(p["tests"], [name for _, name, _ in ran])
         elif p.get("harness") and status == 0:
             wrong = cut_short(said, ran)
-            said, status = said + wrong, 1 if wrong else status
+        said, status = said + wrong, 1 if wrong else status
     return p, status, said, took
 
 
@@ -788,8 +792,15 @@ def cases():
         log = pathlib.Path(d) / "log"
         log.write_text("ok a <1.5s>\nfailed b <0.250s>\nfailed: not so c <2s>\nfailed (time limit exceeded) d\nignored: e f\nok g\n")
         expect(
-            "the log of a failed test names the test, with its seconds or without",
-            told_of(log) == [("a", "1.5"), ("b", "0.250"), ("c", "2"), ("d", ""), ("g", "")],
+            "the log of a failed test names the test and says that it failed, with its seconds or without",
+            told_of(log)
+            == [
+                ("ok", "a", "1.5"),
+                ("failed", "b", "0.250"),
+                ("failed: not so", "c", "2"),
+                ("failed (time limit exceeded)", "d", ""),
+                ("ok", "g", ""),
+            ],
         )
         # A program that runs whole, as Rust's harness ends it, and as it ends if a test ends the program.
         says = 'while [ "$1" != --logfile ]; do shift; done; echo "ok a" > "$2"; echo "ignored b" >> "$2"; '
@@ -814,6 +825,10 @@ def cases():
                 "a program that %s: status %d" % (what, 0 if right else 1),
                 (s, "par_tests.py: it " in its) == ((0, False) if right else (1, True)),
             )
+        for what in ("failed a", "failed a <1.5s>", "failed: why a", "failed (time limit exceeded) a <2s>"):
+            body = says.replace("ok a", what) + begin % 2 + end % (1, 1)
+            s, its = outcome([dict(stand_in("hides", body), harness=True)])
+            expect("a program whose log has '%s', and that ends as if all had passed: status 1" % what, s == 1 and "these failed: a\n" in its)
         expect(
             "it runs in its package's folder, which CARGO_MANIFEST_DIR names",
             "in %s at %s" % (os.path.realpath(d), d) in o,
@@ -877,6 +892,7 @@ def cases():
             )
         # A program that long-tests.txt names. The stand-in lists three tests and two ignored ones, and runs what it is given: $LOSE not,
         # $TWICE twice, and $MORE unasked. $BUSY fails at first and needs a calm machine. Then $INSTEAD runs in its place, if that is set.
+        # $HIDES fails too, and the program ends with status 0 all the same.
         large = stand_in(
             "large",
             'if [ "$4" = json ]; then reasons test t::i "' + LONG + '" test t::j "too slow"; exit; fi; '
@@ -884,13 +900,14 @@ def cases():
             'printf "%s: test\\n" t::i t::j; exit; fi; again=; '
             'while [ "$1" != --exact ]; do [ "$1" != --test-threads=1 ] || again=yes; shift; done; shift; its=; '
             'while [ $# != 0 ] && [ "$1" != --logfile ]; do its="$its $1"; shift; done; '
-            '[ ! "$again" ] || its=${INSTEAD-$its}; fails=; '
+            '[ ! "$again" ] || its=${INSTEAD-$its}; fails=; n=$(echo $its | wc -w); echo "running $((n)) tests"; '
             'for t in $its; do [ "$again" ] || [ "$t" != "$BUSY" ] || { echo "failed $t" >> "$2"; fails=$t; continue; }; '
+            '[ "$t" != "$HIDES" ] || { echo "failed $t <1.5s>" >> "$2"; continue; }; '
             '[ "$t" = "$LOSE" ] || { echo "ok $t" >> "$2"; echo "ran $t"; }; '
             '[ "$t" != "$TWICE" ] || echo "ok $t" >> "$2"; done; [ ! "$MORE" ] || echo "ok $MORE" >> "$2"; '
             '[ ! "$fails" ] || { echo "---- $fails stdout ----"; echo "'
             + CALM
-            + '"; echo "test result: FAILED. 0 passed; 1 failed;"; exit 101; }',
+            + '"; echo "test result: FAILED. $((n - 1)) passed; 1 failed; 0 ignored; 0 measured; 0 filtered out"; exit 101; }',
         )
         large = dict(large, name="antt-elab:antt_elab (unit tests)", harness=True)
         names_tests = pathlib.Path(d) / "ignored.txt"
@@ -939,6 +956,11 @@ def cases():
                 "a test that the program %s fails the run, though the program passes" % what,
                 s == [1] and variables.popitem()[1] in o.partition("its own log names")[2],
             )
+        s, o = in_shares(3, HIDES="t::a")
+        expect(
+            "a test that failed by the log of a program that passes fails its share",
+            sorted(s) == [0, 0, 1] and "these failed: t::a\n" in o,
+        )
         s, o = in_shares(1, BUSY="t::a")
         expect(
             "a piece whose test needs a calm machine runs it again, and it alone",
@@ -1018,13 +1040,15 @@ def cases():
             "a test that needs a calm machine and passes alone: status 0, and it is named",
             s == 0 and "passed alone: " + calm in o and "error:" not in o,
         )
-        for what, programs in (
-            ("fails alone too", fails(calm, second="exit 101")),
-            ("is not found again", fails(calm, second='echo "ok. 1 passed;"; exit 0')),
-            ("fails beside another", fails(calm, other)),
-            ("fails beside one that is not told", fails(calm, count=2)),
+        # (each is made just before it runs, since all of them are the same file)
+        for what, tests, how in (
+            ("fails alone too", [calm], {"second": "exit 101"}),
+            ("fails alone too, by the log alone", [calm], {"second": 'echo "failed $4 <1.5s>" > "$6"; exit 0'}),
+            ("is not found again", [calm], {"second": 'echo "ok. 1 passed;"; exit 0'}),
+            ("fails beside another", [calm, other], {}),
+            ("fails beside one that is not told", [calm], {"count": 2}),
         ):
-            s, o = outcome(programs)
+            s, o = outcome(fails(*tests, **how))
             expect("such a test " + what + ": status 1", s == 1 and "error:" in o)
         s, o = outcome([])
         expect("an empty list: status 2", s == 2)
