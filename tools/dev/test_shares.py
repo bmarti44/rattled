@@ -1131,6 +1131,11 @@ class Compare(Case):
             with self.assertRaisesRegex(ValueError, "no two parts made the same file"):
                 shares.compare(folder)
 
+    def test_no_part_made_a_step_without_a_key_that_another_one_made(self):
+        """Most steps have none, so if no report shows any, something lost them all. Those that have one don't make up for it."""
+        self.small = row("made", OTHER_STEP, OTHER, early=True)
+        self.refused("no two parts made the same file without a key")
+
     def test_a_crate_that_fits_the_table_and_is_not_in_it_is_named(self):
         """As the library's would be if they got lost. The times only say where to look, so whatever is in them, nothing is red."""
         place = "bazel-out/k8-fastbuild/bin/"
