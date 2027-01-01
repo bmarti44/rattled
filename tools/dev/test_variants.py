@@ -1,6 +1,6 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""How variants.sh runs a step and cleans up after a program, with a stand-in for the compiler."""
+"""How variants.sh runs a step, shares a dependency and cleans up after a program, with a stand-in for the compiler."""
 
 import re
 import subprocess
@@ -9,6 +9,11 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[2] / "rattle/tests/programs/variants.sh"
+
+
+def function(name):
+    text = SCRIPT.read_text(encoding="utf-8")
+    return re.search(rf"^{name}\(\) \{{\n.*?^\}}$", text, re.MULTILINE | re.DOTALL)[0]
 
 
 class Variants(unittest.TestCase):
@@ -21,11 +26,7 @@ class Variants(unittest.TestCase):
 
     def bash(self, command, compiler="exit 0"):
         """Runs the command after the script's own functions, with the script's options."""
-        text = SCRIPT.read_text(encoding="utf-8")
-        functions = [
-            re.search(rf"^{name}\(\) \{{\n.*?^\}}$", text, re.MULTILINE | re.DOTALL)[0]
-            for name in ("step", "note_step", "own", "note_program", "in_copy")
-        ]
+        functions = [function(name) for name in ("step", "note_step", "own", "note_program", "in_copy")]
         stub = self.work / "rattle"
         stub.write_text(f"#!/bin/bash\necho ran >> {self.work}/ran\n{compiler}\n", encoding="utf-8")
         stub.chmod(0o755)
@@ -72,6 +73,87 @@ class Variants(unittest.TestCase):
                 self.assertFalse((self.work / name / "out").exists())
                 if not full:
                     self.assertRegex(times.read_text(encoding="utf-8"), rf"\tprogram={name}\tstatus=0\telapsed=\d+\n")
+
+
+class Shared(unittest.TestCase):
+    """What a series of edits to one client shares: here `boxes`, with its dependency `arena`."""
+
+    # Bash 3.2 has no names as indices. To it these are two variables, and so the numbers 1 and 2.
+    NAMES = """
+        boxes=1 arena=2 depends_on=([1]=arena) sliced=([2]=--sliced) unproved=() theorem_options=(--more)
+        standard=core program=x fixed=
+        below() { echo core; [[ $1 == arena ]] || echo arena; }
+        library() { echo core; }
+        antt_files() { :; }
+        proving_step() { step "$@"; }
+        ran() { grep -c "^$1$" "$work/ran"; }
+    """
+    # It adds to what it has checked before. `count` says how often this step of this crate has run.
+    COMPILER = """#!/bin/bash
+        step=$1
+        while [[ $1 != --output ]]; do shift; done
+        output=$2 made=${2##*/}
+        echo "$made" >> WORK/ran
+        count=$(grep -c "^$made$" WORK/ran)
+        PLANT
+        echo "$step" > "$output"
+        case $step in
+            contracts) for it in below layouts records; do echo "$it" > "$output.$it"; done ;;
+        esac
+        mkdir -p "$output.cache"
+        echo "$count" >> "$output.cache/Lib.oantt"
+    """
+    STEPS = ("interface", "codegen-interface", "contracts", "theorem", "typing")
+    OUTPUTS = (*STEPS, "contracts.below", "contracts.layouts", "contracts.records")
+
+    def run_with(self, command, plant=""):
+        """Runs the command after the script's own functions. `plant` is what the stand-in does before it writes anything."""
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder).resolve()
+            for name in ("original/arena/src/lib.rt", "programs/arena/src/lib.rt", "programs/boxes/src/main.rt"):
+                (work / name).parent.mkdir(parents=True)
+                (work / name).write_text("fn it() {}\n", encoding="utf-8")
+            for name in ("made", "out"):
+                (work / name).mkdir()
+            for name in ("interface", "codegen-interface", "contracts", "contracts.below", "contracts.layouts"):
+                (work / f"made/core.{name}").write_text(f"core's {name}\n", encoding="utf-8")
+                (work / f"out/core.{name}").symlink_to(work / f"made/core.{name}")
+            stub = work / "rattle"
+            stub.write_text(self.COMPILER.strip().replace("PLANT", plant).replace("WORK", str(work)), encoding="utf-8")
+            stub.chmod(0o755)
+            lines = [f"work={work} here={work}/programs out={work}/out RATTLE={stub}", self.NAMES]
+            lines += [function(name) for name in ("outputs", "step", "note_step", "own", "build_crate", "fix_dependency")]
+            return subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", "\n".join([*lines, command])], capture_output=True, text=True, check=False
+            )
+
+    def second(self, output, action):
+        """Has the stand-in do that when it makes this output of `arena` for the second time."""
+        return f"[[ $made$count != arena.{output.partition('.')[0]}2 ]] || {action}"
+
+    def test_a_client_reads_what_two_builds_made_alike(self):
+        clients = "build_crate boxes; build_crate boxes; ran arena.theorem; ran boxes.theorem"
+        ran = self.run_with(f'fix_dependency arena; {clients}; cat "$out"/arena.*.cache/*')
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        # The second build goes on from the modules that the first checked.
+        self.assertEqual(ran.stdout.split(), ["2", "2"] + ["1", "2"] * len(self.STEPS))
+
+    def test_the_second_build_makes_every_file_itself(self):
+        for step in self.STEPS:
+            with self.subTest(step=step):
+                ran = self.run_with("fix_dependency arena; echo shared", self.second(step, "exit 0"))
+                self.assertNotEqual(ran.returncode, 0, "it took the first build's file for the second's")
+                self.assertIn(f"the second build of arena didn't make arena.{step}", ran.stdout)
+                self.assertNotIn("shared", ran.stdout)
+
+    def test_both_builds_make_the_same_bytes(self):
+        for name in self.OUTPUTS:
+            with self.subTest(name=name):
+                plant = f"""trap 'echo more >> "${{output%/*}}/arena.{name}"' EXIT"""
+                ran = self.run_with("fix_dependency arena; echo shared", self.second(name, plant))
+                self.assertNotEqual(ran.returncode, 0)
+                self.assertIn(f"arena.{name}", ran.stdout + ran.stderr)
+                self.assertNotIn("shared", ran.stdout)
 
 
 if __name__ == "__main__":

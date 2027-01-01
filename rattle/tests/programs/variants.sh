@@ -218,17 +218,21 @@ build_crate() {
 }
 
 # For these two libraries the only input besides their own files is the build's core. Nothing edits it in either
-# program. Make the library first from scratch, then with the checked files, and compare every output clients read.
+# program. Make the library first from scratch, then with the checked files, and compare every output clients read. Those of
+# the first build move away before the second, which so has to write each of them itself.
 fix_dependency() {
-    local file name=${1##*/}
+    local file files name=${1##*/}
     [[ $(below "$1") == core && ! -e $out/$name.interface ]]
     diff -r "$work/original/$1" "$here/$1"
     build_crate "$1"
     mkdir "$work/first"
-    local files=("$out/$name".{interface,codegen-interface,contracts,contracts.below,contracts.layouts,contracts.records,theorem,typing})
-    cp "${files[@]}" "$work/first"
+    files=("$out/$name".{interface,codegen-interface,contracts,contracts.below,contracts.layouts,contracts.records,theorem,typing})
+    mv "${files[@]}" "$work/first"
     build_crate "$1"
-    for file in "${files[@]}"; do cmp "$file" "$work/first/${file##*/}"; done
+    for file in "${files[@]}"; do
+        [[ -f $file ]] || { echo "the second build of $1 didn't make ${file##*/}"; exit 1; }
+        cmp "$file" "$work/first/${file##*/}"
+    done
     fixed=$1
 }
 
