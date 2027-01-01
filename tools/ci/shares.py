@@ -465,8 +465,8 @@ def compare(folder):
     count = int(results.stem.rpartition("-")[2])
     if set(reports) != set(range(1, count + 1)):
         raise ValueError(f"reports of parts {sorted(reports)}, not of 1 to {count}")
-    if not twice:  # several parts always make the logic's and the library's small crates
-        raise ValueError("no two parts made the same file, so nothing was compared")
+    if all(key for _, key in twice):  # several parts always make the logic's and the library's small crates, which have none
+        raise ValueError("no two parts made the same file without a key, so none of those was compared")
     earlier.tell(f"{len(twice)} files of proof steps were made by two parts or more, with equal bytes.")
     if not taken:
         # As it should be if every part ran again. Otherwise the parts have proved their shares for nothing.
