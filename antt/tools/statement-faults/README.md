@@ -101,6 +101,7 @@ Why the exception: the elaborator leaves the last comparison of a plain definiti
 
 "Seen by nobody" means by nothing in that run of AnTT.
 Tests in the gate may still catch such a fault in the code.
+*Changed by the Rattled project:* so it is for `v1`, which the table has as `nobody` in `V1`. `fixtures/surface/accept/clauses/AClauseOfNamesKeepsTheirPlaces.antt` turns red under it.
 
 ## The table
 
