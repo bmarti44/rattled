@@ -774,7 +774,7 @@ idle_memory() {
 }
 
 meanwhile() {
-    local way=--incremental signal writer limit status number
+    local way=--incremental signal writer limit status number by found
     # `watched_meanwhile` has the same for a session that watches.
     title='an edit while the session compiles everything, which a process answers'
     hold_build
@@ -811,7 +811,7 @@ meanwhile() {
     done
 
     [[ -d /proc/self/task ]] || return 0
-    title='the session has room for itself, but not for another process too'
+    title='an edit while the session has no room for another process'
     hold_build --session-memory="$limit"
     at[app.private]=4; edit
     echo >&"$input"
@@ -819,7 +819,17 @@ meanwhile() {
     started none
     release_build on
     built
-    rest=save end
+    # The limit comes from a session that had touched only a part of the executable (see `measure_small_build`). So the build
+    # of everything can take this one past it. Then it says so, and a process answers, which saves for itself.
+    by_either
+    if [[ $by == 'a process' ]]; then
+        says_once 'this session has reached its limit'
+        found=none
+    else
+        found=save
+    fi
+    echo "$title: $by has answered, and what is due then: $found"
+    rest=$found end
 
     # Only the session's second read gets the large comment. With no line to read, it must give
     # the memory back and keep the first answer in place before we ask for the next one.
