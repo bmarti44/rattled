@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: index a module's items only when asked about them.
 
 //! Says where each item of a layered module is declared, so that a later check needn't open that module.
 
@@ -7,6 +8,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use antt_elab::passes;
 
@@ -31,7 +33,7 @@ pub(crate) struct Listed {
     /// A line for each item, in order: its name, its module's index, and 0 if it isn't given the level, or
     /// else 1, or 2 if the module would declare it.
     lines: String,
-    starts: Vec<usize>,
+    starts: OnceLock<Vec<usize>>,
     /// The same in antt's form, by which it names an item in a message without opening the module.
     table: Arc<[u8]>,
 }
@@ -54,22 +56,30 @@ impl Listed {
     }
 
     fn of_lines(modules: Vec<String>, lines: String, table: Arc<[u8]>) -> Listed {
-        let ends = lines.match_indices('\n').map(|(end, _)| end + 1);
-        let mut starts = Vec::from_iter([0].into_iter().chain(ends));
-        starts.pop();
         Listed {
             modules,
             lines,
-            starts,
+            starts: OnceLock::new(),
             table,
         }
+    }
+
+    // Reading the table for messages or passing the module on needs no index.
+    fn starts(&self) -> &[usize] {
+        self.starts.get_or_init(|| {
+            let ends = self.lines.match_indices('\n').map(|(end, _)| end + 1);
+            let mut starts = Vec::from_iter([0].into_iter().chain(ends));
+            starts.pop();
+            starts
+        })
     }
 
     /// The words of the item's line, after its name.
     fn line_of(&self, item: &str) -> Option<impl Iterator<Item = &str>> {
         let words = |start: usize| self.lines[start..].split([' ', '\n']);
-        let found = self.starts.binary_search_by(|&it| words(it).next().cmp(&Some(item)));
-        Some(words(self.starts[found.ok()?]).skip(1))
+        let starts = self.starts();
+        let found = starts.binary_search_by(|&it| words(it).next().cmp(&Some(item)));
+        Some(words(starts[found.ok()?]).skip(1))
     }
 
     /// The module that has the item, and whether the layered one gives it the level.
@@ -84,7 +94,7 @@ impl Listed {
     }
 
     pub(crate) fn count(&self) -> usize {
-        self.starts.len()
+        self.starts().len()
     }
 
     /// The libraries that have its items.
@@ -153,9 +163,14 @@ impl Homes {
     pub(crate) fn encode(&self, keeps: impl Fn(&String) -> bool) -> String {
         let mut text = String::new();
         for (module, listed) in self.0.iter().filter(|it| keeps(it.0)) {
-            let (modules, lines) = (listed.modules.join(" "), &listed.lines);
-            let table = String::from_utf8_lossy(&listed.table);
-            text += &format!("{START}{module} {modules}\n{lines}{TABLE}{table}");
+            text.push(START);
+            text.push_str(module);
+            text.push(' ');
+            text.push_str(&listed.modules.join(" "));
+            text.push('\n');
+            text.push_str(&listed.lines);
+            text.push(TABLE);
+            text.push_str(&String::from_utf8_lossy(&listed.table));
         }
         text
     }
@@ -171,5 +186,29 @@ impl Homes {
             homes.insert(&module, listed);
         }
         Some(homes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Homes, START, TABLE};
+
+    #[test]
+    fn only_a_lookup_needs_the_line_starts() {
+        let text = format!("{START}A X Y\na 0 0\nb 1 2\n{TABLE}t\n{START}B Z\n{TABLE}u\n");
+        let homes = Homes::decode(&text).unwrap();
+        let a = homes.of("A").unwrap();
+        assert_eq!(homes.tables().len(), 2);
+        assert_eq!(homes.encode(|_| true), text);
+        assert!(a.starts.get().is_none());
+        assert_eq!(a.home_of("b").map(|(s, level)| (s.as_str(), level)), Some(("Y", true)));
+        assert_eq!(a.count(), 2);
+        assert!(a.would_keep("b"));
+        assert!(!a.would_keep("a"));
+        assert!(a.home_of("c").is_none());
+        let b = homes.of("B").unwrap();
+        assert!(b.starts.get().is_none());
+        assert_eq!(b.count(), 0);
+        assert_eq!(homes.encode(|_| true), text);
     }
 }

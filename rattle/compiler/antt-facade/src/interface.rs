@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: find the header's text with a bounded search for its zero.
 
 //! What a check exports: its exported libraries, without opaque bodies, and what they mention of the
 //! others, but for those that later checks share.
@@ -16,6 +17,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::ffi::CStr;
 use std::fs::File;
 use std::io;
 use std::io::Read;
@@ -220,11 +222,11 @@ impl Head {
             return None;
         }
 
-        let mut halves = head.splitn(2, |&byte| byte == 0);
-        let text = str::from_utf8(halves.next()?).ok()?;
+        let text = CStr::from_bytes_until_nul(&head).ok()?.to_str().ok()?;
+        let mut rest = &head[text.len() + 1..];
         let (floors, homes) = text.split_at(text.find(homes::START).unwrap_or(text.len()));
         let (floors, homes) = (Floors::decode(floors)?, Homes::decode(homes)?);
-        let (mut rest, mut places, mut at) = (halves.next()?, BTreeMap::new(), 0usize);
+        let (mut places, mut at) = (BTreeMap::new(), 0usize);
         for _ in 0..take_number(&mut rest)? {
             let length = take_number(&mut rest)?;
             let module = str::from_utf8(rest.split_off(..length)?).ok()?;
