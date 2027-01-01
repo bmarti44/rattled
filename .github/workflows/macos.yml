@@ -1,17 +1,27 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# A trial. It repeats the step that crashed in the job "programs 2/6" of run 53007285221, with the compiler, library and AnTT of
-# that run. A library in the process, trial/keep.c, writes its memory and all threads' registers to a file if it crashes. The step
-# runs without Bazel's sandbox, since macOS's shell passes no such library on. A job is red if there was a crash, or if it had
+# A trial, in two parts. `planted` crashes small programs on purpose, and checks that the library trial/keep.c ends each by its signal and keeps
+# its memory. It takes a few minutes, and is all that runs unless `what` is `all`. Then, if it is green, two jobs repeat the step that
+# crashed in the job "programs 2/6" of run 53007285221, with that run's compiler, library and AnTT, and with trial/keep.c in the process. They run
+# without Bazel's sandbox, since macOS's shell passes no such library on. Such a job is red if there was a crash or a hang, or if it had
 # fewer than 40 good runs.
 #
 # A step that crashes once in 29 runs would do so at least once in 86 runs with 95%. The two jobs make 120 between them.
+#
+# In the trial before this one, a planted crash hung for four hours, and nothing was uploaded. So each step has a limit of its own, all of them
+# together stay below the job's, and the uploads run after a step that was cut off too. `planted` cuts one off to see that.
 
 name: macOS
 
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: planted, or all for the long part too
+        type: choice
+        options: [planted, all]
+        default: planted
 
 permissions:
   actions: read # to take that run's files
@@ -19,45 +29,102 @@ permissions:
 
 concurrency:
   group: macos-crash-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  planted:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: Crash small programs
+        timeout-minutes: 5
+        run: trial/crash.sh planted 3
+      - name: Cut a step off
+        id: cut
+        if: always()
+        timeout-minutes: 1
+        continue-on-error: true
+        run: |
+          mkdir -p crash
+          echo "made before the step was cut off" > crash/cut.txt
+          echo "This step sleeps till its limit of a minute cuts it off. That's on purpose."
+          sleep 240
+          echo "It wasn't cut off." > crash/cut.txt
+      - name: Look at what it left
+        if: always()
+        timeout-minutes: 1
+        env:
+          OUTCOME: ${{ steps.cut.outcome }}
+        run: |
+          echo "The step that was cut off: $OUTCOME, and it left: $(cat crash/cut.txt)"
+          grep '^PLANTED' crash/planted.txt || echo "PLANTED RED: no counts"
+          [ "$OUTCOME" = failure ] && grep -q "^made before" crash/cut.txt
+      - if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: crash-planted
+          path: crash
+          retention-days: 7
+          if-no-files-found: error
+
   repeat:
+    needs: planted
+    if: inputs.what == 'all'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: kept-1, mode: kept }
-          - { name: kept-2, mode: kept }
+        name: [kept-1, kept-2]
     name: ${{ matrix.name }}
     runs-on: macos-15
-    timeout-minutes: 240
+    timeout-minutes: 285
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
         with:
           name: library
           path: rattle/build
           run-id: 53007285221
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
         with:
           name: antt-aarch64-macos-31b7cf1a26a1ee96
           path: rattle/build
           run-id: 53007285221
           github-token: ${{ github.token }}
+      - name: Crash small programs
+        timeout-minutes: 5
+        run: trial/crash.sh planted 1
+      - name: Make what the step needs
+        timeout-minutes: 22
+        run: trial/crash.sh build
+      - name: Crash the real step once
+        timeout-minutes: 8
+        run: trial/crash.sh once 33
       - name: Repeat the step
+        timeout-minutes: 205
         env:
-          MODE: ${{ matrix.mode }}
           MOST: 2048 # MiB that are taken at most, to keep memory short
-        run: trial/crash.sh "$MODE" 60 40 11400 1500
-      - if: ${{ !cancelled() }}
+        run: trial/crash.sh repeat 60 40 11400 600
+      - name: Count
+        if: always()
+        timeout-minutes: 12
+        run: trial/crash.sh collect
+      - if: always()
+        timeout-minutes: 15
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: crash-${{ matrix.name }}

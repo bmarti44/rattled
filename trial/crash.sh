@@ -2,98 +2,96 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 #
-# crash.sh MODE GOOD LEAST SECONDS LIMIT: repeats the step that crashed on main, the contracts of `std`, with that run's own files.
-#   bazel    Bazel runs it in its sandbox, with nothing beside it, as when it crashed. Memory is kept short from outside.
-#   core     directly, beside the theorem of `core`, which is repeated too
-#   kept     directly, with memory kept short from outside, and with a library that keeps all of its memory if it crashes
-#   watched  directly, under lldb, with memory kept short from outside
+# crash.sh PART [NUMBER...]: a part of the trial. Each part is a step of the workflow with a limit of its own. What it makes is in crash/.
+#   planted TIMES                      crashes small programs in each way, with and without the library, and checks what was kept
+#   build                              makes what the contracts of `std` need, with the files of the run that crashed
+#   once AFTER                         ends that step by a signal AFTER seconds, and checks what was kept
+#   repeat GOOD LEAST SECONDS LIMIT    repeats the step with the library, while memory is kept short from outside
+#   collect                            takes macOS's reports, and prints the counts
 # KEEP and MOST say how much memory stays free, and how much is taken for that at most, in MiB.
 set -euo pipefail
-mode=$1 good=$2 least=$3 seconds=$4 limit=$5
+part=$1
+shift
 out=$PWD/crash
-rm -rf "$out" && mkdir -p "$out"
-sw_vers; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
-shasum -a 256 rattle/build/rattle rattle/build/rattle.dylib
-clang -g -O0 -o "$out/sig" trial/sig.c
-clang -O1 -o "$out/short" trial/short.c
-clang -O1 -dynamiclib -o "$out/keep.dylib" trial/keep.c
+python=$(command -v python3)
 clean=(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin)
+limited() { "$python" -I "$PWD/trial/limited.py" "$@"; }
+mkdir -p "$out"
 
-"${clean[@]}" "$out/sig" || echo "The crasher ended with $?"
-if [ "$mode" = kept ]; then
-    env -i HOME="$HOME" DYLD_INSERT_LIBRARIES="$out/keep.dylib" KEEP_AT="$out/sig.core" "$out/sig" || true
-    python3 -I trial/known.py "$out/sig.core" || { echo "RESULT RED: not all of the crasher was kept, so nothing was run"; exit 1; }
-    LC_ALL=C head -3 "$out/sig.core"; rm "$out/sig.core"
-fi
-if [ "$mode" = watched ]; then
-    DevToolsSecurity -status || true
-    "${clean[@]}" perl -e 'alarm 300; exec @ARGV' lldb --batch --no-lldbinit -o "process launch" \
-        -k "command script import $PWD/trial/crash.py" -k "crash $out/sig.core" -- "$out/sig" > "$out/sig.log" 2>&1 || true
-    if ! grep -q '^CRASH' "$out/sig.log" || ! [ -s "$out/sig.core" ]; then
-        tail -60 "$out/sig.log"
-        echo "RESULT RED: the debugger didn't catch the crasher, so nothing was run"
-        exit 1
-    fi
-    echo "The debugger catches a crash and keeps its memory."
-    rm "$out/sig.core"
-fi
-
-[ ! -f rattle/build/antt ] || grep -qs antt rattle/user.bazelrc || tools/ci/use-antt
-chmod +x rattle/build/rattle
-trial/step.sh 2>&1 | tail -4
-cp "$out/profile.gz" "$out/profile-first.gz"
-# step.args and core.args: the words of the two steps
-(cd rattle && bazelisk aquery --noshow_progress --output=jsonproto \
-    'mnemonic("RattleContracts", //library/std:std) + mnemonic("RattleTheorem", //library/core:core)') > "$out/aquery" 2> "$out/aquery.log"
-python3 -I - "$out" <<'P'
+case $part in
+planted)
+    sw_vers; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string; command -v zstd || echo "no zstd, so gzip packs the files"
+    for it in sig sig-3; do limited 60 "compile $it" clang -g -O0 -Wall -o "$out/$it" "trial/$it.c"; done
+    for it in keep keep-3; do limited 60 "compile $it" clang -O1 -Wall -dynamiclib -o "$out/$it.dylib" "trial/$it.c"; done
+    limited 60 "compile short" clang -O1 -o "$out/short" trial/short.c
+    limited 240 "planted crashes" "${clean[@]}" "$python" -I trial/planted.py "$out" "$1" 2>&1 | tee "$out/planted.txt"
+    limited 60 "pack an example" sh -c 'zstd -T0 -3 --rm -q -f "$1" || gzip -1 -f "$1"' sh "$out/planted-example.core"
+    ;;
+build)
+    shasum -a 256 rattle/build/rattle rattle/build/rattle.dylib
+    [ ! -f rattle/build/antt ] || grep -qs antt rattle/user.bazelrc || tools/ci/use-antt
+    chmod +x rattle/build/rattle
+    limited 1080 "Bazel builds std" trial/step.sh 2>&1 | tail -6
+    cp "$out/profile.gz" "$out/profile-first.gz"
+    # std.args: the words of the step
+    (cd rattle && limited 120 "Bazel says the step's words" bazelisk aquery --noshow_progress --output=jsonproto \
+        'mnemonic("RattleContracts", //library/std:std)' > "$out/aquery" 2> "$out/aquery.log")
+    python3 -I - "$out" <<'P'
 import json, sys
 from pathlib import Path
 out = Path(sys.argv[1])
-for step, crate in (("contracts", "std"), ("theorem", "core")):
-    found = [it["arguments"] for it in json.loads((out / "aquery").read_text())["actions"] if it["mnemonic"] == f"Rattle{step.title()}"]
-    found = [it for it in found if it[it.index("--crate-name") + 1] == crate]
-    assert len(found) == 1, (step, len(found))
-    (out / f"{crate}.args").write_bytes(b"\0".join(it.encode() for it in found[0]))
-    print(step, "of", crate, "has", len(found[0]), "words")
+text = (out / "aquery").read_text()  # limited.py's own lines are around it
+found = [it["arguments"] for it in json.loads(text[text.index("{"):text.rindex("}") + 1])["actions"] if it["mnemonic"] == "RattleContracts"]
+found = [it for it in found if it[it.index("--crate-name") + 1] == "std"]
+assert len(found) == 1, len(found)
+(out / "std.args").write_bytes(b"\0".join(it.encode() for it in found[0]))
+print("the contracts of std have", len(found[0]), "words")
 P
-rm "$out/aquery"
-root=$(cd rattle && bazelisk info execution_root 2> /dev/null)
-printf '%s' "$PWD/trial/step.sh" > "$out/bazel.args"
-
-keep=${KEEP:-300} most=${MOST:-2560} step=$out/std.args
-case $mode in
-    bazel) step=$out/bazel.args; words=(--bazel "$root/bazel-out/darwin_arm64-fastbuild/bin/library/std/std.contracts") ;;
-    core) most=0; words=(--beside "$out/core.args") ;;
-    watched) words=(--watched) ;;
-    kept) words=(--keep "$out/keep.dylib" "$PWD/rattle/build/rattle") ;;
-    *) exit 2 ;;
-esac
-[ "$mode" = bazel ] || (cd rattle && bazelisk shutdown)
-"$out/short" "$keep" "$most" > "$out/memory.txt" &
-short=$!
-trap 'kill $short 2> /dev/null || true' EXIT
-status=0
-python3 -I trial/repeat.py "$step" "$root" "$out" --good "$good" --least "$least" --seconds "$seconds" --limit "$limit" "${words[@]}" \
-    > >(tee "$out/runs.txt") 2>&1 || status=$?
-kill -0 $short || { echo "What keeps memory short has ended"; status=1; }
-kill $short 2> /dev/null || true
-
-sleep "${WAIT:-30}" # macOS writes its reports a little later
-mkdir -p "$out/reports"
-find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -newer "$out/sig" \( -name 'rattle*' -o -name 'sig*' \) \
-    -exec cp {} "$out/reports/" \; 2> /dev/null || true
-reports=$(find "$out/reports" -name 'rattle*' | wc -l | tr -d ' ')
-rm -rf "$out/step" "$out/beside"
-find "$out" -name core -type f -exec zstd -T0 -6 --rm -q {} \;
-du -sh "$out"
-python3 -I - "$out/memory.txt" <<'P'
+    rm "$out/aquery"
+    (cd rattle && bazelisk info execution_root 2> /dev/null) > "$out/root"
+    (cd rattle && limited 60 "Bazel ends" bazelisk shutdown)
+    ;;
+once)
+    limited 420 "the real step crashes once" "${clean[@]}" "$python" -I trial/once.py "$out/std.args" "$(cat "$out/root")" "$out" "$PWD/rattle/build/rattle" "$1" \
+        2>&1 | tee "$out/once.txt"
+    ;;
+repeat)
+    "$out/short" "${KEEP:-300}" "${MOST:-2048}" > "$out/memory.txt" &
+    short=$!
+    trap 'kill $short 2> /dev/null || true' EXIT
+    status=0
+    python3 -I trial/repeat.py "$out/std.args" "$(cat "$out/root")" "$out" --good "$1" --least "$2" --seconds "$3" --limit "$4" \
+        --keep "$out/keep.dylib" "$PWD/rattle/build/rattle" 2>&1 | tee "$out/runs.txt" || status=$?
+    kill -0 $short || { echo "What keeps memory short has ended"; status=1; }
+    exit "$status"
+    ;;
+collect)
+    pkill -KILL -f "$out/" || true # what a step that was cut off left running
+    sleep "${WAIT:-30}" # macOS writes its reports a little later
+    mkdir -p "$out/reports"
+    find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -newer "$out/sig" \( -name 'rattle*' -o -name 'sig*' \) \
+        -exec cp {} "$out/reports/" \; 2> /dev/null || true
+    reports=$(find "$out/reports" -name 'rattle*' | wc -l | tr -d ' ')
+    expected=$(grep -c '^ONCE' "$out/once.txt" 2> /dev/null || true) # the crash that the trial planted in the compiler itself
+    # A step that was cut off leaves its folder, and perhaps a file of the library.
+    for it in "$out/step/core" "$out/once/core"; do [ ! -f "$it" ] || mv "$it" "$out/left-$(basename "$(dirname "$it")").core"; done
+    rm -rf "$out/step" "$out/once"
+    find "$out" -name '*core' -type f | while read -r it; do limited 300 "pack $(basename "$it")" sh -c 'zstd -T0 -3 --rm -q "$1" || gzip -1 "$1"' sh "$it"; done
+    du -sh "$out"
+    python3 -I - "$out/memory.txt" <<'P' || echo "no numbers of the memory"
 import re, sys
 rows = [{name: int(number) for name, number in re.findall(r"([a-z]+) (\d+)", line)} for line in open(sys.argv[1])]
+rows = [it for it in rows if "out" in it]
 for name in ("used", "free", "files", "compressed", "swap", "here"):
     of = sorted(it[name] for it in rows)
     print(f"memory: {name} from {of[0]} to {of[-1]} MiB, half the time {of[len(of) // 4]} to {of[3 * len(of) // 4]}")
 print(f"memory: swapped in {rows[-1]['in'] - rows[0]['in']} pages and out {rows[-1]['out'] - rows[0]['out']}, in {len(rows)} rows")
 P
-[ "$reports" = 0 ] || status=1
-echo "$(grep '^RESULT' "$out/runs.txt" || echo 'RESULT RED: no counts') | mode $mode, macOS's reports of rattle: $reports, exit $status"
-exit "$status"
+    result=$(grep -a '^RESULT' "$out/runs.txt" || echo 'RESULT RED: no counts')
+    status=0
+    [[ $result == "RESULT green"* ]] && [ "$reports" -le "${expected:-0}" ] && ! [ -e "$out/left-step.core" ] && ! [ -e "$out/left-step.core.zst" ] || status=1
+    echo "$result | macOS's reports of rattle: $reports, of which the trial planted ${expected:-0} | exit $status"
+    exit "$status"
+    ;;
+*) exit 2 ;;
+esac

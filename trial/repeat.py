@@ -9,8 +9,8 @@ line has the counts. The exit status is 0 only if at least LEAST runs were good 
 STEP has the step's words, each with a zero behind it but the last. With --bazel the words are a command that has Bazel run the step,
 and REMOVED is what it has to make again. --beside repeats another step at the same time. Its end isn't counted, but a crash of it is
 kept too. --keep loads a library into the step that writes its memory and registers to a file if it crashes. The step then starts
-PROGRAM itself, since Bazel's is a shell script, and macOS's shell passes no such library on. --watched runs the step under lldb,
-which says where a crash was and keeps the process's memory.
+PROGRAM itself, since Bazel's is a shell script, and macOS's shell passes no such library on. A run that left such a file has crashed,
+whatever its status is, and there a run that is cut makes the result red too.
 Each process gets only PATH and HOME, so nothing of the job's environment is in what this keeps."""
 import argparse
 import os
@@ -24,6 +24,10 @@ import time
 import traceback
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import known  # noqa: E402
+from limited import look  # noqa: E402
+
 asked = argparse.ArgumentParser()
 asked.add_argument("step")
 asked.add_argument("folder", help="where the step runs")
@@ -32,10 +36,9 @@ for name in ("good", "least", "seconds", "limit"):
     asked.add_argument(f"--{name}", type=float, required=True)
 asked.add_argument("--bazel", metavar="REMOVED")
 asked.add_argument("--beside", metavar="STEP")
-asked.add_argument("--watched", action="store_true")
 asked.add_argument("--keep", nargs=2, metavar=("LIBRARY", "PROGRAM"))
 asked = asked.parse_args()
-out, end, here = Path(asked.out).resolve(), time.time() + asked.seconds, Path(__file__).resolve().parent
+out, end = Path(asked.out).resolve(), time.time() + asked.seconds
 env = {"PATH": os.environ["PATH"] if asked.bazel else "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": os.environ["HOME"]}
 if not asked.bazel:
     env["RATTLED_PROOF_TIMES"] = "1"
@@ -51,13 +54,6 @@ def words_of(file, folder):
     (folder / f"{output.name}.cache").mkdir(parents=True)
     words[words.index("--output") + 1], words[words.index("--threads") + 1] = str(output), "3"
     return words
-
-
-def under_lldb(words, folder):
-    """`-k` is what lldb does if the program crashes."""
-    options = [word for it in (f"command script import {here / 'crash.py'}", f"crash {folder / 'core'}") for word in ("-k", it)]
-    return ["lldb", "--batch", "--no-lldbinit", "-o", "settings set target.disable-aslr false", "-o", "process launch",
-            *options, "--", *words]
 
 
 def stop(started, folder):
@@ -76,7 +72,7 @@ def run(file, name, number, is_beside=False):
     folder = out / name
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
-    log, words, watched = folder / "log", words_of(file, folder), asked.watched and not is_beside
+    log, words = folder / "log", words_of(file, folder)
     if asked.bazel and not is_beside:
         for it in Path(asked.bazel).parent.glob(Path(asked.bazel).name + "*"):
             subprocess.run(["chmod", "-R", "u+w", it], check=True)
@@ -87,23 +83,25 @@ def run(file, name, number, is_beside=False):
     if asked.keep and not is_beside:
         words[0] = asked.keep[1]
     with open(log, "wb") as file:
-        started = subprocess.Popen(under_lldb(words, folder) if watched else words, cwd=asked.folder, env=own,
+        started = subprocess.Popen(words, cwd=asked.folder, env=own,
                                    stdin=subprocess.DEVNULL, stdout=file, stderr=file, start_new_session=True)
         while (status := started.poll()) is None:
             time.sleep(0.2)
             lasted = time.time() - began
-            if watched and lasted > asked.limit and b"CRASH" in log.read_bytes() and lasted < asked.limit + 900:
-                continue  # it's writing the memory
             if is_beside and stopping.is_set() or not is_beside and lasted > asked.limit:
+                if not is_beside:
+                    print(f"{time.strftime('%T')} {name} {number}: HANGS", flush=True)
+                    look(started.pid)
                 is_cut, status = True, stop(started, folder)
                 break
     text = log.read_bytes()
-    if b"CRASH" in text if watched else BY_SIGNAL.search(text) if asked.bazel and not is_beside else status < 0 and not is_cut:
+    core = folder / "core"
+    if core.exists():
+        said = "crashed"  # whatever the status is: trial 3's library could let a program go on after its crash, or hang
+    elif BY_SIGNAL.search(text) if asked.bazel and not is_beside else status < 0 and not is_cut:
         said = "crashed"
     elif is_cut:
         said = "cut"
-    elif watched:
-        said = "good" if b"exited with status = 0" in text else "failed"
     elif asked.bazel and not is_beside:
         did_run = Path(asked.bazel).is_file() and re.search(rb" [1-9][0-9]* darwin-sandbox", text)
         said = "good" if status == 0 and did_run else "failed"
@@ -115,9 +113,15 @@ def run(file, name, number, is_beside=False):
     if said in ("crashed", "failed"):
         kept = out / f"{said}-{name}-{number}"
         kept.mkdir()
-        for it in (log, folder / "core"):
-            if it.exists():
-                shutil.move(it, kept / it.name)
+        shutil.move(log, kept / "log")
+        if core.exists():
+            end_of = known.ends(core) or "WITHOUT AN END"
+            print(f"{time.strftime('%T')} the library kept {core.stat().st_size / 2**30:.2f} GiB, {end_of}:", flush=True)
+            with open(core, "rb") as file:
+                print(file.read(4 << 20).partition(b"\nmemory\n")[0][:20000].decode(errors="replace"), flush=True)
+            shutil.move(core, kept / "core")
+            packer = ["zstd", "-T0", "-3", "--rm", "-q"] if shutil.which("zstd") else ["gzip", "-1"]
+            subprocess.run([*packer, kept / "core"], check=False, timeout=600)
         print(text[-60000:].decode(errors="replace"), flush=True)
     return said
 
@@ -154,7 +158,8 @@ stopping.set()
 if other:
     other.join()
 count = {it: ends.count(it) for it in ("good", "crashed", "failed", "cut", "lost")}
-bad = count["crashed"] + count["failed"] + count["lost"] + sum(ends.count(f"beside {it}") for it in ("crashed", "failed", "lost"))
+bad = (count["cut"] if asked.keep else 0) + count["crashed"] + count["failed"] + count["lost"]
+bad += sum(ends.count(f"beside {it}") for it in ("crashed", "failed", "lost"))
 enough = count["good"] >= asked.least
 line = ", ".join(f"{number} {it}" for it, number in count.items())
 if asked.beside:
