@@ -2399,7 +2399,7 @@ esac
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
         self.assertEqual({*needed}, jobs.keys() - {"all-tests", "both-ways", "trial"})
-        # A run has either the trial or all the others. If it asks AnTT both ways, it tests nothing and has another last job.
+        # A run has either the trial or all the others. If it asks AnTT both ways, it has another last job.
         [both] = re.findall(r"^    needs: \[(.*)\]", jobs["both-ways"], re.MULTILINE)
         self.assertEqual({*both.split(", ")}, {*needed} - {"same-compiler", "antt", "model"})
         conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}

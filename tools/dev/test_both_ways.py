@@ -599,6 +599,20 @@ class Jobs(unittest.TestCase):
             self.assertIn(f"{condition} }}}}\n", workflow.split(step)[1].split("\n\n")[0])
         self.assertIn("\n          exit 1\n", workflow.split(others[0])[1].split("      - name:")[0])
 
+    def test_the_document_says_which_jobs_of_such_a_run_still_test(self):
+        """A part only builds, and a job that names its targets runs their tests, as the two tests above show."""
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        proving = workflow.partition("\n  test:\n")[2].partition("\n  all-tests:\n")[0]
+        calls = re.findall(r"tools/ci/measure\.py (\S+) tools/ci/tests\.py (?!list )(\S+ \S+)", proving)
+        self.assertEqual(calls, [('"part-$PART"', '"$PART" "$PARTS"'), ("macos-std", "1 1"), ("arm64", "1 1")])
+        text = (ROOT / "docs/BUILD_TIMES.md").read_text(encoding="utf-8")
+        text = text.split("\n### Asking AnTT both ways\n")[1].split("\n#")[0]
+        parts = json.loads(re.search(r"'(\[1, 2, [^']*\])'", proving)[1])
+        self.assertIn(
+            f"the {len(parts)} numbered jobs only build, while `macos-std` and the four ARM64 jobs still run the tests", text
+        )
+        self.assertEqual(len(arm64_shares.JOBS), 4)
+
     def test_a_disagreement_of_two_jobs_outlasts_a_second_attempt_even_if_other_runs_go_on_sharing(self):
         """Other runs go on if a step wasn't compared, since a fault of the new way alone says nothing of them."""
         workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  both-ways:\n")[2]

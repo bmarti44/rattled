@@ -23,8 +23,9 @@
 # answer for an author and no evidence. tools/ci/fixed_compiler.py says what it leaves open.
 #
 # With `both_ways`, each proof step asks AnTT a second time, by the bytes of its question, and is red if the two answers or their
-# files differ. Such a run only builds: it runs no test, leaves out what doesn't need AnTT's answers, and has the job `both ways`
-# as its last. So it can't count for a merge or a later run. tools/ci/both_ways.py says which steps needn't be compared.
+# files differ. The numbered jobs of such a run only build, and it leaves out what doesn't need AnTT's answers. macos-std and the
+# ARM64 jobs still run the tests that they name. Its last job is `both ways`, so it can't count for a merge or a later run.
+# tools/ci/both_ways.py says which steps needn't be compared.
 
 name: Tests
 
@@ -1354,8 +1355,8 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
-  # The last job of a run that asks AnTT both ways. It has another name than the one above, since such a run tests nothing. Its
-  # parts and ARM64 jobs are compared by the same steps as there.
+  # The last job of a run that asks AnTT both ways. It has another name than the one above, since such a run leaves out most tests.
+  # Its parts and ARM64 jobs are compared by the same steps as there.
   both-ways:
     name: both ways
     if: ${{ !cancelled() && !inputs.targets && inputs.both_ways }}

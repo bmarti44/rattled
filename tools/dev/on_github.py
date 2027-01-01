@@ -27,7 +27,7 @@ TIMES = "--proof-times=on"  # for the page of a full run: what its proofs cost i
 BOTH_WAYS = (
     "--both-ways=0",
     "--both-ways=1",
-)  # a full run whose proof steps ask AnTT both ways. It tests nothing (../ci/both_ways.py)
+)  # a full run whose proof steps ask AnTT both ways. It leaves out most tests (../ci/both_ways.py)
 NAMED = 8  # failures that a verdict names, so that it has 40 lines at most with the log below them
 
 

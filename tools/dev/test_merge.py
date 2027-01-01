@@ -439,8 +439,8 @@ class MovingMain(unittest.TestCase):
                 self.assertEqual("tests.yml isn't green on main, in run 6" in said, counts, (how, attempt, listed, said))
 
     def test_a_green_run_that_asked_antt_both_ways_lets_no_code_in(self):
-        """It tests nothing, though all its jobs pass. They come from the workflow, so a condition that goes missing there shows
-        here."""
+        """It leaves out most tests, though all its jobs pass. They come from the workflow, so a condition that goes missing there
+        shows here."""
         text = (Path(merge.__file__).resolve().parents[2] / merge.TESTS).read_text(encoding="utf-8")
         parts, jobs = re.split(r"^  ([\w-]+):\n", text.partition("\njobs:\n")[2], flags=re.MULTILINE), {}
         for job, about in zip(parts[1::2], parts[2::2]):

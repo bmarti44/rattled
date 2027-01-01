@@ -568,7 +568,7 @@ def main(part, parts, *words):
     variants = "" if named or is_whole else variants_of(int(part))
     if variants:
         options.append(f"--test_env=VARIANTS={variants}")
-    # A full run that asks AnTT both ways has another last job than one that tests, and only builds.
+    # A part of a full run only builds if it asks AnTT both ways. Such a run has another last job than one that tests.
     targets = {label: "BUILT" if asked and not named else hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
         lacks = f"error: this machine has no AVX-512, which {next(it for it in targets if targets[it] == NOT_RUN)} needs"
