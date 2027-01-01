@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a fault keeps the assertions beside it, a refusal is credited only to a guard that looked at that
+# declaration or its block, and a run that was killed or whose status doesn't fit its verdict is broken.
 
 """Plants faults in a copy of antt's elaborator and scores who sees each. README.md beside this file says what for.
 
@@ -51,6 +53,7 @@ NOBODY, AS_CONTROL, ADMITTED, SKIPPED, BROKE = (
 WITH_ITS_BLOCK, STOPPED = "with-its-block", "stopped"
 SEEN = (ELABORATOR, QUESTION, ADMISSION)
 NO_SWITCH = "-"
+MUTUAL = re.compile(rb"^(?:\w+ )*mutual\b.*\n(?:(?:[ \t].*)?\n)*", re.M)  # a block in a text, with its first line
 
 
 class CouldNotRun(Exception):
@@ -146,6 +149,14 @@ def whole(table, texts, how_many_files):
     """
     wrong = [(UNREADABLE, w) for w in table.wrong]
     known = fault_names()
+    for name, _, edits in faults.FAULTS + faults.TRACERS:
+        for _, old, new in edits:
+            for line in old.splitlines():
+                if re.search(r"\bassert\w*!", line) and line not in new.splitlines():
+                    # Without it the program with no switch on would not be AnTT, and the control no control.
+                    wrong.append(
+                        (UNREADABLE, "the fault %s drops %s" % (name, line.strip()))
+                    )
     if len(known) != len(set(known)):
         wrong.append((UNREADABLE, "faults.py names a fault twice"))
     if len(texts) != how_many_files:
@@ -390,20 +401,12 @@ class Runs:
                 }
                 for d in report["declarations"]
             }
-            # A tracer's line belongs to the last declaration that begins at or before its place or, if that one is not
-            # refused, to the first refused one after it. A declaration's first line counts.
-            in_order = sorted(declarations.values(), key=lambda d: d["from"])
-            for what, place in re.findall(
-                faults.SAW + r" (\S+) (\d+)", ran.stderr.decode(errors="replace")
-            ):
-                at = max(
-                    [i for i, d in enumerate(in_order) if d["from"] <= int(place)],
-                    default=0,
-                )
-                for d in in_order[at:]:
-                    if refused(d):
-                        d["saw"] = d["saw"] or what
-                        break
+            if not fits_its_verdict(ran.returncode, report["verdict"]):
+                raise ValueError  # it was killed, for one
+            with open(
+                os.path.join(self.dir, self.texts[short].stem + ".antt"), "rb"
+            ) as text:
+                credit(declarations, text.read(), ran.stderr.decode(errors="replace"))
             return {
                 "exit": ran.returncode,
                 "verdict": report["verdict"],
@@ -425,6 +428,30 @@ class Runs:
 
 
 # ---------------------------------------------------------------- judge
+
+
+def fits_its_verdict(status, verdict):
+    """Whether antt ended by itself, and as it does with this verdict."""
+    return status in (0, 1, 2, 3) and (status == 0) == verdict.startswith("accepted")
+
+
+def credit(declarations, text, said):
+    """Notes with each refused declaration what the first tracer's line said that is its own. README.md, 'How it tells who saw a fault'."""
+    in_order = sorted(declarations.values(), key=lambda d: d["from"])
+    blocks = [it.span() for it in MUTUAL.finditer(text)]
+    for what, place in re.findall(faults.SAW + r" (\S+) (\d+)", said):
+        place = int(place)
+        start, end = next(
+            (it for it in blocks if it[0] <= place < it[1]), (None, None)
+        )
+        members = [d for d in in_order if start is None or start <= d["from"] < end]
+        # A declaration reaches from the line with its name to the next one.
+        whose = [d for d in members if text.rfind(b"\n", 0, d["from"]) < place][-1:]
+        if start is not None and not any(d["errors"] for d in whose):
+            whose = [d for d in members if d["errors"]][:1]
+        for d in whose:
+            if refused(d):
+                d["saw"] = d["saw"] or what
 
 
 def refused(d):
