@@ -168,12 +168,13 @@ class Guard:
 
     def look(self):
         for server in servers():
-            if (said := str(server)) in self.found:
-                continue
-            self.found.append(said)
-            print(f"[measure] {said}", flush=True)
+            if (said := str(server)) not in self.found:
+                self.found.append(said)
+                print(f"[measure] {said}", flush=True)
+            # Asked each time, since a limit that was raised by a little is the same one in these words.
             if not server.limited() and not self.fault:
-                self.fault = f"error: {said}, though {self.unit} has a limit. So the command was stopped"
+                least = f"{allowed_kib()} KiB and not {server.limit}" if server.limit else "a limit"
+                self.fault = f"error: {said}, though {self.unit} has {least}. So the command was stopped"
                 subprocess.run(["sudo", "systemctl", "stop", "--no-block", self.unit])
 
 
