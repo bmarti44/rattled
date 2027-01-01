@@ -1,52 +1,56 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Trial only. One machine. No credentials after checkout.
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
 
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  diff:
+  overhead:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 10
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Run the ledger and report tests
+        run: cd tools/dev && python3 -B -m unittest test_costs test_ledger test_where
+      - name: Check sampling support without changing this machine
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          cat /proc/sys/kernel/perf_event_paranoid
+          perf --version || true
+          perf stat -a -e cpu-clock true || true
+          find /usr/lib/linux-tools* -name perf -print || true
+      - name: Measure on the same inputs in both orders
+        run: |
+          cat > "$RUNNER_TEMP/work.c" <<'EOF'
+          #include <stdint.h>
+          #include <stdio.h>
+          __attribute__((noinline)) uint64_t mix_numbers(uint64_t n) {
+              for (uint64_t i = 0; i < 1000000000; ++i) {
+                  n ^= n << 13;
+                  n ^= n >> 7;
+                  n ^= n << 17;
+              }
+              return n;
+          }
+          int main(void) {
+              uint64_t n = 7;
+              for (int i = 0; i < 25; ++i) n = mix_numbers(n);
+              printf("%llu\n", (unsigned long long)n);
+          }
+          EOF
+          cc -rdynamic -fno-omit-frame-pointer -O2 "$RUNNER_TEMP/work.c" -o "$RUNNER_TEMP/work"
+          python3 -B tools/ci/probe.py "$RUNNER_TEMP/work"
+      - name: Keep only the aggregates
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: costs-probe
+          path: probe-*.json.gz
+          if-no-files-found: ignore
+          retention-days: 3
