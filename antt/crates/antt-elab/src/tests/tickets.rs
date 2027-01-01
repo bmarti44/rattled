@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: where a text is driven three times, the second and the third take its imports from the first.
+// Changed by the Rattled project: where a text is driven three times, the second drive, as the text has it, takes its imports from the first.
 
 //! What a host builds stands at tickets ([`NameTable::place`]): places that antt gives out for the host's own handles, stores
 //! and hands back, and never reads.
@@ -805,7 +805,7 @@ fn the_accepted_texts_at_tickets(how: super::build::AtTickets) {
         let (mut items, mut reports) = (String::new(), String::new());
         for path in super::print::files(&["fixtures/surface/accept", "lib/src"]) {
             let src = std::fs::read_to_string(&path).expect("read");
-            let _imports = ImportsOfTheFirst::new();
+            let imports = ImportsOfTheFirst::new();
             let at_tickets = super::entry::at_tickets(&path, &src, stack, Some(how), &[]);
             let at_tickets = at_tickets.unwrap_or_else(|| panic!("{}: not driven", path.display()));
             texts += 1;
@@ -826,6 +826,8 @@ fn the_accepted_texts_at_tickets(how: super::build::AtTickets) {
             }
             let plain = super::entry::at_tickets(&path, &src, stack, None, &[]);
             let plain = plain.expect("what drove once drives again");
+            // (records are installed beside imports that the same session elaborates, as they were made)
+            drop(imports);
             items += &format!("{file} {:?} {:?}\n", plain.statuses, plain.kernel);
             reports += &format!("{file} {:?}\n", plain.said);
             // (as many groups get a record, and built so again they are installed from those)
@@ -901,7 +903,6 @@ fn after_an_edit_the_records_come_back_at_the_new_tickets() {
             };
             let (above, below) = src.split_at(first.start as usize);
             let after = format!("{above}put·in : Type 1\nput·in = Type 0\n\n{below}");
-            let _imports = ImportsOfTheFirst::new();
             let before =
                 super::entry::at_tickets(&path, &src, stack, Some(Each), &[]).expect("driven");
             let packs: Vec<&[u8]> = before.packs.iter().map(Vec::as_slice).collect();
