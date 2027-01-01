@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is here can be hashed, and the lists over closed items share one walk.
+// Changed by the Rattled project: what is here can be hashed, the lists over closed items share one walk, and a
+// plan notes whether there are opaque types.
 
 //! A crate's functions, each with its uses and its rank.
 
@@ -289,6 +290,10 @@ pub struct Plan<'a> {
     inherited: BTreeMap<ItemId, ItemId>,
     /// Every declaration of a system call.
     system_calls: Vec<&'a Item>,
+    /// What each item offers to any function that reaches it. Only [`Self::finish`] needs it, and leaves it empty.
+    offered: BTreeMap<ItemId, Vec<Use>>,
+    /// Whether any item is an opaque type. Without one, no goal mentions any.
+    has_opaque: bool,
 }
 
 impl<'a> Plan<'a> {
@@ -304,7 +309,7 @@ impl<'a> Plan<'a> {
         let items = closed.get();
         let summarized = Summarized::new(closed, summaries, unstated)?;
         let definitions = crate::linked::find_all(items);
-        // Five lists use the same closed items. Get them once for this plan, in their usual order.
+        // Six fields use the same closed items. Get them once for this plan, in their usual order.
         let all = closed.all();
         Ok(Plan {
             krate,
@@ -344,6 +349,8 @@ impl<'a> Plan<'a> {
             recursive_types: recursive_types::find_all(&all, summaries),
             inherited: BTreeMap::new(),
             system_calls: system_calls::find_declarations(items),
+            offered: BTreeMap::new(),
+            has_opaque: opaque::is_any_opaque(&all),
         })
     }
 
