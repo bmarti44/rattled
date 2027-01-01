@@ -2,16 +2,20 @@
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
 import unittest
+from collections import Counter
+from itertools import chain
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import pace  # noqa: E402
+import tests  # noqa: E402
 
 
 def job(part, relative, end="00:00:20"):
@@ -76,3 +80,64 @@ class Readings(unittest.TestCase):
             self.assertIn(f"if: ${{{{ {when} }}}}", step)
             self.assertIn("GH_TOKEN: ${{ github.token }}", step)
             self.assertIn('run: timeout 15s python3 tools/ci/pace.py "$PARTS"', step)
+
+
+class Division(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.costs = Path(self.folder.name) / "folders.json"
+        self.needed = {label: {label, f"{label}_test"} for label in tests.COMPILERS}
+        names = [f"//p{i:03}" for i in range(400)] + [f"{tests.BESIDE}p{i:03}" for i in range(40)]
+        self.folders = {name: [f"{name}:x", f"{name}:y"] for name in [*names, tests.LONELY]}
+        self.labels = set(chain(*self.folders.values(), *self.needed.values(), tests.LONG, [tests.NAMES]))
+        self.costs.write_text(json.dumps(dict.fromkeys(names, 100) | {"//p100": 1800, tests.VARIANTS: 1000}))
+        self.speeds = " ".join(["100"] * 11 + ["81"] * 3 + ["127"] * 3)
+
+    def divide(self, speeds, sharing=True):
+        with mock.patch.dict(os.environ, PART_TIMES=speeds), mock.patch.object(tests, "COSTS", self.costs):
+            return tests.groups(self.labels, self.needed, 17, sharing)
+
+    def test_whole_folders_move_without_changing_tests_or_parts_with_special_work(self):
+        static = self.divide("")
+        new = self.divide(self.speeds)
+        self.assertNotEqual(static, new)
+        self.assertEqual(Counter(chain(*new)), Counter(self.labels) + Counter({tests.VARIANTS: 3}))
+        for folder in self.folders.values():
+            self.assertEqual(sum(set(folder) <= set(group) for group in new), 1)
+        for p in tests.VARIANTS_PARTS:
+            self.assertEqual(new[p - 1], static[p - 1])
+        for p, group in enumerate(static):
+            fixed = self.labels - set(chain(*self.folders.values())) | set(self.folders[tests.LONELY])
+            self.assertEqual(fixed.intersection(new[p]), fixed.intersection(group))
+        self.assertGreater(sum(map(len, new[11:14])), sum(map(len, new[14:])))
+        self.assertEqual(self.divide("100 " * 17), static)
+        self.assertEqual(self.divide(self.speeds, False), self.divide("", False))
+
+    def test_only_two_early_machines_can_redistribute_their_work(self):
+        static = self.divide("")
+        new = self.divide("0 " * 15 + "81 127")
+        self.assertEqual(new[:15], static[:15])
+        self.assertGreater(len(new[15]), len(static[15]))
+        self.assertEqual(Counter(chain(*new)), Counter(chain(*static)))
+        self.assertEqual(self.divide("0 0 0 81 0 0 127 " + "0 " * 10), static)
+
+    def test_compiler_and_tool_folders_go_first_to_the_same_machines(self):
+        self.labels.update({"//compiler/extra:a", "//tools/extra:b"})
+        new = self.divide(self.speeds)
+        self.assertIn("//compiler/extra:a", new[0])
+        self.assertIn("//tools/extra:b", new[0])
+
+    def test_the_query_for_shared_proofs_and_the_independent_list_agree_on_every_part(self):
+        chosen = self.divide(self.speeds)
+        rules = dict.fromkeys(sorted(self.labels))
+        with (
+            mock.patch.dict(os.environ, PART_TIMES=self.speeds),
+            mock.patch.multiple(tests, COSTS=self.costs, all_targets=lambda _: rules, users=lambda _: self.needed),
+            contextlib.redirect_stdout(io.StringIO()),
+            mock.patch.object(Path, "write_text") as write,
+        ):
+            tests.planned("17", tests.SHARING)
+            self.assertEqual(json.loads(write.call_args.args[0])["parts"], chosen)
+            for p, labels in enumerate(chosen, 1):
+                self.assertEqual(tests.labels_of(p, 17), labels)
