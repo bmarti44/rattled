@@ -156,6 +156,20 @@ class Programs(unittest.TestCase):
         self.path.write_text(json.dumps({"fixed": [0] * 3, "classes": {"_binary": 1}, "units": {}}))
         self.assertEqual(balance.divide(self.rules, self.initial, {1: 81, 2: 127, 3: 127}, set()), self.initial)
 
+    def test_clock_seconds_of_a_part_are_the_same_on_every_processor(self):
+        def divide(fixed, third):
+            self.path.write_text(json.dumps({"fixed": [100, 100, fixed], "classes": {"_binary": 100}, "units": {}}))
+            return balance.divide(self.rules, self.initial, {1: 81, 2: 127, 3: third}, set())
+
+        for third, rate in ((81, 81), (100, 100), (127, 127), ("127+240", 127)):
+            with self.subTest(third):
+                mixed = divide({"processor": 900.25, "clock": 500.5}, third)
+                # 3.4 processors are busy in each of these seconds. A faster one does more work in them.
+                self.assertEqual(mixed, divide(round(900.25 + 500.5 * 3.4 * 100 / rate), third))
+                self.assertNotEqual(mixed, self.initial)
+                for without in (900, 1701):
+                    self.assertNotEqual(mixed, divide(without, third))
+
     def test_all_parts_choose_the_independent_list_on_retry(self):
         needed = {c: {c} for c in tests.COMPILERS}
         rules = {f"//p:test{i}": rule("_binary") for i in range(500)}
@@ -250,6 +264,25 @@ class Sound(unittest.TestCase):
         parts = self.plan(first)[1]
         self.assertIn(large, parts[first - 1])
         self.assertLess(len(parts[first - 1]), 4)
+
+    def test_no_part_goes_on_if_one_of_the_two_prices_is_gone_or_no_number(self):
+        text = (ROOT / "tools/ci/programs.json").read_text(encoding="utf-8")
+        prices = json.loads(text)
+        [two] = [price for price in prices["fixed"] if isinstance(price, dict)]
+        self.assertEqual(two.keys(), {"processor", "clock"})
+        balance.PRICES.write_text(text)
+        self.assertEqual(Counter(chain(*self.plan(8)[1])), Counter(self.rules.keys()) + Counter({tests.VARIANTS: 3}))
+        for name, good in list(two.items()):
+            for bad in (None, str(good), [good], {}, float("nan")):
+                with self.subTest(name, bad=bad), self.assertRaises((TypeError, ValueError)):
+                    two[name] = bad
+                    balance.PRICES.write_text(json.dumps(prices))
+                    self.plan(8)
+            del two[name]
+            balance.PRICES.write_text(json.dumps(prices))
+            with self.subTest(name, gone=True), self.assertRaises(KeyError):
+                self.plan(8)
+            two[name] = good
 
     def test_a_late_machine_keeps_a_target(self):
         for late in (1, 11, 12, 17):
