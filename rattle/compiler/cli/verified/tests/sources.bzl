@@ -8,6 +8,10 @@
 load("//bazel:rules.bzl", "VerdictInfo")
 load("//tests:defs.bzl", "compile_early")
 
+# Bazel ends a test that takes too long, and no other step. So the one that runs the script has the limit that its test has as an
+# `eternal` one in .bazelrc, and then the time that Bazel gives a test to end by itself. Both are in seconds.
+_LIMIT, _GRACE = 14400, 15
+
 _SourcesInfo = provider(
     doc = "A crate and all the crates below it.",
     fields = {
@@ -50,8 +54,8 @@ def _with_sources_impl(ctx):
     # memory before this one ends.
     ran, script = ctx.actions.declare_file(ctx.label.name + ".ran"), ctx.executable.early
     ctx.actions.run_shell(
-        command = 'ran=$PWD/$2 script=$PWD/$1 && cd "$script.runfiles/$3" && exec nice "$script" "$ran"',
-        arguments = [script.path, ran.path, ctx.workspace_name],
+        command = 'ran=$PWD/$2 script=$PWD/$1 && cd "$script.runfiles/$3" && exec nice timeout --kill-after=$5 $4 "$script" "$ran"',
+        arguments = [script.path, ran.path, ctx.workspace_name, str(_LIMIT), str(_GRACE)],
         tools = [ctx.attr.early[DefaultInfo].files_to_run],
         outputs = [ran],
         execution_requirements = {"resources:cpu:0": "", "resources:memory:0": ""},

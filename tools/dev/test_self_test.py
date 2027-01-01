@@ -3,8 +3,10 @@
 
 import os
 import re
+import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -123,6 +125,32 @@ class SelfTest(unittest.TestCase):
                 self.assertNotEqual(self.self_test("ran").returncode, 0)
                 self.assertFalse((self.folder / "ran").exists())
                 self.assertEqual(self.compared().returncode, 1)
+
+    @unittest.skipUnless(shutil.which("timeout"), "no timeout, which Linux has")
+    def test_a_script_that_hangs_ends_by_the_tests_own_limit(self):
+        """It runs in a step of the build, and Bazel's limits are for tests only."""
+        rule = (FOLDER / "sources.bzl").read_text(encoding="utf-8")
+        command = re.search(r"(?m)^        command = '(.*)',$", rule)[1]
+        (self.folder / "script.runfiles/main").mkdir(parents=True)
+        for why, text, status in (
+            ("it ends in time", 'echo it > "$1"', [0]),
+            ("it hangs", 'sleep 30; echo it > "$1"', [124]),
+            # `timeout` then ends by the same signal.
+            ("it hangs, and doesn't end when told to", 'trap "" TERM; sleep 30; sleep 30; echo it > "$1"', [137, -9]),
+        ):
+            with self.subTest(why):
+                self.write("script", f"#!/bin/bash\n{text}\n")
+                (self.folder / "ran").unlink(missing_ok=True)
+                words, began = ["bash", "-c", command, "", "script", "ran", "main", "1", "1"], time.monotonic()
+                done = subprocess.run(words, cwd=self.folder, capture_output=True, text=True, timeout=25)
+                self.assertIn(done.returncode, status, done.stderr)
+                self.assertEqual((self.folder / "ran").exists(), status == [0])
+                self.assertLess(time.monotonic() - began, 20)
+        self.assertIn("arguments = [script.path, ran.path, ctx.workspace_name, str(_LIMIT), str(_GRACE)],\n", rule)
+        limit, grace = map(int, re.search(r"(?m)^_LIMIT, _GRACE = (\d+), (\d+)$", rule).groups())
+        self.assertIn('size = "enormous"', (FOLDER / "BUILD.bazel").read_text(encoding="utf-8"))  # Bazel's word for `eternal`
+        limits = re.search(r"(?m)^test --test_timeout=(.*)$", (ROOT / "rattle/.bazelrc").read_text(encoding="utf-8"))[1]
+        self.assertEqual((limit, grace), (int(limits.split(",")[3]), 15))  # Bazel waits 15 s for a test that it ends
 
     def test_on_another_target_it_hands_nothing_on(self):
         self.assertEqual(self.self_test().returncode, 0)
