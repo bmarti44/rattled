@@ -1,15 +1,13 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Only for a trial: faults on purpose in the test that runs a program before its verdict.
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +15,44 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  planted:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Take the compiler of full run 53114260998, which this commit's inputs make too
         env:
-          GH_TOKEN: ${{ github.token }}
+          SHA256: 82aa949815673dd3690ece9c36ea67740fdd5f1deaf4b23d89ed204d7ce6310c
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          gh run download 53114260998 --repo "$GITHUB_REPOSITORY" --name compiler --dir compiler
+          tools/ci/take-compiler compiler
+      - name: Find AnTT
+        id: earlier
+        run: tools/ci/kept_antt.py find
+      - name: Put it where Bazel finds it
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          FILES: ${{ steps.earlier.outputs.files }}
+        run: tools/ci/measure.py antt-1 tools/ci/kept_antt.py take
+      - name: Take the library's proofs
+        run: python3 -B trial/take.py 4
+      - name: Look at the memory every two seconds
+        run: |
+          sudo nohup python3 -B trial/sample.py memory.csv > /dev/null 2>&1 &
+      - name: Plant the faults, and compare early programs with proved ones
+        run: tools/ci/measure.py planted python3 -B trial/planted.py
+      - name: Keep the results
+        if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-self-test-faults
+          path: |
+            results-*.json
+            memory.csv
+            profile-*.gz
+            costs-*.json.gz
+          retention-days: 7

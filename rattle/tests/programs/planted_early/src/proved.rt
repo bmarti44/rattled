@@ -1,0 +1,8 @@
+// By the Rattled project. Only for a trial.
+// SPDX-License-Identifier: Apache-2.0
+
+fn main() -> u8
+    ensures { result ≡ 200 }
+{
+    200
+}

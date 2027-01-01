@@ -1,0 +1,111 @@
+# By the Rattled project. Only for a trial.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+load("//compiler/cli/verified/tests:sources.bzl", "with_sources_test")
+load(":other.bzl", "kept_maker", "other_maker")
+
+rattle_binary(
+    name = "proved",
+    root = "src/proved.rt",
+    srcs = ["src/proved.rt"],
+    tags = ["manual"],
+    deps = ["//library/std"],
+)
+
+# It claims another number than it returns.
+rattle_binary(
+    name = "refused",
+    root = "src/refused.rt",
+    srcs = ["src/refused.rt"],
+    tags = ["manual"],
+    deps = ["//library/std"],
+)
+
+# One byte more than the real one writes.
+other_maker(
+    name = "other",
+    tags = ["manual"],
+)
+
+with_sources_test(
+    name = "good_test",
+    size = "small",
+    program = ":proved",
+    script = "good.sh",
+    tags = ["manual"],
+)
+
+with_sources_test(
+    name = "another_program_test",
+    size = "small",
+    before_proofs = ":other",
+    program = ":proved",
+    script = "good.sh",
+    tags = ["manual"],
+)
+
+with_sources_test(
+    name = "no_verdict_test",
+    size = "small",
+    program = ":refused",
+    script = "good.sh",
+    tags = ["manual"],
+)
+
+with_sources_test(
+    name = "red_script_test",
+    size = "small",
+    program = ":proved",
+    script = "red.sh",
+    tags = ["manual"],
+)
+
+with_sources_test(
+    name = "nothing_handed_on_test",
+    size = "small",
+    program = ":proved",
+    script = "silent.sh",
+    tags = ["manual"],
+)
+
+# What an older compiler would have left in an archive: a good program with a verdict of its own.
+rattle_binary(
+    name = "older",
+    root = "src/older.rt",
+    srcs = ["src/older.rt"],
+    tags = ["manual"],
+    deps = ["//library/std"],
+)
+
+kept_maker(
+    name = "kept",
+    old = ":older",
+    tags = ["manual"],
+)
+
+with_sources_test(
+    name = "kept_archive_test",
+    size = "small",
+    before_proofs = ":kept",
+    program = ":proved",
+    script = "good.sh",
+    tags = ["manual"],
+)
+
+# trial/planted.py changes its source, and then puts the old result of the early step in the new one's place in Bazel's cache.
+rattle_binary(
+    name = "aged",
+    root = "src/aged.rt",
+    srcs = ["src/aged.rt"],
+    tags = ["manual"],
+    deps = ["//library/std"],
+)
+
+with_sources_test(
+    name = "stale_cache_test",
+    size = "small",
+    program = ":aged",
+    script = "good.sh",
+    tags = ["manual"],
+)

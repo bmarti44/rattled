@@ -83,7 +83,7 @@ _with_sources_test = rule(
     test = True,
 )
 
-def with_sources_test(name, program, script, **kwargs):
+def with_sources_test(name, program, script, before_proofs = None, **kwargs):
     """Runs the script, in which {crates} names a list of the arguments of `verified mir`, {paths} one of the source files, and
     {program} the program.
 
@@ -93,6 +93,6 @@ def with_sources_test(name, program, script, **kwargs):
     that the early ones are, so there the test itself runs the script, with the proved one.
     The script gets the name of a file, and ends by leaving the program there that it ran. In a test it gets none.
     """
-    _early(name = name + "_early", program = program, script = script, tags = ["manual"])
+    _early(name = name + "_early", program = program, script = script, before_proofs = before_proofs, tags = ["manual"])
     early = select({Label("//targets:x86_64_linux"): name + "_early", "//conditions:default": None})
     _with_sources_test(name = name, early = early, program = program, script = script, **kwargs)
