@@ -399,6 +399,45 @@ class MovingMain(unittest.TestCase):
             said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
             self.assertEqual("tests.yml isn't green on main, in run 6" not in said, green, (how, jobs))
 
+    def test_only_a_clear_trial_or_a_stopped_first_attempt_is_passed_over(self):
+        """GitHub's answer can lack a job, have one twice or contradict itself. Whatever isn't clear is red."""
+        code, _ = self.code()
+        older = [*self.after(5, self.third, paths=merge.NATIVE), *self.after(4, self.first, paths=[merge.TESTS])]
+        test, bad, off = ("test", "success"), ("test", "failure"), ("test", "skipped")
+        trial, none, whole = (merge.TRIAL, "success"), (merge.ALL, "skipped"), (merge.ALL, "success")
+        stopped, no_trial = (merge.TRIAL, "cancelled"), (merge.TRIAL, "skipped")
+        for how, attempt, jobs, counts in (
+            ("failure", 1, [bad, no_trial], True),
+            ("failure", 2, [bad, no_trial, none], True),
+            ("failure", 1, [bad, no_trial, none], True),
+            ("cancelled", 2, [test, no_trial, (merge.ALL, "cancelled")], True),
+            ("cancelled", 2, [test, none], True),
+            ("cancelled", 2, [bad, no_trial, stopped, none], True),
+            ("cancelled", 1, [bad, no_trial, stopped, none], True),
+            ("cancelled", 2, [off, no_trial, stopped, none], True),
+            ("success", 1, [test, no_trial], True),
+            ("success", 1, [], True),
+            ("success", 1, [bad, no_trial, whole], True),
+            ("success", 1, [test, trial, none], True),
+            ("success", 1, [off, trial], True),
+            ("success", 1, [off, trial, none, none], True),
+            ("success", 1, [off, trial, trial, none], True),
+            ("success", 1, [test, ("model", "neutral"), no_trial, whole], True),
+            ("stale", 1, [test, no_trial, (merge.ALL, None)], True),
+            ("cancelled", 1, [bad, no_trial, (merge.ALL, "cancelled")], True),
+            (None, 1, [bad, no_trial, (merge.ALL, None)], True),
+            (None, 2, [test, no_trial, (merge.ALL, None)], True),
+            ("cancelled", 1, [test, no_trial, (merge.ALL, "cancelled")], False),
+            (None, 1, [test, no_trial, (merge.ALL, None)], False),
+            ("success", 1, [off, trial, none], False),
+            ("failure", 2, [off, (merge.TRIAL, "failure"), none], False),
+            ("cancelled", 2, [off, stopped, none], False),
+        ):
+            for listed in (jobs, jobs[::-1]):
+                run = self.after(6, self.third, how, attempt=attempt, paths=[merge.TESTS], jobs=listed)
+                said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
+                self.assertEqual("tests.yml isn't green on main, in run 6" in said, counts, (how, attempt, listed, said))
+
     def test_no_code_goes_in_a_day_after_the_last_green_run(self):
         judged = {"comments": [INTENT, JUDGE]}
         for file in ("antt/x.rs", merge.NATIVE[0]):

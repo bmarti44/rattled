@@ -97,6 +97,22 @@ def passed(commit):
     return names
 
 
+def says_of_main(one, jobs):
+    """How a run of TESTS counts for main, as "success" or "failure", or None if it says nothing. That takes clear evidence of a
+    run of a few named tests, or a first attempt that still goes or was cancelled, and no job of it that failed."""
+    ran = [job["name"] for job in jobs if job["conclusion"] != "skipped"]
+    skipped = [job["name"] for job in jobs if job["conclusion"] == "skipped"]
+    ends = {job["conclusion"] for job in jobs} - {"skipped"}
+    if is_green(one, jobs) and ends == {"success"}:
+        return "success"
+    if ran == [TRIAL] and TRIAL not in skipped and skipped.count(ALL) == 1:
+        return None  # in any attempt, since GitHub keeps what a run was asked for
+    done = {job["name"] for job in jobs if job["conclusion"] == "success"}
+    harmless = {None, "success"} if EARLY in done else {None, "success", "cancelled"}
+    stopped = ALL not in done and (one["status"] != "completed" or one["conclusion"] == "cancelled")
+    return None if stopped and one["run_attempt"] == 1 and ends <= harmless else "failure"
+
+
 def last_ended(workflow, main):
     """The run of a workflow on main's newest commit that has one which ended by itself, and the last if it has more. One that
     was started again counts even while it goes or if it was cancelled then, or that would hide that it was red."""
@@ -110,17 +126,7 @@ def last_ended(workflow, main):
                     continue
                 how = one["conclusion"]
                 if workflow == TESTS:
-                    listed = jobs_of(one)
-                    jobs = {job["name"]: job["conclusion"] for job in listed}
-                    last = [job["conclusion"] for job in listed if job["name"] == ALL]
-                    if how != "cancelled":
-                        how = jobs.get(ALL)  # A run of a few tests is green too, but it skips this job.
-                    if jobs.get(TRIAL, "skipped") != "skipped" and last == ["skipped"]:
-                        how = "skipped"  # also if it was started again. GitHub keeps what a run was asked for
-                    if last[1:] or (how == "success" and not is_green(one, listed)):
-                        how = "failure"
-                    if jobs.get(EARLY) == "success" and {*jobs.values()} - {None, "success", "skipped"}:
-                        how = "failure"  # Its commit went in, and the rest was red or cancelled, or is already red.
+                    how = says_of_main(one, jobs_of(one)) or "skipped"
                 if how != "skipped" and (one["run_attempt"] > 1 or how not in (None, "cancelled")):
                     return one | {"conclusion": how}
     return None
