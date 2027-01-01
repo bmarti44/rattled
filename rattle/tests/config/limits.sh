@@ -71,10 +71,12 @@ several() {
   refuses '`--no-fallback` needs `-O3`' $depth "${together[@]}" --each --each --output second.exe --baseline --no-fallback
   refuses 'only a verdict with no' $depth "${together[@]}" --mir --each --each --output second.exe
   # An invalid combination is refused before an interface is read or an output removed, even with a single group.
-  echo old > refused
+  earlier refused
+  earlier second.exe
   refuses 'takes no `--if-io-tests`' $depth "${together[@]}" --if-io-tests absent --each --baseline
   refuses 'takes no `--if-io-tests`' $depth "${together[@]}" --if-io-tests absent --each --each --output second.exe
-  [ "$(cat refused)" = old ]
+  [ -e refused ]
+  [ -e second.exe ]
 
   if [ "$(id -u)" != 0 ]; then
     # The old executable in the first group can't be removed. Still clear the other group's program and lists.
