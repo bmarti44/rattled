@@ -125,16 +125,22 @@ proves_test(
     ]
 ]
 
-# Only its graph is read. It couldn't be built, since this image doesn't link the crate's rattle_exports.
-rattle_join(
-    name = "proved_joined",
-    crate = ":proved_library",
-    image = ":unproved_foreign",
-    tags = ["manual"],
-)
+# Only their graph is read. They couldn't be built, since this image doesn't link the crate's rattle_exports.
+[
+    rattle_join(
+        name = name,
+        crate = crate,
+        image = ":unproved_foreign",
+        tags = ["manual"],
+    )
+    for name, crate in [
+        ("proved_joined", ":proved_library"),
+        ("proved_joined_twice", ":proved_joined"),
+    ]
+]
 
-# Of a crate that others may use, NAME.typing is what the last step makes from its theorem. The last three targets have their
-# crate from another one.
+# Of a crate that others may use, NAME.typing is what the last step makes from its theorem. The last five targets have their
+# crate from another one. In unproved_tests only the harness is unproved.
 [
     crate_theorem_test(
         name = name + "_crate_theorem_test",
@@ -147,6 +153,8 @@ rattle_join(
         ("proved_binary.baseline", "proved_binary.theorem"),
         ("proved_foreign", "proved_foreign.crate.typing"),
         ("proved_joined", "proved_library.typing"),
+        ("proved_joined_twice", "proved_library.typing"),
         ("proved_tests", "proved_library.tests.theorem"),
+        ("unproved_tests", "proved_library.tests.theorem"),
     ]
 ]

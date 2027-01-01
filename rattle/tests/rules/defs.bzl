@@ -113,8 +113,9 @@ def _crate_theorem_test_impl(ctx):
     target = ctx.attr.target
     groups = target[OutputGroupInfo] if OutputGroupInfo in target else None
     asked = getattr(groups, "crate_theorem", depset()).to_list()
-    right = [file.basename for file in asked] == [ctx.attr.theorem]
-    return _script(ctx, [] if right else ["with --output_groups=crate_theorem makes %s, and not %s" % (asked or "nothing", ctx.attr.theorem)])
+    theorem = "%s/%s" % (target.label.package, ctx.attr.theorem)
+    right = [file.short_path for file in asked] == [theorem]
+    return _script(ctx, [] if right else ["with --output_groups=crate_theorem makes %s, and not %s" % (asked or "nothing", theorem)])
 
 _crate_theorem_test = rule(
     implementation = _crate_theorem_test_impl,
@@ -127,5 +128,5 @@ _crate_theorem_test = rule(
 )
 
 def crate_theorem_test(**kwargs):
-    """Checks that `--output_groups=crate_theorem` makes just this theorem for `target`. Bazel says nothing if a target has no such group."""
+    """Checks that `--output_groups=crate_theorem` makes just this theorem of its package for `target`. Bazel says nothing if a target has no such group."""
     _crate_theorem_test(**dict(kwargs, size = "small"))

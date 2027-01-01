@@ -6,7 +6,8 @@
 # a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, a test
 # program's variants share its proof and can share the step for its verdict, --output_groups=own_proofs gives a crate's own
 # theorems, or what it is compiled to if nothing proves it, and a program can do without `core`. For a proved
-# library, program or test, --output_groups=crate_theorem asks for just its crate's theorem.
+# library, program or test, --output_groups=crate_theorem asks for just its crate's theorem. A program or test that isn't
+# proved itself gives it too, if its crate is a target of its own that is.
 
 """Rules for the crates that this compiler builds.
 
@@ -438,9 +439,13 @@ def _binary_impl(ctx):
     return more + [crate, program, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = program.checks, listed = depset(listed), mir = crate.mir, **groups)]
 
 def _its_theorem(ctx):
-    """The output group `crate_theorem` of a target whose crate is another one. Bazel makes nothing and ends with 0 if a target lacks a group."""
-    crate = ctx.attr.crate
-    return {"crate_theorem": depset([crate[ProofInfo].theorem])} if ProofInfo in crate else {}
+    """The output group `crate_theorem` of a target whose crate is another one: what that one gives.
+
+    Bazel makes nothing and ends with 0 if a target lacks a group. The theorem says nothing of this target's own code, such as a
+    test's harness or the image of a join, so a target with `proved = False` has it too.
+    """
+    groups = ctx.attr.crate[OutputGroupInfo]
+    return {"crate_theorem": groups.crate_theorem} if hasattr(groups, "crate_theorem") else {}
 
 def _test_impl(ctx):
     crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
