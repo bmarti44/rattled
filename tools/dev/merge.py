@@ -110,7 +110,8 @@ def passed(commit):
 
 def says_of_main(one, jobs):
     """How a run of TESTS counts for main, as "success" or "failure", or None if it says nothing. That takes clear evidence of a
-    run of a few named tests, or a first attempt that still goes or was cancelled, and no job of it that failed."""
+    run of a few named tests, or a first attempt that still goes or was cancelled, and no job of it that failed. It is
+    "cancelled" if such a run had let its commit in early: main waited for the rest of it."""
     ran = [job["name"] for job in jobs if job["conclusion"] != "skipped"]
     skipped = [job["name"] for job in jobs if job["conclusion"] == "skipped"]
     if is_green(one, jobs):
@@ -118,16 +119,20 @@ def says_of_main(one, jobs):
     if ran == [TRIAL] and TRIAL not in skipped and skipped.count(ALL) == 1:
         return None  # in any attempt, since GitHub keeps what a run was asked for
     done = {job["name"] for job in jobs if job["conclusion"] == "success"}
-    off = set() if EARLY in done else {"cancelled"}  # a commit that went in early waits for the rest of its run
-    stopped = ALL not in done and (one["status"] != "completed" or one["conclusion"] in off)
+    off = set() if EARLY in done else {"cancelled"}
+    stopped = ALL not in done and (one["status"] != "completed" or one["conclusion"] == "cancelled")
     harmless = {job["conclusion"] for job in jobs} <= {None, "success", "skipped", *off}
-    return None if stopped and harmless and one["run_attempt"] == 1 else "failure"
+    if not stopped or not harmless or one["run_attempt"] > 1:
+        return "failure"
+    return None if off or one["status"] != "completed" else "cancelled"
 
 
 def last_ended(workflow, main):
-    """The run of a workflow on main's newest commit that has one which ended by itself, and the last if it has more. One that
-    was started again counts even while it goes or if it was cancelled then, or that would hide that it was red. How it counts
-    is in `counts`, and the rest is as GitHub says it."""
+    """What decides for main, at the end of a list: the run of a workflow on its newest commit that has one which ended by itself,
+    and the last if it has more, or None. One that was started again counts even while it goes or if it was cancelled then, or
+    that would hide that it was red. Before it come those that were stopped after they had let their commit in. Each is red too,
+    but says nothing of what was red before. How a run counts is in `counts`, and the rest is as GitHub says it."""
+    early = []
     for commit in run("git", "rev-list", "--max-count=300", main).split():
         for one in sorted(runs_of(commit), key=lambda one: -one["id"]):
             if one["path"] == workflow and one["event"] in ("workflow_dispatch", "schedule"):
@@ -139,9 +144,10 @@ def last_ended(workflow, main):
                 how = one["conclusion"]
                 if workflow == TESTS:
                     how = says_of_main(one, jobs_of(one)) or "skipped"
+                    early += [one | {"counts": "failure"}] * (how == "cancelled")
                 if how != "skipped" and (one["run_attempt"] > 1 or how not in (None, "cancelled")):
-                    return one | {"counts": how}
-    return None
+                    return [*early, one | {"counts": how}]
+    return [*early, None]
 
 
 def start(workflow):
@@ -149,9 +155,8 @@ def start(workflow):
 
 
 def waits_for(workflow, last, has_new_code, now):
-    """The red run that main waits for, if it is one, and why main waits. Both are None if it doesn't. `last` is from
-    last_ended, and `has_new_code` says whether TESTED or AFTER changed between that run's
-    commit and main."""
+    """The red run that main waits for, if it is one, and why main waits. Both are None if it doesn't. `last` is one of
+    those from last_ended, and `has_new_code` says whether TESTED or AFTER changed between that run's commit and main."""
     name = Path(workflow).name
     if last is None:
         return None, f"no run of {name} has ended on main. Start one: {' '.join(start(workflow))}"
@@ -237,9 +242,9 @@ def judge(commit, change):
     checks = [(c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
     waiting = []
     for workflow in AFTER if any(file.startswith(TESTED) for file in files) else ():
-        last = last_ended(workflow, main)
-        has_new_code = last and run("git", "diff", "--name-only", last["head_sha"], main, "--", *TESTED, *AFTER)
-        waiting.append(waits_for(workflow, last, has_new_code, datetime.now(timezone.utc)))
+        for last in last_ended(workflow, main):
+            has_new_code = last and run("git", "diff", "--name-only", last["head_sha"], main, "--", *TESTED, *AFTER)
+            waiting.append(waits_for(workflow, last, has_new_code, datetime.now(timezone.utc)))
     found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, passed(commit), waiting, checks))
     if found:
         print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
