@@ -622,6 +622,39 @@ class OnGithub(unittest.TestCase):
         lines = "PASS 3 targets: 2 PASSED, 1 BUILT (no AVX-512 to run it), at abc, development check"
         self.assertEqual(self.shown(found), lines)
 
+    def test_each_test_that_was_put_off_has_to_pass(self):
+        """Nobody else runs it, and `counted` takes the part's word that it was put off. Bazel is asked for it once more, and a
+        smaller answer, or one that only builds it, is no pass."""
+        wide, both = rule("_run_test", "manual", "needs_processor"), ["//a:wide", "//a:wider"]
+        put_off = {label: {"status": upstream.NOT_RUN} for label in both}
+        lost = "error: these were put off for lack of AVX-512, and didn't pass here either: //a:wider"
+        more = "error: these ran, and nobody put them off: //b:b_test"
+        for why, rules, statuses, said in (
+            ("both pass", dict.fromkeys(both, wide), {}, 0),
+            ("the query lacks one", {both[0]: wide}, {}, lost),
+            ("one is no test any more", {both[0]: wide, both[1]: rule("_library")}, {}, lost),
+            ("one has no result", dict.fromkeys(both, wide), {both[1]: "NO RESULT"}, True),
+            ("there is another", dict.fromkeys([*both, "//b:b_test"], wide), {}, more),
+            ("one fails", dict.fromkeys(both, wide), {both[1]: "FAILED"}, True),
+        ):
+            # It gives each target the status that was hoped for, or another, as Bazel's events would.
+            def results(_, targets, __, statuses=statuses):
+                return {label: {"status": statuses.get(label, hoped)} for label, hoped in targets.items()}
+
+            instead = {"all_targets": lambda _, rules=rules: rules, "features": lambda: upstream.AVX512, "results": results}
+            instead["compilers_below"] = lambda _: []
+            with self.subTest(why), tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
+                Path("found").mkdir()
+                Path("found/results-1-of-1.json").write_text(json.dumps(put_off))
+                older = {label: {"status": "PASSED"} for label in both}
+                Path("results-rest-of-1.json").write_text(json.dumps(older))
+                with (
+                    mock.patch.multiple(upstream, **instead),
+                    mock.patch.object(upstream.subprocess, "run", return_value=mock.Mock(returncode=0)),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(upstream.rest("found"), said)
+
     def test_what_the_parts_left_for_another_processor(self):
         run = {"//a:x_test": {"status": "PASSED"}}
         left = {**run, "//a:wide": {"status": upstream.NOT_RUN}}
