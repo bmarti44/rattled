@@ -35,6 +35,7 @@ import proof_ranking
 
 MOST, INSIDE = 30, 12  # rows of the ranking, and of what ran inside a test
 TIMED = "variants-time-v1"
+LOGS = ("variants-*.log", "times-*.log.gz")  # programs() and of_proofs() read them. They don't say when they were made
 STEP = re.compile(r"(?:Checking|Running) the ([\w-]+?)(?: step)? of //([^:]*):(\S+)")
 JOBS = (  # an artifact's name, and GitHub's for the job that kept it
     (r"costs-all-tests", r"all tests"),  # what the last job measured itself
@@ -291,14 +292,15 @@ def of_github(file, problems):
     try:
         listed = [json.loads(line) for line in file.read_text().splitlines()]
         done = [it for it in listed if it["conclusion"] not in (None, "skipped")]
-        if not done:
-            raise ValueError("it names no job that has ended")
         ran = {it["name"]: (*at(it), [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]]) for it in done}
         going = {it["name"]: at(it, "started_at")[0] for it in listed if it["conclusion"] is None}
-        return ran, going, {it["name"].partition(" (${{")[0] for it in listed if it["conclusion"] == "skipped"}
+        skipped = {it["name"].partition(" (${{")[0] for it in listed if it["conclusion"] == "skipped"}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         problems.append(f"What GitHub says about the jobs is no use: {str(error)[:100]}")
         return {}, {}, set()
+    if not done:
+        problems.append("What GitHub says about the jobs is no use: it names no job that has ended")
+    return ran, going, skipped
 
 
 def programs(folders, problems):
@@ -306,7 +308,7 @@ def programs(folders, problems):
     modules it made or found there. The log begins each such line with TIMED.
     """
     found = {}
-    for file in (it for folder in folders for it in sorted(folder.glob("variants-*.log"))):
+    for file in (it for folder in folders for it in sorted(folder.glob(LOGS[0]))):
         damaged = 0
         for line in file.read_text(errors="replace").splitlines():
             first, *words = line.split("\t")
@@ -338,7 +340,7 @@ def of_proofs(folders, problems):
     """What the proof steps of all jobs said of their time, added up."""
 
     def steps():
-        for file in (it for folder in folders for it in sorted(folder.glob("times-*.log.gz"))):
+        for file in (it for folder in folders for it in sorted(folder.glob(LOGS[1]))):
             name, wrong = f"{file.parent.name}/{file.name}", []
             try:
                 text, whole = unpacked(file)
@@ -395,6 +397,9 @@ def report(folder, jobs_file=None):
         commands, (start, end, _) = job(it, problems), github.get(name, (going.get(name, 0), math.inf, ()))
         if any(not start - 5 <= command.began <= end + 5 for command in commands):
             problems.append(f"{it.name} isn't counted: it is from another time than its job, so an earlier attempt kept it")
+            continue
+        if (github or going) and not commands and any(file for form in LOGS for file in it.glob(form)):
+            problems.append(f"{it.name} isn't counted: nothing in it says when it was made, so an earlier attempt may have kept it")
             continue
         folders.append(it)
         if commands:

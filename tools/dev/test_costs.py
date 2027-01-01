@@ -189,6 +189,29 @@ class ReportTest(unittest.TestCase):
             kept, _ = self.report([ended, goes])
             self.assertEqual((kept["seconds"], kept["problems"]), (30, []) if counts else (0, [said]), began)
             self.assertEqual([row["minutes"] for row in kept["jobs"]], [4, None] if counts else [4])
+            kept, _ = self.report([goes])
+            none = "What GitHub says about the jobs is no use: it names no job that has ended"
+            self.assertEqual((kept["seconds"], kept["problems"]), (30, [none]) if counts else (0, [none, said]), began)
+
+    def test_a_log_that_nothing_dates_is_left_out(self):
+        """If a job that was started again keeps neither a ledger nor a profile, its logs can be an earlier attempt's."""
+        at = {"steps": [], "started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:20:00Z"}
+        ended = [{"name": "test (4)", "conclusion": "success", **at}]
+        variants = "\t".join(["variants-time-v1", "step", "program=a", "user=60", "system=0", "made=5", "kept=0"])
+        proofs = packed("rattle-time-v1 a theorem.load 1000000\nrattle-time-v1 a theorem.prove 150000000\n")
+        nothing = self.report(ended)[0]
+        said = "part-4 isn't counted: nothing in it says when it was made, so an earlier attempt may have kept it"
+        for name, content, of in (("variants-4.log", variants.encode(), "variants"), ("times-part-4.log.gz", proofs, "proofs")):
+            with self.subTest(name):
+                self.keep(f"part-4/{name}", content)
+                counted = self.report()[0]
+                self.assertNotEqual(counted[of], nothing[of])
+                self.assertEqual(counted["problems"], [])
+                kept, _ = self.report(ended)
+                self.assertEqual((kept[of], kept["problems"]), (nothing[of], [said]))
+                self.keep("part-4/costs-part-4.json.gz", book())
+                self.assertEqual(self.report(ended)[0][of], counted[of])
+                shutil.rmtree(self.folder / "found/part-4")
 
     def test_what_a_skipped_job_kept_before_is_left_out(self):
         """If a matrix or a called workflow is skipped as a whole, GitHub lists it under one name."""
