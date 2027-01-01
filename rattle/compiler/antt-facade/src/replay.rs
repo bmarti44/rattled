@@ -286,7 +286,6 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
     ) -> Result<Built<'t>, Refusal> {
         let at = self.names.place(Handle(definition.location_id));
         let (ty, body) = (definition.ty.tree(), definition.body.tree());
-        let positions = ty.node_count().saturating_add(body.node_count());
         let (written_type, whole_body) = (ty.root(), body.root());
         let (binders, body) = whole_body.without_lambdas();
         let own = match (written_type.codomain().node(), body.codomain().node()) {
@@ -296,10 +295,7 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
             _ => None,
         };
         self.signature = &definition.signature;
-        let mut group = self.new_group(own, at)?;
-        // Most positions emit one node. Levels can add nodes and a tactic can
-        // consume several positions. Limit speculative space on large inputs.
-        group.reserve_nodes(positions.min(512).next_power_of_two());
+        let mut group = with_room(self.new_group(own, at)?, [written_type, whole_body]);
 
         if let Term::Data(constructors) = body.node() {
             let (parameters, sort) =
@@ -502,4 +498,20 @@ fn choosing_tactics() -> Vec<Name> {
         .filter(|(name, _)| !forms.contains(name))
         .filter_map(|(name, _)| Name::atom(name).ok())
         .collect()
+}
+
+// What follows stands last, so that the lines above stay where they were: antt's refusal of a term that is too deep names the line of the call that made it.
+
+/// Most positions become one node. Levels can add some, and a tactic can take several.
+fn with_room<'t>(mut group: Group<'t>, trees: [Subterm<'_>; 2]) -> Group<'t> {
+    let positions = trees.map(Subterm::positions_of_tree);
+    group.reserve_nodes(room(positions[0].saturating_add(positions[1])));
+    group
+}
+
+/// It is only a guess, so a large input gets no more than this at first.
+const MOST_ROOM: usize = 512;
+
+fn room(positions: usize) -> usize {
+    positions.min(MOST_ROOM).next_power_of_two()
 }

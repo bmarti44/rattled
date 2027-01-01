@@ -1,7 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project. Accept a size hint from a front end.
-
+// Changed by the Rattled project: a front end can say how large a group will be, at the end, so that no line above moves.
 //! The surface builder: how a front end that is not antt's parser makes the declaration groups
 //! that [`crate::session::entry::Entry::submit`] takes.
 //!
@@ -1896,13 +1895,6 @@ impl<'t> Group<'t> {
             );
         }
         d
-    }
-
-    /// Make room for a front end's next nodes. A hint can be wrong or too large.
-    /// Either vector can still grow as usual, and only adding a node assigns it a number.
-    pub fn reserve_nodes(&mut self, additional: usize) {
-        self.ast.reserve_nodes(additional);
-        let _ = self.depth.try_reserve(additional);
     }
 
     /// A new node over children of the given greatest depth.
@@ -4205,4 +4197,14 @@ pub fn mutual_with<'t>(
         ..sealing
     };
     Ok(Built::from_builder(block, entry))
+}
+
+// (last, since a refusal names the line of a call, some of which stand above)
+impl Group<'_> {
+    /// Make room for a front end's next nodes. A hint can be wrong or too large.
+    /// Either vector can still grow as usual, and only adding a node assigns it a number.
+    pub fn reserve_nodes(&mut self, additional: usize) {
+        self.ast.reserve_nodes(additional);
+        let _ = self.depth.try_reserve(additional);
+    }
 }
