@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a field of `ModuleExports` is new.
 // Check independent files in two parts, keeping all readings of each file together.
+// The builder and printer fixture tests can load the checked module Prim.Derive.
 
 //! Checks that the print of what was built ([`crate::print`]) reads back: a text is driven through an entry group by group, as a host's
 //! would be, and what the entry printed is driven again.
@@ -435,6 +436,7 @@ pub(super) fn held(
 /// over the print have been held to what the records' spans say. (The others have no type of their own: what is declared, a label, a
 /// level's name, a module's.)
 fn all_read_back(all: &[std::path::PathBuf], cache: Option<&std::path::Path>) -> usize {
+    let derive = super::driver_prelude::ForFiles::new(cache.is_none());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let found = std::sync::Mutex::new((0usize, Vec::new()));
     let places = std::sync::Mutex::new([0usize; 2]);
@@ -449,8 +451,7 @@ fn all_read_back(all: &[std::path::PathBuf], cache: Option<&std::path::Path>) ->
                     all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                 {
                     let (p, dir) = (path.clone(), cache.map(std::path::Path::to_path_buf));
-                    let held =
-                        antt_terms::with_large_stack(move |stack| held(&p, stack, dir.as_deref()));
+                    let held = derive.drive(move |stack| held(&p, stack, dir.as_deref()));
                     let mut found = found.lock().unwrap();
                     match held {
                         Ok(driven) => {
