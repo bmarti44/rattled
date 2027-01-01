@@ -1,6 +1,6 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""The test jobs of a branch run prove large crates that several of them need twice in all, and hand them on.
+"""The test jobs of a branch run prove large crates that several of them need two or four times in all, and hand them on.
 
     shares.py allowed              in the job before them, says whether this run may
     shares.py prove PART PARTS     proves this part's share, before any test runs on the machine
@@ -9,15 +9,19 @@
     shares.py report PART TESTED   writes steps-PART.json, with the hashes of what the part made or took
     shares.py compare FOLDER       in the last job, compares the reports of all parts
 
-Two different parts prove each crate in shares.json from scratch, and the others may take either copy. The last job is red
-unless both copies and all that was taken have equal bytes. shares.json has the crates that at least two parts need and whose
-theorem took 10 processor seconds or more. They are in groups that rest on much the same contracts, since a part first checks
-those of every crate below its share. checked.sh finds a step only under its key, which covers the compiler, the command, the
-environment and every input. A part never takes a step of its own share, and is red if it can't make one.
+Two different parts prove each crate in shares.json from scratch, and four prove those of the library. The others may take any
+copy. The last job is red unless all copies and all that was taken have equal bytes. shares.json has the crates that at least
+two parts need and whose theorem took 10 processor seconds or more. They are in groups that rest on much the same contracts,
+since a part first checks those of every crate below its share. checked.sh finds a step only under its key, which covers the
+compiler, the command, the environment and every input. A part never takes a step of its own share, and is red if it can't
+make one.
 
 What isn't in the file, each part makes itself, without checked.sh and so without a key, which would take reading every input
 once more. Most of it several parts make. All parts have the same commit, compiler and options, so a file has to be the same in
 each of them. The last job is red if the same file of a proof step differs between two parts.
+
+The last job names the crates that fit by the times of its run and that the file lacks. The ray tracer's are left out. Only two
+parts need those, so if two others made them for these, they'd be made as often as now.
 
 Only a branch other than main does this, on GitHub's own machines, and only in the first attempt are steps handed over. A part
 that runs again proves its share and reports again, but makes all else itself. main, tags, releases and trials never share.
@@ -54,11 +58,13 @@ GRAPH = ("--output=streamed_jsonproto", "--keep_going")
 HANDING = "Hand them to the other parts"  # the step of tests.yml after which a job has nothing more to give
 GIVEN, TAKEN = "build/given-steps", "build/run-steps"
 KINDS = ("contracts", "typing", "theorem")
-# These run tests that read the library's .oantt files, which no step hands over. So they take nothing and have no share.
-# They prove the library themselves, with the same keys, which gives the last job more copies of it to compare.
+# These run tests that read the library's .oantt files, which no step hands over. So they take nothing and prove the library
+# themselves. All of them hand it to the others.
 ALONE = tests.VARIANTS_PARTS
+LIBRARY = "//library/"
 # This part builds what lets nothing run beside it while the others prove their shares. It needs no proof. Then it takes theirs.
 EARLY = {tests.LONELY_PART: [f"{tests.LONELY}:large_code{name}_test" for name in ("", ".baseline", "_optimized")]}
+LEAST = 10  # processor seconds of a theorem from which on a crate belongs in the table, if two parts or more need it
 EVERY = 60  # seconds. All jobs of the repository together may ask GitHub 1,000 times an hour.
 TIMES, TRIES = 3, 2  # how often GitHub may refuse its lists, and how often to fetch one archive
 # A maker has handed over its share about USUAL after its job began: 16 to 29 minutes in runs 52993165883 and 53013757558, half
@@ -83,8 +89,12 @@ def plan(groups, parts):
     """The crates of each part. Each job works this out for itself.
 
     Two parts have the same crates, so a part finds what it needs in few archives. If there are more parts than two for each
-    group, some have a third. If there are fewer, some have two groups.
+    group, some have a third. If there are fewer, some have two groups. Those of ALONE have the groups with a crate of the
+    library, and each of them has all its crates.
     """
+    library = {label for group in groups for label in group if label.startswith(LIBRARY)}
+    beside = sorted(sorted(library.union(group)) for group in groups if library & group.keys())
+    groups = [group for group in groups if not library & group.keys()]
     makers = [part for part in range(1, parts + 1) if part not in ALONE and part not in EARLY]
     count = min(len(groups), len(makers) // 2)
     load, chosen = [0.0] * count, [[] for _ in range(count)]
@@ -92,7 +102,8 @@ def plan(groups, parts):
         least = load.index(min(load))
         chosen[least] += sorted(group)
         load[least] += sum(group.values())
-    return {part: [] for part in range(1, parts + 1)} | {part: chosen[n % count] for n, part in enumerate(makers)}
+    found = {part: [] for part in range(1, parts + 1)} | {part: chosen[n % count] for n, part in enumerate(makers)}
+    return found | dict(zip(ALONE, beside * len(ALONE)))
 
 
 def steps_of(label):
@@ -567,6 +578,28 @@ def compare(folder):
         print("::warning::No part of this run took a proof from another, so sharing only cost time")
     steps = {(step, key) for step, key, _, _ in taken}
     earlier.tell(f"{len(steps)} steps were taken {len(taken)} times. Two parts or more made each from scratch, with equal bytes.")
+    if found := fitting(folder):
+        crates = [f"{crate} ({', '.join(f'{seconds:.0f} s in part {part}' for part, seconds in its)})" for crate, its in found]
+        why = f"Two parts or more needed at least {LEAST} s for the theorem of these, but {TABLE.name} lacks them"
+        earlier.tell(f"{why}: {'; '.join(crates)}")
+
+
+def fitting(folder):
+    """The crates that fit the table and aren't in it, with the processor seconds of each part's theorem, the costliest first.
+    proof_costs.py looked at the processes every 2 seconds. This only says where to look, so a file that is missing is no fault."""
+    listed, found = {steps_of(label) for label in costs()}, {}
+    for file in sorted(Path(folder).glob("proofs-*.json.gz")):
+        try:
+            part = int(file.name.removeprefix("proofs-").removesuffix(".json.gz"))
+            steps = json.loads(gzip.decompress(file.read_bytes()))["steps"]
+            for step, seconds in steps.items():
+                crate = re.fullmatch(r"bazel-out/[^/]+/bin/(.+)\.theorem", step)
+                if crate and crate[1] not in listed and seconds >= LEAST:
+                    found.setdefault(crate[1], []).append((part, seconds))
+        except WRONG as why:
+            earlier.tell(f"{file.name} doesn't say what its part's steps cost. {why!r}")
+    several = [(crate, sorted(its)) for crate, its in found.items() if len(its) > 1]
+    return sorted(several, key=lambda each: (-sum(seconds for _, seconds in each[1]), each[0]))
 
 
 def main(action, *args):

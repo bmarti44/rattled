@@ -264,9 +264,9 @@ jobs:
           digest=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)
           echo "sha256=$digest" >> "$GITHUB_OUTPUT"
 
-      # Two of the test jobs prove each crate in shares.json, and the others take it (tools/ci/shares.py). The ARM64 jobs of
-      # a system share too, each with one other (tools/ci/arm64_shares.py). This output stays if single jobs are started
-      # again. Then those prove their share again too, but take nothing.
+      # Two of the test jobs prove each crate in shares.json, four those of the library, and the others take it
+      # (tools/ci/shares.py). The ARM64 jobs of a system share too, each with one other (tools/ci/arm64_shares.py). This
+      # output stays if single jobs are started again. Then those prove their share again too, but take nothing.
       - name: Have the test jobs hand each other proofs, unless two differed lately
         id: sharing
         if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}

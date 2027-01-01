@@ -46,7 +46,7 @@ NEED_MODULES = {VARIANTS, NAMES}
 COMMAND, FIRST_PROGRAM, PROGRAMS = (f"//tests/verdict:{name}_test" for name in ("command", "first_program", "programs"))
 LONG = (VARIANTS, COMMAND, FIRST_PROGRAM, OTHER_MODULE, PROGRAMS)
 # These parts share the longest test, and one of them also runs `NAMES` and `OTHER_MODULE`. They prove the library
-# themselves and run nothing else.
+# themselves, for the other parts too (shares.py), and run no other test.
 VARIANTS_PARTS = (4, 7, 9, 10)
 # Building the large programs of this folder reserves more memory than GitHub's machines have, so nothing runs beside it for about
 # 28 minutes. In a run that shares, its part does that while the others prove their shares (shares.py).

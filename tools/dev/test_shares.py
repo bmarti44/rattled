@@ -79,21 +79,41 @@ class Case(unittest.TestCase):
 
 
 class Plan(unittest.TestCase):
-    def test_two_parts_have_each_crate_and_none_of_those_that_prove_the_library_alone_or_build_early(self):
+    def test_two_parts_have_each_crate_but_those_that_prove_the_library_anyway_all_of_it(self):
         plan = shares.plan(shares.table(), 17)
         self.assertEqual(set(plan), set(range(1, 18)))
+        # By name, since all else here goes by the table. Without one of them each part would make it again.
+        library = {f"//library/{name}:{name}" for name in ("alloc", "core", "heap", "std")}
+        self.assertEqual({label for label in shares.costs() if label.startswith("//library/")}, library)
         for label in shares.costs():
-            self.assertEqual(sum(label in labels for labels in plan.values()), 2, label)
+            makers = [part for part, labels in plan.items() if label in labels]
+            if label.startswith("//library/"):
+                self.assertEqual(makers, sorted(shares.ALONE), label)
+            else:
+                self.assertEqual(len(makers), 2, label)
         self.assertTrue(all(len(set(labels)) == len(labels) for labels in plan.values()))
-        self.assertEqual([part for part, labels in plan.items() if not labels], sorted([*shares.ALONE, *shares.EARLY]))
+        self.assertEqual([part for part, labels in plan.items() if not labels], [*shares.EARLY])
+        # Part 7's own tests need these. It has them only by the order of the two groups. If the table moves them, turn that.
+        for name in ("blocks", "deflate"):
+            self.assertIn(f"//examples/zlib/{name}:{name}", plan[7])
 
     def test_makers_come_in_groups_so_that_few_archives_have_all(self):
         self.assertEqual(sum(map(len, shares.table())), len(shares.costs()), "a crate in two groups")
         for parts in (12, 17, 18, 40):
             groups = Counter(tuple(labels) for labels in shares.plan(shares.table(), parts).values() if labels)
             self.assertTrue(all(count >= 2 for count in groups.values()), groups)
-            self.assertEqual(sum(groups.values()), parts - len(shares.ALONE) - len(shares.EARLY))
-            self.assertEqual(sorted(label for labels in groups for label in labels), sorted(shares.costs()))
+            self.assertEqual(sum(groups.values()), parts - len(shares.EARLY))
+            found = Counter(label for labels in groups for label in labels)
+            self.assertEqual(found.keys(), shares.costs().keys())
+            self.assertEqual({count for label, count in found.items() if not label.startswith("//library/")}, {1})
+
+    def test_a_group_with_a_crate_of_the_library_goes_to_those_that_prove_it_all(self):
+        groups = [{"//library/std:std": 5, "//d:d": 9}, {"//a:a": 8}, {"//library/core:core": 7, "//c:c": 2}, {"//b:b": 1}]
+        found = {part: " ".join(label.rpartition(":")[2] for label in its) for part, its in shares.plan(groups, 17).items()}
+        self.assertEqual([found[part] for part in shares.ALONE], ["c core std", "d core std"] * 2)
+        others = [part for part in found if part not in shares.ALONE and part not in shares.EARLY]
+        self.assertEqual([found[part] for part in others], ["a", "b"] * 6)
+        self.assertEqual({part for part, its in shares.plan(groups[1:2], 17).items() if its}, set(others))
 
     def test_the_order_of_the_table_changes_nothing(self):
         groups = shares.table()
@@ -199,6 +219,24 @@ class Give(Case):
         self.assertEqual(given, {STEP: [KEY, sha(b"proof"), 5]})
         self.assertEqual((self.rattle / shares.GIVEN / STEP / f"{KEY}.tar").read_bytes(), b"proof")
         self.assertEqual(Path("outputs").read_text(), "given=1\n")
+
+    def test_a_part_that_takes_nothing_proves_the_library_gives_it_and_answers_for_it(self):
+        core, part = "//library/core:core", shares.ALONE[0]
+        self.record(OTHER_STEP)
+        with (
+            mock.patch.object(shares, "table", return_value=[{core: 7}, {CRATE: 100}]),
+            mock.patch.object(shares.tests, "query", return_value=[core]),
+            mock.patch.object(shares.subprocess, "run", return_value=mock.Mock(returncode=0)) as ran,
+            mock.patch.object(shares, "needed", return_value={core}),
+            mock.patch.object(shares, "collect") as collect,
+        ):
+            shares.prove(str(part), "17")
+            shares.give(str(part), "17")
+            shares.take("1", "17")
+        self.assertEqual(ran.call_args.args[0][-2:], ["--output_groups=crate_theorem", core])
+        self.assertEqual([*json.loads((self.rattle / shares.GIVEN / "given.json").read_text())], [OTHER_STEP])
+        self.assertEqual(shares.lacking(part, {}, {}), ["it didn't make library/core/core.theorem of its share"])
+        self.assertEqual(collect.call_args.args[:2], ({core}, {core: {*shares.ALONE}}))  # whom the others ask for it
 
     def test_a_step_that_did_not_end_keeps_no_other_back(self):
         """Else one wrong proof would have all parts make everything themselves."""
@@ -854,7 +892,7 @@ class Wiring(Case):
             for part in range(1, 18):
                 with self.subTest(asked=asked, part=part), mock.patch.dict(os.environ, PROOF_TIMES=asked):
                     share, tested = self.commands(part)
-                    self.assertEqual(len(share), int(part not in shares.ALONE))
+                    self.assertEqual(len(share), 1)
                     for command in (*share, tested):
                         settings = {shares.MODE, crates, f"--define=begun={marks}", "--define=twins=together", *more}
                         self.assertEqual({it for it in command if "define" in it}, settings)
@@ -947,6 +985,25 @@ class Compare(Case):
         Path("share-3.json").write_text(json.dumps({"labels": [], "status": 1}))
         with self.assertRaises(ValueError):
             shares.main("report", "3", "success")
+
+    def test_a_crate_that_fits_the_table_and_is_not_in_it_is_named(self):
+        """As the library's would be if they got lost. The times only say where to look, so without them nothing is red."""
+        place = "bazel-out/k8-fastbuild/bin/"
+        slow, listed, one = (f"{place}{it}.theorem" for it in ("library/core/core", STEP.removesuffix(".theorem"), "a/a"))
+        times = {1: {slow: 9.9, listed: 99}, 2: {slow: 30.06, listed: 99, f"{place}a/a.typing": 99}, 3: {slow: 10.0, one: 99}}
+        times[4] = {f"/_tmp/scratch/{slow}": 99, one: 9, f"{place}a/a.typing": 99}
+        with tempfile.TemporaryDirectory() as folder:
+            for part, steps in times.items():
+                Path(folder, f"proofs-{part}.json.gz").write_bytes(gzip.compress(json.dumps({"steps": steps}).encode()))
+            found = [("library/core/core", [(2, 30.06), (3, 10.0)])]
+            self.assertEqual(shares.fitting(folder), found)
+            for name, data in (("proofs-5", b"no gzip"), ("proofs-6", gzip.compress(b"{}")), ("proofs-x", b""), ("proofs-7", b"")):
+                Path(folder, f"{name}.json.gz").write_bytes(data)
+            self.assertEqual(shares.fitting(folder), found)
+            with mock.patch.object(shares, "fitting", return_value=found):
+                self.compare()
+        said = "Two parts or more needed at least 10 s for the theorem of these, but shares.json lacks them: "
+        self.assertIn(said + "library/core/core (30 s in part 2, 10 s in part 3)", self.said.getvalue())
 
     def test_two_makers_that_differ_though_nobody_took_it(self):
         self.reports[3]["taken"] = self.reports[4]["taken"] = {}
