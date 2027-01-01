@@ -174,13 +174,14 @@ def build(name, labels, *options, early=()):
 
 
 def ahead(part, parts):
-    """If this fails, the tests make it again, and say what is wrong."""
+    """If this fails, the job is red, and its tests still run. They make it again, and if that went well, nobody else would say that
+    it had failed once."""
     command = ["timeout", "--kill-after=1m", "20m", "bazelisk", "build", "--noshow_progress", "--keep_going"]
     # As in `build`.
     command += [tests.shared(), MODE, *kept_proofs.marking(RATTLE), *kept_proofs.of_steps()]
     command += [f"--profile={Path(f'profile-ahead-{part}.gz').resolve()}", AHEAD[int(part)]]
     if status := subprocess.run(command, cwd=RATTLE).returncode:
-        earlier.tell(f"The compiler's test of itself begins later, since Bazel ended with {status}")
+        raise SystemExit(f"error: the compiler's test of itself has no program to begin with, since Bazel ended with {status}")
 
 
 def own_steps():
@@ -517,10 +518,10 @@ def hint(folder):
 
 
 def main(action, *args):
-    if action in ("allowed", "report", "compare"):
-        return {"allowed": allowed, "report": report, "compare": compare}[action](*args)
+    if action in ("allowed", "ahead", "report", "compare"):  # whatever goes wrong in these makes their step red
+        return {"allowed": allowed, "ahead": ahead, "report": report, "compare": compare}[action](*args)
     try:
-        {"prove": prove, "give": give, "ahead": ahead, "take": take}[action](*args)
+        {"prove": prove, "give": give, "take": take}[action](*args)
     except (*kept_proofs.WRONG, TypeError, RuntimeError, AssertionError) as why:
         earlier.tell(f"Going on without `{action}`, so this part makes more itself. {why!r}")
 

@@ -823,8 +823,11 @@ class Workflow(unittest.TestCase):
         self.assertIn("      SHARING: ${{ needs.compiler.outputs.sharing }}\n", self.parts)
         self.assertIn("HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}", self.parts)
         self.assertIn("if: ${{ env.SHARING }}\n", self.step(self.parts, "Prove this part's share of what several parts need"))
-        for name in ("Pack them for the other parts", "Take what this part needs from the others"):
-            self.assertIn("if: ${{ env.HANDING }}\n", self.step(self.parts, name))
+        for name, when in {
+            "Pack them for the other parts": "env.HANDING",
+            "Take what this part needs from the others": "!cancelled() && env.HANDING && steps.antt.outcome == 'success'",
+        }.items():
+            self.assertIn(f"if: ${{{{ {when} }}}}\n", self.step(self.parts, name))
         self.assertIn("${{ env.SHARING && 'run' ||", self.step(self.parts, "Test"))
 
     def test_a_part_waits_for_the_others_under_the_names_that_github_gives_them(self):
@@ -877,6 +880,31 @@ class Workflow(unittest.TestCase):
         self.assertIn(f'name = "{name.removesuffix("_early")}"', rules)
         self.assertIn('program = "//compiler/cli/verified"', rules)
         self.assertIn('name = name + "_early"', (ROOT / "rattle" / package / "sources.bzl").read_text(encoding="utf-8"))
+
+    def test_a_program_that_did_not_compile_ahead_makes_its_job_red(self):
+        """The tests compile it again. If that goes well, nothing else would say that it failed once."""
+        for why, ran in {
+            "Bazel's status": mock.Mock(return_value=mock.Mock(returncode=1)),
+            "no time left": mock.Mock(return_value=mock.Mock(returncode=124)),
+            "Bazel didn't start": mock.Mock(side_effect=OSError("no bazelisk")),
+            "a mistake in the script": mock.Mock(side_effect=TypeError("a word too many")),
+        }.items():
+            with (
+                self.subTest(why),
+                mock.patch.object(shares.subprocess, "run", ran),
+                mock.patch.object(shares.tests, "shared", return_value="--define=shared="),
+                mock.patch.object(shares, "RATTLE", Path(self.enterContext(tempfile.TemporaryDirectory()))),
+            ):
+                with self.assertRaises((SystemExit, OSError, TypeError)) as end:
+                    shares.main("ahead", "3", "17")
+                if isinstance(end.exception, SystemExit):
+                    self.assertIn("Bazel ended with", end.exception.code)  # Python prints a text and ends with 1
+
+    def test_a_job_that_is_red_by_then_still_takes_proofs_and_tests(self):
+        """Otherwise its part would prove all of them itself, and the run would be red an hour later."""
+        for name in ("Take what this part needs from the others", "Test"):
+            self.assertIn("if: ${{ !cancelled() && ", self.step(self.parts, name))
+        self.assertIn("id: antt\n", self.step(self.parts, "Put it where Bazel finds it, or compile it here"))
 
     def test_what_the_steps_read_is_there(self):
         """GitHub gives an empty word for an output or a step that doesn't exist, so a wrong name goes unseen."""
