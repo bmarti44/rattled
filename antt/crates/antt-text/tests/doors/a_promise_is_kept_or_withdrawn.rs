@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project. Race two publications with overlapping names.
 
 //! A promise: definitions that stand by their statements while other threads check their bodies (`Globals::promise`).
 
@@ -402,6 +403,50 @@ fn two_hands_may_hold_one_name_until_one_publishes_it() {
     assert!(g.lookup("where.0").is_none() && !g.name_taken("where.0"));
     assert!(one.end_group(true) && !other.end_group(true));
     assert_eq!(other.lookup("where.0"), g.lookup("where.0"));
+}
+
+#[test]
+fn racing_promises_report_the_first_conflict_and_keep_one_whole_group() {
+    let (mut g, two, _) = session();
+    let ty = sort(g.terms(), two, &[], &[]);
+    let a = point(g.terms(), two, 0, &[]);
+    let mut hands = [g.hand(), g.hand()];
+    let private = ["A.left", "B.right"];
+    for (hand, own) in hands.iter_mut().zip(private) {
+        hand.begin_group();
+        for name in ["Shared.z", own, "Shared.a"] {
+            hand.add_definition(name, &[], ty, a).expect("still free");
+        }
+    }
+    let start = std::sync::Barrier::new(2);
+    let results = std::thread::scope(|s| {
+        let threads = hands.map(|mut hand| {
+            let start = &start;
+            s.spawn(move || {
+                start.wait();
+                hand.promise().map_err(|e| (e.kind, e.words()))
+            })
+        });
+        threads.map(|thread| thread.join().unwrap())
+    });
+    let winner = usize::from(results[1].is_ok());
+    assert!(results[winner].is_ok());
+    let (kind, why) = results[1 - winner].as_ref().expect_err("one loser");
+    assert_eq!(*kind, ErrorKind::DuplicateDefinition);
+    assert_eq!(
+        why,
+        "the name `Shared.a` is already taken, by what another hand has admitted"
+    );
+    assert!(g.name_taken("Shared.a") && g.name_taken("Shared.z") && g.name_heads_an_item("Shared"));
+    assert!(g.name_taken(private[winner]));
+    assert!(!g.name_taken(private[1 - winner]));
+    drop(results);
+    for name in ["Shared.a", "Shared.z", "A.left", "B.right"] {
+        assert!(!g.name_taken(name));
+    }
+    for head in ["Shared", "A", "B"] {
+        assert!(!g.name_heads_an_item(head));
+    }
 }
 
 /// The name was free when the load's item was checked, and another hand has published it since.
