@@ -128,6 +128,31 @@ class Learn(unittest.TestCase):
         self.assertIn("20 of 20 tasks: Error: no such option --fast", self.run_it())
         self.assertLess(tracemalloc.get_traced_memory()[1], 12_000_000)
 
+    def test_a_log_that_grows_while_it_is_read(self):
+        """Only what was there at the start counts, or a session that writes fast would never let this end."""
+        log = self.home / "log.jsonl"
+        log.write_text('{"first": 1}\n{"word": 2}\n{"word"')
+        found = learn.lines(log, '"word"')
+        self.assertEqual(next(found), {"first": 1})
+        with log.open("a") as file:
+            file.write(': 3}\n{"word": 4}\n')
+        self.assertEqual(list(found), [{"word": 2}])
+        self.assertEqual([entry.get("word") for entry in learn.lines(log, '"word"')], [None, 2, 3, 4])
+
+    def test_letters_that_json_writes_as_numbers(self):
+        for number in (1, 2):
+            self.claude(FAILURE)
+            log = self.home / f".claude/projects/p/{number}.jsonl"
+            log.write_text(log.read_text().replace('"tool_', '"tool\\u005f'))
+        self.assertIn("2 of 2 tasks: Error: no such option --fast", self.run_it())
+        self.codex(FAILURE)
+        log = self.home / ".codex/sessions/2027/01/01/rollout.jsonl"
+        ours, *steps = log.read_text().splitlines()
+        other = json.dumps({"type": "session_meta", "payload": {"cwd": str(self.home / "other")}}).replace("_", "\\u005f")
+        for before, read in (([ours], 3), ([ours, other], 2)):
+            log.write_text("\n".join([*before, *steps]).replace("_call", "\\u005fcall"))
+            self.assertIn(f"{read} tasks read", self.run_it(), before)
+
     def test_off_unless_switched_on(self):
         (self.root / ".agent/learn-here").unlink()
         self.claude(FAILURE)
