@@ -1171,16 +1171,17 @@ long_program() {
         for ((crate = 11; crate < 40; crate++)); do echo c$crate=c$crate.rt,core,c$((crate - 1)); done
         echo app=app.rt,core,c39
     }
-    # Gives how many milliseconds the answer to an edit takes.
+    # Gives how many milliseconds the answer to an edit takes, and fails if that isn't `ok`.
     timed() {
-        local start
+        local start found
         at[app.private]=$1
         # Remaking and comparing all 31 files here can let the save finish before the edit.
         write_app > next-app.rt
         mv -f next-app.rt app.rt
         start=$(date +%s%N)
-        [[ $(answer) == ok ]] || echo 'no answer'
+        found=$(answer)
         echo $((($(date +%s%N) - start) / 1000000))
+        [[ $found == ok ]]
     }
 
     title='an edit during a save'
@@ -1188,10 +1189,10 @@ long_program() {
     begin --watch --disk-cache=on
     [[ $(answer) == ok ]] || fail 'it fails'
     started 1
-    plain=$(timed 11)
+    plain=$(timed 11) || fail 'it fails'
     for it in 12 13; do
         until_saved has_begun $((before + 3))
-        during=$(timed $it)
+        during=$(timed $it) || fail 'it fails after an edit during a save'
         sleep 0.5
         is_idle || fail 'the save goes on after the edit'
         stems > before$it
@@ -1209,7 +1210,7 @@ long_program() {
     sleep 7
     started 1
     says_once "note: what keeps this session's crates on the disk ended early, signal: 9 (SIGKILL)"
-    timed 14 > /dev/null
+    timed 14 > /dev/null || fail 'it fails after an edit'
     title='the end of all these saves'
     until_saved has_saved 31
     started 1
