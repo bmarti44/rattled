@@ -44,7 +44,7 @@ pub(super) fn begin(project: &Project, own: &Path) -> Result<(), String> {
     for entry in std::fs::read_dir(own).map_err(cannot)? {
         let entry = entry.map_err(cannot)?;
         if entry.file_name() != MARK || !entry.file_type().map_err(cannot)?.is_file() {
-            return Err(format!("{folder} has files already, so a check with `--no-module-files` can't use it; empty it"));
+            return Err(format!("{folder} has files already, so `--no-module-files` can't use it; give another output"));
         }
         is_marked = true;
     }

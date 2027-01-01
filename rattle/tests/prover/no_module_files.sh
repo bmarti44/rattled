@@ -170,7 +170,8 @@ if [ "$(uname)" = Linux ]; then
   refused 'a session that holds the library' "$out.cache" "${theorem[@]}" "${checked[@]}" --incremental --holds-library --output "$out"
 fi
 again
-refused 'the logic step' "$out.cache was made from other files; empty it" logic --crate-name app --threads 2 "${logic[@]}" --output "$out.cache"
+refused 'the logic step' "$out.cache was made from other files, or isn't a checked logic; give another folder" \
+  logic --crate-name app --threads 2 "${logic[@]}" --output "$out.cache"
 
 # A checked logic that says so. Its files are all there.
 cp -rs "$(realpath "$CHECKED_LOGIC")" "$work/logic"
