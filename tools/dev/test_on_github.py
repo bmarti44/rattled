@@ -86,13 +86,26 @@ class OnGithub(unittest.TestCase):
             self.assertEqual(
                 sum(any(label.startswith(folder + ":") for label in part) for part in found), 1, "a folder was cut in two"
             )
+        if parts > 1:
+            for part in upstream.VARIANTS_PARTS:  # whose tests take no proof from another part
+                others = set(found[part - 1]) - {upstream.VARIANTS, upstream.NAMES, upstream.OTHER_MODULE}
+                self.assertTrue(all(label.startswith(upstream.BESIDE) for label in others), part)
         return found
 
     def test_every_target_is_in_one_part_whatever_the_costs_say(self):
-        folders = [f"//p{i:03}" for i in range(433)]
+        folders = [f"//p{i:03}" for i in range(333)] + [f"{upstream.BESIDE}p{i:03}" for i in range(100)]
         self.assertEqual(len(self.grouped(folders, 1)), 1)
         for parts in (12, 17, 40):
-            for costs in ({}, {folder: i * i % 900 for i, folder in enumerate(folders)}, {"//gone": 10**6}, {folders[3]: 10**6}):
+            for costs in (
+                {},
+                {folder: i * i % 900 for i, folder in enumerate(folders)},
+                {"//gone": 10**6},
+                {folders[3]: 10**6},
+                {folders[-3]: 10**6},
+                {upstream.VARIANTS: 10**6},
+                dict.fromkeys((*upstream.COMPILERS, *upstream.LONG[1:]), 10**6),
+                {**dict.fromkeys(folders[:40], 10**5), upstream.VARIANTS: 1},
+            ):
                 for some, sharing in product((folders, folders[:1], []), (True, False)):
                     found = self.grouped(some, parts, costs, sharing)
                     self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 3)
@@ -101,6 +114,17 @@ class OnGithub(unittest.TestCase):
         for n in (0, 18):
             with self.assertRaisesRegex(SystemExit, f"part {n} is outside 1 to 17"):
                 upstream.group_of([], {}, n, 17, True)
+
+    def test_the_parts_of_the_longest_test_get_folders_that_need_only_the_library_if_they_have_room(self):
+        folders = [f"//p{i:03}" for i in range(200)] + [f"{upstream.BESIDE}p{i:03}" for i in range(200)]
+        costs = dict.fromkeys(folders, 100)
+        for quarter, gets in ((0, True), (1500, True), (10**5, False)):
+            found = self.grouped(folders, costs=costs | {upstream.VARIANTS: quarter})
+            for part in upstream.VARIANTS_PARTS:
+                self.assertEqual(any(label.startswith(upstream.BESIDE) for label in found[part - 1]), gets, (quarter, part))
+        sizes = [len(self.grouped(folders, costs=costs | {upstream.VARIANTS: quarter})[3]) for quarter in (0, 800, 1600)]
+        self.assertGreater(sizes[0], sizes[1])
+        self.assertGreater(sizes[1], sizes[2])
 
     def test_without_sharing_a_whole_compiler_leaves_no_room_for_other_folders(self):
         folders = [f"//p{i:03}" for i in range(400)]

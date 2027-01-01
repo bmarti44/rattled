@@ -47,20 +47,22 @@ NEED_MODULES = {VARIANTS, NAMES}
 COMMAND, FIRST_PROGRAM, PROGRAMS = (f"//tests/verdict:{name}_test" for name in ("command", "first_program", "programs"))
 LONG = (VARIANTS, COMMAND, FIRST_PROGRAM, OTHER_MODULE, PROGRAMS)
 # These parts share the longest test, and one of them also runs `NAMES` and `OTHER_MODULE`. They prove the library
-# themselves, for the other parts too (shares.py), and run no other test.
-VARIANTS_PARTS = (4, 7, 9, 10)
+# themselves, for the other parts too (shares.py), and take no proof from another. So beside those they only get folders below
+# BESIDE, which need no other crate that parts hand each other. The longest test reserves more memory than these machines have to
+# give. So Bazel runs nothing beside it, and a part needs no more memory at a time than before.
+VARIANTS_PARTS, BESIDE = (4, 7, 9, 10), "//tests/library/"
 # Building the large programs of this folder reserves more memory than GitHub's machines have, so nothing runs beside it for about
 # 28 minutes. In a run that shares, its part does that while the others prove their shares (shares.py).
 LONELY, LONELY_PART = "//tests/config", 11
-# What a folder of tests costs with all that only it needs, in processor seconds of run 52768169404, or one of the tests and
-# compilers above. What lets nothing run beside it counts for all processors. A wrong number only makes a run longer. A folder
-# that isn't in the file has cost about OTHERS.
+# What a folder of tests costs with all that only it needs, in processor seconds of run 53114260998 on an EPYC 9V74, or one of the
+# tests above, and a quarter of VARIANTS. A compiler has all else that its part did. What lets nothing run beside it counts for all
+# processors. A wrong number only makes a run longer. A folder that isn't in the file has cost about OTHERS.
 COSTS = Path(__file__).with_name("folders.json")
-OTHERS = 9
+OTHERS = 13
 SHARING = "--define=checked=run"  # with this, parts hand each other proofs before their tests (shares.py)
 # A part without one of those begins with about START of contracts and logic that other parts make too. A folder from LARGE on
 # goes where there is most room. All others stay in the order of their names, since neighbors often need the same crates.
-START, LARGE = 600, 400
+START, LARGE = 800, 400
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"
@@ -192,11 +194,16 @@ def groups(labels, needed, parts, sharing):
     found += [[] for _ in range(parts - len(fixed))]
     costs = json.loads(COSTS.read_text(encoding="utf-8"))
     load = {
-        part: sum(costs.get(label, 0) for label in its) if part <= len(fixed) else START
+        part: START + sum(costs.get(label, 0) for label in its)
         for part, its in enumerate(found, 1)
-        if part not in VARIANTS_PARTS and (sharing or part > len(needed))
+        if sharing or part > len(needed)
     }
+    for part in VARIANTS_PARTS:
+        load[part] += costs.get(VARIANTS, 0)
     load[LONELY_PART] = START if sharing else costs.get(LONELY, OTHERS)
+
+    def takes(part, name):
+        return part not in VARIANTS_PARTS or name.startswith(BESIDE)
 
     def add(part, name):
         found[part - 1] += folders[name]
@@ -206,16 +213,20 @@ def groups(labels, needed, parts, sharing):
     folders = {name: list(its) for name, its in groupby(rest, key=lambda label: label.split(":")[0])}
     for name in sorted(folders, key=lambda name: (-costs.get(name, OTHERS), name)):
         if costs.get(name, OTHERS) >= LARGE:
-            add(min(load, key=lambda part: (load[part], part)), name)
+            add(min((part for part in load if takes(part, name)), key=lambda part: (load[part], part)), name)
     small = [name for name in folders if costs.get(name, OTHERS) < LARGE]
     total, loads = sum(costs.get(name, OTHERS) for name in small), sorted(load.values())
     # Where all parts would end that get any of these, if folders could be divided.
     level = min((total + sum(loads[:count])) / count for count in range(1, len(loads) + 1))
     room = [part for part in load if load[part] <= level]
+    beside, room = ([part for part in room if (part in VARIANTS_PARTS) is wanted] for wanted in (True, False))
+    room = room or [min((part for part in load if part not in VARIANTS_PARTS), key=lambda part: (load[part], part))]
     for name in small:
+        while beside and load[beside[0]] >= level:
+            beside.pop(0)
         while len(room) > 1 and load[room[0]] >= level:
             room.pop(0)
-        add(room[0], name)
+        add(beside[0] if beside and takes(beside[0], name) else room[0], name)
     for part in VARIANTS_PARTS:
         found[part - 1].append(VARIANTS)
     return found
