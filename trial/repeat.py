@@ -10,9 +10,11 @@ STEP has the step's words, each with a zero behind it but the last. With --bazel
 and REMOVED is what it has to make again. --beside repeats another step at the same time. Its end isn't counted, but a crash of it is
 kept too. --keep loads a library into the step that writes its memory and registers to a file if it crashes. The step then starts
 PROGRAM itself, since Bazel's is a shell script, and macOS's shell passes no such library on. A run that left such a file has crashed,
-whatever its status is, and there a run that is cut makes the result red too.
+whatever its status is, and there a run that is cut makes the result red too. A run whose result doesn't have the bytes that Bazel's run
+of the step made is "different", and its result is kept.
 Each process gets only PATH and HOME, so nothing of the job's environment is in what this keeps."""
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -44,6 +46,16 @@ if not asked.bazel:
     env["RATTLED_PROOF_TIMES"] = "1"
 lock, ends, stopping = threading.Lock(), [], threading.Event()
 BY_SIGNAL = re.compile(rb" failed: \((?!Exit)[^)]*\)")  # Bazel's words for a step that a signal ended
+
+
+def digest_of(file):
+    return hashlib.sha256(Path(file).read_bytes()).hexdigest() if Path(file).is_file() else "no result"
+
+
+def made_by(file):
+    """What Bazel made by this step, in FOLDER. The same words have to give the same bytes again."""
+    words = Path(file).read_bytes().split(b"\0")
+    return Path(asked.folder) / words[words.index(b"--output") + 1].decode()
 
 
 def words_of(file, folder):
@@ -107,13 +119,21 @@ def run(file, name, number, is_beside=False):
         said = "good" if status == 0 and did_run else "failed"
     else:
         said = "good" if status == 0 else "failed"
+    if asked.keep and not is_beside and said == "good":
+        result = folder / made_by(asked.step).name
+        if digest_of(result) != usual:
+            said = "different"
     phases = [f"{it.split()[2].decode().rpartition('.')[2]} {int(it.split()[3]) / 1e6:.1f}" for it in text.splitlines()
               if re.match(rb"rattle-time-v1 \S+ \S+ [0-9]+$", it)]
     print(f"{time.strftime('%T')} {name} {number}: {said} ({status}) after {time.time() - began:.1f} s; {', '.join(phases)}", flush=True)
-    if said in ("crashed", "failed"):
+    if said in ("crashed", "failed", "different"):
         kept = out / f"{said}-{name}-{number}"
         kept.mkdir()
         shutil.move(log, kept / "log")
+        if said == "different":
+            print(f"its result is {digest_of(result)}, not {usual}", flush=True)
+            if result.is_file():
+                shutil.move(result, kept / result.name)
         if core.exists():
             end_of = known.ends(core) or "WITHOUT AN END"
             print(f"{time.strftime('%T')} the library kept {core.stat().st_size / 2**30:.2f} GiB, {end_of}:", flush=True)
@@ -141,11 +161,15 @@ def beside():
             return
 
 
+usual = digest_of(made_by(asked.step)) if asked.keep else None
+if usual:
+    print(f"Bazel's result of the step is {usual}", flush=True)
+    assert usual != "no result"
 other = threading.Thread(target=beside) if asked.beside else None
 if other:
     other.start()
 number = 0
-while time.time() < end and ends.count("good") < asked.good and ends.count("crashed") < 3 and ends.count("lost") + ends.count("failed") < 3:
+while time.time() < end and ends.count("good") < asked.good and ends.count("crashed") < 3 and ends.count("lost") + ends.count("failed") + ends.count("different") < 3:
     number += 1
     try:
         said = run(asked.step, "step", number)
@@ -157,8 +181,8 @@ while time.time() < end and ends.count("good") < asked.good and ends.count("cras
 stopping.set()
 if other:
     other.join()
-count = {it: ends.count(it) for it in ("good", "crashed", "failed", "cut", "lost")}
-bad = (count["cut"] if asked.keep else 0) + count["crashed"] + count["failed"] + count["lost"]
+count = {it: ends.count(it) for it in ("good", "crashed", "different", "failed", "cut", "lost")}
+bad = (count["cut"] if asked.keep else 0) + count["crashed"] + count["different"] + count["failed"] + count["lost"]
 bad += sum(ends.count(f"beside {it}") for it in ("crashed", "failed", "lost"))
 enough = count["good"] >= asked.least
 line = ", ".join(f"{number} {it}" for it, number in count.items())

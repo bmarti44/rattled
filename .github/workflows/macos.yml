@@ -4,8 +4,8 @@
 # A trial, in two parts. `planted` crashes small programs on purpose, and checks that the library trial/keep.c ends each by its signal and keeps
 # its memory. It takes a few minutes, and is all that runs unless `what` is `all`. Then, if it is green, two jobs repeat the step that
 # crashed in the job "programs 2/6" of run 53007285221, with that run's compiler, library and AnTT, and with trial/keep.c in the process. They run
-# without Bazel's sandbox, since macOS's shell passes no such library on. Such a job is red if there was a crash or a hang, or if it had
-# fewer than 40 good runs.
+# without Bazel's sandbox, since macOS's shell passes no such library on. Such a job is red if there was a crash or a hang, if a run's
+# result doesn't have the bytes that Bazel's run made, or if it had fewer than 40 good runs.
 #
 # A step that crashes once in 29 runs would do so at least once in 86 runs with 95%. The two jobs make 120 between them.
 #
