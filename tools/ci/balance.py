@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pace
 
-# Median estimates on a 9V74 from runs 53146121848, 53114260998, 53097867180 and 52993165883.
+# Medians on a 9V74 from runs 53146121848, 53114260998, 53097867180 and 52993165883, except for part 8 below.
 # The cost of a stem includes its builds and tests. Use the middle cost of its rule class below 40 processor
 # seconds. The fixed amount per part includes its proof, waiting and work without a matching stem, expressed
 # in processor seconds at 3.4 busy processors. A price never adds or removes a target.
@@ -111,8 +111,14 @@ def divide(rules, initial, readings, pinned, through=()):
         speed[p], delay[p] = machine(value)
     # A waiting machine may be as slow as a 7763. Budget as if it could be as fast as a 9V45 when removing work.
     duration = {p: speed[p] or max(pace.MODELS.values()) for p in speed}
-    # Processor seconds times relative time. Allow 3.4 busy processors per machine.
-    load = {p: prices["fixed"][p - 1] * duration[p] + 340 * delay[p] for p in speed}
+    # Part 8 uses separate means for setup, upload and take together (clock seconds) and the remaining
+    # work (processor seconds). At 3.4 busy processors and a rate in hundredths, round once per part.
+    load = {}
+    for p, rate in duration.items():
+        price = prices["fixed"][p - 1]
+        if isinstance(price, dict):
+            price = round(price["processor"] + 340 * price["clock"] / rate)
+        load[p] = price * rate + 340 * delay[p]
     left = dict.fromkeys(speed, 0)
     moves, stays, chosen = {}, {}, {}
 
