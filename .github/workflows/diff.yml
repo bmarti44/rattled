@@ -1,15 +1,13 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Only for a trial: the compiler's front end with the old search for an id in the crates below and with the new one.
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +15,37 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  run:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Take the compiler that trial 53157856464 built from the commit below the change
         env:
-          GH_TOKEN: ${{ github.token }}
+          SHA256: 55eed31c1653da9d5182a12d672e7a981b189f18b6dd68394cc7e4268a9f1628
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          gh run download 53157856464 --repo "$GITHUB_REPOSITORY" --name rattle-dd26537842b459e0 --dir compiler
+          rm compiler/built-with
+          tools/ci/take-compiler compiler
+      - name: Find AnTT
+        id: earlier
+        run: tools/ci/kept_antt.py find
+      - name: Put it where Bazel finds it
+        if: ${{ steps.earlier.outputs.name }}
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          FILES: ${{ steps.earlier.outputs.files }}
+        run: tools/ci/measure.py antt-1 tools/ci/kept_antt.py take
+      - name: Times alone on the machine, then the proof, the tests and a spoiled version
+        run: python3 -B trial/imports.py
+      - name: Keep the times
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-find-imports
+          path: runs.json
+          retention-days: 7

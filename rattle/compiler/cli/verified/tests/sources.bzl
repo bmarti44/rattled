@@ -41,3 +41,16 @@ with_sources_test = rule(
     },
     test = True,
 )
+
+def _listed_impl(ctx):
+    info = ctx.attr.program[_SourcesInfo]
+    crates, paths = [ctx.actions.declare_file(ctx.label.name + it) for it in [".crates", ".paths"]]
+    ctx.actions.write(crates, "\n".join(info.words.to_list()) + "\n")
+    ctx.actions.write(paths, "\n".join([it.short_path for it in info.files.to_list()]) + "\n")
+    return [DefaultInfo(files = depset([crates, paths], transitive = [info.files]))]
+
+listed = rule(
+    doc = "Only for a trial: the lists and the sources of `with_sources_test`, without the program.",
+    implementation = _listed_impl,
+    attrs = {"program": attr.label(aspects = [_gather], cfg = "target", mandatory = True)},
+)
