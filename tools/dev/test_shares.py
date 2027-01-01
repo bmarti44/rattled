@@ -723,8 +723,9 @@ class Report(Case):
 
     def test_the_files_of_steps_without_a_key(self):
         self.record()
-        kinds = ("contracts", "contracts.below", "contracts.layouts", "contracts.records", "typing", "theorem", "linked-theorem")
+        kinds = ("contracts", "typing", "theorem", "linked-theorem")
         names = [self.write(f"access{tests}.{kind}") for kind in kinds for tests in ("", ".tests")]
+        names += [first + more for first in names[:2] for more in (".below", ".layouts", ".records")]
         file = self.rattle / names[0]
         for other in ("access.rti", "access.verdict", "access.theorem.cache/a.theorem", "a_test.runfiles/b.theorem"):
             (file.parent / other).parent.mkdir(exist_ok=True)

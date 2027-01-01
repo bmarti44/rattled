@@ -19,10 +19,15 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def paths(name):
+    """All that a step of this kind leaves."""
+    return [name, *(name + more for more in receipts.MORE if name.endswith(".contracts"))]
+
+
 def row(what, name, key="", data=b"proof", *, files=None, configuration="k8-opt", early=False):
-    """As `receipts.read` gives it. `data` is the archive, or without a key the step's file. `files` has what the step left at
-    each path, if it is another."""
-    outputs = {path: sha(content) if what != "began" else "" for path, content in (files or {name: data}).items()}
+    """As `receipts.read` gives it. `data` is the archive, and what each of its files holds if `files` doesn't say that."""
+    files = files or dict.fromkeys(paths(name), data)
+    outputs = {path: sha(content) if what != "began" else "" for path, content in files.items()}
     archive = sha(data) if key and what != "began" else ""
     return receipts.Step(f"{next(NUMBERS):08}", what, f"bazel-out/{configuration}/bin", name, key, archive, outputs, early)
 
@@ -45,7 +50,7 @@ def leave(rattle, what, name, key="", data=b"proof", *, files=None, configuratio
         record.mkdir(parents=True)  # Bazel makes it before the step runs, and leaves it there if that fails
         if what != "began":
             (record / f"{key}.{'taken' if what == 'taken' else 'tar'}").write_bytes(b"" if what == "taken" else data)
-    for path, content in (files or {name: data}).items() if what != "began" else ():
+    for path, content in (files or dict.fromkeys(paths(name), data)).items() if what != "began" else ():
         file = rattle / it.place(path)
         if receipts.PROOF.fullmatch(name):
             file.parent.mkdir(parents=True, exist_ok=True)

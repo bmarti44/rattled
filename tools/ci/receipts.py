@@ -36,7 +36,10 @@ NAME = re.compile(r"\w{8}\.(began|made|taken)", re.ASCII)
 CONFIGURATION = re.compile(r"bazel-out/[\w.+-]+/bin", re.ASCII)
 RECORDS = (".record", ".compiler-record")
 ENTRY = re.compile(r"[0-9a-f]{64}\.(tar|taken)")
-# What a contracts, typing or theorem step writes for a crate or its tests, and the folder of a checked logic.
+# The first output of each kind of proof step, and what comes beside NAME.contracts.
+STEP = re.compile(r".+\.(contracts|typing|theorem|linked-theorem|logic)")
+MORE = (".below", ".layouts", ".records")
+# The files among these, of a crate or its tests, and the folder of a checked logic.
 PROOF = re.compile(r".+?\.(?:contracts(?:\.(?:below|layouts|records))?|typing|theorem|linked-theorem)")
 LOGIC = re.compile(r".+\.logic")
 # What each report has. `offered` is what its job was offered: the step, the key and the SHA-256 of each archive. `shared` says
@@ -61,11 +64,13 @@ class Step(NamedTuple):
 def checked(it):
     """This step, if it says all that one of its kind has to say, and nothing else."""
     hashes = [it.key, it.archive, *it.outputs.values()] if isinstance(it.outputs, dict) else [None]
+    kind = STEP.fullmatch(it.step) if isinstance(it.step, str) else None
     if not (
         all(isinstance(text, str) for text in (*it[:6], *hashes))
         and NAME.fullmatch(f"{it.id}.{it.what}")
         and CONFIGURATION.fullmatch(it.configuration)
-        and it.step in it.outputs
+        and kind
+        and it.outputs.keys() == {it.step, *(it.step + more for more in MORE if kind[1] == "contracts")}
         and not any(not path or path.startswith("/") or ".." in path.split("/") for path in it.outputs)
         and all(HASH.fullmatch(digest) for digest in hashes if digest)
         and all(bool(digest) == (it.what != "began") for digest in it.outputs.values())

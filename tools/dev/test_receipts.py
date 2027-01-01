@@ -17,7 +17,7 @@ from unittest import mock
 from receipts_for_tests import leave, receipts, row, say, sha, write
 
 KEY, OTHER, STEP, TYPING = "a" * 64, "b" * 64, "library/core/core.theorem", "library/std/std.typing"
-LOGIC = "bazel/checked_logic.logic"
+LOGIC, CONTRACTS = "bazel/checked_logic.logic", "library/core/core.contracts"
 BIN = "bazel-out/k8-opt/bin"
 
 
@@ -49,16 +49,14 @@ class Receipts(Case):
         return steps
 
     def test_what_a_receipt_says(self):
-        files = {STEP: b"one", "library/core/core.rti": b"two"}
-        it = leave(self.rattle, "made", STEP, KEY, b"packed", files=files)
-        self.assertEqual(
-            self.receipt(it, "made").read_text(),
-            f"{BIN}\n{STEP}\n{KEY}\n{sha(b'packed')}\n{sha(b'one')}  {STEP}\n{sha(b'two')}  library/core/core.rti\n",
-        )
-        self.assertEqual(self.receipt(it, "began").read_text(), f"{BIN}\n{STEP}\n{KEY}\n-\n-  {STEP}\n-  library/core/core.rti\n")
+        files = {CONTRACTS + more: more.encode() for more in ("", ".below", ".layouts", ".records")}
+        it = leave(self.rattle, "made", CONTRACTS, KEY, b"packed", files=files)
+        start, lines = f"{BIN}\n{CONTRACTS}\n{KEY}\n", "".join(f"{sha(data)}  {path}\n" for path, data in files.items())
+        self.assertEqual(self.receipt(it, "made").read_text(), f"{start}{sha(b'packed')}\n{lines}")
+        self.assertEqual(self.receipt(it, "began").read_text(), f"{start}-\n" + "".join(f"-  {path}\n" for path in files))
         self.assertEqual(receipts.read(self.rattle), ([it], []))
         self.assertEqual((it.archive, it.outputs), (sha(b"packed"), {path: sha(data) for path, data in files.items()}))
-        taken = leave(self.rattle, "taken", STEP, KEY, b"packed", files=files)
+        taken = leave(self.rattle, "taken", CONTRACTS, KEY, b"packed", files=files)
         self.assertEqual(self.receipt(taken, "taken").read_text(), self.receipt(it, "made").read_text())
 
     def test_what_is_no_receipt(self):
@@ -74,6 +72,10 @@ class Receipts(Case):
             "no configuration": good.replace(BIN, "bazel-bin"),
             "a path in place of the configuration": good.replace(BIN, f"{BIN}/library"),
             "one file twice": good + lines[-1] + "\n",
+            "a file that is none of its kind": f"{good}{KEY}  library/core/core.rti\n",
+            "a step that proves nothing": good.replace(STEP, "x"),
+            "what comes beside the contracts, alone": good.replace(STEP, f"{CONTRACTS}.below"),
+            "contracts alone": good.replace(STEP, CONTRACTS),
             "a path that leaves": good + f"{KEY}  ../x\n",
             "a whole path": good + f"{KEY}  /x\n",
             "no path": good + f"{KEY}\n",
@@ -121,7 +123,6 @@ class Receipts(Case):
             "another key": row("made", STEP, OTHER),
             "no key": row("made", STEP),
             "another configuration": row("made", STEP, KEY, configuration="k8-fastbuild"),
-            "another output more": row("made", STEP, KEY, files={STEP: b"", TYPING: b""}),
         }
         for why, made in {"all the same": good, **other}.items():
             with self.subTest(why):
@@ -197,11 +198,10 @@ class Receipts(Case):
 
     def test_each_file_that_a_receipt_names_is_there_as_what_it_was(self):
         """With a key or without, made or taken. The record alone says nothing of the files that the next steps read."""
-        extra = "library/core/core.rti"
         for what, key in (("made", ""), ("made", KEY), ("taken", KEY)):
-            for path in (STEP, extra):
+            for path in (CONTRACTS, f"{CONTRACTS}.layouts"):
                 with self.subTest(what=what, key=key, path=path):
-                    it = leave(self.rattle, what, STEP, key, files={STEP: b"one", extra: b"two"})
+                    it = leave(self.rattle, what, CONTRACTS, key)
                     file, other = self.rattle / BIN / path, Path("moved").resolve()
                     self.faults()
                     file.rename(other)
@@ -423,14 +423,6 @@ class Compare(Case):
         self.say(1, row("began", STEP), whole=False)
         self.assertEqual(self.compare(by_path=False), (set(), ["steps-1.json: part 1 has no whole report"]))
 
-    def test_one_job_that_made_two_different_files(self):
-        """Should a step have run twice, or in two configurations, its second file must not take the place of the first."""
-        self.say(3, self.made, self.made._replace(configuration="bazel-out/k8-fastbuild/bin", archive=sha(b"other")))
-        self.differ(f"part 3 made {STEP}, but part 1 made another file with the same key {KEY}")
-        self.say(1, self.small._replace(outputs={TYPING: sha(b"x"), **self.small.outputs}))
-        self.say(3, self.small, self.small._replace(outputs=dict.fromkeys(self.small.outputs, sha(b"other"))), small=False)
-        self.differ(f"part 3 made {self.small.place()}, but part 1 made another file")
-
     def test_a_step_that_one_job_proved_and_another_did_not_end(self):
         """It was refused, died or was stopped. Who took it knows that somebody had proved it."""
         began = row("began", STEP, KEY)
@@ -529,6 +521,10 @@ class Compare(Case):
             good._replace(outputs={STEP: ""}),
             good._replace(outputs={"/" + STEP: KEY}),
             good._replace(outputs={TYPING: KEY}),
+            good._replace(step="x", outputs={"x": KEY}),  # which proves nothing
+            good._replace(outputs={STEP: KEY, "library/core/core.rti": KEY}),
+            good._replace(step=CONTRACTS, outputs={CONTRACTS: KEY}),  # without what comes beside it
+            good._replace(step=f"{CONTRACTS}.below", outputs={f"{CONTRACTS}.below": KEY}),
             good._replace(early=1),
             good._replace(what="taken", outputs={STEP: ""}),
             good._replace(what="began"),
