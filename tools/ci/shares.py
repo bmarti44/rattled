@@ -484,13 +484,13 @@ def compare(folder):
     makers, taken = {}, [(part, it) for part, data in reports.items() for it in data["steps"] if it.what == "taken"]
     for part, data in reports.items():
         for it in data["steps"]:
-            if it.what == "made" and it.early:
+            if it.what == "made" and it.key and it.early:
                 makers.setdefault((it.step, it.key), set()).add(part)
     known = EXTRA | {f"{steps_of(label)}.{kind}" for label in costs() for kind in KINDS}
     # The four parts with the library always make these, whether or not there was a bundle to take (layers.py).
     for step in sorted(LAYERS):
         if not any(name == step and len(parts) > 1 for (name, _), parts in makers.items()):
-            errors.append(f"two parts must make {step} before their tests, even if none takes it")
+            errors.append(f"two parts must make {step} with one key before their tests, even if none takes it")
     for part, it in taken:
         if it.step not in known:
             errors.append(f"part {part} took {it.step}, whose crate isn't in {TABLE.name}")
