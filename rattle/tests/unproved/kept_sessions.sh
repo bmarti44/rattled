@@ -134,7 +134,7 @@ is_standing() {
 }
 
 # begin OPTION..: starts a session, whose program is `with`. The first option says how it hears of an edit. With `plain=yes` it
-# has no recorder.
+# has no recorder, and `instead` is what the recorder does from the start, as for `becomes`.
 begin() {
     local listed=($(words)) program=("$rattle")
     [[ ${prepared-} == yes ]] || sources
@@ -145,7 +145,7 @@ begin() {
     [[ -p alive ]] || mkfifo alive
     if [[ ${plain-} != yes ]]; then
         if [[ -n ${nameless-} ]]; then
-            becomes
+            becomes "${instead-}"
             program=("/proc/self/fd/$nameless")
         else
             sessions=$((sessions + 1))
@@ -168,7 +168,7 @@ begin() {
     exec {output}<&"${SESSION[0]}" {alive}< alive
     if [[ ${program[0]} == python3 ]]; then
         until_it is_standing $server
-        becomes
+        becomes "${instead-}"
         kill -CONT $server
     fi
 }
@@ -769,9 +769,6 @@ below_limit() {
         ! has_said 'this session has reached its limit'
 }
 
-# The most that the session has held so far, in bytes.
-highest() { awk '/^VmHWM:/ { print $2 * 1024 }' "/proc/$server/status"; }
-
 # Count mapped files against the total. Even one copy of the edit in anonymous
 # memory or swap must fail the second check, both at handover and when idle.
 released_memory() {
@@ -806,7 +803,7 @@ idle_memory() {
 }
 
 meanwhile() {
-    local way=--incremental signal writer limit status number by found
+    local way=--incremental signal writer limit= status number claims needs peak
     # `watched_meanwhile` has the same for a session that watches.
     title='an edit while the session compiles everything, which a process answers'
     hold_build
@@ -842,32 +839,38 @@ meanwhile() {
         all_kept
     done
 
-    [[ -d /proc/self/task ]] || return 0
+    # The limit is far more than the session will ever hold. But its first process says that it has held as much as that, and so
+    # would the next one. So for as long as the session compiles everything there is no room for both, and it has to wait.
     title='an edit while the session has no room for another process'
-    hold_build --session-memory="$limit"
+    rm -f told
+    claims="if [[ \$kind == first ]]; then
+        $(printf %q "$rattle") \"\$@\" | tee \"\$place/told\" | tr '\\0\\n' '\\n\\0' |
+            sed 's/^held .*/held $((1 << 40))/' | tr '\\0\\n' '\\n\\0'
+        exit \${PIPESTATUS[0]}
+    fi
+    exec $(printf %q "$rattle") \"\$@\""
+    instead=$claims hold_build --session-memory=$((1 << 40))
     at[app.private]=4; edit
     echo >&"$input"
     [[ $(answer 1) == none ]] || fail 'it answered while there was not enough room'
     started nothing
+    if [[ -n ${limit-} ]]; then
+        # What it has really held has to count, too. Together with the session, that would be past the real limit.
+        needs=$(tr '\0' '\n' < told | sed -n 's/^held //p') peak=$(awk '/^VmHWM/ { print $2 * 1024 }' /proc/$server/status)
+        echo "the first process has held $needs bytes, and the session $peak so far, where the limit is $limit"
+        [[ $((needs + peak)) -gt $limit ]] || fail "the first process says that it has held only $needs bytes"
+    fi
     release_build on
     built
-    # The limit comes from a session that had touched only a part of the executable (see `measure_small_build`). So the build
-    # of everything can take this one past it. Then it says so, and a process answers, which saves for itself. But that has to
-    # be true: one that gives up while it waits for room holds a good quarter less. Linux can say up to 1.5 MiB too little.
-    by_either
-    if [[ $by == 'a process' ]]; then
-        says_once 'this session has reached its limit'
-        [[ $(highest) -gt $((limit - (3 << 19))) ]] || fail "it gives up below its limit of $limit, with $(highest) bytes at most"
-        found=nothing
-    else
-        found=save
-    fi
-    echo "$title: $by has answered, and what is due then: $found"
-    rest=$found end
+    started nothing
+    ! has_said 'has reached its limit' || fail 'it gives up, and holds less than its limit'
+    rest=save end
+    [[ $(< with.status) == 0 ]] || fail 'it failed at the end'
+    all_kept
 
+    [[ -d /proc/self/task ]] || return 0
     # Only the session's second read gets the large comment. With no line to read, it must give
     # the memory back and keep the first answer in place before we ask for the next one.
-    all_kept
     measure_small_build
     title='past the limit while the first answer waits for a line'
     hold_build --session-memory="$number"
