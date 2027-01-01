@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,57 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  census:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 350
     steps:
-      - name: Get the commit
+      - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          fetch-depth: 12
+      - name: Count the original gate's text, load and retry paths
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
+          bash trial/census.sh run
+      - name: Summarize even a partial run
+        if: ${{ !cancelled() }}
+        run: bash trial/census.sh read
+      - &keep
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: prelude-${{ github.job }}
+          path: out
+          retention-days: 21
+  entry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 320
+    steps:
+      - *checkout
+      - name: Compare builder, printer and tickets on one machine in both orders
+        run: bash trial/compare.sh entry
+      - *keep
+      - name: Check the changed Rust targets
+        if: ${{ !cancelled() }}
+        run: |
+          cd antt
+          cargo fmt --check -p antt-elab -p antt
+          cargo clippy --locked -p antt-elab --lib --tests -- -D warnings
+          cargo clippy --locked -p antt --test incremental_oracle -- -D warnings
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 320
+    steps:
+      - *checkout
+      - name: Compare every edit and every broken-proof chain on one machine in both orders
+        run: bash trial/compare.sh oracle
+      - *keep
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 100
+    steps:
+      - *checkout
+      - name: Check stack limits, text and loaded prelude on ARM64
+        run: bash trial/compare.sh arm
+      - *keep
