@@ -132,16 +132,22 @@ refuse() {
 # take ENTRY: prints the hashes of what it took. It runs in a subshell, since a refusal ends it.
 take() (
   has_only_files "$1" || refuse "$1 has a link, a special file or a name that leaves its folder"
-  # What was unpacked is checked again, and whose it is, before it gets its place.
+  # What was unpacked is checked again, and for which step it is, before it gets its place.
   taken=$(mktemp -d -p "$bin")
   trap 'rm -rf "$taken"' EXIT
   tar "${reading[@]}" --no-same-owner --no-same-permissions -mxf "$1" -C "$taken" "${results[@]}" key || refuse "$1 is damaged"
   [ -z "$(find "$taken" ! -type d ! \( -type f -links 1 \))" ] || refuse "$1 hides a link or a special file"
   [ "$(head -n 1 "$taken/key")" = "$key" ] || refuse "$1 is damaged"
-  hashes=$(hashes_in "$taken") && [ "$hashes" = "$(tail -n +2 "$taken/key")" ] || refuse "$1 gave other files than the step had left"
   for result in "${results[@]}"; do
     rm -rf "${bin:?}/$result" && mv "$taken/$result" "$bin/$result" || exit 2
   done
+  # Its files are read only now, in the place where Bazel takes them from. So this finds a fault of the move too.
+  if ! hashes=$(hashes_in "$bin") || [ "$hashes" != "$(tail -n +2 "$taken/key")" ]; then
+    for result in "${results[@]}"; do
+      rm -rf "${bin:?}/$result" || exit 2
+    done
+    refuse "$1 gave other files than the step had left"
+  fi
   echo "$hashes"
 )
 

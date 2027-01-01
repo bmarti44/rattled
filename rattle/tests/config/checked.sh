@@ -140,6 +140,23 @@ refuses 'other files' take false step
 [ ! -e bin/out ]
 makes_again 'other files' step
 unset -f tar
+# They are read where they end up. This move leaves other bytes there, and the next one leaves nothing. Both say that they worked.
+mv() {
+  command mv "$@" && { [[ $2 != bin/out ]] || echo c > bin/out/a; }
+}
+export -f mv
+cp whole "$entry"
+refuses 'other files' take false step
+[ ! -e bin/out ]
+makes_again 'other files' step
+mv() {
+  [[ $2 = bin/out ]] || command mv "$@"
+}
+cp whole "$entry"
+refuses 'other files' take false step
+[ ! -e bin/out ]
+makes_again 'other files' step
+unset -f mv
 # An entry can hold other bytes itself, or have no hashes.
 mkdir other
 tar -xf whole -C other
