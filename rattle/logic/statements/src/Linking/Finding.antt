@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `find_first` finds a use without reading those that come later.
 
 -- What proofs need about `descriptions/src/Linking/Finding.antt`.
 
@@ -32,13 +33,13 @@ from RattleSpecs.Runtime {𝓁} use HasRuntime
 from RattleSpecs.Weakening {𝓁} use MayWeaken, Weakening
 from RattleStatements.Crate {𝓁} use constants_in
 from RattleStatements.Linking.Holdings {𝓁} use all_usable
-from RattleStatements.Linking.Indexing {𝓁} use find-index_of, index_of
+from RattleStatements.Linking.Indexing {𝓁} use find-in_order, find-index_of, in_order, index_of
 from native.Bool use eqb
 from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use Lift, inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub every_by {ℓ κ μ} : {X : Type ℓ} (P : X → Type κ) (Q : X → Type μ)
     → ((x : X) → P x → Q x)
@@ -146,6 +147,43 @@ among_uses uses wanted = find uses (key_of wanted)
 abbrev pub use_with : (kind id : ℕ) → List Use → Option Use
 use_with _ _ [] = none
 use_with kind id (one ∷ rest) = find (insert (key_of one) one (keyed key_of rest)) (tagged id kind)
+
+-- The uses with their keys. antt computes each key once in a declaration's check, however many look-ups
+-- it has.
+abbrev pub with_keys : List Use → Items Use
+with_keys [] = []
+with_keys (one ∷ rest) = (key_of one, one) ∷ with_keys rest
+
+abbrev pub keyed_in_order : List Use → Index Use
+keyed_in_order uses = in_order (with_keys uses)
+
+-- It is what `use_with` gives. Many definitions look for one use only, which is mostly among the first.
+abbrev pub find_first : (kind id : ℕ) → List Use → Option Use
+find_first _ _ [] = none
+find_first kind id (one ∷ rest) = elim (eqb (key_of one) (tagged id kind)) [
+  | true ↦ some one
+  | false ↦ find (keyed_in_order rest) (tagged id kind)
+]
+
+as_mapped : (uses : List Use) → with_keys uses ≡ map {B = ℕ × Use} (λ x. (key_of x, x)) uses
+as_mapped [] = refl
+as_mapped (one ∷ rest) = λ i. (key_of one, one) ∷ as_mapped rest i
+
+as_looked_up : (kind id : ℕ) (uses : List Use)
+    → find_first kind id uses ≡ item_in (with_keys uses) (tagged id kind)
+as_looked_up _ _ [] = refl
+as_looked_up kind id (one ∷ rest) = λ i.
+    elim (eqb (key_of one) (tagged id kind)) as (λ _. Option Use) [
+      | true ↦ some one
+      | false ↦ find-in_order (with_keys rest) (tagged id kind) i
+    ]
+
+pub as_indexed : (kind id : ℕ) (uses : List Use) → find_first kind id uses ≡ use_with kind id uses
+as_indexed _ _ [] = refl
+as_indexed kind id (one ∷ rest) =
+    as_looked_up kind id (one ∷ rest)
+    ∙ ap (λ all. item_in all (tagged id kind)) (as_mapped (one ∷ rest))
+    ∙ sym (find-index_of (map {B = ℕ × Use} (λ x. (key_of x, x)) (one ∷ rest)) (tagged id kind))
 
 abbrev pub each_use {ℓ} : {X : Type ℓ} → (ℕ → X → Use) → Items X → List Use
 each_use {X} as_use = map λ (one : ℕ × X). as_use one.0 one.1
