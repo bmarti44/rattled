@@ -1,0 +1,155 @@
+-- expect: accept
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+-- A `where` function is lifted over the variables that it uses (s4 §4.12), and each call hands them on. Here those are `x` and `y`,
+-- which have one type. If a call exchanged them, each function would still be well typed, and would give `y` for `x`. Each lemma
+-- is then false.
+-- AnTT asks the kernel whether a clause holds (s6 §6.8), and that question doesn't see such an exchange in two places. It takes a
+-- tactic's term from the first reading (R6.8.4): the first six functions. And one clause of names is read directly (R4.9.3), so nothing
+-- is asked about it: the other five. tools/match-faults plants the exchange (`g2`; its T9 is `after_an_unfold`).
+-- The exchanged lemmas are in reject/clauses/AWhereFunctionsArgumentsKeepTheirPlacesTwin.antt.
+
+data ℕ : Type 0 where
+  zero : ℕ
+  suc : ℕ → ℕ
+
+data Id (A : Type 0) (a : A) : A → Type 0 where
+  refl : Id A a a
+
+abbrev one : ℕ
+one = suc zero
+
+shut : ℕ
+shut = zero
+
+abbrev same : (i : 𝕀) → Type 0 [ i = 0 ↦ ℕ | i = 1 ↦ ℕ ]
+same i = ℕ
+
+abbrev still : Path ℕ zero zero
+still = λ i. zero
+
+abbrev beside : ℕ → ℕ × Path ℕ zero zero
+beside m = (m, still)
+
+abbrev keep : ℕ → ℕ
+keep m = m
+
+-- in a tactic's call
+
+abbrev after_an_unfold : ℕ → ℕ → ℕ → ℕ
+after_an_unfold zero x y = let u : ℕ = unfold shut in zero in assumption (pick zero)
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+after_an_unfold (suc n) x y = after_an_unfold n x y
+
+after_an_unfold-x : Id ℕ (after_an_unfold zero one zero) one
+after_an_unfold-x = refl
+
+abbrev by_assumption : ℕ → ℕ → ℕ → ℕ
+by_assumption zero x y = assumption (pick zero)
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+by_assumption (suc n) x y = by_assumption n x y
+
+by_assumption-x : Id ℕ (by_assumption zero one zero) one
+by_assumption-x = refl
+
+abbrev by_search : ℕ → ℕ → ℕ → ℕ
+by_search zero x y = search (pick zero)
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+by_search (suc n) x y = by_search n x y
+
+by_search-x : Id ℕ (by_search zero one zero) one
+by_search-x = refl
+
+abbrev by_first_of : ℕ → ℕ → ℕ → ℕ
+by_first_of zero x y = first_of (assumption (pick zero))
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+by_first_of (suc n) x y = by_first_of n x y
+
+by_first_of-x : Id ℕ (by_first_of zero one zero) one
+by_first_of-x = refl
+
+abbrev by_rw : ℕ → ℕ → ℕ → ℕ
+by_rw zero x y = rw same (pick zero)
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+by_rw (suc n) x y = by_rw n x y
+
+by_rw-x : Id ℕ (by_rw zero one zero) one
+by_rw-x = refl
+
+abbrev by_rw_at : ℕ → ℕ → ℕ → ℕ
+by_rw_at zero x y = (rw still at (beside (pick zero))).0
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+by_rw_at (suc n) x y = by_rw_at n x y
+
+by_rw_at-x : Id ℕ (by_rw_at zero one zero) one
+by_rw_at-x = refl
+
+-- in one clause of names
+
+abbrev alone : ℕ → ℕ → ℕ
+alone x y = pick zero
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+
+alone-x : Id ℕ (alone one zero) one
+alone-x = refl
+
+abbrev in_a_let : ℕ → ℕ → ℕ
+in_a_let x y = let z = pick zero in z
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+
+in_a_let-x : Id ℕ (in_a_let one zero) one
+in_a_let-x = refl
+
+abbrev in_a_typed_let : ℕ → ℕ → ℕ
+in_a_typed_let x y = let z : ℕ = pick zero in z
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+
+in_a_typed_let-x : Id ℕ (in_a_typed_let one zero) one
+in_a_typed_let-x = refl
+
+abbrev as_an_argument : ℕ → ℕ → ℕ
+as_an_argument x y = keep (pick zero)
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+
+as_an_argument-x : Id ℕ (as_an_argument one zero) one
+as_an_argument-x = refl
+
+abbrev under_a_let_for_rw : ℕ → ℕ → ℕ
+under_a_let_for_rw x y = let z = pick zero in rw same z
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+
+under_a_let_for_rw-x : Id ℕ (under_a_let_for_rw one zero) one
+under_a_let_for_rw-x = refl

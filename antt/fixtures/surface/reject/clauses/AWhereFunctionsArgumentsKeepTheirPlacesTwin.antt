@@ -1,0 +1,40 @@
+-- expect: reject [TypeMismatch] after_an_unfold-y
+-- also: [TypeMismatch] alone-y
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+-- Two functions of accept/clauses/AWhereFunctionsArgumentsKeepTheirPlaces.antt, each with the lemma that holds only if the `where`
+-- function's arguments are exchanged.
+
+data ℕ : Type 0 where
+  zero : ℕ
+  suc : ℕ → ℕ
+
+data Id (A : Type 0) (a : A) : A → Type 0 where
+  refl : Id A a a
+
+abbrev one : ℕ
+one = suc zero
+
+shut : ℕ
+shut = zero
+
+abbrev after_an_unfold : ℕ → ℕ → ℕ → ℕ
+after_an_unfold zero x y = let u : ℕ = unfold shut in zero in assumption (pick zero)
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+after_an_unfold (suc n) x y = after_an_unfold n x y
+
+after_an_unfold-y : Id ℕ (after_an_unfold zero one zero) zero
+after_an_unfold-y = refl
+
+abbrev alone : ℕ → ℕ → ℕ
+alone x y = pick zero
+  where
+    pick : ℕ → ℕ
+    pick zero = x
+    pick (suc k) = y
+
+alone-y : Id ℕ (alone one zero) zero
+alone-y = refl
