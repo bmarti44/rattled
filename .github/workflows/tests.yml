@@ -159,6 +159,10 @@ jobs:
           read -rd '' -a targets <<< "$TARGETS" || true
           tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
 
+      - name: Leave receipts of real proofs, and compare them
+        if: ${{ !cancelled() }}
+        run: python3 -B trial/real.py
+
       - name: Say which theorems main's compiler checked
         if: ${{ always() && steps.build.outputs.checked_by }}
         env:
