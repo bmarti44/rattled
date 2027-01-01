@@ -232,11 +232,11 @@ class TargetProofs(unittest.TestCase):
         ):
             proofs.get(*pair)
         # The workflow hands this on to each comparison. Each step has an output file of its own.
-        os.environ["FOUND"] = "yes" if self.output.exists() and "found=yes\n" in self.output.read_text() else ""
-        if pair != proofs.COMPILER:
-            # A job that found nothing shares with another one instead.
-            found = (library.destination(self.root, proofs.location(*pair)) / "sample.json").exists()
-            self.assertEqual(self.output.read_text() if self.output.exists() else "", "found=yes\n" if found else "")
+        said = self.output.read_text() if self.output.exists() else ""
+        sample = library.destination(self.root, proofs.location(*pair)) / "sample.json"
+        os.environ["FOUND"] = found = library.digest(sample) if sample.exists() else ""
+        self.assertEqual(said.replace("checked=compiler\n", ""), f"found={found}\n" if found else "")
+        if pair != proofs.COMPILER:  # a job that found nothing shares with another one instead
             self.output.unlink(missing_ok=True)
 
     def test_only_the_watchdog_can_publish_a_staged_target_lookup(self):
@@ -306,7 +306,7 @@ class TargetProofs(unittest.TestCase):
             where = self.root / proofs.THEOREMS
             expected = json.loads((where / "sample.json").read_text())
             self.assertEqual(len(expected), 3)
-            self.assertEqual(self.output.read_text(), "found=yes\nchecked=compiler\n")
+            self.assertRegex(self.output.read_text(), "^found=.*\nchecked=compiler\n$")
             self.output.unlink()
             for key, data in self.entries.items():
                 self.assertEqual((where / key).exists(), key not in expected)
@@ -322,8 +322,9 @@ class TargetProofs(unittest.TestCase):
     def missed_sample(self):
         with mock.patch.dict(os.environ, PART="12"):
             self.get(archive(self.entries), pair=proofs.COMPILER)
+            found = os.environ["FOUND"]
         self.output.unlink()
-        os.environ["FOUND"] = "yes"
+        os.environ["FOUND"] = found
         where = self.root / proofs.THEOREMS
         key = next(where.glob("*.tar")).name
         return key, self.step(key, compiler=True)
@@ -342,7 +343,6 @@ class TargetProofs(unittest.TestCase):
             self.assertFalse(any(it.startswith("--target_pattern_file") for it in command))
             where = self.root / proofs.THEOREMS
             self.assertFalse((where / key).exists())
-            self.assertEqual(json.loads((where / "sample.json").read_text())[key], hashlib.sha256(self.entries[key]).hexdigest())
             self.step(key, self.entries[key], compiler=True, again=True)
             return subprocess.CompletedProcess(command, 0)
 
@@ -415,20 +415,31 @@ class TargetProofs(unittest.TestCase):
                 self.assertEqual(Path("disagreement-x86_64-compiler.txt").exists(), not equal)
                 self.assertFalse(self.output.exists())
 
-    def test_what_was_taken_is_still_compared_if_the_list_gets_lost_during_the_second_build(self):
-        key, _ = self.missed_sample()
-
-        def build(command, *, cwd):
-            (self.root / proofs.THEOREMS / "sample.json").unlink()
-            self.step(key, b"different", compiler=True, again=True)
-            return subprocess.CompletedProcess(command, 0)
-
-        with (
-            mock.patch.object(proofs.subprocess, "run", side_effect=build),
-            self.assertRaisesRegex(ValueError, "^2 bad .* took another file from an earlier run with the same key"),
+    def test_what_was_taken_is_still_compared_if_the_lookups_files_get_lost_during_the_second_build(self):
+        where, notice = self.root / proofs.THEOREMS, Path("disagreement-x86_64-compiler.txt")
+        for lost, data, count in (
+            (where / "sample.json", b"different", 2),
+            (where / "sample.json", None, 1),
+            (where, b"different", 3),  # then the list is lost too
+            (where, None, 2),
         ):
-            proofs.compare(*proofs.COMPILER, "success", "compiler")
-        self.assertTrue(Path("disagreement-x86_64-compiler.txt").exists())
+            with self.subTest(lost=lost, data=data):
+                shutil.rmtree(where, ignore_errors=True)
+                key, _ = self.missed_sample()
+
+                def build(command, *, cwd, key=key, lost=lost, data=data):
+                    lost.rename(self.root / "moved")
+                    self.step(key, data or self.entries[key], compiler=True, again=True)
+                    return subprocess.CompletedProcess(command, 0)
+
+                with (
+                    mock.patch.object(proofs.subprocess, "run", side_effect=build),
+                    self.assertRaisesRegex(ValueError, f"^{count} bad .*{'another file' if data else ''}"),
+                ):
+                    proofs.compare(*proofs.COMPILER, "success", "compiler")
+                self.assertEqual(notice.exists(), bool(data))
+                notice.unlink(missing_ok=True)
+                shutil.rmtree(self.root / "moved") if lost == where else (self.root / "moved").unlink()
 
     def test_a_second_build_that_does_not_end_also_stops_sharing(self):
         """It is refused or runs into the 15 minutes. If something before it failed, that is no answer about this theorem."""
@@ -530,7 +541,7 @@ class TargetProofs(unittest.TestCase):
             self.assertFalse((Path(stage) / "checked").exists())
             self.assertEqual(len(list(pending.glob("*.tar"))), 24)
             self.assertEqual(len(json.loads((pending / "sample.json").read_text())), 3)
-            self.assertEqual(self.output.read_text(), "found=yes\nchecked=compiler\n")
+            self.assertRegex(self.output.read_text(), "^found=.*\nchecked=compiler\n$")
 
     def test_a_partial_compiler_download_cannot_enable_reuse_in_a_reader(self):
         with mock.patch.dict(os.environ, PART="1"):
@@ -612,35 +623,55 @@ class TargetProofs(unittest.TestCase):
             proofs.compare(*T, "success")
         self.assertIn(name[:-4], self.notice.read_text())
 
-    def test_without_its_list_a_job_that_found_proofs_is_no_fresh_one(self):
-        """Once a sample that came out differently passed then, and was packed for later runs."""
-        name = next(iter(self.ready()))
-        self.step(name, b"different")
-        for other in self.entries:
-            if other != name:
-                self.step(other, self.entries[other])  # so that nothing was taken
-        sample = self.copies / "sample.json"
-        whole = sample.read_text()
-        for wrong in (None, "", whole[:-9], "{}", "[]", "null", json.dumps({name: "short"}), json.dumps({"../x": "a" * 64})):
-            with self.subTest(wrong=wrong):
-                sample.unlink(missing_ok=True)
-                if wrong is not None:
-                    sample.write_text(wrong)
-                with self.assertRaisesRegex(ValueError, "^1 bad .* nothing says which earlier proofs were set aside"):
-                    proofs.compare(*T, "success")
-                self.assertFalse(self.output.exists())
-                self.assertFalse((self.root / proofs.FOLDER).exists())
-        sample.write_text(whole)
-        with self.assertRaisesRegex(ValueError, "was offered another file with the same key"):
-            proofs.compare(*T, "success")
-
-    def test_a_job_that_found_nothing_has_nothing_there(self):
-        """Or what the lookup said got lost on the way."""
-        self.ready()
-        with mock.patch.dict(os.environ, FOUND=""), self.assertRaisesRegex(ValueError, "the lookup found no earlier proof, but "):
-            proofs.compare(*T, "success")
-        self.assertFalse(self.output.exists())
-        with mock.patch.dict(os.environ, FOUND="no"), self.assertRaises(KeyError):
+    def test_no_fault_of_the_lookups_files_hides_a_difference_or_passes(self):
+        """What the lookup said, its list and the place of the proof that it set aside. Each fault turns the job red, and nothing is
+        packed. If the proof came out differently too, that leaves the notice as long as anything says what it was before."""
+        expected = self.ready()
+        name, other = sorted(expected)[:2]
+        for it in self.entries:
+            self.step(it, self.entries[it])  # so that nothing was taken, and the job looks like one that found nothing
+        sample, entry, whole = self.copies / "sample.json", self.copies / name, json.dumps(expected)
+        said, moved = os.environ["FOUND"], ("1" if name[0] == "0" else "0") + name[1:]
+        changed, none = "isn't what the lookup wrote", "nothing says which earlier proofs were set aside"
+        nothing, place = "the lookup found no earlier proof, but there is", "invalid earlier proof"
+        for fault, says, notice in (
+            ({}, None, True),
+            *(({"list": text}, none, False) for text in (None, "", whole[:-9], "[]", "null")),
+            ({"list": "{}"}, changed, False),
+            ({"list": json.dumps({"../x": "a" * 64})}, changed, False),
+            ({"list": json.dumps({key: it for key, it in expected.items() if key != name})}, changed, False),
+            ({"list": json.dumps({moved if key == name else key: it for key, it in expected.items()})}, changed, False),
+            ({"list": json.dumps(expected | {name: "short"})}, changed, False),
+            ({"list": json.dumps({key: it for key, it in expected.items() if key != other})}, changed, True),
+            ({"list": json.dumps(expected | {other: "short"})}, changed, True),
+            ({"list": json.dumps(expected | {other: 1})}, changed, True),
+            ({"found": ""}, nothing, True),
+            ({"found": "", "list": ""}, nothing, False),
+            ({"found": "", "list": None, "entry": lambda: entry.write_bytes(self.entries[name])}, nothing, True),
+            ({"found": "yes"}, changed, True),
+            ({"entry": entry.touch}, place, True),
+            ({"entry": entry.mkdir}, place, True),
+            ({"entry": lambda: entry.symlink_to("nowhere")}, place, True),
+            ({"entry": lambda: entry.symlink_to(sample.name)}, place, True),
+        ):
+            for differs in (False, True):
+                with self.subTest(fault=fault, differs=differs), mock.patch.dict(os.environ, FOUND=fault.get("found", said)):
+                    sample.unlink(missing_ok=True)
+                    if (text := fault.get("list", whole)) is not None:
+                        sample.write_text(text)
+                    fault.get("entry", lambda: None)()
+                    self.step(name, b"different" if differs else self.entries[name])
+                    words = "was offered another file with the same key" if differs and notice else says
+                    with self.assertRaisesRegex(ValueError, words) if words else contextlib.nullcontext():
+                        proofs.compare(*T, "success")
+                    self.assertEqual(self.notice.exists(), differs and notice)
+                    self.assertFalse(self.output.exists())
+                    self.assertFalse((self.root / proofs.FOLDER).exists())
+                    self.notice.unlink(missing_ok=True)
+                    entry.rmdir() if entry.is_dir() else entry.unlink(missing_ok=True)
+        self.step(name, self.entries[name])
+        del os.environ["FOUND"]  # the workflow lacks the line
+        with self.assertRaisesRegex(ValueError, changed):
             proofs.compare(*T, "success")
 
     def test_what_nobody_can_read_hides_no_other(self):

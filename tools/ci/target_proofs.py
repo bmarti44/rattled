@@ -156,9 +156,11 @@ def get(target, loads):
                 total, count = unpack(path, proofs, os.environ["GITHUB_SHA"], limit)
                 made = item["workflow_run"]
                 earlier.tell(f"Found {total} steps from run {made['id']} at {made['head_sha']}. Setting aside {count} to recheck.")
+                sample = library.digest(proofs / "sample.json")
                 proofs.rename(where)
-            # An ARM64 job that found nothing shares with the other one instead (arm64_shares.py). `compare` hears of it too.
-            library.output("found", "yes")
+            # An ARM64 job that found nothing shares with the other one instead (arm64_shares.py). `compare` hears of it too, and
+            # knows by this the list of what was set aside.
+            library.output("found", sample)
             if compiler:
                 library.output("checked", "compiler")
             return
@@ -172,7 +174,7 @@ def get(target, loads):
         library.output("checked", "compiler")
 
 
-def check_one(taken, where, expected, mode):
+def check_one(taken, where, mode):
     """Recheck one hit. Removing an archive invalidates every wrapped step, so ask only for its own theorem. What it has to be is
     in the receipt of the step that took it. The archive could be another one by now."""
     commit = os.environ["GITHUB_SHA"]
@@ -183,8 +185,6 @@ def check_one(taken, where, expected, mode):
         raise ValueError(f"cannot tell which target wrote {taken[key].step}")
     label = f"//{owner[1]}:{owner[2]}"
     earlier.tell(f"The sample missed this part. Checking {label} from scratch for {key}.")
-    expected[key] = taken[key].archive
-    (where / "sample.json").write_text(json.dumps(expected), encoding="utf-8")
     (where / key).unlink()
     # Leave time before the job ends for the test results and any disagreement notice.
     command = [
@@ -204,23 +204,28 @@ def check_one(taken, where, expected, mode):
     built = subprocess.run(command, cwd=RATTLE)
     earlier.tell(f"Rechecking {label} took {time.monotonic() - start:.1f} seconds. Exit status {built.returncode}.")
     if built.returncode:
-        compare(*COMPILER, "failure", required=key)
+        compare(*COMPILER, "failure", required=taken[key])
         built.check_returncode()
-    compare(*COMPILER, "success", required=key)
+    compare(*COMPILER, "success", required=taken[key])
 
 
 def set_aside(where, found):
-    """What the lookup left out of Bazel's inputs, with the SHA-256 of each, and what is wrong with that."""
-    if not found:
-        return {}, [f"the lookup found no earlier proof, but there is {file.name}" for file in [*where.glob("*")][:1]]
+    """What the lookup left out of Bazel's inputs, with the SHA-256 of each, and what is wrong with that. All that can be read is
+    still compared, also of a list that isn't the one that the lookup wrote."""
+    errors = []
     try:
-        expected = json.loads((where / "sample.json").read_text(encoding="utf-8"))
-        entries = [re.fullmatch(r"[0-9a-f]{64}\.tar", key) and receipts.HASH.fullmatch(it) for key, it in expected.items()]
-        if not entries or not all(entries):
-            raise ValueError("no list of proofs with their hashes")
-        return expected, []
-    except (OSError, ValueError, TypeError, AttributeError) as why:
-        return {}, [f"nothing says which earlier proofs were set aside. {why!r}"]
+        if not found:
+            there = sorted(it.name for it in where.glob("*"))
+            if not there:
+                return {}, []
+            errors.append(f"the lookup found no earlier proof, but there is {there[0]}")
+        data = (where / "sample.json").read_bytes()
+        expected = json.loads(data).items()
+        if hashlib.sha256(data).hexdigest() != found:
+            errors.append("the list of the earlier proofs that were set aside isn't what the lookup wrote")
+    except (OSError, ValueError, AttributeError) as why:
+        return {}, [*errors, f"nothing says which earlier proofs were set aside. {why!r}"]
+    return {key: digest for key, digest in expected if isinstance(digest, str) and receipts.HASH.fullmatch(digest)}, errors
 
 
 def compare(target, loads, tested, mode="", *, required=None):
@@ -229,40 +234,42 @@ def compare(target, loads, tested, mode="", *, required=None):
     receipts.py compares them, with each other and with what an earlier run proved. So a step that was proved then and is refused
     here, dies or is stopped leaves the notice too, and so does one that came to its end only at a second attempt.
 
-    FOUND is what the lookup itself said. If its files got lost since, this is still no job that made everything.
+    FOUND is what the lookup itself said: nothing, or the SHA-256 of its list. If its files got lost since, this is still no job
+    that made everything. Each fault waits until all that can be read is compared.
     """
     compiler = (target, loads) == COMPILER
     where = RATTLE / location(target, loads)
+    found, (steps, errors) = os.environ.get("FOUND", "no answer"), receipts.read(RATTLE)
     if compiler and (not where.is_dir() or where.is_symlink()):
-        raise ValueError("missing compiler proof folder")
-    found = {"yes": True, "": False}[os.environ["FOUND"]]
-    steps, errors = receipts.read(RATTLE)
+        errors.append("missing compiler proof folder")
     # check_one had this one made again, so its record no longer says that it was taken. It is still compared.
-    standing = [it for it in steps if not (it.what == "taken" and f"{it.key}.tar" == required)]
+    standing = [it for it in steps if not (required and it.what == "taken" and it.key == required.key)]
     errors += receipts.faults(RATTLE, standing)
     expected, wrong = set_aside(where, found)
     errors += wrong
+    if required:
+        expected[f"{required.key}.tar"] = required.archive
     taken, made, offered, notice = {}, {}, {}, f"disagreement-{target}-{loads}"
     for it in standing:
         if not it.key or (compiler and not it.step.startswith("compiler/")):
             continue
         key = f"{it.key}.tar"
-        source = where / key
+        source, digest = where / key, expected.get(key)
         try:
-            if source.is_symlink() or (source.exists() and (not source.is_file() or not source.stat().st_size)):
-                raise ValueError(f"invalid earlier proof for {it.step}")
-            if it.what == "taken":
-                if not found or key in expected or not source.exists():
-                    raise ValueError(f"no matching source for {it.step}")
-                taken[key] = it
-                continue
-            if it.what == "made" and made.setdefault(key, it).archive != it.archive:
+            if it.what == "made" and made.setdefault(key, it).archive != it.archive:  # the archive has one file for each key
                 receipts.disagree(f"two fresh copies differ for {it.step} with the key {it.key}", notice)
-            # A refused entry can leave a fresh result as well, or none. Compare that one too.
-            if digest := expected.get(key) or (found and source.exists() and library.digest(source)):
-                offered[key] = [it.step, it.key, digest]
+            if source.is_symlink() or (source.exists() and (not source.is_file() or not source.stat().st_size)):
+                errors.append(f"invalid earlier proof for {it.step}")
+            elif it.what == "taken" and (digest or not found or not source.exists()):
+                errors.append(f"no matching source for {it.step}")
+            elif it.what == "taken":
+                taken[key] = it
+            elif not digest and source.exists():  # a refused entry can leave a fresh result as well, or none
+                digest = library.digest(source)
         except (OSError, ValueError) as why:
             errors.append(why)
+        if digest:
+            offered[key] = [it.step, it.key, digest]
     try:
         job = {"steps": steps, "offered": [*offered.values()], "shared": False}
         receipts.compare({f"{target}-{loads}": job}, notice=notice)
@@ -275,11 +282,11 @@ def compare(target, loads, tested, mode="", *, required=None):
         raise ValueError(f"{len(errors)} bad proof records. {errors[0]}")
     if tested != "success":
         return
-    if required is not None and required not in matched:
-        raise ValueError(f"no fresh proof of the requested theorem {required}")
+    if required and f"{required.key}.tar" not in matched:
+        raise ValueError(f"no fresh proof of the requested theorem {required.key}.tar")
     if taken and not matched:
         if compiler and mode in ("compiler", "compiler+share"):
-            return check_one(taken, where, expected, mode)
+            return check_one(taken, where, mode)
         raise ValueError("no fresh proof to compare with earlier results. Start the run again without them.")
     if not made:
         raise ValueError("found no fresh proofs")
