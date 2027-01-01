@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
+use antt_elab::artifact::resealed;
+
 use crate::check::check;
 use crate::library::Files;
 use crate::project::Path;
@@ -72,6 +74,26 @@ impl Build {
         let mut project = self.with_logic();
         project.check_whole("Logic");
         self.check(project, cache).unwrap();
+    }
+
+    /// The file of the limit then says 2. Its own sums are right, and it states the text, which says 1.
+    pub(super) fn forge_limit(&self, checked: &str) {
+        self.set_limit(2);
+        self.check_logic("forger");
+        self.set_limit(1);
+        for file in self.files_in("forger").keys().filter(|it| it.starts_with("carried")) {
+            fs::copy(self.place("forger").join(file), self.place(checked).join(file)).unwrap();
+        }
+        let [own, other] = [checked, "forger"].map(|it| self.place(it).join("Logic.Limit.oantt"));
+        let source_in = |file: &[u8]| {
+            let mut lines = file.split(|it| *it == b'\n');
+            lines.find(|it| it.starts_with(b"--@ source ")).unwrap().to_vec()
+        };
+        let other = fs::read(other).unwrap();
+        let (source, at) = (source_in(&fs::read(&own).unwrap()), source_in(&other));
+        let at = other.windows(at.len()).position(|it| it == at).unwrap();
+        let forged = [&other[..at], &source, &other[at + source.len()..]].concat();
+        fs::write(own, resealed(&forged).unwrap()).unwrap();
     }
 
     /// A step that exports a library of one file, over a checked `Logic`.
