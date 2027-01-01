@@ -576,15 +576,14 @@ class Scripts(unittest.TestCase):
     def test_the_full_run_builds_with_the_limit(self):
         """A server that starts in a step without it would have to end later, and what it has loaded would be lost."""
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8").replace("\\\n", "")
-        scripts = r'tests\.py|twins\.py all|(arm64_)?shares\.py prove|target_proofs\.py compare x86_64'  # they ask Bazel for steps
+        scripts = r"tests\.py|twins\.py all|(arm64_)?shares\.py prove|target_proofs\.py compare x86_64"  # they ask Bazel for steps
         asks = rf'bazelisk (build|test)|"\$\{{build\[@\]\}}"|tools/ci/({scripts})'
         builds = [line.strip() for line in text.splitlines() if re.search(asks, line)]
         self.assertEqual(
             [line for line in builds if "tools/ci/measure.py " not in line],
             [
                 "bazelisk build --noshow_progress @antt_src//:antt",  # this half of its job may not use sudo, and measure.py does
-                "build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)",
-                '"${build[@]}" //targets/aarch64-linux/tests:rattle.whole',  # its server is the one of the line before
+                "build=(env -C rattle bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)",
             ],
         )
         self.assertEqual(len(builds), 15)
