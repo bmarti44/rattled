@@ -438,6 +438,34 @@ class MovingMain(unittest.TestCase):
                 said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
                 self.assertEqual("tests.yml isn't green on main, in run 6" in said, counts, (how, attempt, listed, said))
 
+    def test_a_green_run_that_asked_antt_both_ways_lets_no_code_in(self):
+        """It tests nothing, though all its jobs pass. They come from the workflow, so a condition that goes missing there shows
+        here."""
+        text = (Path(merge.__file__).resolve().parents[2] / merge.TESTS).read_text(encoding="utf-8")
+        parts, jobs = re.split(r"^  ([\w-]+):\n", text.partition("\njobs:\n")[2], flags=re.MULTILINE), {}
+        for job, about in zip(parts[1::2], parts[2::2]):
+            name, when = ("".join(re.findall(rf"^    {word}: (.*)$", about, re.MULTILINE)) for word in ("name", "if"))
+            jobs[name or job] = "skipped" if job == "trial" or "!inputs.both_ways" in when else "success"
+        self.assertEqual({jobs["both ways"], jobs["test"]}, {"success"})
+        code, _ = self.code()
+        judged, older = {"comments": [INTENT, JUDGE]}, self.after(5, self.third)
+
+        def said(jobs):
+            return self.judge(code, [PASSED[0], *jobs.items()], **judged, after=older)[0]
+
+        self.assertIn(f"it hasn't passed '{merge.ALL}' on GitHub", said(jobs))
+        self.assertEqual(said(jobs | {merge.ALL: "success"}), "", "what would let it in")
+        # A difference between the two ways stops its commit, even beside a green run of all tests.
+        for how, expected in (("success", ""), ("failure", "both ways says failure")):
+            beside = self.after(9, code, how, paths=[merge.TESTS], jobs=(jobs | {"both ways": how}).items())
+            said_of_both = self.judge(code, **judged, after=[*older, *beside])[0]
+            self.assertEqual(said_of_both == "", not expected, said_of_both)
+            self.assertIn(expected, said_of_both)
+        # Once its commit is in main, it isn't clear that it says nothing, so main takes it for a red one.
+        both = self.after(9, self.third, paths=[merge.TESTS], jobs=jobs.items())
+        said = self.judge(code, **judged, after=[*self.after(5, self.third, paths=merge.NATIVE), *both])[0]
+        self.assertIn("tests.yml isn't green on main, in run 9", said)
+
     def test_no_code_goes_in_a_day_after_the_last_green_run(self):
         judged = {"comments": [INTENT, JUDGE]}
         for file in ("antt/x.rs", merge.NATIVE[0]):

@@ -3,10 +3,12 @@
 
 //! Asks antt both ways. Most tests change one thing, and show what comes of it.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use antt_elab::session::Archive;
@@ -72,7 +74,7 @@ fn unmarked(project: Project, folder: &Path, threads: usize, by_bytes_first: boo
 fn against(build: &Build, project: Project, question: (Question, Places), own: &str) -> Result<Report, String> {
     let (folder, second) = (build.place(own), build.place(&format!("{own}-second")));
     fs::create_dir_all(&second).unwrap();
-    compared(project, question, (&folder, &second), 2, own.ends_with("first"), &mut Vec::new())
+    compared(project, question, (&folder, &second), 2, own.ends_with("first"), &mut Vec::new()).map_err(|it| it.why)
 }
 
 fn first_error(report: &Report) -> (u32, &str) {
@@ -498,8 +500,8 @@ fn a_folder_that_an_earlier_step_listed_is_named_by_its_list() {
 
 /// What each mark in a folder says, after the file's name without what makes it the only one of its name.
 fn marks_in(folder: &Path) -> Vec<(String, Vec<String>)> {
-    let marks = folder.read_dir().unwrap().map(|it| it.unwrap().path());
-    let mut found = Vec::from_iter(marks.map(|it| {
+    let all = folder.read_dir().unwrap().map(|it| it.unwrap().path());
+    let mut found = Vec::from_iter(all.filter(|it| !it.ends_with("differs")).map(|it| {
         let name = it.file_name().unwrap().to_str().unwrap();
         let (name, rest) = name.split_once('.').unwrap();
         let (_, ending) = rest.split_at_checked(8).unwrap();
@@ -558,11 +560,12 @@ fn a_mark_says_how_a_check_was_answered_and_what_that_took() {
     }
 }
 
+/// The mark names what differs, and both outputs are beside it, since Bazel deletes those of a step that fails.
 #[test]
 fn a_mark_says_that_the_two_ways_differ() {
     let build = with_logic("faults");
-    for first in [false, true] {
-        let (own, marks) = (format!("own-{first}"), build.place(&format!("marks-{first}")));
+    for (case, first, text) in [("last", false, IS_SMALL), ("first", true, IS_SMALL), ("refused", true, IS_BELOW)] {
+        let (own, marks) = (format!("own-{case}"), build.place(&format!("marks-{case}")));
         fs::create_dir(&marks).unwrap();
         // Something writes beside antt, but only in the second folder.
         let disturbed = |_: &Question| {
@@ -571,15 +574,67 @@ fn a_mark_says_that_the_two_ways_differ() {
             fs::write(second.join("stray"), "").unwrap();
             first
         };
-        let why = both_ways(build.over("checked", IS_SMALL), &build.place(&own), 2, Some(&marks), disturbed).err().unwrap();
-        assert!(why.contains("differently: only one of them leaves the file stray (see "), "{why}");
+        let why = both_ways(build.over("checked", text), &build.place(&own), 2, Some(&marks), disturbed).err().unwrap();
+        let (why, kept) = why.strip_suffix(')').unwrap().split_once(" (see ").unwrap();
+        assert!(why.ends_with("differently: only one of them leaves the file stray"), "{why}");
         let [(name, lines)] = marks_in(&marks).try_into().unwrap();
         assert!(name.ends_with(".ended"));
         assert_eq!(lines.last(), Some(&format!("fault {why}")));
-        // Its numbers are there too, and both folders.
-        assert!(lines.iter().any(|it| it.starts_with("by-bytes-us ")));
-        assert!(build.place(&own).is_dir() && lines[0] == build.folder(&own));
+        // Its numbers are there too, and the step's own folder stays as it is.
+        assert!(lines.iter().any(|it| it.starts_with("by-bytes-us ")) && lines[0] == build.folder(&own));
+
+        let kept = Path::new(kept);
+        assert_eq!(kept.parent().unwrap(), marks.join("differs"));
+        assert!(kept.file_name().unwrap().to_str().unwrap().starts_with(name.strip_suffix(".ended").unwrap()));
+        let files = |way: &str| build.files_in(kept.join(way).strip_prefix(build.place("")).unwrap().to_str().unwrap());
+        let (usual, by_bytes) = (files("usual"), files("by-bytes"));
+        let names = |of: &BTreeMap<PathBuf, Vec<u8>>| Vec::from_iter(of.keys().filter(|it| !it.starts_with("files")).cloned());
+        let own = build.files_in(&own);
+        assert!(own.iter().all(|(place, bytes)| usual[&Path::new("files").join(place)] == *bytes));
+        if text == IS_SMALL {
+            assert_eq!(names(&usual), ["computed", "described", "interface"].map(PathBuf::from));
+            assert_eq!(usual.len(), own.len() + 3);
+            assert_eq!(usual[Path::new("interface")], build.check(build.over("checked", text), &format!("again-{case}")).unwrap());
+        } else {
+            assert_eq!(names(&usual), ["errors"].map(PathBuf::from));
+            assert!(String::from_utf8_lossy(&usual[Path::new("errors")]).contains("omega"));
+        }
+        assert_eq!(by_bytes.len(), usual.len() + 1);
+        assert!(by_bytes.contains_key(Path::new("files/stray")));
     }
+}
+
+/// One fault of ours could fill the disk, and take every other result with it.
+#[test]
+fn only_a_few_of_those_that_differ_are_kept_and_all_are_told() {
+    let build = with_logic("many-faults");
+    let marks = build.place("marks");
+    fs::create_dir(&marks).unwrap();
+    let changed = || {
+        let mut project = build.over("checked", IS_SMALL);
+        project.caches = vec![build.place("other")];
+        project
+    };
+    copy(&build.place("checked"), &build.place("other"));
+    fs::write(build.place("other").join("Logic.Limit.oantt"), "nothing").unwrap();
+    let mut places = Vec::new();
+    for number in 0..5 {
+        let own = build.place(&format!("own-{number}"));
+        let why = both_ways(changed(), &own, 2, Some(&marks), |_| number % 2 == 0).err().unwrap();
+        let place = why.strip_suffix(')').unwrap().split_once(" (see ").unwrap().1.to_string();
+        places.push(Path::new(&place).starts_with(marks.join("differs")));
+    }
+    assert_eq!(places, [true, true, true, false, false]);
+    assert_eq!(marks_in(&marks).iter().filter(|it| it.1.last().unwrap().starts_with("fault antt answers")).count(), 5);
+
+    // Without a place, the mark says why, and the fault stays what it is.
+    let closed = build.place("closed");
+    fs::create_dir(&closed).unwrap();
+    fs::write(closed.join("differs"), "a file").unwrap();
+    let why = both_ways(changed(), &build.place("last"), 2, Some(&closed), |_| false).err().unwrap();
+    assert!(why.contains("differently: ") && why.contains("last.by-bytes-"), "{why}");
+    let [(_, lines)] = marks_in(&closed).try_into().unwrap();
+    assert!(lines.last().unwrap().starts_with("unkept "), "{lines:?}");
 }
 
 /// Nobody can say more of a process that was stopped.

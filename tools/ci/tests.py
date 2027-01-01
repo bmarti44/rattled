@@ -649,13 +649,13 @@ def main(part, parts, *words):
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write("\n".join(lines) + "\n")
-    is_compared = True
+    fault = ""
     if asked:
-        said, is_compared = both_ways.report(RATTLE, part, asked, once)
+        said, fault = both_ways.report(RATTLE, part, asked, once)
         earlier.tell(*said)
     if watch:  # last, so that not even a hang there can cost a result
         watch.record(all_events(events), Path(f"proofs-{part}.json.gz").resolve(), with_files=not named)
-    return lines[0].startswith("FAIL") or not is_compared
+    return fault or lines[0].startswith("FAIL")
 
 
 if __name__ == "__main__":

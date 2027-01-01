@@ -11,6 +11,7 @@
 //! there that the second one needs. So half of the questions go through the bytes first, and the other half on the other turn.
 
 use std::array::from_fn;
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fmt::Display;
 use std::io;
@@ -108,10 +109,12 @@ pub(super) fn both_ways(
     lines.extend(before.into_iter().chain(held("question")));
     let report = match compared(project, (question, places), (folder, &second), threads, by_bytes_first, &mut lines) {
         Ok(report) => report,
-        Err(why) => {
+        Err(Fault { why, reports }) => {
             lines.push(format!("fault {why}"));
+            let kept = mark.place_to_keep().and_then(|it| it.map(|it| keep(&it, &reports, [folder, &second]).map(|()| it)).transpose());
+            lines.extend(kept.as_ref().err().map(|error| format!("unkept {error}")));
             mark.end(&lines).map_err(no_mark)?;
-            return Err(why);
+            return Err(format!("{why} (see {})", kept.ok().flatten().unwrap_or(second).display()));
         }
     };
     if let Err(error) = std::fs::remove_dir_all(&second) {
@@ -120,6 +123,19 @@ pub(super) fn both_ways(
     own.then(folder, name.filter(|_| report.is_accepted()));
     mark.end(&lines).map_err(no_mark)?;
     Ok(report)
+}
+
+/// The two ways differ, or one of them gave no answer.
+pub(super) struct Fault {
+    pub(super) why: String,
+    /// The usual one and the other, if both are there.
+    reports: Option<[Report; 2]>,
+}
+
+impl From<String> for Fault {
+    fn from(why: String) -> Fault {
+        Fault { why, reports: None }
+    }
 }
 
 /// `question` should be the project's, and `second` a copy of `folder`. It adds to `lines` what each way took, for the mark.
@@ -131,7 +147,7 @@ pub(super) fn compared(
     threads: usize,
     by_bytes_first: bool,
     lines: &mut Vec<String>,
-) -> Result<Report, String> {
+) -> Result<Report, Fault> {
     let interfaces = places.interfaces.clone();
     let lists = Vec::from_iter(places.lists.iter().flatten().cloned());
     let mut today = |project| {
@@ -168,7 +184,7 @@ pub(super) fn compared(
     // Only today's way waits for whoever looks for damage.
     if interfaces.iter().any(|it| it.was_found_damaged()) {
         lines.push(format!("uncompared {DAMAGED}"));
-        return if report.is_accepted() { Err(format!("antt accepts, and then {DAMAGED}")) } else { Ok(report) };
+        return if report.is_accepted() { Err(format!("antt accepts, and then {DAMAGED}").into()) } else { Ok(report) };
     }
     let found = match difference(&report, &other, (folder, second)) {
         None => difference_in_files(folder, second).unwrap_or_else(|error| {
@@ -179,7 +195,10 @@ pub(super) fn compared(
     };
     match found {
         None => Ok(report),
-        Some(found) => Err(format!("antt answers a check and the bytes of its question differently: {found} (see {})", second.display())),
+        Some(found) => Err(Fault {
+            why: format!("antt answers a check and the bytes of its question differently: {found}"),
+            reports: Some([report, other]),
+        }),
     }
 }
 
@@ -228,6 +247,33 @@ fn difference_in_files(today: &Path, by_bytes: &Path) -> io::Result<Option<Strin
     Ok(None)
 }
 
+/// Copies what both ways came to. Bazel throws away all that a step writes if it fails, but not this.
+fn keep(place: &Path, reports: &Option<[Report; 2]>, folders: [&Path; 2]) -> io::Result<()> {
+    for (index, way) in ["usual", "by-bytes"].into_iter().enumerate() {
+        let to = place.join(way);
+        copy_files(&files_below(folders[index])?, folders[index], &to.join("files"))?;
+        match reports.as_ref().map(|it| &it[index].0) {
+            Some(Ok(Accepted { interface, computed, described })) => {
+                std::fs::write(to.join("interface"), interface)?;
+                std::fs::write(to.join("computed"), format!("{computed:?}\n"))?;
+                std::fs::write(to.join("described"), described.join("\n"))?;
+            }
+            Some(Err(errors)) => std::fs::write(to.join("errors"), format!("{errors:#?}\n"))?,
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+fn copy_files(files: &BTreeSet<PathBuf>, from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    files.iter().try_for_each(|place| {
+        let copy = to.join(place);
+        std::fs::create_dir_all(copy.parent().unwrap_or(to))?;
+        std::fs::copy(from.join(place), copy).map(drop)
+    })
+}
+
 /// A new folder beside this one, with the same files. Whether antt keeps records can hang on what its folder has.
 fn copy_of(folder: &Path) -> io::Result<PathBuf> {
     let files = files_below(folder)?;
@@ -241,11 +287,7 @@ fn copy_of(folder: &Path) -> io::Result<PathBuf> {
         }
     });
     let copy = copy.ok_or(io::ErrorKind::StorageFull)??;
-    let is_copied = files.iter().try_for_each(|place| {
-        let to = copy.join(place);
-        std::fs::create_dir_all(to.parent().unwrap_or(&copy))?;
-        std::fs::copy(folder.join(place), to).map(drop)
-    });
+    let is_copied = copy_files(&files, folder, &copy);
     if is_copied.is_err() {
         _ = std::fs::remove_dir_all(&copy);
     }

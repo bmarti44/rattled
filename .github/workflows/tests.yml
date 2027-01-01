@@ -192,6 +192,15 @@ jobs:
             proofs-*.json.gz
             costs-*.json.gz
 
+      - name: Keep both outputs of steps whose two ways differ
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: differs-1-${{ github.run_attempt }}
+          path: rattle/build/questions/differs
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Say which proofs were taken, and pack them if some are new
         id: proofs
         if: ${{ always() && steps.kept.outcome == 'success' }}
@@ -693,6 +702,15 @@ jobs:
           path: both-*.json
           if-no-files-found: error
 
+      - name: Keep both outputs of steps whose two ways differ
+        if: ${{ failure() && inputs.both_ways }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: differs-${{ matrix.part }}-${{ github.run_attempt }}
+          path: rattle/build/questions/differs
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Keep the selected compiler theorems for the next branch
         if: ${{ matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name }}
         continue-on-error: true
@@ -899,6 +917,15 @@ jobs:
           name: both-macos-std-${{ github.run_attempt }} # so a difference stays, also if this job is started again
           path: both-*.json
           if-no-files-found: error
+
+      - name: Keep both outputs of steps whose two ways differ
+        if: ${{ failure() && inputs.both_ways }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: differs-macos-std-${{ github.run_attempt }}
+          path: rattle/build/questions/differs
+          retention-days: 14
+          if-no-files-found: ignore
 
   # Proves, for ARM64 Linux and for macOS, the small compiler that writes for it, what else holds only there, and the
   # shared crates that rest on its files. A recheck makes its executables for these systems with these compilers. Most of
@@ -1140,6 +1167,15 @@ jobs:
           path: both-*.json
           if-no-files-found: error
 
+      - name: Keep both outputs of steps whose two ways differ
+        if: ${{ failure() && inputs.both_ways }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: differs-${{ matrix.target }}-${{ matrix.loads }}-${{ github.run_attempt }}
+          path: rattle/build/questions/differs
+          retention-days: 14
+          if-no-files-found: ignore
+
   all-tests:
     name: all tests
     if: ${{ !cancelled() && !inputs.targets && !inputs.both_ways }} # so a whole run that failed is red, and only these skip this
@@ -1356,11 +1392,6 @@ jobs:
           pattern: both-*
           path: both
 
-      - name: Require that each step was compared, but for those that needn't be
-        id: both
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: python3 tools/ci/both_ways.py compare both found
-
       # Only the first part that makes such a step asked both ways.
       - name: Require two equal copies made in this run for each step taken
         id: shares
@@ -1379,6 +1410,12 @@ jobs:
         id: loads
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.ref_type == 'branch' && github.ref_name != 'main' }}
         run: python3 tools/ci/arm64_shares.py compare loads
+
+      # After the others, so that the last words of this job name the step and what differs.
+      - name: Require that each step was compared, but for those that needn't be
+        id: both
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: python3 tools/ci/both_ways.py compare both found
 
       # All runs stop sharing after such a notice. So a step whose own two ways differ leaves none, nor one that died: that says
       # nothing of how other runs ask.
