@@ -13,7 +13,7 @@ set -euo pipefail
 
 # All that the gate's outcome depends on. Of tests.yml that is only the job that calls it. Nothing of this may reach main without a
 # run of all tests, so TESTED in tools/dev/merge.py has it too.
-reads=(.cargo Cargo.toml antt tools/ci/{antt-gate,ledger.py,make-room,measure.py,samples.py} .github/workflows/antt.yml)
+reads=(.cargo Cargo.toml antt tools/ci/{antt-gate,ledger.py,make-room,measure.py,perf-window,samples.py} .github/workflows/antt.yml)
 call() { git show "$1:.github/workflows/tests.yml" | sed -n '/^  antt:$/,/^$/p'; }
 
 if [ $# = 0 ]; then

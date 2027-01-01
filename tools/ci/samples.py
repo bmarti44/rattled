@@ -123,7 +123,8 @@ def sleeping(proc, number, waits):
 
 
 class Recorder:
-    def __init__(self):
+    def __init__(self, opened=None):
+        self.opened = opened
         self.names = {"": 0, UNKNOWN: 1}
         self.rows = Counter()
         self.recorder = self.reader = self.thread = None
@@ -170,6 +171,10 @@ class Recorder:
             return self.names.setdefault(name, len(self.names))
 
         for at, pid, comm, leaf, caller in stacks(self.reader.stdout):
+            if self.opened is not None:
+                with contextlib.suppress(OSError):
+                    self.opened.touch()
+                self.opened = None
             if not pid:  # Idle is measured directly in /proc/stat.
                 continue
             if len(self.rows) < MAX_ROWS:
@@ -206,7 +211,7 @@ def watch(stop, output, proc=Path("/proc")):
     began, offset, hz = time.monotonic(), time.time() - time.monotonic(), os.sysconf("SC_CLK_TCK")
     before, last, previous = counts(proc), cpu(proc), ticks(proc)
     series, fallback, waits, active = [], Counter(), Counter(), Counter()
-    recorder = Recorder()
+    recorder = Recorder(stop.parent / "opened")
     with contextlib.suppress(OSError):
         recorder.start()
     looks, recent = 0, last

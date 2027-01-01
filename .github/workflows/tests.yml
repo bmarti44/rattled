@@ -30,6 +30,10 @@ on:
       targets:
         description: Bazel targets to test or build, if not all
         default: ""
+      sample_machine:
+        description: Profile only the trial/where full run on hosted Linux runners
+        type: boolean
+        default: false
       machine:
         description: The label of a large machine of our own, if not GitHub's
         default: ""
@@ -42,6 +46,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  SAMPLE_MACHINE: ${{ inputs.sample_machine && !inputs.machine && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/trial/where' }}
 
 defaults:
   run:
@@ -224,8 +231,8 @@ jobs:
           persist-credentials: false
 
       - name: Start sampling the machine
-        if: ${{ !inputs.machine }}
-        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       - name: Say early if this takes longer than a merge should wait
         if: ${{ inputs.machine }}
@@ -317,11 +324,11 @@ jobs:
           if-no-files-found: ignore
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() && !inputs.machine }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       - name: Keep the processor samples
-        if: ${{ !cancelled() && !inputs.machine }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         continue-on-error: true # diagnostics only
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -353,7 +360,8 @@ jobs:
           persist-credentials: false
 
       - name: Start sampling the machine
-        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       # A release's evidence comes from main or from a tag, and there it is compiled in this run. So it is if somebody starts
       # all jobs again, since the earlier one may be why the first attempt failed.
@@ -397,7 +405,7 @@ jobs:
           if-no-files-found: error
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       - name: Keep what that cost
@@ -437,7 +445,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LAST: ${{ needs.compiler.outputs.built_with }}
         run: |
-          python3 -B tools/ci/samples.py start || echo "No samples this time"
+          if [ "${SAMPLE_MACHINE:-}" = true ]; then python3 -B tools/ci/samples.py start || echo "No samples this time"; fi
           git worktree add --quiet --detach "$RUNNER_TEMP/again"
           exec tools/ci/get-compiler "$RUNNER_TEMP/again" compare "$LAST"
 
@@ -450,7 +458,7 @@ jobs:
             exit 1
           }
           echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
+          if [ "${SAMPLE_MACHINE:-}" = true ]; then python3 -B tools/ci/samples.py stop || echo "Samples unavailable"; fi
 
       # Only after the independent rebuild and comparison both succeeded.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -483,8 +491,8 @@ jobs:
           persist-credentials: false
 
       - name: Start sampling the machine
-        if: ${{ !inputs.machine }}
-        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       # Parts 1 to 3 prove a whole compiler and used at most 15 GB of memory and swap. If one is started again alone, it takes
       # nothing from other parts and needs the disk instead: part 2 filled all 82 GB beside 32 GB of swap in run 52930074350.
@@ -674,7 +682,7 @@ jobs:
           if-no-files-found: error
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() && !inputs.machine }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop ${{ matrix.part }} || echo "Samples unavailable"
 
       - name: Keep the results
@@ -736,6 +744,7 @@ jobs:
     uses: ./.github/workflows/antt.yml
     with:
       machine: ${{ inputs.machine }}
+      sample_machine: ${{ inputs.sample_machine }}
 
   model:
     if: ${{ !inputs.targets && !inputs.checked_by }}
@@ -754,8 +763,8 @@ jobs:
           persist-credentials: false
 
       - name: Start sampling the machine
-        if: ${{ !inputs.machine }}
-        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       - name: Get Lean's installer
         run: |
@@ -807,7 +816,7 @@ jobs:
           exit "$(< "$RUNNER_TEMP/status")"
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() && !inputs.machine }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       - name: Keep what used the processors
@@ -839,7 +848,6 @@ jobs:
       - name: Make AnTT again
         run: |
           unset GH_TOKEN
-          python3 -B tools/ci/samples.py start || echo "No samples this time"
           cd rattle
           bazelisk build --noshow_progress @antt_src//:antt
 
@@ -858,6 +866,10 @@ jobs:
         env:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
         run: tools/ci/take-compiler compiler
+
+      - name: Start sampling the machine
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       - name: Build the one for macOS
         run: |
@@ -897,7 +909,7 @@ jobs:
           tools/ci/measure.py macos-std tools/ci/tests.py 1 1 "${macos[@]}" "${targets[@]}"
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       - name: Keep the results
@@ -968,7 +980,8 @@ jobs:
           persist-credentials: false
 
       - name: Start sampling the machine
-        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       - run: tools/ci/make-room 32
 
@@ -1135,7 +1148,7 @@ jobs:
           if-no-files-found: error
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       - name: Keep the results
@@ -1179,7 +1192,8 @@ jobs:
           fetch-depth: 0 # to compare with main
 
       - name: Start sampling the machine
-        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+        if: ${{ env.SAMPLE_MACHINE == 'true' }}
+        run: tools/ci/perf-window tools/ci/samples.py start
 
       - name: Require AnTT's gate to have run if it had to
         id: gate
@@ -1298,7 +1312,7 @@ jobs:
           echo "Every test of upstream's passed at $GITHUB_SHA"
 
       - name: Stop sampling the machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SAMPLE_MACHINE == 'true' }}
         run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       # A report for whoever makes the run faster. Nothing that goes wrong here can make this job red. So it doesn't upload

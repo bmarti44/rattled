@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Trial only. Restore the limit before any following build or test step, even if the recorder can't start.
+set -euo pipefail
+
+[[ ${SAMPLE_MACHINE:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux ]] || exit 1
+[[ ${GITHUB_REPOSITORY:-} == bmarti44/rattled && ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]] || exit 1
+[[ ${GITHUB_REF:-} == refs/heads/trial/where && $EUID != 0 ]] || exit 1
+[[ $# == 2 && $1 == tools/ci/samples.py && $2 == start ]] || exit 1
+
+setting=/proc/sys/kernel/perf_event_paranoid
+before=$(< "$setting")
+restore() {
+    sudo -n /usr/sbin/sysctl --quiet --write "kernel.perf_event_paranoid=$before" || exit 1
+    [[ $(< "$setting") == "$before" ]] || exit 1
+}
+trap restore EXIT
+sudo -n /usr/sbin/sysctl --quiet --write kernel.perf_event_paranoid=0
+python3 -B "$@" || { echo "No samples this time"; exit 0; }
+# An open counter continues recording after the limit is restored. Bound the wait even on a quiet machine.
+for ((i = 0; i < 40; i++)); do
+    [[ ! -f $RUNNER_TEMP/processor-samples/opened ]] || exit 0
+    sleep 0.05
+done
+echo "Restoring the limit before the first sample was reported. Check coverage for this job."

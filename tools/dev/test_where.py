@@ -5,6 +5,7 @@
 import gzip
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,80 @@ import samples
 
 
 class ScheduleTest(unittest.TestCase):
+    def test_sampling_is_opt_in_and_the_independent_builds_get_no_extra_access(self):
+        workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
+        tests = (workflows / "tests.yml").read_text()
+        gate = (workflows / "antt.yml").read_text()
+        for text in (tests, gate):
+            self.assertRegex(text, r"sample_machine:\n +description: [^\n]+\n +type: boolean\n +default: false\n")
+            self.assertIn("inputs.sample_machine && !inputs.machine && github.event_name == 'workflow_dispatch'", text)
+            self.assertIn("github.ref == 'refs/heads/trial/where'", text)
+            for line in text.split("tools/ci/perf-window")[:-1]:
+                self.assertTrue(
+                    line.endswith(
+                        ("if: ${{ env.SAMPLE_MACHINE == 'true' }}\n        run: ", 'if [ "$SAMPLE_MACHINE" = true ]; then ')
+                    )
+                )
+        self.assertIn("sample_machine: ${{ inputs.sample_machine }}", tests)
+        self.assertNotIn("perf-window", tests.split("\n  same-compiler:\n")[1].split("\n  test:\n")[0])
+        mac = tests.split("\n  macos-std:\n")[1].split("\n  arm64:\n")[0]
+        self.assertLess(mac.index("tools/ci/kept_antt.py compare"), mac.index("perf-window"))
+
+    def test_the_limit_is_restored_even_when_the_recorder_fails(self):
+        # Run with a private file in place of the setting. No privileged command is present in the script under test.
+        text = Path(samples.__file__).with_name("perf-window").read_text()
+        script = text.replace("sudo -n /usr/sbin/sysctl --quiet --write", "write_limit")
+        script = script.replace("setting=/proc/sys/kernel/perf_event_paranoid", "setting=limit").replace("$EUID", "1001")
+        self.assertNotIn("sudo", script)
+        stubs = """
+        write_limit() {
+            echo "${1#*=}" > limit
+            echo "$1" >> seen
+            if [[ $1 == *=4 && $MODE == restore ]]; then return 1; fi
+        }
+        python3() {
+            [[ $(< limit) == 0 ]] || return 1
+            echo "$*" >> seen
+            [[ $MODE != start ]] || return 1
+            touch processor-samples/opened
+        }
+        """
+        env = {
+            "SAMPLE_MACHINE": "true",
+            "RUNNER_ENVIRONMENT": "github-hosted",
+            "RUNNER_OS": "Linux",
+            "GITHUB_REPOSITORY": "bmarti44/rattled",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REF": "refs/heads/trial/where",
+            "RUNNER_TEMP": ".",
+        }
+        for mode, code, change in (
+            ("ok", 0, {}),
+            ("start", 0, {}),
+            ("restore", 1, {}),
+            ("main", 1, {"GITHUB_REF": "refs/heads/main"}),
+            ("off", 1, {"SAMPLE_MACHINE": "false"}),
+            ("other", 1, {"RUNNER_ENVIRONMENT": "self-hosted"}),
+        ):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
+                Path(d, "limit").write_text("4\n")
+                Path(d, "processor-samples").mkdir()
+                done = subprocess.run(
+                    ["bash", "-c", stubs + script, "trial", "tools/ci/samples.py", "start"],
+                    cwd=d,
+                    env=env | change | {"MODE": mode},
+                    capture_output=True,
+                )
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertEqual(Path(d, "limit").read_text(), "4\n")
+                if change:
+                    self.assertFalse(Path(d, "seen").exists())
+                else:
+                    self.assertEqual(
+                        Path(d, "seen").read_text().splitlines(),
+                        ["kernel.perf_event_paranoid=0", "-B tools/ci/samples.py start", "kernel.perf_event_paranoid=4"],
+                    )
+
     def test_the_job_writing_the_page_can_name_its_steps_before_it_finishes(self):
         timing = {"started_at": "2027-01-01T00:00:00Z", "completed_at": "2027-01-01T00:00:30Z"}
         jobs = [
@@ -101,6 +176,14 @@ class ScheduleTest(unittest.TestCase):
 
 
 class SampleTest(unittest.TestCase):
+    def test_the_first_sample_confirms_open_counters_even_on_an_idle_processor(self):
+        mark = mock.Mock()
+        recorder = samples.Recorder(mark)
+        recorder.reader = mock.Mock(stdout=["idle 0 8.100: 001 [unknown]", "rattle 7 8.200: 002 compile"])
+        recorder.read()
+        mark.touch.assert_called_once_with()
+        self.assertEqual(sum(recorder.rows.values()), 1)
+
     def test_only_the_right_lifetime_gets_a_sample(self):
         command = costs.Command("prove", 500, 20, 4, 6)
         command.intervals = [
