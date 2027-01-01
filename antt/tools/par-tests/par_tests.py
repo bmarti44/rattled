@@ -35,7 +35,8 @@ They start while the threads that slow-first.txt and long-tests.txt give them ar
 Unless told, at most 16 run at a time, or half as many as the machine has GiB of free memory.
 An assertion that bounds a time or needs free memory may say '[needs a calm machine]' in its message. If a program fails in
 such assertions alone, those tests run once more after all programs have ended, one at a time, and that run decides. Its log has to
-name just those tests.
+name just those tests. The first run has to have come to the end of Rust's harness, and its own log has to name the same failed tests
+as its last words do: they could else be those of another program that a test ran, and what failed here would never run again.
 Not run here: doc-tests, which are not programs. 'cargo test --doc' runs those.
 
 --skip leaves out one test target (a file under PACKAGE's tests/). One that names no such target is an error:
@@ -262,13 +263,17 @@ def pool_that_fits():
     return max(1, min(16, free >> 31))
 
 
-def second_run(p, status, said):
-    """The program with the arguments that run its failed tests again, if all of them need a calm machine."""
+def second_run(p, status, said, ran):
+    """The program with the arguments that run its failed tests again, if all of them need a calm machine. Its harness has to have come
+    to its end, and to tell of just the tests that its own log says have failed. They could be those of a program that a test ran."""
     told = dict(re.findall(r"(?ms)^---- (\S+) stdout ----$(.*?)(?=^---- |\Z)", said))
-    count = re.findall(r"(?m)^test result: FAILED\. \d+ passed; (\d+) failed;", said)
-    if status != 101 or count[-1:] != [str(len(told))]:
+    failed = [name for how, name, _ in ran if how != "ok"]
+    if status != 101 or not told or sorted(told) != sorted(failed):
         return None
     if any(CALM not in words for words in told.values()):
+        return None
+    how, has, passed, counted, *others = ended(said) or [""] * 4
+    if (how, passed, counted) != ("FAILED", len(ran) - len(failed), len(failed)) or has != sum((passed, counted, *others)):
         return None
     arguments = ["--include-ignored", "--test-threads=1", "--exact", *told]
     return dict(
@@ -290,16 +295,24 @@ def told_of(log):
     return re.findall(r"(?m)^(ok|failed\b.*?) (\S+)(?: <([\d.]+)s>)?$", text)
 
 
-def cut_short(said, ran):
-    """What to say if a program with Rust's harness ended with status 0 before its harness did. A test can run another such
-    program, whose words then stand between this one's first and last. So each that begins has to end, and only the last end is
-    this one's."""
+def ended(said):
+    """What a program's own harness, if that is Rust's, says at its end: `ok` or `FAILED`, how many tests it has, and how many of them passed,
+    failed, are ignored and were measured. It is None if it came to no end. A test can run another such program, whose words then stand
+    between this one's first and last. So each that begins has to end, and only the last end is this one's."""
     told = re.findall(r"(?m)^(?:running (\d+) tests?$|test result: (.*))", said)
     still_run = list(itertools.accumulate(1 if has else -1 for has, _ in told))
-    last = re.match(r"ok\. (\d+) passed; 0 failed; (\d+) ignored; (\d+) measured; ", told[-1][1] if told else "")
+    last = re.match(r"(ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; ", told[-1][1] if told else "")
     if not last or 0 not in still_run[-1:] or 0 in still_run[:-1]:
+        return None
+    how, *counts = last.groups()
+    return [how, int(told[0][0]), *map(int, counts)]
+
+
+def cut_short(said, ran):
+    """What to say if a program with Rust's harness ended with status 0 before its harness did, or not as its own log says."""
+    how, has, passed, failed, ignored, measured = ended(said) or [""] * 6
+    if (how, failed) != ("ok", 0):
         return "par_tests.py: it ended with status 0, and never said that its tests had ended.\n"
-    has, (passed, ignored, measured) = int(told[0][0]), map(int, last.groups())
     if passed != len(ran) or passed + ignored + measured != has:
         return (
             "par_tests.py: it says that %d test(s) passed and %d are ignored, of %d, and its own log names %d.\n"
@@ -328,7 +341,7 @@ def other_tests(asked, ran):
 
 def run_one(p, times=None):
     env = dict(os.environ, CARGO_MANIFEST_DIR=p["folder"])
-    command, log = [p["program"], *p.get("arguments", [])], None
+    command, log, ran = [p["program"], *p.get("arguments", [])], None, []
     if p.get("tests") or p.get("harness"):
         # (what a test's threads and children print can stand in the middle of the program's own lines, but not in this file)
         log = tempfile.NamedTemporaryFile(prefix="par-tests-")
@@ -346,7 +359,7 @@ def run_one(p, times=None):
             stderr=subprocess.STDOUT,
         )
     except OSError as e:
-        return p, 127, "it could not be started: %s\n" % e, 0.0
+        return p, 127, "it could not be started: %s\n" % e, 0.0, []
     with child:
         said = child.stdout.read().decode("utf8", "replace")
         # (as wait does, but it also gives the processor seconds, with those of all that the program started and waited for)
@@ -370,7 +383,7 @@ def run_one(p, times=None):
         elif p.get("harness") and status == 0:
             wrong = cut_short(said, ran)
         said, status = said + wrong, 1 if wrong else status
-    return p, status, said, took
+    return p, status, said, took, ran
 
 
 def side_by_side(given, places, most, work):
@@ -638,10 +651,10 @@ def run(argv):
         stop("there is no program for this share")
     began, failed, took, again, passed = time.monotonic(), [], {}, [], []
 
-    def tell(p, status, said):
+    def tell(p, status, said, ran):
         print("     Running %s (%s)" % (p["shown"], p["program"]))
         print(said, end="" if said.endswith("\n") else "\n")
-        second = None if "again" in p else second_run(p, status, said)
+        second = None if "again" in p else second_run(p, status, said, ran)
         if second:
             again.append(second)
             print("   (these tests need a calm machine, and run again at the end)")
@@ -654,15 +667,15 @@ def run(argv):
             )
         sys.stdout.flush()
 
-    for p, status, said, its_seconds in side_by_side(
+    for p, status, said, its_seconds, ran in side_by_side(
         ordered, PLACES * processors(), pool, lambda p: run_one(p, times)
     ):
         took[p["name"]] = round(its_seconds, 1)
-        tell(p, status, said)
+        tell(p, status, said, ran)
     for p in again:
         # (its log has to name just these tests: one that the program does not know would run nothing)
-        _, status, said, _ = run_one(p, times)
-        tell(p, status, said)
+        _, status, said, _, ran = run_one(p, times)
+        tell(p, status, said, ran)
         passed += p["again"] * (status == 0)
     wall = time.monotonic() - began
     slowest = sorted(took.items(), key=lambda x: -x[1])
@@ -1026,20 +1039,30 @@ def cases():
         )
         calm, other = "m::a", "m::b"
 
-        def fails(*tests, count=None, second='echo "ok $4" > "$6"; exit 0'):
+        def fails(*tests, count=None, second='echo "ok $4" > "$6"; exit 0', logged=None, has=None, passed=1, before=""):
+            """One that has a test that passes beside these, which fail. Its log names those in `logged`. It says that it has `has`, and that
+            `passed` passed."""
             told = "".join(
                 'echo "---- %s stdout ----"; echo "%s"; ' % (t, CALM * (t == calm))
                 for t in tests
             )
-            ended = 'echo "test result: FAILED. 0 passed; %d failed;"; exit 101'
-            first = told + ended % (count or len(tests))
-            return [stand_in("busy", '[ "$1" ] && { %s; }; %s' % (second, first))]
+            log = "".join('echo "failed %s" >> "$2"; ' % t for t in (tests if logged is None else logged))
+            failed = len(tests) if count is None else count
+            begin = 'echo "ok m::passes" > "$2"; %secho "running %d tests"; ' % (log, has or failed + passed)
+            ended = 'echo "test result: FAILED. %d passed; %%d failed; 0 ignored; 0 measured; 0 filtered out"; exit 101' % passed
+            body = '[ "$1" = --logfile ] || { %s; }; %s' % (second, begin + before + told + ended % failed)
+            return [dict(stand_in("busy", body), harness=True)]
 
         s, o = outcome(fails(calm))
         expect(
             "a test that needs a calm machine and passes alone: status 0, and it is named",
             s == 0 and "passed alone: " + calm in o and "error:" not in o,
         )
+        # (a test can run another program with Rust's harness, and here that has the failed test)
+        child = 'echo "running 1 test"; echo "---- %s stdout ----"; echo "%s"; ' % (calm, CALM)
+        child += 'echo "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out"; '
+        # (given no name, a program runs all it has)
+        everything = 'echo "ok m::passes" > "$5"; %s%sexit 0' % (begin % 1, end % (1, 0))
         # (each is made just before it runs, since all of them are the same file)
         for what, tests, how in (
             ("fails alone too", [calm], {"second": "exit 101"}),
@@ -1047,6 +1070,14 @@ def cases():
             ("is not found again", [calm], {"second": 'echo "ok. 1 passed;"; exit 0'}),
             ("fails beside another", [calm, other], {}),
             ("fails beside one that is not told", [calm], {"count": 2}),
+            ("fails beside one that only the log names", [calm], {"logged": [calm, other]}),
+            ("is told in place of the one that the log names", [calm], {"logged": [other]}),
+            ("is told, and the log names none that failed", [calm], {"logged": []}),
+            ("fails in a program with more tests than it tells the end of", [calm], {"has": 3}),
+            ("fails in a program that says that more passed than its log names", [calm], {"passed": 2}),
+            ("fails in a child, and the program ends before its own harness", [], {"has": 3, "before": child + "exit 101; "}),
+            ("fails in a child, and the program tells of another that failed", [], {"count": 1, "logged": [other], "before": child}),
+            ("isn't named, and none is said to have failed", [], {"second": everything}),
         ):
             s, o = outcome(fails(*tests, **how))
             expect("such a test " + what + ": status 1", s == 1 and "error:" in o)
