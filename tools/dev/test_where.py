@@ -4,6 +4,7 @@
 
 import gzip
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,28 @@ import samples
 
 
 class ScheduleTest(unittest.TestCase):
+    def test_every_hosted_job_of_a_full_run_keeps_samples(self):
+        workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
+        for workflow, expected in (
+            ("tests", {"compiler", "compile-antt", "same-compiler", "test", "model", "macos-std", "arm64", "all-tests"}),
+            ("antt", {"needed", "checks", "programs", "tests"}),
+        ):
+            text = (workflows / f"{workflow}.yml").read_text()
+            jobs = dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)", text.partition("\njobs:\n")[2]))
+            self.assertEqual({job for job, body in jobs.items() if "samples.py" in body}, expected)
+            for job in expected:
+                body = jobs[job]
+                self.assertEqual(body.count("samples.py start"), 1, job)
+                self.assertEqual(body.count("samples.py stop"), 1, job)
+                before, after = body.split("samples.py stop")
+                self.assertLess(before.index("checkout@"), before.index("samples.py start"))
+                self.assertRegex(after, r"(?s)upload-artifact@.*costs-(?:samples[^\n]*|\*)\.json\.gz")
+                if job == "test":
+                    self.assertIn("costs-samples-${{ matrix.part }}.json.gz", after)
+                if job == "same-compiler":
+                    self.assertIn("Made again, the compiler has the same bytes", before)
+        self.assertIn("samples.py", (workflows.parents[1] / "tools/ci/antt-gate").read_text())
+
     def test_chain_does_not_charge_one_job_for_the_queue_of_another(self):
         jobs = {
             "all tests": (150, 155, []),
@@ -41,13 +64,14 @@ class ScheduleTest(unittest.TestCase):
     def test_repeats_have_the_same_kind_and_target(self):
         def command(n, seconds):
             it = costs.Command("step", 0, 1, 4, 3)
-            it.items = [("file", "RattleContracts", n, seconds), ("file", "TestRunner", 10, 100)]
+            it.items = [("src/file", "RattleContracts", n, seconds), ("file", "TestRunner", 10, 100), ("rustc", "Rustc", 9, 20)]
             return [it]
 
         jobs = {
             "test (1)": command(2, 10),
             "test (2)": command(1, 20),
             "arm64 (aarch64-linux, plain loads)": command(1, 20),
+            "arm64 (aarch64-linux, ordered loads)": command(1, 20),
             "arm64 (aarch64-macos, plain loads)": command(1, 20),
             "macos-std": command(1, 20),
         }
@@ -102,6 +126,10 @@ class SampleTest(unittest.TestCase):
                 (root / name / "costs-samples.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
             (root / "part-1" / "costs-samples-damaged.json.gz").write_bytes(b"bad")
             report, lines = costs.report(root)
+            stale = root / "old"
+            stale.write_bytes(gzip.compress(json.dumps({**data, "began": 1}).encode()))
+            with self.assertRaisesRegex(ValueError, "earlier attempt"):
+                sample_report.profile(stale, [], (800, 900, []))
         found = report["samples"]
         self.assertEqual(set(found["jobs"]), {"test (1)", "test (2)"})
         self.assertEqual(found["functions"]["function0"], 1)
@@ -110,6 +138,17 @@ class SampleTest(unittest.TestCase):
         self.assertEqual(found["counts"]["pgfault"], 10)
         self.assertEqual(len([line for line in lines if line.startswith("| `function")]), 40)
         self.assertIn("samples-damaged", report["problems"][0])
+
+    def test_calculated_phase_table_keeps_test_subprocesses_with_the_test(self):
+        rows = [
+            ["Test", "TestRunner", "//tests/programs:variants_test", "rattle", "kernel", "a", 30],
+            ["Test", "RattleVerdict", "a.verdict", "rattle", "elaboration", "b", 60],
+            ["Test", "GitHub's agent", "", "Runner.Worker", "unknown", "[unknown]", 90],
+        ]
+        lines = sample_report.inside({"test (5)": {"rows": rows}})
+        self.assertIn("| `//tests/programs:variants_test` | 0.5 | kernel 0.5 |", lines)
+        self.assertIn("| `RattleVerdict` | 1.0 | elaboration 1.0 |", lines)
+        self.assertIn("| `GitHub runner` | 1.5 | unknown 1.5 |", lines)
 
     def test_phases_prefer_the_leaf_to_the_caller(self):
         for name, expected in (
