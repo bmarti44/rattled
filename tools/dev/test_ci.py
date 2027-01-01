@@ -3121,7 +3121,7 @@ esac
         mac = (folder / "macos.yml").read_text(encoding="utf-8")
         # A named trial fills the cache that the full run and the two cross builds can read.
         self.assertEqual(tests.count("image=$(tools/ci/compiler-inputs image)"), 2)
-        for commit in ('main=$(cd "$base" && ', "current=$("):  # the job that a merge waits for goes by the wide one
+        for commit in ('main=$(cd "$base" && ', "current=$("):  # the job that makes the compiler again goes by the wide one
             self.assertIn(f"{commit}tools/ci/compiler-inputs wide)\n", tests)
         self.assertEqual(tests.count('=parts-$image"'), 2)
         self.assertEqual(tests.count("name: ${{ steps.build.outputs.parts }}"), 2)

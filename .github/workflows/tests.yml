@@ -774,7 +774,7 @@ jobs:
       - run: tools/ci/make-room 32
 
       # This independent rebuild needs the four processors while the other machine is making the compiler.
-      # Finish it before fetching or running anything from another job. A merge waits for the comparison step.
+      # Finish it before fetching or running anything from another job.
       - name: Make AnTT again
         run: |
           unset GH_TOKEN
