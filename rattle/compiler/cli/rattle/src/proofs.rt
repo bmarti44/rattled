@@ -32,7 +32,7 @@ use cli::arguments::{Arguments, name_and_path};
 use cli::header::{self, Kind};
 use cli::outputs::Own;
 use cli::steps::{Below, begin_over, read_below, read_sources, sums_below, whole_crate};
-use cli::{disk, messages, render};
+use cli::{disk, messages, outputs, render};
 use driver::{Session, Tests};
 use elaborate::Elaborated;
 use encoding::{Encode, SharedBytes};
@@ -60,8 +60,8 @@ pub fn logic(arguments: &Arguments<'_>) -> Result<(), String>
 {
     let ((known, files), list) = (known_logic_of(arguments)?, list_in(arguments.output));
     begin_logic(&known, arguments.output)?;
-    if std::fs::metadata(&list).is_ok() {
-        std::fs::remove_file(&list).map_err(|error| disk::cannot("remove", &list, &error))?;
+    if let Some(old) = Own::at(&list) {
+        old.take_away()?;
     }
     let prover = Prover::new(
         logic_of(arguments, files)?,
@@ -77,12 +77,13 @@ pub fn logic(arguments: &Arguments<'_>) -> Result<(), String>
 #[unconfined]
 fn begin_logic(known: &KnownLogic, folder: &str) -> Result<(), String> {
     let begun = format!("{folder}/begun");
+    let old = Own::at(&begun);
     let is_used = std::fs::read_dir(folder).is_ok_and(|mut it| it.next().is_some());
     if is_used && !matches!(disk::read(&begun), Ok(list) if known.adds_to(&list)) {
         return Err(format!("error: {folder} was made from other files; empty it"));
     }
     std::fs::create_dir_all(folder).map_err(|error| disk::cannot("create", folder, &error))?;
-    disk::overwrite(&begun, &known.stamp(&[]))
+    disk::write_over(&begun, &[&known.stamp(&[])], old.as_ref()).map(|_| ())
 }
 
 /// The file that says which libraries a checked logic has.
@@ -178,9 +179,9 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let (records, rest) = Interface::split_records(interface.as_bytes());
     let records = SharedBytes::from_vec(records.to_vec());
     beside::write(arguments, &known, beside::RECORDS, &records, &mut inputs)?;
-    let result = write_before(&known, arguments.output, inputs, contracts, rest);
+    write_before(&known, arguments.output, inputs, contracts, rest)?;
     times.took("contracts.write");
-    result
+    Ok(())
 }
 
 #[never_panics]
@@ -386,28 +387,28 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     for &word in &arguments.misplaced {
         records.misplace(word)?;
     }
+    let mut made = Vec::new();
     if !arguments.is_incremental {
-        let first = check_anew(arguments, &mut records, pool);
-        let outcome = repeat(first, arguments, &mut records, pool);
+        let first = check_anew(arguments, &mut records, &mut made, pool);
+        let outcome = repeat(first, arguments, &mut records, &mut made, pool);
         let noted = note_repeated(&records);
-        // A step that fails leaves nothing. But this theorem is there already.
         outcome?;
-        clear_failed(arguments, &noted)?;
-        return noted;
+        // A step that fails leaves nothing. But this theorem is there already.
+        return match noted {
+            Err(message) => Err(outputs::without(&made, message)),
+            _ => Ok(()),
+        };
     }
     // A check ends its pool's threads before antt begins. Without new ones, the next would do everything alone.
     let mut later: Option<Pool> = None;
     loop {
-        let first = check_anew(arguments, &mut records, later.as_ref().unwrap_or(pool));
-        let outcome = repeat(first, arguments, &mut records, pool);
+        made.clear();
+        let first = check_anew(arguments, &mut records, &mut made, later.as_ref().unwrap_or(pool));
+        let outcome = repeat(first, arguments, &mut records, &mut made, pool);
         let heard = match answer(&outcome, &records) {
             Ok(()) => waiting::wait_for_line(),
             Err(error) => {
-                let failure = Err(format!("error: can't use a standard stream: {error}"));
-                if outcome.is_ok() {
-                    clear_failed(arguments, &failure)?;
-                }
-                return failure;
+                return Err(outputs::without(&made, format!("error: can't use a standard stream: {error}")));
             }
         };
         if !heard
@@ -436,18 +437,6 @@ fn clear_theorem(arguments: &Arguments<'_>) -> Result<(), String> {
     arguments.clear_outputs()
 }
 
-/// For a theorem that is there, if the caller can't be told so. If it can't be removed, report both errors and stop.
-#[never_panics]
-#[unconfined]
-fn clear_failed(arguments: &Arguments<'_>, outcome: &Result<(), String>) -> Result<(), String> {
-    if let Err(reason) = outcome {
-        if let Err(error) = clear_theorem(arguments) {
-            return Err(format!("{reason}\n{error}"));
-        }
-    }
-    Ok(())
-}
-
 /// Runs again if antt has refused a proof that may pass in another form. As with antt's own second attempts, that
 /// begins in an empty folder: files of two attempts must not mix, and what a caller keeps must be of one.
 #[unconfined]
@@ -455,16 +444,16 @@ fn repeat(
     first: Result<(), String>,
     arguments: &Arguments<'_>,
     records: &mut Records,
+    made: &mut Vec<Own>,
     pool: &Pool,
 ) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
     let mut outcome = first;
     while records.has_to_repeat() {
-        if outcome.is_ok() {
-            // This attempt has written its theorem.
-            clear_theorem(arguments)?;
-        }
+        // An attempt can have written its theorem and still have to run again.
+        outputs::take_away(made)?;
+        made.clear();
         let cache = cache_of(arguments);
         if !records.only_compares() && !antt::empty_cache(&cache) {
             records.cancel_repeat();
@@ -472,7 +461,7 @@ fn repeat(
         }
         // The attempt before has ended its pool's threads.
         let pool = Pool::new(pool.threads());
-        outcome = check_anew(arguments, records, &pool);
+        outcome = check_anew(arguments, records, made, &pool);
     }
     outcome
 }
@@ -530,6 +519,7 @@ fn answer(outcome: &Result<(), String>, records: &Records) -> io::Result<()> {
 fn check_anew(
     arguments: &Arguments<'_>,
     records: &mut Records,
+    made: &mut Vec<Own>,
     pool: &Pool,
 ) -> Result<(), String>
     panics_only_if { AnttMayPanic }
@@ -538,21 +528,23 @@ fn check_anew(
     // An empty theorem is an answer too. Either kind of test can come and go between requests.
     if !arguments.if_io_tests.is_empty() && !crate::testing::has_io_test(&arguments.if_io_tests)? {
         records.check_misplaced(false)?;
-        return disk::write(arguments.output, &[]);
+        made.push(disk::write_each(arguments.output, &[])?);
+        return Ok(());
     }
     let mut times = Times::start(arguments.crate_name);
     if arguments.misplaced.is_empty() && arguments.tests == Tests::Kept {
         let has_tests = crate::testing::has_test_code(arguments, pool)?;
         times.took("theorem.tests");
         if !has_tests {
-            return disk::write(arguments.output, &[]);
+            made.push(disk::write_each(arguments.output, &[])?);
+            return Ok(());
         }
     }
     let (prover, known) = start(arguments)?;
     let below = read_below(arguments, pool)?;
     let session = begin_over(arguments, &below);
     times.took("theorem.load");
-    check_once(arguments, (&prover, &known), &below, session, None, records, pool)
+    check_once(arguments, (&prover, &known), &below, session, None, records, made, pool)
 }
 
 /// What all theorem steps over the same crates have in common. It comes from those crates and the logic, and has nothing of the
@@ -652,15 +644,15 @@ fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let (result, unsaid) = thread.join();
     let kept = KEPT.lock().take();
     drop(kept);
-    if unsaid {
-        clear_failed(arguments, &result)?;
+    match result {
+        Err(message) => Err(outputs::without(&unsaid, message)),
+        _ => Ok(()),
     }
-    result
 }
 
-/// The second result says whether a theorem was written but its answer never reached the caller.
+/// The second result has the theorem that was written if its answer never reached the caller.
 #[unconfined]
-fn steps() -> (Result<(), String>, bool)
+fn steps() -> (Result<(), String>, Vec<Own>)
     panics_only_if { AnttMayPanic }
 {
     // Take the output name once. A copy must never inherit a locked mutex.
@@ -672,7 +664,7 @@ fn steps() -> (Result<(), String>, bool)
         }
     };
     let Some((output, writes_output)) = serving else {
-        return (Err(String::from("error: internal: nothing is kept for the library")), false);
+        return (Err(String::from("error: internal: nothing is kept for the library")), Vec::new());
     };
     let mut room: Result<(), String> = Ok(());
     loop {
@@ -687,19 +679,24 @@ fn steps() -> (Result<(), String>, bool)
                 },
             );
             antt::serve_copy(thread.is_ok());
-            return (Err(String::from("error: internal: the copy returned")), false);
+            return (Err(String::from("error: internal: the copy returned")), Vec::new());
         }
         if let Err(error) = room {
-            return (Err(error), false);
+            return (Err(error), Vec::new());
         }
         let outcome = match antt::last_step() {
             antt::Stepped::Ran(outcome) => outcome,
             antt::Stepped::Lost(why) => {
-                return (Err(format!("error: `--holds-library` ends here, and gives no further answer: {why}")), false);
+                return (Err(format!("error: `--holds-library` ends here, and gives no further answer: {why}")), Vec::new());
             }
         };
+        // antt has just given this theorem its name.
+        let made = match Own::at(&output) {
+            Some(it) if outcome.is_ok() && writes_output => vec![it],
+            _ => Vec::new(),
+        };
         if let Err(error) = waiting::answer(&outcome, "") {
-            return (Err(format!("error: can't use a standard stream: {error}")), outcome.is_ok());
+            return (Err(format!("error: can't use a standard stream: {error}")), made);
         }
         match waiting::wait_for_line() {
             Ok(true) => room = make_room(),
@@ -708,9 +705,9 @@ fn steps() -> (Result<(), String>, bool)
                     Ok(()) => Ok(()),
                     Err(_) => Err(String::from("error: the last check failed")),
                 };
-                return (answer, false);
+                return (answer, Vec::new());
             }
-            Err(error) => return (Err(format!("error: can't use a standard stream: {error}")), false),
+            Err(error) => return (Err(format!("error: can't use a standard stream: {error}")), Vec::new()),
         }
     }
 }
@@ -743,7 +740,7 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
     let session = begin_over(&arguments, &below);
 
     // A later step gets antt's files of this one, so its proofs are to stay good where only lines move.
-    let mut records = Records::new(false, true);
+    let (mut records, mut made) = (Records::new(false, true), Vec::new());
     for &word in &arguments.misplaced {
         records.misplace(word)?;
     }
@@ -755,9 +752,10 @@ fn step_from(kept: Option<(Kept, antt::Project)>) -> Result<(), String>
         session,
         Some((lower, begun)),
         &mut records,
+        &mut made,
         &pool,
     );
-    let outcome = repeat(first, &arguments, &mut records, &pool);
+    let outcome = repeat(first, &arguments, &mut records, &mut made, &pool);
     outcome.and(note_repeated(&records))?;
     if (!arguments.is_trial || arguments.explains) && std::fs::metadata(&output).is_err() {
         return Err(String::from("error: internal: this step passed and wrote no theorem"));
@@ -783,6 +781,7 @@ fn check_once(
     begun: Session,
     kept: Option<(Lower, antt::Project)>,
     records: &mut Records,
+    made: &mut Vec<Own>,
     pool: &Pool,
 ) -> Result<(), String>
     panics_only_if { AnttMayPanic }
@@ -885,7 +884,8 @@ fn check_once(
                     panics_only_if { ⊥ }
                 { sources.render(&errors) },
             )?;
-        return disk::write(arguments.output, sources.listed(&clauses).as_bytes());
+        made.push(disk::write_each(arguments.output, &[sources.listed(&clauses).as_bytes()])?);
+        return Ok(());
     }
 
     let checked = prover.check_theorem(
@@ -920,19 +920,11 @@ fn check_once(
     }
     let proved = proved?;
     records.check_misplaced(true)?;
-    let result = match proved {
-        Some((theorem, interface)) => write_theorem(
-            known,
-            arguments.output,
-            inputs,
-            Ids::new(),
-            theorem,
-            &interface,
-        ),
-        None => Ok(()),
-    };
+    if let Some((theorem, interface)) = proved {
+        made.push(write_theorem(known, arguments.output, inputs, Ids::new(), theorem, &interface)?);
+    }
     times.took("theorem.finish");
-    result
+    Ok(())
 }
 
 #[unconfined]
@@ -943,7 +935,7 @@ fn write_theorem(
     ids: Ids,
     theorem: Layers,
     interface: &Interface,
-) -> Result<(), String>
+) -> Result<Own, String>
     panics_only_if { AnttMayPanic }
 {
     let (records, rest) = Interface::split_records(interface.as_bytes());
@@ -1039,7 +1031,8 @@ pub fn typing(arguments: &Arguments<'_>) -> Result<(), String>
     let proved = read_stored(proved)?;
     let mut ids = Ids::new();
     ids.add_all(made.into_vec())?;
-    write_theorem(&known, arguments.output, inputs, ids, theorem, &proved)
+    write_theorem(&known, arguments.output, inputs, ids, theorem, &proved)?;
+    Ok(())
 }
 
 /// antt compares the MIR in the theorems' files with what they prove.
@@ -1098,11 +1091,10 @@ pub fn verdict(arguments: &Arguments<'_>, twins: &[Arguments<'_>], pool: &Pool) 
         Ok(()) => crate::proved::write_executables(&all, &verdict, ids, config, pool, &mut made),
     };
     times.took("verdict.write");
-    written.map_err(
-        |message|
-            panics_only_if { ⊥ }
-        { without(&made, message) },
-    )
+    match written {
+        Err(message) => Err(outputs::without(&made, message)),
+        _ => Ok(()),
+    }
 }
 
 /// What lies beside each executable.
@@ -1121,19 +1113,6 @@ fn write_lists(
         }
     }
     Ok(())
-}
-
-/// Removes what a step has written that failed, and returns the message for it.
-#[never_panics]
-#[unconfined]
-fn without(made: &[Own], mut message: String) -> String {
-    for it in made {
-        if let Err(other) = it.take_away() {
-            message.push('\n');
-            message.push_str(&other);
-        }
-    }
-    message
 }
 
 /// All the crates' layers, each crate's interface, and the ids that their steps made.
@@ -1385,7 +1364,7 @@ fn write_before<T: Encode + Drop>(
     inputs: Inputs,
     value: T,
     interface: &[u8],
-) -> Result<(), String> {
+) -> Result<Own, String> {
     let checksum = interface
         .get(..CHECKSUM_BYTES)
         .unwrap_or(interface)

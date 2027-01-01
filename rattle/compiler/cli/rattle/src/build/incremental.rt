@@ -81,7 +81,7 @@ pub fn run(
         answered = replies;
     }
     let outcome = build.serve(arguments, listed, pool, memory, &mut answered);
-    let published = build.executable.published;
+    let published = build.executable.published.take();
     let cleaned = build.executable.clean_up();
     let next = match outcome {
         Next::Done(result) => {
@@ -270,7 +270,7 @@ impl Build {
             return Ok((None, Some(session)));
         }
         if let Some(build) = &mut warm {
-            build.executable.published = session.published;
+            build.executable.published = session.published.clone();
             // Files may have changed since this process read them.
             if !memory.is_over() {
                 round::look(listed, &mut build.crates, pool);
@@ -334,7 +334,7 @@ impl Build {
             }
             was_late = false;
             let outcome = if has_program && outcome.is_err() {
-                with_cleanup(outcome, self.executable.set_aside())
+                with_cleanup(outcome, self.executable.set_known_aside())
             } else {
                 outcome
             };
@@ -545,16 +545,16 @@ impl Build {
         has_program: bool,
     ) -> Result<(), String> {
         if !has_program {
-            self.executable.set_aside()?;
+            self.executable.set_aside(arguments)?;
         }
 
         let objects = self.objects(arguments, listed, pool, memory)?;
         memory.before_work()?;
-        let outcome = self.executable.link(objects, arguments, pool);
+        let outcome = self.executable.link(objects, arguments, pool, !has_program);
         if outcome.is_err() && !memory.is_over() && self.forget_patched() {
             let objects = self.objects(arguments, listed, pool, memory)?;
             memory.before_work()?;
-            return self.executable.link(objects, arguments, pool);
+            return self.executable.link(objects, arguments, pool, !has_program);
         }
         outcome
     }

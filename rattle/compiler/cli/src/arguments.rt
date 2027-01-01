@@ -617,7 +617,7 @@ impl<'a> Arguments<'a> {
                 all.push((format!("{}.{extension}", self.output), Form::Machine, true));
             }
         }
-        if self.is_incremental {
+        if self.is_incremental && matches!(self.step, Step::Build) {
             // A session that needs it says so itself.
             all.push((disk::partial_path(self.output), Form::Machine, false));
         }
@@ -642,6 +642,17 @@ impl<'a> Arguments<'a> {
     #[unconfined]
     pub fn clear_outputs(&self) -> Result<(), String> {
         outputs::take_away(&self.old_outputs()?)
+    }
+
+    /// Another step can have left a verdict's lists at any time, and they say nothing of a session's next program there.
+    #[unconfined]
+    pub fn clear_lists(&self) -> Result<(), String> {
+        for (path, form, _) in &self.outputs() {
+            if matches!(*form, Form::Axioms | Form::LeftOut) && let Ok(Some(it)) = outputs::find_old(path, *form) {
+                it.take_away()?;
+            }
+        }
+        Ok(())
     }
 
     /// A name can come to refer to an input while an incremental step waits for its next request.

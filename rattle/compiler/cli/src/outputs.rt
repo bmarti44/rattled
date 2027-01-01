@@ -5,14 +5,15 @@
 //!
 //! An old output has to be gone before the step reads anything. Otherwise it would pass for the new one after a crash. But only
 //! the sources name the files that they include, and any of those can lie at an output, or come to lie there while the step
-//! runs. So no file goes by its name alone. Only an [`Own`] removes, moves or names one. There is one for what this process
-//! has written, and for what [`find_old`] recognizes. It leaves a file alone that has changed since. Only what somebody saves
-//! between that look and the system call right after it can still be lost.
+//! runs. So no file goes by its name alone. Only an [`Own`] removes, moves or names one, or lets another take its place. There is
+//! one for what this process has written, and for what [`find_old`] recognizes, which only a step or a request asks for as it
+//! begins. It leaves a file alone that has changed since. Only what somebody saves between that look and the system call right
+//! after it can still be lost.
 
 use crate::apart::FileStamp;
 use crate::disk::{cannot, ends_in};
 use crate::header;
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::MetadataExt;
 
@@ -47,7 +48,7 @@ const LINES_OF_AXIOMS: [&str; 6] = [
 const SORTS_LEFT_OUT: [&str; 5] = ["function", "impl", "static", "thread_local", "type"];
 
 /// A file that the compiler may remove, move or name, as long as it is as it was.
-#[derive(Clone, Drop)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct Own {
     path: String,
     stamp: FileStamp,
@@ -56,6 +57,12 @@ pub struct Own {
 impl Own {
     pub fn new(path: &str, stamp: FileStamp) -> Self {
         Own { path: String::from(path), stamp }
+    }
+
+    /// For what lies there now. So ask for it before reading the file.
+    #[unconfined]
+    pub fn at(path: &str) -> Option<Self> {
+        fs::symlink_metadata(path).ok().map(|it| Own::new(path, FileStamp::of(&it)))
     }
 
     pub fn stamp(&self) -> FileStamp {
@@ -81,39 +88,47 @@ impl Own {
         }
     }
 
-    /// Moves it to a name where nothing lies.
+    /// Gives it another name, in one step in the place of `old` if that is still there, or else of nothing. Fails if anything else
+    /// is.
     #[unconfined]
-    pub fn move_to(&self, to: &str) -> io::Result<Own> {
-        match fs::hard_link(&self.path, to) {
-            Ok(()) => {
-                let _ = fs::remove_file(&self.path);
-            }
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => return Err(error),
-            // Some file systems have no links.
-            Err(_) if fs::symlink_metadata(to).is_ok() => return Err(io::Error::from(ErrorKind::AlreadyExists)),
-            Err(_) => fs::rename(&self.path, to)?,
-        }
-        Ok(Own::new(to, self.stamp))
+    pub fn name(&self, to: &str, old: Option<&Own>) -> Result<Own, String> {
+        self.try_name(to, old)?.ok_or_else(|| format!("error: can't write {to}: something else lies there"))
     }
 
-    /// Gives a finished file its last name. It takes the place of an old output in one step, and of nothing else.
+    /// The same in the place of any old output, as when several builds race for a name. The last one keeps it.
     #[unconfined]
     pub fn publish(&self, to: &str) -> Result<Own, String> {
         for _ in 0..TRIES {
-            if !self.is_there() {
-                return Err(format!("error: can't write {to}: {} has changed", self.path));
-            }
-            let outcome = match find_old(to, Form::Machine)? {
-                Some(_) => fs::rename(&self.path, to).map(|()| Own::new(to, self.stamp)),
-                None => self.move_to(to),
-            };
-            match outcome {
-                // Another build was faster.
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-                outcome => return outcome.map_err(|error| cannot("write", to, &error)),
+            if let Some(named) = self.try_name(to, find_old(to, Form::Machine)?.as_ref())? {
+                return Ok(named);
             }
         }
         Err(format!("error: can't write {to}: something else lies there, or others keep writing it"))
+    }
+
+    #[unconfined]
+    fn try_name(&self, to: &str, old: Option<&Own>) -> Result<Option<Own>, String> {
+        let named = Own::new(to, self.stamp);
+        if !self.is_there() {
+            return Err(format!("error: can't write {to}: {} has changed", self.path));
+        }
+        let outcome = if old.is_some_and(|it| it.is_there()) {
+            fs::rename(&self.path, to)
+        } else {
+            match fs::hard_link(&self.path, to) {
+                Ok(()) => {
+                    return match self.take_away() {
+                        Ok(()) => Ok(Some(named)),
+                        // It has to have one name.
+                        Err(message) => Err(without(&[named], message)),
+                    };
+                }
+                Err(_) if fs::symlink_metadata(to).is_ok() => return Ok(None),
+                // Some file systems have no links.
+                Err(_) => fs::rename(&self.path, to),
+            }
+        };
+        outcome.map(|()| Some(named)).map_err(|error| cannot("write", to, &error))
     }
 }
 
@@ -127,8 +142,9 @@ pub fn find_old(path: &str, form: Form) -> Result<Option<Own>, String> {
     if fs::metadata(path).is_ok_and(|it| !it.is_file()) {
         return Ok(None);
     }
-    // A link goes, and what it leads to stays. Nothing is lost with an empty file. But a module can be either.
-    let is_nothing = !is_module(path) && (lies.is_symlink() || lies.size() == 0);
+    // A link goes, and what it leads to stays. An empty file goes, since some outputs are empty. On a Mac its other fork can have
+    // something. And a module can be either.
+    let is_nothing = !is_module(path) && (lies.is_symlink() || lies.size() == 0 && !has_other_fork(path));
     let is_old = is_nothing || match is_ours(path, form) {
         // Another step may have removed it.
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -140,6 +156,11 @@ pub fn find_old(path: &str, form: Form) -> Result<Option<Own>, String> {
         ));
     }
     Ok(Some(Own::new(path, FileStamp::of(&lies))))
+}
+
+#[unconfined]
+fn has_other_fork(path: &str) -> bool {
+    fs::metadata(&format!("{path}/..namedfork/rsrc")).is_ok_and(|it| it.size() > 0)
 }
 
 fn is_module(path: &str) -> bool {
@@ -201,28 +222,21 @@ pub fn take_away(all: &[Own]) -> Result<(), String> {
     outcome
 }
 
-/// Creates an output where nothing may lie. A device or a pipe takes it as it is.
+/// Takes away what a step has written that failed, and returns the message for it.
 #[unconfined]
-pub fn create(path: &str) -> Result<File, String> {
-    let is_special = fs::metadata(path).is_ok_and(|it| !it.is_file());
-    OpenOptions::new()
-        .write(true)
-        .create_new(!is_special)
-        .open(path)
-        .map_err(|error| cannot("write", path, &error))
+pub fn without(made: &[Own], message: String) -> String {
+    match take_away(made) {
+        Ok(()) => message,
+        Err(other) => format!("{message}\n{other}"),
+    }
 }
 
 /// What came of writing it. `file` has to be asked for after the last write. A file that can't be finished goes.
 #[unconfined]
-pub fn finish(path: &str, file: io::Result<Metadata>, outcome: io::Result<()>) -> Result<Own, String> {
-    let written = file.map(|it| Own::new(path, FileStamp::of(&it)));
-    match (outcome, written) {
-        (Ok(()), written) => written.map_err(|error| cannot("write", path, &error)),
-        (Err(error), written) => {
-            if let Ok(it) = written {
-                let _ = it.take_away();
-            }
-            Err(cannot("write", path, &error))
-        }
+pub fn finish(path: &str, file: io::Result<Metadata>, outcome: Result<(), String>) -> Result<Own, String> {
+    let written = Own::new(path, FileStamp::of(&file.map_err(|error| cannot("write", path, &error))?));
+    match outcome {
+        Ok(()) => Ok(written),
+        Err(message) => Err(without(&[written], message)),
     }
 }
