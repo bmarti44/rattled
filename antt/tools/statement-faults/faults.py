@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: plant a1 at the call that sets the table's options after the prelude.
+# Changed by the Rattled project: plant a1 at the call that sets the table's options after the prelude, and keep the assertion
+# beside it.
 
 """The faults that run.py plants in a copy of antt's elaborator, and the helper that switches them on.
 
@@ -198,7 +199,8 @@ FAULTS = [
             (
                 V + "blank.rs",
                 "        assert!(!self.is_frozen(id) && self.row(id).value == Val::NONE);\n        let term",
-                """        let twisted = self.twisted(value);
+                """        assert!(!self.is_frozen(id) && self.row(id).value == Val::NONE);
+        let twisted = self.twisted(value);
         let (value, term) = (twisted, term.filter(|_| twisted == value));
         let term""",
             ),
