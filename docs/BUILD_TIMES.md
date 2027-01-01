@@ -581,6 +581,24 @@ In [an earlier trial](https://github.com/bmarti44/rattled/actions/runs/530994935
 
 The newer trial also compared 22,677 files that the two compilers wrote: for `simplify`, `resolve`, the library and 14 small crates. They were the same, byte for byte.
 
+### How much does it save to state the goals side by side?
+
+The theorem step stated the goals of a crate's functions one after another. Now its threads share the functions out, and the goals keep their order. We measured three theorems [on an EPYC 9V74 runner with four CPUs](https://github.com/bmarti44/rattled/actions/runs/53129668204), in the order before, after, after, before. These are the means by the clock:
+
+| | `simplify` | `resolve` | `proof_terms` |
+|---|---:|---:|---:|
+| Stating the goals | 1.80 → 0.80 s | 2.12 → 0.89 s | 7.90 → 3.61 s |
+| The rounds of proofs after it | 63.96 → 65.73 s | 41.73 → 41.55 s | 69.53 → 69.60 s |
+| All of generation and setup | 78.68 → 79.57 s | 56.22 → 53.65 s | 97.90 → 92.96 s |
+
+Only `proof_terms` clearly reaches the AnTT check sooner, by 4.9 s. In `resolve`, two equal runs differed by more than one of the two pairs saved.
+
+**In `simplify` the step gains nothing.** Its rounds took 2.0 s and 1.6 s longer after the change, and equal runs differed by at most 1.0 s. That is more than the goals saved. We don't know why. The rounds do the same work, and the other two theorems don't show it.
+
+None of the three whole commands is shown to be shorter, since equal runs differed by 4 to 31 s. Stating the goals takes 1 to 4 s more processor time than before.
+
+Both compilers wrote the same files for these three crates, byte for byte: the contracts, the types, the theorem and each module that AnTT checked for it. So they did for eight small crates, 620 files in all. **The crates below the three weren't compared.** The script stopped at a link while it listed their files, so the run is red.
+
 ### Preparing the inputs and waiting for proofs
 
 In [two builds with the same compiler](https://github.com/bmarti44/rattled/actions/runs/52772622572), we asked for the theorems of `core`, `resolve` and the `rattle` command. The second build assembled the declared types once and enabled the index for large lists of AnTT inputs. The compiler timed both builds.
