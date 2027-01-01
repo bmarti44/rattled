@@ -1,0 +1,405 @@
+diff --git a/rattle/logic/statements/src/Linking/Finding.antt b/rattle/logic/statements/src/Linking/Finding.antt
+--- a/rattle/logic/statements/src/Linking/Finding.antt
++++ b/rattle/logic/statements/src/Linking/Finding.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project: `find_first` finds a use without reading those that come later.
+ 
+ -- What proofs need about `descriptions/src/Linking/Finding.antt`.
+ 
+@@ -32,13 +33,13 @@ from RattleSpecs.Runtime {𝓁} use HasRuntime
+ from RattleSpecs.Weakening {𝓁} use MayWeaken, Weakening
+ from RattleStatements.Crate {𝓁} use constants_in
+ from RattleStatements.Linking.Holdings {𝓁} use all_usable
+-from RattleStatements.Linking.Indexing {𝓁} use find-index_of, index_of
++from RattleStatements.Linking.Indexing {𝓁} use find-in_order, find-index_of, in_order, index_of
+ from native.Bool use eqb
+ from std.Bool use Bool, false, true
+ from std.List use List, [], map, ◌++◌, ◌∷◌
+ from std.Logic use Lift, inl, inr, ◌⊎◌
+ from std.Option use Option, none, some
+-from std.Path use ap, refl, subst, sym, ◌≡◌
++from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+ 
+ pub every_by {ℓ κ μ} : {X : Type ℓ} (P : X → Type κ) (Q : X → Type μ)
+     → ((x : X) → P x → Q x)
+@@ -147,6 +148,43 @@ abbrev pub use_with : (kind id : ℕ) → List Use → Option Use
+ use_with _ _ [] = none
+ use_with kind id (one ∷ rest) = find (insert (key_of one) one (keyed key_of rest)) (tagged id kind)
+ 
++-- The uses with their keys. antt computes each key once in a declaration's check, however many look-ups
++-- it has.
++abbrev pub with_keys : List Use → Items Use
++with_keys [] = []
++with_keys (one ∷ rest) = (key_of one, one) ∷ with_keys rest
++
++abbrev pub keyed_in_order : List Use → Index Use
++keyed_in_order uses = in_order (with_keys uses)
++
++-- It is what `use_with` gives. Many definitions look for one use only, which is mostly among the first.
++abbrev pub find_first : (kind id : ℕ) → List Use → Option Use
++find_first _ _ [] = none
++find_first kind id (one ∷ rest) = elim (eqb (key_of one) (tagged id kind)) [
++  | true ↦ some one
++  | false ↦ find (keyed_in_order rest) (tagged id kind)
++]
++
++as_mapped : (uses : List Use) → with_keys uses ≡ map {B = ℕ × Use} (λ x. (key_of x, x)) uses
++as_mapped [] = refl
++as_mapped (one ∷ rest) = λ i. (key_of one, one) ∷ as_mapped rest i
++
++as_looked_up : (kind id : ℕ) (uses : List Use)
++    → find_first kind id uses ≡ item_in (with_keys uses) (tagged id kind)
++as_looked_up _ _ [] = refl
++as_looked_up kind id (one ∷ rest) = λ i.
++    elim (eqb (key_of one) (tagged id kind)) as (λ _. Option Use) [
++      | true ↦ some one
++      | false ↦ find-in_order (with_keys rest) (tagged id kind) i
++    ]
++
++pub as_indexed : (kind id : ℕ) (uses : List Use) → find_first kind id uses ≡ use_with kind id uses
++as_indexed _ _ [] = refl
++as_indexed kind id (one ∷ rest) =
++    as_looked_up kind id (one ∷ rest)
++    ∙ ap (λ all. item_in all (tagged id kind)) (as_mapped (one ∷ rest))
++    ∙ sym (find-index_of (map {B = ℕ × Use} (λ x. (key_of x, x)) (one ∷ rest)) (tagged id kind))
++
+ abbrev pub each_use {ℓ} : {X : Type ℓ} → (ℕ → X → Use) → Items X → List Use
+ each_use {X} as_use = map λ (one : ℕ × X). as_use one.0 one.1
+ 
+diff --git a/rattle/logic/statements/src/Linking/Indexing.antt b/rattle/logic/statements/src/Linking/Indexing.antt
+--- a/rattle/logic/statements/src/Linking/Indexing.antt
++++ b/rattle/logic/statements/src/Linking/Indexing.antt
+@@ -1,16 +1,18 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project: `in_order` is an index that reads its items in order.
+ 
+ -- An index gives the same answers as the list that it was built from.
+ 
+ mod Indexing {𝓁} where
+-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌
++from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌/◌
+ from RattleContracts.Crate {𝓁} use item_in
+ from RattleGuarantees.Index use Index, entry, find, find_along, insert, insert_along, no_entries
+ from RattleSpecs.Crate {𝓁} use Items
+ from native.Bool use eqb
++from native.Nat use div-div-eq-div-mul, div-one
+ from std.Bool use Bool, false, true
+-from std.List use [], ◌∷◌
++from std.List use List, [], ◌∷◌
+ from std.Option use Option, none, some
+ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+ 
+@@ -122,3 +124,162 @@ mod _ {ℓ} {X : Type ℓ} where
+                   keeps_others one.0 id e one.1 (index_of rest) one.0 id ∙ find-index_of rest id
+             ])
+         refl
++
++-- ---- An index that reads its items in order
++
++mod _ {ℓ} {X : Type ℓ} where
++  -- Those whose keys have a 0 at `scale`, which is a power of two.
++  abbrev pub with_0 : (scale : ℕ) → Items X → Items X
++  with_0 _ [] = []
++  with_0 scale (one ∷ rest) = elim (one.0 / scale % 2) [
++    | zero ↦ one ∷ with_0 scale rest
++    | suc _ ↦ with_0 scale rest
++  ]
++
++  abbrev pub with_1 : (scale : ℕ) → Items X → Items X
++  with_1 _ [] = []
++  with_1 scale (one ∷ rest) = elim (one.0 / scale % 2) [
++    | zero ↦ with_1 scale rest
++    | suc _ ↦ one ∷ with_1 scale rest
++  ]
++
++  -- `index_of` reads each item before it finds one. This has the first item at its root, so it reads only
++  -- those that come before the one that is wanted. It is at most as deep as `room` is long.
++  abbrev in_turn {κ} : {Y : Type κ} → (room : List Y) (scale : ℕ) → Items X → Index X
++  in_turn (_ ∷ room) scale (one ∷ rest) =
++      entry one.0 one.1 (in_turn room (scale * 2) (with_0 scale rest))
++        (in_turn room (scale * 2) (with_1 scale rest))
++  in_turn _ _ _ = no_entries
++
++  abbrev HasRoom {κ} : {Y : Type κ} → List Y → Items X → Type 0
++  HasRoom _ [] = Unit
++  HasRoom [] (_ ∷ _) = ⊥
++  HasRoom (_ ∷ room) (_ ∷ rest) = HasRoom room rest
++
++  more_room {κ} : {Y : Type κ} (y : Y) (room : List Y) (items : Items X)
++      → HasRoom room items
++      → HasRoom (y ∷ room) items
++  more_room _ _ [] _ = tt
++  more_room _ [] (_ ∷ _) never = absurd never
++  more_room _ (z ∷ room) (_ ∷ rest) has = more_room z room rest has
++
++  room_for_0 {κ} : {Y : Type κ} (scale : ℕ) (room : List Y) (items : Items X)
++      → HasRoom room items
++      → HasRoom room (with_0 scale items)
++  room_for_0 _ _ [] _ = tt
++  room_for_0 _ [] (_ ∷ _) never = absurd never
++  room_for_0 scale (y ∷ room) (one ∷ rest) has =
++      let later = room_for_0 scale room rest has in
++      elim (one.0 / scale % 2)
++        as (λ bit.
++          HasRoom (y ∷ room) (
++            elim bit as (λ _. Items X) [
++              | zero ↦ one ∷ with_0 scale rest
++              | suc _ ↦ with_0 scale rest
++            ])) [ zero ↦ later | suc _ ↦ more_room y room (with_0 scale rest) later ]
++
++  room_for_1 {κ} : {Y : Type κ} (scale : ℕ) (room : List Y) (items : Items X)
++      → HasRoom room items
++      → HasRoom room (with_1 scale items)
++  room_for_1 _ _ [] _ = tt
++  room_for_1 _ [] (_ ∷ _) never = absurd never
++  room_for_1 scale (y ∷ room) (one ∷ rest) has =
++      let later = room_for_1 scale room rest has in
++      elim (one.0 / scale % 2)
++        as (λ bit.
++          HasRoom (y ∷ room) (
++            elim bit as (λ _. Items X) [
++              | zero ↦ with_1 scale rest
++              | suc _ ↦ one ∷ with_1 scale rest
++            ])) [ zero ↦ more_room y room (with_1 scale rest) later | suc _ ↦ later ]
++
++  found_in_0 : (key scale : ℕ)
++      → key / scale % 2 ≡ 0
++      → (items : Items X) → item_in (with_0 scale items) key ≡ item_in items key
++  found_in_0 _ _ _ [] = refl
++  found_in_0 key scale even (one ∷ rest) =
++      let later = found_in_0 key scale even rest in
++      (elim (one.0 / scale % 2)
++          as (λ bit.
++            one.0 / scale % 2 ≡ bit
++            → item_in
++                (elim bit as (λ _. Items X) [
++                  | zero ↦ one ∷ with_0 scale rest
++                  | suc _ ↦ with_0 scale rest
++                ])
++                key
++              ≡ unless (eqb one.0 key) one.1 (item_in rest key)) [
++                | zero ↦ λ _ i. unless (eqb one.0 key) one.1 (later i)
++                | suc n ↦ λ odd.
++                    let differs : eqb one.0 key ≡ false = grind only (even, odd) in
++                    later ∙ λ i. unless (sym differs i) one.1 (item_in rest key)
++              ])
++        refl
++
++  found_in_1 : (key scale n : ℕ)
++      → key / scale % 2 ≡ suc n
++      → (items : Items X) → item_in (with_1 scale items) key ≡ item_in items key
++  found_in_1 _ _ _ _ [] = refl
++  found_in_1 key scale n odd (one ∷ rest) =
++      let later = found_in_1 key scale n odd rest in
++      (elim (one.0 / scale % 2)
++          as (λ bit.
++            one.0 / scale % 2 ≡ bit
++            → item_in
++                (elim bit as (λ _. Items X) [
++                  | zero ↦ with_1 scale rest
++                  | suc _ ↦ one ∷ with_1 scale rest
++                ])
++                key
++              ≡ unless (eqb one.0 key) one.1 (item_in rest key)) [
++                | zero ↦ λ even.
++                    let differs : eqb one.0 key ≡ false = grind only (even, odd) in
++                    later ∙ λ i. unless (sym differs i) one.1 (item_in rest key)
++                | suc _ ↦ λ _ i. unless (eqb one.0 key) one.1 (later i)
++              ])
++        refl
++
++  find_below {κ} : {Y : Type κ} (key scale : ℕ) (room : List Y) (items : Items X)
++      → HasRoom room items
++      → find_along key (in_turn room scale items) (key / scale) ≡ item_in items key
++  find_below _ _ [] [] _ = refl
++  find_below _ _ (_ ∷ _) [] _ = refl
++  find_below _ _ [] (_ ∷ _) never = absurd never
++  find_below key scale (_ ∷ room) (one ∷ rest) has =
++      let even = in_turn room (scale * 2) (with_0 scale rest) in
++      let odd = in_turn room (scale * 2) (with_1 scale rest) in
++      let next = div-div-eq-div-mul key scale 2 in
++      let below : key / scale % 2 ≡ key / scale % 2
++          → by_bit (key / scale % 2) (find_along key even (key / scale / 2))
++              (find_along key odd (key / scale / 2))
++            ≡ item_in rest key =
++        elim (key / scale % 2)
++          as (λ bit.
++            key / scale % 2 ≡ bit
++            → by_bit bit (find_along key even (key / scale / 2))
++                (find_along key odd (key / scale / 2))
++              ≡ item_in rest key) [
++                | zero ↦ λ is_0.
++                    ap (find_along key even) next
++                    ∙ find_below key (scale * 2) room (with_0 scale rest)
++                        (room_for_0 scale room rest has)
++                    ∙ found_in_0 key scale is_0 rest
++                | suc n ↦ λ is_1.
++                    ap (find_along key odd) next
++                    ∙ find_below key (scale * 2) room (with_1 scale rest)
++                        (room_for_1 scale room rest has)
++                    ∙ found_in_1 key scale n is_1 rest
++              ] in
++      λ i. unless (eqb one.0 key) one.1 (below refl i)
++
++  has_room : (items : Items X) → HasRoom items items
++  has_room [] = tt
++  has_room (_ ∷ rest) = has_room rest
++
++  abbrev pub in_order : Items X → Index X
++  in_order items = in_turn items 1 items
++
++  pub find-in_order : (items : Items X) (key : ℕ) → find (in_order items) key ≡ item_in items key
++  find-in_order items key =
++      ap (find_along key (in_order items)) (sym (div-one key))
++      ∙ find_below key 1 items items (has_room items)
+diff --git a/rattle/logic/typing/src/Givens.antt b/rattle/logic/typing/src/Givens.antt
+--- a/rattle/logic/typing/src/Givens.antt
++++ b/rattle/logic/typing/src/Givens.antt
+@@ -1,6 +1,7 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
+--- Changed by the Rattled project: a recursion's size is read at the build's own declarations.
++-- Changed by the Rattled project: a recursion's size is read at the build's own declarations. A use is
++-- found without reading those that come later.
+ 
+ -- What a function's goal gives its body, and how the body reaches a callee from that.
+ mod Givens {𝓁} where
+@@ -47,7 +48,8 @@ from RattleSpecs.Tables use AreCovered, PartIs
+ from RattleSpecs.Weakening {𝓁} use ClaimsLess
+ from RattleStatements.Any {𝓁} use plain_by
+ from RattleStatements.Goal {𝓁} use AreMet, Budget, IsMet, MayRoam, at_height, own_floor
+-from RattleStatements.Linking.Finding {𝓁} use IfFound, found_use, use_with, were_found
++from RattleStatements.Linking.Finding {𝓁} use
++    IfFound, as_indexed, find_first, found_use, use_with, were_found
+ from RattleStatements.Proofs.Callable {𝓁} use total_when
+ from RattleStatements.Proofs.Calls {𝓁} use
+     IsCallable, all_met_above, all_met_for_less, by_impl as met_by_impl, called, called_again,
+@@ -64,7 +66,7 @@ from native.Bool use eqb, ltb
+ from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+ from std.List use List, [], map, ◌++◌, ◌∷◌
+ from std.Option use Option, none, some
+-from std.Path use refl, subst, ◌≡◌
++from std.Path use ap, refl, subst, sym, ◌≡◌
+ 
+ -- A function may offer a second contract.
+ abbrev pub at_index : (index : ℕ) → Use → Use
+@@ -82,6 +84,13 @@ after_depth [] = []
+ after_depth (type_depth _ ∷ rest) = rest
+ after_depth (_ ∷ rest) = after_depth rest
+ 
++-- Whether there is a local use up to the depth. Most functions have none, and then no local key finds one.
++abbrev pub has_local : List Use → Bool
++has_local [] = false
++has_local (type_depth _ ∷ _) = false
++has_local (locally _ _ ∷ _) = true
++has_local (_ ∷ rest) = has_local rest
++
+ abbrev pub may_be_of_static : ℕ × ℕ → Bool
+ may_be_of_static key = (eqb key.0 1 || eqb key.0 5) && ltb key.1 (2 ^ 192)
+ 
+@@ -92,7 +101,15 @@ or_later none false _ _ = none
+ 
+ abbrev pub find_use : ℕ × ℕ → List Use → Option Use
+ find_use key uses =
+-    or_later (use_with key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses
++    or_later (find_first key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses
++
++-- It gives what an index of all those uses gives, also where two of them have one key.
++pub as_by_index : (key : ℕ × ℕ) (uses : List Use)
++    → find_use key uses
++      ≡ or_later (use_with key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses
++as_by_index key uses =
++    ap (λ early. or_later early (may_be_of_static key) key uses)
++      (as_indexed key.0 key.1 (up_to_depth uses))
+ 
+ mod _ {κ} (P : Use → Type κ) where
+   hold_up_to_depth : (uses : List Use) → Every P uses → Every P (up_to_depth uses)
+@@ -116,8 +133,9 @@ mod _ {κ} (P : Use → Type κ) where
+ 
+   pub found_by_key : (key : ℕ × ℕ) (uses : List Use) → Every P uses → IfFound P (find_use key uses)
+   found_by_key key uses each =
+-      found_later (use_with key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses each
+-        (found_use P key.0 key.1 (up_to_depth uses) (hold_up_to_depth uses each))
++      subst (IfFound P) (sym (as_by_index key uses))
++        (found_later (use_with key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses each
++          (found_use P key.0 key.1 (up_to_depth uses) (hold_up_to_depth uses each)))
+ 
+ -- The uses from the first that has this key.
+ abbrev pub from_key : ℕ × ℕ → List Use → List Use
+@@ -139,8 +157,62 @@ abbrev pub or_by_key : Option Use → ℕ × ℕ → List Use → Option Use
+ or_by_key (some (locally _ it)) _ _ = some it
+ or_by_key _ key uses = find_use key uses
+ 
++abbrev pub local_first : (kind key id : ℕ) → List Use → Option Use
++local_first kind key id uses = or_by_key (find_use (kind, local_key key) uses) (kind, id) uses
++
+ abbrev pub find_at : (kind key id : ℕ) → List Use → Option Use
+-find_at kind key id uses = or_by_key (find_use (kind, local_key key) uses) (kind, id) uses
++find_at kind key id uses =
++    cond (has_local uses) (local_first kind key id uses) (find_use (kind, id) uses)
++
++abbrev IsGlobal : Use → Type 0
++IsGlobal (locally _ _) = ⊥
++IsGlobal _ = Unit
++
++are_global : (uses : List Use) → has_local uses ≡ false → Every IsGlobal (up_to_depth uses)
++are_global [] _ = tt
++are_global (type_depth _ ∷ _) _ = (tt, tt)
++are_global (locally _ _ ∷ _) never = cc only never
++are_global (_ ∷ rest) none_is = (tt, are_global rest none_is)
++
++early_only {κ} : (P : Use → Type κ) (early : Option Use) (is_tried : Bool) (key : ℕ × ℕ) (uses : List Use)
++    → is_tried ≡ false
++    → IfFound P early
++    → IfFound P (or_later early is_tried key uses)
++early_only _ (some _) _ _ _ _ it = it
++early_only _ none false _ _ _ _ = tt
++early_only _ none true _ _ never _ = cc only never
++
++-- A local key finds no other use either, unless two uses have one key.
++finds_global : (kind key : ℕ) (uses : List Use)
++    → has_local uses ≡ false
++    → IfFound IsGlobal (find_use (kind, local_key key) uses)
++finds_global kind key uses none_is =
++    let not_static : may_be_of_static (kind, local_key key) ≡ false = grind in
++    early_only IsGlobal (find_first kind (local_key key) (up_to_depth uses))
++      (may_be_of_static (kind, local_key key)) (kind, local_key key) uses not_static
++      (subst (IfFound IsGlobal) (sym (as_indexed kind (local_key key) (up_to_depth uses)))
++        (found_use IsGlobal kind (local_key key) (up_to_depth uses) (are_global uses none_is)))
++
++by_id : (early : Option Use) (key : ℕ × ℕ) (uses : List Use)
++    → IfFound IsGlobal early
++    → find_use key uses ≡ or_by_key early key uses
++by_id none _ _ _ = refl
++by_id (some (locally _ _)) _ _ never = absurd never
++by_id (some _) _ _ _ = refl
++
++-- The same as the look-up by a local key and then by the id, also where two uses have one key.
++pub as_local_first : (kind key id : ℕ) (uses : List Use)
++    → find_at kind key id uses ≡ local_first kind key id uses
++as_local_first kind key id uses = go (has_local uses) refl
++  where
++    go : (b : Bool)
++        → has_local uses ≡ b
++        → cond b (local_first kind key id uses) (find_use (kind, id) uses)
++          ≡ local_first kind key id uses
++    go true _ = refl
++    go false none_is =
++        by_id (find_use (kind, local_key key) uses) (kind, id) uses
++          (finds_global kind key uses none_is)
+ 
+ -- Its id in MIR, if it is a struct, an enum or a future.
+ abbrev pub declared_as : (id : ℕ) → Concrete → ℕ
+@@ -239,7 +311,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+         → Found (find_at kind key id uses)
+     at_holds kind key id uses hold =
+         let local : ℕ × ℕ = (kind, local_key key) in
+-        either_holds (find_use local uses) (kind, id) uses hold (found_holds local uses hold)
++        subst Found (sym (as_local_first kind key id uses))
++          (either_holds (find_use local uses) (kind, id) uses hold (found_holds local uses hold))
+ 
+     about_holds : (kind : ℕ) (T : Name) (uses : List Use)
+         → UsesHold G callees uses
