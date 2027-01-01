@@ -588,6 +588,21 @@ class Scripts(unittest.TestCase):
         )
         self.assertEqual(len(builds), 15)
 
+    def test_what_a_part_and_the_mac_s_library_measure_is_kept(self):
+        """Else the report of what cost the most leaves it out without a word. A step that fails keeps it too."""
+        text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        text = re.sub(r"\$\{\{ matrix\.part \}\}", "$PART", text)
+        for job, count in (("test", 5), ("macos-std", 3)):
+            [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S)", text)
+            steps = steps.split("\n      - ")
+            names = [(at, name) for at, step in enumerate(steps) for name in re.findall(r'tools/ci/measure\.py "?([\w$-]+)', step)]
+            self.assertEqual(len(names), count)
+            for at, name in names:
+                kept = [step for step in steps[at + 1 :] if "actions/upload-artifact@" in step]
+                kept = [step for step in kept if {f"costs-{name}.json.gz", "costs-*.json.gz"} & {*step.split()}]
+                self.assertEqual(len(kept), 1, name)
+                self.assertRegex(kept[0], r"\n        if: (always\(\)|\$\{\{ .*!cancelled\(\).* \}\})\n", name)
+
     def test_a_machine_without_systemd_says_so_and_starts_nothing(self):
         """As on a Mac. It would have no limit, and nobody would notice."""
         with (

@@ -128,14 +128,17 @@ class ReportTest(unittest.TestCase):
         self.keep("part-11/proofs-11.json.gz", {"kinds": {"RattleTheorem": [1, 25]}, "steps": {}, "tests": {}})
         self.keep("first/costs-part-first.json.gz", book(name="part-first", steps=late, looks=looks))
         self.keep("part-1/costs-part-1.json.gz", book(name="part-1", began=3000, programs={"a": [1, 30]}))
+        self.keep("costs-twins/costs-twins.json.gz", book(name="twins", began=4000, steps={"a.verdict": [1, 7, "RattleVerdict"]}))
         kept, _ = self.report()
-        self.assertEqual({it["what"]: (it["seconds"], it["made"]) for it in kept["items"]}["a.theorem"], (50, 2))
+        made = {it["what"]: (it["seconds"], it["made"], it["jobs"]) for it in kept["items"]}
+        self.assertEqual(made["a.theorem"], (50, 2, ["test (1)", "test (11)"]))
+        self.assertEqual(made["a.verdict"], (7, 1, ["test (1)"]))
         self.assertEqual(kept["bazel"], {"RattleTheorem": [25, 25]})
-        self.assertEqual([(row["job"], row["room"]) for row in kept["jobs"]], [("test (1)", 1.6), ("test (11)", 1.6)])
+        self.assertEqual([(row["job"], row["room"]) for row in kept["jobs"]], [("test (1)", 2.4), ("test (11)", 1.6)])
         # Of the 10 s that nobody used between the 4th and the 12th second, a step waited for 3 of 8.
         self.assertEqual(kept["jobs"][1]["waiting"], round(10 * 3 / 8 / 60, 1))
-        no_profile = "first: no profile says when a step of part-first waited, so that counts as idle otherwise"
-        self.assertEqual(kept["problems"], [no_profile])
+        said = "{}: no profile says when a step of {} waited, so that counts as idle otherwise"
+        self.assertEqual(kept["problems"], [said.format("costs-twins", "twins"), said.format("first", "part-first")])
 
     def test_the_longest_step_outside(self):
         """GitHub gives whole seconds, so a ledger can seem to begin in the step before its own."""

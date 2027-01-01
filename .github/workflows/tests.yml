@@ -661,6 +661,7 @@ jobs:
             proofs-${{ matrix.part }}.json.gz
             costs-prove-${{ matrix.part }}.json.gz
             costs-part-${{ matrix.part }}.json.gz
+            costs-compared-${{ matrix.part }}.json.gz
             times-prove-${{ matrix.part }}.log.gz
             times-part-${{ matrix.part }}.log.gz
             variants-${{ matrix.part }}.log
@@ -681,6 +682,16 @@ jobs:
       - name: Compare shared verdict steps with separate ones
         if: ${{ inputs.machine }}
         run: tools/ci/measure.py twins tools/ci/twins.py all
+
+      - name: Keep what that comparison cost
+        if: ${{ !cancelled() && inputs.machine }}
+        continue-on-error: true # it is only for the report of what cost the most
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-twins
+          path: costs-twins.json.gz
+          overwrite: true
+          if-no-files-found: ignore
 
   # Up to the empty line, tools/ci/antt-gate compares this job with main's.
   antt:
