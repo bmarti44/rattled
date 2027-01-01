@@ -36,7 +36,12 @@ for crate in $listed; do
       echo "error: the $step of $crate left no module files in $bin, so no kernel can check it again. Build it without --define module_files=needed" >&2
       exit 1
     }
-    [ -n "$(find -L "$own.$step.cache" -name '*.oantt' -print -quit)" ] || {
+    # antt-core reads only the files right in it and in its `long`.
+    found=$(cd "$own.$step.cache" && find -L . -maxdepth 2 -type f -name '*.oantt' \( -path './long/*' -o ! -path './*/*' \) -print -quit) || {
+      echo "error: the cache of the $step of $crate in $bin can't be read" >&2
+      exit 1
+    }
+    [ -n "$found" ] || {
       echo "error: the $step of $crate has no checked modules in $bin, so nothing shows that it was proved. Build it with --define checked=off" >&2
       exit 1
     }
