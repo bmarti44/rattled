@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: `keep` for trials, `share` for test jobs that compare with fresh proofs, and `run` for
 # jobs that hand each other the steps they made in the same run. In jobs that compare, each proof step leaves a receipt.
-# One of two jobs that make the same theorem can leave out the files of its modules.
+# One of two jobs that make the same theorem can leave out the files of its modules. The test parts can also
+# take the base logic and contracts up to std before they start making theorems.
 
 """Takes the logic's and the library's proof results from a release, in place of checking them.
 
@@ -18,7 +19,8 @@ library as well. Their inputs and records stay separate.
 With `run` the contracts, typing and theorem steps of every crate take what another job of the same run made
 (../../tools/ci/shares.py). Each step has a folder of its own in build/run-steps, and only the files in it are inputs. So
 steps that this job made itself stay as they are when those of other jobs arrive. With `--define shared=//A:B,//C:D` too,
-only the steps of these crates do. All others run as with `off`, which saves reading every input once more for the key.
+only the steps of these crates, the base logic and the contracts up to std do. All others run as with `off`, which saves
+reading every input once more for the key.
 With `--define unfiled=//A:B,//C:D` besides, the theorem steps of these leave no files of the modules that antt checked. Another
 job of the run has to make them with these files, so the key doesn't tell, but the receipt does (checked.sh).
 With `--define begun=FOLDER`, an absolute path, each proof step leaves a receipt there when it begins, ends or takes its
@@ -63,6 +65,12 @@ def _has_key(ctx, mode, extension):
         ctx.label.repo_name == Label("//:checked").repo_name and
         ctx.label.package.startswith("compiler/")
     )
+    # Only the x86 test parts set shared. Three of the dependencies of std have no theorem in the table.
+    if mode == "run" and "shared" in ctx.var:
+        if extension == None and ctx.label == Label("//bazel:checked_logic"):
+            return True
+        if extension == "contracts" and ctx.label.name in ["os", "access", "global"] and _is_released(ctx.label):
+            return True
     if mode in ["targets", "run"]:
         if extension not in ["contracts", "typing", "theorem"] or ctx.label.repo_name != Label("//:checked").repo_name:
             return False
