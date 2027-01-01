@@ -642,11 +642,13 @@ grep -q println hello.rt || failed=1
 rattle-run --output -named hello.rt
 runs 0 hello "" ./-named
 # From another file system, `mv` would copy it, and if that is killed, half of it stays. On Linux put TMPDIR on
-# another file system. A Mac has no /dev/shm, so also check directly where the last move starts.
+# another file system. A Mac has no /dev/shm, so also check directly where the program gets its last name.
 mkdir moves
-cat > moves/mv << 'END'
+cat > moves/link << 'END'
 #!/bin/bash
 from=${@: -2:1} to=${@: -1}
+to=${to#./}
+echo "$to" >> named
 if [ "$to" = moved ]; then
   [ "$(dirname "$from")/.." -ef . ] || { echo "it wasn't made beside its destination"; exit 1; }
   # A session must also stay away from the output while the build of a proved program is about to publish it.
@@ -665,14 +667,15 @@ fi
 if [ "$(uname -s)" = Linux ]; then
   [ "$(stat -c %d -- "$from")" = "$(stat -c %d -- "$(dirname -- "$to")")" ] || { echo "it is copied"; exit 1; }
 fi
-exec /bin/mv "$@"
+PATH=${PATH#*:} exec link "$@"
 END
-chmod +x moves/mv
+chmod +x moves/link
 if [ "$(uname -s)" = Darwin ]; then other=$(mktemp -d); else other=$(mktemp -d -p /dev/shm); fi
 trap 'rm -rf "${other:?}"' EXIT
 if [ "$(uname -s)" = Linux ] && [ "$(stat -c %d "$other")" = "$(stat -c %d .)" ]; then fails "there is only one file system"; fi
 if ! TMPDIR=$other PATH=$PWD/moves:$PATH rattle-run --output moved hello.rt > out 2> err; then fails "--output, from elsewhere"; fi
 if ! PATH=$PWD/moves:$PATH rattle-run --unproved --output moved.7.partial hello.rt > out 2> err; then fails "--output, a numbered name"; fi
+[ "$(cat named)" = $'moved\nmoved.7.partial' ] || fails "the programs got their names in another way"
 runs 0 hello "" ./moved.7.partial
 runs 0 hello "" ./moved
 if compgen -G ".rattle-run.*"; then fails "its folder is still there"; fi
