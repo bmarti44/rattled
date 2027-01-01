@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import tempfile
+import tracemalloc
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -105,6 +106,27 @@ class Learn(unittest.TestCase):
         for _ in range(3):
             self.claude(FAILURE, folder=self.home / "clone-old")
         self.assertIn("0 tasks read", self.run_it())
+
+    def test_a_log_of_codex_is_read_only_while_it_says_that_it_is_about_this_repository(self):
+        self.claude(FAILURE)
+        self.codex(FAILURE)
+        log = self.home / ".codex/sessions/2027/01/01/rollout.jsonl"
+        ours, *steps = log.read_text().splitlines()
+        other = json.dumps({"type": "session_meta", "payload": {"cwd": str(self.home / "other")}})
+        for before, read in (([ours], 2), ([ours, other], 1), (['{"cut off', "{}", ours], 1), (["{}", ours], 1)):
+            log.write_text("\n".join([*before, *steps]))
+            self.assertIn(f"{read} tasks read", self.run_it(), before)
+
+    def test_logs_larger_than_the_memory(self):
+        """Neither one long log nor many of them are ever in memory as a whole."""
+        for _ in range(20):
+            self.claude(f"{FAILURE}\n" + "x" * 1_000_000)
+        log = self.home / ".claude/projects/p/1.jsonl"
+        log.write_text("\n".join([log.read_text().partition('\n{"cut')[0]] * 10))
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        self.assertIn("20 of 20 tasks: Error: no such option --fast", self.run_it())
+        self.assertLess(tracemalloc.get_traced_memory()[1], 12_000_000)
 
     def test_off_unless_switched_on(self):
         (self.root / ".agent/learn-here").unlink()
