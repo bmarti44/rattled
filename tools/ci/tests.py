@@ -488,17 +488,18 @@ def planned(parts, *options):
     print(f"{len(labels)} targets, and {sum(map(len, found))} results to come from {parts} parts")
 
 
+def unique(pairs):
+    """For JSON whose names say what was made or has to be there. Python would take the last of two with one name."""
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("repeated name in a list or results")
+    return values
+
+
 def counted(folder, listed):
     """Whether each part has a result of every target that the list gives it, and of no other. A part's own list may be wrong, and
     its results only say that it kept to that. Nor do they say how many parts there are. Whether the results are good is for the
     parts to say, and for `rest`."""
-
-    def unique(pairs):
-        values = dict(pairs)
-        if len(values) != len(pairs):
-            raise ValueError("repeated name in the list or results")
-        return values
-
     plan = json.loads(Path(listed).read_text(encoding="utf-8"), object_pairs_hook=unique)
     parts = dict(enumerate(plan["parts"], 1))
     targets = set(plan["targets"])

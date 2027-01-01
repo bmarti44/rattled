@@ -231,7 +231,7 @@ def pack(who, wanted, folder=GIVEN):
 
 def listed(text):
     """The steps that a part gives, each with its key, SHA-256 and size."""
-    given = json.loads(text)
+    given = json.loads(text, object_pairs_hook=tests.unique)
     if not isinstance(given, dict):
         raise ValueError("expected steps by name")
     for step, item in given.items():
