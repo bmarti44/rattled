@@ -643,7 +643,17 @@ for it in release/rattle-run release/build/rattle release/build/release/new rele
   refuses "choose an output outside the installed compiler and library" rattle-run --output "$it" hello.rt
   refuses "choose an output outside the installed compiler and library" timeout 60 rattle-run --unproved --watch --output "$it" hello.rt
 done
-rm installed
+# If nothing can tell where the output lies, it may well be there.
+mkdir lost
+cat > lost/realpath << END
+#!/bin/bash
+[ "\${!#}" != installed ] || { echo "realpath: no answer" >&2; exit 1; }
+exec $(printf %q "$(command -v realpath)") "\$@"
+END
+chmod +x lost/realpath
+refuses "realpath: no answer" env PATH="$PWD/lost:$PATH" rattle-run --unproved --output installed/new hello.rt
+if [ -e installed/new ]; then fails "installed/new: it wrote into the library"; fi
+rm -r lost installed
 echo earlier > previous
 ln release/rattle-run previous.partial
 refuses "choose an output outside the installed compiler and library" timeout 60 rattle-run --unproved --watch --output previous hello.rt

@@ -349,6 +349,40 @@ END
 chmod +x full/cp
 PATH=$PWD/full:$PATH unchanged 'a full disk: no file can be copied' no
 
+# A tool that fails has given no answer, and its silence must not pass for one. These fail where $FAILS has their folder and words.
+mkdir fails
+cat > fails/find << 'END'
+#!/bin/bash
+# shellcheck disable=SC2053 # a pattern
+[[ "$PWD: ${0##*/} $*" != $FAILS ]] || exit 2
+PATH=${PATH#*:}
+exec "${0##*/}" "$@"
+END
+chmod +x fails/find
+for it in grep realpath sha256sum; do cp fails/find fails/$it; done
+# shellcheck disable=SC2016 # the wrapper expands it
+AFTER='mkdir "$files/run-0"' FAILS='*: find * -name run-*' PATH=$PWD/fails:$PATH \
+  unchanged 'antt needed a second attempt, and nothing can tell' yes
+: > "$state/sum"
+FAILS='*.theorem.cache: sha256sum*' PATH=$PWD/fails:$PATH one 'the sum is gone, and none can be made' no
+echo '== nothing can tell whether a program of one file names others'
+printf 'pub fn one() -> u8 { 1 }\n' > programs/parts.rt
+printf 'mod parts;\nfn main() -> u8 { parts::one() }\n' > programs/several.rt
+for _ in 1 2; do FAILS='*: grep -qwE *' PATH=$PWD/fails:$PATH program=programs/several.rt run kept; done
+[ "$(< kept.status) $(< kept.took)" = '0 no' ] || { wrong 'it should pass, and keep nothing'; cat kept.said; }
+echo '== nothing can tell where the program lies'
+rm -f words
+FAILS='*: realpath -- programs/low' PATH=$PWD/fails:$PATH WORDS=$PWD/words run kept
+[ "$(< kept.status)" != 0 ] && [ ! -e words ] || wrong 'it went on without the name of the program'
+echo '== a folder of its texts is closed'
+mkdir programs/low/proofs/Closed
+echo 'this is no proof' > programs/low/proofs/Closed/One.antt
+chmod 000 programs/low/proofs/Closed
+run kept
+[ "$(< kept.status)" != 0 ] && [ ! -e kept ] || { wrong 'it was proved without one of its texts'; cat kept.said; }
+chmod 700 programs/low/proofs/Closed
+again
+
 # What isn't its own stays, however old: old_things FOLDER, all_there FOLDER.
 name=$(printf 'a%.0s' {1..64})
 old_things() {
@@ -447,7 +481,7 @@ for damage in 'printf x >> "$file"' ': > "$file"' 'rm "$file"' 'cp "$file" "$fil
   one 'and after it' yes
 done
 printf x >> "$file"
-without '[ "$(cd "$2" && sum_of .)" = "$(< state/sum)" ]' true
+without '[ "$sum" = "$(< state/sum)" ]' true
 script=release/lax run kept
 [ "$(< kept.took)" = yes ] || wrong 'without the comparison of the sums, damage should pass for a kept file'
 rm -rf "${state:?}"
@@ -733,7 +767,7 @@ two
 [ "$(find "$kept" -mindepth 2 -maxdepth 2 -name state | wc -l)" = 2 ] || wrong 'two programs should have two keys'
 two
 [ "$(uniq two)" = 'took files: yes, made: 0' ] || wrong 'each should take all of its own files'
-without '"$(realpath -- "$program")" "${only' '"${only'
+without '"$program_path" "${only' '"${only'
 rm -rf "${kept:?}"
 script=release/lax two
 [ "$(find "$kept" -mindepth 2 -maxdepth 2 -name state | wc -l)" = 1 ] || wrong 'without the path of the program both should have one key'

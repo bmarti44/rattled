@@ -193,10 +193,13 @@ keep_installation() {
     echo "error: choose an output outside the installed compiler and library" >&2
     exit 2
   done
-  if [ -d "$parent" ] && [ -d "$build/release" ] && library_path=$(realpath -- "$build/release") &&
-    destination=$(realpath -- "$parent") && [[ $destination/ == "$library_path/"* ]]; then
-    echo "error: choose an output outside the installed compiler and library" >&2
-    exit 2
+  if [ -d "$parent" ] && [ -d "$build/release" ]; then
+    library_path=$(realpath -- "$build/release")
+    destination=$(realpath -- "$parent")
+    if [[ $destination/ == "$library_path/"* ]]; then
+      echo "error: choose an output outside the installed compiler and library" >&2
+      exit 2
+    fi
   fi
 }
 
@@ -377,7 +380,8 @@ if [[ -z $rattle || ! -f $rattle ]]; then
 fi
 # A build can change either link while this runs. So each step goes by the same paths.
 release=$(realpath -- "$build/release")
-name=$(basename -- "$(realpath -- "$program")")
+program_path=$(realpath -- "$program")
+name=$(basename -- "$program_path")
 name=${name%.r[ts]}
 name=${name//-/_}
 if [ ${#of_program[@]} = 0 ]; then of_program=("$name=$root,core,std"); else name=${of_program[${#of_program[@]} - 1]%%=*}; fi
@@ -421,7 +425,7 @@ enter() {
 
 # take_kept FOLDER TO: copies the files that keep_proofs left in the folder. If one isn't as it was, there is no TO.
 take_kept() (
-  enter "$1" && [ -d state/files ] && cp -R state/files "$2" && [ "$(cd "$2" && sum_of .)" = "$(< state/sum)" ] ||
+  enter "$1" && [ -d state/files ] && cp -R state/files "$2" && sum=$(cd "$2" && sum_of .) && [ "$sum" = "$(< state/sum)" ] ||
     { rm -rf -- "${2:?}"; false; }
 ) 2> /dev/null
 
@@ -430,7 +434,7 @@ take_kept() (
 # weeks, if it has the name and the mark of one that enter made. Nothing else beside this one is ours to delete.
 keep_proofs() (
   # After a second attempt, AnTT's files are of two sets of libraries (AnTT-C106).
-  [ -z "$(find "$2" -maxdepth 1 -name 'run-*')" ] && enter "$1" || exit
+  runs=$(find "$2" -maxdepth 1 -name 'run-*') && [ -z "$runs" ] && enter "$1" || exit
   find . -mindepth 1 -maxdepth 1 \( -name lock -o -name 'new.*' \) -mmin +600 -exec rm -rf {} +
   find .. -mindepth 1 -maxdepth 1 -type d -name "$(printf '[0-9a-f]%.0s' {1..64})" ! -name "${PWD##*/}" -mtime +14 \
     -exec test -f {}/made-by-rattle-run \; -exec rm -rf {} +
@@ -499,13 +503,15 @@ else
     done
   }
 
-  # The Bazel rules give the steps the same names (antt_name in bazel/proofs.bzl).
+  # The Bazel rules give the steps the same names (antt_name in bazel/proofs.bzl). If a list can't be made, nothing is proved.
   files=()
   if [ -d "$program" ]; then
-    while IFS= read -rd '' file; do files+=(--spec "${file#"$program/specs/"}=$file"); done < <(sources "$program/specs")
-    while IFS= read -rd '' file; do files+=(--spec "../${file#"$program/"}=$file"); done \
-      < <(sources "$program/lemmas" "$program/proofs/Impls.antt" "$program/proofs/Impls")
-    while IFS= read -rd '' file; do files+=(--antt "${file#"$program/proofs/"}=$file"); done < <(sources "$program/proofs")
+    sources "$program/specs" > "$work/.sources"
+    while IFS= read -rd '' file; do files+=(--spec "${file#"$program/specs/"}=$file"); done < "$work/.sources"
+    sources "$program/lemmas" "$program/proofs/Impls.antt" "$program/proofs/Impls" > "$work/.sources"
+    while IFS= read -rd '' file; do files+=(--spec "../${file#"$program/"}=$file"); done < "$work/.sources"
+    sources "$program/proofs" > "$work/.sources"
+    while IFS= read -rd '' file; do files+=(--antt "${file#"$program/proofs/"}=$file"); done < "$work/.sources"
   fi
 
   steps=(--threads "$(nproc 2> /dev/null || getconf _NPROCESSORS_ONLN)" --logic-hashes "$release/logic.hashes" --checked-logic "$release/logic.checked")
@@ -520,7 +526,11 @@ else
 
   # The files of a program that is one file and names others are not known here, so nothing is kept of one with such a word.
   sources=("$program")
-  [ -d "$program" ] || ! LC_ALL=C grep -qwE 'mod|include_str|include_bytes' "$root" || keeps=
+  if [ ! -d "$program" ]; then
+    status=0
+    LC_ALL=C grep -qwE 'mod|include_str|include_bytes' "$root" || status=$?
+    [ $status = 1 ] || keeps= # only this status says that it has none
+  fi
   [ ! -d "$program" ] || sources=("$program"/src)
   for it in specs proofs lemmas; do [ ! -d "$program/$it" ] || sources+=("$program/$it"); done
   folder=${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}
@@ -537,7 +547,7 @@ else
   }
   if [ -n "$keeps" ]; then
     before=$(sum_of "${sources[@]}") && key=$({
-      printf '%s\n' "$(realpath -- "$program")" "${only[*]:---keeps-proofs}" "${steps[@]}" "$tools_before"
+      printf '%s\n' "$program_path" "${only[*]:---keeps-proofs}" "${steps[@]}" "$tools_before"
       ulimit -a
     } | "${hash[@]}" | cut -d ' ' -f 1) || keeps=
   fi
