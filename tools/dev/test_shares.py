@@ -706,7 +706,9 @@ class Report(Case):
         self.record()
         self.assertEqual([*self.report("failure")[0]], [STEP])
         forget(self.rattle)
-        self.report(fault="the receipt of .* isn't what it was before the tests")
+        said = "\n".join(self.report(fault=".")[1]["errors"])
+        self.assertIn(f"the receipt of {STEP} isn't what it was before the tests", said)
+        self.assertIn(f"{STEP} has a record that no receipt speaks of", said)
 
     def write(self, name, data=b"proof", folder="library/access", receipt=True):
         """A file of a step without a key, in the folder of its own package."""
