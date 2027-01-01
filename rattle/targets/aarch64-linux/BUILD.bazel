@@ -12,6 +12,7 @@ load("//bazel:antt.bzl", "antt_library")
 # `flat` has files of its own too, but its proof needs what an optimizing build ensures of a whole process, and ARM64 has
 # no such statement. The same goes for `specializing`, `objects`, `beside`, `assembled`, `backend` and `rattle`: they rest
 # on `flat` or on that.
+# `libraries_test` proves nothing. It fails if the compiler for this target isn't built with all of the logic's libraries.
 test_suite(
     name = "proofs",
     tests = [
@@ -35,6 +36,7 @@ test_suite(
         "//compiler/backend/runtime:runtime_test",
         "//compiler/backend/x86/assembler:assembler_test",
         "//compiler/cli/plain:plain_executable_test",
+        "//compiler/proving/logic-hashes/tests:libraries_test",
         "//compiler/proving/prover:prover_test",
         "//compiler/syntax/expand:expansion_test",
         "//targets/aarch64-linux/answers:linux_answers_test",

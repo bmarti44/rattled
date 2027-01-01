@@ -7,6 +7,7 @@ load("//bazel:antt.bzl", "antt_library")
 # proves them once more with `--define=target=aarch64-macos`, together with the crates of ARM64 and of macOS that a
 # run for x86-64 can't prove. That run has these too, with its own files. The test of the crate `program` proves every
 # crate below the theorem besides, so one that is only there needn't be named here.
+# `libraries_test` proves nothing. It fails if the compiler for this target isn't built with all of the logic's libraries.
 test_suite(
     name = "proofs",
     tests = [
@@ -28,6 +29,7 @@ test_suite(
         "//compiler/cli/sparse:sparse_file_test",
         "//compiler/cli:cli_test",
         "//compiler/interpreter:interpreter_test",
+        "//compiler/proving/logic-hashes/tests:libraries_test",
         "//compiler/proving/prover:prover_test",
         "//compiler/syntax/expand:expansion_test",
     ],
