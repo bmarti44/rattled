@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: compute the number only for a failed test.
 
 -- A rule's condition. The checker runs it, and a proof reads it as a type.
 
@@ -27,13 +28,17 @@ passes (t & u) = passes t && passes u
 passes (at_number _ t) = passes t
 
 -- The number of the first part that fails.
-abbrev pub refusal : (number : ℕ) → Test → Option ℕ
-refusal number (t & u) = elim (refusal number t) [
-  | none ↦ refusal number u
+abbrev pub first_failure : (number : ℕ) → Test → Option ℕ
+first_failure number (t & u) = elim (first_failure number t) [
+  | none ↦ first_failure number u
   | some found ↦ some found
 ]
-refusal _ (at_number number t) = refusal number t
-refusal number t = cond (passes t) none (some number)
+first_failure _ (at_number number t) = first_failure number t
+first_failure number t = cond (passes t) none (some number)
+
+-- Proofs.Tests.same_refusal also covers the particular number of a refusal.
+abbrev pub refusal : (number : ℕ) → Test → Option ℕ
+refusal number t = cond (passes t) none (first_failure number t)
 
 abbrev pub Passes : Test → Type 0
 Passes always = Unit {0}
