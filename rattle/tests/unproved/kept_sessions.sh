@@ -530,7 +530,7 @@ comment_bytes=$((72 << 20))
 # At a handover the session holds more and more copies of the edit, until it notices that it is past the limit. Linux can
 # report a peak that is up to 1.5 MiB too low: VmHWM takes in the exact sum of the pages only while it is read, and before that
 # a sum without the last 31 pages of each of 4 processors and each of 3 kinds. So no number of copies may end near the limit.
-# With 72 MiB three copies end at 244 MiB on ARM64 Linux, where the limit is between 240 and 246. In 31 runs the peak was 0.0
+# With 72 MiB three copies end at 244 MiB on ARM64 Linux, where the limit is between 240 and 254. In 31 runs the peak was 0.0
 # to 4.0 MiB past it, and once it read 0.2 MiB less. With 96 MiB two copies end at 220 MiB there and three at 316. On x86-64
 # the limit is between 159 and 167, and one copy ends at 113 MiB and two at 209. So each stays at least 20 MiB away from it.
 handover_bytes=$((96 << 20))
@@ -701,7 +701,7 @@ watched_meanwhile() {
 # answer or just after it. In either case the session must let go before we send another request.
 idle_limit() {
     [[ -d /proc/self/task ]] || return 0
-    local way number before first=$rattle found
+    local way number before first=$rattle found expected by_process
     measure_small_build
     for way in --incremental --watch; do
         title="the ordinary wait after a build with $way, above the memory limit"
@@ -757,20 +757,39 @@ idle_limit() {
         rm -rf kept/.cache
         begin "$way" --disk-cache=on --session-memory="$number"
         built 1
+        expected='app low mid up'
+        if [[ $way == --watch ]]; then
+            # The save of the first build comes before the edit. So what is written from then on is from the one in question.
+            until_saved has_saved 4
+            started 1
+            expected=app
+        fi
+        stems > before
         cp app.rt longer
         { echo; large_comment; } >> longer
         mv longer app.rt
         if [[ $way == --incremental ]]; then echo >&"$input"; fi
-        built
+        # If the session was past its limit before it could answer, a process has made this build. That one saves for itself.
+        found=$(answer)
+        by_process=$(($(all_started) - starts))
+        [[ $by_process -le 1 ]] || fail "it started $by_process processes for one edit"
+        started "$by_process"
+        as_new "$found"
+        answers_once
         until_it has_said 'this session has reached its limit'
         if [[ $way == --watch ]]; then
-            until_it has_saved 4
+            until_saved is_another
+            until_it is_idle
+            started $((1 - by_process))
             end TERM
         else
             end
             [[ $(< with.status) == 0 ]] || fail 'the session failed at the end of its input'
         fi
-        [[ $(lists kept | wc -l) == 4 ]] || fail 'the session gave up the pending save'
+        # This has to come before the next process, which would make again what is missing.
+        stems > after
+        [[ $(lists kept | wc -l) == 4 && $(written) == "$expected" ]] ||
+            fail "the session gave up the pending save: what was written is '$(written)', and not '$expected'"
         says_once 'this session has reached its limit'
         run kept with --disk-cache=on
         run empty without --disk-cache=off
