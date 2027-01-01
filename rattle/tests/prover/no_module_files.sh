@@ -77,9 +77,9 @@ right() { cp "$work/right.rt" "$app" && cp "$work/right.antt" "$proofs"; }
 checked=(--checked-logic "$CHECKED_LOGIC")
 both 'a right crate' passes "${theorem[@]}" "${checked[@]}"
 kept=$work/kept && rm -rf "$kept" && mkdir "$kept" && cp -R "$work"/{with,without} "$kept"
-# The first proof of `sure` is refused, so the step empties its folder and begins again.
-both 'a proof that antt refuses at first' passes "${theorem[@]}" "${checked[@]}" --misplace new:sure
-grep -qF "so the step ran again with others: sure" "$work/without.errors" || wrong "it ran only once"
+# Only a step that later ones go on from leaves the places of panics open, and may have to begin again with fixed ones. Neither of
+# these two is one.
+both 'a wrong place for a panic' "leaves the places of its panics open" "${theorem[@]}" "${checked[@]}" --misplace new:sure
 
 sed -i 's/{ x + 1 }/{ x }/' "$app"
 both 'a false contract' "\`low\`" "${theorem[@]}" "${checked[@]}"
@@ -170,7 +170,7 @@ if [ "$(uname)" = Linux ]; then
   refused 'a session that holds the library' "$out.cache" "${theorem[@]}" "${checked[@]}" --incremental --holds-library --output "$out"
 fi
 again
-refused 'the logic step' "$out.cache was made from other files; empty it" logic --threads 2 "${logic[@]}" --output "$out.cache"
+refused 'the logic step' "$out.cache was made from other files; empty it" logic --crate-name app --threads 2 "${logic[@]}" --output "$out.cache"
 
 # A checked logic that says so. Its files are all there.
 cp -rs "$(realpath "$CHECKED_LOGIC")" "$work/logic"
