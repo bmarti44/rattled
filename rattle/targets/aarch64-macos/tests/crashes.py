@@ -20,7 +20,8 @@ from pathlib import Path
 
 FOLDERS = (Path.home() / "Library/Logs/DiagnosticReports", Path("/Library/Logs/DiagnosticReports"))
 OURS = ("/Users/", "/private/", "/var/")
-COMPILER = re.compile(r"rattle-\d{4}-\d\d-\d\d-\d{6}\b")  # macOS names a report after the program and the time
+# macOS names a report after the program and the time, and may put the number of the report in that second right behind it.
+COMPILER = re.compile(r"rattle-\d{4}-\d\d-\d\d-\d{6,}\b")
 SAID = ("procPath", "parentProc", "captureTime", "exception", "termination", "asi", "vmSummary")
 AT_MOST = 12
 FRAMES = 30

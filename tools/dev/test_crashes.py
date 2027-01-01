@@ -114,6 +114,16 @@ class CrashesTest(unittest.TestCase):
         self.assertNotIn("the compiler itself", said)
         self.assertFalse(self.kept.exists())
 
+    def test_a_report_with_a_digit_more_is_the_compilers_too(self):
+        # Run 52751803506 had chosen_reserve-2026-12-30-1537144.ips.
+        own = self.add("rattle-2026-12-30-1537144.ips", report("/Users/runner/*/rattle"))
+        for name in ("rattle-helper-2026-12-30-1537144", "rattle-1537144", "chosen_reserve-2026-12-30-1537144"):
+            self.add(f"{name}.ips", report(f"/Users/runner/*/{name.partition('-2')[0]}"))
+        said = self.said(self.kept)
+        self.assertTrue(said.startswith(f"4 reports of crashes in this job\n== {own.name}, the compiler itself\n"), said[:200])
+        self.assertEqual(said.count(", the compiler itself"), 1)
+        self.assertEqual([it.name for it in self.kept.iterdir()], [own.name])
+
     def test_each_job_that_runs_the_compiler_on_a_mac_uploads_its_reports(self):
         workflow = (ROOT / ".github/workflows/macos.yml").read_text(encoding="utf-8")
         jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:    .*\n|\n|  #.*\n)+)", workflow, re.M))
