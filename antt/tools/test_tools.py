@@ -541,6 +541,11 @@ class Faults(unittest.TestCase):
             (137, "rejected:user", False),
             (0, "rejected:user", False),
             (1, "accepted", False),
+            (3, "rejected:user", False),
+            (1, "rejected:elaborator-bug", False),
+            (1, "no-module", False),
+            (3, "no verdict of antt's", False),
+            (0, "accepted:somehow", False),
         ):
             with self.subTest(status=status, verdict=verdict):
                 how = {"status": status, "verdict": verdict}
@@ -549,6 +554,24 @@ class Faults(unittest.TestCase):
                 with mock.patch("subprocess.run", return_value=ended):
                     cell = match["one_run"]("antt", str(self.at), "", text, "-", f"{status}{verdict}", {})
                 self.assertEqual(cell, "right" if whole else "broke")
+
+    def test_each_verdict_has_the_exit_status_that_antt_gives_it(self):
+        files = "antt-cli/src/lib.rs", "antt-elab/src/session/reports.rs"
+        source, names = ((ANTT / "crates" / file).read_text() for file in files)
+        numbers = {name: int(number) for name, number in re.findall(r"(?m)^(?:pub )?const ([A-Z_]+): u8 = (\d+);", source)}
+        arms = re.search(r"(?s)\nfn exit_number\(.*?\n\}\n", source)[0].partition("match verdict {")[2]
+        given = {}
+        for verdicts, number in re.findall(r"((?:Verdict::\w+[\s|]*)+)=> (\w+),", arms):
+            number = int(number) if number.isdigit() else numbers[number]
+            given |= dict.fromkeys(re.findall(r"Verdict::(\w+)", verdicts), number)
+        words = dict(re.findall(r'Verdict::(\w+) => "([^"]+)",', names))
+        self.assertEqual(given.keys(), words.keys())
+        given = {words[verdict]: number for verdict, number in given.items()}
+        self.assertEqual({0, 1, 2, 3}, {*given.values()})
+        for name in ("statement", "match"):
+            fits = self.tool(name)["fits_its_verdict"]
+            for verdict, number in given.items():
+                self.assertEqual([status for status in range(-9, 256) if fits(status, verdict)], [number], (name, verdict))
 
     def test_only_a_refusal_is_newly_seen(self):
         tool = self.tool("match")
