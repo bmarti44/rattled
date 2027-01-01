@@ -22,6 +22,7 @@ import pace  # noqa: E402
 import receipts  # noqa: E402
 import tests  # noqa: E402
 from receipts_for_tests import row  # noqa: E402
+from shards_for_tests import passed_events  # noqa: E402
 
 
 def rule(kind, *inputs, **says):
@@ -239,7 +240,9 @@ class Sound(unittest.TestCase):
                 if hoped == "PASSED":
                     event = {"id": {"testSummary": {"label": label}}, "testSummary": {"overallStatus": "PASSED"}}
                 file.write(json.dumps(event) + "\n")
-        found = tests.results(events, targets, 0)
+            if tests.VARIANTS in targets:
+                file.writelines(json.dumps(event) + "\n" for event in passed_events(self.folder, tests.variants_of(part)))
+        found = tests.own_results(events, targets, 0, [f"--test_env=VARIANTS={tests.variants_of(part)}"])
         if tests.VARIANTS in found:
             found[tests.VARIANTS]["variants"] = tests.variants_of(part)
         (self.folder / f"results-{part}-of-17.json").write_text(json.dumps(found))
