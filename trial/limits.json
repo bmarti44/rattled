@@ -1,0 +1,38 @@
+{
+  "written": "before the run",
+  "question": "Does the change shorten generation and setup in the theorems of proof_terms and resolve on a Linux runner with four processors, with compilers as the base builds them?",
+  "arms": {
+    "A": "the base, mend-main 3af8c47e9c",
+    "B": "the base with the one commit of uses-direct. Its generated sources are the base's, so that both stamp their files alike"
+  },
+  "expected_generation_share": {
+    "proof_terms": [0.09, 0.2],
+    "resolve": [0.04, 0.13]
+  },
+  "most_without_explanation_share": 0.25,
+  "memory_percent": 5,
+  "gain": [
+    "Generation and setup is theorem.prove less the AnTT check.",
+    "It counts as a gain if A1-B1 and A2-B2 are both positive and both larger than A1-A2 and B1-B2, in wall time and in processor time.",
+    "The whole command must not take longer. Its result stands beside each gain. If it is not resolved, the gain is one of generation and setup only, and no shorter run.",
+    "The AnTT check gets the same input from both, so it is the control. It stands beside each gain too. If it differs in both pairs as well, a part of the gain can be the machine.",
+    "Only the measured mean is claimed, in seconds and as a share of the mean of A1 and A2.",
+    "The expected shares are an estimate from run 52962505539, which saved 14.0% for proof_terms and 7.9% for resolve. Both of its compilers had five crates at O3, and none here has."
+  ],
+  "loss": [
+    "Generation and setup, or the whole command, takes longer with the change in both pairs, by more than equal runs differ. It doesn't matter then what the other one shows."
+  ],
+  "withdraw": [
+    "One file of the proofs differs between the compilers: then the change is wrong, whatever it saves.",
+    "The comparison doesn't name a difference that was planted, or a compiler with a planted fault writes the same files as the right one.",
+    "The pairs disagree, or a difference is within the noise: then no gain is shown.",
+    "The peak memory, with what lies in swap, is over 5 percent higher in both pairs.",
+    "More than a quarter is saved: that is more than the estimate allows, so it needs an explanation before anybody claims it."
+  ],
+  "open": [
+    "resolve may stay unresolved, since its expected gain is only some times as large as the noise.",
+    "simplify and the small crates run once with each compiler. That shows equal files, and nothing about time.",
+    "A shorter AnTT check is never a gain of the change.",
+    "The job goals says whether the theorem of the changed crate holds, with both kernels. The other tests that the change touches aren't in this trial."
+  ]
+}
