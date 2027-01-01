@@ -356,7 +356,7 @@ class Mode(unittest.TestCase):
                     continue
                 for name in names or ():
                     text = text.replace(twins.function(text, name), "")
-                words = r"has_twins|check_twins\(|\btwins?\b|--each|&\[&?Arguments"  # the last is how a function gets several
+                words = r"(?i:twin)|--each|&\[&?Arguments"  # the last is how a function gets several
                 lines = [line.strip() for line in text.splitlines() if re.search(words, line)]
                 others |= {f"{file}: {line}" for line in lines if not line.startswith("//") and not line.startswith(tuple(apart))}
         self.assertEqual(others, set())
