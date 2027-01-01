@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: remember repeated walks to a prefix of a linked list.
 
 //! Environments in the heap, and contexts. An environment is a list with one word for equal entries; a link also points to
 //! the link whose length is its own less the lowest bit, so that the way to any entry is short.
@@ -187,15 +188,33 @@ impl<'h> Machine<'h> {
     /// The first `n` entries; a closure as it is, if it holds no list of them.
     #[inline]
     pub fn cut(&self, mut list: Val, n: u32) -> Val {
-        while list.tag() == Tag::Obj
-            && let header = self.header(list)
-            && header.kind() == Kind::Link
-        {
-            let len = header.aux() & LENGTH;
+        if self.is_link(list) {
+            let mut len = self.aux(list) & LENGTH;
             if len <= n {
                 return list;
             }
-            list = self.part(list, if len & (len - 1) >= n { 2 } else { 0 });
+            let start = list;
+            let at = (start.payload().wrapping_mul(97) ^ n as usize) & (self.prefixes.len() - 1);
+            let slot = &self.prefixes[at];
+            let (from, wanted, prefix) = slot.get();
+            let hit = (start, n) == (from, wanted);
+            if hit && !cfg!(debug_assertions) {
+                return prefix;
+            }
+            // A closure can probe a limit. Only remember walks that stop before reaching one.
+            loop {
+                list = self.part(list, if len & (len - 1) >= n { 2 } else { 0 });
+                if !self.is_link(list) {
+                    break;
+                }
+                len = self.aux(list) & LENGTH;
+                if len <= n {
+                    debug_assert!(!hit || prefix == list);
+                    slot.set((start, n, list));
+                    return list;
+                }
+            }
+            debug_assert!(!hit);
         }
         match list {
             Val::NONE => list,
