@@ -29,6 +29,7 @@ from urllib.parse import unquote, urlparse
 
 import fixed_compiler
 import kept_proofs
+import pace
 import proof_costs
 import sandboxes
 from measure import TIMES
@@ -201,35 +202,73 @@ def groups(labels, needed, parts, sharing):
     for part in VARIANTS_PARTS:
         load[part] += costs.get(VARIANTS, 0)
     load[LONELY_PART] = START if sharing else costs.get(LONELY, OTHERS)
+    rest = sorted(set(labels).difference({VARIANTS}, *fixed))
+    folders = {name: list(its) for name, its in groupby(rest, key=lambda label: label.split(":")[0])}
+    prices = {name: costs.get(name, OTHERS) for name in folders}
+    places = distribute(prices, load.copy(), dict.fromkeys(load, 1))
+    times = pace.times(parts) if sharing else {}
+    active = times.keys() - set(VARIANTS_PARTS)
+    if len(active) >= 2:
+        # Keep the four library jobs exactly as they are. They take nothing from the other parts. Move only ordinary
+        # folders, after each machine has proved its share. The whole compilers, long tests and large build stay put.
+        # Most folders that need proofs of the compiler are below //compiler and //tools. Fill the whole compilers'
+        # machines first, then the parts without a long test or build. That keeps these proofs on fewer machines.
+        order = sorted(prices, key=lambda name: not name.startswith(("//compiler/", "//tools/")))
+        moving = {name: prices[name] for name in order if places[name] in active}
+        # On a 9V74 a share took about 3,200 processor seconds in run 53146121848, including START. Building the
+        # large programs took about nine minutes longer with all four processors reserved.
+        machines = sorted(load, key=lambda p: len(needed) < p <= LONELY_PART)
+        work = {p: load[p] - START + 3200 for p in machines if p in active}
+        if LONELY_PART in work:
+            work[LONELY_PART] += 2150
+        proposed = distribute(moving, work, times)
+        # Allow four seconds per job to report and read the speeds, on four processors per machine.
+        saved = sum(price * (times[places[name]] - times[proposed[name]]) for name, price in moving.items()) / 100
+        if saved > 4 * 4 * (parts + 1):
+            places.update(proposed)
+    for name, part in places.items():
+        found[part - 1] += folders[name]
+    for part in VARIANTS_PARTS:
+        found[part - 1].append(VARIANTS)
+    return found
+
+
+def distribute(prices, load, times):
+    """Place whole folders. A machine takes times[part] units of time per unit of work."""
+    places = {}
 
     def takes(part, name):
         return part not in VARIANTS_PARTS or name.startswith(BESIDE)
 
     def add(part, name):
-        found[part - 1] += folders[name]
-        load[part] += costs.get(name, OTHERS)
+        places[name] = part
+        load[part] += prices[name]
 
-    rest = sorted(set(labels).difference({VARIANTS}, *fixed))
-    folders = {name: list(its) for name, its in groupby(rest, key=lambda label: label.split(":")[0])}
-    for name in sorted(folders, key=lambda name: (-costs.get(name, OTHERS), name)):
-        if costs.get(name, OTHERS) >= LARGE:
-            add(min((part for part in load if takes(part, name)), key=lambda part: (load[part], part)), name)
-    small = [name for name in folders if costs.get(name, OTHERS) < LARGE]
-    total, loads = sum(costs.get(name, OTHERS) for name in small), sorted(load.values())
-    # Where all parts would end that get any of these, if folders could be divided.
-    level = min((total + sum(loads[:count])) / count for count in range(1, len(loads) + 1))
-    room = [part for part in load if load[part] <= level]
+    def end(part):
+        return load[part] * times[part]
+
+    for name in sorted(prices, key=lambda name: (-prices[name], name)):
+        if prices[name] >= LARGE:
+            choices = (p for p in load if takes(p, name))
+            add(min(choices, key=lambda p: ((load[p] + prices[name]) * times[p], p)), name)
+    small = [name for name in prices if prices[name] < LARGE]
+    # The parts that finish first can take the most. If folders could be divided they would finish together at
+    # the total work divided by their combined speed. Adding a part that finishes later than that only raises the time.
+    total, speed, level = sum(prices[name] for name in small), 0, float("inf")
+    for part in sorted(load, key=end):
+        total += load[part]
+        speed += 1 / times[part]
+        level = min(level, total / speed)
+    room = [part for part in load if end(part) <= level]
     beside, room = ([part for part in room if (part in VARIANTS_PARTS) is wanted] for wanted in (True, False))
-    room = room or [min((part for part in load if part not in VARIANTS_PARTS), key=lambda part: (load[part], part))]
+    room = room or [min((part for part in load if part not in VARIANTS_PARTS), key=end)]
     for name in small:
-        while beside and load[beside[0]] >= level:
+        while beside and end(beside[0]) >= level:
             beside.pop(0)
-        while len(room) > 1 and load[room[0]] >= level:
+        while len(room) > 1 and end(room[0]) >= level:
             room.pop(0)
         add(beside[0] if beside and takes(beside[0], name) else room[0], name)
-    for part in VARIANTS_PARTS:
-        found[part - 1].append(VARIANTS)
-    return found
+    return places
 
 
 def group_of(labels, needed, part, parts, sharing):
