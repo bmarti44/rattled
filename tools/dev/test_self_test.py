@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
 """The script of the compiler's test of itself, with a small script in the compiler's place."""
 
+import contextlib
+import io
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/ci"))
+import tests  # noqa: E402
+
 SCRIPT = ROOT / "rattle/compiler/cli/verified/tests/compiles_itself.sh"
 LEVELS = ("baseline", "default", "O3")
 # It "compiles" itself to a copy that knows its level. Before each thing that it does, it runs what the file `faults` has for that.
@@ -186,6 +193,30 @@ class SelfTest(unittest.TestCase):
             len(re.findall(r"(?m)^ +\d+\.\d s +\d+\.\d processor s +\d+ MiB  (?:the program|its result) ", done.stdout)), 9
         )
         self.assertIn("  Command terminated by signal 9\n", done.stdout)
+
+
+class Steps(unittest.TestCase):
+    """What the script prints, in a full run where it passes."""
+
+    def test_a_full_run_keeps_and_prints_them(self):
+        rules = (SCRIPT.parent / "BUILD.bazel").read_text(encoding="utf-8")
+        self.assertIn(f'name = "{tests.SELF_TEST.partition(":")[2]}"', rules)
+        self.assertEqual(tests.SELF_TEST.partition(":")[0], f"//{SCRIPT.parent.relative_to(tests.RATTLE)}")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(tests, "RATTLE", Path(folder)):
+            log = Path(folder, "bazel-testlogs/compiler/cli/verified/tests/compiles_itself_test/test.log")
+            log.parent.mkdir(parents=True)
+            log.write_text("before all levels:\n  10.5 s\n")
+            for status, steps in {"PASSED": ["before all levels:", "  10.5 s"], "FAILED": None, "NO STATUS": None}.items():
+                found, printed = {tests.SELF_TEST: {"status": status}}, io.StringIO()
+                with contextlib.redirect_stdout(printed):
+                    tests.keep_steps(found)
+                self.assertEqual(found[tests.SELF_TEST].get("steps"), steps, status)
+                self.assertEqual(printed.getvalue(), f"{tests.SELF_TEST}:\n" + log.read_text() if steps else "")
+            log.unlink()
+            for found in ({tests.SELF_TEST: {"status": "PASSED"}}, {"//other:test": {"status": "PASSED"}}):
+                expected = {label: dict(its) for label, its in found.items()}
+                tests.keep_steps(found)
+                self.assertEqual(found, expected)
 
 
 if __name__ == "__main__":

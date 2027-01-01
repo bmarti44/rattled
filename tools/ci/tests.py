@@ -41,6 +41,7 @@ WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
 COMPILERS = tuple(f"//compiler/cli/{name}:{name}" for name in ("bootstrap", "rattle", "verified"))
 VARIANTS = "//tests/programs:variants_test"
 OTHER_MODULE = "//tests/verdict:other_module_test"
+SELF_TEST = "//compiler/cli/verified/tests:compiles_itself_test"
 # These two need the individual .oantt files. A copy in build/checked contains only the step's results.
 NAMES = "//tests/verdict:names_test"
 NEED_MODULES = {VARIANTS, NAMES}
@@ -343,6 +344,16 @@ def all_events(file):
                 return
 
 
+def keep_steps(found):
+    """The compiler's test of itself prints what each of its steps took. Bazel shows that only when the test is red."""
+    folder = RATTLE / "bazel-testlogs" / SELF_TEST.removeprefix("//").replace(":", "/")
+    if found.get(SELF_TEST, {}).get("status") == "PASSED":
+        with contextlib.suppress(OSError):
+            lines = (folder / "test.log").read_text(encoding="utf-8", errors="replace").splitlines()
+            found[SELF_TEST]["steps"] = lines[-60:]
+            print("\n".join([f"{SELF_TEST}:", *lines[-60:]]))
+
+
 def lines_of(output):
     file = Path(unquote(urlparse((output or {}).get("uri", "")).path))
     return file.read_text(encoding="utf-8", errors="replace").splitlines() if file.is_file() else []
@@ -624,6 +635,7 @@ def main(part, parts, *words):
     limit = "225m" if mode == SHARING else "320m"
     ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
+    keep_steps(found)
     if variants:
         found[VARIANTS]["variants"] = variants
         with contextlib.suppress(OSError):  # it has the time of each program, for costs.py
