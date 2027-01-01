@@ -403,6 +403,8 @@ class ReportTest(unittest.TestCase):
             ((fourth, first, third, second), []),  # Bazel's order
             ((first, second, fourth), ["the shards 1, 2, 4 of 4"]),
             ((first, second, second, fourth), ["the shards 1, 2, 2, 4 of 4", "programs of variants_test ran twice"]),
+            ((first, second, third, fourth) * 2, []),  # two whole runs
+            ((first, second, third, fourth, second), ["the shards 1, 2, 2, 3, 4 of 4", "programs of variants_test ran twice"]),
         ):
             self.keep("part-4/variants-4.log", "\n".join(shards).encode())
             self.keep("part-7/variants-7.log", "\n".join(shards_for_tests.logs("2/4")).encode())

@@ -38,7 +38,7 @@ from pathlib import Path, PurePosixPath
 
 import projects
 import random_tests
-from tests import NOT_RUN, REST, gathered, is_good, own_rest
+from tests import NOT_RUN, REST, VARIANTS, all_variants, gathered, is_good, lost_shards, own_rest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "tools/dev"))
@@ -430,7 +430,7 @@ class Report:
 
     def results(self, row, run, names, whole=False):
         """The results of all targets in these artifacts of a run. None if any is gone, or has none."""
-        found = {}
+        found, shares = {}, []
         for name in names:
             folder = run.artifact(name)
             files = list(folder.rglob("results-*.json"))
@@ -440,6 +440,12 @@ class Report:
                 part = json.loads(file.read_text(encoding="utf-8"))
                 row.needs(part, f"{run.name} has an empty result in `{name}`")
                 found |= part
+                if (number := re.fullmatch(r"variants-(\d+)-(\d+)", name)) and VARIANTS in part:  # each has the same target
+                    shares.append(part[VARIANTS] | {"variants": f"{number[1]}/{number[2]}"})
+        if shares:
+            found[VARIANTS] = all_variants(shares)
+            wrong = lost_shards(shares)
+            row.needs(not wrong, f"{run.name} lacks a shard of {VARIANTS}, or has one twice: {'; '.join(wrong[:2])}")
         if whole:  # then a test that one part left for lack of AVX-512 has its result in another
             found, complete = gathered(run.folder / "part")
             if not row.needs(complete, f"{run.name} lacks the results of a part"):
