@@ -500,24 +500,19 @@ for it in ./hello.rt other.rt other.rs other.antt programs /dev/null; do
   refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --output "$it" hello.rt
 done
 refuses "same isn't an ordinary file, or has the name of a source" rattle-run --output same linked.rt
-# A Mac's file system usually takes each of these for a source above, and the program doesn't name it. Elsewhere only the spelling
-# can tell. `ſ` is an `s` on a Mac too, but the last name is free on Linux.
-spelled=(other.RT other.rS other.Antt new.Rt ./other.ANTT)
-long_s=$'other.r\305\277'
-if [ -e "$long_s" ]; then spelled+=("$long_s"); fi
-ln other.rs also_other
-for it in "${spelled[@]}" also_other; do
+# A Mac's file system usually takes each of these for a source above, and the program doesn't name it.
+for it in other.RT other.rS other.Antt new.Rt ./other.ANTT $'other.r\305\277'; do
   refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --output "$it" hello.rt
   refuses "$it isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output "$it" hello.rt
 done
-rm also_other
 # Nor over what isn't a program. A source may include it or have a module there, which only the compiler could tell.
 echo kept | tee notes.txt > taken.partial
 echo 'pub const TEXT: &str = include_str!("notes.txt");' > part.inc
 cp part.inc part.before
 printf '#[path = "part.inc"]\nmod part;\nfn main() -> u8 { part::TEXT.len() as u8 }\n' > includes.rs
 runs 5 "" "$note" rattle-run --unproved includes.rs
-named=(notes.txt ./part.inc)
+ln other.rs also_other
+named=(notes.txt ./part.inc also_other)
 if [ -e NOTES.txt ]; then named+=(NOTES.txt); fi
 for it in "${named[@]}"; do
   refuses "$it is there and isn't a program" rattle-run --output "$it" includes.rs
@@ -525,7 +520,7 @@ for it in "${named[@]}"; do
   refuses "$it is there and isn't a program" timeout 60 rattle-run --unproved --watch --output "$it" includes.rs
 done
 refuses "taken.partial is there and isn't a program" timeout 60 rattle-run --unproved --watch --output taken includes.rs
-if [ "$(cat notes.txt taken.partial)" != "$(printf 'kept\nkept')" ] || ! cmp part.inc part.before; then
+if [ "$(cat notes.txt taken.partial)" != "$(printf 'kept\nkept')" ] || ! cmp part.inc part.before || ! cmp other.rs also_other; then
   fails "it removed a file that isn't a program"
 fi
 if compgen -G '.rattle-run.*'; then fails "a refused output left a claim"; fi
@@ -542,38 +537,23 @@ runs 5 "" "" ./lead
 echo kept > ./-
 refuses "- is there and isn't a program" rattle-run --unproved --output - includes.rs < replaced
 [ "$(cat ./-)" = kept ] || fails "-: it took its input for the file"
-rm ./- lead
-# A file can come there after any look. So these put one there right before they do what they are asked.
+rm ./- lead also_other
+# What comes there during the build stays, unless it is a program too. So this puts one there right before the program gets its
+# name. Some file systems have no links.
 mkdir swaps
-for it in mv link; do
-  cat > "swaps/$it" << END
-#!/bin/bash
-if [ -e swap-$it ] && [[ " \$* " == *raced\ * ]]; then
-  rm -f swap-$it raced
-  echo mine > raced
-fi
-if [ -e no-links ] && [ $it = link ]; then exit 1; fi
-exec $(command -v "$it") "\$@"
-END
-  chmod +x "swaps/$it"
-done
-swapped() { env PATH="$PWD/swaps:$PATH" timeout 60 rattle-run --unproved "$@" --output raced includes.rs; }
-for it in "" --watch; do
-  cp replaced raced
-  : > swap-mv
-  refuses "raced has just changed and isn't a program, so it stays" swapped $it
-  if [ -e swap-mv ] || [ "$(cat raced)" != mine ]; then fails "raced $it: it removed what came after its look"; fi
-  rm raced
-done
-# Some file systems have no links.
+printf '#!/bin/bash\n[ ! -e swap ] || mv swap raced\n[ ! -e no-links ] || exit 1\nexec %q "$@"\n' "$(command -v link)" > swaps/link
+chmod +x swaps/link
+swapped() { env PATH="$PWD/swaps:$PATH" rattle-run --unproved --output raced includes.rs; }
 for it in links no-links; do
   : > "$it"
-  cp replaced raced
-  swapped > out 2> err || fails "raced, $it: it couldn't name its program"
-  runs 5 "" "" ./raced
-  : > swap-link
+  for before in none old; do
+    [ $before = none ] || cp copy swap
+    swapped > out 2> err || fails "raced, $it: it couldn't name its program over $before"
+    runs 5 "" "" ./raced
+  done
+  echo mine > swap
   refuses "something else has come to lie at raced, so it stays" swapped
-  if [ -e swap-link ] || [ "$(cat raced)" != mine ]; then fails "raced, $it: it wrote over what came during the build"; fi
+  if [ -e swap ] || [ "$(cat raced)" != mine ]; then fails "raced, $it: it wrote over what came during the build"; fi
   rm "$it" raced
 done
 if compgen -G '.rattle-run.*'; then fails "a file that came meanwhile left a claim"; fi
