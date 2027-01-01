@@ -13,7 +13,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import earlier
@@ -36,7 +36,7 @@ def find():
     """One bounded lookup, shared by all consumers. The caller already checked for a disagreement."""
     number = int(os.environ["GITHUB_RUN_NUMBER"])
     window = range(number - target_proofs.WINDOW, number)
-    after = (datetime.now(UTC) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    after = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         wanted = name()
         copies = [item for item in earlier.artifacts(wanted) if library.usable(item, after, LIMIT)]

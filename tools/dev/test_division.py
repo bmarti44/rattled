@@ -140,7 +140,8 @@ class Count(unittest.TestCase):
             parts = [["//a:a"], ["//b:b"]]
             labels = ["//a:a", "//b:b"]
             files = [Path(tmp, f"results-{p}-of-2.json") for p in (1, 2)]
-            for file, label in zip(files, labels, strict=True):
+            self.assertEqual(len(files), len(labels))
+            for file, label in zip(files, labels):
                 file.write_text(json.dumps({label: {"status": "BUILT"}}))
             for groups, targets, good in (
                 (parts, labels, True),
