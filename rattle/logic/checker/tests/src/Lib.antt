@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the tests of literals.
+-- Changed by the Rattled project: the tests of literals and of descriptions.
 
 pub mod Bytes
 pub mod Chars
@@ -10,6 +10,7 @@ pub mod Places
 pub mod Pins
 pub mod Parts
 pub mod Ties
+pub mod Descriptions
 pub mod Accounts
 pub mod StarredObjects
 pub mod HeldConstants

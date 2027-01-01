@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: each side of a description has a name, and one equation describes all
+-- callees (`described_at_once`).
 
 -- What a function's contract and its callees' give the checker.
 mod Contracts {𝓁} where
@@ -9,13 +11,13 @@ from RattleChecker.Generics.Meets {𝓁} use stated_bounds
 from RattleChecker.Goals {𝓁} use CallClauses, Claims
 from RattleChecker.Meaning {𝓁} use
     HasScratch, Scene, TypeLaws, TypeMeaning, When, concrete_for, constant_at, fixed_lifetimes,
-    fixing, lifetime_for, meaning_of, resource_meaning, scheme_name, typed_operands, with_scratch,
-    without_dangling
+    fixing, known_under, lifetime_for, meaning_of, resource_meaning, scheme_name, typed_operands,
+    with_scratch, without_dangling
 from RattleChecker.Places {𝓁} use is_free
 from RattleChecker.Proofs.Tests {𝓁} use never_both
 from RattleChecker.Steps {𝓁} use Resident
 from RattleChecker.Tables {𝓁} use
-    CalleeInfo, PointerUse, Starring, Tables, call_rest, call_statement, info, is_in_place,
+    CalleeInfo, PointerUse, Starring, Tables, call_rest, call_statement, callee, info, is_in_place,
     is_well_formed, unnamed_type
 from RattleChecker.Tests use Passes
 use RattleDenotation.Operations as ops
@@ -352,8 +354,34 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
         × List (ℕ × Lifetime)
         × (List ℕ × List Lifetime)
 
-    -- The table is read at ρ, which is κ with the fixed lifetimes put in. `offered` is what the call
-    -- gives for the callee's `requires*`.
+    -- What the table says of the callee. It is read at ρ, which is κ with the fixed lifetimes put in.
+    -- `offered` is what the call gives for the callee's `requires*`.
+    abbrev pub listed_description : (offered : (c : Callable) → Requirement c) (own : Regions)
+        → Frame
+        → List TypeMeaning
+        → CalleeInfo
+        → (f : CalleeMeaning G) (κ ρ : Regions) → Assigned
+        → Description (f.callable κ)
+    listed_description offered own F types listed f κ ρ A =
+        let parameters = field_names (map (scheme_name types ρ) listed.parameters) in
+        ((listed.receiver, parameters, offered (f.callable κ)), (scheme_name types ρ listed.result,
+            passed_as listed.receiver (concretes parameters),
+            concrete_for types listed.result.type),
+          (map (lifetime_for ρ) f.positions, stated_bounds ρ listed),
+          target_in F A none listed.name, clauses_for f λ _. [],
+          cond (is_in_place listed.receiver) none listed.pointer_use,
+          fixed_lifetimes own listed.fixed, (listed.dangling,
+          map (lifetime_for (without_dangling listed.dangling ρ)) f.positions))
+
+    -- What the callee says itself.
+    abbrev pub own_description : (f : CalleeMeaning G) (κ ρ : Regions) → Description (f.callable κ)
+    own_description f κ ρ =
+        let c = f.callable κ in
+        let it = c.stated (f.ghost κ) in
+        ((c.receiver, it.parameters, requirement c), (it.result, c.parameters, c.result),
+          (it.lifetimes, bounds_before ρ f.witness_bounds it.outlives), some (f.target κ),
+          clauses_for f κ, f.pointer_use, f.fixed, (f.dangling, it.lifetimes))
+
     abbrev pub DescribesAt : (offered : (c : Callable) → Requirement c) (own : Regions)
         → Frame
         → List TypeMeaning
@@ -362,20 +390,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
         → (κ ρ : Regions) → Assigned
         → Type (𝓁 + 1)
     DescribesAt offered own F types listed f κ ρ A =
-        let c = f.callable κ in
-        let it = c.stated (f.ghost κ) in
-        let parameters = field_names (map (scheme_name types ρ) listed.parameters) in
-        ◌≡◌ {A = Description c} ((listed.receiver, parameters, offered c),
-            (scheme_name types ρ listed.result, passed_as listed.receiver (concretes parameters),
-              concrete_for types listed.result.type),
-            (map (lifetime_for ρ) f.positions, stated_bounds ρ listed),
-            target_in F A none listed.name, clauses_for f λ _. [],
-            cond (is_in_place listed.receiver) none listed.pointer_use,
-            fixed_lifetimes own listed.fixed, (listed.dangling,
-            map (lifetime_for (without_dangling listed.dangling ρ)) f.positions))
-          ((c.receiver, it.parameters, requirement c), (it.result, c.parameters, c.result),
-            (it.lifetimes, bounds_before ρ f.witness_bounds it.outlives), some (f.target κ),
-            clauses_for f κ, f.pointer_use, f.fixed, (f.dangling, it.lifetimes))
+        ◌≡◌ {A = Description (f.callable κ)} (listed_description offered own F types listed f κ ρ A)
+          (own_description f κ ρ)
 
     -- The table's entry describes the callee. This is `λ _ _. refl`.
     abbrev pub DescribesWith : (offered : (c : Callable) → Requirement c) (own : Regions)
@@ -401,6 +417,36 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
     AllDescribed _ _ _ _ [] = Unit {𝓁 + 1}
     AllDescribed own F types listed (f ∷ rest) =
         Describes own F types (listed 0) f × AllDescribed own F types (λ i. listed (suc i)) rest
+
+    -- The same for all callees at once, so that a proof names them once.
+    abbrev pub AllDescriptions : List (CalleeMeaning G) → Type (𝓁 + 1)
+    AllDescriptions [] = Unit {𝓁 + 1}
+    AllDescriptions (f ∷ rest) =
+        ((κ : Regions) → Assigned → Description (f.callable κ)) × AllDescriptions rest
+
+    abbrev pub listed_descriptions : (own : Regions)
+        → Frame
+        → List TypeMeaning
+        → (ℕ → CalleeInfo)
+        → (callees : List (CalleeMeaning G)) → AllDescriptions callees
+    listed_descriptions _ _ _ _ [] = tt
+    listed_descriptions own F types listed (f ∷ rest) =
+        (λ κ A. listed_description no_requirement own F types (listed 0) f κ (fixing f.fixed κ) A,
+          listed_descriptions own F types (λ i. listed (suc i)) rest)
+
+    abbrev pub own_descriptions : (callees : List (CalleeMeaning G)) → AllDescriptions callees
+    own_descriptions [] = tt
+    own_descriptions (f ∷ rest) =
+        (λ κ _. own_description f κ (fixing f.fixed κ), own_descriptions rest)
+
+    pub all_described :
+        (own : Regions) (F : Frame) (types : List TypeMeaning) (listed : ℕ → CalleeInfo)
+        (callees : List (CalleeMeaning G))
+        → listed_descriptions own F types listed callees ≡ own_descriptions callees
+        → AllDescribed own F types listed callees
+    all_described _ _ _ _ [] _ = tt
+    all_described own F types listed (f ∷ rest) same = (λ κ A i. (same i).0 κ A,
+        all_described own F types (λ i. listed (suc i)) rest λ i. (same i).1)
 
   -- The scene is of a call that has these givens. This is `refl`.
   abbrev pub IsGiven : Givens → Scene → Type (𝓁 + 2)
@@ -440,6 +486,19 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
 
     abbrev pub Callees : Type (𝓁 + 2)
     Callees = List (CalleeMeaning (givens e))
+
+    -- A certificate's field `described`. The equation is `λ _. own_descriptions (givens e) callees`.
+    pub described_at_once :
+        (tables : Tables) (dangling : List (ℕ × Lifetime)) (types : List TypeMeaning)
+        (callees : Callees)
+        → let own = known_under tables (λ _. 0) (fixing dangling (region_at e)) in
+          let F = (typing_of e).frame in
+          listed_descriptions (givens e) own F types (callee tables) callees
+            ≡ own_descriptions (givens e) callees
+          → AllDescribed (givens e) own F types (callee tables) callees
+    described_at_once tables dangling types callees =
+        all_described (givens e) (known_under tables (λ _. 0) (fixing dangling (region_at e)))
+          (typing_of e).frame types (callee tables) callees
 
     abbrev pub claims_of : List TypeMeaning → List (CalleeMeaning (givens e)) → Claims
     claims_of types callees = record {

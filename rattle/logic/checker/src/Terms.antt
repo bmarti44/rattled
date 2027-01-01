@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`), and a proof can
+-- describe all callees at once (`described_at_once`).
 
 -- Every name that a generated proof cites.
 mod Terms {𝓁} where
@@ -27,10 +28,10 @@ pub from RattleChecker.Async.Recursion {𝓁} use
 pub from RattleChecker.Async.Steps {𝓁} use cancel_state, return_canceled, return_ready, task_state
 pub from RattleChecker.Contracts {𝓁} use
     CalleeMeaning, Callees, Panics, bans_at_most_panics, beside_limit, by_panics, callee_roams,
-    claims_of, lower_callee, lower_callee_at, lower_callee_within, lower_dangling, method_callee,
-    never_total, panics_too, partial_callee, partial_callee_at, partial_callee_within,
-    partial_dangling, relaxed_callee, same_lifetime_within, scene_of, sub_same, wide_pointers,
-    word_size
+    claims_of, described_at_once, lower_callee, lower_callee_at, lower_callee_within,
+    lower_dangling, method_callee, never_total, own_descriptions, panics_too, partial_callee,
+    partial_callee_at, partial_callee_within, partial_dangling, relaxed_callee,
+    same_lifetime_within, scene_of, sub_same, wide_pointers, word_size
 pub from RattleChecker.Function {𝓁} use
     AtAnyLimit, Besides, Certificate, Entails, Tied, TypeMeanings, either_way, measured_model
 pub from RattleChecker.Function.Io {𝓁} use
