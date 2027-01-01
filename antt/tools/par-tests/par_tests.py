@@ -45,7 +45,8 @@ it would otherwise skip nothing and look as if it had.
 a line '[PACKAGE:TARGET]' or '[PACKAGE:LIBRARY (unit tests)]', the whole names of that program's tests, one a line.
 A line that starts with '#' is a comment. The program is asked for its ignored tests first. A name that it does not
 list is an error: it would otherwise run nothing and look as if it had passed. So is a program that is not in LIST,
-and a program with no name under it.
+and a program with no name under it. FILE has to name just the tests whose #[ignore] says that devloop.sh runs them (LONG below):
+one of them that it leaves out would run nowhere, and one with another reason may do nothing unless somebody asks for it.
 --without checks FILE in the same way and runs none of its tests, so that a run without them still finds a stale name.
 
 A program that long-tests.txt names is run in pieces: each test that stands there by itself, and the others in a few piles, all by
@@ -82,6 +83,7 @@ import starts  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 CALM = "[needs a calm machine]"
+LONG = "a minute or more: devloop.sh runs it without --landing"  # devloop.sh counts these marks in the sources as well
 PLACES = 2  # for each processor. A program takes as many as it has threads
 
 
@@ -274,7 +276,7 @@ def second_run(p, status, said):
 
 
 def told_of(log):
-    """The name and the seconds of each test that a program's own log names as run. Without --times there are no seconds."""
+    """The name and the seconds of each test that a program's own log names as run, a benchmark too. Without --times there are no seconds."""
     try:
         text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -384,11 +386,11 @@ def sections(path):
     return found
 
 
-def listed_by(p, *more):
-    """The names of the tests that the program lists."""
+def asked_for(p, *options):
+    """What the program prints with --list and these options."""
     try:
         asked = subprocess.run(
-            [p["program"], "--list", *more, "--format", "terse"],
+            [p["program"], "--list", *options],
             cwd=p["folder"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -401,8 +403,24 @@ def listed_by(p, *more):
             "'%s' ended with status %d when asked for its tests with --list; its messages are above"
             % (p["name"], asked.returncode)
         )
-    ends = ": test"
-    return {l[: -len(ends)] for l in asked.stdout.splitlines() if l.endswith(ends)}
+    return asked.stdout.splitlines()
+
+
+def listed_by(p, *more):
+    """The names of the tests that the program lists. A benchmark is one too: here it runs once, as a test."""
+    lines = asked_for(p, *more, "--format", "terse")
+    return {l.rpartition(": ")[0] for l in lines if l.endswith((": test", ": benchmark"))}
+
+
+def reasons_of(p):
+    """Why each ignored test is, in the words of its #[ignore]. Only this form of the list has them."""
+    lines = asked_for(p, "--ignored", "--format", "json", "-Zunstable-options")
+    told = [json.loads(l) for l in lines if l.startswith("{")]
+    return {
+        t["name"]: t.get("ignore_message") or ""
+        for t in told
+        if t.get("event") == "discovered" and t.get("type") in ("test", "benchmark")
+    }
 
 
 def ignored_tests(programs, path):
@@ -418,13 +436,21 @@ def ignored_tests(programs, path):
         if not tests:
             # (given no name, the program would run every ignored test it has)
             stop("%s names no test under '[%s]'" % (path, name))
-        has = listed_by(p, "--ignored")
+        has = reasons_of(p)
         gone = [t for t in tests if t not in has]
         if gone:
             stop(
                 "%s names tests that '%s' does not list as ignored (renamed, removed, or without #[ignore]?): %s"
                 % (path, name, " ".join(gone))
             )
+        long = {t for t, reason in has.items() if reason == LONG}
+        for what, those in (
+            ("names twice", {t for t in tests if tests.count(t) > 1}),
+            ("names, though they are ignored for another reason,", set(tests) - long),
+            ("does not name, so that no gate would run them,", long - set(tests)),
+        ):
+            if those:
+                stop("%s %s these tests of '%s': %s" % (path, what, name, " ".join(sorted(those))))
         # (With --exact a name is matched whole, so it cannot also match a longer name that contains this one.)
         arguments = ["--ignored", "--exact", *tests]
         second.append(
@@ -658,7 +684,9 @@ def cases():
 
         def stand_in(name, body):
             f = pathlib.Path(d) / name
-            f.write_text("#!/bin/sh\n" + body + "\n")
+            # (`reasons TYPE NAME REASON...` lists ignored tests as Rust's harness does with --format json)
+            reasons = '{ "type": "%s", "event": "discovered", "name": "%s", "ignore_message": "%s" }\\n'
+            f.write_text("#!/bin/sh\nreasons() { printf '%s' \"$@\"; }\n%s\n" % (reasons, body))
             f.chmod(0o755)
             return {
                 "name": "p:" + name,
@@ -796,7 +824,8 @@ def cases():
         # $TWICE twice, and $MORE unasked. $BUSY fails at first and needs a calm machine. Then $INSTEAD runs in its place, if that is set.
         large = stand_in(
             "large",
-            'if [ "$1" = --list ]; then [ "$2" = --ignored ] || printf "%s: test\\n" t::a t::b t::ab; '
+            'if [ "$4" = json ]; then reasons test t::i "' + LONG + '" test t::j "too slow"; exit; fi; '
+            'if [ "$1" = --list ]; then [ "$2" = --ignored ] || { printf "%s: test\\n" t::a t::b; echo "t::ab: benchmark"; }; '
             'printf "%s: test\\n" t::i t::j; exit; fi; again=; '
             'while [ "$1" != --exact ]; do [ "$1" != --test-threads=1 ] || again=yes; shift; done; shift; its=; '
             'while [ $# != 0 ] && [ "$1" != --logfile ]; do its="$its $1"; shift; done; '
@@ -898,7 +927,7 @@ def cases():
             each.append({pathlib.Path(p).name for p in r.stdout.splitlines()})
         expect("a share needs one that is cut also if it has no piece of it", all("one" in it for it in each) and each[0] | each[1] == {"one", "ok", "after"})
         # (of three shares one starts neither this program nor its ignored test, and still asks it whether it has the test that the file names)
-        lst.write_text(json.dumps([stand_in("whole", '[ "$1" != --list ] || echo "t::w: test"'), ok, after]))
+        lst.write_text(json.dumps([stand_in("whole", '[ "$1" != --list ] || reasons test t::w "' + LONG + '"'), ok, after]))
         of_whole, each = pathlib.Path(d) / "whole.txt", []
         of_whole.write_text("[p:whole]\nt::w\n")
         for k in (1, 2, 3):
@@ -946,18 +975,25 @@ def cases():
         expect("an empty list: status 2", s == 2)
         s, o = outcome([ok], "--pool", "0")
         expect("a pool of none: status 2", s == 2)
+        listed = pathlib.Path(d) / "listed"  # the ignored tests that it lists as devloop.sh's
         some = stand_in(
             "some",
-            'if [ "$1 $2" = "--list --ignored" ]; then echo "m::a: test"; echo "m::ab: test"; echo "m::b: bench"; '
-            'elif [ "$3" = m::ab ]; then exit 101; else echo "given: $*"; [ ! "$5" ] || echo "ok $3" > "$5"; fi',
+            'if [ "$1 $2 $4" = "--list --ignored json" ]; then reasons test m::other "needs a network" suite m::b "%s"; '
+            'for t in $(cat "%s"); do reasons test $t "%s"; done; '
+            'elif [ "$3" = m::ab ]; then exit 101; else echo "given: $*"; [ ! "$5" ] || echo "ok $3" > "$5"; fi'
+            % (LONG, listed, LONG),
         )
+        listed.write_text("m::a")
         names_tests = pathlib.Path(d) / "ignored.txt"
 
         plain = stand_in("plain", 'echo "plain is given: $*"')
 
-        def ignored(text):
+        def ignored(text, has="m::a", option="--ignored"):
             names_tests.write_text(text)
-            return outcome([some, plain], "--ignored", str(names_tests))
+            listed.write_text(has)
+            s, o = outcome([some, plain], option, str(names_tests))
+            listed.write_text("m::a")
+            return s, o
 
         s, o = ignored("# why\n[p:some]\nm::a\n")
         expect(
@@ -973,7 +1009,7 @@ def cases():
             "a program that the file does not name is given nothing",
             "plain is given: \n" in o,
         )
-        s, o = ignored("[p:some]\nm::ab\n")
+        s, o = ignored("[p:some]\nm::ab\n", has="m::ab")
         expect(
             "an ignored test that fails fails the run, told with what runs it again",
             s == 1
@@ -991,6 +1027,14 @@ def cases():
             "what is listed as something other than a test is none",
             ignored("[p:some]\nm::b\n")[0] == 2,
         )
+        for option in ("--ignored", "--without"):
+            for what, text, has, said in (
+                ("one test twice and not the other", "m::a\nm::a", "m::a m::ab", "names twice these tests of 'p:some': m::a"),
+                ("one and not the other", "m::a", "m::a m::ab", "no gate would run them, these tests of 'p:some': m::ab"),
+                ("one that is ignored for another reason", "m::a\nm::other", "m::a", "another reason, these tests of 'p:some': m::other"),
+            ):
+                s, o = ignored("[p:some]\n%s\n" % text, has, option)
+                expect("%s with a file that names %s: status 2" % (option, what), s == 2 and said in o)
         expect(
             "--ignored with a program that is not in the list: status 2",
             ignored("[p:gone]\nm::a\n")[0] == 2,

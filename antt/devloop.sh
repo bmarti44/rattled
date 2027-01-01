@@ -373,12 +373,13 @@ if [[ -n "$LANDING" ]]; then
 fi
 the_tests() {
   step "test${APPLIES:+ (--landing: without ${APPLIES[*]})}"
-  # A test that bears this reason and is missing from the list would run in no gate.
+  # A test that bears this reason and is missing from the list would run in no gate. par_tests.py compares the names, but only those of
+  # the programs that the list names and that run here. So the marks of all crates are counted too.
   local marked listed
-  marked=$(grep -RF '#[ignore = "a minute or more: devloop.sh runs it without --landing"]' crates/antt-elab/src | wc -l) || true
+  marked=$(grep -RF --include='*.rs' '#[ignore = "a minute or more: devloop.sh runs it without --landing"]' crates/ | wc -l) || true
   listed=$(grep -c '^[a-z]' tools/par-tests/landing-skip-tests.txt)
   if [[ "$marked" -ne "$listed" ]]; then
-    echo "$marked tests of antt-elab are ignored as 'devloop.sh runs it without --landing', and tools/par-tests/landing-skip-tests.txt names $listed. Add the missing name or the missing #[ignore]."
+    echo "$marked tests are ignored as 'devloop.sh runs it without --landing', and tools/par-tests/landing-skip-tests.txt names $listed. Add the missing name or the missing #[ignore]."
     exit 1
   fi
   # Each machine writes which tests it was given. `par_tests.py account` holds all of them together.
