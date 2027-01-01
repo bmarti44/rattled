@@ -196,7 +196,7 @@ class Pretended:
             if job["name"] in ready.MAC_VERDICT:
                 job["steps"] = [{"name": name, "conclusion": "success"} for name in sorted(ready.MAC_VERDICT[job["name"]])]
         # What ran on main, and what has changed since. AnTT hadn't, so its tests didn't run on a Mac then.
-        self.last = {file: {"id": 70 + number, "head_sha": OTHER, "conclusion": "success"} for number, file in enumerate(native)}
+        self.last = {file: {"id": 70 + number, "head_sha": OTHER, "counts": "success"} for number, file in enumerate(native)}
         self.last_jobs = {70: [*mac, "same-library"], 71: native[ARM]}
         self.changed, self.asked, self.skipped = "", [], None
         self.add(PROJECTS, "projects", "compare", {"projects-0": {"0.json": {}}})
@@ -1168,7 +1168,7 @@ class Ready(unittest.TestCase):
             ("no speed", lambda it: it.artifacts[SPEED].pop("speed"), {}, {0}, "`speed` any more"),
             ("a part of ARM64's", lambda it: it.artifacts[RELEASE].pop("others-1-1"), {}, {2, 5}, "lacks tests"),
             ("no run for Macs on main", lambda it: it.last.update({MACOS: None}), {}, {5}, "No run of macos.yml has ended"),
-            ("a red one on main", lambda it: it.last[ARM].update(conclusion="failure"), {}, {5}, "yml) on main, isn't"),
+            ("a red one on main", lambda it: it.last[ARM].update(counts="failure"), {}, {5}, "yml) on main, isn't"),
             ("code since then", lambda it: setattr(it, "changed", "antt/a\n"), {}, {5}, "has changed, such as antt/a"),
             (
                 "a release without AnTT's tests on a Mac",
