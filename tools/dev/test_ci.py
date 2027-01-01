@@ -2527,7 +2527,9 @@ esac
             self.assertNotRegex(put, "continue-on-error|        if:")
         users = {name for name, job in jobs.items() if "take-compiler" in job}
         own = {"trial", "same-compiler"}  # these make or fetch what they use
-        self.assertEqual(users, {name for name, job in jobs.items() if "tests.py" in job or "bazelisk" in job} - own)
+        # When tests.py counts what the parts left, it starts neither Bazel nor a compiler.
+        starts = re.compile(r"tests\.py(?! counted )|bazelisk")
+        self.assertEqual(users, {name for name, job in jobs.items() if starts.search(job)} - own)
         run = "\n".join(re.sub(r"(^|\s)#.*", "", jobs[name]) for name in needed)
         for targets in tests.OTHER_TARGETS:
             self.assertIn(targets, run)  # the whole folder, so that no later test in it is forgotten

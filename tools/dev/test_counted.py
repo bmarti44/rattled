@@ -139,6 +139,14 @@ class Counted(unittest.TestCase):
         self.found[self.part_of("//p007:x_test")]["//p007:x_test"]["status"] = upstream.NOT_RUN
         self.assertEqual(self.judged(), [])
 
+    def test_a_run_that_builds_all_and_tests_nothing_passes_only_if_it_built_all(self):
+        """One that asks AnTT both ways is like that."""
+        self.found = {part: {label: {**it, "status": "BUILT"} for label, it in its.items()} for part, its in self.found.items()}
+        self.assertEqual(self.judged(), [])
+        part = self.part_of("//p007:x_test")
+        del self.found[part]["//p007:x_test"]
+        self.assertEqual(self.judged(), [f"//p007:x_test has no result from part {part}"])
+
     def test_many_faults_are_cut_short_but_counted(self):
         self.found = {part: {"//gone:z_test": {"status": "PASSED"}} for part in self.found}
         self.assertEqual(len(self.judged()), 60)
@@ -159,10 +167,15 @@ class Counted(unittest.TestCase):
         self.assertEqual(json.loads(matrix), list(range(1, PARTS + 1)))
         self.assertIn(f"PARTS: ${{{{ inputs.machine && 1 || {PARTS} }}}}\n", jobs["macos-std"])
         self.assertIn('run: tools/ci/measure.py list tools/ci/tests.py list "$PARTS"', jobs["macos-std"])
-        [step] = [it for it in jobs["all-tests"].split("\n      - ") if "tools/ci/tests.py counted" in it]
-        self.assertIn("if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}\n", step)
-        self.assertRegex(step, r"(?m)^        run: tools/ci/tests\.py counted found listed/targets-of-\*\.json$")
-        self.assertNotIn("continue-on-error", step)
+        for last in ("all-tests", "both-ways"):  # of a run that tests, and of one that asks AnTT both ways
+            with self.subTest(last):
+                steps = jobs[last].split("\n      - ")
+                [step] = [it for it in steps if "tools/ci/tests.py counted" in it]
+                self.assertIn("if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}\n", step)
+                self.assertRegex(step, r"(?m)^        run: tools/ci/tests\.py counted found listed/targets-of-\*\.json$")
+                self.assertNotIn("continue-on-error", step)
+                places = [re.findall(r"(?m)^          (?:name: (all-targets)|path: (listed|found))$", it) for it in steps]
+                self.assertEqual([it for it in places if it], [[("", "found")], [("all-targets", ""), ("", "listed")]])
 
 
 if __name__ == "__main__":
