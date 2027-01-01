@@ -311,10 +311,25 @@ def results(events, targets, ended):
             label = event["id"]["actionCompleted"].get("label", "")
             lines = [line for line in lines_of(action.get("stderr")) if not TIMES.search(line)]
             found[f"the build of {label}"] = {"status": "FAILED", "log": lines[:40]}
-    if VARIANTS in targets:
-        if shards := variant_shards.ran(variant_logs(events)):
-            found[VARIANTS]["shards"] = shards
-        if is_good(found[VARIANTS]) and (wrong := variant_shards.wrong_with(shards)):
+    return found
+
+
+def own_results(events, targets, ended, options=()):
+    """The same for this repository's own targets, as Bazel ran them with these options.
+
+    Its word for variants_test isn't enough (variant_shards.py). In another project (projects.py) that label is some other test.
+    """
+    found = results(events, targets, ended)
+    if VARIANTS not in targets:
+        return found
+    shards = variant_shards.ran(variant_logs(events))
+    if shards:
+        found[VARIANTS]["shards"] = shards
+    if is_good(found[VARIANTS]):
+        every = [it for it in all_events(events) if it.get("id", {}).get("testSummary", {}).get("label") == VARIANTS]
+        runs, of = (int(every[-1]["testSummary"].get(name, 0)) if every else 0 for name in ("runCount", "shardCount"))
+        silent = [] if runs else ["Bazel doesn't say how many runs there were"]
+        if wrong := silent or variant_shards.wrong_with(shards, runs, of, variant_shards.asked_for(options)):
             found[VARIANTS].update(status="INCOMPLETE", log=wrong)
     return found
 
@@ -356,14 +371,14 @@ def lines_of(output):
 def variant_logs(events):
     """Each shard has its own test.log. Take only logs named by this invocation, also for an unsharded test.
 
-    Each comes with the run, the shard and the attempt that Bazel says it is of.
+    Each comes with the run, the shard and the attempt that Bazel says it is of. An attempt without a log has no lines.
     """
     for event in all_events(events):
         which = event.get("id", {}).get("testResult", {})
         if which.get("label") == VARIANTS:
-            for output in event.get("testResult", {}).get("testActionOutput", []):
-                if output["name"] == "test.log":
-                    yield tuple(which.get(name, 1) for name in ("run", "shard", "attempt")), lines_of(output)
+            outputs = event.get("testResult", {}).get("testActionOutput", [])
+            lines = [line for output in outputs if output["name"] == "test.log" for line in lines_of(output)]
+            yield tuple(which.get(name, 1) for name in ("run", "shard", "attempt")), lines
 
 
 def is_good(result):
@@ -408,6 +423,15 @@ def all_variants(shares):
     return result
 
 
+def lost_shards(shares):
+    """What is wrong with the shards in these results, if all are good. Those from before shards were counted name none.
+
+    `counted`, in the run itself, takes no such results.
+    """
+    has_any = any("shards" in share for share in shares)
+    return variant_shards.wrong_together(shares) if has_any and all(map(is_good, shares)) else []
+
+
 def gathered(folder):
     """The results of all targets, and whether every part has some. A file's name says which part it is, and of how many."""
     paths = sorted(Path(folder).rglob("results-*-of-*.json"))
@@ -431,10 +455,7 @@ def gathered(folder):
         if Counter(share.get("variants") for share in shares) != dict.fromkeys(map(variants_of, VARIANTS_PARTS), 1):
             return results, False
         results[VARIANTS] = all_variants(shares)
-    # Results from before shards were counted name none. `counted`, in the run itself, takes no such results.
-    if any("shards" in share for share in shares) and all(map(is_good, shares)) and variant_shards.wrong_together(shares):
-        return results, False
-    return results, whole
+    return results, whole and not lost_shards(shares)
 
 
 def planned(parts, *options):
@@ -649,7 +670,7 @@ def main(part, parts, *words):
     # The job may take 350 minutes. A sharing one can be at it for 100 when this begins.
     limit = "225m" if mode == SHARING else "320m"
     ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
-    found = results(events, targets, ended)
+    found = own_results(events, targets, ended, options)
     if variants:
         found[VARIANTS]["variants"] = variants
         # Only costs.py needs the time of each program. Of a shard's attempts it gets the last, which is the one that counts.

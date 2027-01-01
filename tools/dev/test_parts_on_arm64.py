@@ -180,6 +180,16 @@ class Refusals(unittest.TestCase):
             path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
             return runner.outcomes(path, [self.label], ended)
 
+    def test_the_longest_test_needs_every_shard(self):
+        """Its results come from the same reader as on x86-64, with the share that the options name."""
+        with tempfile.TemporaryDirectory() as folder:
+            first, second, last, fourth, whole = shards_for_tests.passed_events(folder, "2/3")
+            for third, share, good in ((last, "2/3", True), (second, "2/3", False), (last, "1/3", False)):
+                path = Path(folder) / "events"
+                path.write_text("\n".join(map(json.dumps, [first, second, third, fourth, whole])), encoding="utf-8")
+                [found] = runner.outcomes(path, [runner.LONG], 0, ["--norun_validations", f"--test_env=VARIANTS={share}"]).values()
+                self.assertEqual(found["status"], "PASSED" if good else "INCOMPLETE")
+
     def test_the_static_image_on_a_mac_needs_the_export_refusal(self):
         build = (RATTLE / "tests/ffi/images/BUILD.bazel").read_text()
         static = build.partition('"static": select({')[2].partition("})")[0]
