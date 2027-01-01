@@ -20,6 +20,8 @@ up, where nobody knows whose it is. If that happens often, costs.py's line `unex
   `tests` has the same for its tests, with what ran inside each. All that a test's own Bazel starts counts for that test.
 - `programs` has what the command ran without Bazel.
 - `others` has Bazel itself, GitHub's agent, the kernel's threads, other users' jobs, the system's services and measure.py.
+- `intervals` connects samples to their step by process number and lifetime in seconds since boot. A short process
+  that no look saw stays unnamed. A new start time always ends the previous use of that number.
 
 From a process's environment it takes only TEST_TARGET and TEST_TMPDIR, which Bazel sets, to know a test's processes. It only
 reads. Whatever fails in here ends the ledger at worst, says so, and changes nothing for the command.
@@ -128,6 +130,7 @@ class Ledger:
     def clear(self):
         self.began, self.first, self.looks = time.time(), self.now, []
         self.steps, self.tested, self.programs, self.others = {}, {}, {}, Counter()
+        self.intervals = {}
         for unit in {process.unit for process in self.seen.values() if process.unit}:
             unit.ticks = 0
             unit.inside.clear()
@@ -186,15 +189,21 @@ class Ledger:
 
     def look(self):
         now, found = self.machine(), self.all()
+        at = time.monotonic()
         self.looks.append((round(time.time() - self.began, 1), round((now[0] - self.now[0]) / self.second, 2)))
         self.now = now
         alive = {(number, it[0]) for number, it in found.items()}
+        for key in self.seen.keys() - alive:
+            if key in self.intervals:
+                self.intervals[key][0] = at
         ended = [self.seen.pop(key) for key in self.seen.keys() - alive]
         for number in sorted(found, key=lambda number: int(found[number][0])):  # a test before the Bazel that it starts
             self.place(number, found)
         got = {}  # each process's children's time, by its number
         for number, (start, parent, _, own, waited) in found.items():
             process = self.seen[number, start]
+            if process.unit or process.place in ("programs", "Bazel", "GitHub's agent", "measure.py"):
+                self.intervals[number, start] = [at, process]
             process.last, got[number] = own - process.own, waited - process.waited
             process.parent, process.own, process.waited = parent, own, waited  # another parent, once its own has ended
             self.count(process, process.last)
@@ -349,6 +358,11 @@ class Ledger:
                 most[f"{len(inside) - INSIDE} others"] = sum(inside.values()) - sum(most.values())
             tests[label] = [number, seconds(ticks), {name: seconds(it) for name, it in most.items()}]
         machine = [seconds(b - a) for a, b in zip(self.first, self.now)]
+        intervals = []
+        for (number, start), (end, process) in self.intervals.items():
+            unit = process.unit
+            kind = ("TestRunner" if unit.test else unit.kind or "other steps") if unit else process.place
+            intervals.append([int(number), seconds(int(start)), round(end, 3), kind, unit.name if unit else "", process.name])
         return {
             "version": 1,
             "name": self.name,
@@ -361,6 +375,7 @@ class Ledger:
             "programs": {name: [number, seconds(ticks)] for name, (number, ticks, _) in self.programs.items()},
             "others": {place: seconds(ticks) for place, ticks in self.others.items() if ticks},
             "looks": self.looks,
+            "intervals": intervals,
             "ledger": round(self.spent, 2),
             "failed_looks": [self.faults, self.fault],
         }
