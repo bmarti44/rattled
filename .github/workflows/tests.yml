@@ -1263,22 +1263,15 @@ jobs:
             timeout 5m python3 tools/ci/costs.py costs jobs.jsonl
           } || echo "What cost the most isn't known. No result depends on that"
 
-      # By itself, since an artifact that is named as a part has to have results.
-      - name: Keep what this job used the processors for
-        if: ${{ !cancelled() }}
-        continue-on-error: true # it is only for the report of what cost the most
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: costs-all-tests
-          path: costs-*.json.gz
-          overwrite: true
-          if-no-files-found: ignore
-
+      # And what this job used the processors for. An artifact that is named as a part has to have results, so without any it has
+      # another name. An upload of its own for the rest could fail too, and make this job red for no more than a report.
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: part-rest
-          path: results-*.json
+          name: ${{ hashFiles('results-*.json') && 'part-rest' || 'costs-all-tests' }}
+          path: |
+            results-*.json
+            costs-*.json.gz
           if-no-files-found: ignore
           overwrite: true # if this job is started again
