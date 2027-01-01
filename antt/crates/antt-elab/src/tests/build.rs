@@ -1596,6 +1596,33 @@ fn nesting_deeper_than_the_stack_allows_is_refused() {
     });
 }
 
+/// The guess of a front end about a group's size changes nothing that is made of it, whether there is room for so many nodes or not.
+#[test]
+fn a_guess_of_the_size_changes_no_group() {
+    let (_, mut names) = tiny();
+    let x = names.name(&nm("x"), Span::new(0, 1)).expect("a name");
+    let at = Span::new(0, 1);
+    let mut b = Builder::alone(antt_terms::StackBudget::UNLIMITED);
+    let mut made = |guess: Option<usize>| {
+        let mut g = b.group(&[], &[]);
+        if let Some(guess) = guess {
+            g.reserve_nodes(guess);
+        }
+        let mut t = g.interval(at);
+        for _ in 0..40 {
+            t = g.in_s(t, at);
+        }
+        g.clause(Lhs::Alias, t, Vec::new(), at);
+        let ty = g.interval(at);
+        g.function(x, ty).expect("a function")
+    };
+    let plain = made(None);
+    // (more bytes than can be counted, and more than any address space has)
+    for guess in [0, 1, 512, usize::MAX, 1 << 50] {
+        assert_eq!(made(Some(guess)), plain, "{guess}");
+    }
+}
+
 /// What a front end holds outside a group's arena is freed in constant stack: a pattern, a tuple pattern,
 /// a level, a cofibration and `where` blocks in one another, each nested far deeper than the thread
 /// has frames for, and a closed group that holds such a pattern. (The drop that the compiler writes
