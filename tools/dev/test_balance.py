@@ -99,13 +99,14 @@ class Programs(unittest.TestCase):
     def test_tests_of_a_manual_program_stay_together(self):
         """As //tests/ffi/large_values. Bazel's query for a full run has its tests, but not the program."""
         name = "//large:values"
-        mine = [f"{name}_test", f"{name}.baseline_test", "//other:reads_it", "//other:runs_it_test"]
+        mine = [f"{name}_test", f"{name}.baseline_test", "//other:reads_it", "//other:reads_made", "//other:runs_it_test"]
         through = [
             {"name": name, "ruleClass": "_hosted_binary", "ruleInput": [f"{name}_image", "//p:crate"]},
             {"name": f"{name}.baseline", "ruleClass": "_hosted_binary", "ruleInput": ["//p:crate"]},
             {"name": f"{name}_image", "ruleClass": "rust_binary", "ruleInput": ["//p:crate"]},
             {"name": "//other:files", "ruleClass": "filegroup", "ruleInput": [name]},
             {"name": "//:unused", "ruleClass": "_binary", "ruleInput": ["//p:1", "//p:2"]},
+            {"name": "//other:make", "ruleClass": "genrule", "ruleInput": [name], "ruleOutput": ["//other:made"]},
             rule("_library", "//p:crate") | {"name": "//lib:it.tests"},
         ]
         # A crate with its tests is manual too. Whoever needs its proof stays together, and whoever uses the crate needn't.
@@ -113,7 +114,7 @@ class Programs(unittest.TestCase):
         kinds = ("_library", "_crate_test", "_binary", "_theorem_test")
         self.rules.update({label: rule(kind, "//lib:it.tests") for label, kind in zip(tested, kinds)})
         self.rules["//lib:user"] = rule("_library", "//lib:it")
-        inputs = (name, f"{name}.baseline", "//other:files", f"{name}_image")
+        inputs = (name, f"{name}.baseline", "//other:files", "//other:made", f"{name}_image")
         self.rules.update({label: rule("_run_test", it) for label, it in zip(mine, inputs)})
         self.rules["//p:crate"] = rule("_library")
         found = list(balance.families(self.rules, through))
