@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to hash the common header prefix once when writing.
 
 //! A checked file from outside: lines that begin `--@ `, a body, and the sums that seal them.
 
@@ -259,11 +260,15 @@ pub fn sealed(lines: &str, body: &[u8]) -> Vec<u8> {
     let seal = format!("--@ seal {}\n", hash.finish().to_hex());
     head.insert(head.len().min(1), &seal);
     let mut out = head.concat();
-    out += &format!("--@ head {}\n", head_digest_of(out.as_bytes()));
-    out += &interface.concat();
-    let body_line = format!("--@ body {}\n", body.len());
+    // The head and file checksums start with exactly these bytes. Finish a copy
+    // for the head, then continue the file sum with only what we append.
     let mut h = Xxh64::new();
     h.update(out.as_bytes());
+    let prefix = out.len();
+    out += &format!("--@ head {}\n", written(h.clone()));
+    out += &interface.concat();
+    let body_line = format!("--@ body {}\n", body.len());
+    h.update(&out.as_bytes()[prefix..]);
     h.update(body_line.as_bytes());
     let mut lists = Lists::default();
     head.iter().for_each(|line| lists.note(line.as_bytes()));
@@ -273,6 +278,30 @@ pub fn sealed(lines: &str, body: &[u8]) -> Vec<u8> {
     out += &format!("--@ digest {}\n", written(h));
     out += &body_line;
     [out.as_bytes(), body].concat()
+}
+
+#[test]
+fn both_checksums_cover_the_prefix_at_every_stripe_boundary() {
+    for n in 0..=64 {
+        let lines = format!(
+            "--@ module Q{}\n--@ interface {{}}\n--@ shows 2\n",
+            "x".repeat(n)
+        );
+        let mut file = sealed(&lines, b"itemsXY");
+        let at = |key: &[u8]| file.windows(key.len()).position(|w| w == key).unwrap();
+        let head = at(b"--@ head ");
+        let sum = at(b"--@ digest ");
+        let check = |bytes: &[u8]| {
+            let line = |i| &bytes[i..line_end(bytes, i)];
+            (
+                line(head) == format!("--@ head {}\n", head_digest_of(&bytes[..head])).as_bytes(),
+                line(sum) == format!("--@ digest {}\n", digest_of(bytes)).as_bytes(),
+            )
+        };
+        assert_eq!(check(&file), (true, true));
+        file[b"--@ module ".len()] ^= 1;
+        assert_eq!(check(&file), (false, false));
+    }
 }
 
 /// The file `bytes` with its `seal`, `head` and `digest` lines made again for the lines and the body that it now has, as whoever
