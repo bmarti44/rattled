@@ -218,6 +218,7 @@ jobs:
       sharing: ${{ steps.sharing.outputs.sharing }}
       early: ${{ steps.shared.outputs.early }}
       layers: ${{ steps.shared.outputs.layers || steps.published.outputs.artifact-id }}
+      made: ${{ steps.start.outcome == 'success' && 'yes' || '' }} # not from what it wrote, so a lost list can't pass for none
       fresh: ${{ steps.layers.outputs.fresh }}
       restored: ${{ steps.restore.outputs.times }}
       attempt: ${{ steps.build.outputs.attempt }} # of this job. If only others are started again, it stays as it is
@@ -1299,6 +1300,7 @@ jobs:
       - name: Require two equal copies made in this run for each step taken
         id: shares
         env:
+          MADE_LAYERS: ${{ needs.compiler.outputs.made }}
           FRESH_LAYERS: ${{ needs.compiler.outputs.fresh }}
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
         run: python3 tools/ci/shares.py compare found
