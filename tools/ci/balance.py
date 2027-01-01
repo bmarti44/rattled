@@ -11,7 +11,7 @@ import pace
 # seconds. The fixed amount per part includes its proof, waiting and work without a matching stem, expressed
 # in processor seconds at 3.4 busy processors. A price never adds or removes a target.
 PRICES = Path(__file__).with_name("programs.json")
-SHARES = Path(__file__).with_name("shares.json")  # the crates whose proofs the parts hand each other
+SHARES = Path(__file__).with_name("shares.json")
 BEFORE_PROOFS = "//tests/before_proofs:before_proofs"
 
 
@@ -25,27 +25,32 @@ def families(rules, through=()):
     """The program, its other builds and every target that uses it. A test can join two programs."""
     children = defaultdict(list)
     links = defaultdict(set)
-    programs = set()
-    # Follow file groups, aliases and output files only from a consumer. In particular a file group that
-    # lists all the verdicts for the query doesn't require anyone to build them together.
-    via = {rule["name"]: rule.get("ruleInput", ()) for rule in through}
+    beside = {rule["name"]: rule for rule in through if rule["name"] not in rules}
+    # Bazel follows both branches of select. BEFORE_PROOFS is the optional compiler, never the program being tested.
+    # A program marked `manual` is no target of a full run, and its tests are.
+    every = [*rules.items(), *beside.items()]
+    programs = {label for label, rule in every if label != BEFORE_PROOFS and rule["ruleClass"].endswith(("binary", "join"))}
+    # Nor is NAME.tests a target, which is a crate with its tests. Its users on two machines would prove it twice.
+    handed = given()
+    crates = {label for label, rule in beside.items() if label not in programs and proves(label, rule, handed)}
+    known = programs.union(rules, crates)
+    # Follow what isn't a target, and output files, only from a consumer. In particular a file group that lists all the
+    # verdicts for the query doesn't require anyone to build them together.
+    via = {label: rule.get("ruleInput", ()) for label, rule in beside.items()}
     for label, rule in rules.items():
         for output in rule.get("ruleOutput", ()):
             via[output] = [label]
     for label, rule in rules.items():
-        base = stem(label, rules)
+        base = stem(label, known)
         links[label].add(base)
         links[base].add(label)
-        # Bazel follows both branches of select. BEFORE_PROOFS is the optional compiler, never the program being tested.
-        if label != BEFORE_PROOFS and rule["ruleClass"].endswith(("binary", "join")):
-            programs.add(label)
         inputs = set(rule.get("ruleInput", ()))
         seen = set()
         while inputs:
             dep = inputs.pop()
-            if dep in rules:
+            if dep in known:
                 children[dep].append(label)
-            elif dep in via and dep not in seen:
+            if dep in via and dep not in seen:
                 seen.add(dep)
                 inputs.update(via[dep])
     todo = list(programs)
@@ -57,6 +62,11 @@ def families(rules, through=()):
             if child not in programs:
                 programs.add(child)
                 todo.append(child)
+    # Only the users themselves. One can be a library, on which everything rests.
+    for crate in crates:
+        for child in children[crate]:
+            links[child].add(crate)
+            links[crate].add(child)
     seen = set()
     for label in sorted(rules):
         if label in seen:
@@ -71,12 +81,17 @@ def families(rules, through=()):
         yield sorted(name for name in group if name in rules)
 
 
-def proves(label, rule, given):
+def given():
+    """The crates whose proofs the parts hand each other."""
+    return {label for group in json.loads(SHARES.read_text(encoding="utf-8")) for label in group}
+
+
+def proves(label, rule, handed):
     """Whether building this target checks a proof that no other part hands over."""
     if rule["ruleClass"] == "_theorem_test":
-        return given.isdisjoint(rule["ruleInput"])
+        return handed.isdisjoint(rule["ruleInput"])
     is_proved = any(it["name"] == "proved" and it.get("booleanValue") for it in rule.get("attribute", ()))
-    return is_proved and rule["ruleClass"] in ("_binary", "_conditional_binary", "_library") and label not in given
+    return is_proved and rule["ruleClass"] in ("_binary", "_conditional_binary", "_library") and label not in handed
 
 
 def machine(value):
@@ -120,8 +135,8 @@ def divide(rules, initial, readings, pinned, through=()):
             stays[tuple(group)] = next(iter(fixed), owners[group[0]])
     # A part without a target is red. So is one whose receipts name no proof that it made (receipts.report), and part 11 has
     # no share, nor has any part if all jobs start again. So each keeps its cheapest program with such a proof, if it has one.
-    given = {label for group in json.loads(SHARES.read_text(encoding="utf-8")) for label in group}
-    own = {label for label, rule in rules.items() if proves(label, rule, given)}
+    handed = given()
+    own = {label for label, rule in rules.items() if proves(label, rule, handed)}
     keeps = set()
     for group in sorted(moves, key=lambda group: (own.isdisjoint(group), group not in stays, moves[group], group)):
         if (part := stays.get(group, owners[group[0]])) not in keeps:

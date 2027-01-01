@@ -184,8 +184,9 @@ def compilers_below(labels):
 
 
 def through():
-    """Follow a test's inputs even when it uses a program through an alias or a group of files."""
-    return (json.loads(line)["rule"] for line in query("kind('^(filegroup|alias) ', //...)", "--output=streamed_jsonproto"))
+    """What a test can use and a full run doesn't name, such as a group of files, an alias or a program marked `manual`."""
+    used = "kind('^(filegroup|alias) ', //...) + attr(tags, '\\bmanual\\b', kind(' rule$', //...))"
+    return (json.loads(line)["rule"] for line in query(used, "--output=streamed_jsonproto"))
 
 
 def groups(labels, needed, parts, sharing):
