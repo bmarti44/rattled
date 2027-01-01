@@ -10,7 +10,6 @@
 #![never_panics]
 
 use cli::arguments::Arguments;
-use cli::disk;
 use pool::Pool;
 use std::process::ExitCode;
 
@@ -29,6 +28,6 @@ fn main() -> ExitCode {
 #[unconfined]
 fn run(words: &[String]) -> Result<(), String> {
     let arguments = Arguments::parse(words)?;
-    disk::take_away(&arguments.old_outputs()?)?;
+    arguments.clear_outputs()?;
     cli::compile(&arguments, &Pool::new(arguments.threads.unwrap_or(1)))
 }

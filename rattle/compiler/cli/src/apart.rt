@@ -11,9 +11,10 @@
 use crate::cache::Answer;
 use crate::source_hash::SOURCE_HASH;
 use limits::WORKER_STACK_BYTES;
-use outputs::FileStamp;
 use std::digits;
+use std::fs::Metadata;
 use std::io::{self, ErrorKind, Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::process;
 use std::thread::Builder;
 
@@ -60,6 +61,32 @@ pub enum Said<'a> {
     Retried(&'a str),
     /// How many bytes of memory it has held at most, as far as it knows. This comes last.
     Held(u64),
+}
+
+/// Identifies the program a build wrote, even after the session gives the file another name or link.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FileStamp {
+    device: u64,
+    inode: u64,
+    size: u64,
+    seconds: i64,
+    nanoseconds: i64,
+}
+
+impl FileStamp {
+    pub fn of(file: &Metadata) -> Self {
+        FileStamp {
+            device: file.dev(),
+            inode: file.ino(),
+            size: file.size(),
+            seconds: file.mtime(),
+            nanoseconds: file.mtime_nsec(),
+        }
+    }
+
+    pub fn matches(&self, file: &Metadata) -> bool {
+        file.is_file() && *self == FileStamp::of(file)
+    }
 }
 
 /// The end of each message. No path has one.

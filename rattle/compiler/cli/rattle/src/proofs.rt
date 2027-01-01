@@ -6,7 +6,8 @@
 // optimized one. The theorem step can run again for each line of its standard input. It also compares the files that
 // two attempts read, including the contracts and the parts that they pass on. The next request removes the
 // previous theorem, after checking the output name again. An answer that can't be written leaves no theorem.
-// A verdict can write several executables of the program that it checked, and leaves none after a failure.
+// A verdict can write several executables of the program that it checked, and after a failure takes away those that it
+// wrote.
 // A process that holds the library can run each step in a copy.
 // RATTLED_PROOF_TIMES=1 reports elapsed times on stderr. Contracts assemble the declarations once.
 // A theorem step takes `--no-module-files`.
@@ -29,6 +30,7 @@ use antt::{Interface, StoredInterface};
 use base::{IdVec, Name};
 use cli::arguments::{Arguments, name_and_path};
 use cli::header::{self, Kind};
+use cli::outputs::Own;
 use cli::steps::{Below, begin_over, read_below, read_sources, sums_below, whole_crate};
 use cli::{disk, messages, render};
 use driver::{Session, Tests};
@@ -58,14 +60,16 @@ pub fn logic(arguments: &Arguments<'_>) -> Result<(), String>
 {
     let ((known, files), list) = (known_logic_of(arguments)?, list_in(arguments.output));
     begin_logic(&known, arguments.output)?;
-    disk::remove(&list)?;
+    if std::fs::metadata(&list).is_ok() {
+        std::fs::remove_file(&list).map_err(|error| disk::cannot("remove", &list, &error))?;
+    }
     let prover = Prover::new(
         logic_of(arguments, files)?,
         arguments.output,
         arguments.threads.unwrap_or(1),
     );
     prover.check_logic().map_err(without_sources)?;
-    disk::overwrite(&list, &known.stamp(&[]))
+    disk::write(&list, &known.stamp(&[]))
 }
 
 /// antt trusts what the folder has already, so that has to be from these libraries too.
@@ -385,16 +389,17 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     if !arguments.is_incremental {
         let first = check_anew(arguments, &mut records, pool);
         let outcome = repeat(first, arguments, &mut records, pool);
-        let outcome = outcome.and(note_repeated(&records));
-        clear_failed(arguments, &outcome)?;
-        return outcome;
+        let noted = note_repeated(&records);
+        // A step that fails leaves nothing. But this theorem is there already.
+        outcome?;
+        clear_failed(arguments, &noted)?;
+        return noted;
     }
     // A check ends its pool's threads before antt begins. Without new ones, the next would do everything alone.
     let mut later: Option<Pool> = None;
     loop {
         let first = check_anew(arguments, &mut records, later.as_ref().unwrap_or(pool));
         let outcome = repeat(first, arguments, &mut records, pool);
-        clear_failed(arguments, &outcome)?;
         let heard = match answer(&outcome, &records) {
             Ok(()) => waiting::wait_for_line(),
             Err(error) => {
@@ -431,7 +436,7 @@ fn clear_theorem(arguments: &Arguments<'_>) -> Result<(), String> {
     arguments.clear_outputs()
 }
 
-/// Writing a theorem can fail after its first bytes. If those can't be removed, report both errors and stop.
+/// For a theorem that is there, if the caller can't be told so. If it can't be removed, report both errors and stop.
 #[never_panics]
 #[unconfined]
 fn clear_failed(arguments: &Arguments<'_>, outcome: &Result<(), String>) -> Result<(), String> {
@@ -456,13 +461,15 @@ fn repeat(
 {
     let mut outcome = first;
     while records.has_to_repeat() {
+        if outcome.is_ok() {
+            // This attempt has written its theorem.
+            clear_theorem(arguments)?;
+        }
         let cache = cache_of(arguments);
         if !records.only_compares() && !antt::empty_cache(&cache) {
             records.cancel_repeat();
             return Err(format!("error: can't empty {cache} to check again; remove it"));
         }
-        // An attempt that passed has written its theorem.
-        clear_theorem(arguments)?;
         // The attempt before has ended its pool's threads.
         let pool = Pool::new(pool.threads());
         outcome = check_anew(arguments, records, &pool);
@@ -1027,7 +1034,7 @@ pub fn typing(arguments: &Arguments<'_>) -> Result<(), String>
     // A verdict reads the untyped theorem, and type checks its own slice.
     if arguments.is_sliced {
         Ids::new().with_own()?;
-        return disk::write(arguments.output, disk::PASSED);
+        return disk::write(arguments.output, b"passed\n");
     }
     let proved = read_stored(proved)?;
     let mut ids = Ids::new();
@@ -1084,16 +1091,17 @@ pub fn verdict(arguments: &Arguments<'_>, twins: &[Arguments<'_>], pool: &Pool) 
     }
 
     times.took("verdict.axioms");
-    let written = match write_lists(&all, &described, left_out) {
+    let mut made = Vec::new();
+    let written = match write_lists(&all, &described, left_out, &mut made) {
         Err(message) => Err(message),
         Ok(()) if arguments.writes_mir => crate::proved::write_mir(arguments, verdict, ids),
-        Ok(()) => crate::proved::write_executables(&all, &verdict, ids, config, pool),
+        Ok(()) => crate::proved::write_executables(&all, &verdict, ids, config, pool, &mut made),
     };
     times.took("verdict.write");
     written.map_err(
         |message|
             panics_only_if { ⊥ }
-        { without_outputs(&all, message) },
+        { without(&made, message) },
     )
 }
 
@@ -1104,22 +1112,23 @@ fn write_lists(
     all: &[&Arguments<'_>],
     descriptions: &[String],
     left_out: Option<String>,
+    made: &mut Vec<Own>,
 ) -> Result<(), String> {
-    list_axioms(all, descriptions)?;
+    list_axioms(all, descriptions, made)?;
     if let Some(list) = left_out {
         for it in all {
-            disk::write(&disk::left_out_beside(it.output), list.as_bytes())?;
+            made.push(disk::write_each(&disk::left_out_beside(it.output), &[list.as_bytes()])?);
         }
     }
     Ok(())
 }
 
-/// Removes every output of a step that failed, and returns the message for it.
+/// Removes what a step has written that failed, and returns the message for it.
 #[never_panics]
 #[unconfined]
-fn without_outputs(all: &[&Arguments<'_>], mut message: String) -> String {
-    for it in all {
-        if let Err(other) = it.clear_outputs() {
+fn without(made: &[Own], mut message: String) -> String {
+    for it in made {
+        if let Err(other) = it.take_away() {
             message.push('\n');
             message.push_str(&other);
         }
@@ -1184,13 +1193,13 @@ pub fn conditional_verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(),
 /// This and the notes come before the executables, so that none is left without them.
 #[never_panics]
 #[unconfined]
-fn list_axioms(all: &[&Arguments<'_>], descriptions: &[String]) -> Result<(), String> {
+fn list_axioms(all: &[&Arguments<'_>], descriptions: &[String], made: &mut Vec<Own>) -> Result<(), String> {
     if descriptions.is_empty() {
         return Ok(());
     }
     let list = axioms::list_of_logic(runtime::HAS_VERDICT, descriptions);
     for it in all {
-        disk::write(&disk::axioms_beside(it.output), list.as_bytes())?;
+        made.push(disk::write_each(&disk::axioms_beside(it.output), &[list.as_bytes()])?);
     }
     disk::note(list.trim_end())
 }

@@ -39,7 +39,7 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let arguments = Arguments::parse(&words)?;
-    disk::remove_old_output(arguments.output)?;
+    arguments.clear_outputs()?;
     let pool = Pool::new(arguments.threads.unwrap_or(1));
 
     let mut crates = Vec::new();

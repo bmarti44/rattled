@@ -42,7 +42,7 @@ fn run(words: &[String]) -> Result<(), String> {
         "file" | "terms" => cut(words)?,
         _ => {
             let arguments = Arguments::parse(words)?;
-            cli::disk::take_away(&arguments.old_outputs()?)?;
+            arguments.clear_outputs()?;
             return cli::compile(&arguments, &Pool::new(arguments.threads.unwrap_or(1)));
         }
     };
