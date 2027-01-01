@@ -863,6 +863,19 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("overwrite", handing)
         self.assertEqual(handing.count("if-no-files-found: error"), 1)
 
+    def test_what_the_compilers_test_of_itself_runs_is_compiled_while_its_part_would_wait(self):
+        """In a part that doesn't prove this compiler, or under another name, it would only cost time."""
+        [(part, label)] = shares.AHEAD.items()
+        step = self.step(self.parts, "Compile the program with which the compiler's test of itself begins")
+        self.assertIn(f"if: ${{{{ env.SHARING && matrix.part == {part} }}}}\n", step)
+        order = [self.parts.index(f"shares.py {word} ") for word in ("give", "ahead", "take")]
+        self.assertEqual(order, sorted(order))
+        package, _, name = label.removeprefix("//").partition(":")
+        rules = (ROOT / "rattle" / package / "BUILD.bazel").read_text(encoding="utf-8")
+        self.assertIn(f'name = "{name.removesuffix("_early")}"', rules)
+        self.assertIn('program = "//compiler/cli/verified"', rules)
+        self.assertIn('name = name + "_early"', (ROOT / "rattle" / package / "sources.bzl").read_text(encoding="utf-8"))
+
     def test_what_the_steps_read_is_there(self):
         """GitHub gives an empty word for an output or a step that doesn't exist, so a wrong name goes unseen."""
         jobs = dict(
@@ -985,6 +998,8 @@ class Wiring(Case):
             mock.patch.object(shares.subprocess, "run", ready),
         ):
             shares.main("prove", str(part), "17")
+            if part in shares.AHEAD:
+                shares.main("ahead", str(part), "17")
             share = [call.args[0] for call in ready.call_args_list if "build" in call.args[0]]
             ready.reset_mock()
             tests.main(*ran[2:])
@@ -1001,7 +1016,7 @@ class Wiring(Case):
                 settings = mock.patch.dict(os.environ, PROOF_TIMES=asked, MODULE_FILES=files)
                 with self.subTest(asked=asked, files=files, part=part), settings:
                     share, tested = self.commands(part)
-                    self.assertEqual(len(share), 1)
+                    self.assertEqual(len(share), 2 if part in shares.AHEAD else 1)
                     for command in (*share, tested):
                         settings = {shares.MODE, crates, f"--define=begun={marks}", *more}
                         self.assertEqual({it for it in command if "define" in it}, settings)

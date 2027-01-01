@@ -519,6 +519,15 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      # The other parts' steps often aren't there yet, and this needs none of them. Without it that test began up to half an hour
+      # later, and ran on alone when all else was done.
+      - name: Compile the program with which the compiler's test of itself begins
+        if: ${{ env.SHARING && matrix.part == 3 }}
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: tools/ci/measure.py "ahead-$PART" python3 tools/ci/shares.py ahead "$PART" "$PARTS"
+
       - name: Take what this part needs from the others
         if: ${{ env.HANDING }}
         env:
@@ -649,11 +658,14 @@ jobs:
             library-${{ matrix.part }}.json
             steps-${{ matrix.part }}.json
             prove-${{ matrix.part }}.json
+            ahead-${{ matrix.part }}.json
             profile-share-${{ matrix.part }}.gz
+            profile-ahead-${{ matrix.part }}.gz
             profile-${{ matrix.part }}.gz
             proofs-${{ matrix.part }}.json.gz
             costs-antt-${{ matrix.part }}.json.gz
             costs-prove-${{ matrix.part }}.json.gz
+            costs-ahead-${{ matrix.part }}.json.gz
             costs-part-${{ matrix.part }}.json.gz
             costs-compared-${{ matrix.part }}.json.gz
             times-prove-${{ matrix.part }}.log.gz

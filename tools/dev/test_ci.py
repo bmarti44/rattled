@@ -570,7 +570,8 @@ class Scripts(unittest.TestCase):
     def test_the_full_run_builds_with_the_limit(self):
         """A server that starts in a step without it would have to end later, and what it has loaded would be lost."""
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8").replace("\\\n", "")
-        scripts = r"tests\.py|twins\.py all|(arm64_)?shares\.py prove|target_proofs\.py compare x86_64"  # they ask Bazel for steps
+        # They ask Bazel for steps.
+        scripts = r"tests\.py|twins\.py all|(arm64_)?shares\.py (prove|ahead)|target_proofs\.py compare x86_64"
         scripts += r"|kept_antt\.py (make|take|compare)"  # even if `take` builds nothing, it starts a server to ask for its folder
         asks = rf'bazelisk (build|test)|"\$\{{build\[@\]\}}"|tools/ci/({scripts})'
         builds = [line.strip() for line in text.splitlines() if re.search(asks, line)]
@@ -582,7 +583,7 @@ class Scripts(unittest.TestCase):
                 "build=(env -C rattle bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)",
             ],
         )
-        self.assertEqual(len(builds), 21)
+        self.assertEqual(len(builds), 22)
 
     def test_what_the_jobs_with_proofs_measure_is_kept(self):
         """Else the report of what cost the most leaves it out without a word. A step that fails keeps it too.
@@ -591,7 +592,7 @@ class Scripts(unittest.TestCase):
         """
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         text = re.sub(r"\$\{\{ matrix\.part \}\}", "$PART", text)
-        for job, count in (("trial", 3), ("compile-antt", 1), ("test", 5), ("macos-std", 3), ("arm64", 4), ("all-tests", 2)):
+        for job, count in (("trial", 3), ("compile-antt", 1), ("test", 6), ("macos-std", 3), ("arm64", 4), ("all-tests", 2)):
             [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S|\Z)", text)
             steps = steps.split("\n      - ")
             measured = r'[ (]tools/ci/measure\.py "?([\w$-]+)'  # not ../tools, which would leave it in rattle/
@@ -2092,9 +2093,9 @@ esac
                 self.assertEqual(kept_proofs.of_steps(), more)
             with mock.patch.dict(os.environ, MODULE_FILES=asked, PROOF_TIMES="on"):
                 self.assertEqual(kept_proofs.of_steps(), ["--define=proof_times=on", *more])
-        for script in ("tests", "shares", "target_proofs"):
+        for script, commands in (("tests", 1), ("shares", 2), ("target_proofs", 1)):
             text = (CI / f"{script}.py").read_text(encoding="utf-8")
-            self.assertEqual((text.count("kept_proofs.of_steps()"), text.count("kept_proofs.timed()")), (1, 0), script)
+            self.assertEqual((text.count("kept_proofs.of_steps()"), text.count("kept_proofs.timed()")), (commands, 0), script)
 
         condition = "${{ github.ref_type == 'branch' && github.ref_name != 'main' && 'needed' || '' }}"
         workflows = CI.parents[1] / ".github/workflows"
