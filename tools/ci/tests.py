@@ -30,6 +30,7 @@ import fixed_compiler
 import kept_proofs
 import proof_costs
 import sandboxes
+import variant_shards
 from measure import TIMES
 
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
@@ -310,6 +311,11 @@ def results(events, targets, ended):
             label = event["id"]["actionCompleted"].get("label", "")
             lines = [line for line in lines_of(action.get("stderr")) if not TIMES.search(line)]
             found[f"the build of {label}"] = {"status": "FAILED", "log": lines[:40]}
+    if VARIANTS in targets:
+        if shards := variant_shards.ran(variant_logs(events)):
+            found[VARIANTS]["shards"] = shards
+        if is_good(found[VARIANTS]) and (wrong := variant_shards.wrong_with(shards)):
+            found[VARIANTS].update(status="INCOMPLETE", log=wrong)
     return found
 
 
@@ -348,12 +354,16 @@ def lines_of(output):
 
 
 def variant_logs(events):
-    """Each shard has its own test.log. Take only logs named by this invocation, also for an unsharded test."""
+    """Each shard has its own test.log. Take only logs named by this invocation, also for an unsharded test.
+
+    Each comes with the run, the shard and the attempt that Bazel says it is of.
+    """
     for event in all_events(events):
-        if event.get("id", {}).get("testResult", {}).get("label") == VARIANTS:
+        which = event.get("id", {}).get("testResult", {})
+        if which.get("label") == VARIANTS:
             for output in event.get("testResult", {}).get("testActionOutput", []):
                 if output["name"] == "test.log":
-                    yield from lines_of(output)
+                    yield tuple(which.get(name, 1) for name in ("run", "shard", "attempt")), lines_of(output)
 
 
 def is_good(result):
@@ -421,6 +431,9 @@ def gathered(folder):
         if Counter(share.get("variants") for share in shares) != dict.fromkeys(map(variants_of, VARIANTS_PARTS), 1):
             return results, False
         results[VARIANTS] = all_variants(shares)
+    # Results from before shards were counted name none. `counted`, in the run itself, takes no such results.
+    if any("shards" in share for share in shares) and all(map(is_good, shares)) and variant_shards.wrong_together(shares):
+        return results, False
     return results, whole
 
 
@@ -465,6 +478,11 @@ def counted(folder, listed):
             wrong.append(f"{label} has a result from part {part}, and is planned for {planned_for.get(label, [])}")
         if VARIANTS in ran and len(parts) > 1 and ran[VARIANTS].get("variants") != variants_of(part):
             wrong.append(f"{VARIANTS} ran in part {part} as share {ran[VARIANTS].get('variants')}")
+    shares = [its[VARIANTS] for its in found.values() if VARIANTS in its]
+    if all(map(is_good, shares)):  # a red one lacks programs, and its part has said so
+        has_all = len(shares) == (len(VARIANTS_PARTS) if len(parts) > 1 else 1)
+        names = variant_shards.programs() if has_all else ()
+        wrong += [f"{VARIANTS}, {it}" for it in variant_shards.wrong_together(shares, names)]
     if not wrong:
         print(f"PASS {len(planned_for)} targets, and {sum(map(len, parts.values()))} results from {len(parts)} parts as listed")
         return 0
@@ -634,10 +652,10 @@ def main(part, parts, *words):
     found = results(events, targets, ended)
     if variants:
         found[VARIANTS]["variants"] = variants
-        # Only costs.py needs the time of each program.
-        with contextlib.suppress(OSError), Path(f"variants-{part}.log").open("w", encoding="utf-8") as file:
-            for line in variant_logs(events):
-                print(line, file=file)
+        # Only costs.py needs the time of each program. Of a shard's attempts it gets the last, which is the one that counts.
+        logs = {which[:2]: lines for which, lines in sorted(variant_logs(events), key=lambda it: it[0])}
+        with contextlib.suppress(OSError):
+            Path(f"variants-{part}.log").write_text("".join(f"{line}\n" for it in logs.values() for line in it), encoding="utf-8")
     Path(f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = report(found)
     lines[0] += "".join(f", with {option}" for option in options)

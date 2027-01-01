@@ -14,6 +14,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
+import shards_for_tests  # noqa: E402
 import tests as upstream  # noqa: E402
 
 PARTS = 17
@@ -37,7 +38,8 @@ class Counted(unittest.TestCase):
     def results(self, part, its):
         found = {label: {"status": "PASSED" if label.endswith("_test") else "BUILT"} for label in its}
         if upstream.VARIANTS in found:
-            found[upstream.VARIANTS]["variants"] = upstream.variants_of(part)
+            share = upstream.variants_of(part)
+            found[upstream.VARIANTS].update(variants=share, shards=shards_for_tests.kept(share))
         return found
 
     def judged(self, **names):
@@ -101,13 +103,31 @@ class Counted(unittest.TestCase):
     def test_each_quarter_of_the_longest_test_has_to_be_there_once(self):
         first, second = upstream.VARIANTS_PARTS[:2]
         self.found[second][upstream.VARIANTS]["variants"] = upstream.variants_of(first)
-        self.assertEqual(self.judged(), [f"{upstream.VARIANTS} ran in part {second} as share 1/4"])
+        said = [f"{upstream.VARIANTS} ran in part {second} as share 1/4", f"{upstream.VARIANTS}, share 1/4 ran as 2/4"]
+        self.assertEqual(self.judged(), said)
         del self.found[second][upstream.VARIANTS]["variants"]
         self.assertEqual(self.judged(), [f"{upstream.VARIANTS} ran in part {second} as share None"])
         del self.found[second][upstream.VARIANTS]
         self.assertEqual(self.judged(), [f"{upstream.VARIANTS} has no result from part {second}"])
         self.plan["parts"][second - 1].remove(upstream.VARIANTS)
         self.assertEqual(self.judged(), [f"{upstream.VARIANTS} is planned for [4, 9, 10]"])
+
+    def test_each_shard_and_program_of_the_longest_test_has_to_be_there_once(self):
+        part = upstream.VARIANTS_PARTS[1]
+        result, its = self.found[part][upstream.VARIANTS], f"{upstream.VARIANTS}, share 2/4: "
+        good = result["shards"]
+        program = good[2]["says"]["programs"][0]
+        result["shards"] = [*good[:2], good[1], good[3]]
+        said = self.judged()
+        self.assertEqual(said[:2], [its + "shard 2 of run 1 is there 2 times", its + "shard 3 of 4 didn't run in run 1"])
+        self.assertIn(f"{upstream.VARIANTS}, {program} ran in no share", said)
+        del result["shards"]
+        self.assertEqual(self.judged()[0], its + "no shard has a log")
+        result["status"] = "FAILED"  # its part is red and has said why
+        self.assertEqual(self.judged(), [])
+        result.update(status="PASSED", shards=good)
+        good[2]["says"]["programs"].remove(program)
+        self.assertEqual(self.judged(), [f"{upstream.VARIANTS}, {program} ran in no share"])
 
     def test_the_results_do_not_say_how_many_parts_there_are(self):
         """A smaller run that agrees with itself is not this commit's."""
@@ -148,7 +168,9 @@ class Counted(unittest.TestCase):
         with mock.patch.multiple(upstream, all_targets=lambda _: rules), contextlib.redirect_stdout(io.StringIO()) as out:
             upstream.planned("1")
             Path("found").mkdir()
-            Path("found/results-1-of-1.json").write_text(json.dumps({label: {"status": "PASSED"} for label in rules}))
+            everything = {label: {"status": "PASSED"} for label in rules}
+            everything[upstream.VARIANTS]["shards"] = shards_for_tests.kept()
+            Path("found/results-1-of-1.json").write_text(json.dumps(everything))
             self.assertEqual(upstream.counted("found", "targets-of-1.json"), 0)
         self.assertIn(f"PASS {len(rules)} targets, and {len(rules)} results from 1 parts", out.getvalue())
 

@@ -15,6 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import costs
+import shards_for_tests
 
 SCRATCH = "0a" * 16
 OUT = "bazel-out/k8-fastbuild/bin"
@@ -314,6 +315,23 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(kept["variants"], {"a": a, "b": b})
         self.assertEqual(kept["problems"], ["part-4/variants-4.log: 2 lines about the time of a program are damaged"])
         self.assertIn("earlier step: `a` 2.0, 5, 4; `b` 1.7, 3, 1", page)
+
+    def test_shards_of_variants_test_that_are_missing_or_there_twice_are_named(self):
+        self.keep("part-7/costs-part-7.json.gz", book())
+        first, second, third, fourth = shards_for_tests.logs("1/4")
+        for shards, wrong in (
+            ((fourth, first, third, second), []),  # Bazel's order
+            ((first, second, fourth), ["the shards 1, 2, 4 of 4"]),
+            ((first, second, second, fourth), ["the shards 1, 2, 2, 4 of 4", "programs of variants_test ran twice"]),
+        ):
+            self.keep("part-4/variants-4.log", "\n".join(shards).encode())
+            self.keep("part-7/variants-7.log", "\n".join(shards_for_tests.logs("2/4")).encode())
+            kept, _ = self.report()
+            self.assertEqual(len(kept["problems"]), len(wrong), kept["problems"])
+            for problem, words in zip(kept["problems"], wrong):
+                self.assertIn(words, problem)
+        self.keep("part-7/variants-7.log", "\n".join(shards_for_tests.logs("1/4")).encode())
+        self.assertIn("programs of variants_test ran twice", self.report()[0]["problems"][-1])
 
     def test_what_the_proofs_said_of_their_time(self):
         """Added up over the jobs, the share that a part proves first included. A damaged file leaves the others."""

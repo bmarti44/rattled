@@ -46,6 +46,7 @@ from tempfile import mkdtemp
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[3] / "tools/ci"))
+import variant_shards  # noqa: E402
 from tests import OTHER_TARGETS, RATTLE, WEIGHT, all_events, get_gdb, is_good, lines_of, part_of, query, report, results, value  # noqa: E402
 
 ON_MACOS = sys.platform == "darwin"
@@ -364,7 +365,11 @@ def wrong_with(parts, groups):
         every = of_group[0]["all"]
         if any(it["all"] != every for it in of_group):
             yield f"the parts of `{group}` divide different tests"
-        if group != "variants":  # there each part has the same test, which divides its programs by itself
+        if group == "variants":  # here each part has the same test, which divides its programs by itself
+            shares = [it["variants"] | {"variants": it["part"]} for it in of_group]
+            if all(map(is_good, shares)):
+                yield from variant_shards.wrong_together(shares, variant_shards.programs())
+        else:
             times = Counter(label for it in of_group for label in it["once"] + it["refused"] + it["never"])
             yield from (f"{label} is in {times[label]} parts" for label in sorted({*every, *times}) if times[label] != 1)
             yield from (f"{label} is no test of `{group}`" for label in sorted({*times} - {*every}))
@@ -467,6 +472,8 @@ def main(group, which_part):
     found |= (repeated := repeat(again, options))
     ran["threads"] |= {label: repeated[label].get("runs", 0) for label in again}
     ran["ordered"] = {}
+    if group == "variants":
+        ran["variants"] = {key: value for key, value in found[LONG].items() if key in ("status", "shards")}
     if group == "programs" and not ON_MACOS:
         print("== the same with ordered loads", flush=True)
         found |= (repeated := in_order(counts, options, rules))

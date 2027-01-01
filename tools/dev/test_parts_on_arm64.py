@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import shards_for_tests
 from test_without_verdicts import RATTLE, runner
 
 SPEC = importlib.util.spec_from_file_location("verdicts", RATTLE / "targets/verdicts.py")
@@ -25,6 +26,8 @@ SPEC.loader.exec_module(verdicts)
 def part(group, number, once, every, threads=()):
     counts = {label: runner.FEWER.get(label, runner.TIMES) for label in threads}
     ran = {"group": group, "part": number, "all": every, "once": once, "refused": [], "never": [], "seconds": {}}
+    if group == "variants":
+        ran["variants"] = {"status": "PASSED", "shards": shards_for_tests.kept(number)}
     return ran | {"threads": counts, "ordered": dict(counts) if group == "programs" else {}}
 
 
@@ -67,6 +70,19 @@ class Parts(unittest.TestCase):
         self.assertEqual(self.wrong(lambda parts: parts.pop(1)), ["the parts of `programs` are 1/2"])
         self.assertEqual(self.wrong(lambda parts: parts.pop(2)), ["the parts of `others` are not there"])
         self.assertEqual(self.wrong(lambda parts: parts.pop()), ["the parts of `variants` are 1/2"])
+
+    def test_a_shard_or_a_program_of_the_longest_test_that_is_lost(self):
+        def twice(parts):
+            shards = parts[4]["variants"]["shards"]
+            shards[2] = shards[1]
+
+        said = self.wrong(twice)
+        self.assertEqual(said[:2], ["share 2/2: shard 2 of run 1 is there 2 times", "share 2/2: shard 3 of 4 didn't run in run 1"])
+        self.assertTrue(all(it.endswith(" ran in no share") for it in said[2:]))
+        self.assertGreater(len(said), 3)
+        self.assertEqual(self.wrong(lambda parts: parts[4]["variants"].pop("shards"))[0], "share 2/2: no shard has a log")
+        # Such a part is red by itself.
+        self.assertEqual(self.wrong(lambda parts: parts[4].update(variants={"status": "FAILED"})), [])
 
     def test_a_group_that_nobody_expected(self):
         self.assertEqual([*runner.wrong_with(GOOD[:2], ["programs"])], [])
@@ -284,6 +300,19 @@ class Variants(unittest.TestCase):
         for bad in ({"TEST_TOTAL_SHARDS": "4"}, {"TEST_SHARD_INDEX": "1"}, {"TEST_TOTAL_SHARDS": "4", "TEST_SHARD_INDEX": "4"}):
             with self.assertRaises(subprocess.CalledProcessError):
                 self.chosen("1/4", **bad)
+
+    def test_no_shard_of_a_share_is_empty(self):
+        count = len(self.names)
+        for part, shards, good in (("", count, True), ("", count + 1, False), ("4/4", 20, False), ("hello", count + 1, True)):
+            last = {"TEST_TOTAL_SHARDS": str(shards), "TEST_SHARD_INDEX": str(shards - 1)}
+            with self.subTest(part=part, shards=shards):
+                if good:
+                    self.assertEqual(len(self.chosen(part, **last)), part == "")
+                    continue
+                with self.assertRaises(subprocess.CalledProcessError) as failed:
+                    self.chosen(part, **last)
+                self.assertEqual(failed.exception.returncode, 2)
+                self.assertIn(f"no program is left for shard {shards} of {shards}", failed.exception.stderr)
 
     def test_each_program_is_in_one_part(self):
         self.assertGreater(len(self.names), 50)

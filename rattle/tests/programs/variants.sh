@@ -1383,6 +1383,13 @@ in_copy() {
     touch "$work/passed"
 }
 
+# note_shard: says which shard this was and what it finished. tools/ci/variant_shards.py compares that with what Bazel says.
+note_shard() {
+    local program finished=
+    for program in $programs; do [[ ! -e $work/$program/passed ]] || finished+=" $program"; done
+    printf 'variants-shard-v1\tshare=%s\tshard=%s\tof=%s\tprograms=%s\n' "$wanted" $((shard + 1)) "$shards" "${finished# }"
+}
+
 # Each `check_…` function is for one program. One runs for each 4 processors and 8 GB of free memory, but at least 4 do.
 # Most steps for a program take 3 GB, and one for `core` or `std` 7 to 9. Four of those at once need swap: all of it took
 # 31 GB at most.
@@ -1431,6 +1438,12 @@ case $wanted in
                     take(machines, parts) + 1 == part && take(local_load, shards) == shard { print $2 }
                 '
         )
+        # One that runs nothing would pass.
+        if [[ -z $programs ]]; then
+            echo "error: no program is left for shard $((shard + 1)) of $shards of VARIANTS=$wanted" >&2
+            echo "  Try: fewer parts, or --test_sharding_strategy=disabled" >&2
+            exit 2
+        fi
         ;;
     *) programs=$wanted; ((shard == 0)) || programs= ;;
 esac
@@ -1444,6 +1457,7 @@ wait
 for program in $programs; do
     cat "$work/$program/times" || true
 done
+note_shard
 status=0
 for program in $programs; do
     cat "$work/$program.log"

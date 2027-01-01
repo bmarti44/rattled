@@ -31,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 import proof_ranking
+import variant_shards
 
 MOST, INSIDE = 30, 12  # rows of the ranking, and of what ran inside a test
 TIMED = "variants-time-v1"
@@ -298,12 +299,18 @@ def of_github(file, problems):
 
 def programs(folders, problems):
     """For each program of variants_test, what the test's own log says: the seconds of its steps, and how many of the checked
-    modules it made or found there. The log begins each such line with TIMED.
+    modules it made or found there. The log begins each such line with TIMED. A program that is there twice counts twice.
     """
-    found = {}
+    found, times = {}, Counter()
     for file in (it for folder in folders for it in sorted(folder.glob("variants-*.log"))):
-        damaged = 0
-        for line in file.read_text(errors="replace").splitlines():
+        damaged, lines = 0, file.read_text(errors="replace").splitlines()
+        shards = [it for it in variant_shards.said(lines) if it]  # a log of an earlier run has none
+        numbers = sorted(it["shard"] for it in shards)
+        if shards and numbers != [*range(1, shards[0]["of"] + 1)]:
+            listed = f"the shards {', '.join(map(str, numbers))} of {shards[0]['of']}"
+            problems.append(f"{file.parent.name}/{file.name} has {listed}, so the time of its programs isn't right")
+        times.update(program for it in shards for program in it["programs"])
+        for line in lines:
             first, *words = line.split("\t")
             if first != TIMED or words[:1] not in (["program"], ["step"]):
                 continue
@@ -326,6 +333,8 @@ def programs(folders, problems):
                 entry[name] += number
         if damaged:
             problems.append(f"{file.parent.name}/{file.name}: {damaged} lines about the time of a program are damaged")
+    if twice := sorted(program for program, number in times.items() if number > 1):
+        problems.append(f"{len(twice)} programs of variants_test ran twice, such as {twice[0]}, and both times count")
     return dict(sorted(found.items(), key=lambda it: -it[1]["seconds"]))
 
 

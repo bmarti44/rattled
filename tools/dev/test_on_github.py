@@ -17,6 +17,7 @@ from unittest import mock
 import merge
 import on_github
 from on_github import tests as upstream
+from shards_for_tests import event, kept, line, logs, passed_events
 
 WEIGHTS = {f"//{folder}:{name}_test": weight for folder in "abcdefg" for name, weight in (("x", 1), ("y", 10), ("z", 3))}
 LOG = "\n".join(
@@ -208,7 +209,8 @@ class OnGithub(unittest.TestCase):
         def bazel(command, **_):
             labels = Path("targets").read_text().split()
             runs.append((labels, [word for word in command if word.startswith("--test_env=VARIANTS=")]))
-            Path("events.json").write_text("\n".join(json.dumps(summary(label)) for label in labels))
+            shards = passed_events(".", runs[-1][1][0].rpartition("=")[2]) if variants in labels else []
+            Path("events.json").write_text("\n".join(map(json.dumps, [*shards, *map(summary, labels)])))
             return mock.Mock(returncode=0)
 
         with (
@@ -230,6 +232,8 @@ class OnGithub(unittest.TestCase):
         self.assertEqual(found[variants]["status"], "PASSED")
         self.assertEqual(found[variants]["seconds"], 4.8)
         self.assertEqual(set(found[variants]["shares"]), {"1/4", "2/4", "3/4", "4/4"})
+        for share, part in enumerate(upstream.VARIANTS_PARTS, 1):  # the times of each program, for costs.py
+            self.assertEqual(Path(f"variants-{part}.log").read_text().splitlines(), logs(f"{share}/4"))
         self.main(variants)
         self.assertFalse(any(word.startswith("--test_env=VARIANTS=") for word in self.ran.call_args[0][0]))
 
@@ -254,17 +258,55 @@ class OnGithub(unittest.TestCase):
             (self.log.parent / f"results-{number}-of-{len(results)}.json").write_text(json.dumps(result))
         return upstream.gathered(self.log.parent)
 
-    def test_times_of_every_shard_of_variants(self):
-        def event(label, shard):
-            log = self.log.with_name(f"log {shard}")
-            log.write_text(f"program {shard}\n")
-            return {
-                "id": {"testResult": {"label": label, "shard": shard}},
-                "testResult": {"status": "PASSED", "testActionOutput": [{"name": "test.log", "uri": log.as_uri()}]},
-            }
+    def test_the_log_of_every_shard_of_variants(self):
+        second, other, again, first = (
+            event(self.log.parent, f"program {shard}", shard, attempt=attempt)
+            for shard, attempt in ((2, 1), (3, 1), (2, 2), (1, 1))
+        )
+        other["id"]["testResult"]["label"] = "//other:test"
+        del first["id"]["testResult"]["run"], first["id"]["testResult"]["shard"]  # as if the test had only one
+        self.found(second, other, again, first)
+        found = [((1, 2, 1), ["program 2"]), ((1, 2, 2), ["program 2"]), ((1, 1, 1), ["program 1"])]
+        self.assertEqual(list(upstream.variant_logs(self.events)), found)
 
-        self.found(event(upstream.VARIANTS, 2), event("//other:test", 3), event(upstream.VARIANTS, 1))
-        self.assertEqual(list(upstream.variant_logs(self.events)), ["program 2", "program 1"])
+    def test_a_shard_that_ran_twice_stands_in_for_no_other(self):
+        """Bazel says that the test passed. Each reader of its events or of the results has to see what is missing."""
+        variants, other = upstream.VARIANTS, {upstream.OTHER_MODULE: {"status": "PASSED"}}
+        first, second, third, fourth = passed_events(self.log.parent, "1/4")
+        third_by_name = json.loads(json.dumps(second))
+        third_by_name["id"]["testResult"]["shard"] = 3
+        for shards, wrong in (
+            ((first, second, third, fourth), ""),
+            ((first, second, second, fourth), "shard 2 of run 1 is there 2 times"),
+            ((first, second, third_by_name, fourth), "shard 3 of run 1 says that it is 2 of 4"),
+            ((first, second, fourth), "shard 3 of 4 didn't run in run 1"),
+            ((), "no shard has a log"),
+        ):
+            good = not wrong
+            self.events.write_text("\n".join(map(json.dumps, [*shards, summary(variants)])))
+            found = upstream.results(self.events, {variants: "PASSED"}, 0)
+            self.assertEqual(found[variants]["status"], "PASSED" if good else "INCOMPLETE")
+            self.assertEqual(found[variants].get("log", [""])[0], wrong)
+            # Nor does a file of results pass that calls it good.
+            stored = [{"status": "PASSED", "variants": f"{n}/4", "shards": kept(f"{n}/4")} for n in range(1, 5)]
+            stored[0] = {"status": "PASSED", "variants": "1/4", "shards": found[variants].get("shards", [])}
+            self.assertEqual(self.shares(*({variants: share} for share in stored), other)[1], good)
+            self.assertEqual(upstream.rest(self.log.parent), 0 if good else "error: not every part has results")
+
+    def test_a_shard_that_failed_says_so_first(self):
+        first, second = passed_events(self.log.parent, "1/4")[:2]
+        second["testResult"]["status"] = "FAILED"
+        self.events.write_text("\n".join(map(json.dumps, [first, second, summary(upstream.VARIANTS, "FAILED")])))
+        found = upstream.results(self.events, {upstream.VARIANTS: "PASSED"}, 3)[upstream.VARIANTS]
+        self.assertEqual((found["status"], found["log"][0]), ("FAILED", "== shard 2"))
+
+    def test_one_named_program_leaves_shards_empty(self):
+        said = [line("hello", shard, 4, *["hello"] * (shard == 1)) for shard in range(1, 5)]
+        shards = [event(self.log.parent, it, shard) for shard, it in enumerate(said, 1)]
+        self.events.write_text("\n".join(map(json.dumps, [*shards, summary(upstream.VARIANTS)])))
+        found = upstream.results(self.events, {upstream.VARIANTS: "PASSED"}, 0)
+        self.assertEqual(found[upstream.VARIANTS]["status"], "PASSED")
+        self.assertTrue(self.shares(found)[1])  # as ./dev test reads it
 
     def test_all_shares_of_variants_must_run_and_pass(self):
         variants, other = upstream.VARIANTS, {upstream.OTHER_MODULE: {"status": "PASSED"}}
