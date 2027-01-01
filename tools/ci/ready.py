@@ -436,12 +436,15 @@ class Report:
             files = list(folder.rglob("results-*.json"))
             if not row.needs(files, f"{run.name} has no results in `{name}`"):
                 return None
+            number, its = re.fullmatch(r"variants-(\d+)-(\d+)", name), []
             for file in files:
                 part = json.loads(file.read_text(encoding="utf-8"))
                 row.needs(part, f"{run.name} has an empty result in `{name}`")
                 found |= part
-                if (number := re.fullmatch(r"variants-(\d+)-(\d+)", name)) and VARIANTS in part:  # each has the same target
-                    shares.append(part[VARIANTS] | {"variants": f"{number[1]}/{number[2]}"})
+                its += [part[VARIANTS]] if VARIANTS in part else []
+            if number:  # each of these has the same target
+                row.needs(len(its) == 1, f"{run.name} has {len(its)} results of {VARIANTS} in `{name}`, and it takes one")
+                shares += [result | {"variants": f"{number[1]}/{number[2]}"} for result in its]
         if shares:
             found[VARIANTS] = all_variants(shares)
             wrong = lost_shards(shares)

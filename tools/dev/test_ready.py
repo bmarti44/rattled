@@ -166,6 +166,7 @@ class Pretended:
         proved += "".join(f",macos / {job}" for job in native[MACOS]) + "".join(f",arm64 / {job}" for job in native[ARM])
         kinds = ("programs", "others", "variants")
         arm64 = {f"{kind}-1-1": {f"results-{kind}-1-1.json": results} for kind in kinds}
+        arm64["variants-1-1"] = {"results-variants-1-1.json": results | {ready.VARIANTS: PASSED}}
         left, refused = "//tests/config:large_data_test", "//tests/arrays/large:large_test"
         for i, labels in enumerate(([CHECKS, PERMISSION], [*INTERPRETED]), 1):
             proved += f",macos / tests (programs {i}/2)"
@@ -982,12 +983,24 @@ class Ready(unittest.TestCase):
             it.artifacts[RELEASE]["others-1-1"]["results-others-1-1.json"] = {}
 
         def arm_shares(it, *ran):
-            """In place of its one part. Each number says which share such a part ran: 0 if it doesn't say, -1 if it was red."""
+            """In place of its one part. Each number says which share such a part ran: 0 if it doesn't say, -1 if it was red.
+
+            None is for a part that ran only other tests.
+            """
             its = it.artifacts[RELEASE]
             [results] = its.pop("variants-1-1").values()
+            del results[ready.VARIANTS]
             for part, share in enumerate(ran, 1):
-                result = {"status": "FAILED"} if share < 0 else PASSED | ({"shards": kept(f"{share}/{len(ran)}")} if share else {})
-                its[f"variants-{part}-{len(ran)}"] = {"results-variants-1.json": results | {ready.VARIANTS: result}}
+                its[f"variants-{part}-{len(ran)}"] = {"results-variants-1.json": dict(results)}
+                if share is not None:
+                    shards = {"shards": kept(f"{share}/{len(ran)}")} if share > 0 else {}
+                    result = {"status": "FAILED" if share < 0 else "PASSED"} | shards
+                    its[f"variants-{part}-{len(ran)}"]["results-variants-1.json"][ready.VARIANTS] = result
+
+        def arm_share_twice(it):
+            arm_shares(it, 1, 2, 3)
+            second = it.artifacts[RELEASE]["variants-2-3"]
+            second["results-variants-2.json"] = copy.deepcopy(second["results-variants-1.json"])
 
         def empty_night(it):
             for machine in it.artifacts[NIGHT].values():
@@ -1227,6 +1240,10 @@ class Ready(unittest.TestCase):
             ("three shares of ARM64's longest test", lambda it: arm_shares(it, 1, 2, 3), {}, set(), ""),
             ("a share of it that ran twice", lambda it: arm_shares(it, 1, 1, 3), {}, {2, 5}, "share 2/3 ran as 1/3"),
             ("a share of it from before shards were counted", lambda it: arm_shares(it, 0, 0, 0), {}, set(), ""),
+            ("another test in place of a share", lambda it: arm_shares(it, 1, None, 3), {}, {2, 5}, "0 results of"),
+            ("the same with old results", lambda it: arm_shares(it, 0, None, 0), {}, {2, 5}, "`variants-2-3`, and it takes one"),
+            ("no share of it at all", lambda it: arm_shares(it, None), {}, {2, 5}, "0 results of"),
+            ("a part with two results of it", arm_share_twice, {}, {2, 5}, "2 results of"),
             ("a red share of it before good ones", lambda it: arm_shares(it, -1, 2, 3), {}, {2, 5}, ready.VARIANTS),
             (
                 "an empty table",
