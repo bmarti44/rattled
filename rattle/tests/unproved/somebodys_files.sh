@@ -114,14 +114,52 @@ for it in out.0.partial out.partial; do
     takes out interface "${options[@]}" --output out app.rt
     stays $it
 done
-# On a Mac a file without contents can have a second fork with some.
 if [[ $OSTYPE == darwin* ]]; then
-    : > out
-    echo kept > out/..namedfork/rsrc
-    ! step interface "${options[@]}" --crate-name app --output out app.rt 2> errors || fail "it began over a second fork"
-    [[ $(< out/..namedfork/rsrc) == kept ]] || fail "the second fork is gone"
-    rm out
+    # forked FILE WHY STEP ARGUMENT...: on a Mac a file without contents can have a second fork with some.
+    forked() {
+        : > "$1" && echo kept > "$1/..namedfork/rsrc"
+        ! step "$3" --crate-name app "${@:4}" 2> errors || fail "$3 began over a second fork of $1"
+        grep -qF "$2" errors || fail "$3 has no word for the second fork of $1"
+        [[ $(cat "$1/..namedfork/rsrc") == kept ]] || fail "the second fork of $1 is gone"
+        rm -f "$1"
+    }
+    forked out "writing out would overwrite" interface "${options[@]}" --output out app.rt
+    # A text and a list can be empty too.
+    forked out "writing out would overwrite" expand "${options[@]}" --output out app.rt
+    for it in out.axioms out.left_out; do forked $it "writing $it would overwrite" verdict --output out app.rt; done
+    # The path can be too long for that look, and not for the file.
+    forked out "can't look at " interface "${options[@]}" --output "$(printf './%.0s' {1..505})out" app.rt
+
+    # What nobody may look at isn't nothing.
+    put out
+    /bin/chmod +a 'everyone deny readattr' out
+    ! step interface "${options[@]}" --crate-name app --output out app.rt 2> errors || fail "it replaced what it can't look at"
+    grep -qF "can't look at out: " errors || fail "no word for what it can't look at"
+    /bin/chmod -N out
+    stays out
+    # Nor if that comes in the place of a device right before the step opens it. Most tries end before that, so take a small crate.
+    put notes
+    echo '#![allow(unproved_code)]' > tiny.rt
+    /bin/chmod +a 'everyone deny readattr' notes
+    python3 - << 'END' &
+import os
+while True:
+    os.symlink("/dev/null", "next")
+    os.rename("next", "out")
+    os.link("notes", "next")
+    os.rename("next", "out")
+END
+    swaps=$!
+    for it in {1..400}; do step interface --crate-name core --output out tiny.rt 2> errors || true; done
+    kill $swaps && wait $swaps 2> /dev/null || true
+    /bin/chmod -N notes
+    stays notes
+    rm -f next out out.*.partial
 fi
+# A file has another name until it is whole, and that one can be too long.
+long=$(printf 'n%.0s' {1..250})
+! step interface "${options[@]}" --crate-name app --output $long app.rt 2> errors || fail "it wrote a file with a long name"
+grep -qF "the name $long is too long" errors || fail "no word for a name that is too long"
 put out
 takes out expand "${options[@]}" --output out app.rt
 takes out expand "${options[@]}" --output out app.rt

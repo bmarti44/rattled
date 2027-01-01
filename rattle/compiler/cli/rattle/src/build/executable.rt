@@ -55,7 +55,11 @@ impl Executable {
     pub fn set_aside(&mut self, arguments: &Arguments<'_>) -> Result<(), String> {
         arguments.clear_lists()?;
         // Somebody can have made our own unreadable, so don't ask what it is.
-        if !self.published.as_ref().is_some_and(|it| it.is_there()) {
+        let is_known = match &self.published {
+            Some(it) => it.is_there()?,
+            None => false,
+        };
+        if !is_known {
             self.published = outputs::find_old(&self.path, Form::Machine)
                 .map_err(|error| format!("error: can't move {}:\n{error}", self.path))?;
         }
@@ -69,7 +73,7 @@ impl Executable {
         let Some(old) = self.published.take() else {
             return Ok(());
         };
-        if !old.is_there() {
+        if !old.is_there()? {
             return Ok(());
         }
         self.clean_up()?;
@@ -177,7 +181,7 @@ impl Executable {
                 self.clean_up()?;
                 // A directory can occupy this name without being an old file. Don't hand out a
                 // program if the session already knows it can't move it aside at the next edit.
-                if fs::symlink_metadata(&self.partial).is_ok() {
+                if disk::look(&self.partial)?.is_some() {
                     return Err(format!("error: this session needs {} for its previous program", self.partial));
                 }
                 disk::write_beside(&self.path, bytes)?.0

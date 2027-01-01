@@ -24,7 +24,7 @@ use object::{Object, Rope};
 use pool::Pool;
 use resolve::Interface;
 use sparse_file::write_rope;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::sync::Arc;
@@ -477,7 +477,7 @@ pub fn begin_executable(path: &str) -> Result<(File, String), String> {
 
 #[unconfined]
 fn begin_numbered(path: &str, mode: u32) -> Result<(File, String, u32), String> {
-    if is_special(path) {
+    if is_special(path)? {
         return Err(format!("error: {path} isn't a regular file"));
     }
 
@@ -486,6 +486,9 @@ fn begin_numbered(path: &str, mode: u32) -> Result<(File, String, u32), String> 
         match OpenOptions::new().write(true).create_new(true).mode(mode).open(&partial) {
             Ok(file) => return Ok((file, partial, number)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) if error.kind() == io::ErrorKind::InvalidFilename => {
+                return Err(format!("error: the name {path} is too long: until the file is whole, it is called {partial}"));
+            }
             Err(error) => return Err(cannot("create", &partial, &error)),
         }
     }
@@ -498,8 +501,23 @@ pub fn numbered_path(path: &str, number: u32) -> String {
 }
 
 #[unconfined]
-fn is_special(path: &str) -> bool {
-    fs::metadata(path).is_ok_and(|it| !it.is_file())
+fn is_special(path: &str) -> Result<bool, String> {
+    Ok(seen(path, fs::metadata(path))?.is_some_and(|it| !it.is_file()))
+}
+
+/// What lies at `path`, if anything does. A failed look is an error, and never says that nothing is there.
+#[unconfined]
+pub fn look(path: &str) -> Result<Option<Metadata>, String> {
+    seen(path, fs::symlink_metadata(path))
+}
+
+/// The same for what somebody else has looked at.
+pub fn seen(path: &str, found: io::Result<Metadata>) -> Result<Option<Metadata>, String> {
+    match found {
+        Ok(it) => Ok(Some(it)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(cannot("look at", path, &error)),
+    }
 }
 
 /// Names the file, or removes it after an error.
@@ -530,11 +548,11 @@ pub fn write_each(path: &str, chunks: &[&[u8]]) -> Result<Own, String> {
 /// Writes it whole beside `path`, where only `old` may lie. A device or a pipe takes it as it is.
 #[unconfined]
 pub fn write_over(path: &str, chunks: &[&[u8]], old: Option<&Own>) -> Result<Own, String> {
-    let is_special = is_special(path);
+    let is_special = is_special(path)?;
     let (mut file, partial) = if is_special {
         let file = OpenOptions::new().write(true).open(path).map_err(|error| cannot("write", path, &error))?;
         // A file can have come there since.
-        if file.metadata().is_ok_and(|it| it.is_file()) {
+        if file.metadata().map_err(|error| cannot("look at", path, &error))?.is_file() {
             return Err(format!("error: can't write {path}: something else lies there"));
         }
         (file, String::from(path))

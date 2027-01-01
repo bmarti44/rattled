@@ -11,7 +11,7 @@
 //! after it can still be lost.
 
 use crate::apart::FileStamp;
-use crate::disk::{cannot, ends_in};
+use crate::disk::{cannot, ends_in, look, seen};
 use crate::header;
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read};
@@ -61,8 +61,8 @@ impl Own {
 
     /// For what lies there now. So ask for it before reading the file.
     #[unconfined]
-    pub fn at(path: &str) -> Option<Self> {
-        fs::symlink_metadata(path).ok().map(|it| Own::new(path, FileStamp::of(&it)))
+    pub fn at(path: &str) -> Result<Option<Self>, String> {
+        Ok(look(path)?.map(|it| Own::new(path, FileStamp::of(&it))))
     }
 
     pub fn stamp(&self) -> FileStamp {
@@ -70,15 +70,14 @@ impl Own {
     }
 
     #[unconfined]
-    pub fn is_there(&self) -> bool {
+    pub fn is_there(&self) -> Result<bool, String> {
         // No step removes a device that it wrote to.
-        fs::symlink_metadata(&self.path)
-            .is_ok_and(|it| (it.is_file() || it.is_symlink()) && self.stamp == FileStamp::of(&it))
+        Ok(look(&self.path)?.is_some_and(|it| (it.is_file() || it.is_symlink()) && self.stamp == FileStamp::of(&it)))
     }
 
     #[unconfined]
     pub fn take_away(&self) -> Result<(), String> {
-        if !self.is_there() {
+        if !self.is_there()? {
             return Ok(());
         }
         match fs::remove_file(&self.path) {
@@ -109,10 +108,14 @@ impl Own {
     #[unconfined]
     fn try_name(&self, to: &str, old: Option<&Own>) -> Result<Option<Own>, String> {
         let named = Own::new(to, self.stamp);
-        if !self.is_there() {
+        if !self.is_there()? {
             return Err(format!("error: can't write {to}: {} has changed", self.path));
         }
-        let outcome = if old.is_some_and(|it| it.is_there()) {
+        let has_old = match old {
+            Some(it) => it.is_there()?,
+            None => false,
+        };
+        let outcome = if has_old {
             fs::rename(&self.path, to)
         } else {
             match fs::hard_link(&self.path, to) {
@@ -123,9 +126,13 @@ impl Own {
                         Err(message) => Err(without(&[named], message)),
                     };
                 }
-                Err(_) if fs::symlink_metadata(to).is_ok() => return Ok(None),
-                // Some file systems have no links.
-                Err(_) => fs::rename(&self.path, to),
+                Err(error) => {
+                    if error.kind() == ErrorKind::AlreadyExists || look(to)?.is_some() {
+                        return Ok(None);
+                    }
+                    // Some file systems have no links.
+                    fs::rename(&self.path, to)
+                }
             }
         };
         outcome.map(|()| Some(named)).map_err(|error| cannot("write", to, &error))
@@ -133,22 +140,28 @@ impl Own {
 }
 
 /// What an earlier run left there. Gives `None` if nothing lies there, or what no step removes, such as a folder or a device.
-/// Fails if it is somebody's own.
+/// Fails if it is somebody's own, or if it can't tell.
 #[unconfined]
 pub fn find_old(path: &str, form: Form) -> Result<Option<Own>, String> {
-    let Ok(lies) = fs::symlink_metadata(path) else {
+    let Some(lies) = look(path)? else {
         return Ok(None);
     };
-    if fs::metadata(path).is_ok_and(|it| !it.is_file()) {
+    if seen(path, fs::metadata(path))?.is_some_and(|it| !it.is_file()) {
         return Ok(None);
     }
     // A link goes, and what it leads to stays. An empty file goes, since some outputs are empty. On a Mac its other fork can have
-    // something. And a module can be either.
-    let is_nothing = !is_module(path) && (lies.is_symlink() || lies.size() == 0 && !has_other_fork(path));
-    let is_old = is_nothing || match is_ours(path, form) {
-        // Another step may have removed it.
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        outcome => outcome.map_err(|error| cannot("read", path, &error))?,
+    // something, which no form speaks of. And a module can be either.
+    let is_empty = lies.is_file() && lies.size() == 0;
+    let is_old = if is_empty && has_other_fork(path)? {
+        false
+    } else if !is_module(path) && (lies.is_symlink() || is_empty) {
+        true
+    } else {
+        match is_ours(path, form) {
+            // Another step may have removed it.
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            outcome => outcome.map_err(|error| cannot("read", path, &error))?,
+        }
     };
     if !is_old {
         return Err(format!(
@@ -159,8 +172,13 @@ pub fn find_old(path: &str, form: Form) -> Result<Option<Own>, String> {
 }
 
 #[unconfined]
-fn has_other_fork(path: &str) -> bool {
-    fs::metadata(&format!("{path}/..namedfork/rsrc")).is_ok_and(|it| it.size() > 0)
+fn has_other_fork(path: &str) -> Result<bool, String> {
+    let fork = format!("{path}/..namedfork/rsrc");
+    match fs::metadata(&fork) {
+        // Only a Mac finds something below a file.
+        Err(error) if error.kind() == ErrorKind::NotADirectory => Ok(false),
+        found => Ok(seen(&fork, found)?.is_some_and(|it| it.size() > 0)),
+    }
 }
 
 fn is_module(path: &str) -> bool {
