@@ -173,6 +173,8 @@ def from_bazel(name, began, found, proofs):
     for kind, action, seconds in actions(found):
         if step := STEP.match(action):
             action = f"{step[2]}/{step[3]}.{step[1]}"
+        older = action.removesuffix(".logic")  # the name of a logic's folder in older runs
+        action = older if older in sampled else action
         saw = sampled.pop(action, 0)  # two settings can have the same step, and the samples of both are together
         ran.append((action, kind, saw, seconds))
         rest[kind] -= saw

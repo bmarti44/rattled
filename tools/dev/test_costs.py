@@ -182,8 +182,8 @@ class ReportTest(unittest.TestCase):
         found = profile(waits=[(5, 6), (0, 2), (1, 3), (1.5, 1.6)])["traceEvents"]
         self.assertEqual(costs.waits(found), [[0, 3], [5, 6]])
 
-    def without_ledger(self):
-        """A run from before there were ledgers."""
+    def without_ledger(self, logic="bazel/checked_logic.logic"):
+        """A run from before there were ledgers. `logic` is the folder of the step that checks it."""
         self.keep(
             "part-3/profile-3.gz",
             profile(
@@ -206,11 +206,11 @@ class ReportTest(unittest.TestCase):
             "RattleBuild": [1, None],
         }
         tests = {f"/_tmp/{SCRATCH}": {"theorem": 1, "typing": 0.5}, "//a:a_test": {"theorem": 3}}
-        steps[f"{OUT}/bazel/checked_logic.logic"], kinds["RattleLogic"] = 3, [1, 4]
+        steps[f"{OUT}/{logic}"], kinds["RattleLogic"] = 3, [1, 4]
         return {"kinds": kinds, "steps": steps, "tests": tests}
 
-    def test_without_ledgers(self):
-        self.keep("part-3/proofs-3.json.gz", self.without_ledger())
+    def test_without_ledgers(self, logic="bazel/checked_logic.logic"):
+        self.keep("part-3/proofs-3.json.gz", self.without_ledger(logic))
         kept, page = self.report()
         self.assertEqual(kept["problems"], [])
         # Bazel measured 2 s more of theorems than the samples have, which count by how long each step ran.
@@ -223,7 +223,7 @@ class ReportTest(unittest.TestCase):
                 "a/quick.object": 0,
                 "Building //a:unproved": 0,
                 "a/b.unproved": 2,
-                "bazel/checked_logic.logic": 4,
+                logic: 4,
                 "Testing //a:a_test": 7,
                 "Rustc, not in the profile": 1.5,
                 "a Bazel inside a test, 0a0a0a0a": 1.5,
@@ -234,6 +234,10 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(kept["bazel"].keys(), {"RattleTheorem", "TestRunner", "Rustc", "RattleLogic"})
         self.assertIn("Of 1 of the 1 commands only Bazel's figures by kind of step are known. This splits them.", page)
         self.assertAlmostEqual(kept["seconds"], 36, delta=0.1)
+
+    def test_a_run_from_before_the_folder_of_a_logic_had_its_ending(self):
+        """Its samples have the old name. With only the new one they once counted beside what Bazel had measured."""
+        self.test_without_ledgers("bazel/checked_logic")
 
     def test_a_profile_that_was_cut_off(self):
         proofs = self.without_ledger()
