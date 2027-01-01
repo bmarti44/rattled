@@ -331,10 +331,10 @@ rebuilt() {
 }
 
 # The save that is due after the last answer, and no other process. It must not begin before its five seconds are up. How late
-# it may begin has no limit here but the half minute of `until_it`, since that depends on what else the machine does.
+# it may begin has no limit here but half a minute, since that depends on what else the machine does.
 one_save() {
     sleep 7
-    until_it has_started 1
+    patience=30 until_it has_started 1
     until_it is_idle
     none_early
     started 1
@@ -501,7 +501,7 @@ comment_bytes=$((72 << 20))
 # At a handover the session holds more and more copies of the edit, until it notices that it is past the limit. Linux can
 # report a peak that is up to 1.5 MiB too low: VmHWM takes in the exact sum of the pages only while it is read, and before that
 # a sum without the last 31 pages of each of 4 processors and each of 3 kinds. So no number of copies may end near the limit.
-# With 72 MiB three copies end at 244 MiB on ARM64 Linux, where the limit is between 240 and 251. In 31 runs the peak was 0.0
+# With 72 MiB three copies end at 244 MiB on ARM64 Linux, where the limit is between 240 and 246. In 31 runs the peak was 0.0
 # to 4.0 MiB past it, and once it read 0.2 MiB less. With 96 MiB two copies end at 220 MiB there and three at 316. On x86-64
 # the limit is between 159 and 167, and one copy ends at 113 MiB and two at 209. So each stays at least 20 MiB away from it.
 handover_bytes=$((96 << 20))
