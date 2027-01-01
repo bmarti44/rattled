@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `state_goals` takes what was stated for each function.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Stating {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -22,8 +23,9 @@ abbrev pub theorem-stating-state_goals : goal.theorem-stating-state_goals-given 
 theorem-stating-state_goals = record {
   loop-it = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-index. Unit;
   loop-it-2 = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-2-index. Unit;
+  loop-stated = λ now. Unit;
+  loop-definition = λ now. Unit;
   loop-it-3 = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-3-index. Unit;
-  loop-it-4 = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-4-index. Unit;
 }
 
 abbrev pub theorem-stating-state_offers : goal.theorem-stating-state_offers-given {0}

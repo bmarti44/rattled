@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `state_goals` takes what was stated for each function.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Stating {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -83,16 +84,7 @@ pub theorem-stating-state_goals-loop-it-3-preserved :
     goal.theorem-stating-state_goals-loop-it-3-preserved-goal
 theorem-stating-state_goals-loop-it-3-preserved known =
     let it-3-loop = known.loop-it-3.invariant in
-    let it-3-steps : known.loop-it-3.it-iterator ≡ known.in-Some-next-2.field-0.now
-          ∷ known.borrow-next-3.new =
-      rw known.in-Some-next-2.is at known.next-3.ensures.value.lower in
+    let it-3-steps : known.loop-it-3.it-iterator ≡ known.in-Some-next-4.field-0.now
+          ∷ known.borrow-next-5.new =
+      rw known.in-Some-next-4.is at known.next-5.ensures.value.lower in
     loops.counted_step it-3-loop it-3-steps grind_qf
-
-pub theorem-stating-state_goals-loop-it-4-preserved :
-    goal.theorem-stating-state_goals-loop-it-4-preserved-goal
-theorem-stating-state_goals-loop-it-4-preserved known =
-    let it-4-loop = known.loop-it-4.invariant in
-    let it-4-steps : known.loop-it-4.it-iterator ≡ known.in-Some-next-3.field-0.now
-          ∷ known.borrow-next-4.new =
-      rw known.in-Some-next-3.is at known.next-4.ensures.value.lower in
-    loops.counted_step it-4-loop it-4-steps grind_qf

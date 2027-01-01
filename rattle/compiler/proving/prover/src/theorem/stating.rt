@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: each function's goals are stated by themselves, so that threads can share them out.
 
 //! States each function's and each static's goal, and cites its proof.
 
@@ -7,9 +8,9 @@ use super::claims::Claims;
 use crate::constants::{cells, lent, shapes, tables};
 use crate::generated::generators_part;
 use crate::headers::Headers;
-use crate::select::Selected;
+use crate::select::{Provable, Selected};
 use crate::{Error, link};
-use antt::{Location, Module, Signature, Term};
+use antt::{Definition, Location, Module, Signature, Term};
 use base::Name;
 use goals::{
     Callee, Declared, Library, Offer, Opaque, Plan, Planned, access_module, in_any_setting,
@@ -17,11 +18,16 @@ use goals::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+/// What [`state_function`] gives for one function.
+pub type StatedFunction = Result<Vec<Definition>, Vec<Error>>;
+
+/// `functions` has what [`state_function`] gives for each selected function, in their order. The first error counts.
 #[never_panics]
 pub fn state_goals(
     plan: &Plan<'_>,
     selected: &Selected<'_, '_>,
     headers: &Headers,
+    functions: Vec<StatedFunction>,
 ) -> Result<Module, Vec<Error>> {
     let mut goals = statements::module_for_any_target();
 
@@ -49,50 +55,9 @@ pub fn state_goals(
         }
     }
 
-    for it in &selected.functions {
-        let (function, id) = (it.function, it.function.id());
-        let location = headers.locations.get(&plan.written_as(id)).copied();
-        goals.set_signature(plan.signature_of(id));
-
-        let mut opaque = plan.opaque_below(id);
-        if let Some(own) = plan.opaque_type_of(id) {
-            opaque.push(own);
-        }
-
-        let mut groups = plan.meanings_with_keys(function.asked());
-        groups.append(&mut plan.of_the_host(function));
-        let mut uses = plan.with_groups(plan.uses_with_terms(function), groups);
-        if plan.is_table_reader(id) {
-            uses = quote::cons(linking("reads_constants"), uses);
-        }
-        goals.define(
-            &format!("{}-uses", function.name()),
-            plan.for_any(&opaque, linking("Uses")),
-            uses,
-            location,
-        );
-
-        if let Some(default) = plan.default_offer(function) {
-            let (name, ty) = (format!("{}-default", function.name()), linking("Use"));
-            goals.define(&name, plan.for_any(&opaque, ty), default, location);
-        }
-        state_offers(plan, function, &it.callee, &opaque, location, &mut goals)?;
-
-        if let Some(specified) = plan.specified(&it.callee) {
-            let goal = linking(if it.callee.is_locking() {
-                "BesidesGoal"
-            } else {
-                "OthersGoal"
-            })
-            .apply(function.cite(Library::Goals, "uses"))
-            .apply(function.cite(Library::Src, ""))
-            .apply(specified);
-            goals.define(
-                &format!("{}-spec", function.name()),
-                plan.for_any(&opaque, in_any_setting(Term::UniverseAboveLevel(2))),
-                goal,
-                location,
-            );
+    for stated in functions {
+        for definition in stated? {
+            goals.add(definition);
         }
     }
 
@@ -120,6 +85,57 @@ pub fn state_goals(
         );
     }
     Ok(goals)
+}
+
+/// One function's goals and what they cite. A call changes nothing that another reads, so threads can share them out.
+#[never_panics]
+pub fn state_function(plan: &Plan<'_>, it: &Provable<'_, '_>, headers: &Headers) -> StatedFunction {
+    let mut goals = Module::new();
+    let (function, id) = (it.function, it.function.id());
+    let location = headers.locations.get(&plan.written_as(id)).copied();
+    goals.set_signature(plan.signature_of(id));
+
+    let mut opaque = plan.opaque_below(id);
+    if let Some(own) = plan.opaque_type_of(id) {
+        opaque.push(own);
+    }
+
+    let mut groups = plan.meanings_with_keys(function.asked());
+    groups.append(&mut plan.of_the_host(function));
+    let mut uses = plan.with_groups(plan.uses_with_terms(function), groups);
+    if plan.is_table_reader(id) {
+        uses = quote::cons(linking("reads_constants"), uses);
+    }
+    goals.define(
+        &format!("{}-uses", function.name()),
+        plan.for_any(&opaque, linking("Uses")),
+        uses,
+        location,
+    );
+
+    if let Some(default) = plan.default_offer(function) {
+        let (name, ty) = (format!("{}-default", function.name()), linking("Use"));
+        goals.define(&name, plan.for_any(&opaque, ty), default, location);
+    }
+    state_offers(plan, function, &it.callee, &opaque, location, &mut goals)?;
+
+    if let Some(specified) = plan.specified(&it.callee) {
+        let goal = linking(if it.callee.is_locking() {
+            "BesidesGoal"
+        } else {
+            "OthersGoal"
+        })
+        .apply(function.cite(Library::Goals, "uses"))
+        .apply(function.cite(Library::Src, ""))
+        .apply(specified);
+        goals.define(
+            &format!("{}-spec", function.name()),
+            plan.for_any(&opaque, in_any_setting(Term::UniverseAboveLevel(2))),
+            goal,
+            location,
+        );
+    }
+    Ok(goals.take_definitions())
 }
 
 /// States a goal for each of the function's offers, with its size if it is recursive.
