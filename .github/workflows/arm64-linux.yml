@@ -447,14 +447,14 @@ jobs:
           (cd antt && rustup toolchain install)
           tools/ci/measure.py "antt-$PART" antt/devloop.sh --part="$PART/4"
       # Each part finds the tests and divides them itself. So only the accounts of all show whether one was left out. The last
-      # part has no tests.
+      # part has no tests and keeps none. If another had none, the one of an earlier attempt would stay, so that is an error.
       - name: Keep the account of the tests that it was given
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part != 4 }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: antt-account-arm64-${{ matrix.part }}
           path: ~/.cache/antt-devloop/*/account.json
-          if-no-files-found: ignore
+          if-no-files-found: error
           overwrite: true
           retention-days: 30 # as long as GitHub lets a failed part run again
 
