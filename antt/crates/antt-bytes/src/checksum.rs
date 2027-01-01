@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to let two checksums share a prefix.
 
 //! XXH64, the checksum that guards a cached file's BYTES against damage (a flipped bit, an edit by hand). It is Yann Collet's xxHash, the 64-bit variant with seed 0, as its specification gives it
 //! (<https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md>). It is no cryptographic hash: whoever wants two files
@@ -14,6 +15,7 @@ const P4: u64 = 0x85EB_CA77_C2B2_AE63;
 const P5: u64 = 0x27D4_EB2F_1656_67C5;
 
 /// The sum of the bytes given so far, in pieces of any length ([`Xxh64::update`]).
+#[derive(Clone)]
 pub struct Xxh64 {
     lanes: [u64; 4],
     /// the bytes given since the last whole stripe of 32: the first `held` of these
@@ -42,7 +44,7 @@ impl Xxh64 {
         }
     }
 
-    fn stripe(lanes: &mut [u64; 4], stripe: &[u8]) {
+    fn stripe(lanes: &mut [u64; 4], stripe: &[u8; 32]) {
         for (lane, input) in lanes.iter_mut().zip(stripe.as_chunks::<8>().0) {
             *lane = round(*lane, word(input));
         }
