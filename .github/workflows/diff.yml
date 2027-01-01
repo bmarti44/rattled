@@ -1,52 +1,82 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# By the Rattled project. In this trial it is Check as the commit below this one has it, and it checks that very commit.
 
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
 
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  diff:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 40
     steps:
-      - name: Get the commit
+      - name: Get the change and the history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 898bf48f4d080639249aa5f21013dcbbed24b675
+          fetch-depth: 0
+          filter: blob:none
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      # It gets the tools anew each time, in about 15 seconds, and compares each but Rust with its SHA-256. GitHub's cache
+      # would give it what any earlier run on the same branch has put there.
+      - run: ./dev setup
+      - run: python3 -B tools/dev/check.py . --rules
 
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # It takes a second, and would otherwise fail only in a full run. On a Mac it stops too early to say anything.
+      - name: Test that the bootstrap's steps keep a compiler's files in its folder
+        run: rattle/bootstrap/check-steps.sh
+
+      # They change lines of Bazel's rules by their text, and only on ARM64 and macOS, hours later.
+      - name: Test that ARM64's and macOS's tests can still build programs without verdicts
+        run: python3 -B tools/dev/test_without_verdicts.py
+      - name: Test that no test is lost when ARM64's machines divide them
+        run: python3 -B tools/dev/test_parts_on_arm64.py
+      - name: Test how a Mac checks an edited compiler
+        run: python3 -B tools/dev/test_mac_compiler.py
+
+      - name: Test which steps Bazel can take from an earlier proof
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          read=(rattle/bazel/{BUILD.bazel,checked.bzl,checked.sh,proofs.bzl,rules.bzl} tools/dev/check_kept.py)
+          read+=(rattle/{BUILD.bazel,.bazelversion,.bazelrc,MODULE.bazel,MODULE.bazel.lock} tools/dev/pinned.py)
+          read+=(rattle/{compiler/resolve,compiler/base/memo,library/core,tests/library/whole}/BUILD.bazel)
+          read+=(tools/ci/kept_proofs.py)
+          read+=(tools/ci/receipts.py)
+          git diff --quiet origin/main...HEAD -- "${read[@]}" || python3 -B tools/dev/check_kept.py
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+      # It needs a scope of systemd's and sudo, which a Mac lacks.
+      - name: Test that Bazel's steps get the limit on memory that protects GitHub's agent
+        run: |
+          read=(tools/ci/{measure,ledger}.py tools/dev/{check_limit,pinned}.py rattle/.bazelversion .github/workflows/check.yml)
+          git diff --quiet origin/main...HEAD -- "${read[@]}" || python3 -B tools/dev/check_limit.py
 
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+      # Bazel runs this one and the next too, but only in a full run. A Mac lacks the tools for them.
+      - name: Test how a proof step packs its files and takes them again
+        working-directory: rattle
+        run: git diff --quiet origin/main...HEAD -- {bazel,tests/config}/checked.sh || bash tests/config/checked.sh
+
+      - name: Test that no spec names a module of a crate's lemmas/, if something in rattle/ changes
+        working-directory: rattle
+        run: git diff --quiet origin/main...HEAD -- . || bash compiler/lemmas_test.sh
+
+      - name: Ask Rust which methods it lacks, if our library's change
+        run: |
+          read=(rattle/library rattle/compiler/typeck/src/checker/methods/extras.rt tools/ci/library_methods.py
+            .github/workflows/random-tests.yml)
+          git diff --quiet origin/main...HEAD -- "${read[@]}" && exit
+          rust=$(sed -n 's/^  RUST: \([0-9.]*\) .*/\1/p' .github/workflows/random-tests.yml)
+          rustup toolchain install --profile minimal "$rust"
+          RUSTUP_TOOLCHAIN=$rust tools/ci/library_methods.py
+
+      - name: Test the tools, if they or the pages that a test compares change
+        run: |
+          git diff --quiet origin/main...HEAD -- dev tools .github ROADMAP.md docs/READY.md docs/known-problems.csv \
+            .claude/settings.json rattle/compiler/typeck/src/checker/methods/extras.rt \
+            rattle/bootstrap.sh rattle/bootstrap rattle/bazel rattle/targets rattle/library rattle/tests/programs \
+            rattle/tests/random rattle/tests/verdict rattle/verdict.sh rattle/rattle-run rattle/tests/release/kept.sh \
+            'rattle/**BUILD.bazel' 'rattle/**.bzl' \
+            'rattle/.bazel*' 'rattle/MODULE.bazel*' 'rattle/tests/*ran_out.txt' \
+            'antt/*.rs' 'antt/*Cargo.toml' antt/tools/par-tests rattle/compiler/antt-facade || tools/dev/run_tests.py
