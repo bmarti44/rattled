@@ -1,0 +1,29 @@
+-- expect: accept
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+-- One clause of names is read directly (s4 R4.9.3), and the kernel isn't asked whether it holds. Both arguments have one type, so if
+-- the names were exchanged, each function would still be well typed and would give the other argument. Each lemma is then false.
+-- tools/statement-faults plants that exchange for a function with the name `konst` (`v1`), so keep the name.
+-- The exchanged lemma is in reject/clauses/AClauseOfNamesKeepsTheirPlacesTwin.antt.
+
+data ℕ : Type 0 where
+  zero : ℕ
+  suc : ℕ → ℕ
+
+data Id (A : Type 0) (a : A) : A → Type 0 where
+  refl : Id A a a
+
+abbrev one : ℕ
+one = suc zero
+
+abbrev konst : ℕ → ℕ → ℕ
+konst a b = a
+
+konst-a : Id ℕ (konst zero one) zero
+konst-a = refl
+
+abbrev second : ℕ → ℕ → ℕ
+second a b = b
+
+second-b : Id ℕ (second zero one) one
+second-b = refl

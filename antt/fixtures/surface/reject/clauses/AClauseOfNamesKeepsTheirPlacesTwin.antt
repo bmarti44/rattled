@@ -1,0 +1,20 @@
+-- expect: reject [TypeMismatch] konst-b
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+-- `konst` of accept/clauses/AClauseOfNamesKeepsTheirPlaces.antt, with the lemma that holds only if its names are exchanged.
+
+data ℕ : Type 0 where
+  zero : ℕ
+  suc : ℕ → ℕ
+
+data Id (A : Type 0) (a : A) : A → Type 0 where
+  refl : Id A a a
+
+abbrev one : ℕ
+one = suc zero
+
+abbrev konst : ℕ → ℕ → ℕ
+konst a b = a
+
+konst-b : Id ℕ (konst zero one) one
+konst-b = refl
