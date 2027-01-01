@@ -49,18 +49,20 @@ for part in lib port; do
 done
 
 # links_above PATHS: the folders that these paths go through and that are links, also one that a `..` right after it leaves again.
-# Git simplifies a path before it looks, and the build doesn't.
+# Git simplifies a path before it looks, and the build doesn't. A line for git is one path, which may have spaces.
 links_above() {
-  awk -F / '{
+  local folders
+  folders=$(awk -F / '{
     depth = 0
     for (i = 1; i < NF; i++) {
       if ($i == "..") depth--
       if ($i ~ /^\.?\.?$/) continue
       depth++
       above[depth] = (depth > 1 ? above[depth - 1] "/" : "") $i
-      print "HEAD:" above[depth], above[depth]
+      print "HEAD:" above[depth]
     }
-  }' <<< "$1" | sort -u | git cat-file --batch-check='%(objecttype) %(rest)' | sed -n 's/^blob //p'
+  }' <<< "$1" | sort -u)
+  git cat-file --batch-check='%(objecttype)' <<< "$folders" | paste - <(echo "$folders") | sed -n $'s/^blob\tHEAD://p'
 }
 
 # only_links_to_files LIST FILES: fails unless each link among the image's sources leads to a file of this commit, through no
