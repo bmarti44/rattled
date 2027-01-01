@@ -556,6 +556,26 @@ exit "$4"
         self.assertEqual((other / "record").read_text(), "ready\n")
         self.assertEqual(self.output.read_text(), "checked=compiler\n")
 
+    @unittest.skipUnless(shutil.which("timeout"), "GitHub's machines have it")
+    def test_the_parts_share_nothing_if_github_does_not_answer_in_time(self):
+        """They wait for this job. Without a limit it would wait for GitHub until its own 90 minutes are up, and all would fail."""
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        [line] = re.findall(r"\n        id: sharing\n(?:        .*\n)+?        run: (.*allowed.*)\n", workflow)
+        self.assertEqual(line.count(" 3m "), 1)
+        Path("tools").symlink_to(ROOT / "tools")
+        Path("gh").write_text('#!/bin/sh\n[ ! -e late ] || exec sleep 60\necho \'{"artifacts": [], "total_count": 0}\'\n')
+        Path("gh").chmod(0o755)
+        env = {**os.environ, "PATH": str(Path.cwd()) + os.pathsep + os.environ["PATH"]}
+        for late in (False, True):
+            self.output.unlink(missing_ok=True)
+            if late:
+                Path("late").touch()
+            script = line.replace(" 3m ", " 2s " if late else " 1m ")
+            done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True, timeout=50)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(self.output.read_text() if self.output.exists() else "", "" if late else "sharing=yes\n")
+        self.assertEqual([*(self.rattle / "build").glob("lookup.*")], [])
+
     def test_check_other_copies_when_a_lookup_fails(self):
         main = {"id": 99, "digest": "sha256:" + KEY, "size_in_bytes": 8, "workflow_run": RUN, "created_at": "2026-12-01T04:00:00Z"}
         work = {**main, "id": 1, "workflow_run": {**RUN, "head_branch": "work"}}
