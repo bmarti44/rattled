@@ -140,6 +140,8 @@ impl Plan<'_> {
             own_opaque,
             held,
             inherited,
+            // Empty in a finished plan.
+            offered: _,
             // These follow from the items and the summaries.
             closed: _,
             summarized: _,
@@ -151,6 +153,7 @@ impl Plan<'_> {
             pointer_methods: _,
             recursive_types: _,
             system_calls: _,
+            has_opaque: _,
             // Each function has a part of its own.
             added: _,
             functions: _,
