@@ -71,11 +71,16 @@ def pages(path, only=""):
 
 
 def jobs_of(one):
-    """The jobs of a run in the attempt that `one` tells of. If GitHub has begun another one by now, neither decides."""
+    """The jobs of a run in the attempt that `one` tells of. It stops if GitHub's list isn't whole, since that can lack the very
+    job that failed, or if the run has gone on since `one`, since then the list is of another time."""
     path = f"repos/{REPOSITORY}/actions/runs/{one['id']}"
-    jobs = [job for page in pages(f"{path}/attempts/{one['run_attempt']}/jobs") for job in page["jobs"]]
-    if json.loads(run("gh", "api", path))["run_attempt"] != one["run_attempt"]:
-        raise SystemExit(f"FAIL run {one['id']} was started again while this read it\n  Try again")
+    listed = pages(f"{path}/attempts/{one['run_attempt']}/jobs")
+    jobs = [job for page in listed for job in page["jobs"]]
+    if {page["total_count"] for page in listed} != {len(jobs)} or len({job["id"] for job in jobs}) != len(jobs):
+        raise SystemExit(f"FAIL GitHub's list of the jobs of run {one['id']} isn't whole\n  Try again")
+    now = json.loads(run("gh", "api", path))
+    if any(now[it] != one[it] for it in ("run_attempt", "status", "conclusion")):
+        raise SystemExit(f"FAIL run {one['id']} has changed while this read it\n  Try again")
     return jobs
 
 
@@ -121,7 +126,8 @@ def says_of_main(one, jobs):
 
 def last_ended(workflow, main):
     """The run of a workflow on main's newest commit that has one which ended by itself, and the last if it has more. One that
-    was started again counts even while it goes or if it was cancelled then, or that would hide that it was red."""
+    was started again counts even while it goes or if it was cancelled then, or that would hide that it was red. How it counts
+    is in `counts`, and the rest is as GitHub says it."""
     for commit in run("git", "rev-list", "--max-count=300", main).split():
         for one in sorted(runs_of(commit), key=lambda one: -one["id"]):
             if one["path"] == workflow and one["event"] in ("workflow_dispatch", "schedule"):
@@ -134,7 +140,7 @@ def last_ended(workflow, main):
                 if workflow == TESTS:
                     how = says_of_main(one, jobs_of(one)) or "skipped"
                 if how != "skipped" and (one["run_attempt"] > 1 or how not in (None, "cancelled")):
-                    return one | {"conclusion": how}
+                    return one | {"counts": how}
     return None
 
 
@@ -150,7 +156,7 @@ def waits_for(workflow, last, has_new_code, now):
     if last is None:
         return None, f"no run of {name} has ended on main. Start one: {' '.join(start(workflow))}"
     red = str(last["id"])
-    if last["conclusion"] != "success":
+    if last["counts"] != "success":
         return red, f"{name} isn't green on main, in run {red}. Only what mends that goes in, with a comment 'Mends: {red}'"
     if has_new_code and now - datetime.fromisoformat(last["created_at"].replace("Z", "+00:00")) > DAY:
         since = f"code went in since the last green {name} on main, which began more than a day ago"
