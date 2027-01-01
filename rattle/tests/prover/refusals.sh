@@ -4,8 +4,8 @@
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
 # tactic in a clause or in specs/, of a folder that can't be read, of a triple about another call,
 # of what a constant calls, of texts with two meanings, of a static's false invariant, of a loop's
-# turn that joins, of files made with another target's libraries, of the count of sources, and of a module of specs/
-# that is named like a definition.
+# turn that joins, of files made with another target's libraries or without one of them, of the
+# count of sources, and of a module of specs/ that is named like a definition.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write. Bazel runs three groups in separate scratch folders.
@@ -1025,6 +1025,19 @@ use_real_logic
 refuses verdict "wasn't made in this logic" "$work/typing"
 refuses typing "wasn't made in this logic" "$work/theorem"
 refuses theorem "wasn't made in this logic" --contracts "$work/contracts" "$work/main.rt"
+
+# Files that were made without that library are as good to a verdict, since nothing in them can name it. Each full run
+# relies on that: many of the compiler's crates have fewer libraries than the program that they are in.
+for i in "${!logic[@]}"; do
+  [[ ${logic[i]} != RattleReordering=* ]] || unset "logic[i - 1]" "logic[i]"
+done
+hashes=$work/hashes
+grep -v '^RattleReordering ' "$LOGIC_HASHES" > "$hashes"
+step contracts
+step theorem --contracts "$work/contracts"
+run typing "$work/theorem"
+use_real_logic
+run verdict "$work/typing"
 
 # A build for ARM64 has the record of that target after the compiler's own libraries. This compiler can work with such a
 # list, but its own verdict takes nothing that was made with it. The theorem here still names x86-64's record, since it is
