@@ -71,8 +71,9 @@ def pages(path, only=""):
 
 
 def jobs_of(one):
-    """The jobs of a run, as its last attempt has them."""
-    return [job for page in pages(f"repos/{REPOSITORY}/actions/runs/{one['id']}/jobs") for job in page["jobs"]]
+    """The jobs of a run in the attempt that `one` tells of, since GitHub can have begun another one by now."""
+    attempt = f"repos/{REPOSITORY}/actions/runs/{one['id']}/attempts/{one['run_attempt']}"
+    return [job for page in pages(f"{attempt}/jobs") for job in page["jobs"]]
 
 
 @functools.cache
@@ -81,9 +82,11 @@ def runs_of(commit):
 
 
 def is_green(one, jobs):
-    """Whether a run of TESTS has passed its commit. It has ended and is green, and so is its last job, the only one of its name."""
+    """Whether a run of TESTS has passed its commit. It has ended and is green, and so are its last job, the only one of its name,
+    and each other one that wasn't skipped."""
     last = [job["conclusion"] for job in jobs if job["name"] == ALL]
-    return (one["path"], one["status"], one["conclusion"], last) == (TESTS, "completed", "success", ["success"])
+    green = (one["path"], one["status"], one["conclusion"], last) == (TESTS, "completed", "success", ["success"])
+    return green and {job["conclusion"] for job in jobs} <= {"success", "skipped"}
 
 
 def passed(commit):
@@ -102,15 +105,15 @@ def says_of_main(one, jobs):
     run of a few named tests, or a first attempt that still goes or was cancelled, and no job of it that failed."""
     ran = [job["name"] for job in jobs if job["conclusion"] != "skipped"]
     skipped = [job["name"] for job in jobs if job["conclusion"] == "skipped"]
-    ends = {job["conclusion"] for job in jobs} - {"skipped"}
-    if is_green(one, jobs) and ends == {"success"}:
+    if is_green(one, jobs):
         return "success"
     if ran == [TRIAL] and TRIAL not in skipped and skipped.count(ALL) == 1:
         return None  # in any attempt, since GitHub keeps what a run was asked for
     done = {job["name"] for job in jobs if job["conclusion"] == "success"}
-    harmless = {None, "success"} if EARLY in done else {None, "success", "cancelled"}
-    stopped = ALL not in done and (one["status"] != "completed" or one["conclusion"] == "cancelled")
-    return None if stopped and one["run_attempt"] == 1 and ends <= harmless else "failure"
+    off = set() if EARLY in done else {"cancelled"}  # a commit that went in early waits for the rest of its run
+    stopped = ALL not in done and (one["status"] != "completed" or one["conclusion"] in off)
+    harmless = {job["conclusion"] for job in jobs} <= {None, "success", "skipped", *off}
+    return None if stopped and harmless and one["run_attempt"] == 1 else "failure"
 
 
 def last_ended(workflow, main):

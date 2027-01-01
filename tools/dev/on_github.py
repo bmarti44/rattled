@@ -129,8 +129,9 @@ def failure(number):
 
 def by_the_last_job(number):
     """The archive of what the last job of a run tested itself, or None if it kept nothing or nobody can say which is its own."""
-    listed = pages(f"repos/{REPOSITORY}/actions/runs/{number}/artifacts")
-    own = tests.own_rest(jobs_of({"id": number}), [it for page in listed for it in page["artifacts"]])
+    one = f"repos/{REPOSITORY}/actions/runs/{number}"
+    listed = pages(f"{one}/artifacts")
+    own = tests.own_rest(jobs_of(json.loads(run("gh", "api", one))), [it for page in listed for it in page["artifacts"]])
     return zipfile.ZipFile(io.BytesIO(downloaded(own["id"]))) if own else None
 
 
