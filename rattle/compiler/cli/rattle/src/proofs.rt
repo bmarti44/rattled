@@ -7,7 +7,7 @@
 // two attempts read, including the contracts and the parts that they pass on. The next request removes the
 // previous theorem, after checking the output name again. An answer that can't be written leaves no theorem.
 // A verdict can write several executables of the program that it checked, and after a failure takes away those that it
-// wrote.
+// wrote. The logic step can report its phases too.
 // A process that holds the library can run each step in a copy.
 // RATTLED_PROOF_TIMES=1 reports elapsed times on stderr. Contracts assemble the declarations once.
 // A theorem step takes `--no-module-files`.
@@ -58,7 +58,9 @@ const CHECKSUM_BYTES: usize = 16;
 pub fn logic(arguments: &Arguments<'_>) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
+    let mut times = Times::start(arguments.crate_name);
     let ((known, files), list) = (known_logic_of(arguments)?, list_in(arguments.output));
+    times.took("logic.load");
     begin_logic(&known, arguments.output)?;
     if let Some(old) = Own::at(&list)? {
         old.take_away()?;
@@ -68,8 +70,12 @@ pub fn logic(arguments: &Arguments<'_>) -> Result<(), String>
         arguments.output,
         arguments.threads.unwrap_or(1),
     );
+    times.took("logic.prepare");
     prover.check_logic().map_err(without_sources)?;
-    disk::write(&list, &known.stamp(&[]))
+    times.took("logic.prove");
+    disk::write(&list, &known.stamp(&[]))?;
+    times.took("logic.write");
+    Ok(())
 }
 
 /// antt trusts what the folder has already, so that has to be from these libraries too.
