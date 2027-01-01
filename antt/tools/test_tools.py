@@ -163,7 +163,9 @@ class Shares(unittest.TestCase):
                 self.assertEqual(sorted(tests), sorted(self.wanted["p:large"]))
                 whole = [(start["name"], start["shown"]) for start in starts if "of" not in start]
                 self.assertEqual(sorted(whole), sorted((it["name"], it["shown"]) for it in self.programs[1:]))
-                self.assertEqual(self.starts["missing"](accounts), [])
+                self.assertEqual(self.starts["missing"](accounts, parts), [])
+                for other in {parts - 1, parts + 1}:
+                    self.assertIn(f"aren't the shares 1 to {other}", " ".join(self.starts["missing"](accounts, other)))
                 self.assertEqual(len({start["name"] + start["shown"] for start in starts}), len(starts))
 
     def test_a_piece_is_given_the_tests_that_are_counted_for_it(self):
@@ -191,7 +193,7 @@ class Shares(unittest.TestCase):
         def spoil(change):
             _, accounts = self.shares(3)
             change(accounts)
-            return " ".join(self.starts["missing"](accounts))
+            return " ".join(self.starts["missing"](accounts, 3))
 
         def move(name, test, to):
             """Takes the test out of its share, and puts it into those named by `to`."""
@@ -209,6 +211,14 @@ class Shares(unittest.TestCase):
         def other_tests(accounts):
             accounts[1]["all"]["p:large"] = [1, "0"]
 
+        def nothing(accounts):
+            for it in accounts:
+                it["all"], it["here"] = {"": [0, self.starts["digest"]([])]}, {"": []}
+
+        def no_programs(accounts):
+            for it in accounts:
+                del it["all"][""], it["here"][""]
+
         program = "p:b (tests/b.rs)"
         for change, said in (
             (move("p:large", "t::5", ()), "tests of p:large: 97 were to run, and the shares name 96"),
@@ -221,6 +231,8 @@ class Shares(unittest.TestCase):
             (lambda accounts: accounts.append(accounts[0]), "aren't the shares 1 to 3"),
             (lambda accounts: accounts.clear(), "there is no account"),
             (other_tests, "didn't divide the same"),
+            (nothing, "no test program was to run"),
+            (no_programs, "no test program was to run"),
         ):
             with self.subTest(said):
                 self.assertIn(said, spoil(change))

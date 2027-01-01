@@ -15,7 +15,7 @@ sixteen at a time, took nine and a half.
     par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE]
                                                                          run them, at most --pool at a time
     par_tests.py needs LIST --share K/N [--ignored FILE]                 names the programs that a machine needs to run that share
-    par_tests.py account FILE...                                         say whether the shares ran everything once
+    par_tests.py account N FILE...                                       say whether the N shares ran everything once
     par_tests.py --cases                                                 test this tool on stand-ins; builds nothing
 
 SCOPE is what 'cargo test' takes to say which packages: --workspace, or -p NAME.
@@ -58,7 +58,7 @@ ignored ones they are all that it said it has. One that a test ends early with s
 --share 1/2 runs one of two halves of the programs and of those pieces, and 2/2 the other. So two machines that were given the same
 programs run each test once. Each start goes to the share with the least to do until then (starts.py beside this tool). With
 --account the run also writes what it was given into FILE. `account` takes the files of all shares and fails unless each program
-and each test of those in pieces was given to just one.
+and each test of those in pieces was given to just one. It is told how many shares there have to be: the files could all be wrong.
 
 --times adds lines to FILE, as times.py beside this tool describes them: how long each crate took to compile, each program to
 run and each single test. Without it nothing is measured. A program with 'harness = false' tells of its parts only if it runs in pieces.
@@ -569,13 +569,13 @@ def needs(argv):
     print("\n".join(sorted(needed)))
 
 
-def add_up(files):
-    """Whether the shares whose accounts these are ran each program and test once."""
+def add_up(parts, *files):
+    """Whether so many shares, whose accounts these are, ran each program and test once."""
     try:
         accounts = [json.loads(pathlib.Path(f).read_text()) for f in files]
     except (OSError, ValueError) as e:
         stop("an account cannot be read: %s" % e)
-    wrong = starts.missing(accounts)
+    wrong = starts.missing(accounts, int(parts))
     for what in wrong:
         print("error: " + what)
     if not wrong:
@@ -620,7 +620,7 @@ def run(argv):
     ordered = shares[part - 1]
     # (`account` holds the shares together that the machines were given. This holds the division itself, on each.)
     wrong = starts.missing(
-        [starts.account(everything, s, wanted, k, parts) for k, s in enumerate(shares, 1)]
+        [starts.account(everything, s, wanted, k, parts) for k, s in enumerate(shares, 1)], parts
     )
     if wrong:
         stop("the tests were not divided well: " + "; ".join(wrong))
@@ -897,9 +897,9 @@ def cases():
                 del os.environ[name]
             return [s for s, _ in told], "".join(o for _, o in told)
 
-        def accounts(*files):
+        def accounts(parts, *files):
             r = subprocess.run(
-                [sys.executable, __file__, "account", *files], stdout=subprocess.PIPE, text=True
+                [sys.executable, __file__, "account", str(parts), *files], stdout=subprocess.PIPE, text=True
             )
             return r.returncode, r.stdout
 
@@ -908,7 +908,7 @@ def cases():
             "the pieces of a large program run each of its tests once, with the ignored ones that are named and no other",
             s == [0, 0] and sorted(re.findall("ran (.*)", o)) == ["t::a", "t::ab", "t::b", "t::i"],
         )
-        s, o = accounts(*files[:2])
+        s, o = accounts(2, *files[:2])
         expect(
             "the accounts of all shares add up",
             s == 0 and "4 tests of %s, each in just one of 2 shares" % large["name"] in o and "2 whole programs" in o,
@@ -917,8 +917,8 @@ def cases():
             "one program twice in the list is no division",
             "were not divided well" in outcome([ok, ok])[1] and outcome([ok, ok])[0] == 2,
         )
-        expect("the account of one share is missing", accounts(files[0])[0] == 1)
-        expect("a share is there twice", accounts(files[0], files[0], files[1])[0] == 1)
+        expect("the account of one share is missing", accounts(2, files[0])[0] == 1)
+        expect("a share is there twice", accounts(2, files[0], files[0], files[1])[0] == 1)
         for what, variables in (
             ("does not run", {"LOSE": "t::ab"}),
             ("runs twice", {"TWICE": "t::ab"}),
@@ -946,7 +946,7 @@ def cases():
                 s == [1] and "its own log names" in o and "passed alone" not in o,
             )
         in_shares(3)
-        expect("shares of another division don't add up", accounts(files[0], files[1])[0] == 1)
+        expect("shares of another division don't add up", accounts(2, files[0], files[1])[0] == 1)
         # What a machine with one share is handed has to do for that share, and for the division, which asks some programs for their tests.
         three, lst = [large, ok, after], pathlib.Path(d) / "three.json"
         lst.write_text(json.dumps(three))
@@ -1206,9 +1206,9 @@ if __name__ == "__main__":
         run(sys.argv[2:])
     elif sys.argv[1:2] == ["needs"]:
         needs(sys.argv[2:])
-    elif sys.argv[1:2] == ["account"]:
-        add_up(sys.argv[2:])
+    elif sys.argv[1:2] == ["account"] and sys.argv[2:3] and sys.argv[2].isdecimal():
+        add_up(*sys.argv[2:])
     else:
         stop(
-            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE] | account FILE... | --cases"
+            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE] | account N FILE... | --cases"
         )

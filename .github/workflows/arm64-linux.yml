@@ -471,6 +471,8 @@ jobs:
           pattern: antt-account-arm64-*
           path: gate
       - name: Require each of AnTT's tests to have run in one of the parts
+        env:
+          SHARES: 3 # all parts but the last
         run: |
           mapfile -t accounts < <(find gate -name account.json)
-          python3 -B antt/tools/par-tests/par_tests.py account "${accounts[@]}"
+          python3 -B antt/tools/par-tests/par_tests.py account "$SHARES" "${accounts[@]}"
