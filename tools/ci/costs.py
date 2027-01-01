@@ -127,6 +127,7 @@ class Command:
 
     def __init__(self, name, began, seconds, processors, busy):
         self.name, self.began, self.seconds, self.processors, self.busy = name, began, seconds, processors, busy
+        self.disk = self.stolen = self.unused = None
         self.items, self.others, self.kinds, self.inside = [], Counter(), {}, {}
         self.series, self.waited, self.ledger, self.profile, self.faults = [], [], False, False, (0, "")
 
@@ -148,6 +149,7 @@ def from_ledger(file):
     it.items += [(label, "TestRunner", number, seconds) for label, (number, seconds, _) in kept["tests"].items()]
     it.items += [(name, "a program", number, seconds) for name, (number, seconds) in kept["programs"].items()]
     it.others, it.inside = Counter(kept["others"]), {label: inside for label, (_, _, inside) in kept["tests"].items()}
+    it.disk, it.stolen, it.unused = kept.get("waited_for_disk"), kept.get("taken_by_the_host"), kept.get("idle")
     count, last = kept.get("failed_looks", it.faults)
     it.ledger, it.faults, at = True, (int(count), str(last)), kept["began"]
     for after, busy in kept["looks"]:
@@ -279,7 +281,7 @@ def inside(jobs):
     return found
 
 
-def of_github(file, problems):
+def of_github(file, problems, created):
     """Each job's start, end and steps, in seconds, by the job's name."""
 
     def at(it):
@@ -290,10 +292,72 @@ def of_github(file, problems):
         done = [it for it in listed if it["conclusion"] not in (None, "skipped")]
         if not done:
             raise ValueError("it names no job that has ended")
-        return {it["name"]: (*at(it), [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]]) for it in done}
+        found = {}
+        for it in done:
+            name = it["name"]
+            found[name] = (*at(it), [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]])
+            if it.get("created_at"):
+                created[name] = datetime.fromisoformat(it["created_at"].replace("Z", "+00:00")).timestamp()
+        return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         problems.append(f"What GitHub says about the jobs is no use: {str(error)[:100]}")
         return {}
+
+
+def needs(job, jobs):
+    """Dependencies of the full run in tests.yml and antt.yml, restricted to jobs that ran."""
+    if job == "all tests":
+        return jobs.keys() - {job}
+    if job == "same-compiler":
+        return jobs.keys() & {"compiler"}
+    if job.startswith(("test (", "arm64 (")) or job == "macos-std":
+        return jobs.keys() & {"compiler", "compile-antt"}
+    if job.startswith("antt / tests ("):
+        return {name for name in jobs if name.startswith(("antt / checks (", "antt / programs"))}
+    if job.startswith(("antt / checks (", "antt / programs")):
+        return jobs.keys() & {"antt / needed"}
+    return set()
+
+
+def schedule(jobs, created):
+    """Longest dependency path by job duration. Waiting for a runner doesn't make a job itself any longer."""
+    if not jobs:
+        return {}
+    paths, delays = {}, {}
+    first = min(start for start, _, _ in jobs.values())
+
+    def path(name):
+        if name not in paths:
+            start, end, _ = jobs[name]
+            parents = needs(name, jobs)
+            ready = max((jobs[p][1] for p in parents), default=first)
+            gap = max(0, start - ready)
+            delays[name] = {"dependencies": ready - first, "gap": gap}
+            if name in created:
+                delays[name]["queued"] = max(0, start - max(ready, created[name]))
+            seconds, names = max(map(path, parents), default=(0, []))
+            paths[name] = seconds + end - start, [*names, name]
+        return paths[name]
+
+    seconds, names = max(map(path, jobs))
+    return {"seconds": seconds, "chain": names, "waits": delays}
+
+
+def repeated(jobs):
+    """Equal output names are leads for investigation. Only an actual cache key can decide reuse."""
+    made = defaultdict(Counter)
+    for job, commands in jobs.items():
+        target = job.split(" (")[1].split(",")[0] if job.startswith("arm64 (") else "macos-std" if job == "macos-std" else "x86"
+        for command in commands:
+            for name, kind, count, seconds in command.items:
+                if count and kind not in ("a program", "TestRunner", "other steps", "inside a test", "?"):
+                    made[target, kind, name].update(count=count, seconds=seconds)
+    rows = [
+        {"target": target, "kind": kind, "what": name, "made": it["count"], "extra": it["seconds"] * (1 - 1 / it["count"])}
+        for (target, kind, name), it in made.items()
+        if it["count"] > 1
+    ]
+    return sorted(rows, key=lambda it: -it["extra"])
 
 
 def programs(folders, problems):
@@ -376,9 +440,9 @@ def account(name, commands, said):
 
 def report(folder, jobs_file=None):
     """All there is to know, for costs.json, and the lines for the page."""
-    problems, github = [], {}
+    problems, github, created = [], {}, {}
     if jobs_file:
-        github = of_github(jobs_file, problems)
+        github = of_github(jobs_file, problems, created)
     folders = sorted(it for it in folder.iterdir() if it.is_dir()) if folder.is_dir() else []
     jobs = defaultdict(list)
     for it in folders:
@@ -396,6 +460,13 @@ def report(folder, jobs_file=None):
         "items": [{**item, "seconds": round(item["seconds"], 1)} for item in items],
         "others": {name: round(seconds, 1) for name, seconds in others.items()},
         "commands": [len(commands), sum(it.ledger for it in commands)],
+        "schedule": schedule(github, created),
+        "repeated": repeated(jobs),
+        "unused": {
+            key: sum(getattr(it, key) or 0 for it in commands)
+            for key in ("disk", "stolen", "unused")
+            if any(getattr(it, key) is not None for it in commands)
+        },
         "unexplained": round(total - sum(it.known() for it in commands), 1),
         "bazel": {kind: [round(it, 1) for it in both] for kind, both in compared(jobs).items()},
         "inside": {label: {name: round(it, 1) for name, it in parts.most_common()} for label, parts in inside(jobs).items()},
@@ -539,11 +610,57 @@ def each_job(kept):
     return lines
 
 
+def overview(kept):
+    lines = []
+    if plan := kept["schedule"]:
+        chain = " → ".join(plan["chain"])
+        waits = plan["waits"]
+        gap = max(waits, key=lambda name: waits[name]["gap"])
+        through = "completed jobs" if "all tests" not in waits else "all jobs"
+        lines += [
+            "### Longest chain",
+            "",
+            f"{chain} took {minutes(plan['seconds'])} minutes across {through}, excluding gaps between jobs.",
+            f"The longest gap after dependencies ended was {minutes(waits[gap]['gap'])} minutes before {gap}.",
+        ]
+        if "queued" in waits[gap]:
+            lines.append(f"Up to {minutes(waits[gap]['queued'])} minutes of that could be waiting for a machine after creation.")
+        lines.append("")
+    if used := kept["unused"]:
+        amounts = {"unused": "idle", "disk": "waiting for disk", "stolen": "taken by the host"}
+        parts = [f"{minutes(used[key])} {label}" for key, label in amounts.items() if key in used]
+        lines += [f"Linux recorded {', '.join(parts)} processor minutes during the measured commands.", ""]
+    if rows := kept["repeated"]:
+        total = sum(row["extra"] for row in rows)
+        lines += [
+            "### Made more than once",
+            "",
+            f"An estimated {minutes(total)} processor minutes went into repeats, using the mean time per making.",
+            "Matching names by target and action can include different inputs and deliberate comparisons.",
+            "",
+            *table(
+                ["Output", "Target", "Action", "Made", "Extra processor minutes"],
+                [
+                    [
+                        f"`{row['what'].replace('|', '/')[:100]}`",
+                        row["target"],
+                        row["kind"],
+                        str(row["made"]),
+                        minutes(row["extra"]),
+                    ]
+                    for row in rows[:10]
+                ],
+            ),
+            "",
+        ]
+    return lines
+
+
 def page(kept):
     problems = [f"- {it}" for it in kept["problems"][:40]]
     if not kept["seconds"]:
-        return ["### What cost the most", "", "No job left anything to rank.", "", *problems]
-    lines = [*the_costliest(kept), *inside_tests(kept), *inside_proofs(kept), *each_job(kept)]
+        return [*overview(kept), "### What cost the most", "", "No job left anything to rank.", "", *problems]
+    lines = [*overview(kept), *the_costliest(kept), *inside_tests(kept), *inside_proofs(kept), *each_job(kept)]
     if kept["bazel"]:
         most = [f"{kind} {minutes(ours)} of {minutes(bazel)}" for kind, (bazel, ours) in list(kept["bazel"].items())[:8]]
         lines += [
