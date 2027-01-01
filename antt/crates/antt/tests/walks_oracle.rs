@@ -2408,31 +2408,66 @@ fn cases_of(round: u64, stack: Stack) -> Vec<String> {
         a_file_that_looked_beyond_its_reach_is_judged_in_its_turn,
         a_file_that_holds_after_all_moves_no_order,
         the_first_unwinding_in_the_order_comes_out,
+        the_options_choose_as_in_rusts_own_harness,
     ] {
         failures.extend(case(stack).map(|why| format!("round {round}: {why}")));
     }
     failures
 }
 
+/// The parts to list or to run: all, or with `--exact` those that are named, and none with `--ignored`, as no part is an ignored one.
+fn chosen(given: &[String]) -> Vec<(Option<u64>, String)> {
+    let has = |option: &str| given.iter().any(|it| it == option);
+    std::iter::once((None, "whole_trees".to_string()))
+        .chain((0..ROUNDS).map(|round| (Some(round), format!("round_{round}"))))
+        .filter(|(_, name)| !has("--ignored") && (!has("--exact") || has(name)))
+        .collect()
+}
+
+/// If a part ran with `--ignored`, a runner that starts the ignored tests by themselves would run it twice, though `--list --ignored` names none.
+fn the_options_choose_as_in_rusts_own_harness(_: Stack) -> Option<String> {
+    let parts = |options: &str| {
+        let given = Vec::from_iter(options.split_whitespace().map(String::from));
+        Vec::from_iter(chosen(&given).into_iter().map(|(_, name)| name))
+    };
+    let all = Vec::from_iter(
+        std::iter::once("whole_trees".to_string()).chain((0..ROUNDS).map(|n| format!("round_{n}"))),
+    );
+    let (one, none) = (vec!["round_0".to_string()], Vec::new());
+    [
+        ("", &all),
+        ("--list", &all),
+        ("--include-ignored", &all),
+        ("--exact round_0", &one),
+        ("--include-ignored --exact round_0", &one),
+        ("--ignored", &none),
+        ("--list --ignored", &none),
+        ("--ignored --exact round_0", &none),
+    ]
+    .into_iter()
+    .find(|(options, names)| parts(options) != **names)
+    .map(|(options, names)| {
+        format!(
+            "the options `{options}` choose {:?}, not {names:?}",
+            parts(options)
+        )
+    })
+}
+
 /// Without `--exact` every part runs. With it those that are named run, so that a runner can share the parts between processes (they share
 /// nothing but this program). `--list`, `--ignored` and `--logfile` do what they do in a program with Rust's own harness, in its terse format.
 fn main() {
     let given = Vec::from_iter(std::env::args().skip(1));
-    let has = |option: &str| given.iter().any(|it| it == option);
-    let parts = std::iter::once((None, "whole_trees".to_string()))
-        .chain((0..ROUNDS).map(|round| (Some(round), format!("round_{round}"))));
-    if has("--list") {
-        // (no part is an ignored one)
-        for (_, name) in parts.filter(|_| !has("--ignored")) {
+    if given.iter().any(|it| it == "--list") {
+        for (_, name) in chosen(&given) {
             println!("{name}: test");
         }
         return;
     }
     let mut log = (given.iter().position(|it| it == "--logfile"))
         .map(|at| std::fs::File::create(&given[at + 1]).expect("the log"));
-    let asked = parts.filter(|(_, name)| !has("--exact") || has(name));
     let (mut done, mut runs, mut failures) = (0, 0, Vec::new());
-    for (round, name) in asked {
+    for (round, name) in chosen(&given) {
         let began = std::time::Instant::now();
         let (held, wrong) = antt_terms::with_large_stack(move |stack| match round {
             None => whole_trees(stack),
