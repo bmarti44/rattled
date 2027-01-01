@@ -242,7 +242,9 @@ class MovingMain(unittest.TestCase):
                 [one] = (one for one in runs if str(one["id"]) == of[1])
                 if not of[2]:
                     return json.dumps(one | one.get("now", {}))
-                return paged("jobs", one["jobs" if of[2] == f"/attempts/{one['run_attempt']}/jobs" else "last"], one.get("totals"))
+                its = {"run_id": one["id"], "run_attempt": one["run_attempt"], "head_sha": one["head_sha"]}
+                listed = one["jobs"] if of[2] == "/jobs" else one.get("by_attempt", one["jobs"])
+                return paged("jobs", [its | job for job in listed], one.get("totals"))
             *_, asked = path.split("/")
             if asked == "comments":
                 return json.dumps([[{"author_association": "OWNER", "body": body}] for body in comments])
@@ -450,15 +452,40 @@ class MovingMain(unittest.TestCase):
                 said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
                 self.assertEqual("tests.yml isn't green on main, in run 6" in said, counts, (how, attempt, listed, said))
 
-    def test_a_run_is_judged_by_the_jobs_of_the_attempt_that_github_told_of(self):
-        """One that failed can be started again between GitHub's two answers. Its jobs look as if it had only begun then."""
+    def test_a_run_is_judged_by_the_latest_list_of_its_jobs(self):
+        """GitHub also lists the jobs of a single attempt. If the two lists differ, that one can lack what failed."""
         code, _ = self.code()
         older = [*self.after(5, self.third, paths=merge.NATIVE), *self.after(4, self.first, paths=[merge.TESTS])]
         run = self.after(6, self.third, None, paths=[merge.TESTS], jobs=[("test", "failure"), (merge.ALL, None)])
-        run[0]["last"] = [{"id": 99, "name": name, "conclusion": None} for name in ("test", merge.ALL)]
+        run[0]["by_attempt"] = [job | {"conclusion": None} for job in run[0]["jobs"]]
         said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
         self.assertIn("tests.yml isn't green on main, in run 6", said)
-        # If GitHub says by then that there is another attempt, or another end, nothing goes in, whatever the first look said.
+
+    def test_jobs_of_another_run_attempt_or_commit_let_nothing_in(self):
+        """A run that failed can be started again between GitHub's answers. Its jobs look as if it had only begun then."""
+        code, _ = self.code()
+        older = [*self.after(5, self.third, paths=merge.NATIVE), *self.after(4, self.first, paths=[merge.TESTS])]
+        alone = {"checks": PASSED[:1], "run_of": merge.OURS[:1]}  # the commit's own run of all tests is the one below
+
+        def said(commit, how, more, number=0, **other):
+            run = self.after(6, commit, how, paths=[merge.TESTS], jobs=[("test", how), (merge.ALL, how)])
+            run[0]["jobs"][number].update(other)
+            return self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run], **more)[0]
+
+        for of in ((self.third, None, {}), (code, "success", alone)):
+            self.assertEqual(said(*of), "")
+            for number in (0, 1):
+                for other in ({"run_id": 60}, {"run_attempt": 2}, {"head_sha": self.first}):
+                    with (
+                        self.subTest(of=of, number=number, other=other),
+                        self.assertRaisesRegex(SystemExit, "lists jobs for run 6"),
+                    ):
+                        said(*of, number, **other)
+
+    def test_a_run_that_goes_on_while_it_is_read_lets_nothing_in(self):
+        """If GitHub says by then that there is another attempt, or another end, the first look doesn't count."""
+        code, _ = self.code()
+        older = [*self.after(5, self.third, paths=merge.NATIVE), *self.after(4, self.first, paths=[merge.TESTS])]
         ended = {"status": "completed", "conclusion": "failure"}
         for how in (None, "failure", "success"):
             for now in ({"run_attempt": 2}, {"status": "queued"}, {"conclusion": "timed_out"}, *[ended] * (how is None)):
@@ -517,7 +544,7 @@ class MovingMain(unittest.TestCase):
             ([good, last], [3, 2]),  # one came or went between two pages
             ([good, last], [2, 3]),
         ):
-            with self.subTest(jobs=jobs, totals=totals), self.assertRaisesRegex(SystemExit, "runs/6/attempts/1/jobs isn't whole"):
+            with self.subTest(jobs=jobs, totals=totals), self.assertRaisesRegex(SystemExit, "runs/6/jobs isn't whole"):
                 said(jobs, totals, *ids)
 
     def test_a_list_of_runs_or_checks_that_is_not_whole_lets_nothing_in(self):

@@ -482,6 +482,8 @@ class OnGithub(unittest.TestCase):
             (True, left, [("30", {label: good}), ("30", {label: bad})], whole, lost),
         ):
             last = {"id": 1, "name": "all tests", "started_at": "2027-01-01T00:10:00Z", "completed_at": "2027-01-01T00:40:00Z"}
+            of_run = {"run_attempt": 2, "head_sha": "abc"}
+            last |= {"run_id": 7, **of_run}
             kept = [
                 {"id": number, "name": upstream.REST, "created_at": f"2027-01-01T00:{made}:00Z"}
                 for number, (made, _) in enumerate(uploads)
@@ -489,12 +491,12 @@ class OnGithub(unittest.TestCase):
 
             listed = {"jobs": [last], "artifacts": kept}
 
-            def github(*command, part=part, listed=listed):
+            def github(*command, part=part, listed=listed, of_run=of_run):
                 if command[:2] == ("gh", "api"):
                     asked = command[-1].partition("?")[0].partition("actions/runs/7")[2]
                     if not asked:
-                        return json.dumps({"id": 7, "run_attempt": 2, "status": "completed", "conclusion": "failure"})
-                    asked = {"/attempts/2/jobs": "jobs", "/artifacts": "artifacts"}[asked]
+                        return json.dumps({"id": 7, **of_run, "status": "completed", "conclusion": "failure"})
+                    asked = {"/jobs": "jobs", "/artifacts": "artifacts"}[asked]
                     return json.dumps([{asked: listed[asked], "total_count": len(listed[asked])}])
                 if command[:3] != ("gh", "run", "download"):
                     return ""
