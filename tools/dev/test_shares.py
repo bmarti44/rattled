@@ -980,6 +980,25 @@ class Compare(Case):
         with self.assertRaises(ValueError):
             shares.main("report", "3", "success")
 
+    def test_a_crate_that_fits_the_table_and_is_not_in_it_is_named(self):
+        """As the library's would be if they got lost. The times only say where to look, so without them nothing is red."""
+        place = "bazel-out/k8-fastbuild/bin/"
+        slow, listed, one = (f"{place}{it}.theorem" for it in ("library/core/core", STEP.removesuffix(".theorem"), "a/a"))
+        times = {1: {slow: 9.9, listed: 99}, 2: {slow: 30.06, listed: 99, f"{place}a/a.typing": 99}, 3: {slow: 10.0, one: 99}}
+        times[4] = {f"/_tmp/scratch/{slow}": 99, one: 9, f"{place}a/a.typing": 99}
+        with tempfile.TemporaryDirectory() as folder:
+            for part, steps in times.items():
+                Path(folder, f"proofs-{part}.json.gz").write_bytes(gzip.compress(json.dumps({"steps": steps}).encode()))
+            found = [("library/core/core", [(2, 30.06), (3, 10.0)])]
+            self.assertEqual(shares.fitting(folder), found)
+            for name, data in (("proofs-5", b"no gzip"), ("proofs-6", gzip.compress(b"{}")), ("proofs-x", b""), ("proofs-7", b"")):
+                Path(folder, f"{name}.json.gz").write_bytes(data)
+            self.assertEqual(shares.fitting(folder), found)
+            with mock.patch.object(shares, "fitting", return_value=found):
+                self.compare()
+        said = "Two parts or more needed at least 10 s for the theorem of these, but shares.json lacks them: "
+        self.assertIn(said + "library/core/core (30 s in part 2, 10 s in part 3)", self.said.getvalue())
+
     def test_two_makers_that_differ_though_nobody_took_it(self):
         self.reports[3]["taken"] = self.reports[4]["taken"] = {}
         self.reports[2]["made"][STEP][KEY] = sha(b"other")
