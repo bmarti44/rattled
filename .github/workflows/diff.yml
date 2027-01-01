@@ -1,15 +1,14 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Only for a trial: the script of the compiler's test of itself, with its levels one after another and side by side.
+# The first of these machines that has an EPYC 7763 does it, or else the last. The others end at once.
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +16,266 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  first:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 170
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      done: ${{ steps.processor.outputs.wanted }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Look at the processor
+        id: processor
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          grep -m1 "model name" /proc/cpuinfo
+          ! grep -q "EPYC 7763" /proc/cpuinfo || echo wanted=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.processor.outputs.wanted }}
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+        if: ${{ steps.processor.outputs.wanted }}
+      - name: Take the compiler of full run 53114260998, which this commit's inputs make too
+        if: ${{ steps.processor.outputs.wanted }}
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          SHA256: 82aa949815673dd3690ece9c36ea67740fdd5f1deaf4b23d89ed204d7ce6310c
+        run: |
+          gh run download 53114260998 --repo "$GITHUB_REPOSITORY" --name compiler --dir compiler
+          tools/ci/take-compiler compiler
+      - name: Find AnTT
+        if: ${{ steps.processor.outputs.wanted }}
+        id: earlier
+        run: tools/ci/kept_antt.py find
+      - name: Put it where Bazel finds it
+        if: ${{ steps.processor.outputs.wanted }}
+        env:
+          FILES: ${{ steps.earlier.outputs.files }}
+        run: tools/ci/measure.py antt-1 tools/ci/kept_antt.py take
+      - name: Old, new, new, old
+        if: ${{ steps.processor.outputs.wanted }}
+        run: python3 -B trial/side.py
+      - name: Look where the time goes
+        if: ${{ always() && steps.processor.outputs.wanted }}
+        timeout-minutes: 40
+        run: trial/where.sh
+      - name: Keep the results
+        if: ${{ always() && steps.processor.outputs.wanted }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-self-test-side
+          path: |
+            runs.json
+            kept/*.txt.gz
+          retention-days: 7
+  second:
+    needs: first
+    if: ${{ needs.first.outputs.done != 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      done: ${{ steps.processor.outputs.wanted || needs.first.outputs.done }}
+    steps:
+      - name: Look at the processor
+        id: processor
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          ! grep -q "EPYC 7763" /proc/cpuinfo || echo wanted=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.processor.outputs.wanted }}
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+        if: ${{ steps.processor.outputs.wanted }}
+      - name: Take the compiler of full run 53114260998, which this commit's inputs make too
+        if: ${{ steps.processor.outputs.wanted }}
+        env:
+          SHA256: 82aa949815673dd3690ece9c36ea67740fdd5f1deaf4b23d89ed204d7ce6310c
+        run: |
+          gh run download 53114260998 --repo "$GITHUB_REPOSITORY" --name compiler --dir compiler
+          tools/ci/take-compiler compiler
+      - name: Find AnTT
+        if: ${{ steps.processor.outputs.wanted }}
+        id: earlier
+        run: tools/ci/kept_antt.py find
+      - name: Put it where Bazel finds it
+        if: ${{ steps.processor.outputs.wanted }}
+        env:
+          FILES: ${{ steps.earlier.outputs.files }}
+        run: tools/ci/measure.py antt-1 tools/ci/kept_antt.py take
+      - name: Old, new, new, old
+        if: ${{ steps.processor.outputs.wanted }}
+        run: python3 -B trial/side.py
+      - name: Look where the time goes
+        if: ${{ always() && steps.processor.outputs.wanted }}
+        timeout-minutes: 40
+        run: trial/where.sh
+      - name: Keep the results
+        if: ${{ always() && steps.processor.outputs.wanted }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-self-test-side
+          path: |
+            runs.json
+            kept/*.txt.gz
+          retention-days: 7
+  third:
+    needs: second
+    if: ${{ needs.second.outputs.done != 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      done: ${{ steps.processor.outputs.wanted || needs.second.outputs.done }}
+    steps:
+      - name: Look at the processor
+        id: processor
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          ! grep -q "EPYC 7763" /proc/cpuinfo || echo wanted=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.processor.outputs.wanted }}
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+        if: ${{ steps.processor.outputs.wanted }}
+      - name: Take the compiler of full run 53114260998, which this commit's inputs make too
+        if: ${{ steps.processor.outputs.wanted }}
+        env:
+          SHA256: 82aa949815673dd3690ece9c36ea67740fdd5f1deaf4b23d89ed204d7ce6310c
+        run: |
+          gh run download 53114260998 --repo "$GITHUB_REPOSITORY" --name compiler --dir compiler
+          tools/ci/take-compiler compiler
+      - name: Find AnTT
+        if: ${{ steps.processor.outputs.wanted }}
+        id: earlier
+        run: tools/ci/kept_antt.py find
+      - name: Put it where Bazel finds it
+        if: ${{ steps.processor.outputs.wanted }}
+        env:
+          FILES: ${{ steps.earlier.outputs.files }}
+        run: tools/ci/measure.py antt-1 tools/ci/kept_antt.py take
+      - name: Old, new, new, old
+        if: ${{ steps.processor.outputs.wanted }}
+        run: python3 -B trial/side.py
+      - name: Look where the time goes
+        if: ${{ always() && steps.processor.outputs.wanted }}
+        timeout-minutes: 40
+        run: trial/where.sh
+      - name: Keep the results
+        if: ${{ always() && steps.processor.outputs.wanted }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-self-test-side
+          path: |
+            runs.json
+            kept/*.txt.gz
+          retention-days: 7
+  fourth:
+    needs: third
+    if: ${{ needs.third.outputs.done != 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      done: ${{ steps.processor.outputs.wanted || needs.third.outputs.done }}
+    steps:
+      - name: Look at the processor
+        id: processor
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          ! grep -q "EPYC 7763" /proc/cpuinfo || echo wanted=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.processor.outputs.wanted }}
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+        if: ${{ steps.processor.outputs.wanted }}
+      - name: Take the compiler of full run 53114260998, which this commit's inputs make too
+        if: ${{ steps.processor.outputs.wanted }}
+        env:
+          SHA256: 82aa949815673dd3690ece9c36ea67740fdd5f1deaf4b23d89ed204d7ce6310c
+        run: |
+          gh run download 53114260998 --repo "$GITHUB_REPOSITORY" --name compiler --dir compiler
+          tools/ci/take-compiler compiler
+      - name: Find AnTT
+        if: ${{ steps.processor.outputs.wanted }}
+        id: earlier
+        run: tools/ci/kept_antt.py find
+      - name: Put it where Bazel finds it
+        if: ${{ steps.processor.outputs.wanted }}
+        env:
+          FILES: ${{ steps.earlier.outputs.files }}
+        run: tools/ci/measure.py antt-1 tools/ci/kept_antt.py take
+      - name: Old, new, new, old
+        if: ${{ steps.processor.outputs.wanted }}
+        run: python3 -B trial/side.py
+      - name: Look where the time goes
+        if: ${{ always() && steps.processor.outputs.wanted }}
+        timeout-minutes: 40
+        run: trial/where.sh
+      - name: Keep the results
+        if: ${{ always() && steps.processor.outputs.wanted }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-self-test-side
+          path: |
+            runs.json
+            kept/*.txt.gz
+          retention-days: 7
+  fifth:
+    needs: fourth
+    if: ${{ needs.fourth.outputs.done != 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      done: ${{ steps.processor.outputs.wanted || needs.fourth.outputs.done }}
+    steps:
+      - name: Look at the processor
+        id: processor
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          echo wanted=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.processor.outputs.wanted }}
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+        if: ${{ steps.processor.outputs.wanted }}
+      - name: Take the compiler of full run 53114260998, which this commit's inputs make too
+        if: ${{ steps.processor.outputs.wanted }}
+        env:
+          SHA256: 82aa949815673dd3690ece9c36ea67740fdd5f1deaf4b23d89ed204d7ce6310c
+        run: |
+          gh run download 53114260998 --repo "$GITHUB_REPOSITORY" --name compiler --dir compiler
+          tools/ci/take-compiler compiler
+      - name: Find AnTT
+        if: ${{ steps.processor.outputs.wanted }}
+        id: earlier
+        run: tools/ci/kept_antt.py find
+      - name: Put it where Bazel finds it
+        if: ${{ steps.processor.outputs.wanted }}
+        env:
+          FILES: ${{ steps.earlier.outputs.files }}
+        run: tools/ci/measure.py antt-1 tools/ci/kept_antt.py take
+      - name: Old, new, new, old
+        if: ${{ steps.processor.outputs.wanted }}
+        run: python3 -B trial/side.py
+      - name: Look where the time goes
+        if: ${{ always() && steps.processor.outputs.wanted }}
+        timeout-minutes: 40
+        run: trial/where.sh
+      - name: Keep the results
+        if: ${{ always() && steps.processor.outputs.wanted }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-self-test-side
+          path: |
+            runs.json
+            kept/*.txt.gz
+          retention-days: 7
