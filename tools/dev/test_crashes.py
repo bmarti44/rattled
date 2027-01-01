@@ -180,6 +180,7 @@ WITHOUT = {
     "macos.yml antt": "AnTT's tests",
     "macos.yml antt-build": "builds AnTT's tests",
     "macos.yml antt-tests": "AnTT's tests",
+    "macos.yml compile-antt": "builds AnTT from Rust",
     "macos.yml library": "builds the compiler's library from Rust",
     "macos.yml same-library": "builds the compiler's library from Rust",
     "macos.yml run": "programs that Linux made",
