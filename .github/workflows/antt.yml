@@ -262,7 +262,8 @@ jobs:
           path: costs-antt.json.gz
           overwrite: true
 
-      # times.tsv has each test program and each single test. The last job of tests.yml adds up the accounts.
+      # times.tsv has each test program and each single test. The last job of tests.yml adds up the accounts. If there were none,
+      # the one of an earlier attempt would stay, so that is an error.
       - name: Keep where the time went, and the account of the tests that it was given
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -271,5 +272,6 @@ jobs:
           path: |
             ~/.cache/antt-devloop/*/times.tsv
             ~/.cache/antt-devloop/*/account.json
+          if-no-files-found: error
           overwrite: true
           retention-days: 30
