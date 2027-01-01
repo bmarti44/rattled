@@ -258,10 +258,21 @@ class KeptAntt(unittest.TestCase):
     def test_without_a_name_each_job_compiles_its_own(self):
         self.assertIn("No job handed AnTT over", self.job("part", "take")[0])
         self.assertFalse((self.root / "part/base.asked").exists())
+
+    def test_nothing_to_compare_with_is_no_comparison(self):
         self.job("mac", "make")
         said, _, failed = self.job("mac", "compare")
+        self.assertIn("no job made a list of AnTT's files to compare these with", failed)
+        self.assertIn(f"{hashlib.sha256(b'library').hexdigest()}  {LIBRARY}", said)  # to see what this one gave
+
+    def test_after_a_failed_upload_each_job_compiles_its_own_and_compares(self):
+        _, files = self.made()
+        said, _, failed = self.job("part", "take", files)
         self.assertIsNone(failed)
-        self.assertIn(f"{hashlib.sha256(b'library').hexdigest()}  {LIBRARY}", said)
+        self.assertIn("This job compiles AnTT itself", said)
+        self.assertIn("the same bytes in all 4 files", said)
+        self.assertEqual(self.tree("part"), BUILT)
+        self.assertIn("the tests ran with another AnTT", self.job("other", "take", files, built=BUILT | {LIBRARY: b"another"})[2])
 
     def test_the_comparison_covers_every_file(self):
         _, files = self.made()
