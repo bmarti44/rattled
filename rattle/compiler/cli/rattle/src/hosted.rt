@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: an adapter's error can name a type, and a target may only name its image.
+// A failed build takes away only the list that it wrote.
 
 //! Makes the executable of a conditional verdict. The proved backend builds and checks it, with the adapters
 //! and the image's stubs as code that has no MIR. No theorem covers those, or the second link, which gives
@@ -10,6 +11,7 @@ use crate::ids::Ids;
 use crate::{axioms, bodies, config, proved};
 use backend::Program;
 use cli::arguments::Arguments;
+use cli::disk::Form;
 use cli::steps::{image_error, link_error, open_image};
 use cli::{disk, messages};
 use codegen::Unlinked;
@@ -37,7 +39,7 @@ pub fn write_executable(
     disk::note(list.trim_end())?;
     disk::write(&disk::axioms_beside(arguments.output), list.as_bytes())?;
     if let Err(message) = disk::write_joined(arguments.output, &bytes) {
-        disk::remove_old(&disk::axioms_beside(arguments.output))?;
+        disk::clear(&disk::axioms_beside(arguments.output), Form::Axioms)?;
         return Err(message);
     }
     Ok(())

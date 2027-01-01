@@ -1,0 +1,35 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each function may do beyond its bounds' methods. The longest path that it is in decides.
+
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations
+from RattleGenerated.Prelude.Allowed {𝓁} use calls_named
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", allocations),
+  ("create", calls_named [ "close", "fstat", "openat", "statx" ]),
+  ("create_new", calls_named [ "openat" ]),
+  ("find", calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
+  ("impl-Found::move_over",
+      calls_named
+        [ "close", "linkat", "newfstatat", "openat", "renameat2", "statx", "unlinkat" ]),
+  ("impl-Found::move_to",
+      calls_named
+        [ "close", "linkat", "newfstatat", "openat", "renameat2", "statx", "unlinkat" ]),
+  ("impl-Found::set_aside",
+      calls_named
+        [ "close", "linkat", "newfstatat", "openat", "renameat2", "statx", "unlinkat" ]),
+  ("impl-Found::take_away",
+      calls_named
+        [ "close", "linkat", "newfstatat", "openat", "renameat2", "statx", "unlinkat" ]),
+  ("name_new", calls_named [ "close", "linkat", "openat", "renameat2", "unlinkat" ]),
+  ("publish",
+      calls_named
+        [ "close", "fstat", "linkat", "newfstatat", "openat", "read", "renameat2", "statx",
+          "unlinkat" ]),
+]

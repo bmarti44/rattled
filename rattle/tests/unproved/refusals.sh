@@ -172,31 +172,39 @@ cp input app.partial
 refuses 'would overwrite' build --unproved --incremental --output app "core=$core" app=./app.partial,core
 [[ $(cat input link hard app.verdict.{axioms,left_out} app.partial | sort -u) == kept ]]
 
-# No option names the files that a source does. So a step only replaces what begins as an output, or is empty.
+# No option names the files that a source does. So a step only replaces what begins as an output, or is empty. The other steps are in
+# somebodys_files.sh.
 echo kept > notes.txt
 echo 'pub const TEXT: &str = include_str!("notes.txt");' > part.inc
 cp part.inc part.before
 printf '#[path = "part.inc"]\nmod part;\nfn main() -> u8 { part::TEXT.len() as u8 }\n' > includes.rs
 step build includes --unproved "core=$core" includes=includes.rs,core
-./includes.build || [[ $? == 5 ]]
+gives_5() {
+    local status=0
+    "$1" || status=$?
+    [[ $status == 5 ]] || { echo "$1 ends with $status"; exit 1; }
+}
+gives_5 ./includes.build
 others=(notes.txt ./part.inc)
 if [[ -e NOTES.txt ]]; then others+=(NOTES.txt); fi
 for name in "${others[@]}"; do
-    refuses "$name is there" build --unproved --output "$name" "core=$core" app=includes.rs,core
-    refuses "$name is there" build --unproved --incremental --output "$name" "core=$core" app=includes.rs,core
-    refuses "$name is there" interface --interface core.interface --output "$name" includes.rs
-    refuses "$name is there" mir --interface core.interface --codegen-interface core.codegen-interface --output "$name" includes.rs
-    refuses "$name is there" theorem --interface core.interface --output "$name" includes.rs
+    refuses "writing $name would overwrite" build --unproved --output "$name" "core=$core" app=includes.rs,core
+    refuses "writing $name would overwrite" build --unproved --incremental --output "$name" "core=$core" app=includes.rs,core
+    refuses "writing $name would overwrite" interface --interface core.interface --output "$name" includes.rs
+    refuses "writing $name would overwrite" mir --interface core.interface --codegen-interface core.codegen-interface --output "$name" includes.rs
+    refuses "writing $name would overwrite" theorem --interface core.interface --output "$name" includes.rs
 done
 tee other.partial other.rtc < notes.txt > other.rtg
-refuses 'other.partial is there' build --unproved --incremental --output other "core=$core" app=includes.rs,core
-refuses 'other.rtc is there' interface --interface core.interface --codegen-output other.rtc includes.rs
-refuses 'other.rtg is there' bodies --interface core.interface --export-output other.rtg includes.rs
-[[ $(cat notes.txt other.partial other.rtc other.rtg | sort -u) == kept ]]
+refuses 'writing other.partial would overwrite' build --unproved --incremental --output other "core=$core" app=includes.rs,core
+refuses 'writing other.rtc would overwrite' interface --interface core.interface --codegen-output other.rtc includes.rs
+refuses 'writing other.rtg would overwrite' bodies --interface core.interface --export-output other.rtg includes.rs
+for name in notes.txt other.{partial,rtc,rtg}; do
+    [[ $(< $name) == kept ]] || { echo "$name isn't as it was"; exit 1; }
+done
 cmp part.inc part.before
 : > empty
 "$rattle" build --crate-name includes --library-crates core --unproved --output empty "core=$core" includes=includes.rs,core
-./empty || [[ $? == 5 ]]
+gives_5 ./empty
 step build includes --unproved "core=$core" includes=includes.rs,core
 step interface core "$core"
 

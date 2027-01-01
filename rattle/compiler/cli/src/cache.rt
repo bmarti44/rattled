@@ -289,7 +289,7 @@ impl Cache {
     #[unconfined]
     pub fn write(&self, folder: &str, extension: &str, bytes: &[u8]) {
         if self.is_open()
-            && let Err(error) = disk::write(&self.path_of(folder, extension), bytes)
+            && let Err(error) = disk::overwrite(&self.path_of(folder, extension), bytes)
         {
             self.close(error);
         }
@@ -336,7 +336,7 @@ impl Cache {
 
         let bytes = list::to_bytes(list, (self.stem.as_str(), replaced), marks, start);
         let partial = self.path_of(folder, "list");
-        let mut outcome = disk::write(&partial, &bytes);
+        let mut outcome = disk::overwrite(&partial, &bytes);
         if outcome.is_ok() {
             outcome = fs::rename(&partial, &path).map_err(|error| disk::cannot("write", &path, &error));
         }
