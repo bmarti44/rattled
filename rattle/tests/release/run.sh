@@ -123,7 +123,7 @@ END
 refuses "goal overflow_add-n, line 4" rattle-run double.rt
 refuses "goal overflow_add-n, line 4" rattle-run --output double double.rt
 if [ -e double ]; then fails "double: it was written without a proof"; fi
-echo old > double
+cp copy double
 refuses "goal overflow_add-n, line 4" rattle-run --output double double.rt
 if [ -e double ]; then fails "double: the program before is still there after an error"; fi
 runs 132 "" "$note
@@ -549,10 +549,10 @@ refuses "choose an output outside the installed compiler and library" checkout/r
 refuses "choose an output outside the installed compiler and library" timeout 60 checkout/rattle-run --unproved --watch --output other/bin/rattle.dylib hello.rt
 [ -L other/bin/rattle.dylib ] || fails "a build removed the broken link beside the compiler"
 mv other/bin other/gone
-echo earlier > previous
+cp copy previous
 refuses "there is no compiler at" checkout/rattle-run --output previous hello.rt
 [ ! -e previous ] || fails "a missing compiler left a previous program"
-echo earlier > previous
+cp copy previous
 refuses "there is no compiler at" timeout 60 checkout/rattle-run --unproved --watch --output previous hello.rt
 [ ! -e previous ] || fails "a missing compiler left a previous session's program"
 refuses "choose an output outside the installed compiler and library" checkout/rattle-run --output checkout/build/rattle hello.rt
