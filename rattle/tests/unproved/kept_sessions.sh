@@ -74,8 +74,8 @@ while True:
         os.kill(server, 0)
         for it in current() - seen:
             seen.add(it)
+            print(time.time(), file=times, flush=True)  # first, so that each process in `seen` has a time
             print(it, flush=True)
-            print(time.time(), file=times, flush=True)
     except (ProcessLookupError, FileNotFoundError):
         break
     time.sleep(0.00025 if time.monotonic() < early else 0.001)
@@ -294,7 +294,7 @@ says_now() {
 #
 # On a busy machine the comparison alone can take longer than the five seconds after which a session that watches saves its
 # crates. So where such a save is due, NUMBER says how many processes have started since the last time, and they are counted
-# before that. One that comes during the comparison must not be too early for a save, and counts for the next `started`.
+# before that. One that comes during the comparison has to be that save, and counts for the next `started`.
 built() {
     local found
     found=$(answer)
@@ -304,7 +304,7 @@ built() {
     fi
     as_new "$found"
     answers_once
-    [[ $# == 0 ]] || none_early
+    [[ $# == 0 ]] || only_the_save
 }
 
 # as_new ANSWER: compares that, what the session says and its program with what a new process gives.
@@ -330,30 +330,51 @@ rebuilt() {
     built "$@"
 }
 
-# The save that is due after the last answer, and no other process. It must not begin before its five seconds are up. How late
-# it may begin has no limit here but half a minute, since that depends on what else the machine does.
+# The save that is due after the last answer, and no other process.
 one_save() {
     sleep 7
-    patience=30 until_it has_started 1
+    until_saved has_started 1
     until_it is_idle
-    none_early
     started 1
 }
 
-# None of the processes since the last count came sooner than five seconds after the last build, so each can be the save that is
-# due then. This goes by the time of the program, which the session writes before it answers.
+# How many seconds after a build the save that is due then may begin at most.
+#
+# It is due after five. The session begins it at its next look, and between two looks it pauses for at most 8 s, if the one
+# before was slow. So no sound session begins later than this, unless the machine stands still. Most begin at once: on ARM64
+# Linux, with two other tests beside it, each save of a few crates was over 5.1 to 7.1 s after the answer, in 9 runs.
+#
+# On a Mac the longest pause takes 40 to 50 s, since each of its 2000 sleeps of 4 ms takes 20 to 25. That is a fault of the
+# session, and not one that this test looks for. On an overloaded Mac a save began after 45 s.
+latest=15
+[[ $(uname) != Darwin ]] || latest=75
+
+# until_saved COMMAND..: waits for what the save after the last build brings, and checks when that save began. Once it has, it
+# is small work, so this doesn't wait as long as for an answer. The longest, of 31 crates, was over 8.1 s after the answer.
+until_saved() {
+    patience=$((latest + 45)) until_it "$@"
+    only_the_save
+}
+
+# Each process that has started since the last count can be the save that is due after the last build. So there is one at
+# most, and it has begun neither sooner than five seconds after that build nor later than `latest`. This goes by the time of
+# the program, which the session writes before it answers. How long the test itself takes changes nothing in that.
 #
 # That time and ours are from the same clock of the system. A file gets it as of the clock's last tick, at most 10 ms before,
 # and a coarse file system rounds it down further. We may also see a process late. All of that makes the pause longer here,
 # never shorter. Only the session counts by another clock, one that nobody can set. The two drift apart by at most 0.05%,
 # which is 2.5 ms in five seconds, and this allows 10.
-none_early() {
-    local early
-    early=$(tail -n +$((starts + 1)) seen_at | too_soon)
-    [[ -z $early ]] || fail "it started a process $early seconds after a build, and a save is due after 5"
+only_the_save() {
+    local wrong
+    wrong=$(tail -n +$((starts + 1)) seen_at | awk -v built="$(stat -c %.3Z with)" -v latest=$latest '
+        { after = $1 - built }
+        NR > 1 || after < 4.99 || after > latest { wrong = 1 }
+        { all = all sep sprintf("%.3f", after); sep = ", " }
+        END { if (wrong) print all }')
+    [[ -z $wrong ]] || fail "it started processes $wrong s after a build, and one save is due, after 5 to $latest s"
 }
 
-# Reads times, and prints how long after the last build those were that came too soon for a save.
+# Reads the times of files, and prints how long after the last build those were that came too soon for a save.
 too_soon() { awk -v built="$(stat -c %.3Z with)" '$1 - built < 4.99 { printf "%s%.3f", sep, $1 - built; sep = " and " }'; }
 
 # The crates that have files now.
@@ -936,8 +957,7 @@ pauses() {
     mark=$(stat -c '%i %Z' with)
     as_new "$found"
     answers_once
-    until_it has_saved 4
-    none_early
+    until_saved has_saved 4
     started 1
     early=$(lists kept | xargs stat -c %.3Z | too_soon)
     [[ -z $early ]] || fail "it writes files $early seconds after a build"
@@ -945,7 +965,7 @@ pauses() {
     title='an edit in a session'
     stems > before
     at[mid.private]=6; rebuilt
-    until_it is_another
+    until_saved is_another
     until_it is_idle
     stems > after
     [[ $(written) == mid ]] || fail "it wrote '$(written)', and not mid"
@@ -1031,17 +1051,15 @@ in_vain() {
     at[mid.more]=$large
     begin --watch --disk-cache=on
     built 1
-    until_it has_saved 5
-    none_early
+    until_saved has_saved 5
     sleep 6
     started 1
     [[ $(saved) == 'low mid up side app' ]] || fail "it has kept '$(saved)'"
     title='the function is gone'
     stems > before
     at[mid.more]=; rebuilt
-    until_it is_another
-    until_it has_saved 5
-    none_early
+    until_saved is_another
+    until_saved has_saved 5
     stems > after
     [[ $(written) == 'app mid up' ]] || fail "it wrote '$(written)' after removing an exported function"
     started 1
@@ -1053,8 +1071,7 @@ in_vain() {
     threads=1 at[mid.more]=$large
     begin --watch --disk-cache=on
     built 1
-    until_it has_saved 5
-    none_early
+    until_saved has_saved 5
     [[ $(saved) == 'low mid up side app' ]] || fail "it has kept '$(saved)'"
     end TERM
     all_kept
@@ -1068,9 +1085,8 @@ in_vain() {
     touch -d tomorrow $big/list
     begin --watch --disk-cache=on
     built 1
-    until_it has_said 'this session keeps no more of it there'
+    until_saved has_said 'this session keeps no more of it there'
     [[ $(lists kept | wc -l) -lt 6 ]] || fail 'the cache has room for all of it'
-    none_early
     started 1
     at[low.private]=5; rebuilt
     sleep 7
@@ -1097,7 +1113,7 @@ damaged() {
     one_save
     [[ -z $(list_of low) ]] || fail 'the damaged file still has a list'
     at[mid.private]=8; rebuilt
-    until_it has_saved 4
+    until_saved has_saved 4
     started 1
     end TERM
     all_kept
@@ -1147,7 +1163,7 @@ long_program() {
     started 1
     plain=$(timed 11)
     for it in 12 13; do
-        until_it has_begun $((before + 3))
+        until_saved has_begun $((before + 3))
         during=$(timed $it)
         sleep 0.5
         is_idle || fail 'the save goes on after the edit'
@@ -1159,7 +1175,7 @@ long_program() {
         started 1
     done
     title='a save that is killed'
-    until_it has_begun $((before + 3))
+    until_saved has_begun $((before + 3))
     it=$(children)
     [[ -n $it ]] || { fail "the save ended before the signal, after $before crates were already saved"; exit 1; }
     kill -9 $it
@@ -1168,7 +1184,7 @@ long_program() {
     says_once "note: what keeps this session's crates on the disk ended early, signal: 9 (SIGKILL)"
     timed 14 > /dev/null
     title='the end of all these saves'
-    until_it has_saved 31
+    until_saved has_saved 31
     started 1
     stems > after
     for it in 12 13; do [[ -z $(comm -23 before$it after) ]] || fail 'a later save made a crate again that was written'; done
@@ -1177,7 +1193,7 @@ long_program() {
     at[app.private]=15
     edit
     [[ $(answer) == ok ]] || fail 'it fails'
-    until_it has_begun 3
+    until_saved has_begun 3
     it=$(children)
     end KILL
     before=$(lists kept | wc -l)
@@ -1520,8 +1536,7 @@ said_once() {
     rm -rf kept/.cache
     begin --watch --disk-cache=on --session-memory=$number
     built 1
-    until_it has_saved 4
-    none_early
+    until_saved has_saved 4
     at[low.private]=9; rebuilt 1
     ! grep -q 'has reached its limit' with.said || fail 'what the save needs counts as its own'
     end TERM
@@ -1534,8 +1549,7 @@ of_no_use() {
     title='a session within its limit whose cache has no place'
     begin --watch --disk-cache=on
     built 1
-    until_it has_said 'this session uses no disk cache, since it can'
-    none_early
+    until_saved has_said 'this session uses no disk cache, since it can'
     started 1
     at[low.private]=6; rebuilt
     one_save
