@@ -52,6 +52,8 @@ one of them that it leaves out would run nowhere, and one with another reason ma
 A program that long-tests.txt names is run in pieces: each test that stands there by itself, and the others in a few piles, all by
 their names. What to run is what the program lists when asked. Afterward its own log has to name the same tests, each once.
 So a test that is new, or that gets another name, runs too, and one that was left out fails the run.
+A program that runs whole has to come to the end of Rust's harness: its last words count the tests that its log names, and with the
+ignored ones they are all that it said it has. One that a test ends early with status 0 would else pass for all of them.
 
 --share 1/2 runs one of two halves of the programs and of those pieces, and 2/2 the other. So two machines that were given the same
 programs run each test once. Each start goes to the share with the least to do until then (starts.py beside this tool). With
@@ -281,7 +283,24 @@ def told_of(log):
         text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    return re.findall(r"(?m)^(?:ok|failed\b.*) (\S+)(?: <([\d.]+)s>)?$", text)
+    return re.findall(r"(?m)^(?:ok|failed\b.*?) (\S+)(?: <([\d.]+)s>)?$", text)
+
+
+def cut_short(said, ran):
+    """What to say if a program with Rust's harness ended with status 0 before its harness did."""
+    last = re.findall(
+        r"(?m)^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored; (\d+) measured; ", said
+    )
+    has = re.findall(r"(?m)^running (\d+) tests?$", said)
+    if not last or not has:
+        return "par_tests.py: it ended with status 0, and never said that its tests had ended.\n"
+    passed, ignored, measured = map(int, last[-1])
+    if passed != len(ran) or str(passed + ignored + measured) not in has:
+        return (
+            "par_tests.py: it says that %d test(s) passed and %d are ignored, of %s, and its own log names %d.\n"
+            % (passed, ignored, " or ".join(has), len(ran))
+        )
+    return ""
 
 
 def other_tests(asked, ran):
@@ -305,7 +324,7 @@ def other_tests(asked, ran):
 def run_one(p, times=None):
     env = dict(os.environ, CARGO_MANIFEST_DIR=p["folder"])
     command, log = [p["program"], *p.get("arguments", [])], None
-    if p.get("tests") or (times and p.get("harness")):
+    if p.get("tests") or p.get("harness"):
         # (what a test's threads and children print can stand in the middle of the program's own lines, but not in this file)
         log = tempfile.NamedTemporaryFile(prefix="par-tests-")
         command += ["--logfile", log.name]
@@ -340,6 +359,9 @@ def run_one(p, times=None):
         # (101 is what Rust's harness ends with if a test failed. Those may run again, and nobody would then look for one left out.)
         if p.get("tests") and status in (0, 101):
             wrong = other_tests(p["tests"], [name for name, _ in ran])
+            said, status = said + wrong, 1 if wrong else status
+        elif p.get("harness") and status == 0:
+            wrong = cut_short(said, ran)
             said, status = said + wrong, 1 if wrong else status
     return p, status, said, took
 
@@ -742,7 +764,8 @@ def cases():
         logs = stand_in(
             "logs",
             'echo "given: $*"; while [ "$1" ] && [ "$1" != --logfile ]; do shift; done; '
-            '[ ! "$1" ] || printf "ok m::a <1.5s>\\nignored m::b\\nfailed: no\\nreason m::c <0.250s>\\n" > "$2"',
+            '[ ! "$1" ] || printf "ok m::a <1.5s>\\nignored m::b\\n" > "$2"; '
+            'echo "running 2 tests"; echo "test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out"',
         )
         s, o = outcome([dict(logs, harness=True), ok], "--times", str(times))
         kept = [line.split("\t") for line in times.read_text().splitlines()]
@@ -754,11 +777,33 @@ def cases():
             and [k for k in kept if k[0] == "test"] == [["test", "1.5", "p:logs", "m::a"]],
         )
         expect(
-            "a program without a harness gets no option of Rust's, and nor does any without --times",
+            "a program without a harness gets no option of Rust's, and without --times none is asked for its times",
             re.search(r"given: --logfile \S+ -Zunstable-options --report-time\n", o)
             and "given: \n" in outcome([dict(logs, harness=False)], "--times", str(times))[1]
-            and "given: \n" in outcome([dict(logs, harness=True)])[1],
+            and re.search(r"given: --logfile \S+\n", outcome([dict(logs, harness=True)])[1]),
         )
+        log = pathlib.Path(d) / "log"
+        log.write_text("ok a <1.5s>\nfailed b <0.250s>\nfailed: not so c <2s>\nfailed (time limit exceeded) d\nignored: e f\nok g\n")
+        expect(
+            "the log of a failed test names the test, with its seconds or without",
+            told_of(log) == [("a", "1.5"), ("b", "0.250"), ("c", "2"), ("d", ""), ("g", "")],
+        )
+        # A program that runs whole, as Rust's harness ends it, and as it ends if a test ends the program.
+        says = 'while [ "$1" != --logfile ]; do shift; done; echo "ok a" > "$2"; echo "ignored b" >> "$2"; '
+        end = 'echo "test result: ok. %d passed; 0 failed; %d ignored; 0 measured; 0 filtered out"'
+        for what, told, right in (
+            ("comes to its end", 'echo "running 2 tests"; ' + end % (1, 1), True),
+            ("runs another to its end meanwhile", 'echo "running 2 tests"; echo "running 9 tests"; %s; %s' % (end % (9, 0), end % (1, 1)), True),
+            ("ends after one test", 'echo "running 2 tests"; exit 0', False),
+            ("says nothing at all", "exit 0", False),
+            ("has more tests than it tells the end of", 'echo "running 3 tests"; ' + end % (1, 1), False),
+            ("says that more passed than its log names", 'echo "running 3 tests"; ' + end % (2, 1), False),
+        ):
+            s, its = outcome([dict(stand_in("ends", says + told), harness=True)])
+            expect(
+                "a program that %s: status %d" % (what, 0 if right else 1),
+                (s, "par_tests.py: it " in its) == ((0, False) if right else (1, True)),
+            )
         expect(
             "it runs in its package's folder, which CARGO_MANIFEST_DIR names",
             "in %s at %s" % (os.path.realpath(d), d) in o,
