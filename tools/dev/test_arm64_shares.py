@@ -961,7 +961,7 @@ class BesideAnArchive(Run):
         self.shares_alone(ORDERED)
         self.macos()
         made = self.said_of(ORDERED, "made")[step]
-        taken = made._replace(what="taken", outputs=dict.fromkeys(made.outputs, ""), early=False)
+        taken = made._replace(what="taken", early=False)
         offered = {it: [it, self.key(it, PLAIN), sha(it.encode())] for it in self.both}
         self.instead(ORDERED, step, taken, offered=[*offered.values()])
         self.refused(f"^1 faults in the reports. {ORDERED} took {step}, which {PLAIN} has to make with this key")

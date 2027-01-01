@@ -22,7 +22,7 @@ def sha(data):
 def row(what, name, key="", data=b"proof", *, files=None, configuration="k8-opt", early=False):
     """As `receipts.read` gives it. `data` is the archive, or without a key the step's file. `files` has what the step left at
     each path, if it is another."""
-    outputs = {path: sha(content) if what == "made" else "" for path, content in (files or {name: data}).items()}
+    outputs = {path: sha(content) if what != "began" else "" for path, content in (files or {name: data}).items()}
     archive = sha(data) if key and what != "began" else ""
     return receipts.Step(f"{next(NUMBERS):08}", what, f"bazel-out/{configuration}/bin", name, key, archive, outputs, early)
 

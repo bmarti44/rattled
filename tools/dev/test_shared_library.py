@@ -335,6 +335,26 @@ class SharedLibrary(unittest.TestCase):
             later = "( from an earlier run)?"
             self.differ(f"part 2 {did} {theorem}{later}, but part 1 {others} another file{later} with the same key {KEY}")
 
+    def test_a_compiler_theorem_that_one_part_took_and_another_made_without_a_key(self):
+        """Parts 1, 2, 3 and 13 look for compiler theorems of an earlier run. Parts 5, 6 and 8 make theirs, and then nothing but the
+        path tells that it is the same theorem."""
+        theorem = "compiler/resolve/resolve.theorem"
+        self.fresh(3, 4)
+        for key in ("", "9" * 64):  # or both took it, each with the key of another compressor
+            for data in (b"another", b"one"):
+                self.clear()
+                self.small()
+                self.leave("taken", "8" * 64, b"packed", theorem, kind="compiler-record", files={theorem: b"one"})
+                self.collect(1)
+                self.clear()
+                self.small()
+                self.leave("taken" if key else "made", key, b"other", theorem, kind="compiler-record", files={theorem: data})
+                self.collect(2)
+                if data == b"another":
+                    did = "took" if key else "made"
+                    self.differ(f"part 2 {did} .*/{theorem}.*, but part 1 took another file from an earlier run")
+            library.compare(".")
+
     def test_a_compiler_theorem_that_one_part_proved_and_another_did_not_end(self):
         """Two parts that prove a whole compiler each make these. One has a key for it, and the other may have none."""
         theorem = "compiler/resolve/resolve.theorem"

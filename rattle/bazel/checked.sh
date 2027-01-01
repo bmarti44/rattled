@@ -96,7 +96,8 @@ digest_of() {
   echo "${sum%% *}"
 }
 
-# receipt WHAT [ARCHIVE]: says what became of this step. It gets its name only when it is whole.
+# receipt WHAT [ARCHIVE]: says what became of this step. It gets its name only when it is whole. What was taken has a hash of each
+# output too, since the archive's says nothing to a job that made the same files without a key.
 id=
 receipt() {
   [ "$begun" ] || return 0
@@ -107,7 +108,7 @@ receipt() {
   printf '%s\n' "$configuration" "${results[0]}" "$key" "${archive%% *}" > "$new"
   for result in "${results[@]}"; do
     digest=-
-    [ "$1" != made ] || digest=$(digest_of "$result")
+    [ "$1" = began ] || digest=$(digest_of "$result")
     printf '%s  %s\n' "$digest" "$result" >> "$new"
   done
   mv -n "$new" "$begun/$id.$1"
