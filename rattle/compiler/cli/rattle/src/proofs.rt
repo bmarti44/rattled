@@ -800,14 +800,17 @@ fn check_once(
     let (bodies, expansions) = bodies_of(&session, &written, pool)?;
 
     times.took("theorem.typed");
+    antt::held_memory();
     let mut computed = Computed::new(&mir, session.built_constants());
     computed.interfaces = session.codegen_interfaces().to_vec();
     times.took("theorem.assemble");
+    antt::held_memory();
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.spec_files, arguments.tests)?;
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, sums_below(below), &sources)?;
     times.took("theorem.files");
+    antt::held_memory();
     let (lower, begun) = match kept {
         Some((lower, begun)) => {
             // A source, include or spec can change without any write to the contracts that record it.
@@ -829,9 +832,11 @@ fn check_once(
         sums,
     } = lower;
     times.took("theorem.read");
+    antt::held_memory();
     inputs.add_all_antt_files(&made_from);
     drop(made_from);
     times.took("theorem.merge");
+    antt::held_memory();
     if arguments.is_incremental {
         records.note_inputs(hash_of_read(&session, sums_below(below), &sources, &sums, &known.stamp(&[])));
     }
@@ -849,6 +854,7 @@ fn check_once(
     inputs.add_own_interfaces(arguments, below, begun.is_some(), pool)?;
 
     times.took("theorem.inputs");
+    antt::held_memory();
     let selection = Selection {
         only: &arguments.only,
         unproved: &arguments.unproved_modules,
@@ -906,8 +912,18 @@ fn check_once(
         drop(sources);
         drop((bodies, mir, batches, session));
     } else {
-        std::mem::forget(sources);
-        std::mem::forget((bodies, mir, batches, session));
+        // (in this trial each is freed by itself)
+        antt::held_memory();
+        drop(sources);
+        antt::held_memory();
+        drop(bodies);
+        antt::held_memory();
+        drop(mir);
+        antt::held_memory();
+        drop(batches);
+        antt::held_memory();
+        drop(session);
+        antt::held_memory();
     }
     let proved = proved?;
     records.check_misplaced(true)?;

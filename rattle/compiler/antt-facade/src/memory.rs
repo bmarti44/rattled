@@ -4,8 +4,19 @@
 //! How much memory this process holds and can have, for a session of the host.
 
 /// In bytes, with what was swapped out. It is 0 if the system does not say.
+/// (in this trial it also has the profile written, if there is one)
 pub fn held_memory() -> u64 {
+    static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    mark(&format!("compiler {}", ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     antt_meter::resident_or_swapped().unwrap_or(0)
+}
+
+/// Has the image's profile written under this name.
+pub(crate) fn mark(name: &str) {
+    unsafe extern "Rust" {
+        safe fn rattled_heap_mark(name: &str);
+    }
+    rattled_heap_mark(name);
 }
 
 /// A quarter of the machine's memory or, if that is less, of the least limit on a control group that this process stands in,

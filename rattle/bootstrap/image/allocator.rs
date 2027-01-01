@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: for a trial, it counts its spans.
 
 //! The allocator of the antt that the bootstrap builds. With musl's, antt is many times slower.
 //!
@@ -11,13 +12,15 @@
 mod tests;
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use crate::profiled::{POOLED as FREE, RELEASED, RELEASED_SPANS, SPANS, chunk};
 use std::cell::Cell;
 use std::ptr::{self, null_mut};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A larger block comes from libc, which maps it.
-const LARGEST: usize = 1 << 20;
-const CLASSES: usize = class_of_size(LARGEST) + 1;
+pub const LARGEST: usize = 1 << 20;
+pub const CLASSES: usize = class_of_size(LARGEST) + 1;
 const SMALLEST_SPAN: usize = 1 << 16;
 const SPAN_SIZES: usize = pool_of(span_size(LARGEST)) + 1;
 const CHUNK: usize = 1 << 26;
@@ -37,18 +40,18 @@ const fn class_of_size(size: usize) -> usize {
     4 * (shift - 4) + (last >> shift)
 }
 
-const fn size_of_class(class: usize) -> usize {
+pub const fn size_of_class(class: usize) -> usize {
     if class < 8 { 16 * (class + 1) } else { (class % 4 + 5) << (class / 4 + 3) }
 }
 
 /// A block whose size is a power of two is aligned to that size, and any other to 16.
 #[inline]
-fn class_of(layout: Layout) -> Option<usize> {
+pub fn class_of(layout: Layout) -> Option<usize> {
     let size = if layout.align() <= 16 { layout.size() } else { layout.size().max(layout.align()).next_power_of_two() };
     (size <= LARGEST).then(|| class_of_size(size))
 }
 
-const fn span_size(block_size: usize) -> usize {
+pub const fn span_size(block_size: usize) -> usize {
     let size = (if block_size > KEPT_UP_TO { 4 } else { 16 } * block_size).next_power_of_two();
     if size < SMALLEST_SPAN { SMALLEST_SPAN } else { size }
 }
@@ -111,6 +114,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 unsafe extern "C" {
+    #[link_name = "__mmap"]
     fn mmap(at: *mut u8, length: usize, protection: i32, flags: i32, file: i32, offset: i64) -> *mut u8;
     fn madvise(at: *mut u8, length: usize, advice: i32) -> i32;
 }
@@ -125,12 +129,15 @@ impl Pool {
             let span = self.spans;
             self.spans = unsafe { (*span).next };
             self.count -= 1;
+            FREE.fetch_sub(size as i64, Relaxed);
             return span.cast();
         }
 
         if !self.released.is_null() {
             let span = self.released;
             self.released = unsafe { (*span).next };
+            RELEASED.fetch_sub(size as i64, Relaxed);
+            RELEASED_SPANS.fetch_sub(1, Relaxed);
             return span.cast();
         }
 
@@ -139,6 +146,7 @@ impl Pool {
             if start.addr() == usize::MAX {
                 return null_mut();
             }
+            chunk(start, CHUNK + size);
             self.fresh = start.map_addr(|at| at.next_multiple_of(size));
             self.left = CHUNK;
         }
@@ -153,9 +161,12 @@ impl Pool {
     unsafe fn give(&mut self, start: *mut u8, size: usize) {
         let list = if self.count * size < POOLED {
             self.count += 1;
+            FREE.fetch_add(size as i64, Relaxed);
             &mut self.spans
         } else {
             unsafe { madvise(start, size, DONT_NEED) };
+            RELEASED.fetch_add(size as i64, Relaxed);
+            RELEASED_SPANS.fetch_add(1, Relaxed);
             &mut self.released
         };
 
@@ -213,6 +224,7 @@ impl Open {
                     let (_, span) = span_around(start, size);
                     span.write(Span { free: null_mut(), fresh: start, used: 0, previous: null_mut(), next: null_mut() });
                     self.link(span);
+                    SPANS[class_of_size(block_size)].fetch_add(1, Relaxed);
                 }
 
                 let span = self.0;
@@ -255,6 +267,7 @@ impl Open {
                 (*span).used -= 1;
                 if (*span).used == 0 {
                     self.unlink(span);
+                    SPANS[class_of_size(block_size)].fetch_sub(1, Relaxed);
                     lock(&POOLS[pool_of(size)]).give(start, size);
                 }
 

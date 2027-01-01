@@ -39,6 +39,7 @@ exclude = ["antt"]
 lto = "fat"
 codegen-units = 1
 trim-paths = "all"
+debug = "line-tables-only"
 # antt requires these two of any workspace that links it.
 overflow-checks = true
 package.antt-appendvec.debug-assertions = true
