@@ -5,8 +5,10 @@ relative times and starts, including how long machines were still queued. A retr
 the job list can never change the division. No label or test result comes from the artifact.
 """
 
+import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -22,6 +24,13 @@ MODELS = {"9V45": 81, "6975P": 92, "6973P": 92, "9V74": 100, "8573C": 119, "8370
 MARK = "Prepare the disk, processor time "
 PLAN = "test-division"
 FILE = "speeds.json"
+ANSWERS = 10  # seconds that GitHub has to list the jobs
+# An upload can have finished a little before GitHub lists it.
+SOON = (0, 1, 2, 4)
+# The division is there 7 to 10 minutes after its own job starts. A part asks when its share is proved, 13 minutes after the first
+# part starts at the earliest (runs 53146121848, 53159156359 and 53114260998). But in the last of these GitHub gave a job a machine
+# 20 minutes late. So in the first attempt a part waits up to 29 minutes for it, since without it a sound part is red.
+LATER = (60,) * 29
 
 
 def relative(processor):
@@ -91,17 +100,28 @@ def times(parts):
         return {}
 
 
-def saved(run, parts, *, allow_fixed=False):
-    # The upload can have finished a little before GitHub lists it. Only retry the artifact,
-    # never the observation that determined its contents.
-    for delay in (0, 1, 2, 4):
+def saved(run, parts, *, allow_fixed=False, waits=SOON):
+    # Only retry the artifact, never the observation that determined its contents.
+    for delay in waits:
         if delay:
             time.sleep(delay)
-        items = earlier.listing(f"runs/{run}/artifacts?name={PLAN}&per_page=100", "artifacts")
-        if items:
-            break
+        with contextlib.suppress(subprocess.CalledProcessError):  # GitHub gave no answer
+            if decision := record(run):
+                break
+    else:
+        raise ValueError("no division from attempt one. If lost, start a new run")
+    if allow_fixed and decision["times"] == "fixed":
+        return None
+    return decode(decision["times"], parts)
+
+
+def record(run):
+    """What attempt one decided, or None if GitHub doesn't list it yet."""
+    items = earlier.listing(f"runs/{run}/artifacts?name={PLAN}&per_page=100", "artifacts")
+    if not items:
+        return None
     if len(items) != 1:
-        raise ValueError("need exactly one division from attempt one. If lost, start a new run")
+        raise ValueError("need exactly one division from attempt one. Start a new run")
     item = items[0]
     if item["name"] != PLAN or item["expired"] or item["workflow_run"]["id"] != run or not 0 < item["size_in_bytes"] <= 8192:
         raise ValueError("unexpected test division artifact")
@@ -110,15 +130,17 @@ def saved(run, parts, *, allow_fixed=False):
         decision = json.loads(Path(folder, FILE).read_text(encoding="utf-8"))
     if decision["run"] != run or decision["attempt"] != 1 or decision["commit"] != os.environ["GITHUB_SHA"]:
         raise ValueError("test division belongs to another run, attempt or commit")
-    if allow_fixed and decision["times"] == "fixed":
-        return None
-    return decode(decision["times"], parts)
+    return decision
 
 
 def store(run, values):
     decision = {"run": run, "commit": os.environ["GITHUB_SHA"], "attempt": 1, "times": values}
     with open(FILE, "x", encoding="utf-8") as file:
         json.dump(decision, file)
+
+
+def too_late(*_):
+    raise TimeoutError(f"no answer in {ANSWERS} seconds")
 
 
 def main(arg, role=None):
@@ -129,16 +151,21 @@ def main(arg, role=None):
     parts = int(arg)
     if role == "fixed" and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
         return store(run, "fixed")
-    publish = role == "publish" and os.environ["GITHUB_RUN_ATTEMPT"] == "1"
+    first = os.environ["GITHUB_RUN_ATTEMPT"] == "1"
+    publish = role == "publish" and first
     if publish:
+        signal.signal(signal.SIGALRM, too_late)
+        signal.setitimer(signal.ITIMER_REAL, ANSWERS)
         try:
             jobs = earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs")
             readings = roster(jobs, parts, observed=datetime.now(timezone.utc))
         except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
             print(f"Keeping the original folders. Could not read processor times. {error}")
             readings = {}
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
     elif role in ("publish", "use"):
-        readings = saved(run, parts)
+        readings = saved(run, parts, waits=SOON + LATER if first else SOON)
     elif role == "restore" and os.environ["GITHUB_RUN_ATTEMPT"] != "1":
         # The compiler ran again. Nobody takes a proof, but a previously assigned folder stays put.
         readings = saved(run, parts, allow_fixed=True)

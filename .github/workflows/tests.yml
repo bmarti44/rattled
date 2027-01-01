@@ -607,7 +607,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PARTS: ${{ strategy.job-total }}
-        run: timeout 15s python3 tools/ci/pace.py "$PARTS" use
+        run: timeout 31m python3 tools/ci/pace.py "$PARTS" use # it waits if the job that saves the division came late
 
       - name: Take what this part needs from the others
         if: ${{ env.HANDING }}

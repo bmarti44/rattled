@@ -5,8 +5,10 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -76,11 +78,35 @@ class Saved(unittest.TestCase):
         self.assertEqual(self.api.call_args_list, [mock.call("runs/39/artifacts?name=test-division&per_page=100", "artifacts")] * 3)
         self.assertEqual(Path("env").read_text().splitlines(), ["PART_TIMES=0 81 127"] * 2)
 
+    def test_a_part_waits_if_the_job_that_saves_the_division_came_late(self):
+        refused = subprocess.CalledProcessError(1, "gh")
+        self.api.side_effect = [[]] * 12 + [refused, [], [self.item]]
+        pace.main("3", "use")
+        self.assertEqual(self.clock.sleep.call_args_list, [mock.call(wait) for wait in (1, 2, 4, *[60] * 11)])
+        self.assertEqual(Path("env").read_text().splitlines(), ["PART_TIMES=0 81 127"] * 2)
+        # By then the job is lost. A retry has nothing to wait for.
+        for attempt, least, most in (("1", 1500, 1800), ("2", 0, 10)):
+            self.api.side_effect = None
+            self.api.return_value = []
+            self.clock.sleep.reset_mock()
+            with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT=attempt), self.assertRaisesRegex(ValueError, "start a new run"):
+                pace.main("3", "use")
+            waited = sum(call.args[0] for call in self.clock.sleep.call_args_list)
+            self.assertTrue(least < waited < most, waited)
+
     def test_a_missing_job_list_in_attempt_one_freezes_the_original_placement(self):
-        self.api.side_effect = ValueError("incomplete job list")
-        pace.main("3", "publish")
-        self.assertEqual(json.loads(Path(pace.FILE).read_text())["times"], "0 0 0")
-        self.api.assert_called_once_with("runs/39/attempts/1/jobs?per_page=100", "jobs")
+        def hangs(*_):
+            time.sleep(3)
+            self.fail("nobody ended the wait")
+
+        for answer in (ValueError("incomplete job list"), subprocess.CalledProcessError(1, "gh"), hangs):
+            self.api.side_effect = answer
+            with mock.patch.object(pace, "ANSWERS", 0.1, create=True):
+                pace.main("3", "publish")
+            self.assertEqual(json.loads(Path(pace.FILE).read_text())["times"], "0 0 0")
+            self.api.assert_called_once_with("runs/39/attempts/1/jobs?per_page=100", "jobs")
+            self.api.reset_mock()
+            Path(pace.FILE).unlink()
 
     def test_no_substitute_if_the_artifact_is_late_gone_ambiguous_or_damaged(self):
         os.environ["GITHUB_RUN_ATTEMPT"] = "2"
