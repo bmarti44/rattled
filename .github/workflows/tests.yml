@@ -153,7 +153,7 @@ jobs:
           CHECKED_BY: ${{ steps.build.outputs.checked_by }}
         run: |
           # What the compiler's build left goes, so that Bazel has the room, and finds a checkout with only these files more.
-          git clean -ffdxq -e /rattle/build/rattle -e '/rattle/build/checked*'
+          git clean -ffdxq -e /rattle/build/rattle -e '/rattle/build/checked*' -e '/costs-*.json.gz'
           git status --short --ignored && ls rattle/build
           chmod +x rattle/build/* # an artifact doesn't keep that
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
@@ -350,6 +350,16 @@ jobs:
         continue-on-error: true
         timeout-minutes: 40
         run: tools/ci/measure.py antt-made tools/ci/kept_antt.py make
+
+      - name: Keep what that cost
+        if: ${{ !cancelled() && steps.made.outcome != 'skipped' }}
+        continue-on-error: true # it is only for the report of what cost the most
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-compile-antt
+          path: costs-antt-made.json.gz
+          overwrite: true
+          if-no-files-found: ignore
 
       # Later runs find it by its name, which has a hash of the sources. The jobs of this run take it from there too.
       - name: Keep the AnTT that this run built
@@ -1247,6 +1257,7 @@ jobs:
         run: |
           {
             timeout 5m gh run download "$GITHUB_RUN_ID" --dir costs --pattern first --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
+            mkdir -p costs/part-rest && cp costs-*.json.gz costs/part-rest # this job's own, kept only below
             timeout 1m gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]' > jobs.jsonl
             timeout 5m python3 tools/ci/costs.py costs jobs.jsonl
           } || echo "What cost the most isn't known. No result depends on that"
@@ -1256,6 +1267,8 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: part-rest
-          path: results-*.json
+          path: |
+            results-*.json
+            costs-*.json.gz
           if-no-files-found: ignore
           overwrite: true # if this job is started again
