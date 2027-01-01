@@ -825,9 +825,13 @@ class Workflow(unittest.TestCase):
         self.assertIn("if: ${{ env.SHARING }}\n", self.step(self.parts, "Prove this part's share of what several parts need"))
         for name, when in {
             "Pack them for the other parts": "env.HANDING",
-            "Take what this part needs from the others": "!cancelled() && env.HANDING && steps.antt.outcome == 'success'",
+            # Also if only the early program failed, or this part would prove up to 75 crates itself before the run is red.
+            "Take what this part needs from the others": "!cancelled() && (success() || steps.ahead.outcome == 'failure')"
+            " && env.HANDING && steps.antt.outcome == 'success'",
         }.items():
             self.assertIn(f"if: ${{{{ {when} }}}}\n", self.step(self.parts, name))
+        early = self.step(self.parts, "Compile the program with which the compiler's test of itself begins")
+        self.assertIn("        id: ahead\n", early)
         self.assertIn("${{ env.SHARING && 'run' ||", self.step(self.parts, "Test"))
 
     def test_a_part_waits_for_the_others_under_the_names_that_github_gives_them(self):

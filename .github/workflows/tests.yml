@@ -522,6 +522,7 @@ jobs:
       # The other parts' steps often aren't there yet, and this needs none of them. Without it that test began up to half an hour
       # later, and ran on alone when all else was done. If this fails, the steps below still run, and then this job is red.
       - name: Compile the program with which the compiler's test of itself begins
+        id: ahead
         if: ${{ env.SHARING && matrix.part == 3 }}
         env:
           PART: ${{ matrix.part }}
@@ -529,7 +530,7 @@ jobs:
         run: tools/ci/measure.py "ahead-$PART" python3 tools/ci/shares.py ahead "$PART" "$PARTS"
 
       - name: Take what this part needs from the others
-        if: ${{ !cancelled() && env.HANDING && steps.antt.outcome == 'success' }}
+        if: ${{ !cancelled() && (success() || steps.ahead.outcome == 'failure') && env.HANDING && steps.antt.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PART: ${{ matrix.part }}
