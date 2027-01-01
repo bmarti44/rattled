@@ -6,6 +6,7 @@
 load("//bazel:logic.bzl", "logic_test")
 load("//bazel:rules.bzl", "rattle_binary")
 load("//bazel:runfiles.bzl", "runfile")
+load(":core.bzl", "case_core")
 
 rattle_binary(
     name = "check",
@@ -69,6 +70,17 @@ rattle_binary(
     ],
 )
 
+case_core(
+    name = "case_core",
+    srcs = [
+        "//library/core:sources",
+        "//library/core:specs",
+    ],
+    tags = ["manual"],
+    check = ":check",
+    logic = "//bazel:checked_linux_logic",
+)
+
 logic_test(
     name = "cases_test",
     size = "large",
@@ -80,12 +92,12 @@ logic_test(
     ],
     checked_logic = "//bazel:checked_linux_logic",
     data = [
+        ":case_core",
         ":check",
         "//compiler/proving/statements/tests/cases",
         "//library/core:sources",
         "//library/core:specs",
     ],
     program = "cases.sh",
-    # Each checks `core` again.
     shard_count = 3,
 )
