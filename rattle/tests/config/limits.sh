@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: it says that `core` has a proof, that ARM64 declines at O3 and
 # gives a verdict only with the baseline generator, it proves a program at a larger depth, and one verdict writes several
-# executables. One test does it all.
+# executables. One test does it all. The old outputs that have to go are programs and lists, since nothing else may.
 
 # Builds and proves programs in each way, at type depths below and above the default, and runs what it built.
 set -euo pipefail
@@ -41,6 +41,11 @@ exit_with() {
   done
 }
 
+# An earlier program of this name. A verdict doesn't begin over anything else.
+earlier() {
+  printf '\177ELF, but old\n' > "$1"
+}
+
 # One verdict for several executables gives each the bytes that a step of its own gives it. If one can't be made, none is left.
 several() {
   local together=(verdict unused "${logic[@]}" typing) level
@@ -74,9 +79,11 @@ several() {
   if [ "$(id -u)" != 0 ]; then
     # The old executable in the first group can't be removed. Still clear the other group's program and lists.
     mkdir locked
-    echo old > locked/program
+    earlier locked/program
     chmod 555 locked
-    echo old | tee second.exe second.exe.axioms > second.exe.left_out
+    earlier second.exe
+    echo 'this verdict is conditional: its proofs may use these axioms' > second.exe.axioms
+    echo 'function app::old' > second.exe.left_out
     refuses "can't remove locked/program" $depth "${together[@]}" --each --output locked/program --each --output second.exe
     chmod 755 locked
     rm locked/program
@@ -85,12 +92,13 @@ several() {
   fi
 
   # The second one here can't be built, and then can't be written.
-  echo old | tee refused > second.exe
+  earlier refused
+  earlier second.exe
   step $other bodies other.rtb app.rt
   refuses 'That is about second.exe, by a dev build' $depth "${together[@]}" --each --baseline --each --output second.exe --bodies other.rtb
   [ ! -e refused ]
   [ ! -e second.exe ]
-  echo old > refused
+  earlier refused
   refuses 'none/second.exe' $depth "${together[@]}" --each --baseline --each --output none/second.exe --baseline
   [ ! -e refused ]
   [ -z "$(find . -name '*.partial')" ]
