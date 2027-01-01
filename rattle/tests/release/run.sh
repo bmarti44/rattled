@@ -500,6 +500,17 @@ for it in ./hello.rt other.rt other.rs other.antt programs /dev/null; do
   refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --output "$it" hello.rt
 done
 refuses "same isn't an ordinary file, or has the name of a source" rattle-run --output same linked.rt
+# A Mac's file system usually takes each of these for a source above, and the program doesn't name it. Elsewhere only the spelling
+# can tell. `ſ` is an `s` on a Mac too, but the last name is free on Linux.
+spelled=(other.RT other.rS other.Antt new.Rt ./other.ANTT)
+long_s=$'other.r\305\277'
+if [ -e "$long_s" ]; then spelled+=("$long_s"); fi
+ln other.rs also_other
+for it in "${spelled[@]}" also_other; do
+  refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --output "$it" hello.rt
+  refuses "$it isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output "$it" hello.rt
+done
+rm also_other
 ln -s "$PWD/release/build/release/library" installed
 for it in release/rattle-run release/build/rattle release/build/release/new release/build/release/library/new installed/new; do
   refuses "choose an output outside the installed compiler and library" rattle-run --output "$it" hello.rt
