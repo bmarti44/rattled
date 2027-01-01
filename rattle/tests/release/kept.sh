@@ -349,14 +349,18 @@ END
 chmod +x full/cp
 PATH=$PWD/full:$PATH unchanged 'a full disk: no file can be copied' no
 
-# A tool that fails has given no answer, and its silence must not pass for one. These fail where $FAILS has their folder and words.
+# A tool that fails has given no answer, and its silence must not pass for one. These fail where $FAILS has their folder and words,
+# and where $STOPS has them, after they've said all. With $ONCE they do so only when that file is there.
 mkdir fails
 cat > fails/find << 'END'
 #!/bin/bash
-# shellcheck disable=SC2053 # a pattern
-[[ "$PWD: ${0##*/} $*" != $FAILS ]] || exit 2
+# shellcheck disable=SC2053 # patterns
+is() { [[ "$PWD: $call" == $1 && ( -z ${ONCE:-} || -e $ONCE ) ]]; }
+call="${0##*/} $*"
+! is "${FAILS:-}" || exit 2
 PATH=${PATH#*:}
-exec "${0##*/}" "$@"
+"${0##*/}" "$@" || exit
+! is "${STOPS:-}" || exit 2
 END
 chmod +x fails/find
 for it in grep realpath sha256sum; do cp fails/find fails/$it; done
@@ -400,6 +404,23 @@ chmod 700 away/shut
 linked 'the same, but nothing is there' lemmas away/none "programs/low/lemmas is a link, and what it leads to isn't"
 linked 'a link in there leads nowhere' proofs/Nowhere away/none
 linked 'a link in there leads to a folder with a text' proofs/Away away
+echo '== a tool says all, and fails then'
+run kept
+AFTER='touch now' ONCE=$PWD/now STOPS='*: find -L * ( -type f -o -type d ) -print0' PATH=$PWD/fails:$PATH changed 'at its last look at the release' yes
+rm now
+STOPS='*: find .. . -prune*' PATH=$PWD/fails:$PATH refused 'at its look whose folder it is'
+echo '== at its last look at the texts, since a closed folder has come'
+sum > before
+AFTER='mkdir programs/low/proofs/New && echo > programs/low/proofs/New/One.antt && chmod 000 programs/low/proofs/New' run kept
+[ "$(< kept.status) $(< kept.took)" = '0 yes' ] || { wrong 'it should pass, as the step never saw that folder'; cat kept.said; }
+sum | cmp - before || wrong 'it kept something'
+chmod 700 programs/low/proofs/New
+again
+echo '== the shell looks for folders elsewhere too'
+mkdir there
+for it in 1 2; do CDPATH=. run there/kept; done
+[ "$(< there/kept.status) $(< there/kept.took)" = '0 yes' ] || { wrong 'it should find its own folder'; cat there/kept.said; }
+rm -r there
 
 # What isn't its own stays, however old: old_things FOLDER, all_there FOLDER.
 name=$(printf 'a%.0s' {1..64})
@@ -532,7 +553,7 @@ AFTER='sed -i "s/x + 3/3 + x/" programs/low/src/main.rt' run kept
 [ "$(< kept.status)" != 0 ] && grep -q 'is out of date' kept.said || { wrong 'the compiler should refuse it'; cat kept.said; }
 sum | cmp - before || wrong 'it kept something'
 again
-without '[ "$(sum_of "${sources[@]}")" != "$before" ]' false
+without '[ "$now" = "$before" ]' true
 AFTER='sed -i "s/x + 3/3 + x/" programs/low/src/main.rt' script=release/lax run kept
 sum > after
 cmp -s after before && wrong 'without the comparison of the texts, it should have kept these files'

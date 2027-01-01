@@ -423,11 +423,12 @@ above() {
 # folders explicitly. Leave the rights of any existing folder alone and check them in either case.
 # Once inside, enter leaves a mark and updates the folder's modification time.
 enter() {
+  local own rules
   # Both folders that need mode 700 are named explicitly. Their ancestors need no change.
   # shellcheck disable=SC2174
   [ ! -L "${1%/*}" ] && [ ! -L "$1" ] && (umask 077 && mkdir -p -m 700 "${1%/*}" "$1") && cd -P "$1" &&
-    [ "$(find .. . -prune -type d -user "$(id -u)" -perm 700 | wc -l)" -eq 2 ] &&
-    { [ "$system" != Darwin ] || [ "$(/bin/ls -lde .. . | wc -l)" -eq 2 ]; } || return
+    own=$(find .. . -prune -type d -user "$(id -u)" -perm 700 | wc -l) && [ "$own" -eq 2 ] &&
+    { [ "$system" != Darwin ] || { rules=$(/bin/ls -lde .. . | wc -l) && [ "$rules" -eq 2 ]; }; } || return
   [ -e made-by-rattle-run ] || echo 'rattle-run deletes this folder when it was not used for two weeks.' > made-by-rattle-run || true
   touch . || true
 }
@@ -449,7 +450,7 @@ keep_proofs() (
     -exec test -f {}/made-by-rattle-run \; -exec rm -rf {} +
   new=$(mktemp -d new.XXXXXX) || exit
   trap 'rm -rf -- "$PWD/${new:?}" "$PWD/${new:?}.old"' EXIT
-  cp -R "$2" "$new/files" && (cd "$new/files" && sum_of .) > "$new/sum" && mkdir lock || exit
+  cp -R "$2" "$new/files" && (CDPATH='' cd "$new/files" && sum_of .) > "$new/sum" && mkdir lock || exit
   { [ ! -d state ] || mv state "$new.old"; } && mv "$new" state
   rmdir lock
 ) 2> /dev/null
@@ -550,7 +551,7 @@ else
   # new ones, so nothing tells if that happens to a folder that also moved.
   tools_same() {
     local now
-    [ "$(state_of "${tools[@]}" | "${hash[@]}")" = "$tools_before" ] && now=$(above "${tools[@]}") &&
+    now=$(state_of "${tools[@]}" | "${hash[@]}") && [ "$now" = "$tools_before" ] && now=$(above "${tools[@]}") &&
       paste -d '|' <(echo "$above_before") <(echo "$now") | awk -F '|' '$1 != $4 || $2 == $5 && $3 != $6 { exit 1 }' && return
     echo "error: the compiler, its library or a folder above them changed during this run. Run it again." >&2
     exit 1
@@ -570,13 +571,16 @@ link or somebody else's, or gives others a right" >&2
     }
   fi
   if [ -n "$keeps" ]; then
-    ! take_kept "$folder" "$(cd "$work" && pwd)/$name.theorem.cache" ||
+    made=$(CDPATH='' cd "$work" && pwd)/$name.theorem.cache
+    ! take_kept "$folder" "$made" ||
       echo "rattle-run: takes the proofs of an earlier run that still hold. --disk-cache=off makes them all anew." >&2
   fi
   # Another text may have been saved meanwhile. The verdict's step writes into these files, so they are kept before it.
   keep() {
-    [ -z "$keeps" ] || [ "$(sum_of "${sources[@]}")" != "$before" ] ||
-      keep_proofs "$folder" "$(cd "$work" && pwd)/$name.theorem.cache" || true
+    local now
+    if [ -n "$keeps" ] && now=$(sum_of "${sources[@]}") && [ "$now" = "$before" ]; then
+      keep_proofs "$folder" "$made" || true
+    fi
   }
 
   # prove OPTION...: does the step for the theorem. If it fails, that may be because the crate has another name here.
