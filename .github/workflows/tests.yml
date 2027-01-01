@@ -13,8 +13,7 @@
 # One job hands AnTT to all others as Bazel compiles it, the program and the libraries that the compiler links. It takes what an
 # earlier run compiled from the same sources, or compiles them itself, and on main and tags it always does. On another machine
 # macos-std compiles it from the commit before it downloads anything, and compares every file (tools/ci/kept_antt.py).
-# The last job and a merge wait for that too. A large machine compiles AnTT with other options, so it takes the program alone. If
-# it can't, no merge goes on early.
+# The last job waits for that too. A large machine compiles AnTT with other options, so it takes the program alone.
 #
 # With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
 # machine of our own. It has a runner with that label for each of these four jobs. tools/ci/own-machine
@@ -388,20 +387,11 @@ jobs:
 
   # Makes the compiler again from what is published and the commit alone. It never runs beside the tests, which run
   # what an earlier run made and may become root on their machine.
-  #
-  # On a large machine's run it also waits for the comparison of AnTT in macos-std and the results of the first tests. One job
-  # does all this, since GitHub gives a run only so many machines at once, and one that only waited would hold a place that
-  # another needs.
   same-compiler:
     if: ${{ !cancelled() && !inputs.targets }} # so it is red, not skipped, without a compiler
-    needs: compiler # it asks for the end of the tests' first part itself, or it might have to wait for a machine then
+    needs: compiler
     runs-on: ubuntu-24.04 # also if there is a machine
     timeout-minutes: 120
-    permissions:
-      actions: read # to see this attempt's steps in test and macos-std, and what test kept
-      contents: read
-    outputs:
-      first: ${{ steps.first.outputs.first }}
     steps:
       - name: Fail unless each job that this one needs has passed
         env:
@@ -433,25 +423,6 @@ jobs:
           }
           echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Wait for the first part of the tests
-        id: first
-        if: ${{ inputs.machine }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/before_a_merge.py wait
-
-  # ./dev merge goes on once this is green, while the same run does the rest. If the tests ran with an AnTT that nobody compared,
-  # this is skipped and not red: then only `all tests` lets the commit in.
-  before-a-merge:
-    name: before a merge
-    if: ${{ needs.same-compiler.outputs.first == 'passed' }}
-    needs: same-compiler
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - run: echo "The compiler and AnTT came out the same twice, and the first tests passed with them" | tee -a "$GITHUB_STEP_SUMMARY"
-
   test:
     if: ${{ !inputs.targets }}
     needs: [compiler, compile-antt]
@@ -473,7 +444,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ inputs.machine && '0' || '1' }} # to see what changed since main
 
       # Parts 1 to 3 prove a whole compiler and used at most 15 GB of memory and swap. If one is started again alone, it takes
       # nothing from other parts and needs the disk instead: part 2 filled all 82 GB beside 32 GB of swap in run 52930074350.
@@ -509,7 +479,6 @@ jobs:
           [ "$MACHINE" ] || exec tools/ci/measure.py "antt-$PART" tools/ci/kept_antt.py take
           tools/ci/kept_antt.py program # its Bazel compiles Rust with other options, so it has no use for the rest
 
-      # before_a_merge.py looks for this step. Without it the machine compiles AnTT itself, and no merge goes on early.
       - name: Have Bazel take the AnTT that another job compares
         if: ${{ steps.antt.outputs.program }}
         run: tools/ci/use-antt
@@ -555,28 +524,6 @@ jobs:
         # what has arrived whole stays. 137 is for one that didn't even end at its first signal, and has that minute to do so.
         run: timeout --signal=INT --kill-after=1m 29m python3 tools/ci/shares.py take "$PART" "$PARTS" || [[ $? = 124 || $? = 137 ]]
 
-      # One Bazel in one folder does both parts, so the second takes what the first made.
-      - name: Test what a merge waits for
-        id: first
-        if: ${{ inputs.machine }}
-        run: |
-          sudo sysctl --quiet --write kernel.core_pattern=core # as below
-          tools/ci/measure.py part-first tools/ci/tests.py first origin/main
-
-      - name: Tell the job `same-compiler`
-        if: ${{ inputs.machine && !cancelled() && steps.compiler.outcome == 'success' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: first
-          overwrite: true # so another attempt's can't be taken for this one's
-          path: |
-            first.json
-            later.json
-            part-first.json
-            profile-first.gz
-            proofs-first.json.gz
-            costs-part-first.json.gz
-
       # Part 4 checks the library from scratch. It shares variants_test with 7, 9 and 10, and 7 runs names_test too. Both
       # tests need all the library's .oantt files. tests.py checks for those targets too. On main, all parts make their own.
       - name: Take the library to compare with fresh proofs
@@ -613,7 +560,6 @@ jobs:
           CHECKED: >-
             ${{ env.SHARING && 'run' || matrix.part == 4 && github.ref_type == 'branch'
                 && 'record' || steps.shared.outputs.checked || (!inputs.machine && github.ref_type == 'branch' && 'note' || '') }}
-        # On a large machine this comes after what a merge waits for, and also if that is red.
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         run: |
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
@@ -1256,7 +1202,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            timeout 5m gh run download "$GITHUB_RUN_ID" --dir costs --pattern first --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
+            timeout 5m gh run download "$GITHUB_RUN_ID" --dir costs --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
             rm -rf costs/costs-all-tests && mkdir -p costs/costs-all-tests # an earlier attempt's
             cp costs-*.json.gz costs/costs-all-tests # this job's own, which it keeps only below
             timeout 1m gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]' > jobs.jsonl

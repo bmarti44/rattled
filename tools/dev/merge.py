@@ -36,9 +36,8 @@ TESTED = (
 # nothing, since any job that may write checks can give any commit one of any name.
 TESTS = ".github/workflows/tests.yml"
 OURS = ((".github/workflows/check.yml", "push"), (TESTS, "workflow_dispatch"))
-# A run of all tests does first what finds most faults, and this job says that it passed. A merge waits no longer than that.
-# The run goes on with the rest until its last job is green, and since main moves to that very commit, it does so for main.
-FIRST, ALL = "before a merge", "all tests"
+ALL = "all tests"  # the last job of TESTS. It is green only if each other one is
+EARLY = "before a merge"  # in runs from before January 2027. It let a commit into main while the rest of its run went on
 # These two run programs on Macs and on ARM64 Linux, for hours. So nobody waits for them: they start on main when a change to
 # TESTED or to one of them has gone in. While the last run of AFTER there is red, no change to TESTED follows but what mends
 # it, and none at all if no green one began for a day.
@@ -81,16 +80,9 @@ def runs_of(commit):
 
 
 def passed(commit):
-    """The names of the jobs that a commit has passed in our own workflows, and the numbers of those that may end later."""
-    names, later = set(), set()
-    for one in runs_of(commit):
-        if (one["path"], one["event"]) in OURS:
-            jobs = jobs_of(one)
-            green = {job["name"] for job in jobs if job["conclusion"] == "success"}
-            names |= green
-            if FIRST in green and one["run_attempt"] == 1:  # A job that was red has no conclusion once it starts again.
-                later |= {job["id"] for job in jobs if job["conclusion"] is None}
-    return names, later
+    """The names of the jobs that a commit has passed in our own workflows."""
+    ours = [one for one in runs_of(commit) if (one["path"], one["event"]) in OURS]
+    return {job["name"] for one in ours for job in jobs_of(one) if job["conclusion"] == "success"}
 
 
 def last_ended(workflow, main):
@@ -109,7 +101,7 @@ def last_ended(workflow, main):
                     jobs = {job["name"]: job["conclusion"] for job in jobs_of(one)}
                     if how != "cancelled":
                         how = jobs.get(ALL)  # A run of a few tests is green too, but it skips this job.
-                    if jobs.get(FIRST) == "success" and {*jobs.values()} - {None, "success", "skipped"}:
+                    if jobs.get(EARLY) == "success" and {*jobs.values()} - {None, "success", "skipped"}:
                         how = "failure"  # Its commit went in, and the rest was red or cancelled, or is already red.
                 if how != "skipped" and (one["run_attempt"] > 1 or how not in (None, "cancelled")):
                     return one | {"conclusion": how}
@@ -172,8 +164,8 @@ def refusals(contains_main, files, taken_back, comments, jobs, waiting, checks):
             yield f"  and {len(judges) - 20} more"
     if "check" not in jobs:
         yield "it hasn't passed GitHub's check, which begins when you push the branch"
-    if any(file.startswith(TESTED) for file in files) and not jobs & {FIRST, ALL}:
-        yield f"it hasn't passed '{FIRST}' on GitHub. Run ./dev test"
+    if any(file.startswith(TESTED) for file in files) and ALL not in jobs:
+        yield f"it hasn't passed '{ALL}' on GitHub. Run ./dev test"
     yield from (why for number, why in waiting if why and number not in mended)
     # A job is skipped if it has nothing to do for a change, or if one failed that it needs.
     yield from (f"on GitHub, {name} says {how or 'nothing yet'}" for name, how in checks if how not in ("success", "skipped"))
@@ -206,22 +198,13 @@ def judge(commit, change):
     # Only the owner's account and its agents can speak for a change.
     comments = [c["body"] for page in pages(f"{about}/comments") for c in page if c["author_association"] == "OWNER"]
     # As pairs, since jobs of two workflows can share a name.
-    checks = [(c["id"], c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
-    names, later = passed(commit)  # after the checks, so that it knows each of them
+    checks = [(c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
     waiting = []
     for workflow in AFTER if any(file.startswith(TESTED) for file in files) else ():
         last = last_ended(workflow, main)
         has_new_code = last and run("git", "diff", "--name-only", last["head_sha"], main, "--", *TESTED, *AFTER)
         waiting.append(waits_for(workflow, last, has_new_code, datetime.now(timezone.utc)))
-    about_it = (
-        sorted(files),
-        list(dict.fromkeys(taken_back)),
-        comments,
-        names,
-        waiting,
-        [how for number, *how in checks if number not in later],
-    )
-    found = list(refusals(contains_main, *about_it))
+    found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, passed(commit), waiting, checks))
     if found:
         print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
     return not found and check.main(root=change, tests=False, since=main) == 0

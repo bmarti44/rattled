@@ -126,7 +126,7 @@ class ReportTest(unittest.TestCase):
         self.keep("part-11/costs-part-11.json.gz", book(name="part-11", began=2000, steps=late, looks=looks))
         self.keep("part-11/profile-11.gz", profile(began=2002))
         self.keep("part-11/proofs-11.json.gz", {"kinds": {"RattleTheorem": [1, 25]}, "steps": {}, "tests": {}})
-        self.keep("first/costs-part-first.json.gz", book(name="part-first", steps=late, looks=looks))
+        self.keep("part-1/costs-prove-1.json.gz", book(name="prove-1", steps=late, looks=looks))
         self.keep("part-1/costs-part-1.json.gz", book(name="part-1", began=3000, programs={"a": [1, 30]}))
         self.keep("costs-twins/costs-twins.json.gz", book(name="twins", began=4000, steps={"a.verdict": [1, 7, "RattleVerdict"]}))
         kept, _ = self.report()
@@ -138,7 +138,7 @@ class ReportTest(unittest.TestCase):
         # Of the 10 s that nobody used between the 4th and the 12th second, a step waited for 3 of 8.
         self.assertEqual(kept["jobs"][1]["waiting"], round(10 * 3 / 8 / 60, 1))
         said = "{}: no profile says when a step of {} waited, so that counts as idle otherwise"
-        self.assertEqual(kept["problems"], [said.format("costs-twins", "twins"), said.format("first", "part-first")])
+        self.assertEqual(kept["problems"], [said.format("costs-twins", "twins"), said.format("part-1", "prove-1")])
 
     def test_the_longest_step_outside(self):
         """GitHub gives whole seconds, so a ledger can seem to begin in the step before its own."""

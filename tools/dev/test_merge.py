@@ -123,12 +123,12 @@ class Refusals(unittest.TestCase):
         self.assertIn("failure", refused(checks=[*PASSED, ("build", "failure"), ("build", "success")]))
 
     def test_code_needs_all_tests(self):
-        few, code = [("check", "success"), (merge.FIRST, "skipped"), (merge.ALL, "skipped")], "rattle/compiler/lower/src/lib.rt"
+        few, code = [("check", "success"), (merge.ALL, "skipped")], "rattle/compiler/lower/src/lib.rt"
         self.assertEqual(refused(checks=few), "")
         for file in (code, "tools/ci/measure.py", ".github/workflows/antt.yml", ".github/workflows/tests.yml"):
-            self.assertIn(merge.FIRST, refused(checks=few, files=["docs/x.md", file]))
-        for enough in (merge.FIRST, merge.ALL):
-            self.assertEqual(refused(checks=[*few, (enough, "success")], files=[code]), "")
+            self.assertIn(merge.ALL, refused(checks=few, files=["docs/x.md", file]))
+            self.assertIn(merge.ALL, refused(checks=[*few, (merge.EARLY, "success")], files=["docs/x.md", file]))
+        self.assertEqual(refused(checks=[*few, (merge.ALL, "success")], files=[code]), "")
 
     def test_main_waits_for_a_red_run_and_not_for_ever(self):
         now = datetime(2026, 12, 29, 12, tzinfo=timezone.utc)
@@ -259,7 +259,7 @@ class MovingMain(unittest.TestCase):
             tip = self.commit("take it back")
             self.git("reset", "--quiet", "--hard", self.third)
             said = self.judge(tip, PASSED[:1])[0]
-            self.assertEqual((merge.FIRST in said, "Judge" in said), (name.startswith("rattle"), name.startswith("tools")), said)
+            self.assertEqual((merge.ALL in said, "Judge" in said), (name.startswith("rattle"), name.startswith("tools")), said)
 
     def test_a_contract_that_a_later_commit_mends_counts(self):
         (self.clone / "a.rt").write_text("fn f() -> u8\n    ensures { result ≡ 4 }\n{ 4 }\n")
@@ -345,7 +345,7 @@ class MovingMain(unittest.TestCase):
             self.assertIn("tests.yml isn't green on main, in run 6", said)
             self.assertIn("no run of tests.yml", self.judge(code, comments=[INTENT, JUDGE], after=[*native, *small])[0])
         green = self.after(4, self.first, paths=[merge.TESTS])
-        failed = [("trial", "failure"), (merge.FIRST, "skipped"), (merge.ALL, "skipped")]
+        failed = [("trial", "failure"), (merge.ALL, "skipped")]
         failed = self.after(9, self.third, "failure", paths=[merge.TESTS], jobs=failed)
         self.assertEqual(self.judge(code, comments=[INTENT, JUDGE], after=[*native, *failed, *green])[0], "")
         again = self.after(6, self.third, "cancelled", attempt=2, paths=[merge.TESTS], jobs=[(merge.ALL, "skipped")])
@@ -379,7 +379,7 @@ class MovingMain(unittest.TestCase):
             self.git("reset", "--quiet", "--hard", main)
             self.assertEqual(self.judge(tip, **judged, after=green)[0].count("more than a day ago"), 3, file)
 
-    def test_it_goes_in_while_the_rest_of_its_run_goes_on(self):
+    def test_only_the_last_job_of_a_whole_run_lets_code_in(self):
         code, _ = self.code()
         green, check = self.after(5, self.third), {"run_of": merge.OURS[:1], "checks": PASSED[:1]}
 
@@ -388,26 +388,26 @@ class MovingMain(unittest.TestCase):
             own[0]["path"] = path
             return self.judge(code, comments=[INTENT, JUDGE], after=[*green, *own], **check)[0]
 
-        first, rest = (merge.FIRST, "success"), ("test", None)
-        self.assertEqual(said(first, rest), "")
-        self.assertEqual(said(first, rest, (merge.ALL, None)), "")
-        self.assertIn("test says failure", said(first, ("test", "failure"), ("model", None)))
-        self.assertIn(merge.FIRST, said((merge.FIRST, None), rest))
-        self.assertIn(merge.FIRST, said((merge.FIRST, "skipped"), rest))
-        # So it is if the large machine's tests ran with an AnTT that nobody compared. Then the whole run decides.
-        self.assertIn(merge.FIRST, said((merge.FIRST, "skipped"), ("test", "success"), (merge.ALL, None)))
-        self.assertEqual(said((merge.FIRST, "skipped"), ("test", "success"), (merge.ALL, "success")), "")
-        self.assertIn("test says nothing yet", said((merge.FIRST, None), rest))
-        self.assertIn("test says nothing yet", said(first, rest, path=".github/workflows/other.yml"))
-        self.assertIn("test says nothing yet", said(first, rest, event="push"))
-        self.assertIn("test says nothing yet", said(first, rest, attempt=2), "it was red before it started again")
+        refused, test, whole = f"it hasn't passed '{merge.ALL}'", ("test", "success"), (merge.ALL, "success")
+        # Any commit can have a job with the name of the one that once let it in before the rest of its run.
+        for early in ((), ((merge.EARLY, "success"),), ((merge.EARLY, "skipped"),)):
+            for attempt in (1, 2):
+                self.assertEqual(said(*early, test, whole, attempt=attempt), "")
+                self.assertIn(refused, said(*early, test, attempt=attempt), "there is no such job yet")
+                self.assertIn(refused, said(*early, ("test", None), attempt=attempt))
+                for how in (None, "skipped", "failure", "cancelled", "timed_out"):
+                    self.assertIn(refused, said(*early, test, (merge.ALL, how), attempt=attempt))
+                for how in (None, "failure", "cancelled"):
+                    self.assertIn(f"test says {how or 'nothing yet'}", said(*early, ("test", how), whole, attempt=attempt))
+            self.assertIn(refused, said(*early, test, whole, path=".github/workflows/other.yml"))
+            self.assertIn(refused, said(*early, test, whole, event="push"))
 
     def test_the_rest_of_the_run_that_let_a_commit_in_counts(self):
         code, _ = self.code()
         older = [*self.after(5, self.third, paths=merge.NATIVE), *self.after(4, self.first, paths=[merge.TESTS])]
 
         def said(how, *jobs):
-            jobs = [(merge.FIRST, "success"), *jobs]
+            jobs = [(merge.EARLY, "success"), *jobs]
             return self.judge(
                 code, comments=[INTENT, JUDGE], after=[*older, *self.after(6, self.third, how, paths=[merge.TESTS], jobs=jobs)]
             )[0]
