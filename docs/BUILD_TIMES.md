@@ -482,7 +482,7 @@ We also tried [seven library answers](https://github.com/bmarti44/rattled/commit
 
 ### How much did direct answers save on Linux?
 
-This separate benchmark built the proofs of three crates and their tests, six theorem actions in all. With prerequisites, it took 24 min 45 s before the edits and 23 min 39 s after them. The [full runs above](#the-full-run-and-the-merge-check) predate the edits. We have yet to measure their effect on a full run.
+This separate benchmark built the proofs of three crates and their tests, six theorem actions in all. With prerequisites, it took 24 min 45 s before the edits and 23 min 39 s after them. The [full runs above](#the-full-run) predate the edits. We have yet to measure their effect on a full run.
 
 [Two builds on one Xeon Platinum 8573C](https://github.com/bmarti44/rattled/actions/runs/52836499962) used the same four processors and the same compiler. We ran the [edited proofs](https://github.com/bmarti44/rattled/commit/8e1605049837f87a47af3bd532b607f7cf37d32e) first, then restored the 71 changed proof files from [the earlier commit](https://github.com/bmarti44/rattled/commit/6528550c5361a4780b53f854d0d0c274720cdc03). Each build had a new Bazel output directory. The [script](https://github.com/bmarti44/rattled/blob/ecd46186e34c0f0f8ccb1cf205317bdbe2223bcd/trial/job.sh) asked for `own_proofs` with `--define=checked=off --define=proof_times=off`. The Bazel profiles show a fresh subprocess for each theorem, including the three test theorems that wrote empty markers.
 
