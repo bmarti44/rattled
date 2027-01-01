@@ -220,6 +220,7 @@ impl Prover {
         records.note_proofs(authored.files());
         let hidden = closures::returned::Hidden::reveal(&mut definitions, &known)?;
         let solved = solve_all(definitions.items(), bodies, pool)?;
+        antt::held_memory();
         let all = state_crate(
             source,
             definitions,
@@ -231,18 +232,20 @@ impl Prover {
             pool,
         )?;
         let moved = move_linked_types(whole, all.headers.definitions.items(), &all.known)?;
+        antt::held_memory();
         let proved = self.prove_stated(
             source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth, begun,
             records, pool,
         );
         records.end_check(proved.is_ok());
 
-        // If the step is about to end, freeing these would only waste time.
-        if records.are_kept() || records.has_to_repeat() {
-            drop((solved, moved, hidden));
-        } else {
-            std::mem::forget((solved, moved, hidden));
-        }
+        // (in this trial each is freed by itself, to see what it held)
+        drop(solved);
+        antt::held_memory();
+        drop(moved);
+        antt::held_memory();
+        drop(hidden);
+        antt::held_memory();
         proved
     }
 
@@ -507,6 +510,7 @@ impl Prover {
             project.hold_back(&Library::Needs.path(krate), records.shown());
             project.hold_back(&Library::Given.path(krate), &[]);
         }
+        antt::held_memory();
         let outcome = check_and_assemble(
             self,
             project,
@@ -528,15 +532,42 @@ impl Prover {
         );
 
         // As in `check_theorem`. Each goes before what it borrows from.
-        if records.are_kept() || records.has_to_repeat() {
-            drop((wanted, trimmed, in_scope, selected, opaque, of_closures));
-            drop((plan, open, hiding, debts, answers, words, owed, laws));
-            drop((headers, known, inferred));
-        } else {
-            std::mem::forget((wanted, trimmed, in_scope, selected, opaque, of_closures));
-            std::mem::forget((plan, open, hiding, debts, answers, words, owed, laws));
-            std::mem::forget((headers, known, inferred));
-        }
+        // (in this trial each by itself)
+        antt::held_memory();
+        drop(wanted);
+        antt::held_memory();
+        drop(trimmed);
+        antt::held_memory();
+        drop(in_scope);
+        antt::held_memory();
+        drop(selected);
+        antt::held_memory();
+        drop(opaque);
+        antt::held_memory();
+        drop(of_closures);
+        antt::held_memory();
+        drop(plan);
+        antt::held_memory();
+        drop(open);
+        antt::held_memory();
+        drop(hiding);
+        antt::held_memory();
+        drop(debts);
+        antt::held_memory();
+        drop(answers);
+        antt::held_memory();
+        drop(words);
+        antt::held_memory();
+        drop(owed);
+        antt::held_memory();
+        drop(laws);
+        antt::held_memory();
+        drop(headers);
+        antt::held_memory();
+        drop(known);
+        antt::held_memory();
+        drop(inferred);
+        antt::held_memory();
         let (checked, machine_code) = outcome?;
         dangling?;
         match layers {

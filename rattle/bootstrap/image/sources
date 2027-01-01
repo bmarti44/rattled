@@ -48,6 +48,8 @@ rattle/bootstrap/image/allocator.rs    allocator.rs
 rattle/bootstrap/image/library.rs      library.rs
 rattle/bootstrap/image/main.rs         main.rs
 rattle/bootstrap/image/memory.rs       memory.rs
+rattle/bootstrap/image/counted.rs      counted.rs
+rattle/bootstrap/image/profiled.rs     profiled.rs
 rattle/compiler/antt-facade/src        facade/src
 
 # Cargo has to find these, but it would compile them only with --cfg=antt_recheck. The image is built without it, so the rest
