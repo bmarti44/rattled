@@ -21,6 +21,7 @@ beside each other, so the sum of their minutes says what they cost and not how l
 
 import gzip
 import json
+import math
 import os
 import re
 import sys
@@ -305,11 +306,13 @@ def programs(folders, problems):
     for file in (it for folder in folders for it in sorted(folder.glob("variants-*.log"))):
         damaged, lines = 0, file.read_text(errors="replace").splitlines()
         shards = [it for it in variant_shards.said(lines) if it]  # a log of an earlier run has none
-        numbers = sorted(it["shard"] for it in shards)
-        if shards and numbers != [*range(1, shards[0]["of"] + 1)]:
-            listed = f"the shards {', '.join(map(str, numbers))} of {shards[0]['of']}"
+        numbers = Counter(it["shard"] for it in shards)
+        runs = min(numbers.values(), default=1)  # each run of the test has all shards once
+        if shards and numbers != dict.fromkeys(range(1, shards[0]["of"] + 1), runs):
+            listed = f"the shards {', '.join(map(str, sorted(numbers.elements())))} of {shards[0]['of']}"
             problems.append(f"{file.parent.name}/{file.name} has {listed}, so the time of its programs isn't right")
-        times.update(program for it in shards for program in it["programs"])
+        its = Counter(program for it in shards for program in it["programs"])
+        times.update({program: math.ceil(number / runs) for program, number in its.items()})
         for line in lines:
             first, *words = line.split("\t")
             if first != TIMED or words[:1] not in (["program"], ["step"]):

@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import random_tests  # noqa: E402
 import ready  # noqa: E402
+from shards_for_tests import kept  # noqa: E402
 
 COMMIT, OTHER, COMPILER = "c" * 40, "d" * 40, "a" * 64
 ORDERED = "b" * 64
@@ -980,6 +981,14 @@ class Ready(unittest.TestCase):
         def empty_on_arm(it):
             it.artifacts[RELEASE]["others-1-1"]["results-others-1-1.json"] = {}
 
+        def arm_shares(it, *ran):
+            """In place of its one part. Each number says which share such a part ran: 0 if it doesn't say, -1 if it was red."""
+            its = it.artifacts[RELEASE]
+            [results] = its.pop("variants-1-1").values()
+            for part, share in enumerate(ran, 1):
+                result = {"status": "FAILED"} if share < 0 else PASSED | ({"shards": kept(f"{share}/{len(ran)}")} if share else {})
+                its[f"variants-{part}-{len(ran)}"] = {"results-variants-1.json": results | {ready.VARIANTS: result}}
+
         def empty_night(it):
             for machine in it.artifacts[NIGHT].values():
                 machine["result.json"].clear()
@@ -1215,6 +1224,10 @@ class Ready(unittest.TestCase):
                 )
             ),
             ("empty results of ARM64's", empty_on_arm, {}, {2, 5}, "an empty result in `others-1-1`"),
+            ("three shares of ARM64's longest test", lambda it: arm_shares(it, 1, 2, 3), {}, set(), ""),
+            ("a share of it that ran twice", lambda it: arm_shares(it, 1, 1, 3), {}, {2, 5}, "share 2/3 ran as 1/3"),
+            ("a share of it from before shards were counted", lambda it: arm_shares(it, 0, 0, 0), {}, set(), ""),
+            ("a red share of it before good ones", lambda it: arm_shares(it, -1, 2, 3), {}, {2, 5}, ready.VARIANTS),
             (
                 "an empty table",
                 lambda it: it.artifacts[SPEED]["speed"].update({"speed.md": "# Speed\n"}),
