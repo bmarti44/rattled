@@ -184,6 +184,14 @@ class Receipts(Case):
             file.rename("moved")
             file.symlink_to(Path("moved").resolve())
             self.faults("no receipt speaks of")
+            file.unlink()
+            Path("moved").rename(file)
+            self.faults()
+            file.parent.rename("record")
+            file.parent.symlink_to(Path("record").resolve())
+            self.faults("has a link in the place of its record core.theorem.record", "is gone")
+            file.parent.unlink()
+            Path("record").rename(file.parent)
             self.receipt(it, what).unlink()
             self.receipt(it, "began").unlink(missing_ok=True)
 
@@ -245,6 +253,27 @@ class Receipts(Case):
         self.faults(all_marked=False)
         leave(self.rattle, "made", STEP)
         self.faults()
+
+    def test_a_link_in_the_place_of_the_receipts(self):
+        leave(self.rattle, "made", STEP)
+        folder = self.rattle / receipts.BEGUN
+        folder.rename("moved")
+        folder.symlink_to(Path("moved").resolve())
+        self.assertIn("is a link", str(receipts.read(self.rattle)[1]))
+
+    def test_a_record_whose_size_cannot_be_read_hides_no_other(self):
+        for name in (STEP, TYPING, "a/a.theorem"):
+            leave(self.rattle, "made", name, KEY)
+        (self.rattle / BIN / f"{TYPING}.record/{KEY}.tar").write_bytes(b"")
+        real = os.path.getsize
+
+        def getsize(path):
+            if f"{STEP}.record" in path:
+                raise OSError("the disk is broken")
+            return real(path)
+
+        with mock.patch.object(os.path, "getsize", side_effect=getsize):
+            self.faults("unreadable folder. OSError('the disk is broken')", f"{TYPING} has a damaged record")
 
     def test_a_folder_that_cannot_be_read_is_a_fault(self):
         """That of a configuration too. All else is still looked at."""
@@ -451,6 +480,10 @@ class Compare(Case):
 
     def test_a_report_lacks_no_field_and_hides_no_difference_if_it_does(self):
         """Without the list of its archives a report once passed that had shown two different ones."""
+        self.say(2, self.made, row("began", TYPING, OTHER))
+        self.unread("^steps-2.json: part 2 has no whole report$")  # though it says so, and nobody else has proved it
+        self.say(2, self.made, self.made)
+        self.unread("^steps-2.json: two of its steps have one id$")
         for name in receipts.FIELDS:
             for wrong in (None, {"x": 1}):
                 with self.subTest(name=name, wrong=wrong):
@@ -468,7 +501,9 @@ class Compare(Case):
             "text",
             {"id": 1},
             [*good][:-2],
+            [*good][:-1],
             [*good, 1],
+            dict(enumerate(good)),
             good._replace(id="x"),
             good._replace(what="refused"),
             good._replace(configuration="bazel-bin"),
@@ -515,7 +550,7 @@ class Compare(Case):
         """Every job makes some. Without this it could leave everything out, and say that it's whole."""
         for steps in ([], [self.taken], [row("began", TYPING, OTHER)]):
             self.say(3, *steps, small=False)
-            self.unread("^steps-3.json: it made no proof$")
+            self.unread("^steps-3.json: it made no proof")
 
 
 if __name__ == "__main__":

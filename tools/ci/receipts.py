@@ -92,9 +92,11 @@ def parse(file):
 
 def read(rattle):
     """Each step of this job, and what is wrong with its receipts."""
-    found, steps, errors = {}, [], []
+    found, steps, errors, folder = {}, [], [], rattle / BEGUN
     try:
-        for file in sorted((rattle / BEGUN).iterdir()):
+        if folder.is_symlink():
+            raise OSError(f"{folder} is a link")
+        for file in sorted(folder.iterdir()):
             if file.name.startswith("new."):  # the step was stopped before it had written it
                 continue
             try:
@@ -146,6 +148,22 @@ def faults(rattle, steps, all_marked=True):
     def unreadable(why):
         errors.append(f"unreadable folder. {why!r}")
 
+    def look(step, folder):
+        """What is wrong with the record of this step, if anything is."""
+        name = os.path.basename(folder)
+        if os.path.islink(folder):
+            return f"{step} has a link in the place of its record {name}"
+        entries = sorted(os.listdir(folder))
+        if step in began and not any(map(ENTRY.fullmatch, entries)):  # it was stopped while it packed, or before
+            return None
+        there.update((step, entry) for entry in entries)
+        whole = [os.path.join(folder, entry) for entry in entries if (step, entry) in records]
+        if len(whole) != 1 or len(entries) != 1 or os.path.islink(whole[0]) or not os.path.isfile(whole[0]):
+            return f"{step} has a record that no receipt speaks of: {name}/{', '.join(entries)}"
+        if bool(os.path.getsize(whole[0])) != entries[0].endswith(".tar"):
+            return f"{step} has a damaged record {name}/{entries[0]}"
+        return None
+
     for folder, folders, names in os.walk(rattle / "bazel-out", onerror=unreadable):
         here = os.path.relpath(folder, rattle)
         if here.count("/") < 2:  # above bazel-out/CONFIGURATION/bin
@@ -156,21 +174,11 @@ def faults(rattle, steps, all_marked=True):
         proofs = [it for it in names if PROOF.fullmatch(it)] + [it for it in folders if os.path.join(package, it) in LOGICS]
         folders[:] = [it for it in folders if it not in (*own, *proofs) and not it.endswith((".cache", ".checked", ".runfiles"))]
         for name in own:
-            step = os.path.join(here, name).rpartition(".")[0]
             try:
-                entries = sorted(os.listdir(os.path.join(folder, name)))
+                errors += filter(None, [look(os.path.join(here, name).rpartition(".")[0], os.path.join(folder, name))])
             except OSError as why:
                 unreadable(why)
-                continue
-            if step in began and not any(map(ENTRY.fullmatch, entries)):  # it was stopped while it packed, or before
-                continue
-            there |= {(step, entry) for entry in entries}
-            whole = [os.path.join(folder, name, entry) for entry in entries if (step, entry) in records]
-            if len(whole) != 1 or len(entries) != 1 or os.path.islink(whole[0]) or not os.path.isfile(whole[0]):
-                errors.append(f"{step} has a record that no receipt speaks of: {name}/{', '.join(entries)}")
-            elif bool(os.path.getsize(whole[0])) != entries[0].endswith(".tar"):
-                errors.append(f"{step} has a damaged record {name}/{entries[0]}")
-        if all_marked and (rattle / package / "BUILD.bazel").is_file():
+        if all_marked and os.path.exists(rattle / package / "BUILD.bazel"):
             paths = [os.path.join(here, it) for it in proofs if not os.path.islink(os.path.join(folder, it))]
             errors += [f"{path} has no receipt" for path in paths if path not in known]
     return errors + [f"the record {name} of {step} is gone" for step, name in sorted(records - there)]
@@ -199,6 +207,8 @@ def reports(folder, prefix):
         steps, offered = [], []
         for row in data["steps"] if isinstance(data.get("steps"), list) else ():
             try:
+                if len(row) != len(Step._fields):
+                    raise ValueError("another number of fields")
                 steps.append(checked(Step(*row)))
             except (TypeError, ValueError) as why:
                 wrong.append(f"unreadable step {str(row)[:200]}. {why!r}")
@@ -210,7 +220,9 @@ def reports(folder, prefix):
                 wrong.append(f"unreadable offer {str(row)[:200]}")
         if not any(it.what == "made" for it in steps):
             wrong.append("it made no proof")
-        if data.get("whole") is not True or data.get("errors"):
+        if len({it.id for it in steps}) != len(steps):
+            wrong.append("two of its steps have one id")
+        if data.get("whole") is not True or data.get("errors") or any(it.what == "began" for it in steps):
             wrong.append(f"part {data['part']} has no whole report")
         errors += [f"{file.name}: {why}" for why in wrong]
         found[data["part"]] = {"steps": steps, "offered": offered, "whole": not wrong, "shared": data.get("shared") is True}

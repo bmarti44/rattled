@@ -1097,7 +1097,7 @@ class Compare(Case):
         self.refused("part 4 took .* not 1")
         self.reports[3] = [row("taken", STEP, OTHER)]
         self.refused("part 3 took .* not 0")
-        self.reports[1] = [self.reports[1][0], self.reports[1][0]._replace(configuration="bazel-out/k8-fastbuild/bin")]
+        self.reports[1] = [(it := self.reports[1][0]), it._replace(id="another1", configuration="bazel-out/k8-fastbuild/bin")]
         self.reports[3] = []
         self.refused("part 4 took .* not 1")  # one part that made it twice is one maker
 
