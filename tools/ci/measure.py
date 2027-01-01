@@ -47,7 +47,7 @@ SAY_EVERY = 600  # seconds between two signs of life
 ANSWERS = 5  # seconds that dmsetup has to answer
 PART = re.compile(r"^(Stage \d+|== .+)$")
 # What a proof step says of its time, and Bazel's line before that. A log has none unless someone asked for it.
-TIMES = re.compile(r"\b(?:rattle-time|antt-time|proof-family)-v1 |\bINFO: From (?:Checking|Taking|Running) the ")
+TIMES = re.compile(r"\b(?:rattle-time|antt-time|proof-family|steps-phase)-v1 |\bINFO: From (?:Checking|Taking|Running) the ")
 PROOF = re.compile(r"\S*\brattle theorem ")  # not the sandbox that it runs in
 BOOTED = Path("/run/systemd/system")  # there if systemd runs the machine
 # A snapshot's line, after its name if several devices were asked for. It says how many sectors of 512 bytes are used in its store,

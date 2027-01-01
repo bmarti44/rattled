@@ -204,6 +204,67 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      # Trial only. A fresh checkout keeps the older compiler and all its stamped files apart.
+      - name: Exercise the proof diagnostics on Linux
+        if: ${{ !cancelled() }}
+        run: python3 -IB -m unittest discover -s tools/dev -p 'test_proof*.py'
+
+      - name: Get the control revision
+        id: control
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 51d203163d8ddfee8e1acf7bab4550d4b9fff04a
+          path: prior
+          persist-credentials: false
+
+      - name: Get the control compiler
+        id: old
+        if: ${{ !cancelled() && steps.control.outcome == 'success' }}
+        working-directory: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/get-compiler . trial
+          git clean -ffdxq -e /rattle/build/rattle
+          chmod +x rattle/build/rattle
+          sha256sum rattle/build/rattle
+
+      - name: Run the small proof steps and the unmodified large test in ABBA order
+        if: ${{ !cancelled() && steps.old.outcome == 'success' }}
+        run: |
+          for turn in 1 2 3 4; do
+            tools/ci/measure.py "probe-$turn" python3 -IB tools/ci/steps_probe.py "$turn"
+            df -h . /mnt
+          done
+          python3 -IB tools/ci/steps_probe.py compare
+
+      - name: Keep all four measurements
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: steps
+          path: |
+            steps-results/
+            probe-*.json
+            times-*.log.gz
+            costs-probe-*.json.gz
+
+      - name: Get a clean copy for the independent kernel checks
+        id: clean_copy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: verify
+          persist-credentials: false
+
+      - name: Ask both kernels about the same small program
+        if: ${{ !cancelled() && steps.clean_copy.outcome == 'success' }}
+        run: |
+          mkdir -p verify/rattle/build
+          cp rattle/build/rattle verify/rattle/build/
+          tools/ci/measure.py independent bash -c 'cd verify/rattle && ./verdict.sh //tests/language/local_items:local_items'
+
   compiler:
     if: ${{ !inputs.targets }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}

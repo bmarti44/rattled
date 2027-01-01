@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: phase clocks for this trial only.
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
 // A process can hold what its checks load. Timings are optional diagnostics. Index the reports used to collect answers.
@@ -176,7 +177,10 @@ fn run(
     threads: usize,
     stack: StackBudget,
 ) -> Result<Accepted, Vec<Error>> {
-    Run::new(project, cache, threads, stack)?.to_the_end(|_| {})
+    let mut phase = phase_clock();
+    let run = Run::new(project, cache, threads, stack)?;
+    phase("facade.prepare");
+    run.to_the_end(|_| {})
 }
 
 /// Why an attempt isn't the last one.
@@ -277,13 +281,22 @@ impl Run {
     /// Each attempt is shown to `look`.
     fn to_the_end(mut self, mut look: impl FnMut(&mut Attempt)) -> Result<Accepted, Vec<Error>> {
         loop {
-            let ended = self.begin().and_then(|begun| self.end(begun));
+            let mut phase = phase_clock();
+            let begun = self.begin();
+            phase("facade.begin");
+            let ended = begun.and_then(|begun| self.end(begun));
+            phase("facade.check");
             self.intact()?;
+            phase("facade.join");
             let mut attempt = ended?;
             look(&mut attempt);
             match self.after(&attempt) {
                 Some(after) => self.prepare(after, attempt)?,
-                None => return finish(self, attempt),
+                None => {
+                    let result = finish(self, attempt);
+                    phase("facade.finish");
+                    return result;
+                }
             }
         }
     }
@@ -885,5 +898,21 @@ fn layout(project: &Project) -> antt::Project {
         axioms: project.axioms.keys().map(RestedOn::whole_name).collect(),
         mounts,
         unread: Vec::new(),
+    }
+}
+
+fn phase_clock() -> impl FnMut(&'static str) {
+    use std::io::Write as _;
+    use std::time::Instant;
+    let mut last = std::env::var_os("RATTLED_PROOF_TIMES")
+        .is_some_and(|v| v == "1")
+        .then(Instant::now);
+    move |phase| {
+        if let Some(start) = &mut last {
+            let elapsed = start.elapsed().as_micros();
+            let pid = std::process::id();
+            let _ = writeln!(std::io::stderr(), "steps-phase-v1 {pid} {phase} {elapsed}");
+            *start = Instant::now();
+        }
     }
 }

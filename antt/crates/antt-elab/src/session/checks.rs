@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: phase clocks for this trial only.
 // Changed by the Rattled project: a host can ask for plain names of variables, and have a check load before it knows its job.
 
 //! The calls that check a file, a library, a project or a list of modules.
@@ -1640,6 +1641,7 @@ async fn check_modules_once(
     given_up: Option<GivenUp>,
 ) -> Result<Result<LibraryChecked, GivenUp>, SessionRefused> {
     let (first_attempt, passed_over) = given_up.unzip();
+    let mut phase = phase_clock();
     if let Road::Named(_, told) = road {
         told.for_the_editor.take();
         told.listed.take();
@@ -1697,6 +1699,7 @@ async fn check_modules_once(
         }
     };
     table.prim = Some(prim);
+    phase("session.prelude");
     table.keeps_loaded_signatures = opts.carry.is_some();
     let builtins = Builtins {
         prim: std::sync::Arc::clone(&prim_exports),
@@ -1761,6 +1764,7 @@ async fn check_modules_once(
         );
         (graph, loaded, asked)
     };
+    phase("session.lower");
     let (mut graph, mut loaded, mut asked) = load(true);
     if graph.a_cycle_beside_roots_that_waited().is_some() {
         // (first, since it takes its hook off the plug-ins as it goes)
@@ -1819,6 +1823,7 @@ async fn check_modules_once(
         more.may.set(first_attempt.is_none());
         (more.built_in).replace(marked_as_built_in(prim_signatures.clone(), opts.natives));
     }
+    phase("session.graph");
     let Elaborated {
         globals,
         mut table,
@@ -1845,6 +1850,7 @@ async fn check_modules_once(
     )
     .await;
     // (nothing below goes by what the check began with, if it got its job later)
+    phase("session.elaborate");
     let (roots, opts, road, preloaded) = match road {
         Road::Parked(parked) if let Some((roots, opts, loaded)) = parked.job() => {
             (roots, opts.clone(), Road::Alone, loaded)
@@ -1957,6 +1963,7 @@ async fn check_modules_once(
     // (no more than the process's memory limits leave room for, and at most 15: more gain little here)
     let helpers = || antt_text::Pool::new(road.helpers(&opts)).helpers().min(15);
     let mut globals = globals;
+    phase("session.close");
     let carried = opts.carry.as_ref().map(|own| {
         // (a part states which `mod` lines above its module are not `pub`; a line that was skipped for want of stack is read now)
         for m in &graph.mods {
@@ -1991,6 +1998,7 @@ async fn check_modules_once(
         (opts.cache.iter()).for_each(|cache| _ = below::remove_the_parts(&cache.dir));
     })?;
     // (Nothing reads these now, and the `imports` below need the room. Threads are worth starting only for a large graph.)
+    phase("session.carry");
     let done = std::mem::take(&mut graph.done);
     side_by_side(if done.len() < 4096 { 0 } else { helpers() }, done, drop);
     graph.nodes = Default::default();
@@ -3088,5 +3096,21 @@ mod a_root_whose_visit_fails {
             assert!(!accepts(), "{inner}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+fn phase_clock() -> impl FnMut(&'static str) {
+    use std::io::Write as _;
+    use std::time::Instant;
+    let mut last = std::env::var_os("RATTLED_PROOF_TIMES")
+        .is_some_and(|v| v == "1")
+        .then(Instant::now);
+    move |phase| {
+        if let Some(start) = &mut last {
+            let elapsed = start.elapsed().as_micros();
+            let pid = std::process::id();
+            let _ = writeln!(std::io::stderr(), "steps-phase-v1 {pid} {phase} {elapsed}");
+            *start = Instant::now();
+        }
     }
 }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: phase clocks for this trial only.
 // Changed by the Rattled project: find the header's text with a bounded search for its zero.
 
 //! What a check exports: its exported libraries, without opaque bodies, and what they mention of the
@@ -92,7 +93,9 @@ pub(crate) fn encode_interface(
     (floors, homes): (&Floors, &str),
     records: impl Fn(&[u8]) -> Vec<u8>,
 ) -> Vec<u8> {
+    let mut phase = phase_clock();
     let mut head = (floors.encode() + homes + "\0").into_bytes();
+    phase("output.levels");
     head.extend((parts.len() as u64).to_le_bytes());
     for (module, part) in &parts {
         head.extend((module.len() as u64).to_le_bytes());
@@ -107,6 +110,7 @@ pub(crate) fn encode_interface(
     let mut all = vec![0; start + length + HASH_LENGTH];
     let (body, last) = all[start..].split_at_mut(length);
     move_parts(parts, body);
+    phase("output.move");
 
     let mut hashes = vec![[0; HASH_LENGTH]; length.div_ceil(SHARE)];
     let wanted = sums.chunks_mut(SHARE / BLOCK).zip(&mut hashes);
@@ -117,6 +121,7 @@ pub(crate) fn encode_interface(
         *hash = Sha256::digest(share).0;
     });
     head.extend(sums.as_flattened());
+    phase("output.hash");
 
     let mut hash = Sha256::new();
     hash.bytes(&head);
@@ -127,6 +132,7 @@ pub(crate) fn encode_interface(
     let sum = in_hexadecimal(checksum(&[head_length.as_bytes(), &head, &hash]));
     let before = [records(&hash), sum.into(), head_length.into(), head];
     all.splice(..start, before.concat());
+    phase("output.header");
     all
 }
 
@@ -215,6 +221,7 @@ impl Head {
         let (sum, head_length) = numbers.split_at(NUMBER_LENGTH);
         let length = usize::from_str_radix(str::from_utf8(head_length).ok()?, 16).ok()?;
         let body = numbers.len().checked_add(length).filter(|it| *it <= end)?..end;
+        let mut phase = phase_clock();
         let mut head = vec![0; length];
         bytes.read(&mut head, numbers.len()).ok()?;
         let found = in_hexadecimal(checksum(&[head_length, &head, &hash]));
@@ -225,7 +232,11 @@ impl Head {
         let text = CStr::from_bytes_until_nul(&head).ok()?.to_str().ok()?;
         let mut rest = &head[text.len() + 1..];
         let (floors, homes) = text.split_at(text.find(homes::START).unwrap_or(text.len()));
-        let (floors, homes) = (Floors::decode(floors)?, Homes::decode(homes)?);
+        phase("input.header");
+        let floors = Floors::decode(floors)?;
+        phase("input.levels");
+        let homes = Homes::decode(homes)?;
+        phase("input.homes");
         let (mut places, mut at) = (BTreeMap::new(), 0usize);
         for _ in 0..take_number(&mut rest)? {
             let length = take_number(&mut rest)?;
@@ -243,6 +254,7 @@ impl Head {
             sums,
             hash,
         };
+        phase("input.parts");
         fits.then_some((head, floors, homes))
     }
 
@@ -305,7 +317,9 @@ impl Interface {
     pub(crate) fn look_for_damage(self: &Arc<Self>) -> Option<JoinHandle<()>> {
         let go_through = |it: Arc<Interface>| {
             let (mut all, mut share) = (it.reader(0..it.head.body.len()), vec![0; SHARE]);
+            let mut phase = phase_clock();
             while let Ok(1..) = all.read(&mut share) {}
+            phase("input.sweep");
         };
         let shared = self.clone();
         let thread = Builder::new().spawn(move || go_through(shared));
@@ -421,5 +435,21 @@ impl Archive for Interface {
 
     fn has_rests(&self) -> bool {
         false
+    }
+}
+
+fn phase_clock() -> impl FnMut(&'static str) {
+    use std::io::Write as _;
+    use std::time::Instant;
+    let mut last = std::env::var_os("RATTLED_PROOF_TIMES")
+        .is_some_and(|v| v == "1")
+        .then(Instant::now);
+    move |phase| {
+        if let Some(start) = &mut last {
+            let elapsed = start.elapsed().as_micros();
+            let pid = std::process::id();
+            let _ = writeln!(std::io::stderr(), "steps-phase-v1 {pid} {phase} {elapsed}");
+            *start = Instant::now();
+        }
     }
 }
