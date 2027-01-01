@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: the gate can run the fixture's workers on separate machines.
+// Group the snapshots in one pass and borrow the previous run in an edit chain.
 
 //! The incremental-checking oracle (cached versus fresh): whatever `antt check` reuses from its
 //! cache after an EDIT — today a whole module's checked artifact (docs/packaging.md §4.3a), later
@@ -583,39 +584,17 @@ fn told_of_holes(m: &ModuleReport) -> Vec<String> {
 /// Every kernel item of a session — "def"/"data"/"record" and stable name — with the kernel's
 /// hashes of it (a definition's interface and body hash, a declaration's hash). The kernel keeps
 /// the three name spaces disjoint; the kind is in the key regardless.
-fn session_items(g: &antt_terms::Globals) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    for d in g.defs().iter().flatten() {
-        let id = g.lookup(&d.name).expect("held");
-        let iface = g.iface_hash(id).expect("held");
-        out.insert(format!("def {}", d.name), format!("{iface:?}"));
-        // (a body that was left in its file is like an item that was)
-        if d.body != antt_terms::globals::DefBody::Withheld {
-            let body = g.body_hash(id).expect("held");
-            out.insert(format!("body {}", d.name), format!("{body:?}"));
-        }
-    }
-    for x in g.datas().iter().flatten() {
-        let hash = g.data_hash(x.id).expect("held");
-        out.insert(format!("data {}", x.sorts[0].name), format!("{hash:?}"));
-    }
-    for r in g.records().iter().flatten() {
-        let hash = g.record_hash(r.id).expect("held");
-        out.insert(format!("record {}", r.name), format!("{hash:?}"));
-    }
-    out
-}
-
-/// Split a session's items among its modules: an item belongs to the module with the longest
+/// Split the items among its modules: an item belongs to the module with the longest
 /// name that prefixes its own ("M.x" to M; "M.N.y" to M.N if that is a module, else to M; but a
 /// helper of a definition N of M, "M.N.@where.y" or "M.N.@1", to M). Items of no module (the
 /// prelude's) go under "".
 fn items_by_module(
-    all: BTreeMap<String, String>,
+    g: &antt_terms::Globals,
+    table: &antt_elab::elab::Table,
     modules: &[&str],
 ) -> BTreeMap<String, BTreeMap<String, String>> {
     let mut out: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    for (key, hashes) in all {
+    let mut put = |key: String, hashes: String| {
         let name = key.split_once(' ').map_or(key.as_str(), |(_, n)| n);
         let owner = antt_text::show::may_be_its_module(name)
             .find(|m| modules.contains(m))
@@ -623,6 +602,28 @@ fn items_by_module(
         out.entry(owner.to_string())
             .or_default()
             .insert(key, hashes);
+    };
+    for d in g.defs().iter().flatten() {
+        let id = g.lookup(&d.name).expect("held");
+        let iface = g.iface_hash(id).expect("held");
+        put(format!("def {}", d.name), iface.to_hex());
+        // (a body that was left in its file is like an item that was)
+        if d.body != antt_terms::globals::DefBody::Withheld {
+            let body = g.body_hash(id).expect("held");
+            put(format!("body {}", d.name), body.to_hex());
+        }
+    }
+    for x in g.datas().iter().flatten() {
+        let hash = g.data_hash(x.id).expect("held");
+        put(format!("data {}", x.sorts[0].name), hash.to_hex());
+    }
+    for r in g.records().iter().flatten() {
+        let hash = g.record_hash(r.id).expect("held");
+        put(format!("record {}", r.name), hash.to_hex());
+    }
+    // Keep the table rows last, as when extending the single map of all the items.
+    for (key, hashes) in table.left_behind(g) {
+        put(key, hashes);
     }
     out
 }
@@ -649,9 +650,7 @@ fn add_session(
         .map(|m| m.name.as_str())
         .collect();
     // (Beside the kernel's items: what the check left in the elaborator's table. A later group asks that table, so every road must leave the same.)
-    let mut all = session_items(globals);
-    all.extend(table.left_behind(globals));
-    let mut items = items_by_module(all, &names);
+    let mut items = items_by_module(globals, table, &names);
     for (place, m) in modules.iter().enumerate() {
         let key = format!("{session}:{}", m.name);
         let snapped = ModSnap {
@@ -3678,6 +3677,10 @@ fn item_diffs(
     other: &str,
 ) -> Vec<String> {
     let mut out = Vec::new();
+    // On equal maps one ordered comparison answers both directions.
+    if a == b {
+        return out;
+    }
     for (k, v) in a {
         match b.get(k) {
             None => out.push(format!("{k}: fresh only")),
@@ -4035,7 +4038,7 @@ struct Bench {
     /// `cache0` as a run with `session_wanted` false leaves it: with a record of what was judged
     cache_with_record: PathBuf,
     reference: RunSnap,
-    serial: usize,
+    serial: std::cell::Cell<usize>,
     rows: Vec<Row>,
     failures: Vec<String>,
     /// the edit that [`Bench::pick_edit`] gives out in place of drawing one, and the test that set it
@@ -4093,7 +4096,7 @@ impl Bench {
             cache0,
             cache_with_record: PathBuf::new(),
             reference,
-            serial: 0,
+            serial: std::cell::Cell::new(0),
             rows: Vec::new(),
             failures: Vec::new(),
             forced: None,
@@ -4193,9 +4196,10 @@ impl Bench {
         b
     }
 
-    fn dir(&mut self, label: &str) -> PathBuf {
-        self.serial += 1;
-        let d = self.ws.scratch.join(format!("{label}-{}", self.serial));
+    fn dir(&self, label: &str) -> PathBuf {
+        let serial = self.serial.get() + 1;
+        self.serial.set(serial);
+        let d = self.ws.scratch.join(format!("{label}-{serial}"));
         std::fs::create_dir_all(&d).unwrap_or_else(|e| panic!("{}: {e}", d.display()));
         d
     }
@@ -4298,8 +4302,8 @@ impl Bench {
         let flag_cache = self.dir("flag");
         // the reference for "changed" (fresh before the edit) and the cache the warm run starts
         // from, as snapshots; both move along a chain
-        let mut before = self.reference.clone();
-        let mut start = entries_by_name(&self.reference);
+        let cache0_entries = entries_by_name(&self.reference);
+        let mut after_warm = None;
         let mut edits: Vec<String> = Vec::new();
         let mut c = Cmp::default();
         let (mut nchanged, mut elaborated, mut unopened, mut file_checks) = (0, 0, 0, 0);
@@ -4372,12 +4376,13 @@ impl Bench {
             copy_dir(&state, &unasked_cache);
             let unasked = self.ws.run_dir_unasked(&unasked_cache);
             let _ = std::fs::remove_dir_all(&unasked_cache);
+            let before = fresh_last.as_ref().unwrap_or(&self.reference);
+            let start = after_warm.as_ref().unwrap_or(&cache0_entries);
             let tag = format!("{step}{UNASKED}");
             c.absorb(compare(&tag, &fresh, &unasked, false));
-            let (_, _, f) = reuse_check(&tag, &before, &fresh, &unasked, false);
+            let (_, _, f) = reuse_check(&tag, before, &fresh, &unasked, false);
             c.messages.extend(f);
-            c.messages
-                .extend(load_floor(&tag, &start, &fresh, &unasked));
+            c.messages.extend(load_floor(&tag, start, &fresh, &unasked));
             unopened = unasked.values().filter(|m| m.unopened).count();
             // (v) above. (After a chain's first edit alone: who imports whom was learned from the tree as it was copied.)
             if i == 0 {
@@ -4468,7 +4473,7 @@ impl Bench {
                     .map(|(key, f)| (key.clone(), f.clone()))
                     .collect();
                 c.absorb(compare(&tag, &of_those, &asked, false));
-                let (_, _, f) = reuse_check(&tag, &before, &of_those, &asked, false);
+                let (_, _, f) = reuse_check(&tag, before, &of_those, &asked, false);
                 c.messages.extend(f);
             }
             // (vi) the record. (Its cache sees every edit of a chain.)
@@ -4482,9 +4487,9 @@ impl Bench {
                     c.absorb(compare(&tag, &fresh, &with, false));
                     // (the two rules on reuse speak of the first run after an edit: the next finds what that one wrote)
                     if round == 1 {
-                        let (_, _, f) = reuse_check(&tag, &before, &fresh, &with, false);
+                        let (_, _, f) = reuse_check(&tag, before, &fresh, &with, false);
                         c.messages.extend(f);
-                        c.messages.extend(load_floor(&tag, &start, &fresh, &with));
+                        c.messages.extend(load_floor(&tag, start, &fresh, &with));
                     }
                     // (a run without the record keeps a module where a stale file's path put it, and a run from nothing does not)
                     if !same_places(&tag, &fresh, &with).is_empty() {
@@ -4583,15 +4588,14 @@ impl Bench {
             }
             let warm = self.ws.run_dir(Some(&state));
             c.absorb(compare(&step, &fresh, &warm, false));
-            let (ch, el, f) = reuse_check(&step, &before, &fresh, &warm, false);
+            let (ch, el, f) = reuse_check(&step, before, &fresh, &warm, false);
             c.messages.extend(f);
-            c.messages.extend(load_floor(&step, &start, &fresh, &warm));
+            c.messages.extend(load_floor(&step, start, &fresh, &warm));
             (nchanged, elaborated) = (ch, el);
             if last {
                 // the single-file path: the edited file, a module importing it, a module
                 // importing that — each fresh (imports into an empty cache) against warm (imports
                 // from a copy of the pre-scenario cache)
-                let cache0_entries = entries_by_name(&self.reference);
                 file_checks = targets.len();
                 for (t, file_before) in &targets {
                     let cf = self.dir("file-fresh");
@@ -4613,8 +4617,7 @@ impl Bench {
                     let _ = std::fs::remove_dir_all(&cf);
                 }
             } else {
-                before = fresh.clone();
-                start = entries_by_name(&warm);
+                after_warm = Some(entries_by_name(&warm));
             }
             let _ = std::fs::remove_dir_all(&fresh_cache);
             fresh_last = Some(fresh);
