@@ -97,7 +97,7 @@ def make():
 
 def from_part():
     """Part 4 can give more from the same build. Leave room for the ZIP directory and manifest."""
-    wanted = shares.LAYERS | common()
+    wanted = shares.LAYERS | common() | shares.EARLY_LOGIC
     size = sum(
         (shares.RATTLE / it.configuration / f"{it.step}.record" / f"{it.key}.tar").stat().st_size
         for it in shares.own_steps()
@@ -110,7 +110,8 @@ def pack(*, include_common=False):
     # Only part 4 supplies more. No additional builds or downloads, and the final comparison
     # of the compiler job's list still requires exactly the original eight steps.
     extra = common() if include_common else set()
-    given = shares.pack("The maker of the early steps", shares.LAYERS | extra, FOLDER)
+    logic = shares.EARLY_LOGIC if include_common else set()
+    given = shares.pack("The maker of the early steps", shares.LAYERS | extra, FOLDER, logic=logic)
     if shares.LAYERS - given.keys():
         raise ValueError("missing early steps")
     library.output("fresh", json.dumps(given, separators=(",", ":")))
@@ -137,7 +138,7 @@ def take(part, source):
                     raise ValueError("unexpected archive for this compiler and run")
                 item = artifact
             else:
-                wanted = shares.LAYERS | common(part)
+                wanted = shares.LAYERS | common(part) | shares.EARLY_LOGIC
             target_proofs.download(item, path, seconds=60)
             count = shares.unpack(path, wanted, set(), folder)
         except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:

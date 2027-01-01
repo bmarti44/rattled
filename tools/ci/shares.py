@@ -19,7 +19,9 @@ the same contracts, since a part first checks those of every crate below its sha
 which covers the compiler, the command, the environment and every input. A part never takes a step of its own share, and is red
 if it can't make one.
 
-The base logic and the remaining contracts through std can arrive before the share (layers.py). For all other steps
+The base logic and the remaining contracts through std can arrive before the share (layers.py). A part supplying a
+later run may also have low compiler contracts and checked logic. The backend and compiler logic can travel with the
+pair already making them, if the rules give them keys. Only a theorem can cause a wait. For all other steps
 outside the table, each part works without a key, which would take reading every input once more. Most of it
 several parts make. All parts have the same commit, compiler and options, so a file has to be the same in each of them. The last
 job is red if it differs between two parts.
@@ -65,6 +67,14 @@ HANDING = "Hand them to the other parts"  # the step of tests.yml after which a 
 GIVEN, TAKEN = "build/given-steps", "build/run-steps"
 KINDS = ("contracts", "typing", "theorem")
 LOGIC = "bazel/checked_logic.logic"
+EARLY_LOGIC = {"bazel/checked_linux_logic.logic", "compiler/front_logic.logic"}
+# In 53146121848, all five late readers of backend_logic and all four of logic already
+# took steps from the corresponding pair. Use a label in the share so the pair can move.
+WITH_LOGIC = {
+    "//compiler/backend/codegen/baseline:x64_backend": "compiler/backend_logic.logic",
+    "//compiler/backend/codegen/optimizing:o3": "compiler/logic.logic",
+}
+LOGICS = {LOGIC, *EARLY_LOGIC, *WITH_LOGIC.values()}
 EXTRA = {LOGIC, *(f"library/{name}/{name}.contracts" for name in ("os", "access", "global"))}
 LAYERS = EXTRA | {f"library/{name}/{name}.contracts" for name in ("core", "heap", "alloc", "std")}
 # These run tests that read the library's .oantt files, which no step hands over. So they take nothing and prove the library
@@ -198,14 +208,17 @@ def own_steps():
 
 
 def give(part, parts):
-    """Pack what this part was to prove. What it made besides is no other part's concern."""
-    pack(f"Part {part}", {f"{steps_of(label)}.{kind}" for label in mine(part, parts) for kind in KINDS})
+    """Pack this share, including the logic its pair made when the build supplied a key."""
+    labels = mine(part, parts)
+    wanted = {f"{steps_of(label)}.{kind}" for label in labels for kind in KINDS}
+    pack(f"Part {part}", wanted, logic={WITH_LOGIC[label] for label in labels if label in WITH_LOGIC})
 
 
-def pack(who, wanted, folder=GIVEN):
+def pack(who, wanted, folder=GIVEN, *, logic=()):
     where = RATTLE / folder
     where.mkdir()
     given, found = {}, own_steps()
+    wanted = wanted | {it.step for it in found if it.step in logic and it.key}
     for step in sorted({it.step for it in found if it.what == "began" and it.step in wanted}):
         earlier.tell(f"{who} doesn't give {step}, which didn't end.")
         wanted = wanted - {step}
@@ -237,7 +250,7 @@ def listed(text):
         raise ValueError("expected steps by name")
     for step, item in given.items():
         if not (
-            (step == LOGIC or STEP.fullmatch(step))
+            (step in LOGICS or STEP.fullmatch(step))
             and isinstance(item, list)
             and len(item) == 3
             and all(isinstance(it, str) and HASH.fullmatch(it) for it in item[:2])
@@ -423,7 +436,8 @@ def collect(labels, makers, folder, until):
                 if item["workflow_run"]["id"] != run or not library.usable(item, "", MOST_BYTES):
                     raise ValueError("not an artifact of this run, or one of an unexpected size")
                 target_proofs.download(item, path, seconds)
-                unpack(path, {f"{steps_of(label)}.{kind}" for label in wanted for kind in KINDS}, there, folder, present)
+                steps = {f"{steps_of(label)}.{kind}" for label in wanted for kind in KINDS}
+                unpack(path, steps | set(WITH_LOGIC.values()), there, folder, present)
                 tried[other] = TRIES
             except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:
                 earlier.tell(f"Could not take the steps of part {other}. {why}")
@@ -465,7 +479,7 @@ def looked_at(name):
     except (OSError, ValueError, LookupError, TypeError) as why:
         errors.append(f"nothing says what its share was. {why!r}")
     return steps, errors + [
-        f"unexpected step {it.step}" for it in steps if it.key and it.step != LOGIC and not STEP.fullmatch(it.step)
+        f"unexpected step {it.step}" for it in steps if it.key and it.step not in LOGICS and not STEP.fullmatch(it.step)
     ]
 
 
@@ -500,7 +514,7 @@ def compare(folder):
         for it in data["steps"]:
             if it.what == "made" and it.early:
                 makers.setdefault((it.step, it.key), set()).add(part)
-    known = EXTRA | {f"{steps_of(label)}.{kind}" for label in costs() for kind in KINDS}
+    known = EXTRA | LOGICS | {f"{steps_of(label)}.{kind}" for label in costs() for kind in KINDS}
     for step, (key, _, _) in offered.items():
         if len(makers.get((step, key), ())) < 2:
             errors.append(f"two parts must also make {step} from the compiler job before their tests")

@@ -98,7 +98,8 @@ class Layers(unittest.TestCase):
         low = layers.common()
         self.assertEqual(len(low), len(layers.COMMON))
         self.assertFalse(low & shares.LAYERS)
-        self.made([*STEPS, *low, "compiler/types/types.typing"])
+        self.made([*STEPS, *low, *shares.EARLY_LOGIC, "compiler/types/types.typing"])
+        low |= shares.EARLY_LOGIC
         layers.from_part()
         self.assertEqual(set(json.loads(self.outputs()["fresh"])), low | shares.LAYERS)
         archive = self.archive()
@@ -210,8 +211,8 @@ class Layers(unittest.TestCase):
 
     def test_logic_and_unlisted_contracts_still_need_two_early_makers_with_the_same_key(self):
         Path("results-1-of-3.json").touch()
-        plain = row("made", "compiler/front_logic.logic")
-        for step in (LOGIC, "library/access/access.contracts"):
+        plain = row("made", "library/os/os.typing")
+        for step in (*shares.LOGICS, "library/access/access.contracts", "compiler/backend/refinement/linux/linux.typing"):
             made = row("made", step, KEY, early=True)
             say("steps-1.json", 1, plain, made)
             say("steps-2.json", 2, plain, made)
@@ -220,6 +221,32 @@ class Layers(unittest.TestCase):
             say("steps-2.json", 2, plain, made._replace(early=False))
             with self.assertRaisesRegex(ValueError, "two parts have to make"):
                 shares.compare(".")
+            say("steps-2.json", 2, plain, made._replace(key=sha(b"other inputs")))
+            with self.assertRaisesRegex(ValueError, "two parts have to make"):
+                shares.compare(".")
+
+    def test_only_the_designated_pair_offers_a_keyed_logic(self):
+        self.made(shares.WITH_LOGIC.values())
+        plan = shares.plan(shares.table(), 17)
+        for label, logic in shares.WITH_LOGIC.items():
+            makers = [part for part, labels in plan.items() if label in labels]
+            self.assertEqual(len(makers), 2)
+            for part in makers:
+                shares.give(str(part), "17")
+                folder = self.root / shares.GIVEN
+                self.assertEqual(shares.listed((folder / "given.json").read_text()).keys(), {logic})
+                shutil.rmtree(folder)
+        for name in ("compiler/other.logic", "../compiler/logic.logic"):
+            with self.assertRaisesRegex(ValueError, "invalid entry"):
+                shares.listed(json.dumps({name: [KEY, KEY, 5]}))
+
+    def test_without_a_logic_key_the_pair_only_sends_its_crates(self):
+        for logic in shares.WITH_LOGIC.values():
+            leave(self.root, "made", logic)
+        self.made(["compiler/backend/refinement/linux/linux.contracts"])
+        shares.give("5", "17")
+        given = shares.listed((self.root / shares.GIVEN / "given.json").read_text())
+        self.assertEqual(given.keys(), {"compiler/backend/refinement/linux/linux.contracts"})
 
     def test_only_first_attempt_sharing_builds_or_takes_anything(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()

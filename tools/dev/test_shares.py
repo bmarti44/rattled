@@ -337,6 +337,15 @@ class Take(Case):
         self.assertEqual(self.take(), [f"{STEP}/{KEY}.tar"])
         shares.time.sleep.assert_not_called()  # all has arrived, so there is nothing to wait for
 
+    def test_a_logic_needs_no_additional_download_or_wait(self):
+        logic = "compiler/backend_logic.logic"
+        paths = [f"{name}/{KEY}.tar" for name in (STEP, logic)]
+        self.zip({name: [KEY, sha(b"proof"), 5] for name in (STEP, logic)}, dict.fromkeys(paths, b"proof"))
+        with mock.patch.object(shares, "WITH_LOGIC", {CRATE: logic}):
+            self.assertEqual(self.take(), sorted(paths))
+        self.assertEqual(self.downloads, 1)
+        shares.time.sleep.assert_not_called()
+
     def test_nothing_is_put_beside_a_step_that_this_part_made(self):
         self.zip()
         self.record()
