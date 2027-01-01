@@ -534,6 +534,22 @@ With an instrumented compiler on Apple Silicon, we ran the full set of `simplify
 
 The checked bodies of all 87 answers matched. All 5,907 theorem signatures and their step counts agreed. Replacing the proof of `ssa-build-propose-requires` with the record of facts alone produced one type error there. The checker left that answer unadmitted. These were `theorem --trial` runs, which stop before writing a final theorem. AnTT warned that some workers had to wait for memory in both runs. It reported 595 MiB left in the first run and 795 MiB in the second when it issued the warning. Use the steps to assess the work saved and measure CI separately.
 
+### How much does a theorem step save without module files?
+
+AnTT can write a file of every module that it checked, for a later check to go on from. No step of a build reads those of a theorem. So in a full run on a branch, [most of the compiler's theorem steps](WORKING.md#fast) leave them out. We measured this [on GitHub's machines with four CPUs](https://github.com/bmarti44/rattled/actions/runs/53122016820), one machine for each crate. Each step ran twice with the files and twice without, and these are the means:
+
+| | `simplify` | `resolve` | `proof_terms` |
+|---|---:|---:|---:|
+| The whole step, with files | 330.0 s | 242.4 s | 607.9 s |
+| Without files | 302.0 s | 221.6 s | 563.4 s |
+| Change | -8% | -9% | -7% |
+| Processor time | 1,200 s → 1,100 s | 901 s → 820 s | 2,195 s → 2,036 s |
+| Highest use of memory | -338 MiB | -337 MiB | -484 MiB |
+
+Two equal runs differed by at most 8.5 s by the clock. Their highest use of memory differed by up to 306 MiB in `simplify`, so the third of a gigabyte there is uncertain, but by no more than 118 MiB in the other two. The theorem was the same in all runs, byte for byte, and so were the counts of declarations, steps and kernel steps of every group of declarations. In `simplify` and `resolve` this saves more than [an earlier profile](https://github.com/bmarti44/rattled/actions/runs/52981936955) had led us to expect, 8.3% and 9.0% of the processor time rather than 6.8% and 7.7%. Time in the kernel of Linux explains 7 s and 4 s of that. About 11 s of processor time in `simplify` and 7 s in `resolve` remain that we can't explain. They are time in the program itself, outside what AnTT counts as elaborating or as its kernel.
+
+The same run measured two small changes to AnTT's elaborator, together. It now looks for a generated name from the last one back, and it no longer copies a group of declarations that the compiler gives away. They took 13.6 s of processor time off `resolve` (1.5%) and 37.2 s off `proof_terms` (1.7%). For `simplify` the run shows nothing, because its first step was disturbed. The two compilers are separate builds, so a part of this may come from where their code lies in memory.
+
 ### Where did the time go in `proof_terms`?
 
 On the same Mac we ran all the [proofs of `proof_terms`](https://github.com/bmarti44/rattled/tree/cccbba4b3e6e88d145f5d011c28282d1bad9674b/rattle/compiler/proving/proof-terms/proofs) with three workers and an empty cache. The trial took 842.74 s elapsed and 2,156.12 s of processor time. AnTT checked 250,247 declarations and reused none. It reported 838 MiB left when it warned that some workers had to wait for memory.
