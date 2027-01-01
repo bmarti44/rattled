@@ -91,4 +91,5 @@ fn main() {
     std::thread::sleep(Duration::from_millis(100));
     assert!(one.copy().is_err());
     assert!(Sleepers::new(&[own_thread()]).is_err());
+    println!("copies: ok");
 }

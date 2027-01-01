@@ -12,7 +12,7 @@ sixteen at a time, took nine and a half.
 
     par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE...
                                                                          build the programs, write what to run to LIST
-    par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE]
+    par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE [--attest SHA256]] [--times FILE]
                                                                          run them, at most --pool at a time
     par_tests.py needs LIST --share K/N [--ignored FILE]                 names the programs that a machine needs to run that share
     par_tests.py account N FILE...                                       say whether the N shares ran everything once
@@ -62,6 +62,8 @@ If a test runs another such program, that one has to come to its end too.
 programs run each test once. Each start goes to the share with the least to do until then (starts.py beside this tool). With
 --account the run also writes what it was given into FILE. `account` takes the files of all shares and fails unless each program
 and each test of those in pieces was given to just one. It is told how many shares there have to be: the files could all be wrong.
+With --attest SHA256 the account includes the actual completions from the programs with this digest. histories.py checks those
+against the independent list from the builder.
 
 --times adds lines to FILE, as times.py beside this tool describes them: how long each crate took to compile, each program to
 run and each single test. Without it nothing is measured. A program with 'harness = false' tells of its parts only if it runs in pieces.
@@ -85,6 +87,7 @@ import tempfile
 import time
 
 sys.dont_write_bytecode = True  # nothing is written into the tree that holds this tool
+import histories  # noqa: E402
 import starts  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -342,6 +345,12 @@ def other_tests(asked, ran):
 def run_one(p, times=None):
     env = dict(os.environ, CARGO_MANIFEST_DIR=p["folder"])
     command, log, ran = [p["program"], *p.get("arguments", [])], None, []
+    records = None
+    if "id" in p and set(p.get("tests", ())) & histories.PIECES:
+        if len(p["tests"]) != 1:
+            raise ValueError("each history test must have its own start")
+        records = tempfile.NamedTemporaryFile(prefix="par-histories-")
+        env["ANTT_HISTORY_LOG"] = records.name
     if p.get("tests") or p.get("harness"):
         # (what a test's threads and children print can stand in the middle of the program's own lines, but not in this file)
         log = tempfile.NamedTemporaryFile(prefix="par-tests-")
@@ -368,6 +377,9 @@ def run_one(p, times=None):
     took = time.monotonic() - start
     note(times, "program", round(took, 2), round(used.ru_utime + used.ru_stime, 2), p["name"])
     status = child.returncode
+    if records:
+        with records:
+            p["records"] = [json.loads(line) for line in records]
     if log:
         ran = told_of(log.name)
         log.close()
@@ -383,6 +395,14 @@ def run_one(p, times=None):
         elif p.get("harness") and status == 0:
             wrong = cut_short(said, ran)
         said, status = said + wrong, 1 if wrong else status
+    if "id" in p and status in (0, 101):
+        # (what its harness said at its end is compared above and in second_run)
+        if log:
+            p["ran"] = [name for _, name, _ in ran]
+        elif re.fullmatch(histories.BARE[p["name"]], said.rstrip().split("\n")[-1]):
+            p["ran"] = [p["name"]]
+        else:
+            said, status = said + "missing final line of program\n", 1
     return p, status, said, took, ran
 
 
@@ -569,8 +589,8 @@ def list_of(path):
 
 
 def share_of(words):
-    share = re.fullmatch(r"([1-9])/([1-9])", words)
-    return (int(share[1]), int(share[2])) if share and share[1] <= share[2] else None
+    share = re.fullmatch(r"([1-9][0-9]?)/([1-9][0-9]?)", words)
+    return (int(share[1]), int(share[2])) if share and int(share[1]) <= int(share[2]) else None
 
 
 def needs(argv):
@@ -612,13 +632,13 @@ def add_up(parts, *files):
 
 
 def run(argv):
-    usage = "usage: par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE]"
+    usage = "usage: par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE [--attest SHA256]] [--times FILE]"
     if not argv or len(argv) % 2 == 0:
         stop(usage)
     options = dict(zip(argv[1::2], argv[2::2], strict=False))
     if (
         set(options)
-        - {"--pool", "--ignored", "--without", "--share", "--account", "--times"}
+        - {"--pool", "--ignored", "--without", "--share", "--account", "--times", "--attest"}
         or {"--ignored", "--without"} <= set(options)
         or len(options) != len(argv) // 2
     ):
@@ -632,10 +652,18 @@ def run(argv):
     if not share:
         stop(usage)
     pool, times = int(options.get("--pool") or pool_that_fits()), options.get("--times")
+    if "--account" in options:
+        pathlib.Path(options["--account"]).unlink(missing_ok=True)
+    if "--attest" in options and ("--account" not in options or not re.fullmatch("[a-f0-9]{64}", options["--attest"])):
+        stop(usage)
     names_tests = options.get("--ignored") or options.get("--without")
     part, parts = share
+    programs = list_of(argv[0])
+    if "--attest" in options:
+        for p in programs:
+            p["id"] = histories.program_id(p)
     everything, shares, wanted, ignored = division(
-        list_of(argv[0]), names_tests, "--ignored" in options, parts
+        programs, names_tests, "--ignored" in options, parts
     )
     ordered = shares[part - 1]
     # (`account` holds the shares together that the machines were given. This holds the division itself, on each.)
@@ -644,9 +672,6 @@ def run(argv):
     )
     if wrong:
         stop("the tests were not divided well: " + "; ".join(wrong))
-    if "--account" in options:
-        told = starts.account(everything, ordered, wanted, part, parts)
-        pathlib.Path(options["--account"]).write_text(json.dumps(told))
     if not ordered:
         stop("there is no program for this share")
     began, failed, took, again, passed = time.monotonic(), [], {}, [], []
@@ -667,9 +692,11 @@ def run(argv):
             )
         sys.stdout.flush()
 
+    completed = []
     for p, status, said, its_seconds, ran in side_by_side(
         ordered, PLACES * processors(), pool, lambda p: run_one(p, times)
     ):
+        completed.append(p)
         took[p["name"]] = round(its_seconds, 1)
         tell(p, status, said, ran)
     for p in again:
@@ -712,6 +739,13 @@ def run(argv):
             "Each one's output stands above, after its line 'Running', and ends with a line 'error: test failed' that says what to give 'cargo test' to run it again."
         )
         sys.exit(1)
+    if "--account" in options:
+        # Only after every exit and any required calm retry. The retry has already had to
+        # run exactly the failed names, successfully. It is not a second assignment.
+        told = starts.account(everything, completed, wanted, part, parts)
+        if "--attest" in options:
+            told.update(histories.evidence(completed, options["--attest"]))
+        pathlib.Path(options["--account"]).write_text(json.dumps(told))
 
 
 def cases():
@@ -763,6 +797,28 @@ def cases():
         after = stand_in("after", "sleep 0.3; echo ran-after-the-failure")
         s, o = outcome([ok])
         expect("one passing program: status 0", s == 0)
+        proof = pathlib.Path(d) / "completed"
+        evidence = ("--attest", "a" * 64, "--account", str(proof))
+        done = stand_in("done", 'echo "ok m::a" > "$2"; echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"')
+        s, _ = outcome([dict(done, harness=True)], *evidence)
+        expect("what the harness completed", s == 0 and json.loads(proof.read_text())["ran"] == [[histories.program_id(done), ["m::a"]]])
+        early = stand_in("early", 'echo "ok m::a" > "$2"; exit 0')
+        s, _ = outcome([dict(early, harness=True)], *evidence)
+        expect("a successful early exit leaves no old account", s != 0 and not proof.exists())
+        s, _ = outcome([dict(ok, name="antt-process-sys:copies", harness=False)], *evidence)
+        expect("a bare program has to finish too", s != 0 and not proof.exists())
+        for retry in ("m::a", "m::b"):
+            busy = stand_in(
+                "then-calm",
+                'if [ "$1" = --logfile ]; then echo "failed m::a" > "$2"; '
+                f'echo "running 1 test"; echo "---- {retry} stdout ----"; echo "{CALM}"; '
+                'echo "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out"; exit 101; fi; '
+                'echo "ok $4" > "$6"; echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"',
+            )
+            s, _ = outcome([dict(busy, harness=True)], *evidence)
+            expect("only the failed test can be retried", (s == 0) == (retry == "m::a"))
+            if retry == "m::a":
+                expect("one assignment after the retry", json.loads(proof.read_text())["ran"] == [[histories.program_id(busy), ["m::a"]]])
         its_id = pathlib.Path(d) / "id"
         hangs = stand_in("hangs", 'echo $$ > "%s"; exec sleep 300' % its_id)
         for limit in (2, 10, 50):  # (a busy machine may not have started it after two seconds)
@@ -1275,5 +1331,5 @@ if __name__ == "__main__":
         add_up(*sys.argv[2:])
     else:
         stop(
-            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE] [--times FILE] | account N FILE... | --cases"
+            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE [--attest SHA256]] [--times FILE] | account FILE... | --cases"
         )
