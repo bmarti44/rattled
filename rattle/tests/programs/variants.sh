@@ -53,7 +53,7 @@ for test in $(find "$here" -path '*/proofs/Guarantee.antt'); do
     sed -i '/^mod Guarantee$/d' "$(dirname "$test")/Lib.antt"
 done
 edited=()
-fixed=
+fixed= fixed_files=()
 theorem_options=()
 verdict_options=()
 # A verdict for ARM64 Linux refuses threads and some system calls, but only once it has checked every proof. With this it
@@ -212,15 +212,15 @@ build_crate() {
 # program. Make the library first from scratch, then with the checked files, and compare every output clients read. Those of
 # the first build move away before the second, which so has to write each of them itself.
 fix_dependency() {
-    local file files name=${1##*/}
+    local file name=${1##*/}
     [[ $(below "$1") == core && ! -e $out/$name.interface ]]
     diff -r "$work/original/$1" "$here/$1"
     build_crate "$1"
     mkdir "$work/first"
-    files=("$out/$name".{interface,codegen-interface,contracts,contracts.below,contracts.layouts,contracts.records,theorem,typing})
-    mv "${files[@]}" "$work/first"
+    fixed_files=("$out/$name".{interface,codegen-interface,contracts,contracts.below,contracts.layouts,contracts.records,theorem,typing})
+    mv "${fixed_files[@]}" "$work/first"
     build_crate "$1"
-    for file in "${files[@]}"; do
+    for file in "${fixed_files[@]}"; do
         [[ -f $file ]] || { echo "the second build of $1 didn't make ${file##*/}"; exit 1; }
         cmp "$file" "$work/first/${file##*/}"
     done
@@ -232,12 +232,13 @@ fix_dependency() {
 # link before a step writes. This ends the whole program, or a case that has to fail could pass because of what changed. It
 # says so on stdout, since `proves` and `fails` read stderr.
 still_fixed() {
-    local file links
+    local file link links
     links=("$out"/core.{interface,codegen-interface,contracts,contracts.below,contracts.layouts})
     [[ $(readlink "${links[@]}") == "$(printf '%s\n' "${links[@]/#$out/$built}")" ]] ||
         { echo "since $fixed was built, a link to core has changed"; exit 1; }
-    for file in "$work"/first/*; do
-        cmp "$file" "$out/${file##*/}" 2>&1 || { echo "since $fixed was built, its ${file##*/} has changed"; exit 1; }
+    for link in "${links[@]}"; do [[ -f $link ]] || { echo "since $fixed was built, ${link##*/} has gone"; exit 1; }; done
+    for file in "${fixed_files[@]}"; do
+        cmp "$work/first/${file##*/}" "$file" 2>&1 || { echo "since $fixed was built, its ${file##*/} has changed"; exit 1; }
     done
     diff -r "$work/original/$fixed" "$here/$fixed" 2>&1 || { echo "since $fixed was built, its source has changed"; exit 1; }
 }

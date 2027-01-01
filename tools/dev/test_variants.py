@@ -184,10 +184,12 @@ class Shared(unittest.TestCase):
             ('ln -sf "$built/core.interface" "$out/core.contracts"', "a link to core has changed"),
             ('own "$out/core.contracts"; cp "$built/core.contracts" "$out"', "a link to core has changed"),
             ('rm "$out/core.contracts.below"', "a link to core has changed"),
+            ('rm "$work/first/arena.typing"; echo more >> "$out/arena.typing"', "its arena.typing has changed"),
+            ('mv "$built/core.contracts" "$work"', "core.contracts has gone"),
         ]
         client = 'if build_crate boxes 2> "$work/errors"; then echo proved; else echo refused; fi'
-        kept = 'mkdir "$work/kept"; cp -RP "$out" "$here" "$work/kept"'
-        again = 'rm -r "$out" "$here"; cp -RP "$work"/kept/* "$work"'
+        kept = 'mkdir "$work/kept"; cp -RP "$out" "$here" "$built" "$work/first" "$work/kept"'
+        again = 'rm -r "$out" "$here" "$built" "$work/first"; cp -RP "$work"/kept/* "$work"'
         lines = [f"{again}; echo ==; ({edit}; {client}) || echo ended" for edit, _ in [(":", ""), *cases]]
         ran = self.run_with("\n".join([f"fix_dependency arena; {client}; {kept}", *lines]))
         self.assertEqual(ran.returncode, 0, ran.stderr)
