@@ -22,8 +22,11 @@ then.
 A job does this only if the parts of the run share too (shares.py), and if it found no archive of an earlier run
 (target_proofs.py). Only in the first attempt are steps handed over. If the other job isn't running, is late or gives a damaged
 file, this one makes the steps itself. An archive for later runs has what the job made and what it took from the other. Both are
-of the same run, and only a green one can supply another. A job that found an archive reports what it made and took all the same.
-So the last job sees if one job didn't end a step that the other one, or an earlier run, had proved.
+of the same run, and only a green one can supply another.
+
+A job that found an archive reports what it made and took all the same, and so does one whose search for an archive failed. The
+last job compares each file that came out of an archive with every other copy of the same step and key. It never counts as a
+copy of this run. The last job also sees if one job didn't end a step that the other one, or an earlier run, had proved.
 """
 
 import json
@@ -148,8 +151,9 @@ def choose(path, target, loads, folder):
 
 
 def beside_an_archive():
-    """What a job that found an earlier archive made, which steps it began and didn't end, and which it took from the archive.
-    `target_proofs.compare` judges these. The last job needs them if the other job proved, or didn't end, one of them."""
+    """What a job that shared nothing made, which steps it began and didn't end, and what it took from an earlier run's archive,
+    if it found one. `target_proofs.compare` judges these alone. The last job needs them if the other job made, took or didn't
+    end one of them."""
     made, unended, before = {}, {}, {}
     for step, key in kept_proofs.unended(shares.RATTLE):
         unended.setdefault(step, []).append(key)
@@ -158,7 +162,7 @@ def beside_an_archive():
             if file.name == f"{file.stem}.tar":
                 made.setdefault(step, {})[file.stem] = library.digest(file)
             elif file.name == f"{file.stem}.taken":
-                before.setdefault(step, []).append(file.stem)
+                before.setdefault(step, {})[file.stem] = library.digest(shares.RATTLE / kept_proofs.KEPT / f"{file.stem}.tar")
     return {"made": made, "unended": unended, "before": before}
 
 
@@ -173,11 +177,10 @@ def report(target, loads, tested, shared=""):
     else:
         nothing = {part: {} for part in ("made", "taken", "differs", "unended", "offered", "before")}
         data, files = {"part": name, "whole": tested == "success", "errors": [], **nothing}, {}
-        if (shares.RATTLE / kept_proofs.BEGUN).exists():  # without an archive its steps leave neither marks nor records
-            try:
-                data |= beside_an_archive()
-            except (OSError, ValueError) as why:
-                data |= {"whole": False, "errors": [f"nothing says which steps it proved and which it didn't end. {why!r}"]}
+        try:
+            data |= beside_an_archive()
+        except (OSError, ValueError) as why:
+            data |= {"whole": False, "errors": [f"nothing says which steps it proved and which it didn't end. {why!r}"]}
     data["shared"] = bool(shared)
     Path(f"loads-{name}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
     counts = f"Made {len(data['made'])} steps and took {len(data['taken'])} from the other job." if shared else "Shared nothing."
@@ -219,13 +222,23 @@ def astray(data):
 
 def compare(folder):
     """If two files differ, `reported` leaves the notice. So look for that before saying that a report is missing."""
-    makers, _, reports, errors = shares.reported(folder, "loads")
-    before = {}
+    makers, taken, reports, errors = shares.reported(folder, "loads")
+    # All copies of this run are equal by now. An earlier run's file is none of them, so `faults` never counts one.
+    before, known = {}, {(step, key): (digest, f"{name} took") for step, key, digest, name in taken}
+    known |= {which: (digest, f"{min(names)} made") for which, its in makers.items() for digest, names in its.items()}
     for name, data in reports.items():
         try:
-            before |= {(step, key): name for step, keys in data["before"].items() for key in keys}
-        except (KeyError, TypeError, AttributeError) as why:
+            its = [(step, key, digest) for step, keys in data["before"].items() for key, digest in keys.items()]
+            if wrong := [step for step, *both in its if not all(map(shares.HASH.fullmatch, both))]:
+                raise ValueError(f"invalid hashes for {wrong[0]}")
+        except (KeyError, TypeError, ValueError, AttributeError) as why:
             errors.append(f"unreadable report of {name}. {why!r}")
+            continue
+        for step, key, digest in its:
+            before[step, key] = name
+            other, whose = known.setdefault((step, key), (digest, f"{name} took from an earlier run"))
+            if other != digest:
+                shares.disagree(f"{name} took {step} from an earlier run, but {whose} another file with the same key {key}")
     for name, data in reports.items():
         # The other job proved what it offered, also if its own report got lost.
         for step, keys in data["unended"].items():

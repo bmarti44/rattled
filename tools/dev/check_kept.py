@@ -54,6 +54,23 @@ def check_arrival():
     print("a step that arrives is an input of that step alone, and of none if its crate isn't shared")
 
 
+def check_unread():
+    """A lookup that was interrupted may leave anything in build/checked. An ARM64 job then runs with `run`, and no step of it may
+    read that. With `targets` they do, so the question finds such steps."""
+    entry = RATTLE / "build/checked" / f"{'0' * 64}.tar"
+    if entry.parent.exists():
+        sys.exit("error: this needs a checkout without rattle/build/checked")
+    entry.parent.mkdir(parents=True)
+    try:
+        entry.write_bytes(b"")
+        steps = {mode: reading(mode, "build/checked/.*") for mode in ("targets", "run")}
+    finally:
+        shutil.rmtree(entry.parent)
+    if steps["run"] or not steps["targets"]:
+        sys.exit(f"error: only checked=targets may read build/checked, but these do: {steps}")
+    print("with checked=run no step reads what is in build/checked")
+
+
 def check_shared():
     """The test parts name the crates whose steps they hand each other. A name that is no crate changes nothing."""
     for named, crates in (((LARGE, CORE), (LARGE, CORE)), ((CORE + "s", "//library/cores:core"), ()), ((), ())):
@@ -184,5 +201,6 @@ if __name__ == "__main__":
         check(choice)
     check_shared()
     check_arrival()
+    check_unread()
     if sys.platform == "linux":  # a Mac lacks the tools of checked.sh
         check_unended()

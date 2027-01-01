@@ -3,6 +3,7 @@
 """What the jobs of a branch run hand each other, and which faults leave a step to be made again or turn the run red."""
 
 import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -26,12 +27,14 @@ import arm64_shares  # noqa: E402
 import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
 import measure  # noqa: E402
+import proof_costs  # noqa: E402
 import shared_library as library  # noqa: E402
 import shares  # noqa: E402
 import target_proofs  # noqa: E402
 
 CRATE = "//compiler/resolve:resolve"
 STEP, OTHER_STEP = "compiler/resolve/resolve.theorem", "library/core/core.contracts"
+UNLISTED = "bazel-out/k8-fastbuild/bin/library/access/access.theorem"  # a small crate that every part of run 52993165883 made
 KEY, OTHER = "a" * 64, "b" * 64
 REAL_TABLE = shares.table  # which most cases replace
 
@@ -76,21 +79,41 @@ class Case(unittest.TestCase):
 
 
 class Plan(unittest.TestCase):
-    def test_two_parts_have_each_crate_and_none_of_those_that_prove_the_library_alone_or_build_early(self):
+    def test_two_parts_have_each_crate_but_those_that_prove_the_library_anyway_all_of_it(self):
         plan = shares.plan(shares.table(), 17)
         self.assertEqual(set(plan), set(range(1, 18)))
+        # By name, since all else here goes by the table. Without one of them each part would make it again.
+        library = {f"//library/{name}:{name}" for name in ("alloc", "core", "heap", "std")}
+        self.assertEqual({label for label in shares.costs() if label.startswith("//library/")}, library)
         for label in shares.costs():
-            self.assertEqual(sum(label in labels for labels in plan.values()), 2, label)
+            makers = [part for part, labels in plan.items() if label in labels]
+            if label.startswith("//library/"):
+                self.assertEqual(makers, sorted(shares.ALONE), label)
+            else:
+                self.assertEqual(len(makers), 2, label)
         self.assertTrue(all(len(set(labels)) == len(labels) for labels in plan.values()))
-        self.assertEqual([part for part, labels in plan.items() if not labels], sorted([*shares.ALONE, *shares.EARLY]))
+        self.assertEqual([part for part, labels in plan.items() if not labels], [*shares.EARLY])
+        # Part 7's own tests need these. It has them only by the order of the two groups. If the table moves them, turn that.
+        for name in ("blocks", "deflate"):
+            self.assertIn(f"//examples/zlib/{name}:{name}", plan[7])
 
     def test_makers_come_in_groups_so_that_few_archives_have_all(self):
         self.assertEqual(sum(map(len, shares.table())), len(shares.costs()), "a crate in two groups")
         for parts in (12, 17, 18, 40):
             groups = Counter(tuple(labels) for labels in shares.plan(shares.table(), parts).values() if labels)
             self.assertTrue(all(count >= 2 for count in groups.values()), groups)
-            self.assertEqual(sum(groups.values()), parts - len(shares.ALONE) - len(shares.EARLY))
-            self.assertEqual(sorted(label for labels in groups for label in labels), sorted(shares.costs()))
+            self.assertEqual(sum(groups.values()), parts - len(shares.EARLY))
+            found = Counter(label for labels in groups for label in labels)
+            self.assertEqual(found.keys(), shares.costs().keys())
+            self.assertEqual({count for label, count in found.items() if not label.startswith("//library/")}, {1})
+
+    def test_a_group_with_a_crate_of_the_library_goes_to_those_that_prove_it_all(self):
+        groups = [{"//library/std:std": 5, "//d:d": 9}, {"//a:a": 8}, {"//library/core:core": 7, "//c:c": 2}, {"//b:b": 1}]
+        found = {part: " ".join(label.rpartition(":")[2] for label in its) for part, its in shares.plan(groups, 17).items()}
+        self.assertEqual([found[part] for part in shares.ALONE], ["c core std", "d core std"] * 2)
+        others = [part for part in found if part not in shares.ALONE and part not in shares.EARLY]
+        self.assertEqual([found[part] for part in others], ["a", "b"] * 6)
+        self.assertEqual({part for part, its in shares.plan(groups[1:2], 17).items() if its}, set(others))
 
     def test_the_order_of_the_table_changes_nothing(self):
         groups = shares.table()
@@ -195,6 +218,24 @@ class Give(Case):
         self.assertEqual(given, {STEP: [KEY, sha(b"proof"), 5]})
         self.assertEqual((self.rattle / shares.GIVEN / STEP / f"{KEY}.tar").read_bytes(), b"proof")
         self.assertEqual(Path("outputs").read_text(), "given=1\n")
+
+    def test_a_part_that_takes_nothing_proves_the_library_gives_it_and_answers_for_it(self):
+        core, part = "//library/core:core", shares.ALONE[0]
+        self.record(OTHER_STEP)
+        with (
+            mock.patch.object(shares, "table", return_value=[{core: 7}, {CRATE: 100}]),
+            mock.patch.object(shares.tests, "query", return_value=[core]),
+            mock.patch.object(shares.subprocess, "run", return_value=mock.Mock(returncode=0)) as ran,
+            mock.patch.object(shares, "needed", return_value={core}),
+            mock.patch.object(shares, "collect") as collect,
+        ):
+            shares.prove(str(part), "17")
+            shares.give(str(part), "17")
+            shares.take("1", "17")
+        self.assertEqual(ran.call_args.args[0][-2:], ["--output_groups=crate_theorem", core])
+        self.assertEqual([*json.loads((self.rattle / shares.GIVEN / "given.json").read_text())], [OTHER_STEP])
+        self.assertEqual(shares.lacking(part, {}, {}), ["it didn't make library/core/core.theorem of its share"])
+        self.assertEqual(collect.call_args.args[:2], ({core}, {core: {*shares.ALONE}}))  # whom the others ask for it
 
     def test_a_step_that_did_not_end_keeps_no_other_back(self):
         """Else one wrong proof would have all parts make everything themselves."""
@@ -529,7 +570,7 @@ class Report(Case):
         # Every other part has the first of the two files, so only this report can tell the last job.
         for part, first in ((1, data["made"][OTHER_STEP]), (2, data["made"][OTHER_STEP])):
             others = {"part": part, "whole": True, "made": {OTHER_STEP: first}, "taken": {}, "differs": {}, "errors": []}
-            others["unended"] = {}
+            others |= {"unended": {}, "others": {}}
             Path(f"steps-{part}.json").write_text(json.dumps(others))
         with self.assertRaisesRegex(ValueError, f"made different files for {OTHER_STEP}"):
             shares.compare(".")
@@ -597,6 +638,64 @@ class Report(Case):
         self.assertFalse(self.report("failure")["whole"])
         self.record("library/core/core.contracts", OTHER, None, taken=True)
         self.assertFalse(self.report(fault="part 3")["whole"])
+
+    def write(self, name, data=b"proof", folder="library/access"):
+        file = self.rattle / "bazel-out/k8-fastbuild/bin" / folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data)
+        return str(file.relative_to(self.rattle))
+
+    def costs(self, seconds=proof_costs.MOST_SECONDS):
+        """As tests.py leaves them, with the hashes for which there was time."""
+        outputs, left = proof_costs.hashes(self.rattle, seconds)
+        Path("proofs-3.json.gz").write_bytes(gzip.compress(json.dumps({"outputs": outputs, "left": left}).encode()))
+        return outputs, left
+
+    def test_the_files_of_steps_without_a_key(self):
+        """Those of a crate in the table have one, and no other kind of file is a proof step's."""
+        self.record()
+        kinds = ("contracts", "contracts.below", "contracts.layouts", "contracts.records", "typing", "theorem")
+        mine = {self.write(f"access{tests}.{kind}") for kind in kinds for tests in ("", ".tests")}
+        for kind in (*kinds, "verdict", "o"):
+            self.write(f"resolve.{kind}", folder="compiler/resolve")
+        for other in ("access.rti", "access.verdict", "access.theorem.cache/a.theorem", "a_test.runfiles/b.theorem"):
+            self.write(other)
+        with mock.patch.object(proof_costs, "SHARES", Path("table.json")) as table:
+            table.write_text(json.dumps([{CRATE: 100}]))
+            data = self.report()
+            self.assertEqual(set(data["others"]), mine)
+            self.assertTrue(data["whole"])
+            self.assertIn(f"Of the others it has {len(mine)} files to compare", self.said.getvalue())
+            # tests.py hashes them before all else, as it may not have the time for all.
+            _, left = self.costs(0)
+            self.assertEqual({*left[: len(mine)]}, mine)
+
+    def test_it_makes_no_difference_who_read_a_file(self):
+        """tests.py has read most of them. What it left, and everything if its file is missing or damaged, is read here."""
+        self.record()
+        names = [self.write("access.theorem"), self.write("access.typing", b"rattle 12ab typing\n" + b"\3" + b"\0" * 7 + b"abcd")]
+        first = self.report()["others"]
+        self.assertEqual(sorted(first), sorted(names))
+        self.assertEqual(len({*first.values()}), 2)
+        self.costs()
+        with mock.patch.object(proof_costs, "hash_file", side_effect=AssertionError("read twice")):
+            self.assertEqual(self.report()["others"], first)
+        self.costs(0)
+        self.assertEqual(self.report()["others"], first)
+        for damaged in (b"", b"no gzip", gzip.compress(b"{}"), gzip.compress(b"{"), gzip.compress(b"{}" * 99)[:-9]):
+            Path("proofs-3.json.gz").write_bytes(damaged)
+            self.assertEqual(self.report()["others"], first)
+        Path("proofs-3.json.gz").unlink()
+        self.write("access.theorem", b"other")
+        self.assertEqual({name for name, digest in self.report()["others"].items() if digest != first[name]}, {names[0]})
+
+    def test_a_file_that_cannot_be_read_turns_this_job_red(self):
+        self.record()
+        names = [self.write("access.contracts"), self.write("access.theorem")]
+        real = proof_costs.hash_file
+        with mock.patch.object(proof_costs, "hash_file", side_effect=[real(self.rattle / names[0]), OSError("bad disk")]):
+            data = self.report(fault="part 3: not every file of the crates without a key has a hash")
+        self.assertEqual((data["whole"], list(data["others"])), (False, names[:1]))
 
     def test_a_share_that_failed_turns_this_job_red(self):
         self.record()
@@ -792,7 +891,7 @@ class Wiring(Case):
             for part in range(1, 18):
                 with self.subTest(asked=asked, part=part), mock.patch.dict(os.environ, PROOF_TIMES=asked):
                     share, tested = self.commands(part)
-                    self.assertEqual(len(share), int(part not in shares.ALONE))
+                    self.assertEqual(len(share), 1)
                     for command in (*share, tested):
                         settings = {shares.MODE, crates, f"--define=begun={marks}", *more}
                         self.assertEqual({it for it in command if "define" in it}, settings)
@@ -840,6 +939,7 @@ class Compare(Case):
     def setUp(self):
         super().setUp()
         empty = {"whole": True, "made": {}, "taken": {}, "differs": {}, "unended": {}, "errors": []}
+        empty["others"] = {UNLISTED: sha(b"small")}
         self.reports = {part: json.loads(json.dumps(empty | {"part": part})) for part in (1, 2, 3, 4)}
         for part, name in ((1, "made"), (2, "made"), (3, "taken"), (4, "taken")):
             self.reports[part][name] = {STEP: {KEY: sha(b"proof")}}
@@ -879,6 +979,25 @@ class Compare(Case):
         Path("share-3.json").write_text(json.dumps({"labels": [], "status": 1}))
         with self.assertRaises(ValueError):
             shares.main("report", "3", "success")
+
+    def test_a_crate_that_fits_the_table_and_is_not_in_it_is_named(self):
+        """As the library's would be if they got lost. The times only say where to look, so without them nothing is red."""
+        place = "bazel-out/k8-fastbuild/bin/"
+        slow, listed, one = (f"{place}{it}.theorem" for it in ("library/core/core", STEP.removesuffix(".theorem"), "a/a"))
+        times = {1: {slow: 9.9, listed: 99}, 2: {slow: 30.06, listed: 99, f"{place}a/a.typing": 99}, 3: {slow: 10.0, one: 99}}
+        times[4] = {f"/_tmp/scratch/{slow}": 99, one: 9, f"{place}a/a.typing": 99}
+        with tempfile.TemporaryDirectory() as folder:
+            for part, steps in times.items():
+                Path(folder, f"proofs-{part}.json.gz").write_bytes(gzip.compress(json.dumps({"steps": steps}).encode()))
+            found = [("library/core/core", [(2, 30.06), (3, 10.0)])]
+            self.assertEqual(shares.fitting(folder), found)
+            for name, data in (("proofs-5", b"no gzip"), ("proofs-6", gzip.compress(b"{}")), ("proofs-x", b""), ("proofs-7", b"")):
+                Path(folder, f"{name}.json.gz").write_bytes(data)
+            self.assertEqual(shares.fitting(folder), found)
+            with mock.patch.object(shares, "fitting", return_value=found):
+                self.compare()
+        said = "Two parts or more needed at least 10 s for the theorem of these, but shares.json lacks them: "
+        self.assertIn(said + "library/core/core (30 s in part 2, 10 s in part 3)", self.said.getvalue())
 
     def test_two_makers_that_differ_though_nobody_took_it(self):
         self.reports[3]["taken"] = self.reports[4]["taken"] = {}
@@ -943,6 +1062,37 @@ class Compare(Case):
     def test_two_makers_that_differ(self):
         self.reports[2]["made"][STEP][KEY] = sha(b"other")
         self.refused("made different files", notice=True)
+
+    def test_a_step_without_a_key_that_differs(self):
+        self.compare()
+        self.assertIn("1 files of proof steps without a key were made by two parts or more", self.said.getvalue())
+        self.reports[3]["others"][UNLISTED] = sha(b"other")
+        self.refused(f"parts 1 and 3 made different files for {UNLISTED}", notice=True)
+        self.assertRegex(Path(f"{library.STOP}.txt").read_text(), f"^parts 1 and 3 .*{UNLISTED}\n$")
+        # As with the steps that have a key, it counts even if a report is partial or missing.
+        Path(f"{library.STOP}.txt").unlink()
+        self.reports[3] |= {"whole": False, "errors": ["a test failed"]}
+        del self.reports[1]
+        self.refused("parts 2 and 3 made different files", notice=True)
+
+    def test_a_step_without_a_key_that_only_one_part_made(self):
+        self.reports[3]["others"][UNLISTED.replace("access", "heap")] = sha(b"x")
+        self.compare()
+
+    def test_reports_that_leave_nothing_to_compare(self):
+        """Every part makes some of these. Without this the comparison could stop without a word."""
+        for part in (1, 2, 3):
+            self.reports[part]["others"] = {}
+        self.refused("no two parts have a file in common")
+
+    def test_a_report_without_these_files_is_not_whole(self):
+        for wrong in (None, [UNLISTED], {UNLISTED: None}, {UNLISTED: "x"}, {"x": sha(b"")}, {"/" + UNLISTED: sha(b"small")}):
+            self.reports[2]["others"] = wrong
+            self.refused("part 2 has no whole list of the files without a key")
+        del self.reports[2]["others"]
+        self.refused("part 2 has no whole list of the files without a key")
+        self.reports[3]["others"][UNLISTED] = sha(b"other")
+        self.refused("parts 1 and 3 made different files", notice=True)
 
     def test_a_part_that_took_other_bytes(self):
         self.reports[3]["taken"][STEP][KEY] = sha(b"other")
