@@ -1,5 +1,7 @@
 # statement-faults
 
+*Changed by the Rattled project: whose refusal a tracer's line shows, and when a run is broken.*
+
 `run.py` plants faults in a copy of AnTT's elaborator, runs small made-up texts under them, and scores who sees each fault.
 It is for a known fault: the kernel judges the elaborator's terms, and no trusted code holds those terms to the text.
 "No fault of that kind is known" says little by itself.
@@ -82,7 +84,9 @@ These marks are read:
   A declaration that is `rejected` with no error of its own is a member of a `mutual` block that another member's error refuses (`with-its-block`).
 - **A tracer**, which the tool plants beside the faults (`TRACERS` in `faults.py`).
   It writes a line to standard error when the kernel does not say yes to a question or an item.
-  Each line gives a byte offset in the text, and the report gives each declaration's (`span.bytes`), so a line belongs to a declaration.
+  Each line gives a byte offset in the text, and the report gives each name's (`span.bytes`), so a line belongs to the declaration that reaches from the line with that name to the next declaration.
+  If that one is admitted, the line says nothing of any other: a tactic can go on after the kernel's no.
+  The kernel judges a `mutual` block as one. So a line at a member that has no error of its own belongs to the member that has one.
   A refused declaration's first line decides: `question`, or else `admission`.
   A refused declaration with no such line is `elaborator`; so is one that an assertion of AnTT's stops.
 
@@ -108,7 +112,7 @@ Tests in the gate may still catch such a fault in the code.
 A row whose text is `*` stands for every text that the set has no row for.
 An `as-control` row writes `=` for the verdict and for the false statements: both are the control's.
 In a row of the set `-` the fourth cell says how the `-- WATCH:` definitions ended: `admitted`, or who refused the first that was not.
-Two more classes can stand in the fourth cell: `stopped`, the file was not read to its end (it does not parse, for one), and `broke`, there was no report, or the rules above do not cover how the run ended.
+Two more classes can stand in the fourth cell: `stopped`, the file was not read to its end (it does not parse, for one), and `broke`, there was no report, AnTT was killed, its exit status did not fit the verdict, or the rules above do not cover how the run ended.
 The table's head holds the floors (`# floor faults N`, and so for `texts` and `rows`): a run over fewer is RED, so a tool that ran over nothing is not green.
 The table changes only in a change request that says why.
 `DIR/out/expected.proposed.tsv` holds the rows as the last run found them, to copy from.

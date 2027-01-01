@@ -1,5 +1,7 @@
 # match-faults
 
+*Changed by the Rattled project: what counts as a broken run, and as newly seen.*
+
 `run.py` plants faults in a copy of AnTT's compiler of matches, runs small made-up texts under them, and scores which guard sees each fault.
 The compiler of matches is the crate `antt-matches` and the part of `antt-refiner` that calls it (`src/matches/`).
 The kernel types the term that the compiler makes, so a fault there cannot prove anything false.
@@ -59,7 +61,7 @@ Its header has three lists.
 | `right` | everything is admitted: the fault had no effect here, or leaves the function right |
 | `unseen` | the watched functions are admitted and a true lemma is refused: a well-typed wrong function is in, and the guard said nothing |
 | a kind, `ClauseNotConfirmed`; or a kind and a code, `Internal:match-internal-state-breaks-an-invariant` | the first watched function that is not admitted was refused so: the fault was seen. They are read off the report's data, never off a message's words |
-| `broke` | no report, a timeout, or a declaration that the header names is missing |
+| `broke` | no report, a timeout, AnTT was killed, its exit status does not fit the verdict, or a declaration that the header names is missing |
 
 Under a fault that leaves the function right (`faults.py` marks them), any refusal is a FALSE ALARM.
 
@@ -74,9 +76,10 @@ Under a fault that leaves the function right (`faults.py` marks them), any refus
 The line is the last of standard output, and `DIR/out/line.txt` holds it too:
 
 ```
-MATCH-FAULTS GREEN: planted E of E; texts T; runs R; by column: nobody: seen a, unseen b, without effect c, false alarms d; check: …; against the table: the same s, NOW UNSEEN k (NAMES), newly seen j (NAMES), otherwise different m (NAMES); control bites
+MATCH-FAULTS GREEN: planted E of E; texts T; runs R; by column: nobody: seen a, unseen b, without effect c, false alarms d, broke e; check: …; against the table: the same s, NOW UNSEEN k (NAMES), newly seen j (NAMES), otherwise different m (NAMES); control bites
 ```
 
+`newly seen` is a cell that was `unseen` and is a refusal now.
 A cell's name is `SET@TEXT/COLUMN`, as in `m4@D1/check`; a list with nothing in it reads `none`.
 `DIR/out/found.tsv` holds what the run found, in the shape of `expected.tsv`, so that one night's table can be held to another's.
 `DIR/out/build.log` is the build's.
