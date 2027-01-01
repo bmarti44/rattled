@@ -209,7 +209,7 @@ def reports(folder, prefix):
                 wrong.append(f"unreadable offer {str(row)[:200]}")
         if not any(it.what == "made" for it in steps):
             wrong.append("it made no proof")
-        if data.get("whole") is not True:
+        if data.get("whole") is not True or data.get("errors"):
             wrong.append(f"part {data['part']} has no whole report")
         errors += [f"{file.name}: {why}" for why in wrong]
         found[data["part"]] = {"steps": steps, "offered": offered, "whole": not wrong, "shared": data.get("shared") is True}
