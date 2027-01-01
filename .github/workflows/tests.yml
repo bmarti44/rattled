@@ -265,13 +265,14 @@ jobs:
 
       # Two of the test jobs prove each crate in shares.json, four those of the library, and the others take it
       # (tools/ci/shares.py). The ARM64 jobs of a system share too, each with one other (tools/ci/arm64_shares.py). This
-      # output stays if single jobs are started again. Then those prove their share again too, but take nothing.
+      # output stays if single jobs are started again. Then those prove their share again too, but take nothing. Without an answer
+      # in time none of them shares. The tests wait for this job, so it may not wait for GitHub until its own time is up.
       - name: Have the test jobs hand each other proofs, unless two differed lately
         id: sharing
         if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/shares.py allowed
+        run: tools/ci/proof-lookup 3m python3 tools/ci/shares.py allowed || test "$?" = 124
 
       - name: Look for library proofs from a full run of a commit in main
         id: shared
