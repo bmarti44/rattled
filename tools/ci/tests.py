@@ -2,7 +2,6 @@
 """Runs upstream's Bazel tests, or one part of them, and records a result for each.
 
     tests.py PART PARTS [--OPTION...] [TARGET...]    writes results-PART-of-PARTS.json
-    tests.py first BASE                              runs what a merge waits for, on a large machine, and writes first.json
     tests.py rest FOLDER                             runs the tests that all these parts left, for lack of AVX-512
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
@@ -75,7 +74,7 @@ NOT_RUN = "BUILT (no AVX-512 to run it)"
 PIPELINED = "--@rules_rust//rust/settings:pipelined_compilation=True"
 TOGETHER = "--define=twins=together"
 # In a large run Bazel starts every test itself. Let it make the links in the sandbox or when a local step asks for them.
-# In the first part of run 52473874447 it spent 53 overlapping step minutes making links outside the sandboxes too.
+# In run 52473874447 it spent 53 overlapping step minutes making links outside the sandboxes too.
 ON_DEMAND = "--nobuild_runfile_links"
 SHARES = Path(__file__).with_name("shares.json")  # the crates whose steps those parts hand each other
 EVERYTHING = (
@@ -441,7 +440,7 @@ def main(part, parts, *words):
     # `take` leaves no record of which proofs came from another run. The author's report needs that record.
     mode = next((word for word in reversed(options) if word.startswith("--define=checked=")), None)
     compiler_modes = ("--define=checked=compiler", "--define=checked=compiler+share")
-    if mode in compiler_modes and (named or part in ("first", "rest") or parts in (1, "1")):
+    if mode in compiler_modes and (named or part == "rest" or parts in (1, "1")):
         return "error: earlier compiler theorems need a numbered part of a full run"
     if os.environ.get("CHECKED_BY") and mode == "--define=checked=take":
         return "error: --checked-by=main needs a record of reused proofs. Use --define=checked=keep or --define=checked=off"
@@ -468,19 +467,12 @@ def main(part, parts, *words):
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     if not named and (gone := {*COMPILERS, *LONG, *NEED_MODULES} - rules.keys()):
         return f"error: {min(gone)} is no target any more\n  Correct COMPILERS, LONG or NEED_MODULES in tools/ci/tests.py"
-    is_first, is_whole = part == "first", not named and parts in (1, "1")
-    variants = ""
-    if is_first:
-        import before_a_merge  # which imports this
-
-        chosen, how = before_a_merge.choose(rules, parts), before_a_merge.EARLY
-    else:
-        needed = {} if named or is_whole else users(rules.keys())  # these queries go over all targets
-        chosen, how = rules if named else group_of(rules.keys(), needed, int(part), int(parts), mode == SHARING), ()
-        if not named and not is_whole:
-            variants = variants_of(int(part))
-            if variants:
-                options.append(f"--test_env=VARIANTS={variants}")
+    is_whole = not named and parts in (1, "1")
+    needed = {} if named or is_whole else users(rules.keys())  # these queries go over all targets
+    chosen = rules if named else group_of(rules.keys(), needed, int(part), int(parts), mode == SHARING)
+    variants = "" if named or is_whole else variants_of(int(part))
+    if variants:
+        options.append(f"--test_env=VARIANTS={variants}")
     targets = {label: hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
         lacks = f"error: this machine has no AVX-512, which {next(it for it in targets if targets[it] == NOT_RUN)} needs"
@@ -515,9 +507,9 @@ def main(part, parts, *words):
     if has_proofs and not mode and not os.environ.get("CHECKED_BY"):
         command.append("--define=checked=keep")
     memory = None
-    if is_first or is_whole:
+    if is_whole:
         memory = sandboxes.for_machine()
-        command += [*EVERYTHING, *how]
+        command += EVERYTHING
         if memory:
             command += memory.options
     elif mode == SHARING and not named:
@@ -546,8 +538,8 @@ def main(part, parts, *words):
         found[VARIANTS]["variants"] = variants
         with contextlib.suppress(OSError):  # it has the time of each program, for costs.py
             shutil.copyfile(RATTLE / "bazel-testlogs/tests/programs/variants_test/test.log", f"variants-{part}.log")
-    Path("first.json" if is_first else f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
-    lines = before_a_merge.said(found, json.loads(Path(before_a_merge.LATER).read_text())) if is_first else report(found)
+    Path(f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
+    lines = report(found)
     lines[0] += "".join(f", with {option}" for option in options)
     if memory:
         lines[1:1] = memory.said(ended, events)
@@ -558,7 +550,7 @@ def main(part, parts, *words):
         with open(summary, "a", encoding="utf-8") as file:
             file.write("\n".join(lines) + "\n")
     if watch:  # last, so that not even a hang there can cost a result
-        watch.record(all_events(events), Path(f"proofs-{part}.json.gz").resolve(), with_files=not (is_first or named))
+        watch.record(all_events(events), Path(f"proofs-{part}.json.gz").resolve(), with_files=not named)
     return lines[0].startswith("FAIL")
 
 

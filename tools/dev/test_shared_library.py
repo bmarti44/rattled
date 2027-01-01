@@ -701,7 +701,7 @@ exit "$4"
         }
         for requested in ("compiler", "compiler+share"):
             flag = "--define=checked=" + requested
-            for args in [(1, 1, flag), ("first", 17, flag), (1, 1, flag, normal), ("rest", 1, flag, normal)]:
+            for args in [(1, 1, flag), (1, 1, flag, normal), ("rest", 1, flag, normal)]:
                 self.assertIn("numbered part", upstream.main(*args))
             for label in (*upstream.NEED_MODULES, normal):
                 with (
