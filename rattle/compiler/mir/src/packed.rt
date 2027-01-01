@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: clones share the checked bytes of a function.
 
 //! Items that own their bytes. A contract sees each as the item that it holds.
 //!
@@ -26,10 +27,13 @@ use crate::pack::Pack;
 use crate::pending::is_accepted;
 use encoding::{DecodeError, DecodeErrorKind, Decoder, Encode, Encoder};
 use std::marker::Model;
+use std::sync::Arc;
 
 #[derive(Drop)]
 pub struct PackedFunction {
-    bytes: Vec<u8>,
+    // The original, the optimizer's inputs and the code generator's parts can all
+    // hold the same function at once. A rewrite always packs a new function.
+    bytes: Arc<Vec<u8>>,
     ghost invariant: {
         Accepts Shapes.function bytes
     },
@@ -50,7 +54,7 @@ impl PackedFunction {
         let mut out = Writer::with_capacity(likely_size(function));
         function.write(&mut out);
         PackedFunction {
-            bytes: out.into_bytes(),
+            bytes: Arc::new(out.into_bytes()),
         }
     }
 
@@ -67,7 +71,7 @@ impl PackedFunction {
         Entry::Start.write(&mut out);
         body.write(&mut out);
         PackedFunction {
-            bytes: out.into_bytes(),
+            bytes: Arc::new(out.into_bytes()),
         }
     }
 
@@ -78,21 +82,21 @@ impl PackedFunction {
             return None;
         }
         Some(PackedFunction {
-            bytes: bytes.to_vec(),
+            bytes: Arc::new(bytes.to_vec()),
         })
     }
 
     pub fn get(&self) -> Function<'_>
         ensures { result ≡ self.now }
     {
-        Function::read(&mut Reader::new(&self.bytes))
+        Function::read(&mut Reader::new(self.bytes.as_slice()))
     }
 
     /// Compares the bytes.
     pub fn is_same(&self, other: &Self) -> bool
         ensures { IsTrue result → self.now ≡ other.now }
     {
-        self.bytes == other.bytes
+        *self.bytes == *other.bytes
     }
 }
 
@@ -116,7 +120,7 @@ impl Encode for PackedFunction {
     ghost format = { format_of_PackedFunction };
 
     fn encode(&self, out: &mut Encoder) {
-        out.write_bytes(&self.bytes);
+        out.write_bytes(self.bytes.as_slice());
     }
 
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
