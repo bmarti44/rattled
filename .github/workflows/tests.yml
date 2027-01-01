@@ -445,9 +445,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read this machine's processor
+        id: processor
+        if: ${{ env.HANDING }}
+        run: python3 tools/ci/pace.py host >> "$GITHUB_OUTPUT"
+
       # Parts 1 to 3 prove a whole compiler and used at most 15 GB of memory and swap. If one is started again alone, it takes
       # nothing from other parts and needs the disk instead: part 2 filled all 82 GB beside 32 GB of swap in run 52930074350.
-      - if: ${{ !inputs.machine }}
+      - name: Prepare the disk, processor time ${{ steps.processor.outputs.time || 'unknown' }}
+        if: ${{ !inputs.machine }}
         run: tools/ci/make-room ${{ contains(fromJSON('[1,2,3]'), matrix.part) && 16 || 32 }}
 
       - name: Get its compiler
@@ -515,6 +521,14 @@ jobs:
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
+
+      # Both the query for what to take and the tests use this division. Even a part started again reads the first attempt.
+      - name: Read the processors of the first attempt
+        if: ${{ env.SHARING }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ strategy.job-total }}
+        run: timeout 15s python3 tools/ci/pace.py "$PARTS"
 
       - name: Take what this part needs from the others
         if: ${{ env.HANDING }}
@@ -770,6 +784,9 @@ jobs:
   macos-std:
     if: ${{ !inputs.targets }}
     needs: [compiler, compile-antt]
+    permissions:
+      actions: read # for the processor times alone
+      contents: read
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
     steps:
@@ -813,6 +830,13 @@ jobs:
           install rattle/bazel-bin/compiler/cli/rattle/rattle_image rattle/build/image
           tools/ci/measure.py macos-compiler "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
           install rattle/bazel-bin/targets/aarch64-linux/tests/rattle.whole rattle/build/rattle
+
+      - name: Read the processors of the first attempt
+        if: ${{ needs.compiler.outputs.sharing }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ inputs.machine && 1 || 17 }}
+        run: timeout 15s python3 tools/ci/pace.py "$PARTS"
 
       # Here it keeps nobody waiting, and this job runs none of these. So the parts' results are held against a list that no part
       # has made. Bazel's server has its limit by now.
