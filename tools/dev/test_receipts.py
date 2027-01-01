@@ -468,6 +468,8 @@ class Compare(Case):
         for text in ("", "{", "null", "[]", "1"):
             Path("steps-2.json").write_text(text)
             self.unread("^steps-2.json: .*Error")
+        self.say(2, self.made, errors=["a proof has no receipt"])  # and yet it says that it's whole
+        self.unread("^steps-2.json: part 2 has no whole report$")
         self.say(2)
         Path("steps-2.json").rename("steps-more.json")
         self.unread("^steps-more.json: .*another part's report")
