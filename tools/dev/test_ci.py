@@ -3342,6 +3342,8 @@ esac
                 self.assertEqual((again["steps"], again["gone"]), ({}, []))
             (rattle / "a.contracts").write_bytes(ours)
             self.assertEqual(recorded()[0]["gone"], ["a.verdict"])
+            (rattle / "a.verdict").write_bytes(ours)
+            self.assertEqual(recorded()[0]["gone"], [])
 
             with mock.patch.object(proof_costs, "hashes", side_effect=ValueError("planted")):
                 watch = proof_costs.Watch(rattle, proc)
