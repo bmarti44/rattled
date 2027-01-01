@@ -3,6 +3,8 @@
 
     tests.py PART PARTS [--OPTION...] [TARGET...]    writes results-PART-of-PARTS.json
     tests.py rest FOLDER                             runs the tests that all these parts left, for lack of AVX-512
+    tests.py list PARTS [--OPTION...]                writes targets-of-PARTS.json: what each part of a full run has to run
+    tests.py counted FOLDER LIST                     fails unless the parts whose results these are ran just that
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
 those marked `manual`, which `//...` skips. If no target is named, only OTHER_TARGETS and ONLY_ARM64 are
@@ -403,6 +405,54 @@ def gathered(folder):
     return results, whole
 
 
+def planned(parts, *options):
+    """One job lists this, and runs none of it. It asks Bazel for the targets and works out the parts itself."""
+    labels, parts = all_targets([]).keys(), int(parts)
+    found = groups(labels, users(labels) if parts > 1 else {}, parts, SHARING in options)
+    Path(f"targets-of-{parts}.json").write_text(json.dumps({"targets": sorted(labels), "parts": found}, indent=0), encoding="utf-8")
+    print(f"{len(labels)} targets, and {sum(map(len, found))} results to come from {parts} parts")
+
+
+def counted(folder, listed):
+    """Whether each part has a result of every target that the list gives it, and of no other. A part's own list may be wrong, and
+    its results only say that it kept to that. Nor do they say how many parts there are. Whether the results are good is for the
+    parts to say, and for `rest`."""
+    plan = json.loads(Path(listed).read_text(encoding="utf-8"))
+    parts = dict(enumerate(plan["parts"], 1))
+    targets = set(plan["targets"])
+    planned_for = {label: [] for label in targets}
+    for part, label in ((part, label) for part, its in parts.items() for label in its):
+        planned_for.setdefault(label, []).append(part)
+    wrong = [] if targets else ["the list is empty"]
+    for label, its in sorted(planned_for.items()):
+        if label not in targets:
+            wrong.append(f"{label} is planned for {its}, and is no target of this commit")
+        elif not its or its != (list(VARIANTS_PARTS) if label == VARIANTS and len(parts) > 1 else its[:1]):
+            wrong.append(f"{label} is planned for {its}")
+    paths = sorted(Path(folder).rglob("results-*.json"))
+    names = [f"results-{part}-of-{len(parts)}.json" for part in parts]
+    if sorted(path.name for path in paths) != sorted(names):
+        wrong.append(f"{len(names)} parts were to leave results, and these did: {', '.join(path.name for path in paths)}")
+    found = {path.name: json.loads(path.read_text(encoding="utf-8")) for path in paths}
+    for (part, its), name in zip(parts.items(), names, strict=True):
+        # Beside its targets a part has words for what went wrong in a build, and those are never good.
+        ran = {
+            label: result
+            for label, result in found.get(name, {}).items()
+            if (label.startswith("//") or is_good(result)) and result["status"] != "NO RESULT"
+        }
+        wrong += [f"{label} has no result from part {part}" for label in its if label not in ran]
+        for label in sorted(ran.keys() - its):
+            wrong.append(f"{label} has a result from part {part}, and is planned for {planned_for.get(label, [])}")
+        if VARIANTS in ran and len(parts) > 1 and ran[VARIANTS].get("variants") != variants_of(part):
+            wrong.append(f"{VARIANTS} ran in part {part} as share {ran[VARIANTS].get('variants')}")
+    if not wrong:
+        print(f"PASS {len(planned_for)} targets, and {sum(map(len, parts.values()))} results from {len(parts)} parts as listed")
+        return 0
+    print("\n".join([f"FAIL {len(wrong)} things aren't as listed:", *(f"- {it}" for it in wrong[:60])]))
+    return f"error: and {len(wrong) - 60} more" if wrong[60:] else 1
+
+
 def rest(folder):
     """Runs the tests that the parts of a run left for lack of AVX-512."""
     found, whole = gathered(folder)
@@ -568,4 +618,5 @@ def main(part, parts, *words):
 
 
 if __name__ == "__main__":
-    sys.exit(__doc__ if len(sys.argv) < 3 else rest(sys.argv[2]) if sys.argv[1] == "rest" else main(*sys.argv[1:]))
+    other = {"rest": rest, "list": planned, "counted": counted}.get(sys.argv[1] if sys.argv[2:] else "")
+    sys.exit(__doc__ if len(sys.argv) < 3 else other(*sys.argv[2:]) if other else main(*sys.argv[1:]))
