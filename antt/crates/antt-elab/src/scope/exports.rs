@@ -1854,19 +1854,18 @@ fn a_spelling_finds_exactly_its_rows_in_insertion_order() {
     let row = |s: &str, i| Import::lent_as(s.into(), GlobalId(i), None);
     let mut table = Exports::new(Vec::new());
     assert!(table.named("m").is_empty());
-    for (i, name) in ["m", "z", "a", "m", "a", "n", "z", "z"]
+    let mut put_in = Vec::new();
+    for (name, i) in ["m", "z", "a", "m", "a", "n", "z", "z"]
         .into_iter()
-        .enumerate()
+        .zip(0..)
     {
-        table.insert(row(name, i as u32));
+        table.insert(row(name, i));
+        put_in.push((name, i));
         for spelling in ["", "a", "b", "m", "n", "o", "z", "zz"] {
-            let expected: Vec<_> = table
-                .0
-                .iter()
-                .filter(|r| r.spelling == spelling)
-                .cloned()
-                .collect();
-            assert_eq!(table.named(spelling), expected);
+            // (from what was put in, not from how the table lies)
+            let those = put_in.iter().filter(|it| it.0 == spelling);
+            let expected = Vec::from_iter(those.map(|&(name, i)| row(name, i)));
+            assert_eq!(table.named(spelling), expected, "`{spelling}` after {i}");
         }
     }
 }
@@ -1874,13 +1873,20 @@ fn a_spelling_finds_exactly_its_rows_in_insertion_order() {
 #[test]
 fn the_parameter_count_follows_insertions_and_late_rows() {
     let row = || Import::lent_as(PARAMETERS.into(), GlobalId(1), None);
+    let kept = |it: &Exports| it.1.parameters.get().copied();
     let mut names = Exports::default();
-    assert_eq!(names.parameter_count(), 0);
+    assert_eq!((kept(&names), names.parameter_count()), (None, 0));
+    assert_eq!(kept(&names), Some(0), "no other question searches again");
     let mut copy = names.clone();
-    names.insert(row());
-    assert_eq!(names.parameter_count(), 1);
-    names.insert(row());
-    assert_eq!(names.parameter_count(), 2);
+    assert_eq!(kept(&copy), None, "a copy may get other rows");
+    for count in 1..3 {
+        names.insert(row());
+        assert_eq!(kept(&names), None, "what was kept is no longer so");
+        assert_eq!(
+            (names.parameter_count(), kept(&names)),
+            (count, Some(count))
+        );
+    }
     assert_eq!(copy.parameter_count(), 0);
 
     let missed = Arc::new(AtomicBool::new(false));
@@ -1890,6 +1896,7 @@ fn the_parameter_count_follows_insertions_and_late_rows() {
         row: row(),
         found: Default::default(),
     };
+    assert_eq!(kept(&copy), Some(0), "from before there were late rows");
     copy.and_later(vec![late], &missed);
     for _ in 0..2 {
         assert_eq!(copy.parameter_count(), 0);
