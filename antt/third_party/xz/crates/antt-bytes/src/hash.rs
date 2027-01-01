@@ -5,6 +5,7 @@
 // Authors:    Wei Dai
 //             Lasse Collin
 // Modified by Anthropic, 2026-12-15
+// Changed by the Rattled project to pad the final block in place.
 
 //! SHA-256 (FIPS 180-4), with no third-party code, for the verdict-cache content hashes of
 //! `antt_text::digest`.
@@ -118,27 +119,19 @@ impl Sha256 {
     pub fn finish(mut self) -> Digest {
         let bit_len = self.len.wrapping_mul(8);
         // padding: 0x80, zeros to 56 mod 64, then the 64-bit big-endian bit length
-        let mut pad = [0u8; 72];
-        pad[0] = 0x80;
-        let pad_len = if self.buf_len < 56 {
-            56 - self.buf_len
-        } else {
-            120 - self.buf_len
-        };
-        self.update_no_len(&pad[..pad_len]);
-        self.update_no_len(&bit_len.to_be_bytes());
+        self.buf[self.buf_len] = 0x80;
+        self.buf[self.buf_len + 1..].fill(0);
+        if self.buf_len >= 56 {
+            self.compress_all(&[self.buf]);
+            self.buf = [0; 64];
+        }
+        self.buf[56..].copy_from_slice(&bit_len.to_be_bytes());
+        self.compress_all(&[self.buf]);
         let mut out = [0u8; 32];
         for (i, w) in self.h.iter().enumerate() {
             out[4 * i..4 * i + 4].copy_from_slice(&w.to_be_bytes());
         }
         Digest(out)
-    }
-
-    /// `update` without counting the bytes toward the message length (for the padding).
-    fn update_no_len(&mut self, data: &[u8]) {
-        let len = self.len;
-        self.update(data);
-        self.len = len;
     }
 
     /// FIPS 180-4, 6.2.2, unrolled for speed: the eight working variables change their roles and are not moved, and only the newest sixteen words of the
