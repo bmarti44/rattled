@@ -24,6 +24,8 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
+import tomllib
+
 ANTT = Path(__file__).resolve().parents[1]
 
 
@@ -663,6 +665,29 @@ class Division(unittest.TestCase):
         steps = [row[3] for row in rows if row[0] == "step" and not row[3].startswith(("build dirs: ", "(waits for the lane "))]
         asked = [line for line in said.read_text().splitlines() if "times.py" not in line]
         return Counter(steps), asked
+
+    def test_only_crates_below_the_elaborator_are_compiled_for_speed_and_no_kernel(self):
+        """And only for the test programs and the doc-tests. Cargo only warns of an option for a crate that isn't there."""
+        crates = {}
+        for file in [*ANTT.glob("crates/*/Cargo.toml"), *ANTT.glob("kernels/**/Cargo.toml")]:
+            of = tomllib.loads(file.read_text())
+            crates[of["package"]["name"]] = file.relative_to(ANTT).parts[0], {*of.get("dependencies", ())}
+        left, below = {*crates["antt-elab"][1]}, set()
+        while left:
+            if (name := left.pop()) in crates and name not in below:
+                below.add(name)
+                left |= crates[name][1]
+        _, asked = self.run_it()
+        options = {line: re.findall(r"--config profile\.dev\.package\.(\S+)\.opt-level=3(?= |$)", line) for line in asked}
+        self.assertEqual([line.count("profile.") for line in asked], [len(names) for names in options.values()])
+        build, docs = (line for line, names in options.items() if names)
+        plain = [re.sub(r" --config profile\.\S+", "", line) for line in (build, docs)]
+        self.assertRegex(plain[0], r"par_tests\.py build .* -- --workspace$")
+        self.assertRegex(plain[1], r"^cargo incremental= test --workspace --doc$")
+        self.assertEqual(options[build], options[docs])
+        outside, *ours = options[build]
+        self.assertEqual((outside, len({*ours})), ('"*"', 9))
+        self.assertLessEqual({*ours}, {name for name in below if crates[name][0] == "crates"})
 
     def test_the_jobs_together_are_the_whole_run(self):
         whole, asked = self.run_it()

@@ -4,7 +4,7 @@
 # Changed by the Rattled project: the folder mathlib/ is gone, it runs tools/test_tools.py, Miri's
 # records hold the key that miri.sh gives, antt-meter's tests run in a release build too, and --part and --job
 # divide a whole run between machines. The read-only checks overlap the builds. A run ends with where its time went. Two runs in
-# one checkout follow each other, and nothing of a lane that failed goes on.
+# one checkout follow each other, and nothing of a lane that failed goes on. The crates below antt-elab are compiled for speed in the tests.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -144,6 +144,14 @@ esac
 # A machine that has a part of the run builds once, and cargo's incremental cache would only cost it time.
 [[ -z "$PART$JOB" ]] || export CARGO_INCREMENTAL=0
 if [[ -n "$CRATE" ]]; then SCOPE=(-p "$CRATE"); else SCOPE=(--workspace); fi
+# The test programs spend more than half of their time in the crates that antt-elab stands on and in those from outside ("*"). So these
+# are compiled for speed here, at level 3. Every other crate stays at the level of Cargo.toml: the kernels; antt-elab, which takes the
+# longest to compile, and whose tests of a small stack need its small frames; and the tests themselves. Assertions and the checks for
+# overflow stay on in all of them. The doc-tests take the same options, or Cargo would compile the libraries once more for them.
+LEVELS=()
+for crate in '"*"' antt-{appendvec,bytes,formats,matches,refiner,terms,text,tree,values}; do
+  LEVELS+=(--config "profile.dev.package.$crate.opt-level=3")
+done
 
 # One run at a time has this directory. The list of the test programs, the lanes' output and the account of the tests have fixed
 # names in it, and a landing's list is shorter than the whole run's. The lock goes when this shell and its lanes have ended, however
@@ -521,7 +529,7 @@ step "the test programs are built (tools/par-tests/par_tests.py build); the long
 SKIPS=()
 for s in "${APPLIES[@]}"; do SKIPS+=(--skip "$s"); done
 if [[ "$JOB" == programs ]]; then python3 tools/par-tests/handed.py begin "$ISOLATED"; fi
-python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" --times "$TIMES" "${SKIPS[@]}" -- "${SCOPE[@]}"
+python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" --times "$TIMES" "${SKIPS[@]}" -- "${SCOPE[@]}" "${LEVELS[@]}"
 fi
 if [[ "$JOB" == programs ]]; then
   step "the test programs are packed for the other machines (tools/par-tests/handed.py pack)"
@@ -554,7 +562,7 @@ kinds = [k for p in json.load(sys.stdin)["packages"] if p["name"] == sys.argv[1]
 print("yes" if any(k.endswith("lib") or k == "proc-macro" for k in kinds) else "no" if kinds else "no such package")' "$CRATE")
 fi
 case "$HAS_LIB" in
-  yes) cargo test "${SCOPE[@]}" --doc ;;
+  yes) cargo test "${SCOPE[@]}" "${LEVELS[@]}" --doc ;;
   no) ;;
   *)
     echo "devloop.sh: could not tell whether package $CRATE has a library, so whether it has doc-tests to run: $HAS_LIB" >&2
