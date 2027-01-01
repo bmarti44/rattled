@@ -4,7 +4,9 @@
 
 import gzip
 import json
+import math
 import re
+import zlib
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from functools import lru_cache
@@ -79,8 +81,16 @@ def joined(data, commands, github):
 def profile(file, commands, github):
     with gzip.open(file) as stream:
         data = json.load(stream)
-    if data["version"] != 1 or data["rate"] <= 0:
+    if data["version"] != 1 or not 0 < data["rate"] < math.inf:
         raise ValueError("unknown sample format")
+    if github and "began" in data and not github[0] - 10 <= data["began"] + data["epoch"] <= github[1] + 10:
+        raise ValueError("samples outside this job, possibly from an earlier attempt")
+    for key in ("counts", "waits"):
+        if any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in data[key].values()):
+            raise ValueError("invalid machine counters")
+    for key in ("seconds", "processors", "cpu", "dropped", "looks"):
+        if not 0 <= data[key] < math.inf:
+            raise ValueError("invalid sample totals")
     busy, idle, disk, stolen, system = (sum(column) for column in list(zip(*data["series"]))[1:])
     tally = Counter()
     for key, count in joined(data, commands, github):
@@ -113,7 +123,17 @@ def collect(folders, jobs, github, problems, called):
                 if name in found:
                     raise ValueError("second sample file for this job")
                 found[name] = profile(file, jobs.get(name, []), github.get(name))
-            except (OSError, EOFError, ValueError, TypeError, AttributeError, IndexError, KeyError, OverflowError) as error:
+            except (
+                OSError,
+                EOFError,
+                ValueError,
+                TypeError,
+                AttributeError,
+                IndexError,
+                KeyError,
+                OverflowError,
+                zlib.error,
+            ) as error:
                 problems.append(f"{folder.name}/{file.name} is no use: {str(error)[:100]}")
     phases, functions, counts, waits = Counter(), Counter(), Counter(), Counter()
     for data in found.values():
@@ -125,12 +145,38 @@ def collect(folders, jobs, github, problems, called):
                 functions[function] += seconds
     return {
         "columns": ["step", "kind", "output", "program", "phase", "function", "seconds"],
+        "missing": sorted(github.keys() - found.keys()) if found else [],
         "jobs": found,
         "functions": dict(functions.most_common()),
         "phases": dict(phases.most_common()),
         "counts": counts,
         "waits": waits,
     }
+
+
+def inside(jobs):
+    """Keep the tests that run a compiler separate from the ordinary steps of that compiler."""
+    groups = defaultdict(Counter)
+    for job, data in jobs.items():
+        for _, kind, output, program, part, _, seconds in data["rows"]:
+            if kind in ("RattleContracts", "RattleLogic", "RattleVerdict", "RattleTheorem"):
+                group = kind
+            elif kind == "TestRunner" and (output == "//tests/programs:variants_test" or output.startswith("//tests/verdict:")):
+                group = output
+            elif program.startswith("Runner."):
+                group = "GitHub runner"
+            elif job.startswith("antt / tests ("):
+                group = "AnTT tests"
+            else:
+                continue
+            groups[group][part] += seconds
+    if not groups:
+        return []
+    lines = ["| Work | Sampled processor minutes | Three largest phases, minutes |", "|---|---:|---|"]
+    for group, parts in sorted(groups.items(), key=lambda it: -sum(it[1].values()))[:16]:
+        short = ", ".join(f"{name} {seconds / 60:.1f}" for name, seconds in parts.most_common(3))
+        lines.append(f"| `{group.replace('|', '/')}` | {sum(parts.values()) / 60:.1f} | {short} |")
+    return [*lines, ""]
 
 
 def page(report):
@@ -153,6 +199,10 @@ def page(report):
     ]
     if sampled < len(jobs) or any(row["dropped"] for row in jobs.values()):
         lines.append("Coverage is incomplete. See each job's status and dropped samples in costs.json.")
+    if report["missing"]:
+        lines.append("No sample file for " + ", ".join(report["missing"]) + ".")
+    if spent >= room / 100:
+        lines.append("**The recorder reached or exceeded 1% of capacity.**")
     if "pgfault" in counts:
         lines += [
             "",
@@ -170,6 +220,7 @@ def page(report):
         lines.append(f"Futex waits appeared in {waits.get('futex', 0):,} of {sum(waits.values()):,} thread observations.")
     parts = [f"{name} {seconds / 60:.1f}" for name, seconds in report["phases"].items()]
     lines += ["", "Estimated processor minutes by phase from symbols, callers and program names", "", ", ".join(parts), ""]
+    lines += inside(jobs)
     if report["functions"]:
         lines += [
             "### 40 costliest functions by own time",

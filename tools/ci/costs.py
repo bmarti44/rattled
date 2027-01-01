@@ -351,10 +351,11 @@ def repeated(jobs):
     """Equal output names are leads for investigation. Only an actual cache key can decide reuse."""
     made = defaultdict(Counter)
     for job, commands in jobs.items():
-        target = job.split(" (")[1].split(",")[0] if job.startswith("arm64 (") else "macos-std" if job == "macos-std" else "x86"
+        target = job[7:-1] if job.startswith("arm64 (") else "macos-std" if job == "macos-std" else "x86"
         for command in commands:
             for name, kind, count, seconds in command.items:
-                if count and kind not in ("a program", "TestRunner", "other steps", "inside a test", "?"):
+                # A label like "rustc" can cover many unrelated crates and has no output name.
+                if count and kind.startswith("Rattle") and "/" in name:
                     made[target, kind, name].update(count=count, seconds=seconds)
     rows = [
         {"target": target, "kind": kind, "what": name, "made": it["count"], "extra": it["seconds"] * (1 - 1 / it["count"])}
@@ -518,7 +519,8 @@ def the_costliest(kept):
         )
     ended = [row for row in kept["jobs"] if row["minutes"] is not None]
     if missing := [row["job"] for row in ended if not row["measured"]]:
-        lines.append(f"Nothing was measured in {len(missing)} of the {len(ended)} jobs that had ended: {', '.join(missing)}.")
+        which = "No command ledger or Bazel profile" if kept["samples"]["jobs"] else "Nothing was measured"
+        lines.append(f"{which} in {len(missing)} of the {len(ended)} jobs that had ended: {', '.join(missing)}.")
     return [*lines, "", *table(["", "What", "Kind", "Processor minutes", "Share of all", "Made", "Each", "Jobs"], rows)]
 
 
@@ -625,7 +627,7 @@ def overview(kept):
         lines += [
             "### Longest chain",
             "",
-            f"{chain} took {minutes(plan['seconds'])} minutes across {through}, excluding gaps between jobs.",
+            f"{chain} took {plan['seconds'] / 60:.2f} minutes across {through}, excluding gaps between jobs.",
             f"The longest gap after dependencies ended was {minutes(waits[gap]['gap'])} minutes before {gap}.",
         ]
         if "queued" in waits[gap]:
@@ -634,14 +636,14 @@ def overview(kept):
     if used := kept["unused"]:
         amounts = {"unused": "idle", "disk": "waiting for disk", "stolen": "taken by the host"}
         parts = [f"{minutes(used[key])} {label}" for key, label in amounts.items() if key in used]
-        lines += [f"Linux recorded {', '.join(parts)} processor minutes during the measured commands.", ""]
+        lines += [f"Linux counted processor minutes during the measured commands. The breakdown was {', '.join(parts)}.", ""]
     if rows := kept["repeated"]:
         total = sum(row["extra"] for row in rows)
         lines += [
             "### Made more than once",
             "",
-            f"An estimated {minutes(total)} processor minutes went into repeats, using the mean time per making.",
-            "Matching names by target and action can include different inputs and deliberate comparisons.",
+            f"Named Rattle outputs account for an estimated {minutes(total)} processor minutes of repeats at mean cost.",
+            "The count separates targets and load modes. It can still include different inputs and deliberate comparisons.",
             "",
             *table(
                 ["Output", "Target", "Action", "Made", "Extra processor minutes"],
