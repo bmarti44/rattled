@@ -18,6 +18,8 @@ import sys
 import tarfile
 import tempfile
 import textwrap
+import threading
+import time
 import unittest
 import warnings
 import zipfile
@@ -555,6 +557,7 @@ class Scripts(unittest.TestCase):
                 mock.patch.object(measure, "used_gib", return_value=1.0),
                 mock.patch.object(measure, "processes", return_value=[]),
                 mock.patch.object(measure.ledger, "begin", return_value=None),
+                mock.patch.object(measure, "root_device", side_effect=OSError("none here")),  # or it would ask with `run` too
                 mock.patch.object(measure.subprocess, "run") as stop,
                 mock.patch.object(sys, "argv", ["measure.py", "a", sys.executable, "-c", script]),
                 mock.patch.dict(os.environ, GITHUB_STEP_SUMMARY=""),
@@ -653,6 +656,143 @@ class Scripts(unittest.TestCase):
                 file.write_text(text)
                 self.assertEqual(measure.processor(file), said)
             self.assertEqual(measure.processor(Path(folder, "none")), "unknown")
+
+    def test_how_full_the_store_of_a_snapshot_is(self):
+        """The first two lines are from the kernel's own document, and the words from its snapshot_status."""
+        for line, store in (
+            ("0 8388608 snapshot 397896/2097152 1560", {"used_gib": 0.19, "all_gib": 1.0}),
+            ("0 8388608 snapshot-merge 281688/2097152 1104", {"used_gib": 0.13, "all_gib": 1.0}),
+            ("cow-root: 0 8388608 snapshot 2097152/2097152 1560", {"name": "cow-root", "used_gib": 1.0, "all_gib": 1.0}),
+            *((f"0 8388608 snapshot {word}", {"state": word}) for word in ("Invalid", "Merge failed", "Overflow", "Unknown")),
+        ):
+            self.assertEqual(measure.stores(["can't say: 0 1 snapshot", line]), [store])
+        others = ["0 8388608 linear ", "0 8388608 snapshot-origin ", "0 8388608 thin 397896 8388607", "No devices found", ""]
+        self.assertEqual(measure.stores(others), [])
+
+    def test_which_device_has_the_root_file_system(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        for device, name, below in (
+            ("dm-0", "cow-root", ["dm-1", "loop0"]),
+            ("dm-1", "the-store", ["sda1"]),
+            ("sda1", "", []),
+            ("loop0", "", []),
+        ):
+            (folder / device / "slaves").mkdir(parents=True)
+            if name:
+                (folder / device / "dm").mkdir()
+                (folder / device / "dm/name").write_text(f"{name}\n")
+            for other in below:
+                (folder / device / "slaves" / other).symlink_to(folder / other)
+        (folder / "dev/block").mkdir(parents=True)
+        for number, device in (("253:0", "dm-0"), ("8:1", "sda1")):
+            (folder / "dev/block" / number).symlink_to(folder / device)
+        mounts = folder / "mountinfo"
+        mounts.write_text(
+            "22 1 0:5 / /proc rw - proc proc rw\n30 1 0:33 /@ / rw,relatime shared:1 - btrfs /dev/mapper/cow-root rw\n"
+        )
+        stat, mapper, disk, own = os.stat, os.makedev(253, 0), os.makedev(8, 1), os.makedev(0, 33)
+        for root, source, names in (
+            (mapper, None, ["cow-root", "the-store"]),
+            (disk, None, []),
+            (own, mapper, ["cow-root", "the-store"]),
+        ):
+            known = {"/": mock.Mock(st_dev=root), "/dev/mapper/cow-root": mock.Mock(st_rdev=source)}
+            with mock.patch.object(
+                measure.os, "stat", lambda path, *a, known=known, **k: known.get(str(path)) or stat(path, *a, **k)
+            ):
+                self.assertEqual(measure.mapped(measure.root_device(folder, mounts)), names)
+        with mock.patch.object(measure.os, "stat", return_value=mock.Mock(st_dev=os.makedev(9, 9))), self.assertRaises(OSError):
+            measure.root_device(folder, mounts)
+
+    def root_disk(self, names, run):
+        """What it prints at the start and with two more looks, and what it keeps, if `run` stands for sudo."""
+        with (
+            mock.patch.object(measure, "root_device", return_value=Path("/sys/block/dm-0" if names else "/sys/block/sda1")),
+            mock.patch.object(measure, "mapped", return_value=names),
+            mock.patch.object(measure, "ANSWERS", 0.2),
+            mock.patch.object(measure.subprocess, "run", side_effect=run) as self.asked,
+            contextlib.redirect_stdout(io.StringIO()) as said,
+        ):
+            root = measure.RootDisk()
+            root.look()
+            root.look()
+        return said.getvalue().splitlines(), root
+
+    def test_what_the_device_mapper_says_of_the_root_file_system(self):
+        line = "0 8388608 snapshot 397896/2097152 1560"
+        said, root = self.root_disk(["cow-root"], lambda *_, **__: mock.Mock(returncode=0, stdout=f"{line}\n"))
+        self.assertEqual(said[0], "[measure] The root file system is on dm-0, to the device mapper cow-root")
+        self.assertEqual(said[1:], [f"[measure] dmsetup: {line}; 0.19 of 1.0 GiB are in use"] * 3)
+        self.assertEqual(root.device, "dm-0, cow-root")
+        self.assertEqual(root.looks, [{"minutes": 0.0, "says": [line], "stores": [{"used_gib": 0.19, "all_gib": 1.0}]}] * 3)
+        self.assertEqual(self.asked.call_args[0][0], ["sudo", "-n", "dmsetup", "status", "--noflush", "cow-root"])
+
+        said, root = self.root_disk([], AssertionError)
+        self.assertEqual((said, root.looks), (["[measure] The root file system is on sda1"], []))
+        self.asked.assert_not_called()
+
+    def test_a_device_mapper_that_does_not_answer(self):
+        """Nothing of this may end a job, or hold it up for more than a few seconds."""
+        refused = mock.Mock(returncode=1, stdout="Device does not exist.\nCommand failed.\n")
+        for run, answer in (
+            (lambda *_, **__: refused, "can't say: exit status 1; Device does not exist.; Command failed."),
+            (lambda *_, **__: mock.Mock(returncode=0, stdout=""), "can't say: exit status 0"),
+            (FileNotFoundError(2, "No such file", "sudo"), "can't say: FileNotFoundError(2, 'No such file')"),
+        ):
+            said, root = self.root_disk(["cow-root"], run)
+            self.assertEqual(said[1:], [f"[measure] dmsetup: {answer}"] * 3)
+            self.assertEqual([look["stores"] for look in root.looks], [[]] * 3)
+
+        never = threading.Event()
+        self.addCleanup(never.set)
+        began = time.monotonic()
+        said, root = self.root_disk(["cow-root"], lambda *_, **__: never.wait(20))
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(said[1], "[measure] dmsetup: can't say: no answer within 0.2 seconds")
+        self.assertEqual(said[2:], ["[measure] dmsetup: can't say: it hasn't answered the last question yet"] * 2)
+        self.asked.assert_called_once()
+
+        with (
+            mock.patch.object(measure, "root_device", side_effect=OSError("none")),
+            contextlib.redirect_stdout(io.StringIO()) as said,
+        ):
+            root = measure.RootDisk()
+            root.look()
+        self.assertEqual(said.getvalue(), "[measure] On which device is the root file system? can't say: OSError('none')\n")
+        self.assertEqual((root.device, root.looks), ("can't say: OSError('none')", []))
+
+    def test_the_root_file_systems_device_goes_into_the_results(self):
+        """At the start, with each sign of life and at the end."""
+        warnings.simplefilter("ignore", ResourceWarning)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        seen = []
+
+        def answer(names):
+            seen.append(f"0 8388608 snapshot {len(seen)}/2097152 0")
+            if len(seen) == 3:
+                Path("seen").touch()  # the command ends then
+            return seen[-1:]
+
+        wait = "import pathlib, time\nfor _ in range(1000): pathlib.Path('seen').exists() or time.sleep(0.01)"
+        with (
+            mock.patch.multiple(measure, EVERY=0.01, SAY_EVERY=0, servers=list, dmsetup=answer, processes=list),
+            mock.patch.object(measure, "fenced", lambda name, words: contextlib.nullcontext(words)),
+            mock.patch.object(measure, "root_device", return_value=Path("/sys/block/dm-0")),
+            mock.patch.object(measure, "mapped", return_value=["cow-root"]),
+            mock.patch.object(measure, "used_gib", return_value=1.0),
+            mock.patch.object(measure.ledger, "begin", return_value=None),
+            mock.patch.object(sys, "argv", ["measure.py", "a", sys.executable, "-c", wait]),
+            mock.patch.dict(os.environ, GITHUB_STEP_SUMMARY=""),
+            contextlib.redirect_stdout(io.StringIO()) as said,
+            self.assertRaises(SystemExit) as end,
+        ):
+            measure.main()
+        kept = json.loads(Path("a.json").read_text())
+        self.assertEqual((end.exception.code, kept["root_device"]), (0, "dm-0, cow-root"))
+        self.assertEqual([look["says"] for look in kept["root_looks"]], [[line] for line in seen])
+        self.assertGreaterEqual(len(seen), 4)
+        self.assertEqual(said.getvalue().count("[measure] dmsetup: 0 8388608 snapshot "), len(seen))
 
     def test_how_long_tasks_waited(self):
         line = "{} avg10=0.00 avg60=1.25 avg300=0.40 total={}\n"
