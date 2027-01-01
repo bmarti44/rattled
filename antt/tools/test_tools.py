@@ -2,6 +2,7 @@
 """Tests of the tools and scripts here that have no cases of their own. devloop.sh runs them. They need no antt."""
 
 import contextlib
+import hashlib
 import io
 import json
 import math
@@ -283,7 +284,7 @@ class Handed(unittest.TestCase):
         self.tool = runpy.run_path(str(ANTT / "tools/par-tests/handed.py"))
         self.tree, self.root, self.file = self.at / "antt", self.at / "root", self.at / "1-of-2.tar.zst"
         self.tree.mkdir()
-        self.git("init", "--quiet")
+        self.git("init", "--quiet", "..")
         self.commit("one")
         self.program = self.write("build/debug/build/antt/1a/out/oracle-1a", "#!/bin/sh\necho tested\n", 0o755)
         self.write("build/debug/build/antt/2b/out/antt", "#!/bin/sh\necho antt\n", 0o755)
@@ -294,6 +295,7 @@ class Handed(unittest.TestCase):
         self.write("test-programs.json", json.dumps([{"program": str(self.program)}, {"program": str(self.other)}]))
         self.needed = [str(self.program)]
         (self.root / "build/tmp").mkdir()
+        self.tool["begin"](self.root, self.tree)
 
     def git(self, *words):
         names = ("-c", "user.name=a", "-c", "user.email=a", "-c", "commit.gpgsign=false")
@@ -316,7 +318,10 @@ class Handed(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.tool["pack"](self.root, self.file, self.needed, self.tree)
         self.root.rename(self.at / "of the builder")
-        return self.tool["sha256"](self.file)
+        return self.sha256()
+
+    def sha256(self):
+        return hashlib.sha256(self.file.read_bytes()).hexdigest()
 
     def refused(self, why, does, *arguments):
         with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit) as end:
@@ -344,7 +349,6 @@ class Handed(unittest.TestCase):
             self.refused("and the builder told", "take", told)
         self.file.unlink()
         self.refused("no programs were handed over", "take", told)
-        self.assertFalse(self.root.exists())
         self.file.write_bytes(whole)
         self.write("build/debug/another", "", 0o755)
         self.refused("already has build", "take", told)
@@ -353,6 +357,50 @@ class Handed(unittest.TestCase):
         self.refused("aren't as in the commit", "take", told)
         self.commit("two")
         self.refused("these programs are of", "take", told)
+        # Nothing of what was refused is in the way of the right ones.
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.git("checkout", "--quiet", "HEAD~")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.tool["take"](self.root, self.file, told, self.tree)
+        self.assertEqual(sorted(it.name for it in self.root.iterdir()), ["build", "handed.json", "test-programs.json"])
+
+    def test_the_file_that_is_unpacked_is_the_one_that_was_looked_at(self):
+        """Its name can go to another file meanwhile, as the builder itself does it."""
+        told = self.pack()
+        (self.at / "of the builder").rename(self.root)
+        self.program.write_text("#!/bin/sh\necho another\n")
+        first = self.file.rename(self.at / "first")
+        self.pack()
+        second, digest = self.file.rename(self.at / "second"), hashlib.file_digest
+        first.rename(self.file)
+
+        def and_then_another(data, name):
+            found = digest(data, name)
+            second.rename(self.file)
+            return found
+
+        with mock.patch("hashlib.file_digest", and_then_another), contextlib.redirect_stdout(io.StringIO()):
+            self.tool["take"](self.root, self.file, told, self.tree)
+        self.assertFalse(second.exists())
+        self.assertEqual(subprocess.run([self.program], stdout=subprocess.PIPE, text=True).stdout, "tested\n")
+
+    def test_programs_are_of_the_commit_that_their_build_began_with(self):
+        self.commit("two")
+        self.refused("the build began with", "pack", self.needed)
+        (self.root / "handed.json").unlink()
+        self.refused("nothing noted", "pack", self.needed)
+        # Cargo and rustup also read files above antt's folder.
+        for name in (".cargo/config.toml", "rust-toolchain"):
+            with self.subTest(name):
+                file = self.at / name
+                file.parent.mkdir(exist_ok=True)
+                file.write_text("")
+                for does, more in (("begin", ()), ("pack", (self.needed,)), ("take", ("",))):
+                    with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+                        self.tool[does](self.root, *([self.file] if more else []), *more, self.tree)
+                    self.assertIn("aren't as in the commit", said.getvalue())
+                file.unlink()
+        self.assertFalse(self.file.exists())
 
     def test_a_program_that_the_builder_named_and_did_not_pack_is_missed(self):
         self.needed.append(str(self.other))
@@ -363,7 +411,7 @@ class Handed(unittest.TestCase):
         names = ["test-programs.json", "handed.json", str(self.program.relative_to(self.root))]
         subprocess.run(["tar", "-C", there, "-cf", self.at / "tar", *names], check=True)
         subprocess.run(["zstd", "-q", "-f", self.at / "tar", "-o", self.file], check=True)
-        self.refused("is no program in", "take", self.tool["sha256"](self.file))
+        self.refused("is no program in", "take", self.sha256())
 
     def test_programs_of_another_folder_are_not_taken(self):
         told, self.root = self.pack(), self.at / "elsewhere"
@@ -458,7 +506,8 @@ class Division(unittest.TestCase):
             together += steps
         out = self.at / "out"
         files = [f"{self.at}/folder/{k}-of-3.tar.zst" for k in (1, 2, 3)]
-        self.assertEqual(handed, [f"pack {out} {it}" for it in files] + [f"take {out} {it} the-hash" for it in files])
+        packed, taken = ([f"{does} {out} {it}{told}" for it in files] for does, told in (("pack", ""), ("take", " the-hash")))
+        self.assertEqual(handed, [f"begin {out}", *packed, *taken])
         for step in [step for step in together if "handed.py" in step]:
             del together[step]
         shares = {f"the_tests {part}/3": 1 for part in (1, 2, 3)}

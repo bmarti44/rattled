@@ -520,6 +520,7 @@ step "the test programs are built (tools/par-tests/par_tests.py build); the long
 # removed) fails here rather than quietly skipping nothing.
 SKIPS=()
 for s in "${APPLIES[@]}"; do SKIPS+=(--skip "$s"); done
+if [[ "$JOB" == programs ]]; then python3 tools/par-tests/handed.py begin "$ISOLATED"; fi
 python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" --times "$TIMES" "${SKIPS[@]}" -- "${SCOPE[@]}"
 fi
 if [[ "$JOB" == programs ]]; then
