@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a field of `ModuleExports` is new. And the later drives of a text take its imports from the first.
+// Changed by the Rattled project: a field of `ModuleExports` is new.
 
 //! Checks that the print of what was built ([`crate::print`]) reads back: a text is driven through an entry group by group, as a host's
 //! would be, and what the entry printed is driven again.
@@ -417,8 +417,7 @@ pub(super) fn held(
     Ok(Some([compared, first.print.places.len()]))
 }
 
-/// Checks that the print of each of `all` reads back: at most 16 at a time, each with a folder of its own for its imports
-/// ([`super::entry::FolderForImports`]), or with a cache one after another, so that each finds its
+/// Checks that the print of each of `all` reads back: at most 16 at a time, or with a cache one after another, so that each finds its
 /// imports checked by those before it. Returns how many were driven. At half the places of them all or more, the types that were laid
 /// over the print have been held to what the records' spans say. (The others have no type of their own: what is declared, a label, a
 /// level's name, a module's.)
@@ -436,11 +435,9 @@ fn all_read_back(all: &[std::path::PathBuf], cache: Option<&std::path::Path>) ->
                 while let Some(path) =
                     all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                 {
-                    let own = super::entry::FolderForImports::new();
-                    let p = path.clone();
-                    let dir = cache.map_or_else(|| own.0.clone(), std::path::Path::to_path_buf);
+                    let (p, dir) = (path.clone(), cache.map(std::path::Path::to_path_buf));
                     let held =
-                        antt_terms::with_large_stack(move |stack| held(&p, stack, Some(&dir)));
+                        antt_terms::with_large_stack(move |stack| held(&p, stack, dir.as_deref()));
                     let mut found = found.lock().unwrap();
                     match held {
                         Ok(driven) => {
