@@ -52,6 +52,11 @@ if [[ -n "$modules" && " \$* " == *" --output_groups=+verdict "* ]]; then
   [[ ! -e "$modules/../timed" ]] || set -- "\$@" --define=proof_times=on
 fi
 "$(command -v bazelisk)" $startup "\$@"
+if [[ -n "$modules" && " \$* " == *" --output_groups=+verdict "* ]]; then
+  for entry in "\${2#*=}"/execroot/_main/bazel-out/*/bin/library/{core,std}/*.record/*.{tar,taken}; do
+    [[ ! -f \$entry ]] || printf '%s\n' "\${entry#*/bin/library/}" >> "$modules/../used"
+  done
+fi
 if [ -n "\${FAULT:-}" ] && [[ " \$* " == *" --output_groups=+verdict "* ]]; then
   built=\${built#//}
   cd "\${2#*=}"/execroot/_main/bazel-out/*/bin/"\${built%:*}"

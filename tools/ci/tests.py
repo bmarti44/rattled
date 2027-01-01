@@ -644,6 +644,8 @@ def main(part, parts, *words):
                     Path(cache, "timed").touch()
             command.append(f"--test_env=VERDICT_TEST_CACHE={cache}")
         ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
+        if cache and os.environ.get("VERDICT_TEST_MODULES"):
+            Path("trial-data/used").write_bytes(Path(cache, "used").read_bytes() if Path(cache, "used").is_file() else b"")
     found = results(events, targets, ended)
     if variants:
         found[VARIANTS]["variants"] = variants
