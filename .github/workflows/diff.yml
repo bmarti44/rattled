@@ -1,15 +1,12 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +14,78 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        work: [resolve, proof_terms]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 270
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 7
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Verify the trial
+        run: bash trial/job.sh check ${{ matrix.work }}
+      - name: Make room
+        run: |
+          source tools/ci/make-room 37
+          wait "$!"
+          df -h / /mnt
+      - name: Get what builds the compilers
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+        run: bash trial/job.sh acquire ${{ matrix.work }}
+      - name: Build the compilers with none, one, two and three of the changes
+        id: compilers
+        run: bash trial/job.sh compilers ${{ matrix.work }}
+      - name: Measure with none
+        if: ${{ !cancelled() && steps.compilers.outcome == 'success' }}
+        timeout-minutes: 100
+        run: bash trial/job.sh measure ${{ matrix.work }} none
+      - name: Keep the measurements of none
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-lookups-alone-${{ matrix.work }}-none
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Measure with t40
+        if: ${{ !cancelled() && steps.compilers.outcome == 'success' }}
+        timeout-minutes: 100
+        run: bash trial/job.sh measure ${{ matrix.work }} t40
+      - name: Keep the measurements of t40
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-lookups-alone-${{ matrix.work }}-t40
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Measure with t40-t41
+        if: ${{ !cancelled() && steps.compilers.outcome == 'success' }}
+        timeout-minutes: 100
+        run: bash trial/job.sh measure ${{ matrix.work }} t40-t41
+      - name: Keep the measurements of t40-t41
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-lookups-alone-${{ matrix.work }}-t40-t41
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Measure with all
+        if: ${{ !cancelled() && steps.compilers.outcome == 'success' }}
+        timeout-minutes: 100
+        run: bash trial/job.sh measure ${{ matrix.work }} all
+      - name: Keep the measurements of all
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-lookups-alone-${{ matrix.work }}-all
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
