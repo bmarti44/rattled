@@ -13,7 +13,8 @@
 # One job hands AnTT to all others as Bazel compiles it, the program and the libraries that the compiler links. It takes what an
 # earlier run compiled from the same sources, or compiles them itself, and on main and tags it always does. On another machine
 # macos-std compiles it from the commit before it downloads anything, and compares every file (tools/ci/kept_antt.py).
-# The last job and a merge wait for that too.
+# The last job and a merge wait for that too. A large machine compiles AnTT with other options, so it takes the program alone. If
+# it can't, no merge goes on early.
 #
 # With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
 # machine of our own. It has a runner with that label for each of these four jobs. tools/ci/own-machine
@@ -378,11 +379,10 @@ jobs:
   # Makes the compiler again from what is published and the commit alone. It never runs beside the tests, which run
   # what an earlier run made and may become root on their machine.
   #
-  # On a large machine's run it waits for the comparison of AnTT in macos-std and the results of the first tests.
-  # ./dev merge goes on once it is green, while the same run does the rest. One job does all this, since GitHub gives a run
-  # only so many machines at once, and one that only waited would hold a place that another needs.
+  # On a large machine's run it also waits for the comparison of AnTT in macos-std and the results of the first tests. One job
+  # does all this, since GitHub gives a run only so many machines at once, and one that only waited would hold a place that
+  # another needs.
   same-compiler:
-    name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}
     if: ${{ !cancelled() && !inputs.targets }} # so it is red, not skipped, without a compiler
     needs: compiler # it asks for the end of the tests' first part itself, or it might have to wait for a machine then
     runs-on: ubuntu-24.04 # also if there is a machine
@@ -390,6 +390,8 @@ jobs:
     permissions:
       actions: read # to see this attempt's steps in test and macos-std, and what test kept
       contents: read
+    outputs:
+      first: ${{ steps.first.outputs.first }}
     steps:
       - name: Fail unless each job that this one needs has passed
         env:
@@ -422,10 +424,23 @@ jobs:
           echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Wait for the first part of the tests
+        id: first
         if: ${{ inputs.machine }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/before_a_merge.py wait
+
+  # ./dev merge goes on once this is green, while the same run does the rest. If the tests ran with an AnTT that nobody compared,
+  # this is skipped and not red: then only `all tests` lets the commit in.
+  before-a-merge:
+    name: before a merge
+    if: ${{ needs.same-compiler.outputs.first == 'passed' }}
+    needs: same-compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "The compiler and AnTT came out the same twice, and the first tests passed with them" | tee -a "$GITHUB_STEP_SUMMARY"
 
   test:
     if: ${{ !inputs.targets }}
@@ -475,6 +490,7 @@ jobs:
           path: rattle/build/kept-antt
 
       - name: Put it where Bazel finds it, or compile it here
+        id: antt
         env:
           FILES: ${{ needs.compile-antt.outputs.files }}
           MACHINE: ${{ inputs.machine }}
@@ -482,7 +498,11 @@ jobs:
         run: |
           [ "$MACHINE" ] || exec tools/ci/measure.py "antt-$PART" tools/ci/kept_antt.py take
           tools/ci/kept_antt.py program # its Bazel compiles Rust with other options, so it has no use for the rest
-          tools/ci/use-antt
+
+      # before_a_merge.py looks for this step. Without it the machine compiles AnTT itself, and no merge goes on early.
+      - name: Have Bazel take the AnTT that another job compares
+        if: ${{ steps.antt.outputs.program }}
+        run: tools/ci/use-antt
 
       # No test has run on this machine yet. If a proof fails here, the tests still run, and then this job is red.
       - name: Prove this part's share of what several parts need
@@ -533,7 +553,7 @@ jobs:
           sudo sysctl --quiet --write kernel.core_pattern=core # as below
           tools/ci/measure.py part-first tools/ci/tests.py first origin/main
 
-      - name: Tell the job `before a merge`
+      - name: Tell the job `same-compiler`
         if: ${{ inputs.machine && !cancelled() && steps.compiler.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

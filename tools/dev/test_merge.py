@@ -393,6 +393,9 @@ class MovingMain(unittest.TestCase):
         self.assertIn("test says failure", said(first, ("test", "failure"), ("model", None)))
         self.assertIn(merge.FIRST, said((merge.FIRST, None), rest))
         self.assertIn(merge.FIRST, said((merge.FIRST, "skipped"), rest))
+        # So it is if the large machine's tests ran with an AnTT that nobody compared. Then the whole run decides.
+        self.assertIn(merge.FIRST, said((merge.FIRST, "skipped"), ("test", "success"), (merge.ALL, None)))
+        self.assertEqual(said((merge.FIRST, "skipped"), ("test", "success"), (merge.ALL, "success")), "")
         self.assertIn("test says nothing yet", said((merge.FIRST, None), rest))
         self.assertIn("test says nothing yet", said(first, rest, path=".github/workflows/other.yml"))
         self.assertIn("test says nothing yet", said(first, rest, event="push"))

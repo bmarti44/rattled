@@ -29,6 +29,7 @@ from unittest import mock
 
 CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
+import before_a_merge  # noqa: E402
 import diff  # noqa: E402
 import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
@@ -2350,7 +2351,7 @@ esac
         words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
-        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial"})
+        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "before-a-merge", "trial"})
         # A run has either the trial or all the others.
         conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}
         # ./dev merge reads the two last ones. GitHub skips a job if one that it needs has failed, unless its condition names
@@ -2360,6 +2361,8 @@ esac
             "antt": "${{ !inputs.targets && !inputs.checked_by }}",
             "model": "${{ !inputs.targets && !inputs.checked_by }}",
             "same-compiler": "${{ !cancelled() && !inputs.targets }}",
+            # It names no status, and nobody needs it. So it runs only if same-compiler passed, and can't make a run red.
+            "before-a-merge": "${{ needs.same-compiler.outputs.first == 'passed' }}",
             "all-tests": "${{ !cancelled() && !inputs.targets }}",
         }
         conditions = {name: [condition.partition(" #")[0] for condition in found] for name, found in conditions.items()}
@@ -2367,7 +2370,19 @@ esac
         # Neither independent build may run anything from an earlier run before it compares the bytes.
         # A merge waits for both comparisons, even when the test results are already there.
         same = jobs["same-compiler"]
-        self.assertIn("    name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}\n", same)
+        self.assertIn("\n    outputs:\n      first: ${{ steps.first.outputs.first }}\n", same)
+        self.assertNotRegex(same, r"(?m)^    name:")  # ./dev merge may take no other job for the one below
+        early = jobs["before-a-merge"]
+        self.assertTrue(early.startswith(f"    name: {merge.FIRST}\n"))
+        self.assertRegex(early, r"\n    needs: same-compiler\n")
+        # Only the step that gives the large machine's Bazel the compared AnTT says that it did, and only if it is there.
+        steps = jobs["test"].split("\n      - ")
+        [number] = [n for n, step in enumerate(steps) if step.startswith(f"name: {before_a_merge.TAKEN}\n")]
+        self.assertRegex(
+            steps[number], r"\n        if: \$\{\{ steps\.antt\.outputs\.program \}\}\n        run: tools/ci/use-antt(\n\n|\Z)"
+        )
+        self.assertRegex(steps[number - 1], r"\n        id: antt\n(.*\n)*.* tools/ci/kept_antt\.py program( |$)")
+        self.assertEqual(jobs["test"].count("use-antt"), 1)
         self.assertRegex(same, r"\n    needs: compiler( #|\n)")
         self.assertIn("\n    runs-on: ubuntu-24.04 #", same)
         steps = dict(re.findall(r"      - name: (.*)\n((?:(?!      - ).*\n)*)", same))
@@ -2383,6 +2398,7 @@ esac
         )
         found = [condition for step in steps.values() for condition in re.findall(r"^        if: (.*?)(?: #|$)", step, re.M)]
         self.assertEqual(found, ["${{ inputs.machine }}"])
+        self.assertIn("        id: first\n", steps["Wait for the first part of the tests"])
         self.assertIn("run: tools/ci/before_a_merge.py wait", steps["Wait for the first part of the tests"])
         independent, loading, _ = jobs["macos-std"].partition("      - name: Get its compiler\n")
         self.assertTrue(loading)

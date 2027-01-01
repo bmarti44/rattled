@@ -15,6 +15,7 @@ from itertools import chain, permutations, product
 from pathlib import Path
 from unittest import mock
 
+import merge
 import on_github
 from on_github import tests as upstream
 
@@ -913,9 +914,10 @@ class BeforeAMerge(unittest.TestCase):
         Path("first").mkdir()
         good, bad = {"//a:x_test": {"status": "PASSED"}}, {"//a:x_test": {"status": "FAILED"}}
 
-        def tests(end, status="in_progress", whole=None, checked="success"):
+        def tests(end, status="in_progress", whole=None, checked="success", taken="success"):
             """The job `test`, including its test and upload steps."""
-            steps = [{"name": first.TESTED, "conclusion": checked}, {"name": first.KEPT, "conclusion": end}]
+            named = ((first.TAKEN, taken), (first.TESTED, checked), (first.KEPT, end))
+            steps = [{"name": name, "conclusion": conclusion} for name, conclusion in named if conclusion != "no such step"]
             return {"name": "test (1)", "status": status, "conclusion": whole, "steps": steps}
 
         def comparison(end, status="in_progress", whole=None):
@@ -954,8 +956,12 @@ class BeforeAMerge(unittest.TestCase):
             ([[tests(None, "completed", "cancelled")]], good, "ended with: cancelled before it had results"),
             ([[tests(None)]] * 160, good, "no result after 80 minutes of the job `test`"),
             (never, good, "no result after 80 minutes of the job `test`"),
+            # The machine compiled its own AnTT. The run goes on, but the merge doesn't.
+            *(([both(taken=how)], good, first.ALONE) for how in ("skipped", None, "failure", "no such step")),
+            ([both(taken="skipped")], bad, "FAIL 1 targets"),
+            ([[tests("success", taken="skipped"), comparison("failure")]], good, "`macos-std` ended with: failure"),
         ):
-            red = "success, after" not in said
+            red = "success, after" not in said and said != first.ALONE
             if result is None:
                 Path("first/first.json").unlink(missing_ok=True)
             elif result == "invalid JSON":
@@ -976,7 +982,10 @@ class BeforeAMerge(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as log,
             ):
                 os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                os.environ["GITHUB_OUTPUT"] = "output"
+                Path("output").write_text("")
                 ended = first.main()
+            self.assertEqual(Path("output").read_text(), "" if red or said == first.ALONE else "first=passed\n", said)
             self.assertEqual(bool(ended), red, said)
             self.assertIn(said, f"{log.getvalue()}{ended}")
         workflow = (upstream.RATTLE.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
@@ -984,7 +993,7 @@ class BeforeAMerge(unittest.TestCase):
         self.assertEqual(workflow.count(f"- name: {first.KEPT}\n"), 1)
         self.assertEqual(workflow.count(f"- name: {first.COMPARED}\n"), 1)
         self.assertIn(f"- name: {first.COMPARED}\n", workflow.partition("\n  macos-std:\n")[2].partition("\n  arm64:\n")[0])
-        self.assertEqual(workflow.count("name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}\n"), 1)
+        self.assertEqual(workflow.count(f"    name: {merge.FIRST}\n"), 1)
         kept = workflow.partition(f"- name: {first.KEPT}\n")[2].partition("\n\n")[0]
         for line in ("name: first", "overwrite: true", "first.json", first.LATER):
             self.assertRegex(kept, rf"(?m)^ +{re.escape(line)}( #|$)")
