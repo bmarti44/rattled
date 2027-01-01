@@ -298,6 +298,8 @@ jobs:
           name: compiler
           path: rattle/build
       - run: chmod +x rattle/build/rattle && tools/ci/use-antt
+        env:
+          SUMS: ${{ needs.compiler.outputs.sums }}
       - run: tools/ci/measure.py whole rattle/targets/aarch64-macos/tests/whole.sh build
       - name: Build a program here too
         working-directory: rattle
@@ -763,6 +765,8 @@ jobs:
           name: compiler
           path: rattle/build
       - run: chmod +x rattle/build/rattle && tools/ci/use-antt
+        env:
+          SUMS: ${{ needs.compiler.outputs.sums }}
       - run: rattle/targets/aarch64-macos/tests/foreign.sh build foreign
       - name: Build a program of our own, which starts and ends in many ways
         run: |
@@ -820,6 +824,8 @@ jobs:
           path: rattle/build
           merge-multiple: true
       - run: chmod +x rattle/build/rattle* && tools/ci/use-antt
+        env:
+          SUMS: ${{ needs.compiler.outputs.sums }}
       - run: rattle/targets/aarch64-macos/tests/threads.py build threads
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -861,6 +867,8 @@ jobs:
           name: compiler
           path: rattle/build
       - run: chmod +x rattle/build/rattle && tools/ci/use-antt
+        env:
+          SUMS: ${{ needs.compiler.outputs.sums }}
       - name: Build proved programs with it, and see that it refuses others for the reason in the list
         run: |
           cd rattle
@@ -909,6 +917,8 @@ jobs:
           path: rattle/build
           merge-multiple: true
       - run: chmod +x rattle/build/rattle rattle/build/rattle.ordered && tools/ci/use-antt
+        env:
+          SUMS: ${{ needs.compiler.outputs.sums }}
       - name: Ask for a verdict about a program for macOS, and for some that it has to refuse
         run: rattle/tests/verdict/target.sh
       - name: Ask for a verdict on a program for macOS that starts threads
@@ -938,6 +948,8 @@ jobs:
           name: compiler
           path: rattle/build
       - run: chmod +x rattle/build/rattle && tools/ci/use-antt
+        env:
+          SUMS: ${{ needs.compiler.outputs.sums }}
       - name: Build each proved program with its verdict, and compare the others with the list
         env:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}

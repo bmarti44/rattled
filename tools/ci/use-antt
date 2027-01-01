@@ -2,9 +2,11 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 #
-# use-antt: has Bazel take AnTT's program from rattle/build/antt instead of building it, which takes 9 minutes. Without that
-# file it does nothing. A workflow that uses this makes AnTT again in another job and compares. Where Bazel links AnTT's libraries
-# too, kept_antt.py hands over all of it, and this isn't needed.
+# use-antt: has Bazel take AnTT's program from rattle/build/antt instead of building it, which takes 9 minutes. $SUMS is what
+# the job that made it says, in lines as `sha256sum` writes them, and one is for `antt`. Without that line, without the file and
+# with other bytes it is an error: a program that this job compiled instead would be one that no other job compares. A workflow
+# that uses this makes AnTT again in another job and compares. Where Bazel links AnTT's libraries too, kept_antt.py hands over
+# all of it, and this isn't needed.
 #
 # After it, a build in rattle/tests/outside needs --noworkspace_rc: that module reads rattle/user.bazelrc too, and has no
 # //bazel:antt.
@@ -12,7 +14,11 @@
 set -euo pipefail
 
 cd "$(dirname "$(realpath "$0")")/../../rattle"
-[ -f build/antt ] || exit 0
+named=$(grep -Ex '[0-9a-f]{64}  antt' <<< "${SUMS:-}") || {
+  echo "error: no job says which SHA-256 AnTT's program has to have" >&2
+  exit 1
+}
+(cd build && sha256sum --check --strict <<< "$named")
 chmod +x build/antt # an artifact doesn't keep that
 echo "build --//bazel:antt=//:build/antt" >> user.bazelrc
-echo "Bazel takes AnTT from an earlier run: $(sha256sum < build/antt | cut -d ' ' -f 1)"
+echo "Bazel takes AnTT from an earlier job: ${named%% *}"

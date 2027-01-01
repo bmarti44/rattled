@@ -481,6 +481,8 @@ jobs:
 
       - name: Have Bazel take the AnTT that another job compares
         if: ${{ steps.antt.outputs.program }}
+        env:
+          SUMS: ${{ steps.antt.outputs.program }}
         run: tools/ci/use-antt
 
       # No test has run on this machine yet. If a proof fails here, the tests still run, and then this job is red.
