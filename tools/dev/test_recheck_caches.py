@@ -14,7 +14,7 @@ def made(crate, *steps):
     return [f"{crate}/{Path(crate).name}.{step}.cache" for step in steps]
 
 
-LOGIC = ["bazel/checked_linux_logic"]
+LOGIC = ["bazel/checked_linux_logic.logic"]
 STD = [
     folder
     for name in ["os", "access", "global", "alloc", "heap", "std"]
@@ -45,9 +45,11 @@ class Caches(unittest.TestCase):
         self.assertEqual(self.listed("tests/programs/cat", folders), folders)
 
     def test_logic_of_the_compiler_and_of_a_target(self):
-        logic = [*LOGIC, "compiler/logic", "targets/system/program/logic", "targets/os/system/loads/logic"]
+        logic = [*LOGIC, "compiler/front_logic.logic", "compiler/logic.logic"]
+        logic += ["targets/system/program/logic.logic", "targets/os/system/loads/logic.logic"]
         folders = [*logic, *CORE, *STD, *made("tests/programs/cat", "theorem", "verdict")]
-        self.assertEqual(self.listed("tests/programs/cat", folders), folders)
+        packages = ["compiler/logic", "targets/system/program/logic"]  # which have that name too
+        self.assertEqual(self.listed("tests/programs/cat", folders + packages), folders)
 
     def test_library_crates_that_are_sliced_and_not(self):
         arena = made("library/arena", "contracts", "theorem", "typing")

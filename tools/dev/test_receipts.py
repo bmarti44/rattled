@@ -17,7 +17,7 @@ from unittest import mock
 from receipts_for_tests import leave, receipts, row, say, sha, write
 
 KEY, OTHER, STEP, TYPING = "a" * 64, "b" * 64, "library/core/core.theorem", "library/std/std.typing"
-LOGIC = "bazel/checked_logic"
+LOGIC = "bazel/checked_logic.logic"
 BIN = "bazel-out/k8-opt/bin"
 
 
@@ -206,8 +206,7 @@ class Receipts(Case):
                     self.faults()
                     file.rename(other)
                     gone = f"{BIN}/{path} was {what} and is gone"
-                    for marked in (True, False):
-                        self.faults(gone, all_marked=marked)
+                    self.faults(gone)
                     file.symlink_to(other)
                     self.faults(gone)
                     file.unlink()
@@ -221,12 +220,14 @@ class Receipts(Case):
                         self.receipt(it, name).unlink(missing_ok=True)
 
     def test_a_checked_logic_needs_a_receipt_and_its_receipt_the_folder(self):
-        """It is a folder, whose files have other names than a proof. Without its receipts nobody would compare it."""
-        for name in receipts.LOGICS:
+        """It is a folder, whose files have other names than a proof. Without its receipts nobody would compare it. The compiler's
+        crates and a target have more of them than the two that ship, and a later one counts as soon as the rule makes it."""
+        for name in (LOGIC, "compiler/front_logic.logic", "compiler/front_threads_logic.logic", "targets/a/b/with_x86.logic"):
             it = leave(self.rattle, "made", name)
             self.faults()
-            (self.rattle / name).parent.mkdir(exist_ok=True)
-            (self.rattle / "bazel/BUILD.bazel").touch()
+            package = (self.rattle / name).parent
+            package.mkdir(parents=True, exist_ok=True)
+            (package / "BUILD.bazel").touch()
             self.faults()
             shutil.rmtree(self.rattle / BIN / name)
             self.faults(f"{BIN}/{name} was made and is gone")
@@ -237,20 +238,30 @@ class Receipts(Case):
             for what in ("began", "made"):
                 self.receipt(it, what).unlink()
             self.faults(f"{BIN}/{name} has no receipt")
-            self.faults(all_marked=False)
             shutil.rmtree(self.rattle / BIN / name)
-        # The release's folder has copies, and is no package.
-        (self.rattle / BIN / "bazel/release/checked_logic").mkdir(parents=True)
+        # The release's folder has copies, and is no package. And a package can have the name of a logic.
+        (self.rattle / BIN / "bazel/release/checked_logic.logic").mkdir(parents=True)
+        (self.rattle / BIN / "compiler/logic").mkdir(parents=True)
         self.faults()
 
-    def test_only_a_job_that_had_receipts_on_all_the_time_needs_one_for_each_file(self):
+    def test_two_checked_logics_that_differ(self):
+        """A job whose receipt of one got lost once hid that, and was green."""
+        for name in (LOGIC, "compiler/front_logic.logic"):
+            job = [row("made", name, data=data) for data in (b"one", b"two")]
+            self.assertRaisesRegex(
+                ValueError,
+                f"part 2 made {BIN}/{name}, but part 1 made another file",
+                receipts.compare,
+                {part: {"steps": [it], "offered": [], "shared": True} for part, it in enumerate(job, 1)},
+            )
+
+    def test_each_file_of_a_package_needs_a_receipt(self):
         file = self.rattle / BIN / STEP
         file.parent.mkdir(parents=True)
         file.write_bytes(b"proof")
         (self.rattle / "library/core").mkdir(parents=True)
         (self.rattle / "library/core/BUILD.bazel").touch()
         self.faults(f"{BIN}/{STEP} has no receipt")
-        self.faults(all_marked=False)
         leave(self.rattle, "made", STEP)
         self.faults()
 

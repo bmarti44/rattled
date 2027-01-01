@@ -7,6 +7,7 @@ On Linux it also runs made-up steps through the same rule, to see what is left o
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -97,6 +98,24 @@ def check_receipts():
         print(f"checked={mode} has {len(steps)} steps that leave receipts")
     if reading("take", "bazel/checked[.]sh$", "--define=begun=/begun") != reading("take", "bazel/checked[.]sh$"):
         sys.exit("error: with checked=take, which compares nothing, a folder for receipts changes which steps use checked.sh")
+
+
+def check_logic():
+    """The folder of each checked logic has the ending by which receipts.py knows it, and its step leaves a receipt."""
+    asked = [pinned.path("bazelisk"), "query", "--noshow_progress", 'kind("checked_logic rule", //bazel:all + //compiler:all)']
+    rules = subprocess.check_output(asked, cwd=RATTLE, text=True).split()
+    expected = sorted(f"{it.removeprefix('//').replace(':', '/')}.logic" for it in rules)
+    command = [pinned.path("bazelisk"), "aquery", "--noshow_progress", "--output=text", "--include_commandline=false"]
+    command += ["--define=checked=note", "--define=begun=/begun"]
+    own = " + ".join(rules)
+    for which in (own, f'inputs("bazel/checked[.]sh$", {own})'):
+        text = subprocess.check_output([*command, f'mnemonic("RattleLogic", {which})'], cwd=RATTLE, text=True)
+        folders = sorted(it.partition("/bin/")[2] for it in re.findall(r"^  Outputs: \[([^], ]+)", text, re.MULTILINE))
+        if folders != expected or not {*LOGIC, "//compiler:front_logic"} <= {*rules}:
+            sys.exit(f"error: each of {expected} has to be in a folder of this name and to leave a receipt, not {folders}")
+    if not all(map(receipts.LOGIC.fullmatch, expected)):
+        sys.exit(f"error: receipts.py doesn't know each of {expected}")
+    print(f"each checked logic is in a folder that receipts.py knows, and leaves a receipt: {expected}")
 
 
 RULE = """
@@ -276,6 +295,7 @@ if __name__ == "__main__":
         check(choice)
     check_shared()
     check_receipts()
+    check_logic()
     check_arrival()
     check_unread()
     if sys.platform == "linux":  # a Mac lacks the tools of checked.sh

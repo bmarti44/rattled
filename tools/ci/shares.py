@@ -414,10 +414,10 @@ def lacking(share, steps):
     return errors
 
 
-def looked_at(name, all_marked=True):
+def looked_at(name):
     """The steps of a job that had a share, each with whether it came before the tests, and what is wrong."""
     steps, errors = receipts.read(RATTLE)
-    errors += receipts.faults(RATTLE, steps, all_marked)  # first, since a step that didn't end is why others are missing
+    errors += receipts.faults(RATTLE, steps)  # first, since a step that didn't end is why others are missing
     try:
         share = json.loads(Path(f"share-{name}.json").read_text(encoding="utf-8"))
         found = [[*it] for it in steps]

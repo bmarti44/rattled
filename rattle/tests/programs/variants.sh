@@ -15,7 +15,7 @@ work=$1
 shift
 logic=(--untracked --logic-hashes "$LOGIC_HASHES")
 library_hashes=$(dirname "$LOGIC_HASHES")/logic.hashes
-library_checked=$(dirname "$CHECKED_LOGIC")/checked_logic
+library_checked=$(dirname "$CHECKED_LOGIC")/checked_logic.logic
 library_logic=(--untracked --logic-hashes "$library_hashes")
 # Each line has a library's name and a hash of its files. So all of them have to be in the programs' own list as they are.
 awk 'NR == FNR { own[$0]; next } { count++ } !($0 in own) { print "other files: " $1; other = 1 } END { exit other || !count }' \

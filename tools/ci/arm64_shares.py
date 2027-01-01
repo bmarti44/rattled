@@ -160,8 +160,7 @@ def report(target, loads, tested, shared=""):
     """Each job leaves a report, also one that shared nothing, so that the last job never takes a missing one for that."""
     name, offered = f"{target}-{loads}", []
     if shared:
-        # Before the tests it built a small compiler without receipts. So a file without a key and without one is no fault.
-        steps, errors = shares.looked_at(name, all_marked=False)
+        steps, errors = shares.looked_at(name)
         try:
             offers = Path(f"offered-{name}.json")
             offered = [*json.loads(offers.read_text(encoding="utf-8"))] if offers.exists() else []
@@ -169,7 +168,7 @@ def report(target, loads, tested, shared=""):
             errors.append(f"nothing says what it was offered. {why!r}")
     else:
         steps, errors = receipts.read(shares.RATTLE)
-        errors += receipts.faults(shares.RATTLE, steps, all_marked=False)
+        errors += receipts.faults(shares.RATTLE, steps)
     receipts.report(f"loads-{name}.json", name, tested, steps, errors, offered, bool(shared))
     ended = [it for it in steps if it.key and it.what != "began"]
     count = Counter(it.what for it in ended)

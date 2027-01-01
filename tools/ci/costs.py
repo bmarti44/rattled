@@ -172,7 +172,7 @@ def from_bazel(name, began, found, proofs):
     ran, rest, elapsed = [], Counter(measured), Counter()
     for kind, action, seconds in actions(found):
         if step := STEP.match(action):
-            action = f"{step[2]}/{step[3]}" + ("" if step[1] == "logic" else f".{step[1]}")  # logic is a folder
+            action = f"{step[2]}/{step[3]}.{step[1]}"
         saw = sampled.pop(action, 0)  # two settings can have the same step, and the samples of both are together
         ran.append((action, kind, saw, seconds))
         rest[kind] -= saw

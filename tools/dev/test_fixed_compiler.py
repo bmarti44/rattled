@@ -143,7 +143,7 @@ class FixedCompiler(unittest.TestCase):
         rattle = self.folder / "rattle"
         (rattle / "build").mkdir(parents=True)
         (rattle / "build/rattle").write_bytes(b"x")
-        (built / "bazel/checked_logic").mkdir(parents=True)
+        (built / "bazel/checked_logic.logic").mkdir(parents=True)
         (built / "antt/std.checked").mkdir(parents=True)
         (built / "antt/std.checked/Some.oantt").touch()
         named = {"//bazel:checked_logic": "checked_logic", "//antt:std": "_library", "//compiler:code": "_library"}
@@ -163,6 +163,10 @@ class FixedCompiler(unittest.TestCase):
                 "  Built with no completed theorem reported for this target — //compiler:code",
             ],
         )
+        record = built / "bazel/checked_logic.logic.record"
+        record.mkdir()
+        (record / f"{'a' * 64}.taken").touch()
+        self.assertIn("  Logic reused — //bazel:checked_logic", fixed_compiler.other_results(built, {}, named, results))
 
     def run_of(self, *named, **variables):
         """What Bazel is asked to do, and what tests.py says."""

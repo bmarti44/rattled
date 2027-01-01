@@ -137,9 +137,9 @@ def other_results(built, found, named, results):
             what = "Standalone AnTT tests passed" if kind == "_checked_test" else "Tests passed"
         elif status == "BUILT" and label not in found:
             folder, _, name = label[2:].partition(":")
-            output = built / folder / name
+            output = built / folder / f"{name}.logic"
             if kind == "checked_logic" and output.is_dir() and not output.is_symlink():
-                reused = any(output.parent.glob(f"{name}.record/*.taken"))
+                reused = any(output.parent.glob(f"{output.name}.record/*.taken"))
                 what = "Logic reused" if reused else "Logic checked in this run"
             elif kind == "_library" and antt_output(output.parent / f"{name}.checked"):
                 what = "Libraries checked by standalone AnTT"
