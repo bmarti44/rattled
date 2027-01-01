@@ -1124,15 +1124,15 @@ jobs:
 
       # A job takes proofs only in the first attempt. If only the failed jobs are started again, the one that found a
       # difference makes all itself and may pass, while the others keep what they took. Every job that takes any needs the
-      # first one. So if that ran again too, they all did, and nothing of the first attempt is left. An attempt that isn't
+      # first one. So if that ran again too, they all did, and nothing of an attempt before it is left. An attempt that isn't
       # known counts as the first.
-      - name: Require that no earlier attempt found a disagreement, unless all jobs were started again
+      - name: Require that no attempt found a disagreement since all jobs were started
         id: settled
-        if: >-
-          ${{ !cancelled() && steps.checkout.outcome == 'success' && github.run_attempt != 1 && needs.compiler.outputs.attempt < 2 }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.run_attempt != 1 }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/shared_library.py settled
+          SINCE: ${{ needs.compiler.outputs.attempt }}
+        run: python3 tools/ci/shared_library.py settled "$SINCE"
 
       # Even on a rerun, check the reports of all parts, including those that already passed.
       - name: Require a fresh match for each library step taken

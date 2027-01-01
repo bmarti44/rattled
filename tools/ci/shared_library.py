@@ -50,13 +50,16 @@ def last_disagreement():
     return max((item["created_at"] for notice in STOPS for item in earlier.artifacts(notice, complete=True)), default="")
 
 
-def settled():
-    """Fail if any attempt of this run left a notice. GitHub lists the artifacts of all attempts, also those of a job that ran
-    again since, and expired ones. Without a complete list there is no answer, and that fails too."""
-    kept = earlier.listing(f"runs/{int(os.environ['GITHUB_RUN_ID'])}/artifacts?per_page=100", "artifacts")
-    if notices := sorted({item["name"] for item in kept if "disagreement" in item["name"]}):
+def settled(since):
+    """Fail if any attempt of this run left a notice since all jobs were started, which was in the attempt `since`, or in the first
+    if that isn't known. GitHub lists the artifacts of all attempts with their times, also those of a job that ran again since,
+    and expired ones. Without a complete list there is no answer, and that fails too."""
+    run = f"runs/{int(os.environ['GITHUB_RUN_ID'])}"
+    began = json.loads(earlier.get(f"{run}/attempts/{int(since or 1)}"))["run_started_at"]
+    kept = earlier.listing(f"{run}/artifacts?per_page=100", "artifacts")
+    if notices := sorted({item["name"] for item in kept if "disagreement" in item["name"] and item["created_at"] >= began}):
         raise ValueError(f"an earlier attempt left {', '.join(notices)}. Run all jobs again from scratch, not only the failed ones")
-    earlier.tell("No earlier attempt of this run found a disagreement.")
+    earlier.tell("No attempt of this run found a disagreement since all its jobs were started.")
 
 
 def name():
