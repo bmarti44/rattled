@@ -121,10 +121,14 @@ def asked_once(part, parts):
 
 def steps(rattle):
     """Where the checks of each step write, its path below bazel-bin, and its first output. The rule declares that folder, so it is
-    there after every step that ended, whether or not that asked anything."""
+    there after every step that ended, whether or not that asked anything. It fails if a folder can't be read."""
+
+    def unreadable(why):
+        raise why
+
     root = rattle / "bazel-out"
     for top in sorted(root.glob("*/bin")):
-        for name, below, _ in os.walk(top):
+        for name, below, _ in os.walk(top, onerror=unreadable):
             folder = Path(name)
             # A checked logic's own output is the folder.
             is_logic = receipts.LOGIC.fullmatch(folder.name)

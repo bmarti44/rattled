@@ -248,6 +248,20 @@ class BothWays(Marks):
                 leave()
                 self.assertIn(expected, both_ways.report(self.rattle, 1, "0")[1])
 
+    def test_a_folder_that_nobody_can_read_makes_the_job_red(self):
+        """It can hide a step that has no mark. Nobody else would miss that of a verdict, which leaves no receipt."""
+        self.compared(CORE)
+        self.step("tests/a/a.verdict")
+        listing = os.scandir
+
+        def scandir(path="."):
+            if str(path).endswith("tests/a"):
+                raise PermissionError(13, "Permission denied", str(path))
+            return listing(path)
+
+        with mock.patch.object(os, "scandir", scandir), contextlib.redirect_stdout(io.StringIO()):
+            self.assertRegex(both_ways.report(self.rattle, 1, "0")[1], "nothing says which steps went both ways. PermissionError")
+
     def test_what_differed_outlasts_a_fault_of_the_job_itself(self):
         """Nobody can say then which steps went both ways, but each mark still says what its check found."""
         for broken in ("with_axioms", "steps", "key_of"):
@@ -531,6 +545,12 @@ class Jobs(unittest.TestCase):
         self.assertEqual(
             (words, said.partition("\n")[0]), ([], "error: a run that asks AnTT both ways takes no proof from an earlier one")
         )
+        # A trial with main's compiler takes what earlier ones have kept unless it is told not to.
+        for checked in ((), ("--define=checked=off",), ("--define=checked=keep",)):
+            kinds = mock.patch.object(tests.fixed_compiler, "KINDS", ("a_test",))
+            with self.subTest(checked), kinds, mock.patch.dict(os.environ, CHECKED_BY="main"):
+                words, said = self.run_by(tests.main, 1, 1, "--define=both_ways=0", *checked, "//a:a_test")
+                self.assertEqual((words, str(said).partition(".")[0]), ([], "error: --checked-by=main can't ask AnTT both ways"))
 
     def test_such_a_run_takes_nothing_from_earlier_ones_and_is_no_evidence(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")

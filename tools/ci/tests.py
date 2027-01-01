@@ -544,6 +544,8 @@ def main(part, parts, *words):
             if flag in ("--symlink_prefix", "--experimental_convenience_symlinks", "--convenience_symlinks"):
                 return f"error: --checked-by=main reads bazel-bin. Try without {flag}"
     asked = both_ways.turn(options)
+    if asked and os.environ.get("CHECKED_BY"):  # which takes proofs of earlier trials
+        return "error: --checked-by=main can't ask AnTT both ways. Try without one of them"
     if asked and mode not in (None, *(f"--define=checked={kind}" for kind in ("off", "note", "record")), SHARING):
         return "error: a run that asks AnTT both ways takes no proof from an earlier one\n  Try: --define=checked=off"
     # Also for a part that takes nothing, since others compare what it makes.
