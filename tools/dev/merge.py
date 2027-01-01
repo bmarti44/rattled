@@ -51,7 +51,7 @@ JUDGES = re.compile(
     r"|rattle/((MODULE|REPO)\.bazel|MODULE\.bazel\.lock|\.bazel(version|ignore)|tools/bazel[^/]*|rattle-run)$"
     r"|rattle/docs/THREAT_MODEL\w*\.md$"
     r"|rattle/(bazel|bootstrap|logic|reference|targets|compiler/(antt|backend/refinement|cli|driver/src/testing|proving|test-harness))\b"
-    r"|(.*/)?((AGENTS|CLAUDE)\.md$|\.(agents|claude)/)|skills/|docs/(READY|WORKING)\.md$"
+    r"|(.*/)?((AGENTS|CLAUDE)\.md$|\.(agents|claude)/)|skills/|docs/(LANDING_RIGHT|READY|WORKING)\.md$"
 )
 
 

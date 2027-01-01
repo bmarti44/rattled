@@ -89,6 +89,7 @@ class Refusals(unittest.TestCase):
             ".agents/skills",
             "skills/rattle/SKILL.md",
             "docs/WORKING.md",
+            "docs/LANDING_RIGHT.md",
             "docs/READY.md",
         ):
             self.assertIn("Judge", refused(files=[file]))
