@@ -26,10 +26,12 @@ on:
         default: ""
   push: # with the last compiler, so that there is always one for the newest sources
     branches: [main]
-    # Match the omissions of tools/ci/compiler-inputs. These files still run with that compiler.
-    paths: ["antt/**", "x86-model/**", "rattle/**", ".cargo/**", "!rattle/docs/**", "!rattle/examples/**", "!rattle/**/tests/**",
+    # Match the omissions of tools/ci/compiler-inputs. These files still run with that compiler. Of two that match, the last counts.
+    # All that is in a folder of rattle/bootstrap/image/sources makes another compiler, whatever its name is. So those come last.
+    paths: ["antt/**", "x86-model/**", "rattle/**", "!rattle/docs/**", "!rattle/examples/**", "!rattle/**/tests/**",
       "!rattle/bootstrap/recheck/**", "!rattle/bootstrap/seed", "!rattle/rattle-run", "!rattle/verdict.sh", "!**.md",
-      "antt/crates/**/src/**", "antt/crates/**/prelude/**", "antt/kernels/**/src/**", "antt/kernels/**/prelude/**",
+      ".cargo/**", "antt/.cargo/**", "antt/crates/**/src/**", "antt/crates/**/prelude/**", "antt/crates/**/modules/**",
+      "antt/kernels/**/src/**", "antt/kernels/**/prelude/**", "rattle/compiler/antt-facade/src/**",
       tools/ci/compiler-inputs, tools/ci/get-compiler, tools/ci/earlier.py]
   schedule:
     - cron: "23 9 1 * *" # each month from source, so that the compiler doesn't only descend from earlier ones
