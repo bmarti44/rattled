@@ -1,15 +1,12 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +14,42 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each has a machine of its own, so that the comparison of files can't disturb the times.
+        work: [order, branches]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 3
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Verify the trial and its patches
+        run: bash trial/job.sh check ${{ matrix.work }}
+      - name: Prepare the standard runner before sampling
+        run: |
+          source tools/ci/make-room 37
+          wait "$!"
+          df -h / /mnt
+      - name: Get what built the base's compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
+        run: bash trial/job.sh acquire ${{ matrix.work }}
+      - name: Build the compilers without and with the change, and for the branches eight with a planted fault
+        run: bash trial/job.sh compilers ${{ matrix.work }}
       - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+        # The script stops by itself after 190 minutes and still reports what it has.
+        timeout-minutes: 205
+        run: bash trial/job.sh measure ${{ matrix.work }}
+      - name: Keep the measurements even on failure
+        if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-uses-direct-${{ matrix.work }}
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore

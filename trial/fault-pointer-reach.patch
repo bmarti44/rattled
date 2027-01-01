@@ -1,0 +1,14 @@
+diff --git a/rattle/compiler/proving/goals/src/plan/offers.rt b/rattle/compiler/proving/goals/src/plan/offers.rt
+index 4b913d1469..8d7146a6b8 100644
+--- a/rattle/compiler/proving/goals/src/plan/offers.rt
++++ b/rattle/compiler/proving/goals/src/plan/offers.rt
+@@ -194,7 +194,8 @@ impl<'a> Plan<'a> {
+             } else {
+                 Term::Number(0)
+             };
+-            uses.push((Use::Calls(id, Offer::Plain, reach, 0), term));
++            let wrong = if reach == Reach::Partial { Reach::Lower } else { Reach::Partial };
++            uses.push((Use::Calls(id, Offer::Plain, if with_terms { reach } else { wrong }, 0), term));
+         }
+         uses
+     }

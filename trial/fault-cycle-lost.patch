@@ -1,0 +1,14 @@
+diff --git a/rattle/compiler/proving/goals/src/plan/ranking.rt b/rattle/compiler/proving/goals/src/plan/ranking.rt
+index 5eeb242600..8634f68156 100644
+--- a/rattle/compiler/proving/goals/src/plan/ranking.rt
++++ b/rattle/compiler/proving/goals/src/plan/ranking.rt
+@@ -206,8 +206,7 @@ impl<'a> Plan<'a> {
+ 
+     /// Its calls within its cycle have another reach, now that the cycle is known.
+     fn find_uses_again(&mut self, id: ItemId) {
+-        if let Some(mut function) = self.functions.get(&id).cloned() {
+-            function.uses = self.uses_alone(&function);
++        if let Some(function) = self.functions.get(&id).cloned() {
+             self.functions.insert(id, function);
+         }
+     }

@@ -1,0 +1,14 @@
+diff --git a/rattle/compiler/proving/goals/src/plan/offers.rt b/rattle/compiler/proving/goals/src/plan/offers.rt
+index 4b913d1469..086743b5ad 100644
+--- a/rattle/compiler/proving/goals/src/plan/offers.rt
++++ b/rattle/compiler/proving/goals/src/plan/offers.rt
+@@ -236,7 +236,8 @@ impl<'a> Plan<'a> {
+     ) -> (Use, Term) {
+         let used = Use::Calls(callee.item().id(), offer, reach, number);
+         if !with_terms {
+-            return (used, Term::Number(0));
++            let wrong = if reach == Reach::Cycle { Reach::Partial } else { reach };
++            return (Use::Calls(callee.item().id(), offer, wrong, number), Term::Number(0));
+         }
+         let size = match own {
+             Some(own) => own.size_at(offer, levels),

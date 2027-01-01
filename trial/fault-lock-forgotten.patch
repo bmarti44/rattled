@@ -1,0 +1,13 @@
+diff --git a/rattle/compiler/proving/goals/src/plan/offers.rt b/rattle/compiler/proving/goals/src/plan/offers.rt
+index 4b913d1469..1fd844eb42 100644
+--- a/rattle/compiler/proving/goals/src/plan/offers.rt
++++ b/rattle/compiler/proving/goals/src/plan/offers.rt
+@@ -175,7 +175,7 @@ impl<'a> Plan<'a> {
+                         ..caller
+                     };
+                     let (locked, unlocked) = (
+-                        self.reach_of(caller, &callee, offer),
++                        self.reach_of(if with_terms { caller } else { unlocked }, &callee, offer),
+                         self.reach_of(unlocked, &callee, offer),
+                     );
+                     uses.push(self.call(&callee, offer, *number, levels, locked, with_terms));

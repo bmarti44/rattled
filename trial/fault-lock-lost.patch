@@ -1,0 +1,13 @@
+diff --git a/rattle/compiler/proving/goals/src/plan/offers.rt b/rattle/compiler/proving/goals/src/plan/offers.rt
+index 4b913d1469..ef0ff39423 100644
+--- a/rattle/compiler/proving/goals/src/plan/offers.rt
++++ b/rattle/compiler/proving/goals/src/plan/offers.rt
+@@ -181,7 +181,7 @@ impl<'a> Plan<'a> {
+                     uses.push(self.call(&callee, offer, *number, levels, locked, with_terms));
+ 
+                     // Taking a lock only adds to what a proof by hand may use.
+-                    if locked.0 != unlocked.0 {
++                    if with_terms && locked.0 != unlocked.0 {
+                         uses.push(self.call(&callee, offer, *number, levels, unlocked, with_terms));
+                     }
+                 }

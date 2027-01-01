@@ -1,0 +1,13 @@
+diff --git a/rattle/compiler/proving/goals/src/plan/offers.rt b/rattle/compiler/proving/goals/src/plan/offers.rt
+index 4b913d1469..bfe5c340ab 100644
+--- a/rattle/compiler/proving/goals/src/plan/offers.rt
++++ b/rattle/compiler/proving/goals/src/plan/offers.rt
+@@ -187,7 +187,7 @@ impl<'a> Plan<'a> {
+                 }
+             }
+         }
+-        if let Some(method) = self.pointer_method(id) {
++        if with_terms && let Some(method) = self.pointer_method(id) {
+             let reach = caller.reach;
+             let term = if with_terms {
+                 method.use_term(reach)
