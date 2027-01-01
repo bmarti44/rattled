@@ -152,6 +152,7 @@ class Run(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         self.root = Path(folder.name).resolve()
         self.said, self.artifacts, self.wrong, self.unended = io.StringIO(), {}, {}, set()
+        self.kept = {}  # what an earlier run's archive has for a job's step, if it differs
         self.by_loads = set()  # steps that got another key with the other loads on Linux, and that the table still has
         self.enterContext(contextlib.redirect_stdout(self.said))
         rattle = Path("rattle")
@@ -280,6 +281,21 @@ class Run(unittest.TestCase):
             if file.exists():
                 shutil.copy(file, "loads")
         pairs.main("compare", "loads")
+
+    def later(self, conclusion):
+        """Whether the next run finds the archive that a job of this one left, if this one ended so."""
+        run = {"id": 7, "head_repository_id": 1, "repository_id": 1, "head_sha": "c" * 40, "head_branch": "work"}
+        item = self.item("proofs") | {"workflow_run": run}
+        info = {"path": ".github/workflows/tests.yml", "event": "workflow_dispatch", "head_sha": "c" * 40, "head_branch": "work"}
+        info |= {"run_attempt": 1, "run_number": 460, "conclusion": conclusion}
+        with (
+            mock.patch.dict(os.environ, GITHUB_RUN_NUMBER="461"),
+            mock.patch.object(earlier, "artifacts", side_effect=lambda name, **_: [item] if name == "proofs" else []),
+            mock.patch.object(earlier, "get", return_value=json.dumps(info)),
+            mock.patch.object(earlier, "listing", return_value=[{"name": "all tests", "conclusion": conclusion}]),
+            mock.patch.object(library, "in_main", return_value=True),
+        ):
+            return proofs.find("proofs") is not None
 
     def refused(self, words, notice=False):
         with self.assertRaisesRegex(ValueError, words):
@@ -527,9 +543,11 @@ class Waiting(Run):
         skipped = [self.job(PLAIN, handed="completed")]
         self.assertEqual(self.waits(listed=[[]], going=[skipped]), 0)
         self.assertEqual(self.asked, 2)
+        (self.root / PLAIN / "rattle" / kept_proofs.BEGUN).mkdir(exist_ok=True)
         self.report(PLAIN, shared="")
         self.assertIn("aarch64-linux, plain loads. Shared nothing.", self.said.getvalue())
         for name in ("aarch64-macos-plain", "aarch64-macos-ordered"):
+            (self.root / name / "rattle" / kept_proofs.BEGUN).mkdir()
             self.report(name, shared="")
         self.compare()
         self.assertNotIn("::warning::", self.said.getvalue())
@@ -706,7 +724,7 @@ class BesideAnArchive(Run):
             record, key = Path("rattle/bazel-out/k8-fastbuild/bin", f"{step}.record"), self.key(step, name)
             record.mkdir(parents=True)
             (record / f"{key}.taken").touch()
-            (older / f"{key}.tar").write_bytes(step.encode())
+            (older / f"{key}.tar").write_bytes(self.kept.get((name, step), step.encode()))
         Path("rattle/bazel-bin").symlink_to("bazel-out/k8-fastbuild/bin")
         tested = "failure" if dies else "success"
         with self.assertRaisesRegex(ValueError, "didn't end") if dies else contextlib.nullcontext():
@@ -803,6 +821,7 @@ class BesideAnArchive(Run):
 
     def test_marks_that_nobody_can_read(self):
         self.found(PLAIN)
+        self.assertTrue(json.loads(Path(f"loads-{PLAIN}.json").read_text())["whole"])
         Path("rattle", kept_proofs.BEGUN, "odd").touch()
         with self.assertRaisesRegex(ValueError, "nothing says which steps it proved .*unknown mark odd"):
             self.report(PLAIN, shared="")
@@ -810,13 +829,91 @@ class BesideAnArchive(Run):
         self.macos()
         self.refused(f"part {PLAIN} has no whole report")
 
-    def test_a_job_whose_lookup_failed_has_no_marks(self):
-        """It runs with checked=off, so nobody knows the keys of its steps."""
+    def test_another_file_in_the_archive_than_the_other_job_made(self):
+        """Nobody made the archive's step again in this job, since it wasn't in the sample. But the other job made it."""
+        step = self.both[4]
+        for name, other in ((PLAIN, ORDERED), (ORDERED, PLAIN)):
+            for old in (True, False):
+                with self.subTest(name=name, old_one_is_wrong=old):
+                    self.kept, self.wrong = ({(name, step): b"wrong"}, {}) if old else ({}, {(other, step): b"wrong"})
+                    self.found(name, took=self.both[3:9])
+                    self.shares_alone(other)
+                    why = f"{name} took {step} from an earlier run, but {other} made another file with the same key"
+                    self.refused(f"{why} {self.key(step, name)}", notice=True)
+                    # The fresh job has packed its file for later runs by now.
+                    self.assertTrue(any((self.root / other / "rattle" / proofs.FOLDER).iterdir()))
+                    self.assertFalse(self.later("failure"))
+                    self.start_again()
+
+    def test_two_archives_with_different_files(self):
+        step = self.both[4]
+        self.kept = {(ORDERED, step): b"wrong"}
+        self.found(PLAIN, took=self.both[3:9])
+        self.found(ORDERED, took=self.both[4:6])
+        self.refused(f"took {step} from an earlier run, but {ORDERED} took .* another file", notice=True)
+
+    def test_a_file_from_an_archive_is_no_copy_made_in_this_run(self):
+        """Even if its bytes are right. What a job takes from the other one has to have been made there in this run."""
+        step = min({*self.both} - pairs.tenth({*self.both}))
+        self.found(PLAIN, took=[step])
+        self.shares_alone(ORDERED)
+        self.macos()
+        file = self.root / ORDERED / f"loads-{ORDERED}.json"
+        data = json.loads(file.read_text())
+        data["taken"] = {step: data["made"].pop(step)}
+        data["offered"] = {it: self.key(it, PLAIN) for it in self.both}
+        file.write_text(json.dumps(data))
+        self.refused(f"^1 faults in the reports. {ORDERED} took {step}, which {PLAIN} has to make with this key")
+        data["taken"][step] = {self.key(step, PLAIN): sha(b"wrong")}
+        file.write_text(json.dumps(data))
+        self.refused(f"{PLAIN} took {step} from an earlier run, but {ORDERED} took another file", notice=True)
+
+    def test_a_report_that_does_not_say_which_file_of_the_archive_it_used(self):
+        self.found(PLAIN, took=self.both[3:9])
+        self.shares_alone(ORDERED)
+        self.macos()
+        file, step = self.root / PLAIN / f"loads-{PLAIN}.json", self.both[4]
+        data = json.loads(file.read_text())
+        for wrong in ([self.key(step, PLAIN)], {self.key(step, PLAIN): "x"}, {"x": sha(b"")}, {self.key(step, PLAIN): None}):
+            file.write_text(json.dumps(data | {"before": {step: wrong}}))
+            self.refused(f"unreadable report of {PLAIN}")
         os.chdir(self.root / PLAIN)
-        self.report(PLAIN, shared="")
+        Path("rattle", kept_proofs.KEPT, f"{self.key(step, PLAIN)}.tar").unlink()
+        with self.assertRaisesRegex(ValueError, "nothing says which steps it proved"):
+            self.report(PLAIN, shared="")
+        self.refused(f"part {PLAIN} has no whole report")
+
+    def lookup_failed(self, name, dies=()):
+        """GitHub stalled, and what had arrived of the archive is still there. tests.yml says checked=run, which never reads it."""
+        os.chdir(self.root / name)
+        Path("rattle", kept_proofs.KEPT).mkdir()
+        Path("rattle", kept_proofs.KEPT, f"{self.key(self.both[4], name)}.tar").write_bytes(b"cut off")
+        self.unended = {(name, step) for step in dies}
+        self.build(name, self.all_steps(name))
+        self.report(name, "failure" if dies else "success", shared="")
+        self.unended = set()
+
+    def test_a_job_whose_lookup_failed_reports_all_the_same(self):
+        self.lookup_failed(PLAIN)
         self.shares_alone(ORDERED)
         self.macos()
         self.compare()
+        data = json.loads((self.root / PLAIN / f"loads-{PLAIN}.json").read_text())
+        self.assertEqual((sorted(data["made"]), data["before"]), (sorted(self.all_steps(PLAIN)), {}))
+
+    def test_a_refusal_after_a_failed_lookup_leaves_the_notice(self):
+        """A second attempt of this job may pass. Without the notice nobody would hear of the first one."""
+        for name in (PLAIN, ORDERED):
+            with self.subTest(name=name):
+                self.lookup_failed(name, dies=[self.both[0]])
+                self.shares_alone(pairs.JOBS[name])
+                self.refused(f"part {name} began {self.both[0]} and didn't end it, but it was proved", notice=True)
+                self.start_again()
+
+    def test_a_job_that_left_no_marks_is_never_whole(self):
+        os.chdir(self.root / PLAIN)
+        with self.assertRaisesRegex(ValueError, "nothing says which steps it proved"):
+            self.report(PLAIN, shared="")
 
 
 class Again(Run):
@@ -904,19 +1001,7 @@ class Kept(Run):
         self.all_four()
         self.assertIn(b"wrong", self.archive(PLAIN).values())
         self.refused("made different files", notice=True)
-        run = {"id": 7, "head_repository_id": 1, "repository_id": 1, "head_sha": "c" * 40, "head_branch": "work"}
-        item = self.item("proofs") | {"workflow_run": run}
-        info = {"path": ".github/workflows/tests.yml", "event": "workflow_dispatch", "head_sha": "c" * 40, "head_branch": "work"}
-        info |= {"run_attempt": 1, "run_number": 460}
-        for conclusion, found in (("failure", None), ("success", item)):
-            with (
-                mock.patch.dict(os.environ, GITHUB_RUN_NUMBER="461"),
-                mock.patch.object(earlier, "artifacts", side_effect=lambda name, **_: [item] if name == "proofs" else []),
-                mock.patch.object(earlier, "get", return_value=json.dumps(info | {"conclusion": conclusion})),
-                mock.patch.object(earlier, "listing", return_value=[{"name": "all tests", "conclusion": conclusion}]),
-                mock.patch.object(library, "in_main", return_value=True),
-            ):
-                self.assertEqual(proofs.find("proofs"), found)
+        self.assertEqual([self.later(conclusion) for conclusion in ("failure", "success")], [False, True])
 
     def test_a_job_that_finds_an_archive_says_so(self):
         """Without a word for it, the job would look like one that has to share."""
@@ -1018,7 +1103,7 @@ class Workflow(Run):
         fill = lambda text: text.replace("${{ matrix.target }}", target).replace("${{ matrix.loads }}", loads)  # noqa: E731
         script = fill(self.step("Prove").partition("        run: |\n")[2]).replace("${{ matrix.targets }}", "//a:a_test")
         said = "measure() { printf '%s\\n' \"$@\"; }\n" + script.replace("tools/ci/measure.py", "measure")
-        clean = {"PATH": os.environ["PATH"], "EARLIER": "success", "SHARED": ""} | variables
+        clean = {"PATH": os.environ["PATH"], "EARLIER": "success", "SHARED": "", "SHARING": "yes"} | variables
         ran = REALLY_RUN(["bash", "-euc", said], env=clean, capture_output=True, text=True, check=True).stdout.split()
         self.assertEqual(ran[:4], ["arm64", "tools/ci/tests.py", "1", "1"])
         [line] = re.findall(r"run: tools/ci/measure\.py arm64-half python3 (.*arm64_shares\.py prove .*)", self.jobs)
@@ -1049,11 +1134,21 @@ class Workflow(Run):
                 self.assertEqual({word for word in command if "define" in word}, words)
                 self.assertIn(f"--sandbox_writable_path={marks}", command)
             self.assertIn("--cache_test_results=no", whole)
-            for shared, earlier_one, mode in (("", "success", "targets"), ("", "failure", "off"), ("", "skipped", "off")):
-                _, whole = self.asked(target, loads, SHARED=shared, EARLIER=earlier_one)
-                self.assertIn(f"--define=checked={mode}", whole)
-                self.assertNotIn(shares.MODE, whole)
-                self.assertEqual(f"--define=begun={marks}" in whole, mode == "targets")
+            for sharing, earlier_one, mode in (
+                ("yes", "success", "targets"),
+                ("", "success", "targets"),
+                ("yes", "failure", "run"),
+                ("yes", "cancelled", "run"),
+                ("", "failure", "off"),
+                ("", "skipped", "off"),
+            ):
+                _, whole = self.asked(target, loads, SHARING=sharing, EARLIER=earlier_one)
+                self.assertEqual([word for word in whole if "checked=" in word], [f"--define=checked={mode}"], earlier_one)
+                self.assertEqual(f"--define=begun={marks}" in whole, mode != "off")
+        # A variable that is misspelt there is empty.
+        self.assertIn("\n          SHARING: ${{ needs.compiler.outputs.sharing }}\n", self.step("Prove"))
+        self.assertIn("\n          EARLIER: ${{ steps.earlier.outcome }}\n", self.step("Prove"))
+        self.assertIn("\n          SHARED: ${{ steps.sharing.outputs.share }}\n", self.step("Prove"))
 
 
 if __name__ == "__main__":
