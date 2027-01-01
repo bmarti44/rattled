@@ -885,31 +885,38 @@ class Attempts(unittest.TestCase):
         jobs = workflow.partition("\njobs:\n")[2]
         self.jobs = dict(re.findall(r"(?ms)^  ([a-z0-9-]+):\n(.*?)(?=^  (?:# .*\n  )*[a-z0-9-]+:\n|\Z)", jobs))
         [step] = [it for it in self.jobs["all-tests"].split("\n      - ") if "        id: settled\n" in it]
-        self.condition = re.search(r"        if: >-\n +\$\{\{ (.*?) \}\}\n", step, re.DOTALL)[1]
-        self.assertIn("        run: python3 tools/ci/shared_library.py settled\n", step)
-        self.assertIn("          GH_TOKEN: ${{ github.token }}\n", step)
+        self.condition = re.search(r"        if: \$\{\{ (.*?) \}\}\n", step)[1]
+        self.assertIn('        run: python3 tools/ci/shared_library.py settled "$SINCE"\n', step)
+        self.assertIn("          GH_TOKEN: ${{ github.token }}\n          SINCE: ${{ needs.compiler.outputs.attempt }}\n", step)
         self.assertRegex(self.jobs["all-tests"].partition("    steps:\n")[0], r"\n      actions: read( #.*)?\n")
-        self.kept = [{"name": name} for name in ("compiler", "part-1", "part-1", "steps-3", "library-" + KEY)]
+        names = ("compiler", "part-1", "part-1", "steps-3", "library-" + KEY)
+        self.kept = [{"name": name, "created_at": self.time(1, 10)} for name in names]
         self.said = io.StringIO()
+
+    @staticmethod
+    def time(attempt, minute=0):
+        return f"2026-12-31T{attempt + 7:02}:{minute:02}:00Z"
 
     def listed(self, path):
         """As GitHub does it: all attempts' artifacts, two of one name as well, and expired ones too."""
+        if attempt := re.fullmatch("runs/13/attempts/([1-9])", path):
+            # The run itself has `created_at` too, which is the first attempt's in all of them.
+            return json.dumps({"created_at": self.time(1), "run_started_at": self.time(int(attempt[1]))})
         self.assertEqual(path, "runs/13/artifacts?per_page=100")
         found = [{"id": number, "expired": True} | item for number, item in enumerate(self.kept)]
         return json.dumps({"total_count": len(found), "artifacts": found})
 
-    def settled(self, get=None):
+    def settled(self, since="1", get=None):
         with (
             mock.patch.object(earlier, "get", side_effect=get or self.listed),
             mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "13", "GITHUB_STEP_SUMMARY": ""}),
             contextlib.redirect_stdout(self.said),
         ):
-            library.settled()
+            library.settled(since)
 
-    def runs(self, attempt, compiler):
-        """GitHub's own rules for this condition. It takes an empty word for 0 beside a number."""
+    def runs(self, attempt):
+        """GitHub's own rules for this condition."""
         known = {"steps.checkout.outcome": "success", "github.run_attempt": attempt}
-        known["needs.compiler.outputs.attempt"] = compiler or 0
         text = self.condition.replace("!cancelled()", "True").replace("&&", "and").replace("||", "or")
         return eval(re.sub(r"[a-z]+(?:\.[a-z_]+)+", lambda word: repr(known[word[0]]), text), {})
 
@@ -920,11 +927,11 @@ class Attempts(unittest.TestCase):
             if attempt.startswith("all"):
                 compiler = number
             if attempt.endswith("differ"):
-                self.kept.append({"name": "disagreement-x86_64-compiler-2"})
-        if not self.runs(len(attempts), compiler):
+                self.kept.append({"name": "disagreement-x86_64-compiler-2", "created_at": self.time(number, 30)})
+        if not self.runs(len(attempts)):
             return "skipped"
         try:
-            self.settled()
+            self.settled(str(compiler))
         except ValueError as why:
             self.assertIn("left disagreement-x86_64-compiler-2. Run all jobs again", str(why))
             return "red"
@@ -938,10 +945,16 @@ class Attempts(unittest.TestCase):
             (["all, two differ", "failed"], "red"),
             (["all, two differ", "failed", "failed"], "red"),
             (["all", "failed, two differ", "failed"], "red"),
-            # Every job began anew, so nothing is left of what the first attempt took.
-            (["all, two differ", "all"], "skipped"),
-            (["all, two differ", "failed", "all"], "skipped"),
-            (["all, two differ", "all, one was flaky", "failed"], "skipped"),
+            # Every job began anew, so nothing is left of what an attempt before it took.
+            (["all, two differ", "all"], "green"),
+            (["all, two differ", "failed", "all"], "green"),
+            (["all, two differ", "all, one was flaky", "failed"], "green"),
+            # A notice of its own counts all the same. Later attempts once looked no further than at the first job's.
+            (["all", "all, two differ", "failed"], "red"),
+            (["all, two differ", "all, two differ", "failed"], "red"),
+            (["all", "all, two differ", "failed", "failed"], "red"),
+            (["all", "all", "failed, two differ", "failed"], "red"),
+            (["all", "all, two differ", "failed", "all", "failed"], "green"),
         ):
             with self.subTest(attempts=attempts):
                 kept = [*self.kept]
@@ -949,25 +962,32 @@ class Attempts(unittest.TestCase):
                 self.kept = kept
 
     def test_an_unknown_attempt_of_the_first_job_counts_as_the_first(self):
-        self.assertTrue(self.runs(2, ""))
-        self.assertFalse(self.runs(1, ""))
+        self.assertFalse(self.runs(1))
+        self.kept.append({"name": library.STOP, "created_at": self.time(1)})
+        self.settled("2")
+        with self.assertRaisesRegex(ValueError, "Run all jobs again"):
+            self.settled("")
 
     def test_each_notice_counts_and_nothing_else(self):
         self.settled()
-        self.assertIn("No earlier attempt", self.said.getvalue())
+        self.assertIn("No attempt of this run found a disagreement", self.said.getvalue())
         before = [*self.kept]
         for name in library.STOPS:
-            self.kept = [*before, {"name": name}]
+            self.kept = [*before, {"name": name, "created_at": self.time(1, 20)}]
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, f"left {name}. Run all"):
                 self.settled()
 
     def test_no_whole_answer_is_no_pass(self):
+        attempt, item = self.listed("runs/13/attempts/1"), {"id": 1, "name": library.STOP, "created_at": self.time(1)}
         for get, error in (
             (subprocess.CalledProcessError(1, "gh"), subprocess.CalledProcessError),
-            ([json.dumps({"total_count": 2, "artifacts": [{"id": 1, "name": "compiler"}]})], ValueError),
+            (["{}"], KeyError),
+            ([attempt, subprocess.CalledProcessError(1, "gh")], subprocess.CalledProcessError),
+            ([attempt, json.dumps({"total_count": 2, "artifacts": [item | {"name": "compiler"}]})], ValueError),
+            ([attempt, json.dumps({"total_count": 1, "artifacts": [{"id": 1, "name": library.STOP}]})], KeyError),
         ):
             with self.subTest(error=error), self.assertRaises(error):
-                self.settled(get)
+                self.settled(get=get)
 
     def test_the_first_job_says_its_attempt_and_whoever_takes_proofs_needs_it(self):
         head, _, steps = self.jobs["compiler"].partition("    steps:\n")
