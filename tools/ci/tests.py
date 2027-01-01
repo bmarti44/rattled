@@ -467,13 +467,22 @@ def counted(folder, listed):
     """Whether each part has a result of every target that the list gives it, and of no other. A part's own list may be wrong, and
     its results only say that it kept to that. Nor do they say how many parts there are. Whether the results are good is for the
     parts to say, and for `rest`."""
-    plan = json.loads(Path(listed).read_text(encoding="utf-8"))
+
+    def unique(pairs):
+        values = dict(pairs)
+        if len(values) != len(pairs):
+            raise ValueError("repeated name in the list or results")
+        return values
+
+    plan = json.loads(Path(listed).read_text(encoding="utf-8"), object_pairs_hook=unique)
     parts = dict(enumerate(plan["parts"], 1))
     targets = set(plan["targets"])
     planned_for = {label: [] for label in targets}
     for part, label in ((part, label) for part, its in parts.items() for label in its):
         planned_for.setdefault(label, []).append(part)
     wrong = [] if targets else ["the list is empty"]
+    if len(targets) != len(plan["targets"]):
+        wrong.append("a target is in the independent list twice")
     for label, its in sorted(planned_for.items()):
         if label not in targets:
             wrong.append(f"{label} is planned for {its}, and is no target of this commit")
@@ -483,7 +492,7 @@ def counted(folder, listed):
     names = [f"results-{part}-of-{len(parts)}.json" for part in parts]
     if sorted(path.name for path in paths) != sorted(names):
         wrong.append(f"{len(names)} parts were to leave results, and these did: {', '.join(path.name for path in paths)}")
-    found = {path.name: json.loads(path.read_text(encoding="utf-8")) for path in paths}
+    found = {path.name: json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) for path in paths}
     for (part, its), name in zip(parts.items(), names, strict=True):
         # Beside its targets a part has words for what went wrong in a build, and those are never good.
         ran = {

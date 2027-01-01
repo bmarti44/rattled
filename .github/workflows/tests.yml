@@ -439,6 +439,7 @@ jobs:
       PROOF_TIMES: ${{ inputs.proof_times }}
       SHARING: ${{ needs.compiler.outputs.sharing }}
       HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}
+      REQUIRE_DIVISION: ${{ needs.compiler.outputs.sharing }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -528,7 +529,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PARTS: ${{ strategy.job-total }}
-        run: timeout 15s python3 tools/ci/pace.py "$PARTS"
+        run: timeout 15s python3 tools/ci/pace.py "$PARTS" use
 
       - name: Take what this part needs from the others
         if: ${{ env.HANDING }}
@@ -821,6 +822,23 @@ jobs:
           SHA256: ${{ needs.compiler.outputs.sha256 }}
         run: tools/ci/take-compiler compiler
 
+      # While the test jobs prove their shares, take one snapshot for the entire run. A retry only reads it.
+      - name: Read the processors of the first attempt
+        if: ${{ needs.compiler.outputs.sharing }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ inputs.machine && 1 || 17 }}
+        run: timeout 15s python3 tools/ci/pace.py "$PARTS" publish
+
+      - name: Keep the division for all parts and retries
+        if: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-division
+          path: speeds.json
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Build the one for macOS
         run: |
           build=(env -C rattle bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
@@ -830,13 +848,6 @@ jobs:
           install rattle/bazel-bin/compiler/cli/rattle/rattle_image rattle/build/image
           tools/ci/measure.py macos-compiler "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
           install rattle/bazel-bin/targets/aarch64-linux/tests/rattle.whole rattle/build/rattle
-
-      - name: Read the processors of the first attempt
-        if: ${{ needs.compiler.outputs.sharing }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PARTS: ${{ inputs.machine && 1 || 17 }}
-        run: timeout 15s python3 tools/ci/pace.py "$PARTS"
 
       # Here it keeps nobody waiting, and this job runs none of these. So the parts' results are held against a list that no part
       # has made. Bazel's server has its limit by now.
