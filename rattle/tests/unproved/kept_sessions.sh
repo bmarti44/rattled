@@ -1878,25 +1878,49 @@ END
 
 # A process that was left behind gives no program its name, and nothing of it goes on.
 left_behind() {
-    local turn signal it
-    for turn in 1 2 3 4 5 6 7 8 9; do
+    local turn=0 when signal it writer
+    for when in read read 0.0{1..9}; do
+        turn=$((turn + 1))
         signal=KILL
         ((turn % 2)) || signal=INT
         title="a session that ends by $signal during a build, turn $turn"
         rm -rf kept/.cache
         begin --watch --session-memory=1
         built
-        at[low.generic]=$((turn % 3 + 2)); edit
-        sleep 0.0$turn
-        it=$(children)
+        at[low.generic]=$((turn % 3 + 2))
+        if [[ $when == read ]]; then
+            # However long it takes to start, this process is in the middle of its work, since it can't read all of its sources.
+            rm -f reading go
+            mkfifo pipe
+            (
+                exec 3> pipe
+                : > reading
+                while [[ ! -e go ]]; do sleep 0.01; done
+                exec cat whole.rt >&3
+            ) &
+            writer=$!
+            mkdir -p next/part
+            (cd next; sources)
+            mv next/low.rt whole.rt
+            mv pipe low.rt
+            until_it test -e reading
+            it=$(children)
+            [[ -n $it ]] || fail 'no process reads the edit'
+        else
+            edit
+            sleep $when
+            it=$(children)
+        fi
         stop $signal
         echo newer > newer
         mv newer with
+        : > go
         sleep 0.7
         [[ $(< with) == newer ]] || fail 'a process that was left behind has put its program there'
         for it in $it; do ! kill -0 $it 2> /dev/null || fail 'a process goes on without its session'; done
         may_answer=yes rest=any settle
-        rm -f with
+        [[ $when != read ]] || { kill $writer 2> /dev/null; wait $writer; } || true
+        rm -f with low.rt
     done
     at[low.generic]=2
 }
