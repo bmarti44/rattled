@@ -5,6 +5,7 @@
 //! Edits to a dependency after which a session once differed from a clean build.
 
 use crate::edits::UNSIZED;
+use base::ItemId;
 use driver::Session;
 use engine::Mode;
 use files::Memory;
@@ -76,13 +77,16 @@ fn a_definition_follows_its_declaration() {
     }
 }
 
-/// The ids of `low::f3841` and `mid::f0` start with the same 18 bits, by which a crate finds the first
-/// of those below it that may have an id.
+/// A crate finds the first of those below it that may have an id by the id's first 18 bits. `RIGHT` has
+/// an error unless the two functions give 3 and 4.
 #[test]
 fn ids_that_start_alike_are_each_found() {
+    let first_bits = |name, function| ItemId::root(name).child(function).to_bits() >> 46;
+    assert_eq!(first_bits("low", "f3841"), first_bits("mid", "f0"));
     let low = "pub const fn f3841() -> u8 { 3 } pub fn of_low<T>(value: T) -> T { value }";
     let mid = "pub const fn f0() -> u8 { 4 } pub fn of_mid<T>(value: T) -> T { value }";
     let top = "pub const BOTH: [u8; 2] = [low::f3841(), mid::f0()];
+        pub const RIGHT: [u8; match BOTH { [3, 4] => 1, _ => 2 }] = [0];
         pub fn all() -> u8 { low::of_low(mid::of_mid(low::f3841())) }";
     for mode in [Mode::OneShot, Mode::Incremental] {
         let mut sessions = open(mode);
