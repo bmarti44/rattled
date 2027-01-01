@@ -40,6 +40,7 @@ COMPARISONS = (  # the steps of the last job, each with its script and the folde
     ("Require two equal copies made in this run for each step taken", "shares.py", "found"),
     (COMPARES, "arm64_shares.py", "loads"),
 )
+KEY = r"""["']?(%s)["']?[ \t]*:"""  # as YAML takes it: also in quotes, or with a blank before the colon
 
 
 def label_of(word, package=""):
@@ -1424,12 +1425,12 @@ class Workflow(Run):
         self.assertIn("\ndefaults:\n  run:\n    shell: bash\n", self.text)
         for name, script, folder in COMPARISONS:
             step = self.step(name, self.last)
-            self.assertNotRegex(step, r"(?m)^        (continue-on-error|shell):")
+            self.assertNotRegex(step, rf"(?m)^        {KEY % 'continue-on-error|shell'}")
             # (a plain word of YAML can go on in the next line)
             [run] = re.findall(r"(?ms)^        run: (.*?)(?=^        \w|\Z)", step)
             self.assertRegex(run, rf"\Apython3 tools/ci/{re.escape(script)} compare {folder}( +#.*)?(\n *(#.*)?)*\Z")
         step = self.step("Prove") + "\n"
-        self.assertNotRegex(step, r"(?m)^        (if|continue-on-error|shell):")
+        self.assertNotRegex(step, rf"(?m)^        {KEY % 'if|continue-on-error|shell'}")
         [script] = re.findall(r"(?m)^        run: \|\n((?: {10}.*\n|\n)+)", step)
         self.assertEqual(script.count("tools/ci/measure.py arm64 "), 1)
         script = re.sub(r"\$\{\{.*?\}\}", "x", script).replace("tools/ci/measure.py", "measure")
