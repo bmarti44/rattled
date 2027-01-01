@@ -25,6 +25,7 @@ class Saved(unittest.TestCase):
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(tmp.name)
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.clock = self.enterContext(mock.patch.object(pace, "time"))
         self.enterContext(
             mock.patch.dict(os.environ, GITHUB_RUN_ID="39", GITHUB_RUN_ATTEMPT="1", GITHUB_ENV="env", GITHUB_SHA="a" * 40)
         )
@@ -66,6 +67,20 @@ class Saved(unittest.TestCase):
                 self.api.reset_mock()
                 self.assertEqual(Path("env").read_text(), "PART_TIMES=0 81 127\n")
                 self.assertFalse(Path(pace.FILE).exists())
+
+    def test_delayed_artifact_on_retry_still_uses_the_frozen_values(self):
+        self.api.side_effect = [[], [], [self.item]]
+        with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
+            pace.main("3", "use")
+        self.assertEqual(self.clock.sleep.call_args_list, [mock.call(1), mock.call(2)])
+        self.assertEqual(self.api.call_args_list, [mock.call("runs/39/artifacts?name=test-division&per_page=100", "artifacts")] * 3)
+        self.assertEqual(Path("env").read_text().splitlines(), ["PART_TIMES=0 81 127"] * 2)
+
+    def test_a_missing_job_list_in_attempt_one_freezes_the_original_placement(self):
+        self.api.side_effect = ValueError("incomplete job list")
+        pace.main("3", "publish")
+        self.assertEqual(json.loads(Path(pace.FILE).read_text())["times"], "0 0 0")
+        self.api.assert_called_once_with("runs/39/attempts/1/jobs?per_page=100", "jobs")
 
     def test_no_substitute_if_the_artifact_is_late_gone_ambiguous_or_damaged(self):
         os.environ["GITHUB_RUN_ATTEMPT"] = "2"
