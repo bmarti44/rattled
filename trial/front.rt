@@ -1,0 +1,244 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it checks crates side by side if none of them needs another.
+
+//! From an archive of sources to a file of MIR. This has no spec.
+
+use crate::options::Options;
+use base::ItemId;
+use cli::{messages, mir_file, render, steps};
+use codegen::{BuildError, Named, Unit};
+use driver::{Diagnostic, Session};
+use engine::Mode;
+use files::Memory;
+use limits::{CompilationConfig, EffortConfig};
+use mir_library::{Bodies, Layouts};
+use pool::Pool;
+use resolve::Interface;
+
+const BLOCK_BYTES: usize = 512;
+
+/// A crate on the command line.
+#[derive(Drop)]
+struct Listed {
+    index: usize,
+    /// Each crate that it needs is in an earlier one.
+    wave: usize,
+    name: &'static str,
+    word: &'static str,
+}
+
+#[derive(Drop)]
+struct Checked {
+    index: usize,
+    name: &'static str,
+    types: Interface,
+    layouts: Layouts,
+    bodies: Bodies,
+    unit: Unit,
+}
+
+pub fn run(options: &Options, archive: &[u8], pool: &Pool) -> Result<Vec<u8>, String> {
+    let Some(files) = unpack(archive) else {
+        return Err(String::from(
+            "error: the input isn't a ustar archive of only files and folders",
+        ));
+    };
+
+    let done = check_all(options, &files, pool)?;
+    let Some(last) = done.last() else {
+        return Err(String::from("error: there is no crate"))
+    };
+    let name = last.name;
+
+    let (mut hints, mut crates) = (Vec::new(), Vec::new());
+    for Checked { bodies, unit, .. } in done {
+        hints.push(bodies);
+        crates.push(unit);
+    }
+    steps::check_ids(&crates, name)?;
+
+    let main = ItemId::root(name).child("main");
+    let limits = CompilationConfig::default();
+    Ok(mir_file::to_bytes(crates, &hints, main, limits))
+}
+
+/// Returns the crates in the order of the command line, or the error of the first one in that order that has any.
+fn check_all(options: &Options, files: &Memory, pool: &Pool) -> Result<Vec<Checked>, String> {
+    let listed = list(options.crates.as_slice());
+    let (mut done, mut end, mut failed) = (Vec::new(), listed.len(), None);
+    for wave in 0..listed.len() {
+        let mut ready = Vec::new();
+        for it in listed.iter().take(end) {
+            if it.wave == wave {
+                ready.push(it);
+            }
+        }
+        if ready.is_empty() {
+            break;
+        }
+
+        let outcomes = pool.map(&ready, |it| check(it, options.library_crates, &done, files, pool));
+        for (it, outcome) in ready.iter().zip(outcomes) {
+            match outcome {
+                Ok(checked) => done.push(checked),
+                Err(error) => {
+                    // A later wave may still have a crate that comes before this one.
+                    end = it.index;
+                    failed = Some(error);
+                    break;
+                }
+            }
+        }
+        done.sort_by_key(|it| it.index);
+    }
+    match failed {
+        Some(error) => Err(error),
+        None => Ok(done),
+    }
+}
+
+/// A dependency that isn't listed before its crate is left to [`check`].
+fn list(words: &[&'static str]) -> Vec<Listed> {
+    let mut listed: Vec<Listed> = Vec::new();
+    for &word in words {
+        let (name, rest) = word.split_once('=').unwrap_or((word, ""));
+        let mut wave = 0;
+        for wanted in rest.split(',').skip(1) {
+            if let Some(below) = listed.iter().find(|it| it.name == wanted) {
+                wave = below.wave.saturating_add(1).max(wave);
+            }
+        }
+        listed.push(Listed {
+            index: listed.len(),
+            wave,
+            name,
+            word,
+        });
+    }
+    listed
+}
+
+/// `done` has every crate of the earlier waves, in the order of the command line.
+fn check(
+    listed: &Listed,
+    library_crates: &str,
+    done: &Vec<Checked>,
+    files: &Memory,
+    pool: &Pool,
+) -> Result<Checked, String> {
+    let Some((name, rest)) = listed.word.split_once('=') else {
+        return Err(format!("error: expected NAME=ROOT, not `{}`", listed.word));
+    };
+    let mut parts = rest.split(',');
+    let root = parts.next().unwrap_or("");
+
+    let (mut types, mut layouts) = (Vec::new(), Vec::new());
+    for wanted in parts {
+        let Some(below) = done
+            .iter()
+            .take_while(|it| it.index < listed.index)
+            .find(|it| it.name == wanted)
+        else {
+            return Err(format!("error: `{wanted}` has to come before `{name}`"));
+        };
+        types.push(below.types.clone());
+        layouts.push(below.layouts.clone());
+    }
+
+    let mut session = Session::new(
+        Mode::OneShot,
+        name,
+        CompilationConfig::default(),
+        EffortConfig::default(),
+        types,
+        &[],
+    );
+    session.set_layouts(&layouts);
+    session.set_may_be_library(library_crates.split(',').any(|it| it == name));
+    let mut loaded = session.load(files, root, pool);
+    if loaded.is_ok() {
+        loaded = session.load_asked(files, root, pool);
+    }
+    if let Err((path, error)) = loaded {
+        return Err(format!("error: {}", messages::load_error(&path, &error)));
+    }
+
+    let outcome = session.interface(pool);
+    let types = worded(&session, outcome)?;
+    let outcome = session.codegen_interface(pool);
+    let layouts = Layouts::Made(worded(&session, outcome)?);
+    let outcome = session.bodies(pool);
+    let bodies = worded(&session, outcome)?;
+    let unit = unit_of(&bodies)?;
+    Ok(Checked {
+        index: listed.index,
+        name,
+        types,
+        layouts,
+        bodies,
+        unit,
+    })
+}
+
+fn worded<T>(session: &Session, outcome: Result<T, Vec<Diagnostic>>) -> Result<T, String> {
+    match outcome {
+        Ok(value) => Ok(value),
+        Err(errors) => Err(render::errors(session, &errors)),
+    }
+}
+
+pub fn build_error(error: &BuildError) -> String {
+    format!("error: {}", messages::build_error(error, "main"))
+}
+
+fn unit_of(bodies: &Bodies) -> Result<Unit, String> {
+    if !bodies.foreign().is_empty() {
+        return Err(String::from("error: this compiler can't link foreign functions"));
+    }
+
+    let (mut functions, mut declarations) = (Vec::new(), Vec::new());
+    for it in bodies.functions() {
+        let Some(source) = &it.source else {
+            return Err(format!("error: `{}` has no body", it.name.as_str()));
+        };
+        functions.push(Named::new(it.id, it.name.clone(), source.function.clone()));
+    }
+    for it in bodies.declarations() {
+        declarations.push(Named::new(it.id, it.name.clone(), it.declaration.clone()));
+    }
+    Ok(Unit::new(functions, declarations))
+}
+
+/// The offsets are those of POSIX's ustar format. A header with no name ends the archive.
+fn unpack(mut archive: &[u8]) -> Option<Memory> {
+    let mut files = Memory::new();
+    loop {
+        let (header, rest) = archive.split_at_checked(BLOCK_BYTES)?;
+        let (name, folder) = (text(header.get(0..100)?)?, text(header.get(345..500)?)?);
+        if name.is_empty() {
+            return Some(files);
+        }
+
+        if !header.get(257..)?.starts_with(b"ustar".as_slice()) {
+            return None;
+        }
+
+        let size = usize::from_str_radix(text(header.get(124..136)?)?.trim(), 8).ok()?;
+        match *header.get(156)? {
+            b'0' if folder.is_empty() => files.insert(name, rest.get(..size)?.to_vec()),
+            b'0' => files.insert(&format!("{folder}/{name}"), rest.get(..size)?.to_vec()),
+            b'5' => {}
+            _ => return None,
+        }
+        archive = rest.get(size.checked_add(BLOCK_BYTES - 1)? / BLOCK_BYTES * BLOCK_BYTES..)?;
+    }
+}
+
+fn text(field: &[u8]) -> Option<&str> {
+    let end = field
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(field.len());
+    std::str::from_utf8(field.get(..end)?).ok()
+}
