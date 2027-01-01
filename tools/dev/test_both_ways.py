@@ -427,6 +427,42 @@ class BothWays(Marks):
         self.assertEqual(having("both_ways|BOTH_WAYS|both-ways", ".", *sources), KNOW)
 
 
+class HandedOver(Marks):
+    """The steps that the two ARM64 jobs of a system handed each other in two full runs: who made each, the start of its key, and
+    whether its output was empty, since there was nothing to prove. They are from the jobs' own receipts."""
+
+    KNOWN = json.loads(Path(__file__).with_name("handed_over.json").read_text(encoding="utf-8"))
+
+    def reports(self, column, key_of=lambda maker, key: key):
+        """Those of both jobs, as if each step that isn't empty had asked both ways in the job that made it."""
+        found = []
+        for loads in ("plain", "ordered"):
+            shutil.rmtree(self.rattle)
+            (self.rattle / both_ways.MARKS).mkdir(parents=True)
+            for step, its in self.KNOWN["steps"].items():
+                maker, key, *empty = its[column].split() or ("", "")
+                if maker:
+                    record = f"{key_of(maker, key)}.tar" if maker == loads else f"{key}.taken"
+                    self.step(step, "" if empty else "proof", record)
+                if maker == loads and not empty:
+                    self.mark(step, more=ASKED, name=f"{self.count:064x}")
+            self.assertEqual(both_ways.report(self.rattle, loads, "0")[1], "")
+            found.append(json.loads(Path(f"both-{loads}.json").read_text(encoding="utf-8")))
+        return found
+
+    def test_what_the_arm64_jobs_of_two_full_runs_handed_over_was_compared(self):
+        empty = []
+        for column, run in enumerate(self.KNOWN["runs"]):
+            with self.subTest(run):
+                reports = self.reports(column)
+                self.assertEqual([*both_ways.uncompared(reports)], [])
+                empty.append(sum(len(its.get("nothing", ())) for its in (data["steps"] for data in reports)))
+                taken = sum(len(data["steps"]["taken"]) for data in reports)
+                others = self.reports(column, lambda _, key: key[::-1])
+                self.assertEqual(len([*both_ways.uncompared(others)]), taken)
+        self.assertEqual(empty, [7, 6, 6, 6])
+
+
 class Jobs(unittest.TestCase):
     """What the jobs of such a run ask of Bazel."""
 
@@ -503,7 +539,8 @@ class Jobs(unittest.TestCase):
         for name, job in jobs.items():
             head, _, steps = job.partition("    steps:\n")
             self.assertEqual("      BOTH_WAYS: ${{ inputs.both_ways }}\n" in head, name in proving, name)
-            keeps = f"\n          name: both-{proving.get(name, '')}\n          path: both-*.json\n          if-no-files-found: error\n"
+            keeps = f"\n          name: both-{proving.get(name, '')}\n          path: both-*.json\n"
+            keeps += "          if-no-files-found: error\n"
             self.assertEqual(steps.count(keeps), name in proving, name)
             keeps = f"\n          name: {both_ways.DIFFERS}-{proving.get(name, '1')}\n"
             keeps += f"          path: rattle/{both_ways.MARKS}/{both_ways.DIFFERS}\n"

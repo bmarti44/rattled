@@ -430,10 +430,11 @@ def fields(one, other):
 
 
 def uncompared(reports):
-    """What these jobs left to each other, and none of them compared. A step without a key is known by its path alone."""
+    """What these jobs left to each other, and none of them compared. A step without a key is known by its path alone. If the one
+    that made it had nothing to prove, there was nothing to compare, and the files of both jobs are compared like all others."""
     compared = {}
     for data in reports:
-        for how in (BOTH, "axiom"):
+        for how in (BOTH, "axiom", "nothing"):
             for step, keys in data["steps"].get(how, {}).items():
                 compared.setdefault(step, set()).update(keys)
     for data in reports:
