@@ -1243,18 +1243,28 @@ jobs:
         run: |
           {
             timeout 5m gh run download "$GITHUB_RUN_ID" --dir costs --pattern first --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
-            mkdir -p costs/part-rest && cp costs-*.json.gz costs/part-rest # this job's own, kept only below
+            rm -rf costs/costs-all-tests && mkdir -p costs/costs-all-tests # an earlier attempt's
+            cp costs-*.json.gz costs/costs-all-tests # this job's own, which it keeps only below
             timeout 1m gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]' > jobs.jsonl
             timeout 5m python3 tools/ci/costs.py costs jobs.jsonl
           } || echo "What cost the most isn't known. No result depends on that"
+
+      # By itself, since an artifact that is named as a part has to have results.
+      - name: Keep what this job used the processors for
+        if: ${{ !cancelled() }}
+        continue-on-error: true # it is only for the report of what cost the most
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-all-tests
+          path: costs-*.json.gz
+          overwrite: true
+          if-no-files-found: ignore
 
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: part-rest
-          path: |
-            results-*.json
-            costs-*.json.gz
+          path: results-*.json
           if-no-files-found: ignore
           overwrite: true # if this job is started again
