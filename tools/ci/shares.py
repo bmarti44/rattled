@@ -73,7 +73,7 @@ EVERY = 60  # seconds. All jobs of the repository together may ask GitHub 1,000 
 TIMES, TRIES = 3, 2  # how often GitHub may refuse its lists, and how often to fetch one archive
 # A maker has handed over its share about USUAL after its job began: 16 to 29 minutes in runs 52993165883 and 53013757558, half
 # of them within 20. One that needs longer than MOST_WAIT is taken for lost. GitHub calls a job whose machine is gone running
-# for up to half an hour. No part waits longer than that either.
+# for up to half an hour. No part waits longer than that either, since tests.yml ends `take` then, whatever it is doing.
 USUAL, MOST_WAIT = 20 * 60, 30 * 60
 MOST_BYTES = 8_000_000_000  # of one part's steps
 STEP = re.compile(r"((?:[\w+-][\w.+-]*/)+[\w+-][\w.+-]*)\.(contracts|typing|theorem)")
