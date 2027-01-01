@@ -961,6 +961,12 @@ class Ready(unittest.TestCase):
         def without_antt(it):
             it.jobs[TESTS][2] = it.jobs[TESTS][2] | {"steps": [{"name": ready.GATE, "conclusion": "skipped"}]}
 
+        def gate_says(it, *rows):
+            """These stand in the place of one of its jobs."""
+            job = it.jobs[TESTS].pop(3)
+            its = lambda ran: [{"name": ready.GATE, "conclusion": how} for how in ran]  # noqa: E731
+            it.jobs[TESTS] += [job | {"conclusion": how, "steps": its(ran)} for how, ran in rows]
+
         def night_that_is_gone(it):
             listed = it.all
 
@@ -1196,6 +1202,18 @@ class Ready(unittest.TestCase):
                 "left out some of AnTT's own tests",
             ),
             ("one job of AnTT's gate is missing", lambda it: it.jobs[TESTS].pop(3), {}, {5}, "left out some of AnTT's own tests"),
+            *(
+                (f"a gate's job that {what}", lambda it, rows=rows: gate_says(it, *rows), {}, {5}, "more than one thing of them")
+                for what, *rows in (
+                    ("ran twice", ("success", ["success"]), ("success", ["success"])),
+                    ("also skipped its tests", ("success", ["success"]), ("success", ["skipped"])),
+                    ("also failed in them", ("success", ["success"]), ("failure", ["failure"])),
+                    ("also failed before them", ("success", ["success"]), ("failure", [])),
+                    ("was also skipped", ("success", ["success"]), ("skipped", [])),
+                    ("has its step twice", ("success", ["success", "skipped"])),
+                    ("is red after them", ("failure", ["success"])),
+                )
+            ),
             ("empty results of ARM64's", empty_on_arm, {}, {2, 5}, "an empty result in `others-1-1`"),
             (
                 "an empty table",
@@ -1499,6 +1517,18 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         _, text = self.judged(github)
         self.assertIn("tests.yml: not given, and it says `cancelled`", text)
         self.assertNotIn("[51]", text)
+
+    def test_on_a_large_machine_one_job_is_the_whole_of_antts_gate(self):
+        github = copy.deepcopy(self.good)
+        skipped = [job for job in github.jobs[TESTS] if job["name"] in ready.GATES]
+        [at_once] = ready.GATE_AT_ONCE
+        whole = skipped[0] | {"name": at_once}
+        for job in skipped:
+            job.update(conclusion="skipped", steps=[])
+        github.jobs[TESTS].append(whole)
+        self.assertEqual(self.judged(github), self.judged(self.good))
+        skipped[0].update(whole | {"name": skipped[0]["name"]})
+        self.assertIn("more than one thing of them", self.judged(github)[1])
 
     def test_the_steps_that_it_looks_for_have_their_names(self):
         gate = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")

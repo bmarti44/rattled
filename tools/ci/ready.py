@@ -228,9 +228,9 @@ class Run:
                 for step in job.get("steps", ())
                 if step["name"] in (LOOKUP, SHARED, SHARING, COMPILER_PROOFS, TARGET_PROOFS, GATE, *KEEPS)
             ]
-        self.gate = {
-            job["name"] for job in jobs for step in job.get("steps", ()) if (step["name"], step["conclusion"]) == (GATE, "success")
-        }
+        gate = [(job, [step["conclusion"] for step in job.get("steps", ()) if step["name"] == GATE]) for job in jobs]
+        gate = [(job["name"], job["conclusion"], ran) for job, ran in gate if ran or job["name"] in GATES | GATE_AT_ONCE]
+        self.gate = sorted(gate, key=lambda it: it[0])
         kept = {step["name"]: step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] in KEEPS}
         if self.file == "tests.yml" and kept != dict.fromkeys(KEEPS, "success"):
             how = "started with a compiler or an AnTT that an earlier run finished, or didn't keep its own"
@@ -310,6 +310,12 @@ class Run:
                     start, end = made[0].get("started_at"), made[0].get("completed_at")
                     if start and end and start <= created <= end:
                         self.read_recheck(target, commit, made[0])
+
+    def gate_ran(self, names):
+        """Whether AnTT's gate ran in exactly these jobs: each is there once and passed, and so did its step. On a large machine
+        the other ones are skipped as a whole."""
+        found = [it for it in self.gate if it[0] in names or it[1:] != ("skipped", [])]
+        return found == [(name, "success", ["success"]) for name in sorted(names)]
 
     def read_recheck(self, target, commit, job):
         """The target job keeps the actual files with the record, even if only the draft job runs again."""
@@ -802,7 +808,8 @@ class Report:
     def row_5(self, row):
         self.count(row, "tests on x86-64 Linux", self.tests(row), "")
         if run := self.run(row, "tests.yml"):
-            row.needs(run.gate in (GATES, GATE_AT_ONCE), f"{run.name} left out some of AnTT's own tests, or all")
+            whole = f"{run.name} left out some of AnTT's own tests, or says more than one thing of them"
+            row.needs(any(map(run.gate_ran, (GATES, GATE_AT_ONCE))), whole)
         self.count(row, "tests on ARM64 Linux", self.on_arm(row), "")
         if found := self.on_mac(row):
             row.facts.append(f"{len(found)} tests that run a program on macOS passed")
