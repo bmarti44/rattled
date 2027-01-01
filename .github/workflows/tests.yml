@@ -619,7 +619,7 @@ jobs:
           PART: ${{ matrix.part }}
           TESTED: ${{ steps.tested.outcome }}
           MODE: ${{ steps.tested.outputs.mode }}
-        run: python3 tools/ci/target_proofs.py compare x86_64 compiler "$TESTED" "$MODE"
+        run: tools/ci/measure.py "compared-$PART" python3 tools/ci/target_proofs.py compare x86_64 compiler "$TESTED" "$MODE"
 
       - name: Stop reusing earlier results on a disagreement
         if: ${{ failure() && steps.compared.outcome == 'failure' }}
@@ -1185,7 +1185,7 @@ jobs:
 
       - name: Run the tests that a part left, for lack of AVX-512
         run: |
-          tools/ci/tests.py rest found
+          tools/ci/measure.py rest tools/ci/tests.py rest found
           echo "Every test of upstream's passed at $GITHUB_SHA"
 
       # A report for whoever makes the run faster. Nothing that goes wrong here can make this job red. So it doesn't upload

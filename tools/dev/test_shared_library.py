@@ -328,7 +328,8 @@ class SharedLibrary(unittest.TestCase):
     def test_each_step_that_did_not_end_is_looked_at(self):
         """One that nobody proved comes first, and with it another key. Otherwise a proof that the commit breaks could hide it."""
         other = "1" * 64  # so that it comes first
-        for number, (step, key) in enumerate([("library/a/a.theorem", other), *((self.step[:-7], key) for key in (other, KEY))]):
+        marks = [("library/a/a.theorem", other), *((self.step[:-7], key) for key in (other, KEY, "f" * 64))]
+        for number, (step, key) in enumerate(marks):
             (self.rattle / kept_proofs.BEGUN / f"{key}.0000000{number}").write_text(step + "\n")
         with self.assertRaisesRegex(ValueError, "part 1 began library/a/a.theorem with the key 1"):
             library.collect("1", "failure")

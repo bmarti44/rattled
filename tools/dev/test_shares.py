@@ -449,12 +449,14 @@ class Waiting(Case):
     def test_what_is_far_off_adds_nothing_to_what_is_near(self):
         jobs = {2: self.job(-15, 5), 3: self.job(0, 20)}
         self.assertEqual(self.wait(jobs, {"a": (1, [2]), "b": (3, [3])}), (1, set()))
+        self.assertEqual(self.wait(jobs, {"b": (1, [2]), "a": (5, [3])}), (1, set()), "whatever their names")
 
     def test_the_maker_that_began_first_counts(self):
         self.assertEqual(self.wait({2: self.job(-1), 3: self.job(-15, 5)}, {"a": (6, [2, 3])}), (5, {"a"}))
 
     def test_a_maker_that_is_late(self):
-        self.assertEqual(self.wait({2: self.job(-20, 9)}, {"a": (10, [2])}), (9, {"a"}))
+        for minutes in (10, 2):
+            self.assertEqual(self.wait({2: self.job(-20, 9)}, {"a": (minutes, [2])}), (9, {"a"}))
         self.assertEqual(self.wait({2: self.job(-20, 9)}, {"a": (0.9, [2])}), (1, set()), "a look takes a minute itself")
 
     def test_a_maker_that_dies(self):
@@ -464,6 +466,9 @@ class Waiting(Case):
     def test_a_maker_that_dies_while_the_other_one_works(self):
         jobs = {2: self.job(-15, ended=2), 3: self.job(-10, 9)}
         self.assertEqual(self.wait(jobs, {"a": (1000, [2, 3])}), (9, {"a"}))
+        # It began and died, and a minute later the other one began. One look without hope in between is no reason to leave.
+        jobs = {2: self.job(0.5, ended=3), 3: self.job(3.5, 10)}
+        self.assertEqual(self.wait(jobs, {"a": (1000, [2, 3])}), (10, {"a"}))
 
     def test_a_maker_that_never_started(self):
         self.assertEqual(self.wait({2: self.job(10**6)}, {"a": (1000, [2])}), (1, set()))
@@ -904,7 +909,7 @@ class Compare(Case):
 
     def test_each_step_that_did_not_end_is_looked_at(self):
         """One that nobody proved comes first, and with it another key. Otherwise a proof that the commit breaks could hide it."""
-        self.reports[2] |= {"unended": {OTHER_STEP: [OTHER], STEP: [OTHER, KEY]}, "whole": False}
+        self.reports[2] |= {"unended": {OTHER_STEP: [OTHER], STEP: [OTHER, KEY, "c" * 64]}, "whole": False}
         self.refused(f"part 2 began {STEP}", notice=True)
 
     def test_a_step_that_nobody_proved_or_that_has_another_key_leaves_no_notice(self):
