@@ -491,7 +491,10 @@ class OnGithub(unittest.TestCase):
 
             def github(*command, part=part, listed=listed):
                 if command[:2] == ("gh", "api"):
-                    asked = command[-1].partition("?")[0].rpartition("actions/runs/7/")[2]
+                    asked = command[-1].partition("?")[0].partition("actions/runs/7")[2]
+                    if not asked:
+                        return json.dumps({"id": 7, "run_attempt": 2})
+                    asked = {"/attempts/2/jobs": "jobs", "/artifacts": "artifacts"}[asked]
                     return json.dumps([{asked: listed[asked]}])
                 if command[:3] != ("gh", "run", "download"):
                     return ""

@@ -224,7 +224,7 @@ class MovingMain(unittest.TestCase):
         run, said = merge.run, io.StringIO()
         jobs = [{"id": number, "name": name, "conclusion": how} for number, (name, how) in enumerate(checks)]
         ended = {"status": "completed", "conclusion": ends(how for _, how in checks)}
-        ended |= {"head_sha": commit, "jobs": jobs}
+        ended |= {"head_sha": commit, "jobs": jobs, "run_attempt": 1}
         own = [{"id": 70 + number, "path": path, "event": event, **ended} for number, (path, event) in enumerate(run_of)]
         runs = [*own, *after]
 
@@ -232,14 +232,15 @@ class MovingMain(unittest.TestCase):
             if command[0] == "git":
                 return run(*command)
             path, _, only = command[-1].partition("?")
-            *_, about, asked = path.split("/")
+            if of := re.fullmatch(r".*/runs/(\d+)(/attempts/\d+)?/jobs", path):
+                named = [(one, of[2] == f"/attempts/{one['run_attempt']}") for one in runs if str(one["id"]) == of[1]]
+                return json.dumps([{"jobs": [job]} for one, this in named for job in one["jobs" if this else "last"]])
+            *_, asked = path.split("/")
             if asked == "comments":
                 return json.dumps([[{"author_association": "OWNER", "body": body}] for body in comments])
             if asked == "check-runs":
                 more = [job for one in after if one["head_sha"] == commit for job in one["jobs"]]
                 return json.dumps([{"check_runs": [job]} for job in [*jobs, *more]])
-            if asked == "jobs":
-                return json.dumps([{"jobs": [job]} for one in runs if str(one["id"]) == about for job in one["jobs"]])
             self.assertEqual(asked, "runs")
             return json.dumps([{"workflow_runs": [one]} for one in runs if f"head_sha={one['head_sha']}" in only])
 
@@ -438,6 +439,15 @@ class MovingMain(unittest.TestCase):
                 said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
                 self.assertEqual("tests.yml isn't green on main, in run 6" in said, counts, (how, attempt, listed, said))
 
+    def test_a_run_is_judged_by_the_jobs_of_the_attempt_that_github_told_of(self):
+        """One that failed can be started again between GitHub's two answers. Its jobs look as if it had only begun then."""
+        code, _ = self.code()
+        older = [*self.after(5, self.third, paths=merge.NATIVE), *self.after(4, self.first, paths=[merge.TESTS])]
+        run = self.after(6, self.third, None, paths=[merge.TESTS], jobs=[("test", "failure"), (merge.ALL, None)])
+        run[0]["last"] = [{"id": 99, "name": name, "conclusion": None} for name in ("test", merge.ALL)]
+        said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
+        self.assertIn("tests.yml isn't green on main, in run 6", said)
+
     def test_no_code_goes_in_a_day_after_the_last_green_run(self):
         judged = {"comments": [INTENT, JUDGE]}
         for file in ("antt/x.rs", merge.NATIVE[0]):
@@ -485,6 +495,9 @@ class MovingMain(unittest.TestCase):
                     self.assertIn(refused, said(*early, test, (merge.ALL, how), attempt=attempt))
                 for how in (None, "failure", "cancelled"):
                     self.assertIn(f"test says {how or 'nothing yet'}", said(*early, ("test", how), whole, attempt=attempt))
+                    # A green run that has such a job contradicts itself, and the list of checks could lack that job.
+                    clean = {"attempt": attempt, "status": "completed", "conclusion": "success"}
+                    self.assertIn(refused, said(*early, ("test", how), whole, **clean))
             self.assertIn(refused, said(*early, test, whole, path=".github/workflows/other.yml"))
             self.assertIn(refused, said(*early, test, whole, event="push"))
             # Nor does a green last job, if the run as a whole isn't, or if it has another job of this name.
@@ -506,8 +519,10 @@ class MovingMain(unittest.TestCase):
 
         red = "tests.yml isn't green on main, in run 6"
         self.assertIn(red, said("cancelled", ("test", "cancelled"), (merge.ALL, "skipped")))
+        self.assertIn(red, said("cancelled", ("test", "success"), (merge.ALL, "skipped")), "no job says that it was cancelled")
         self.assertIn(red, said("cancelled", ("test", "failure"), ("model", "cancelled"), (merge.ALL, "skipped")))
         self.assertIn(red, said(None, ("test", "failure"), ("model", None)))
+        self.assertIn(red, said(None, ("test", "cancelled"), ("model", None)))
         self.assertEqual(said(None, ("test", "success"), ("same-compiler", "skipped"), ("model", None)), "")
 
     def test_a_merge_of_code_starts_the_runs(self):
