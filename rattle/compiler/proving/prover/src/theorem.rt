@@ -3,7 +3,7 @@
 // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
 // clauses.rt, dangling.rt and unmet.rt are new, and names are refused that look like others, in a closure or for
 // a library's. A caller can keep records from one check to the next, and begin with a project that it has. Threads share
-// out the functions whose goals are stated.
+// out the functions whose goals are stated. What the proofs are made from is freed before antt checks them.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -198,8 +198,8 @@ impl Prover {
         &self,
         source: &Crate<'_>,
         mut definitions: Definitions,
-        whole: &Unit,
-        bodies: &[Elaborated],
+        whole: Unit,
+        bodies: Vec<Elaborated>,
         known: Vec<Contracts>,
         interfaces: &Interfaces,
         specs: Vec<File>,
@@ -214,47 +214,31 @@ impl Prover {
     {
         self.check_library_names(&specs)?;
         self.check_library_names(&proofs)?;
-        check_inputs(&definitions, whole, &known)?;
+        check_inputs(&definitions, &whole, &known)?;
         records.note_specs(&specs);
         let authored = Authored::new(source.name, proofs)?;
         authored.check_syntax(&specs)?;
         records.note_proofs(authored.files());
         let hidden = closures::returned::Hidden::reveal(&mut definitions, &known)?;
-        let solved = solve_all(definitions.items(), bodies, pool)?;
-        let all = state_crate(
-            source,
-            definitions,
-            &hidden,
-            whole,
-            &solved,
-            known,
-            specs,
-            pool,
-        )?;
-        let moved = move_linked_types(whole, all.headers.definitions.items(), &all.known)?;
-        let proved = self.prove_stated(
-            source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth, begun,
-            records, pool,
+        let proved = self.prove(
+            source, definitions, hidden, whole, bodies, known, interfaces, specs, authored, selection,
+            type_depth, begun, records, pool,
         );
         records.end_check(proved.is_ok());
-
-        // If the step is about to end, freeing these would only waste time.
-        if records.are_kept() || records.has_to_repeat() {
-            drop((solved, moved, hidden));
-        } else {
-            std::mem::forget((solved, moved, hidden));
-        }
         proved
     }
 
-    fn prove_stated(
+    /// It owns all that the proofs are made from, so that it can free that before antt's check.
+    fn prove(
         &self,
         source: &Crate<'_>,
-        all: StatedCrate,
+        definitions: Definitions,
+        hidden: closures::returned::Hidden,
+        compiled: Unit,
+        bodies: Vec<Elaborated>,
+        known: Vec<Contracts>,
         interfaces: &Interfaces,
-        whole: &Unit,
-        bodies: &[Elaborated],
-        solved: &[SolvedItem<'_>],
+        specs: Vec<File>,
         authored: Authored,
         selection: Selection<'_>,
         type_depth: u32,
@@ -265,6 +249,7 @@ impl Prover {
         panics_only_if { AnttMayPanic }
     {
         let krate = source.name;
+        let solved = solve_all(definitions.items(), &bodies, pool)?;
         let StatedCrate {
             known,
             headers,
@@ -274,7 +259,18 @@ impl Prover {
             unchecked,
             owed,
             mut inferred,
-        } = all;
+        } = state_crate(
+            source,
+            definitions,
+            &hidden,
+            &compiled,
+            &solved,
+            known,
+            specs,
+            pool,
+        )?;
+        let whole = move_linked_types(&compiled, headers.definitions.items(), &known)?;
+        drop((compiled, hidden));
         let contracts = known.as_slice();
         let (hidden_parts, assumed) = (private.parts.clone(), private.laws.clone());
 
@@ -291,7 +287,7 @@ impl Prover {
         let mentioned = authored.mentioned();
         let items = headers::closed_items(&headers.definitions, &headers.earlier)?;
         let plan = plan_crate(
-            &headers, items, type_depth, source, whole, bodies, &inferred, contracts, &mentioned,
+            &headers, items, type_depth, source, &whole, &bodies, &inferred, contracts, &mentioned,
             &mut src,
         )?;
 
@@ -309,10 +305,10 @@ impl Prover {
             &plan,
             &headers,
             contracts,
-            whole,
+            &whole,
             selection,
             refused,
-            bodies,
+            &bodies,
             &mut inferred,
         )?;
         let opaque = opaque_among(&plan, &selected, &headers)?;
@@ -325,10 +321,10 @@ impl Prover {
             );
         }
 
-        define_functions(&mut src, whole);
+        define_functions(&mut src, &whole);
 
         let words = authored.words_to_state(selection);
-        let in_scope = select(&plan, contracts, whole, selection, &words);
+        let in_scope = select(&plan, contracts, &whole, selection, &words);
 
         let trimmed = selection
             .skips_proofs()
@@ -338,18 +334,18 @@ impl Prover {
         let (exported, by_hand) = (authored.declared(), authored.public_functions());
         let wanted = not_by_hand(&plan, attempted, &by_hand, &headers);
         records.find_keys(
-            source, &plan, whole, &wanted, solved, &exported, &mentioned, pool,
+            source, &plan, &whole, &wanted, &solved, &exported, &mentioned, pool,
         );
         // Such a proof takes longer to make, and pays off only if a later check finds it again. A trial's answer is
         // for its author to read, and nobody keeps its proofs.
         let open = if selection.is_trial || !records.leave_places_open() {
             Open::none()
         } else {
-            Open::new(whole, records)
+            Open::new(&whole, records)
         };
         let (of_closures, early) = read_all(
             source,
-            solved,
+            &solved,
             &inferred,
             &plan,
             attempted,
@@ -408,7 +404,7 @@ impl Prover {
             debts,
         } = generate(
             source,
-            &*solved,
+            &solved,
             &inferred,
             &plan,
             &selected,
@@ -430,8 +426,8 @@ impl Prover {
             pool,
         );
 
-        let dangling = dangling::check(source, solved, &plan, &headers);
-        let claims = Claims::new(source, solved, &selected, &headers, &generated, &mut given);
+        let dangling = dangling::check(source, &solved, &plan, &headers);
+        let claims = Claims::new(source, &solved, &selected, &headers, &generated, &mut given);
         let mut theorems = cite_proofs(
             &plan,
             &selected,
@@ -441,7 +437,7 @@ impl Prover {
             &authored.names_ending_in("-by_hand"),
             generated,
         );
-        check_nothing_is_skipped(source, &headers, bodies, &claimed, selection, &mut theorems)?;
+        check_nothing_is_skipped(source, &headers, &bodies, &claimed, selection, &mut theorems)?;
         laws::cite_proofs(&plan, &laws, &mut theorems);
         parametric::cite_proofs(&plan, &headers, &mut theorems);
 
@@ -454,7 +450,7 @@ impl Prover {
         let foreign = self::foreign::add(
             &plan,
             source,
-            whole,
+            &whole,
             declarations,
             &mut hiding,
             &mut project,
@@ -509,6 +505,13 @@ impl Prover {
             project.hold_back(&Library::Needs.path(krate), records.shown());
             project.hold_back(&Library::Given.path(krate), &[]);
         }
+
+        // antt's check takes the most memory of the step. Nothing that words its errors needs these. Each goes before
+        // what it borrows from.
+        drop((wanted, trimmed, in_scope, opaque, of_closures, open, words));
+        drop((solved, inferred, known, whole));
+        drop(bodies);
+
         let outcome = check_and_assemble(
             self,
             project,
@@ -529,15 +532,15 @@ impl Prover {
             pool,
         );
 
-        // As in `check_theorem`. Each goes before what it borrows from.
+        // If the step is about to end, freeing these would only waste time.
         if records.are_kept() || records.has_to_repeat() {
-            drop((wanted, trimmed, in_scope, selected, opaque, of_closures));
-            drop((plan, open, hiding, debts, answers, words, owed, laws));
-            drop((headers, known, inferred));
+            drop(selected);
+            drop((plan, hiding, debts, answers, owed, laws));
+            drop(headers);
         } else {
-            std::mem::forget((wanted, trimmed, in_scope, selected, opaque, of_closures));
-            std::mem::forget((plan, open, hiding, debts, answers, words, owed, laws));
-            std::mem::forget((headers, known, inferred));
+            std::mem::forget(selected);
+            std::mem::forget((plan, hiding, debts, answers, owed, laws));
+            std::mem::forget(headers);
         }
         let (checked, machine_code) = outcome?;
         dangling?;
