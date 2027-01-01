@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: discard remembered list prefixes with their heap.
 
 //! What one thread computes with: the heap of values, the stack of environments, and the meter.
 
@@ -273,6 +274,8 @@ pub struct Machine<'h> {
     pub(crate) wide: Map<(Tm, u32), &'h [u32]>,
     pub(crate) pending: Vec<Val>,
     pub(crate) shapes: Shapes,
+    /// Prefixes reached entirely through immutable links. Offsets name the same links until `drop_values`.
+    pub(crate) prefixes: Box<[Cell<(Val, u32, Val)>; 256]>,
     /// the head forms of calls at one or two closed texts, as of a method at its instance
     pub(crate) methods: Exact<4>,
     /// the values of closed texts and of constants
@@ -479,6 +482,7 @@ impl<'h> Machine<'h> {
             wide: Map::default(),
             pending: Vec::new(),
             shapes: Shapes::new(),
+            prefixes: Box::new(std::array::from_fn(|_| Cell::default())),
             methods: Exact::new(),
             closed_values: Exact::new(),
             heads: Exact::new(),
@@ -691,6 +695,7 @@ impl<'h> Machine<'h> {
     }
 
     fn drop_values(&mut self) {
+        self.prefixes.fill(Cell::default());
         let from = USUAL.max(std::mem::take(&mut self.given_back));
         release(&self.heap.all()[from.min(self.committed)..self.committed]);
         (self.ready, self.committed) = (0, USUAL.min(self.committed));

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: exercise repeated cuts and reuse of heap offsets.
 
 //! The machine as the core meets it: items as bytes of the wire (docs/kernel/wire.md), values, blanks, limits.
 
@@ -101,6 +102,31 @@ impl Source for Items {
 
 fn task<T>(limits: Limits, work: impl for<'h> FnOnce(&mut Machine<'h>) -> T) -> T {
     Worker::new(&Session::new()).task(&Items::new(), limits, work)
+}
+
+#[test]
+fn prefixes_follow_the_links_of_this_task() {
+    let mut worker = Worker::new(&Session::new());
+    for reverse in [false, true] {
+        worker.task(&Items::new(), NO_LIMIT, |m| {
+            // Same number of allocations, but the prefix at length 1 changes places.
+            let a = m.push_on(EMPTY.env, Val::nat(0));
+            let b = m.push_on(EMPTY.env, Val::nat(999));
+            let mut front = vec![EMPTY.env, if reverse { b } else { a }];
+            for i in 1..513 {
+                front.push(m.push_on(*front.last().unwrap(), Val::nat(i)));
+            }
+            let list = front.last().unwrap().list;
+            let before = m.cost();
+            for n in (0..front.len()).chain([514, 1, 257, 1]) {
+                let expected = front[n.min(front.len() - 1)].list;
+                for _ in 0..2 {
+                    assert_eq!(m.cut(list, n as u32), expected);
+                }
+            }
+            assert_eq!(m.cost(), before);
+        });
+    }
 }
 
 fn nat_type(m: &mut Machine) -> Tm {
