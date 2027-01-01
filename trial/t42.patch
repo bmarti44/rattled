@@ -1,0 +1,208 @@
+diff --git a/rattle/logic/checker/src/Generics/Evidence.antt b/rattle/logic/checker/src/Generics/Evidence.antt
+index 835cb16262..40a396d2ea 100644
+--- a/rattle/logic/checker/src/Generics/Evidence.antt
++++ b/rattle/logic/checker/src/Generics/Evidence.antt
+@@ -1,12 +1,13 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Changed by the Rattled project: a proof can look up the type depth once (`from_part_to`).
+ 
+ -- Showing a call's constraints, however deeply its impls nest.
+ --
+ -- The rules are constructors, so antt takes their constraint from the expected type. A function would have
+ -- it as an implicit argument, which antt writes out, and it grows with the witness.
+ mod Evidence {𝓁} where
+-from Prim.Native.Nat use ℕ
++from Prim.Native.Nat use ℕ, ◌≤◌
+ from RattleAssertions.Assertion {𝓁} use Resources
+ from RattleChecker.Contracts {𝓁} use method_in
+ from RattleChecker.Generics.GenericImpls {𝓁} use AreSame, HasHeight, Implementation, by_generic_impl
+@@ -22,7 +23,7 @@ from RattleLanguage.Types use part_of
+ from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
+ from RattleOwnership.Setting {𝓁} use
+     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+-from RattleSep.Statements.Known use known_part, known_parts
++from RattleSep.Statements.Known use Known, known_part, known_parts
+ from RattleStatements.Goal {𝓁} use IsMet, MayRoam
+ from RattleStatements.Proofs.Calls {𝓁} use met_above
+ from RattleStatements.Proofs.Floors {𝓁} use same_floor
+@@ -35,7 +36,7 @@ from RattleTyping.Relaxed {𝓁} use
+     unrelaxed
+ from std.List use List, [], map, ◌++◌, ◌∷◌
+ from std.Option use some
+-from std.Path use refl, ◌≡◌
++from std.Path use refl, subst, ◌≡◌
+ 
+ -- The outermost comes first.
+ abbrev pub relaxations_of : Constraint → List Relaxation
+@@ -66,6 +67,24 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+   IsKnownPart G (relaxed _ c) = IsKnownPart G c
+   IsKnownPart _ _ = ⊥
+ 
++  abbrev pub IsWithinDepth : ℕ → Type 0
++  IsWithinDepth depth = depth ≤ S.declarations.limits.max_type_depth
++
++  -- The depth stands behind nearly all of a function's uses, so a proof looks it up only once.
++  pub within_known_depth :
++      (G : Givens) (depth : ℕ) → AreSame (known_items G).depth depth → IsWithinDepth depth
++  within_known_depth G _ same = subst IsWithinDepth (same refl) (known_items G).has_depth
++
++  abbrev pub known_to : (G : Givens) (depth : ℕ) → IsWithinDepth depth → Known
++  known_to G depth within = record (known_items G) { depth = depth; has_depth = within }
++
++  -- `IsKnownPart`, but the depth is given.
++  abbrev pub IsPartTo : (G : Givens) (depth : ℕ) → IsWithinDepth depth → Constraint → Type 0
++  IsPartTo G depth within (part_is w index part) =
++      AreSame (part_of (known_part (known_to G depth within)) depth w index) (some part)
++  IsPartTo G depth within (relaxed _ c) = IsPartTo G depth within c
++  IsPartTo _ _ _ _ = ⊥
++
+   pub part_is_met : (G : Givens) (floor : Floor) (c : Constraint)
+       → IsKnownPart G c
+       → IsMet G.basics G.budget.wanted.is_total floor c
+@@ -78,6 +97,20 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+   }
+   part_is_met _ _ _ never = absurd never
+ 
++  pub part_to_is_met :
++      (G : Givens) (depth : ℕ) (within : IsWithinDepth depth) (floor : Floor) (c : Constraint)
++      → IsPartTo G depth within c
++      → IsMet G.basics G.budget.wanted.is_total floor c
++  part_to_is_met G depth within _ (part_is w index part) same = record {
++    satisfied =
++        by_fact
++          (within_depth w index (known_parts (known_to G depth within) w index part (same refl)));
++  }
++  part_to_is_met G depth within floor (relaxed how c) has = record {
++    satisfied = (part_to_is_met G depth within (relax how floor) c has).satisfied;
++  }
++  part_to_is_met _ _ _ _ _ never = absurd never
++
+   -- Bounds that were shown outside a `for<'a>`, for use inside it.
+   pub record Kept (G : Givens) : Type (𝓁 + 3) where
+     pub during : Lifetime
+@@ -118,6 +151,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+   pub data Evidence (G : Givens) (α : Lifetime) (c : Constraint) : Type (𝓁 + 3) where
+     from_rule : Shown G α [ c ] → Evidence G α c
+     from_part : IsKnownPart G c → Evidence G α c
++    from_part_to :
++        (depth : ℕ) (within : IsWithinDepth depth) → IsPartTo G depth within c → Evidence G α c
+     from_method : (f : FunctionContract) (g : f.Generics)
+         → MethodUse G f
+         → AreSame
+@@ -147,6 +182,10 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+       {G : Givens} {α : Lifetime} {c : Constraint} → Evidence G α c → Shown G α [ c ]
+   by_evidence (from_rule shown) = shown
+   by_evidence {G} {c = c} (from_part has) = record { height = 0; met = (part_is_met G _ c has, tt) }
++  by_evidence {G} {c = c} (from_part_to depth within has) = record {
++    height = 0;
++    met = (part_to_is_met G depth within _ c has, tt);
++  }
+   by_evidence {G} {α} {c} (from_method f g (a_lower_method used) same found roams bounds) =
+       relaxed_method {G = G} {α = α} {c = c} f g (same refl) (found refl) used roams bounds
+   by_evidence {G} {α} {c} (from_method f g (a_partial_method never used) same found roams bounds) =
+diff --git a/rattle/logic/checker/src/Terms.antt b/rattle/logic/checker/src/Terms.antt
+index 1077e0147b..28634b3843 100644
+--- a/rattle/logic/checker/src/Terms.antt
++++ b/rattle/logic/checker/src/Terms.antt
+@@ -50,9 +50,9 @@ pub from RattleChecker.Generics.Cycles {𝓁} use callee_in_cycle
+ pub from RattleChecker.Generics.Erasing {𝓁} use
+     erased_generic, erased_method, erased_mut_slice, erased_part, erased_slice, through_static
+ pub from RattleChecker.Generics.Evidence {𝓁} use
+-    a_lower_method, a_partial_method, after_bounds, all_shown, and_as_asked, as_asked, by_evidence,
+-    each_shown, for_each, from_generic_method, from_kept, from_method, from_part, from_rule,
+-    keep_shown
++    IsWithinDepth, a_lower_method, a_partial_method, after_bounds, all_shown, and_as_asked,
++    as_asked, by_evidence, each_shown, for_each, from_generic_method, from_kept, from_method,
++    from_part, from_part_to, from_rule, keep_shown, within_known_depth
+ pub from RattleChecker.Generics.Families {𝓁} use
+     callable_of_family, family_callee, family_throughout, has_that_fact, method_is_given,
+     method_of_family, own_fact, part_is_also
+diff --git a/rattle/compiler/proving/goals/src/plan.rt b/rattle/compiler/proving/goals/src/plan.rt
+index 9517ae2850..fefaab15e1 100644
+--- a/rattle/compiler/proving/goals/src/plan.rt
++++ b/rattle/compiler/proving/goals/src/plan.rt
+@@ -355,7 +355,7 @@ impl<'a> Plan<'a> {
+     }
+ 
+     #[total]
+-    pub(crate) fn type_depth(&self) -> u32 {
++    pub fn type_depth(&self) -> u32 {
+         self.type_depth
+     }
+ 
+diff --git a/rattle/compiler/proving/proof-terms/src/builder/declarations.rt b/rattle/compiler/proving/proof-terms/src/builder/declarations.rt
+index 363c4c5605..fa6dfe8fef 100644
+--- a/rattle/compiler/proving/proof-terms/src/builder/declarations.rt
++++ b/rattle/compiler/proving/proof-terms/src/builder/declarations.rt
+@@ -32,6 +32,12 @@ impl<'a> Builder<'a> {
+             .global(&self.modules.needs, &format!("{}-{suffix}", self.name))
+     }
+ 
++    /// Whether this scope has a definition of that name.
++    pub(crate) fn is_declared(&self, suffix: &str) -> bool {
++        let name = self.own_name(&self.suffix_here(suffix));
++        self.declarations.iter().any(|it| it.name == name)
++    }
++
+     pub(crate) fn declaration_count(&self) -> usize {
+         self.tables.repeated.count_unshared(self.declarations.len())
+     }
+diff --git a/rattle/compiler/proving/proof-terms/src/callees/bounds/erasing.rt b/rattle/compiler/proving/proof-terms/src/callees/bounds/erasing.rt
+index 49d718b8eb..61af419186 100644
+--- a/rattle/compiler/proving/proof-terms/src/callees/bounds/erasing.rt
++++ b/rattle/compiler/proving/proof-terms/src/callees/bounds/erasing.rt
+@@ -1,12 +1,13 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Changed by the Rattled project: a function's proof looks up the type depth once.
+ 
+ //! Needs whose MIR types have a generic associated type at some lifetimes.
+ //!
+ //! In MIR, a constraint has `'static` for each lifetime that it binds, and what meets it may not. Both have
+ //! a path to the form with no lifetimes, so the proof of one is carried along those to the other.
+ 
+-use crate::Unsupported;
++use crate::{Role, Unsupported};
+ use crate::builder::Builder;
+ use crate::callees::bounds::{Called, Need};
+ use crate::items::Member;
+@@ -16,6 +17,8 @@ use crate::terms::naming::UNBOUND;
+ use statements::{Region, Sort, Terms, Value, late_lifetimes};
+ use types::{Head, HeadRef};
+ 
++const DEPTH: &str = "type-depth";
++
+ /// The paths from a method's MIR types to those at `'static`.
+ #[derive(Clone, Copy)]
+ struct ErasedSignature<'a> {
+@@ -118,6 +121,19 @@ impl<'a> Builder<'a> {
+         }
+     }
+ 
++    /// Of an impl among the function's uses. A lemma of the function's own looks up the type depth.
++    fn part_in_view(&mut self) -> Expr<'a> {
++        let (x, depth) = (self.exprs, self.plan.type_depth());
++        let within = if self.is_declared(DEPTH) {
++            self.cite_inner(DEPTH)
++        } else {
++            let parts = [self.own_givens(), x.number(depth), self.identity()];
++            let claim = x.call("IsWithinDepth", &[x.number(depth)]);
++            self.declare_inner(DEPTH, Role::Lemma, claim, x.call("within_known_depth", &parts))
++        };
++        x.call("from_part_to", &[x.number(depth), within, self.identity()])
++    }
++
+     /// An impl may name one such type at several lifetimes, so its part is found at `'static`.
+     pub(crate) fn show_erased_part(
+         &mut self,
+@@ -127,7 +143,8 @@ impl<'a> Builder<'a> {
+         let x = self.exprs;
+         let Some(part) = self.part_to_erase(witness, index) else {
+             if self.is_known_part(witness, index)? {
+-                return Ok(self.by_evidence(x.call("from_part", &[self.identity()])));
++                let evidence = self.part_in_view();
++                return Ok(self.by_evidence(evidence));
+             }
+             let proof = self.show_part(witness, index, self.premises())?;
+             return Ok(x.call("has_that_part", &[proof]));
