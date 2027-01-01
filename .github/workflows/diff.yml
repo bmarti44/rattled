@@ -1,52 +1,77 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# Trial only. Verify each runner can read the same first-attempt step names during a run, and again after both jobs.
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
+  actions: read
 
 jobs:
-  diff:
+  test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
+      - name: Read this machine's processor
+        id: processor
+        run: python3 tools/ci/pace.py host >> "$GITHUB_OUTPUT"
+
+      - name: Prepare the disk, processor time ${{ steps.processor.outputs.time || 'unknown' }}
+        run: df -h .
+
+      - name: Check division, coverage and scheduling
+        working-directory: tools/dev
+        run: |
+          python3 -B -m unittest test_pace test_on_github test_counted test_shares \
+            test_ci.Scripts.test_a_job_takes_what_the_parts_leave_to_other_targets
+
+      - name: Read the processors of the first attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ strategy.job-total }}
+        run: |
+          for _ in {1..6}; do
+            timeout 15s python3 tools/ci/pace.py "$PARTS"
+            if grep -Eq '^PART_TIMES=[1-9][0-9]* [1-9][0-9]*$' "$GITHUB_ENV"; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+
+      - name: Require the reading of this machine
+        env:
+          PART: ${{ matrix.part }}
+          OWN: ${{ steps.processor.outputs.time }}
+        run: |
+          read -ra times <<< "$PART_TIMES"
+          test "${times[PART-1]}" = "$OWN"
+
+  independent:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: main
-          path: main
 
-      - name: Get their compilers
+      - name: Read the processors of the first attempt
         env:
           GH_TOKEN: ${{ github.token }}
+        run: timeout 15s python3 tools/ci/pace.py 2
+
+      - name: Require both readings
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          read -ra times <<< "$PART_TIMES"
+          test "${#times[@]}" = 2
+          test "${times[0]}" -gt 0
+          test "${times[1]}" -gt 0
