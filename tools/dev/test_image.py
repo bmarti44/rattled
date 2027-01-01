@@ -157,6 +157,12 @@ class Image(unittest.TestCase):
                 {"antt/off.rs": "one", "docs/off.rs": "one", "docs/deep/er.rs": "one"},
                 "x/facade/src/off.rs",
             ),
+            (
+                "to a file, past a link with a space",
+                {"x/facade/src/off.rs": "../../../antt/way to/../off.rs", "antt/way to": "../docs/deep"},
+                {"antt/off.rs": "one", "docs/off.rs": "one", "docs/deep/er.rs": "one"},
+                "x/facade/src/off.rs",
+            ),
             ("to a file, past a folder", {"x/facade/src/off.rs": "../../../antt/far/../far/off.rs"}, {}, None),
             # Its folder is counted. What the link in there leads to isn't.
             ("to a folder", {"x/facade/src/way": "../../../near", "near/off.rs": "../far/off.rs"}, {}, "x/facade/src/way"),
