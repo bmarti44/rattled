@@ -7,6 +7,7 @@ import gzip
 import io
 import json
 import os
+import random
 import sys
 import tempfile
 import unittest
@@ -261,14 +262,15 @@ class ReportTest(unittest.TestCase):
         self.keep("part-3/proofs-3.json.gz", proofs)
         file = self.folder / "found/part-3/profile-3.gz"
         text = json.dumps({**json.loads(gzip.decompress(file.read_bytes()))}).replace("}, {", "},\n{")
-        whole = gzip.compress(text.encode() + os.urandom(3000))  # so the cut falls behind the text
-        file.write_bytes(whole[:-2000])
+        # So the cut falls behind the text. They are the same each time, since a "}," with a line's end among them ends the events.
+        unpackable = random.Random(1).randbytes(3000)
+        file.write_bytes(gzip.compress(text.encode() + unpackable)[:-2000])
         kept, _ = self.report()
         self.assertEqual(kept["problems"], ["part-3/profile-3.gz is cut off"])
         self.assertEqual(kept["bazel"]["RattleTheorem"], [16, 16])
         # Without the counters, which come last, only the parts are known.
         cut = text[: text.index('"C"')]
-        file.write_bytes(gzip.compress(cut.encode() + os.urandom(3000))[:-2000])
+        file.write_bytes(gzip.compress(cut.encode() + unpackable)[:-2000])
         kept, page = self.report()
         self.assertEqual(kept["problems"][1:], ["part-3/profile-3.gz doesn't say what the machine did"])
         self.assertEqual((kept["bazel"]["RattleTheorem"], kept["unexplained"]), ([16, 16], 0))
