@@ -154,11 +154,12 @@ class Layers(unittest.TestCase):
         for taken in (False, True):
             run(taken)
             for step in STEPS:
-                two, differ = f"two parts must make {step} before their tests", "another file with the same key"
+                two, differ = f"two parts must make {step} with one key before their tests", "another file with the same key"
                 cases = {
                     "one maker is missing": (2, None, two),
                     "one maker was late": (2, row("made", step, KEY), two),
                     "one maker had another key": (2, row("made", step, other, early=True), two),
+                    "one maker had no key": (2, row("made", step, early=True), two),
                     "the makers differ": (2, row("made", step, KEY, b"wrong", early=True), differ),
                 }
                 if taken:
@@ -174,6 +175,20 @@ class Layers(unittest.TestCase):
                             run(taken, part, step, it)
                         self.assertEqual(stop.exists(), why == differ)
                         stop.unlink(missing_ok=True)
+
+    def test_two_makers_without_a_key_have_none_in_common(self):
+        """Seventeen parts, and nobody takes the step. Each maker but 7 and 9 has a key of its own."""
+        Path("results-1-of-17.json").touch()
+        for odd in STEPS:
+            for key, good in ((KEY, True), ("", False)):
+                with self.subTest(odd, key=key):
+                    for part in range(1, 18):
+                        own = key if part in (7, 9) else sha(b"%d" % part)
+                        steps = [row("made", step, own if step == odd else KEY, early=True) for step in STEPS]
+                        say(f"steps-{part}.json", part, row("made", "compiler/front_logic.logic"), *steps)
+                    refused = self.assertRaisesRegex(ValueError, f"^1 faults .* two parts must make {re.escape(odd)} with one key")
+                    with contextlib.nullcontext() if good else refused:
+                        shares.compare(".")
 
     def test_no_part_waits_for_a_bundle_that_nobody_makes(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
