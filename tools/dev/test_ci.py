@@ -2723,6 +2723,7 @@ esac
         gate, text = ((folder / name).read_text(encoding="utf-8") for name in ("antt.yml", "tests.yml"))
         # On GitHub's machines each of the three keeps its account, and a large machine keeps the one of all.
         self.assertEqual(re.findall(r"\n          name: (antt-gate-.*)", gate), ["antt-gate-all", "antt-gate-${{ matrix.part }}"])
+        self.assertEqual(gate.count("~/.cache/antt-devloop/*/account.json\n"), 2)
         # The action leaves an earlier attempt's account in place if it finds no file now. So that is an error.
         keeps = [step for step in gate.split("\n      - ") if "/account.json\n" in step]
         self.assertEqual([step.count("\n          if-no-files-found: error\n") for step in keeps], [1, 1])
@@ -2742,6 +2743,7 @@ esac
         parts, accounts = re.findall(r"(?ms)^  (?:antt|antt-accounts):\n(.*?)(?=^  \S|\Z)", arm)
         keeps = re.search(r"(?s)\n      - name: Keep the account .*?(?=\n      - |\Z)", parts)[0]
         self.assertRegex(keeps, r"(?s)\n          name: antt-account-arm64-\$\{\{ matrix\.part \}\}\n.*/account\.json\n")
+        self.assertIn("\n          path: ~/.cache/antt-devloop/*/account.json\n", keeps)
         # Only the part without tests may have none.
         count = len(json.loads(re.search(r"\n        part: (\[1, .*\])\n", parts)[1]))
         self.assertIn(f"\n        if: ${{{{ !cancelled() && matrix.part != {count} }}}}\n", keeps)
