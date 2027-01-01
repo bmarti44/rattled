@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
 # on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/, and
-# one step can make the executables of a test program's variants. Proof timings are optional.
+# one step can make the executables of a test program's variants. Proof timings are optional, and so is asking AnTT both ways.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -12,7 +12,7 @@ private static that a public constant or static gets its value from. The other i
 changes which thread locals a function needs.
 """
 
-load(":checked.bzl", "CHECKED_ATTRIBUTES", "actions_for")
+load(":checked.bzl", "CHECKED_ATTRIBUTES", "actions_for", "both_ways")
 load(":limits.bzl", "limit_words")
 load(":logic.bzl", "LogicInfo", unchecked_logic = "logic")
 load(":malloc.bzl", "MALLOC_TUNING")
@@ -67,6 +67,9 @@ _RESERVED_LIBRARY_PERCENT = 135
 # four fifths of the peaks. The compiler's own verdict takes more, and has that attribute.
 _COMPILERS_MEGABYTES = {"contracts": 2400, "theorem": 3600, "typing": 2000, "verdict": 8000}
 _LARGE_COMPILERS_CONTRACTS_MEGABYTES = 6700
+
+# A step that asks both ways holds the question's bytes and a second project beside what it takes anyway.
+_BOTH_WAYS_PERCENT = 150
 
 def crate_name(ctx):
     """A crate's helper targets add a dot and a suffix to its name."""
@@ -135,6 +138,8 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
     given = getattr(ctx.attr, "proof_megabytes", 0)
     if step == "theorem" or not is_large:
         megabytes = max(megabytes, given)
+    comparing = both_ways(ctx)
+    megabytes = megabytes * _BOTH_WAYS_PERCENT // 100 if comparing else megabytes
     reserved = {"cpu:%d" % min(threads, _MOST_PROCESSORS.get(step, threads)): "", "resources:memory:%d" % megabytes: ""}
     if step == "theorem" and is_large and not is_library(ctx) and not is_compilers:
         common.add("--threads", _LARGE_THEOREM_THREADS)
@@ -154,7 +159,7 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
         arguments = [common] + arguments,
         inputs = depset(inputs + [logic.hashes], transitive = [logic.sources]),
         outputs = [output] + other_outputs,
-        env = dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1") if times == "on" else MALLOC_TUNING,
+        env = MALLOC_TUNING | ({"RATTLED_PROOF_TIMES": "1"} if times == "on" else {}) | comparing,
         execution_requirements = reserved,
         mnemonic = "Rattle" + step.title().replace("-", ""),
         progress_message = "Checking the %s of %%{label}" % step,

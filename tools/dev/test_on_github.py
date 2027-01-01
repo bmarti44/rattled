@@ -425,18 +425,22 @@ class OnGithub(unittest.TestCase):
                 (["--machine=big", "--norun_validations", "//compiler"], ["targets=--norun_validations //compiler", "machine=big"]),
                 (["//compiler"], ["targets=//compiler"]),
                 (["--proof-times=on"], ["targets=", "proof_times=on"]),
+                (["--both-ways=1"], ["targets=", "both_ways=1"]),
+                (["--define=both_ways=1", "//compiler"], ["targets=--define=both_ways=1 //compiler"]),
             ):
                 with self.assertRaises(SystemExit):
                     on_github.test(*words)
                 started.assert_called_with("tests.yml", *fields)
 
-    def test_times_of_proofs_are_for_a_full_run(self):
+    def test_what_all_proofs_of_a_run_do_is_for_a_full_run(self):
         with mock.patch.object(on_github, "started") as started:
-            for words in (["//compiler"], ["--machine=big"], ["--checked-by=main", "//compiler"]):
-                with self.assertRaisesRegex(SystemExit, "For named targets: --define=proof_times=on"):
-                    on_github.test("--proof-times=on", *words)
-            with self.assertRaisesRegex(SystemExit, "only for the targets that you name"):
-                on_github.test("--proof-times=off")
+            for option in ("proof-times=on", "both-ways=0"):
+                for words in (["//compiler"], ["--machine=big"], ["--checked-by=main", "//compiler"]):
+                    with self.assertRaisesRegex(SystemExit, f"For named targets: --define={option.replace('-', '_')}"):
+                        on_github.test(f"--{option}", *words)
+            for option in ("--proof-times=off", "--both-ways=2"):
+                with self.assertRaisesRegex(SystemExit, "only for the targets that you name"):
+                    on_github.test(option)
             started.assert_not_called()
 
     def test_one_machine_proves_no_two_compilers(self):

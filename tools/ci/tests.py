@@ -26,6 +26,8 @@ from itertools import groupby
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import both_ways
+import earlier
 import fixed_compiler
 import kept_proofs
 import proof_costs
@@ -459,6 +461,11 @@ def main(part, parts, *words):
                 return f"error: --checked-by=main selects the compiler and AnTT. Try without {flag}"
             if flag in ("--symlink_prefix", "--experimental_convenience_symlinks", "--convenience_symlinks"):
                 return f"error: --checked-by=main reads bazel-bin. Try without {flag}"
+    asked = both_ways.turn(options)
+    if asked and mode not in (None, "--define=checked=off", "--define=checked=record", SHARING):
+        return "error: a run that asks AnTT both ways takes no proof from an earlier one\n  Try: --define=checked=off"
+    # Also for a part that takes nothing, since others compare what it makes.
+    once = both_ways.asked_once(part, parts) if asked and not named and mode == SHARING else ()
     rules, processor = all_targets(named), features()
     if os.environ.get("CHECKED_BY"):
         left_out = [label for label, rule in rules.items() if rule["ruleClass"] not in fixed_compiler.KINDS]
@@ -486,7 +493,8 @@ def main(part, parts, *words):
             variants = variants_of(int(part))
             if variants:
                 options.append(f"--test_env=VARIANTS={variants}")
-    targets = {label: hoped(rules[label], processor) for label in chosen}
+    # A full run that asks AnTT both ways has another last job than one that tests, and only builds.
+    targets = {label: "BUILT" if asked and not named else hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
         lacks = f"error: this machine has no AVX-512, which {next(it for it in targets if targets[it] == NOT_RUN)} needs"
         return f"{lacks}\n  Try another: gh run rerun {os.environ['GITHUB_RUN_ID']} --failed"
@@ -517,7 +525,7 @@ def main(part, parts, *words):
             options = [option for option in options if not option.startswith("--define=checked=")]
             mode = "--define=checked=off"
             options.append(mode)
-    if has_proofs and not mode and not os.environ.get("CHECKED_BY"):
+    if has_proofs and not mode and not asked and not os.environ.get("CHECKED_BY"):
         command.append("--define=checked=keep")
     memory = None
     if is_first or is_whole:
@@ -532,6 +540,8 @@ def main(part, parts, *words):
     if mode in [f"--define=checked={kind}" for kind in kept_proofs.COMPARED]:
         command += kept_proofs.marking(RATTLE)
     options += kept_proofs.timed()
+    if asked:
+        command += both_ways.options(RATTLE, asked, once)
     command += options
     if os.environ.get("CHECKED_BY"):
         # A Bazel config can select another compiler or take proofs without saying which it took.
@@ -545,8 +555,8 @@ def main(part, parts, *words):
     except (OSError, RuntimeError) as error:
         print(f"Can't start timing the compiler: {error!r}")
         watch = None
-    # The job may take 350 minutes. A sharing one can be at it for 85 when this begins.
-    limit = "240m" if mode == SHARING else "320m"
+    # The job may take 350 minutes. A sharing one can be at it for 85 when this begins, or for 135 if it asks both ways.
+    limit = ("200m" if asked else "240m") if mode == SHARING else "320m"
     ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
     if variants:
@@ -564,9 +574,13 @@ def main(part, parts, *words):
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write("\n".join(lines) + "\n")
+    is_compared = True
+    if asked:
+        said, is_compared = both_ways.report(RATTLE, part, asked, once)
+        earlier.tell(*said)
     if watch:  # last, so that not even a hang there can cost a result
         watch.record(all_events(events), Path(f"proofs-{part}.json.gz").resolve(), with_files=not (is_first or named))
-    return lines[0].startswith("FAIL")
+    return lines[0].startswith("FAIL") or not is_compared
 
 
 if __name__ == "__main__":

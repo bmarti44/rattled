@@ -35,6 +35,7 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+import both_ways
 import earlier
 import kept_proofs
 import shared_library as library
@@ -110,10 +111,11 @@ def allowed():
 
 
 def prove(part, parts):
-    build(part, mine(part, parts), *tests.PLACES, tests.shared(), early=EARLY.get(int(part), []))
+    once = both_ways.asked_once(part, parts)
+    build(part, mine(part, parts), *tests.PLACES, tests.shared(), early=EARLY.get(int(part), []), once=once)
 
 
-def build(name, labels, *options, early=()):
+def build(name, labels, *options, early=(), once=()):
     """Leaves share-NAME.json for the report, which is red without it. A failure here doesn't keep the tests from running."""
     file = Path(f"share-{name}.json")
     file.unlink(missing_ok=True)
@@ -124,12 +126,15 @@ def build(name, labels, *options, early=()):
     if labels and not found:
         raise ValueError("Bazel's query named no crate of this share")  # and without a note the report is red
     labels, status = [label for label in labels if label in found], 0
+    asked = both_ways.turn()
+    if asked:
+        options += (*both_ways.options(RATTLE, asked, once),)
     if labels or early:
         profile = Path(f"profile-share-{name}.gz").resolve()
         command = [
             "timeout",
             "--kill-after=1m",
-            "60m",
+            "110m" if asked else "60m",
             "bazelisk",
             "build",
             "--noshow_progress",

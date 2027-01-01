@@ -19,6 +19,10 @@ With `run` the contracts, typing and theorem steps of every crate take what anot
 steps that this job made itself stay as they are when those of other jobs arrive. With `--define shared=//A:B,//C:D` too,
 only the steps of these crates do. All others run as with `off`, which saves reading every input once more for the key.
 With `--define begun=FOLDER`, an absolute path, each step that runs here leaves a mark there, also if it never ends.
+With `--define both_ways=0` or `1` and `--define questions=FOLDER`, each step asks AnTT a second time, by the bytes of its
+question, and fails if the two differ. That changes no output, so it is in no step's key. In FOLDER each check says how it was
+answered. With `--define asked_once=//A:B,//C:D` too, the steps of these targets ask only as usual, since another job compares
+them. Nothing but a comparison of the two ways asks for this (../../tools/ci/both_ways.py).
 Otherwise this does nothing.
 """
 
@@ -33,6 +37,20 @@ def _is_released(label):
     # Building a program also proves NAME.tests of each crate below it.
     is_library = label == Label("//library/%s:%s" % (label.name.removesuffix(".tests"), label.name))
     return is_library or label in [Label("//bazel:checked_logic"), Label("//bazel:checked_linux_logic")]
+
+# What a step does with these can't change its outputs.
+_NOT_IN_THE_KEY = ["RATTLED_BOTH_WAYS", "RATTLED_QUESTIONS"]
+
+def both_ways(ctx):
+    """The variables with which a step asks AnTT both ways, or none."""
+    turn, folder = ctx.var.get("both_ways", "off"), ctx.var.get("questions", "")
+    if turn not in ["off", "0", "1"]:
+        fail("--define both_ways has to be off, 0 or 1")
+    if (turn == "off") != (folder == ""):
+        fail("--define both_ways=0 or 1 needs --define questions=FOLDER, and nothing else does")
+    is_ours = ctx.label.repo_name == Label("//:checked").repo_name
+    is_compared_elsewhere = is_ours and "//%s:%s" % (ctx.label.package, ctx.label.name) in ctx.var.get("asked_once", "").split(",")
+    return {} if turn == "off" or is_compared_elsewhere else dict(zip(_NOT_IN_THE_KEY, [turn, folder]))
 
 def _as_file(ctx, files, **kwargs):
     return ctx.actions.args().add_all(files, **kwargs).use_param_file("%s", use_always = True).set_param_file_format("multiline")
@@ -76,7 +94,7 @@ def actions_for(ctx, extension = None):
         # Other proof steps use the outputs alone. Tests of the individual .oantt files
         # need a fresh build or `record` (NEED_MODULES in tools/ci/tests.py).
         results = _as_file(ctx, [file for file in outputs if file.extension != "cache"], expand_directories = False)
-        environment = json.encode(kwargs.get("env", {}))
+        environment = json.encode({name: value for name, value in kwargs.get("env", {}).items() if name not in _NOT_IN_THE_KEY})
         words = ["--compress"] if compiler or mode in ["targets", "run"] else []
         words += ["--begun", ctx.var["begun"]] if "begun" in ctx.var and mode != "take" else []
         words += [ctx.bin_dir.path, ctx.label.repo_name, tools[0].path, _as_file(ctx, inputs), results, environment, command]

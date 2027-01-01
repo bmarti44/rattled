@@ -786,6 +786,7 @@ class Workflow(Run):
         super().setUp()
         self.text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.jobs, _, self.last = self.text.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")
+        self.last = self.last.partition("\n  both-ways:\n")[0]  # the last job of another kind of run
         self.matrix = re.findall(r"- target: (\S+)\n +loads: (\S+)\n", self.jobs)
 
     def step(self, name, text=None):

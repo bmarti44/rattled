@@ -1973,17 +1973,20 @@ esac
         words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
-        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial"})
-        # A run has either the trial or all the others.
+        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "both-ways", "trial"})
+        # A run has either the trial or all the others. If it asks AnTT both ways, it tests nothing and has another last job.
+        [both] = re.findall(r"^    needs: \[(.*)\]", jobs["both-ways"], re.MULTILINE)
+        self.assertEqual({*both.split(", ")}, {*needed} - {"same-compiler", "antt", "model"})
         conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}
         # ./dev merge reads the two last ones. GitHub skips a job if one that it needs has failed, unless its condition names
         # a status, and a whole run that failed would then look like one of a few targets.
         others = {
             "trial": "${{ inputs.targets }}",
             "antt": "${{ !inputs.targets && !inputs.checked_by }}",
-            "model": "${{ !inputs.targets && !inputs.checked_by }}",
-            "same-compiler": "${{ !cancelled() && !inputs.targets }}",
-            "all-tests": "${{ !cancelled() && !inputs.targets }}",
+            "model": "${{ !inputs.targets && !inputs.checked_by && !inputs.both_ways }}",
+            "same-compiler": "${{ !cancelled() && !inputs.targets && !inputs.both_ways }}",
+            "all-tests": "${{ !cancelled() && !inputs.targets && !inputs.both_ways }}",
+            "both-ways": "${{ !cancelled() && !inputs.targets && inputs.both_ways }}",
         }
         conditions = {name: [condition.partition(" #")[0] for condition in found] for name, found in conditions.items()}
         self.assertEqual(conditions, {name: [others.get(name, "${{ !inputs.targets }}")] for name in jobs})
@@ -2020,12 +2023,12 @@ esac
         )
         self.assertNotRegex(independent, r"(?m)^        if:")
         checks = []
-        for name in ("same-compiler", "all-tests"):
+        for name in ("same-compiler", "all-tests", "both-ways"):
             first = jobs[name].partition("    steps:\n")[2].partition("\n\n")[0]
             self.assertIn("          NEEDS: ${{ toJSON(needs) }}\n", first)
             self.assertNotRegex(first, r"\bif:|continue-on-error")
             checks.append(first)
-        self.assertEqual(*checks)
+        self.assertEqual(len({*checks}), 1)
         script = textwrap.dedent(checks[0].partition("        run: |\n")[2])
         for results, passes in (
             (["success", "success"], True),
