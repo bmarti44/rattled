@@ -697,6 +697,25 @@ class Waiting(Run):
             [[step, self.key(step, PLAIN), sha(step.encode())] for step in sorted(it for its in self.tenth(ORDERED) for it in its)],
         )
 
+    def test_an_offer_that_was_cut_off_spoils_nothing(self):
+        """The job's limit ended it just as it wrote down what it was offered. So nothing has arrived, and it makes all itself."""
+        self.half(PLAIN)
+        self.half(ORDERED)
+        real = Path.write_text
+
+        def write_text(path, text, **how):
+            if not path.name.startswith("offered-"):
+                return real(path, text, **how)
+            real(path, text[:9], **how)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(Path, "write_text", write_text), self.assertRaises(KeyboardInterrupt):
+            self.take(ORDERED)
+        self.assertEqual(self.taken(ORDERED), {})
+        self.build(ORDERED, self.all_steps(ORDERED))
+        self.report(ORDERED)
+        self.assertTrue(json.loads(self.file(ORDERED).read_text())["whole"])
+
 
 class Unended(Run):
     """A step that one job proved, and that the other one began and didn't end: it was refused, died or was stopped."""
