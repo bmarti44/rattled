@@ -53,7 +53,8 @@ A program that long-tests.txt names is run in pieces: each test that stands ther
 their names. What to run is what the program lists when asked. Afterward its own log has to name the same tests, each once.
 So a test that is new, or that gets another name, runs too, and one that was left out fails the run.
 A program that runs whole has to come to the end of Rust's harness: its last words count the tests that its log names, and with the
-ignored ones they are all that it said it has. One that a test ends early with status 0 would else pass for all of them.
+ignored ones they are all that it said it has at first. One that a test ends early with status 0 would else pass for all of them.
+If a test runs another such program, that one has to come to its end too.
 
 --share 1/2 runs one of two halves of the programs and of those pieces, and 2/2 the other. So two machines that were given the same
 programs run each test once. Each start goes to the share with the least to do until then (starts.py beside this tool). With
@@ -70,6 +71,7 @@ failed, a --skip or a line of FILE names nothing, or there is no program to run.
 import concurrent.futures
 import contextlib
 import functools
+import itertools
 import json
 import os
 import pathlib
@@ -287,18 +289,19 @@ def told_of(log):
 
 
 def cut_short(said, ran):
-    """What to say if a program with Rust's harness ended with status 0 before its harness did."""
-    last = re.findall(
-        r"(?m)^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored; (\d+) measured; ", said
-    )
-    has = re.findall(r"(?m)^running (\d+) tests?$", said)
-    if not last or not has:
+    """What to say if a program with Rust's harness ended with status 0 before its harness did. A test can run another such
+    program, whose words then stand between this one's first and last. So each that begins has to end, and only the last end is
+    this one's."""
+    told = re.findall(r"(?m)^(?:running (\d+) tests?$|test result: (.*))", said)
+    still_run = list(itertools.accumulate(1 if has else -1 for has, _ in told))
+    last = re.match(r"ok\. (\d+) passed; 0 failed; (\d+) ignored; (\d+) measured; ", told[-1][1] if told else "")
+    if not last or 0 not in still_run[-1:] or 0 in still_run[:-1]:
         return "par_tests.py: it ended with status 0, and never said that its tests had ended.\n"
-    passed, ignored, measured = map(int, last[-1])
-    if passed != len(ran) or str(passed + ignored + measured) not in has:
+    has, (passed, ignored, measured) = int(told[0][0]), map(int, last.groups())
+    if passed != len(ran) or passed + ignored + measured != has:
         return (
-            "par_tests.py: it says that %d test(s) passed and %d are ignored, of %s, and its own log names %d.\n"
-            % (passed, ignored, " or ".join(has), len(ran))
+            "par_tests.py: it says that %d test(s) passed and %d are ignored, of %d, and its own log names %d.\n"
+            % (passed, ignored, has, len(ran))
         )
     return ""
 
@@ -790,14 +793,21 @@ def cases():
         )
         # A program that runs whole, as Rust's harness ends it, and as it ends if a test ends the program.
         says = 'while [ "$1" != --logfile ]; do shift; done; echo "ok a" > "$2"; echo "ignored b" >> "$2"; '
-        end = 'echo "test result: ok. %d passed; 0 failed; %d ignored; 0 measured; 0 filtered out"'
+        begin, end = 'echo "running %d tests"; ', 'echo "test result: ok. %d passed; 0 failed; %d ignored; 0 measured; 0 filtered out"; '
         for what, told, right in (
-            ("comes to its end", 'echo "running 2 tests"; ' + end % (1, 1), True),
-            ("runs another to its end meanwhile", 'echo "running 2 tests"; echo "running 9 tests"; %s; %s' % (end % (9, 0), end % (1, 1)), True),
-            ("ends after one test", 'echo "running 2 tests"; exit 0', False),
+            ("comes to its end", begin % 2 + end % (1, 1), True),
+            ("runs another to its end meanwhile", begin % 2 + begin % 9 + end % (9, 0) + end % (1, 1), True),
+            ("runs two others beside each other", begin % 2 + begin % 1 + begin % 3 + end % (3, 0) + end % (1, 0) + end % (1, 1), True),
+            ("runs another that fails", begin % 2 + begin % 1 + 'echo "test result: FAILED. 0 passed; 1 failed;"; ' + end % (1, 1), True),
+            ("ends after one test", begin % 2 + "exit 0", False),
+            ("ends after one test that ran another to its end", begin % 2 + begin % 1 + end % (1, 0), False),
+            ("ends after one test that ran two others", begin % 2 + begin % 2 + end % (1, 1) + begin % 1 + end % (1, 0), False),
+            ("runs another that says no end", begin % 2 + begin % 9 + end % (1, 1), False),
+            ("says an end that nothing began", begin % 2 + end % (1, 0) + end % (1, 1), False),
+            ("goes on after its end", begin % 2 + end % (1, 1) + begin % 2 + end % (1, 1), False),
             ("says nothing at all", "exit 0", False),
-            ("has more tests than it tells the end of", 'echo "running 3 tests"; ' + end % (1, 1), False),
-            ("says that more passed than its log names", 'echo "running 3 tests"; ' + end % (2, 1), False),
+            ("has more tests than it tells the end of", begin % 3 + end % (1, 1), False),
+            ("says that more passed than its log names", begin % 3 + end % (2, 1), False),
         ):
             s, its = outcome([dict(stand_in("ends", says + told), harness=True)])
             expect(
