@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: functions that read the DNS settings and the numbers of interfaces, lines that name
 -- one thing each, with no count, the names of the impls of `io::Write`, `digits`, and
--- `process`.
+-- `process`. Releasing an Arc or its last observer needs no heap abort.
 -- `library/std/generate-allowances.py macos` wrote this file from `library/std/specs/Allows.antt`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
@@ -776,7 +776,9 @@ allowances = [
   ("string::splicing", no_more),
   ("string::splicing::splice", allocations),
   ("sync", allocations),
+  ("sync::arc::counts::impl-Observer-T::release", fallible_allocations),
   ("sync::arc::impl-Deref-for-Arc-T", no_more),
+  ("sync::arc::impl-Drop-for-Arc-T::drop", fallible_allocations),
   ("sync::arc::object::counts::impl-Drop-for-Owner-D-C-O", unrestricted),
   ("sync::arc::object::counts::unproved", unrestricted),
   ("sync::arc::object::impl-Drop-for-ArcDyn-D", unrestricted),
