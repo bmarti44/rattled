@@ -247,13 +247,14 @@ class TargetProofs(unittest.TestCase):
             self.assertEqual(len(list(pending.glob("*.tar"))), 24)
             self.assertEqual(len(json.loads((pending / "sample.json").read_text())), 3)
 
-    def step(self, name, data=None, *, compiler=False, crate="crate", again=False):
+    def step(self, name, data=None, *, compiler=False, crate="crate", again=False, theorem=None):
         """A step that was made or taken, in place of what it did before. Or it ran again, and the first receipts stay."""
         if not again:
             self.forget(name)
         what, kind = "taken" if data is None else "made", "compiler-record" if compiler else "record"
         data = self.entries.get(name, b"") if data is None else data
-        it = leave(self.root, what, self.named(name, crate), name[:-4], data, configuration="k8-fastbuild", kind=kind)
+        files = theorem and {self.named(name, crate): theorem}  # if it isn't what the archive holds
+        it = leave(self.root, what, self.named(name, crate), name[:-4], data, files=files, configuration="k8-fastbuild", kind=kind)
         [file] = (self.root / it.place(f"{it.step}.{kind}")).iterdir()
         return file
 
@@ -394,15 +395,18 @@ class TargetProofs(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_the_second_build_has_to_make_what_was_taken_and_not_what_lies_there_now(self):
-        """Something replaced the archive after the step had taken it. What the second build has to make is the same as before."""
-        for equal in (True, False):
-            with self.subTest(equal=equal):
+        """Something replaced the archive after the step had taken it. What the second build has to make is the same as before. Or
+        the archive was good, and something damaged the theorem as the step unpacked it. Then only the files differ."""
+        for made, taken, equal in (("as before", None, True), ("replaced", None, False), ("as before", b"damaged", False)):
+            with self.subTest(made=made, taken=taken):
                 shutil.rmtree(self.root / proofs.THEOREMS, ignore_errors=True)
                 key, _ = self.missed_sample()
+                self.step(key, compiler=True, theorem=taken)
                 (self.root / proofs.THEOREMS / key).write_bytes(b"replaced")
 
-                def build(command, *, cwd, key=key, equal=equal):
-                    self.step(key, self.entries[key] if equal else b"replaced", compiler=True, again=True)
+                def build(command, *, cwd, key=key, made=made):
+                    data = self.entries[key] if made == "as before" else b"replaced"
+                    self.step(key, data, compiler=True, again=True)
                     return subprocess.CompletedProcess(command, 0)
 
                 with (
@@ -413,6 +417,7 @@ class TargetProofs(unittest.TestCase):
                 ):
                     proofs.compare(*proofs.COMPILER, "success", "compiler")
                 self.assertEqual(Path("disagreement-x86_64-compiler.txt").exists(), not equal)
+                Path("disagreement-x86_64-compiler.txt").unlink(missing_ok=True)
                 self.assertFalse(self.output.exists())
 
     def test_what_was_taken_is_still_compared_if_the_lookups_files_get_lost_during_the_second_build(self):
