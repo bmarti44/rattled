@@ -2650,6 +2650,18 @@ esac
         self.assertEqual({*re.findall(r"needs\.([\w-]+)\.", publish)}, {"commit"})
         self.assertNotIn("actions/cache", (workflows / "check.yml").read_text(encoding="utf-8"))
 
+    def test_check_tests_the_tools_if_a_script_changes_that_their_tests_run(self):
+        workflow = (CI.parents[1] / ".github/workflows/check.yml").read_text(encoding="utf-8")
+        script = workflow.partition("      - name: Test the tools, if they or the pages")[2].partition("        run: |\n")[2]
+        script = textwrap.dedent(script.partition("\n\n")[0])
+        before, after = "git diff --quiet origin/main...HEAD -- ", " || tools/dev/run_tests.py"
+        self.assertEqual((script.count(before), script.rstrip().endswith(after)), (1, True))
+        # The same paths pick the files that are there.
+        script = script.replace(before, "git ls-files -- ").replace(after, "")
+        found = subprocess.run(["bash", "-euc", script], cwd=CI.parents[1], check=True, capture_output=True, text=True).stdout
+        account = {f"antt/tools/par-tests/{name}.py" for name in ("par_tests", "starts", "handed")}
+        self.assertLessEqual({"tools/ci/measure.py", "tools/dev/test_ci.py", *account}, {*found.splitlines()})
+
     def test_a_workflow_can_start_each_script(self):
         scripts = [file for file in CI.iterdir() if file.is_file() and file.read_bytes().startswith(b"#!")]
         self.assertEqual([file.name for file in scripts if not os.access(file, os.X_OK)], [])
