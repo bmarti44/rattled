@@ -307,6 +307,12 @@ A run from before there were ledgers has Bazel's own figure for each kind of ste
 
 A worker's time is by the clock and includes waits for a processor. Contracts, verdicts, typing and logic have no families, so each kind has a row of its own. The jobs for ARM64 and macOS don't ask, nor do the builds that tests start. The option is part of a step's key, so such a run takes no proof from an ordinary one and keeps its own archives. Each part keeps the rows as `times-NAME.log.gz`. To rank the theorems of one part, run `gzip -dc times-part-2.log.gz | python3 tools/ci/proof_ranking.py`.
 
+### Asking AnTT both ways
+
+A kept answer of AnTT's would save a check whose question hasn't changed. None is kept so far. First, full runs have to show that the bytes of a question, which would give an answer its name, ask the same as the project that the compiler hands over. `./dev test --both-ways=0` starts such a run. Each proof step asks AnTT as usual and then by the bytes, and is red if the two answers or any of their files differ. Half of the questions go by the bytes first, and `--both-ways=1` swaps the halves. For a few targets, use `./dev test --define=both_ways=0 --define=checked=off //library/core:core`.
+
+Such a run only builds, and its last job is `both ways`. Each job says how many of its steps went both ways, what that took, and what the process held before and after each way. It's red if a step wasn't compared that had to be. [tools/ci/both_ways.py](../tools/ci/both_ways.py) names the few that needn't: of the two parts that prove a shared crate, only one asks both ways, and the last job compares their files.
+
 ## Where a proof spends its time
 
 Start with the files that a test job already keeps. Use the profile and processor samples from **the same job and part**. From the repository root, with the two downloaded files in the current directory, run
