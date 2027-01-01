@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-15
+// Changed by the Rattled project to use the SHA2 instructions on AArch64.
 // See NOTICE.md for its origin and license.
 
 //! SHA-256's compression function (FIPS 180-4, section 6.2.2), computed with the CPU's own SHA instructions where it has
@@ -6,9 +7,9 @@
 //! no such instructions, and its tests compare the two. Both compute the same function, so the digests are the same
 //! and only the time differs.
 //!
-//! This module is in this crate because it needs one `unsafe` block, the call in [`compress`], and antt-text, which
-//! calls it, forbids `unsafe`. It has nothing to do with the vectors beside it. Only x86-64 is served: ARM has such
-//! instructions too, and gets the portable code until somebody can test them.
+//! This module is in this crate because it needs an `unsafe` call in [`compress`], and antt-text, which
+//! calls it, forbids `unsafe`. It has nothing to do with the vectors beside it. On both x86-64 and AArch64, feature detection
+//! guards the call into code compiled for the SHA instructions.
 
 /// Update `state`, the hash value H0 to H7 of FIPS 180-4, with each of `blocks` in turn. `false`: this CPU has no
 /// instructions for it, and `state` is as it was.
@@ -24,14 +25,26 @@ pub fn compress(state: &mut [u32; 8], blocks: &[[u8; 64]]) -> bool {
     true
 }
 
+/// Update `state` as on x86-64, or leave it untouched when the CPU lacks SHA2.
+#[cfg(target_arch = "aarch64")]
+pub fn compress(state: &mut [u32; 8], blocks: &[[u8; 64]]) -> bool {
+    use std::arch::is_aarch64_feature_detected as has;
+    if !(has!("sha2") && has!("neon")) {
+        return false;
+    }
+    // SAFETY: Both target features required by `by_sha2` were detected above.
+    unsafe { by_sha2(state, blocks) };
+    true
+}
+
 /// [`compress`] where there is no code for the CPU's instructions.
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub fn compress(_: &mut [u32; 8], _: &[[u8; 64]]) -> bool {
     false
 }
 
 /// The 64 round constants of FIPS 180-4, section 4.2.2.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -132,6 +145,81 @@ fn by_sha_ni(state: &mut [u32; 8], blocks: &[[u8; 64]]) {
     ];
 }
 
+/// ARM's SHA2 extension takes the state in two groups of four words in order.
+/// All loads use ordinary array indexing. No alignment is required of the caller.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "sha2,neon")]
+fn by_sha2(state: &mut [u32; 8], blocks: &[[u8; 64]]) {
+    use std::arch::aarch64::{
+        vaddq_u32, vdupq_n_u32, vgetq_lane_u32, vsetq_lane_u32, vsha256h2q_u32, vsha256hq_u32,
+        vsha256su0q_u32, vsha256su1q_u32,
+    };
+
+    macro_rules! lanes {
+        ($s:expr, $i:expr) => {{
+            let x = vdupq_n_u32($s[$i]);
+            let x = vsetq_lane_u32::<1>($s[$i + 1], x);
+            let x = vsetq_lane_u32::<2>($s[$i + 2], x);
+            vsetq_lane_u32::<3>($s[$i + 3], x)
+        }};
+    }
+
+    let mut abcd = lanes!(state, 0);
+    let mut efgh = lanes!(state, 4);
+    for block in blocks {
+        let (left, right) = (abcd, efgh);
+        let words = block.as_chunks::<4>().0;
+        macro_rules! first {
+            ($i:expr) => {{
+                let words = [
+                    u32::from_be_bytes(words[$i]),
+                    u32::from_be_bytes(words[$i + 1]),
+                    u32::from_be_bytes(words[$i + 2]),
+                    u32::from_be_bytes(words[$i + 3]),
+                ];
+                lanes!(words, 0)
+            }};
+        }
+        let (mut a, mut b, mut c, mut d) = (first!(0), first!(4), first!(8), first!(12));
+        // Both halves advance from the same state, four rounds at a time.
+        macro_rules! rounds {
+            ($w:expr, $i:expr) => {{
+                let wk = vaddq_u32($w, lanes!(K, $i));
+                let old = abcd;
+                abcd = vsha256hq_u32(old, efgh, wk);
+                efgh = vsha256h2q_u32(efgh, old, wk);
+            }};
+        }
+        rounds!(a, 0);
+        rounds!(b, 4);
+        rounds!(c, 8);
+        rounds!(d, 12);
+        // Four vectors hold the last sixteen words of the message schedule.
+        for i in [16, 32, 48] {
+            a = vsha256su1q_u32(vsha256su0q_u32(a, b), c, d);
+            rounds!(a, i);
+            b = vsha256su1q_u32(vsha256su0q_u32(b, c), d, a);
+            rounds!(b, i + 4);
+            c = vsha256su1q_u32(vsha256su0q_u32(c, d), a, b);
+            rounds!(c, i + 8);
+            d = vsha256su1q_u32(vsha256su0q_u32(d, a), b, c);
+            rounds!(d, i + 12);
+        }
+        abcd = vaddq_u32(abcd, left);
+        efgh = vaddq_u32(efgh, right);
+    }
+    *state = [
+        vgetq_lane_u32::<0>(abcd),
+        vgetq_lane_u32::<1>(abcd),
+        vgetq_lane_u32::<2>(abcd),
+        vgetq_lane_u32::<3>(abcd),
+        vgetq_lane_u32::<0>(efgh),
+        vgetq_lane_u32::<1>(efgh),
+        vgetq_lane_u32::<2>(efgh),
+        vgetq_lane_u32::<3>(efgh),
+    ];
+}
+
 #[cfg(test)]
 mod tests {
     use super::compress;
@@ -187,13 +275,21 @@ mod tests {
         }
     }
 
-    /// A CPU that has the four features is used. (Without this, nothing but a clock would notice [`compress`] always
+    /// A CPU that has the required features is used. (Without this, nothing but a clock would notice [`compress`] always
     /// saying no: the portable code gives the same digests.)
     #[test]
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     fn a_cpu_that_has_the_instructions_is_used() {
-        use std::arch::is_x86_feature_detected as has;
-        let has_all = has!("sha") && has!("sse2") && has!("ssse3") && has!("sse4.1");
+        #[cfg(target_arch = "x86_64")]
+        let has_all = {
+            use std::arch::is_x86_feature_detected as has;
+            has!("sha") && has!("sse2") && has!("ssse3") && has!("sse4.1")
+        };
+        #[cfg(target_arch = "aarch64")]
+        let has_all = {
+            use std::arch::is_aarch64_feature_detected as has;
+            has!("sha2") && has!("neon")
+        };
         assert_eq!(compress(&mut [0; 8], &[]), has_all);
     }
 
