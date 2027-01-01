@@ -80,9 +80,13 @@ def listing(path, field, only=""):
 
 
 def jobs_of(one):
-    """The jobs of a run in the attempt that `one` tells of. It stops if the run has gone on since `one`."""
+    """The jobs of a run, as its last attempt has them. It stops if they aren't those of the run, attempt and commit that `one`
+    tells of, or if the run has gone on since `one`."""
     path = f"repos/{REPOSITORY}/actions/runs/{one['id']}"
-    jobs = listing(f"{path}/attempts/{one['run_attempt']}/jobs", "jobs")
+    jobs = listing(f"{path}/jobs", "jobs")
+    own = (one["id"], one["run_attempt"], one["head_sha"])
+    if any((job["run_id"], job["run_attempt"], job["head_sha"]) != own for job in jobs):
+        raise SystemExit(f"FAIL GitHub lists jobs for run {one['id']} that are of another run, attempt or commit\n  Try again")
     now = json.loads(run("gh", "api", path))
     if any(now[it] != one[it] for it in ("run_attempt", "status", "conclusion")):
         raise SystemExit(f"FAIL run {one['id']} has changed while this read it\n  Try again")
