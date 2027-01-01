@@ -159,7 +159,9 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(
             re.findall(r"(?m)^(\w+) says (\d+)$", done.stdout), [(level, str(n)) for level in LEVELS for n in range(1, 301)]
         )
-        for level, its in zip(LEVELS, re.split(r"(?m)^\w+: (?:passed|FAILED.*)\n", done.stdout)[1:], strict=True):
+        parts = re.split(r"(?m)^\w+: (?:passed|FAILED.*)\n", done.stdout)[1:]
+        self.assertEqual(len(parts), len(LEVELS))
+        for level, its in zip(LEVELS, parts):
             self.assertEqual(set(re.findall(r"(?m)^(\w+) says", its)), {level})
 
     def test_it_is_red_if_the_program_makes_no_mir(self):
