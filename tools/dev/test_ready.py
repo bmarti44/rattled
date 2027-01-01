@@ -388,6 +388,38 @@ class Ready(unittest.TestCase):
                         unknown.jobs[TESTS][0][time] = None
                         self.assertTrue(self.judged(unknown)[0])
 
+    def test_the_results_that_count_are_the_ones_that_are_taken(self):
+        """If the last job's results are there twice, the later ones count, and those are fetched. Nobody can choose between two of
+        the same time."""
+        label, left, bad = "//tests/errors:errors_test", {"status": ready.NOT_RUN}, {"status": "FAILED"}
+        for first, second, good in (
+            (("20", bad), ("30", PASSED), True),
+            (("20", PASSED), ("30", bad), False),
+            (("30", PASSED),) * 2 + (False,),
+        ):
+            for uploads in ((first, second), (second, first)):
+                github = copy.deepcopy(self.good)
+                for number in (1, 2):
+                    [(file, results)] = github.artifacts[TESTS][f"part-{number}"].items()
+                    github.artifacts[TESTS][f"part-{number}"] = {file: {**results, label: left}}
+                listed, kept = github.all, github.bytes
+                own = [
+                    {"id": f"own:{n}", "name": ready.REST, "expired": False, "created_at": f"2027-01-01T00:{at}:00Z"}
+                    for n, (at, _) in enumerate(uploads)
+                ]
+                files = {f"own:{n}": zipped({"results-rest-of-1.json": {label: how}}) for n, (_, how) in enumerate(uploads)}
+                github.all = lambda path, key=None, listed=listed, own=own: [
+                    *listed(path, key),
+                    *(own if f"/{TESTS}/artifacts" in path else ()),
+                ]
+                github.bytes = lambda path, kept=kept, files=files: files.get(path.split("/")[2]) or kept(path)
+                self.assertEqual(not self.judged(github)[0], good, uploads)
+                taken = uploads.index(max(uploads, key=lambda it: it[0]))
+                same_time = first[0] == second[0]
+                self.assertEqual(
+                    github.last_job["upload"], None if same_time else {"id": f"own:{taken}", "created_at": own[taken]["created_at"]}
+                )
+
     def test_one_last_job_decides(self):
         for how in ("success", "skipped"):
             github = copy.deepcopy(self.good)
