@@ -19,6 +19,7 @@ kind of fix, with its own `since`, and advice that didn't help is deleted.
 
 import contextlib
 import json
+import os
 import re
 import subprocess
 from collections import Counter
@@ -47,13 +48,18 @@ def text(content):
 
 
 def lines(log, *words):
-    """The first entry of a log, and each that has one of these words, line by line: one log can have several GB."""
+    """The first entry of a log, and each that has one of these words, line by line: one log can have several GB. What comes
+    after the start isn't read, since another session may write faster than this reads. JSON can also write a letter as its
+    number, as in `tool\\u005fuse`, so an entry with such a number comes too."""
+    words = [word.encode() for word in words] + [rb"\u00"]
     begun = False
-    with log.open(encoding="utf-8", errors="replace") as file:
-        for whole in file:
+    with log.open("rb") as file:
+        left = os.fstat(file.fileno()).st_size
+        while left > 0 and (whole := file.readline(left)):
+            left -= len(whole)
             if begun and not any(word in whole for word in words):
                 continue
-            for line in whole.splitlines():
+            for line in whole.decode(errors="replace").splitlines():
                 with contextlib.suppress(ValueError):  # the last line of a session that is still going on
                     yield json.loads(line)
                     begun = True
