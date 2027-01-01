@@ -3,7 +3,7 @@
 """What a failed job on a Mac says of crashes: the compiler's own come first and whole, however many other programs crashed.
 
 And that each job that runs the compiler there keeps its reports: that part catches what somebody forgets or writes in a usual way,
-and not a disguise. It reads what the workflows declare, the commands in them and the scripts they name, and not what those scripts do.
+and not a disguise. It reads what the workflows declare, their commands and the names of their scripts, and not what those do.
 """
 
 import contextlib
@@ -293,7 +293,8 @@ def keeps(above, steps, artifact):
         yield "it doesn't ask for the compiler's crash reports when it has failed"
         return
     after = steps[steps.index(COLLECT % when) + 1 :]
-    if after[:1] != [UPLOAD % (when, artifact)] or ("env.NAME" in artifact and not any(NAME <= {*step.split("\n")} for step in steps)):
+    named = "env.NAME" not in artifact or any({*step.split("\n")} >= NAME for step in steps)
+    if after[:1] != [UPLOAD % (when, artifact)] or not named:
         yield "it doesn't upload the reports next, by the name in KEEP"
     if "matrix:" in above and "${{" not in artifact:
         yield "two of its machines would upload to one name"
