@@ -1414,7 +1414,7 @@ class Workflow(Run):
         job = {"skipped": f"Started again, {its}", "failure": "Its search failed"}.get(outcome, f"Found none, {its}")
         job = "Has no `zstd`" if not zstd else "Found an earlier archive" if found else job
         by = "by key, with the rules on makers and the tenth" if share else "by key"
-        by = by if mode in ("targets", "run") else "nothing, since its steps have no key. The run warns of it"
+        by = by if mode in ("targets", "run") else "nothing of another job, since its steps have no key. The run warns of it"
         return run, (job, f"`{mode}`", "`target_proofs.py`" if itself else "none", by)
 
     def test_a_proof_or_a_comparison_that_fails_makes_its_job_red(self):
