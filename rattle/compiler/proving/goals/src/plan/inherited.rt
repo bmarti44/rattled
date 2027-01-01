@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it asks for the uses without their terms.
 
 //! An impl's methods that only call a default body with a mark or an allowance. None is recursive,
 //! since it has no source to give a size.
 
 use super::Caller;
-use crate::plan::ranking::{ranked_callees, without_terms};
+use crate::plan::ranking::ranked_callees;
 use crate::{Plan, cycles};
 use base::ItemId;
 use types::{FunctionRef, OwnerRef};
@@ -54,7 +55,7 @@ impl<'a> Plan<'a> {
                     && let Some(mut function) = self.functions.remove(&id)
                 {
                     function.caller.below_inherited = first;
-                    function.uses = without_terms(&self.uses_with_terms(&function));
+                    function.uses = self.uses_alone(&function);
                     calls.insert(id, ranked_callees(function.uses()));
                     self.functions.insert(id, function);
                 }

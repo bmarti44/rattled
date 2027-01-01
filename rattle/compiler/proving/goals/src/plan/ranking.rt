@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: each item's own offers are found once, and no call's term is written here.
 
 //! What each function uses, and its rank in a cycle.
 
@@ -12,7 +13,7 @@ use types::{ItemKind, LangItem, Table};
 
 impl<'a> Plan<'a> {
     pub fn finish(&mut self) {
-        let planned: Vec<Planned> = self.added.iter().map(|it| self.with_uses(it)).collect();
+        let planned = self.plan_all();
         self.own_opaque = self.find_own_opaque(&planned);
 
         // An `async fn`'s four functions are proved with one table, so they agree on a word's size.
@@ -37,10 +38,32 @@ impl<'a> Plan<'a> {
         for cycle in cycles::in_order(&calls) {
             self.rank_cycle(&BTreeSet::from_iter(cycle));
         }
+        self.offered = BTreeMap::new();
+    }
+
+    /// Every function with its uses. Most items are reached by many functions, so what each offers to all of them
+    /// is found first.
+    fn plan_all(&mut self) -> Vec<Planned> {
+        let planned: Vec<Planned> = self.added.iter().map(|it| self.without_uses(it)).collect();
+        let mut offered = BTreeMap::new();
+        for function in &planned {
+            for id in &function.reached {
+                if !offered.contains_key(id) {
+                    offered.insert(*id, without_terms(&self.offered_to_all(*id)));
+                }
+            }
+        }
+        self.offered = offered;
+        planned.into_iter().map(|it| self.with_uses(it)).collect()
+    }
+
+    fn with_uses(&self, mut function: Planned) -> Planned {
+        function.uses = self.uses_alone(&function);
+        function
     }
 
     /// A function that passes on an impl may call its methods, through whatever it passes the impl to.
-    fn with_uses(&self, function: &Added) -> Planned {
+    fn without_uses(&self, function: &Added) -> Planned {
         // A destructor has to end, even if its accessor needn't.
         let is_accessor = function
             .mentions
@@ -76,7 +99,7 @@ impl<'a> Plan<'a> {
             .iter()
             .any(|id| self.with_negative_words.contains(id));
 
-        let mut planned = Planned {
+        Planned {
             id: function.id,
             krate: Name::new(self.krate),
             name: function.name.clone(),
@@ -94,9 +117,7 @@ impl<'a> Plan<'a> {
             thread_locals,
             rank: 0,
             of_the_host,
-        };
-        planned.uses = without_terms(&self.uses_with_terms(&planned));
-        planned
+        }
     }
 
     fn own_thread_locals(&self, reached: &[ItemId]) -> Vec<Declared> {
@@ -186,7 +207,7 @@ impl<'a> Plan<'a> {
     /// Its calls within its cycle have another reach, now that the cycle is known.
     fn find_uses_again(&mut self, id: ItemId) {
         if let Some(mut function) = self.functions.get(&id).cloned() {
-            function.uses = without_terms(&self.uses_with_terms(&function));
+            function.uses = self.uses_alone(&function);
             self.functions.insert(id, function);
         }
     }
