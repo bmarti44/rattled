@@ -460,6 +460,33 @@ class MovingMain(unittest.TestCase):
                 with self.subTest(how=how, now=now), self.assertRaisesRegex(SystemExit, "run 6 has changed while"):
                     self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])
 
+    def test_a_run_that_was_stopped_after_its_commit_went_in_hides_none_before_it(self):
+        """It counts as red, and so does what would count without it. Whoever mends main has to name both."""
+        code, _ = self.code()
+        native = self.after(5, self.third, paths=merge.NATIVE)
+        jobs = [(merge.EARLY, "success"), ("model", "success"), (merge.ALL, "skipped")]
+        early = self.after(6, self.third, "cancelled", paths=[merge.TESTS], jobs=jobs)
+        green, red = (self.after(4, at, how, paths=[merge.TESTS]) for at, how in ((self.first, "success"), (self.third, "failure")))
+        again = self.after(7, self.third, "cancelled", paths=[merge.TESTS], jobs=jobs)
+        none = "no run of tests.yml has ended"
+        for after, mends, refused in (
+            ([*early, *green], "", ["run 6"]),
+            ([*early, *green], "6", []),
+            ([*early, *red], "6", ["run 4"]),
+            ([*early, *red], "4", ["run 6"]),
+            ([*early, *red], "4 6", []),
+            ([*again, *early, *red], "4 6", ["run 7"]),
+            ([*again, *early, *red], "4 6 7", []),
+            (early, "6", [none]),
+            (early, "", ["run 6", none]),
+        ):
+            with self.subTest(runs=[one["id"] for one in after], mends=mends):
+                comments = [INTENT, JUDGE, f"Mends: {mends}"]
+                lines = self.judge(code, comments=comments, after=[*native, *after])[0].splitlines()[1:]
+                self.assertEqual(len(lines), len(refused), lines)
+                for line, why in zip(lines, refused):
+                    self.assertIn(why, line)
+
     def test_a_list_of_jobs_that_is_not_whole_lets_nothing_in(self):
         """It can lack the very job that failed. GitHub says with each page how many jobs there are."""
         code, _ = self.code()
@@ -512,6 +539,11 @@ class MovingMain(unittest.TestCase):
             main, tip = self.git("rev-parse", "HEAD"), self.commit("the next")
             self.git("reset", "--quiet", "--hard", main)
             self.assertEqual(self.judge(tip, **judged, after=green)[0].count("more than a day ago"), 3, file)
+            # One that was stopped after its commit had gone in says nothing of how old the last green one is.
+            jobs = [(merge.EARLY, "success"), (merge.ALL, "skipped")]
+            early = self.after(6, main, "cancelled", paths=[merge.TESTS], jobs=jobs)
+            said = self.judge(tip, comments=[*judged["comments"], "Mends: 6"], after=[*early, *green])[0]
+            self.assertEqual(said.count("more than a day ago"), 3, file)
 
     def test_only_the_last_job_of_a_whole_run_lets_code_in(self):
         code, _ = self.code()

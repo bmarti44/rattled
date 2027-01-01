@@ -313,7 +313,7 @@ class Ready(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             mock.patch.object(ready, "LATER", ready.LATER if later else {}),
             mock.patch.object(ready, "git", side_effect=lambda *asked: github.asked.append(asked) or github.changed),
-            mock.patch.object(ready.merge, "last_ended", side_effect=lambda file, _: github.last[file]),
+            mock.patch.object(ready.merge, "last_ended", side_effect=lambda file, _: [github.last[file]]),
             mock.patch.object(ready.merge, "jobs_of", side_effect=github.jobs_of_last),
             mock.patch.object(ready.projects, "compare", side_effect=lambda _: print("9 same") or github.expected),
         ):

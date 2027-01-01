@@ -529,7 +529,7 @@ class Report:
         """The release ran all jobs of this workflow. Its last run on main has to be green too, with the same code: a test with
         threads or a clock can pass once by luck."""
         run = self.run(row, "release.yml")
-        last = merge.last_ended(workflow, self.commit)
+        [last] = merge.last_ended(workflow, self.commit)  # only tests.yml has had runs that let a commit in early
         file = PurePosixPath(workflow).name
         if not row.needs(last, f"No run of {file} has ended on main") or not run:
             return
