@@ -306,6 +306,54 @@ class Shares(unittest.TestCase):
         self.assertEqual(sorted(parts), [(name + str(i + 1), str(i)) for i in range(4)])
         self.assertEqual(sorted(test for _, _, test in listed if test.startswith(name)), sorted(test for test, _ in parts))
 
+    def test_the_history_inventory_comes_from_the_sources(self):
+        tool = runpy.run_path(str(ANTT / "tools/par-tests/histories.py"))
+        with self.assertRaisesRegex(ValueError, "no completion check"):
+            tool["required"]([dict(name="unlisted", shown="test.rs", harness=False)], "a" * 64)
+        cases = tool["histories"]()
+        listed = self.starts["table"](ANTT / "tools/par-tests/long-tests.txt", 3)
+        names = [test for rows in listed.values() for _, _, test in rows]
+        for test in cases:
+            self.assertEqual(names.count(test), 1, test)
+        edits = (ANTT / "fixtures/surface/libraries/incr/EDITS.jsonl").read_text().splitlines()
+        for name, field in (("FIXTURE", 1), ("BROKEN", 1), ("TICKET", 0)):
+            size = len(edits)
+            if name == "BROKEN":
+                size = 3 * sum(json.loads(line)["kind"] == "body-retyped" for line in edits)
+            actual = [row[1] for test, rows in cases.items() if test.startswith(tool[name]) for row in rows]
+            self.assertEqual(sorted(actual), list(range(field, size + field)))
+        for name in ("PRINT", "BUILD", "WALK"):
+            files = [path for test, rows in cases.items() if test.startswith(tool[name]) for path in rows]
+            self.assertGreater(len(files), 600)
+            self.assertEqual(len(files), len(set(files)))
+
+    def test_a_green_exit_and_a_complete_assignment_are_not_enough(self):
+        check = runpy.run_path(str(ANTT / "tools/par-tests/histories.py"))["check"]
+        expected = {
+            "sha256": "1" * 64,
+            "cases": {"program": ["a", "b"], "empty": []},
+            "histories": {"b": [[0, 1], [0, 2], [1, 1]]},
+        }
+        first = dict(share=[1, 2], sha256=expected["sha256"], ran=[["program", ["a"]], ["empty", []]], histories={})
+        last = dict(share=[2, 2], sha256=expected["sha256"], ran=[["program", ["b"]]], histories={"b": [[0, 1], [1, 1], [0, 2]]})
+        check(expected, 2, [last, first])
+        for bad in (
+            [],
+            [first],
+            [last, last],
+            [first, dict(last, sha256="2" * 64)],
+            [first, dict(last, ran=[])],
+            [first, dict(last, ran=[["program", ["a"]]])],
+            [first, dict(last, ran=[["program", ["b", "b"]]])],
+            [first, dict(last, ran=[*last["ran"], ["empty", []]])],
+            [first, dict(last, histories={})],
+            [first, dict(last, histories={"b": [[0, 1], [1, 1]]})],
+            [first, dict(last, histories={"b": [[0, 1], [1, 1], [0, 1]]})],
+            [first, dict(last, histories={"b": [[0, 2], [1, 1], [0, 1]]})],
+        ):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                check(expected, 2, bad)
+
     def test_the_lists_of_times_are_read(self):
         folder = ANTT / "tools/par-tests"
         programs = self.starts["table"](folder / "slow-first.txt", 3)
@@ -776,13 +824,16 @@ class Division(unittest.TestCase):
             ([], "--ignored", ""),
             (["--landing"], "--without", ""),
             (["--part=2/3"], "--ignored", "--share 2/2 "),
+            (["--job=tests-9/25", "--handed=folder"], "--ignored", "--share 9/25 "),
+            (["--job=tests-25/25", "--handed=folder"], "--ignored", "--share 25/25 "),
             *([[f"--job=tests-{part}/3", "--handed=folder"], "--ignored", f"--share {part}/3 "] for part in (1, 2, 3)),
         ):
             with self.subTest(arguments):
                 _, asked = self.run_it(*arguments)
                 runs = [it.partition("par_tests.py ")[2] for it in asked if "par_tests.py run" in it]
                 files = f"{out}/test-programs.json --times {out}/times.tsv", f"--account {out}/account.json"
-                self.assertEqual(runs, [f"run {files[0]} {option} {long} {share}{files[1]}"])
+                evidence = " --attest the-hash" if "--handed=folder" in arguments else ""
+                self.assertEqual(runs, [f"run {files[0]} {option} {long} {share}{files[1]}{evidence}"])
 
     def test_a_long_test_that_the_list_lacks_fails_the_run_wherever_it_is(self):
         """It would run in no gate. Its mark can be in any member of the workspace."""
