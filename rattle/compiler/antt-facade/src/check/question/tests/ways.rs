@@ -33,9 +33,12 @@ use crate::check::run;
 use crate::interface::Head;
 use crate::interface::Stored;
 use crate::library::Files;
+use crate::module::Module;
 use crate::project::Project;
+use crate::records::IN_CACHE;
 use crate::report::Error;
 use crate::report::Report;
+use crate::term::Term;
 
 const IS_BELOW: &str = "from Logic.Limit use limit
 from Prim.Native.Nat use ◌≤◌
@@ -82,24 +85,36 @@ fn first_error(report: &Report) -> (u32, &str) {
     (error.location_id(), error.message())
 }
 
+/// A step over an interface that comes in a file, with so many wrong bytes at its end.
+fn over_stored(build: &Build, low: &[u8], wrong: usize) -> Project {
+    let start = crate::records::records_length(low);
+    let file = build.place(&format!("low-{wrong}"));
+    // The last bytes of its parts come before the hash.
+    let end = low.len() - 32;
+    fs::write(&file, [&low[..end - wrong], &vec![b'~'; wrong], &low[end..]].concat()).unwrap();
+    let mut project = build.with_logic();
+    project.add_cache(&build.folder("checked"));
+    let length = (low.len() - start) as u64;
+    project.add_stored_interface(&low[..start], file.to_str().unwrap(), start as u64, length, &low[start..start + 16], false, false);
+    add_library(&mut project, "Last", "from Own use is_small\nfrom Prim.Native.Nat use ◌≤◌\npub one : 1 ≤ 2\none = omega\n", 3);
+    project
+}
+
+/// The one in which the bytes' way writes, while antt is asked both ways.
+fn second_folder(build: &Build, own: &str) -> PathBuf {
+    let mut beside = build.place("").read_dir().unwrap().map(|it| it.unwrap().path());
+    beside.find(|it| it.to_str().unwrap().contains(&format!("{own}.by-bytes-"))).unwrap()
+}
+
 /// Whoever sets the variable by accident gets the answer and the files as ever, and nothing beside them.
 #[test]
 fn asking_both_ways_changes_neither_the_answer_nor_the_files() {
     let build = with_logic("unchanged");
     let low = interface_of(&build, IS_SMALL, "low");
-    let stored = |cut: usize| {
-        let start = crate::records::records_length(&low);
-        let file = build.place(&format!("low-{cut}"));
-        // The last bytes of its parts come before the hash.
-        let end = low.len() - 32;
-        fs::write(&file, [&low[..end - cut], &vec![b'~'; cut], &low[end..]].concat()).unwrap();
-        let mut project = build.with_logic();
-        project.add_cache(&build.folder("checked"));
-        let length = (low.len() - start) as u64;
-        project.add_stored_interface(&low[..start], file.to_str().unwrap(), start as u64, length, &low[start..start + 16], false, false);
-        add_library(&mut project, "Last", "from Own use is_small\nfrom Prim.Native.Nat use ◌≤◌\npub one : 1 ≤ 2\none = omega\n", 3);
-        project
-    };
+    // An older compiler carried nothing for the next step, and listed no files.
+    copy(&build.place("checked"), &build.place("older"));
+    fs::remove_dir_all(build.place("older/carried")).unwrap();
+    fs::remove_file(build.place("older").join(LIST)).unwrap();
     let without_texts = || {
         let mut project = build.over("checked", IS_SMALL);
         project.hashed.libraries.clear();
@@ -115,15 +130,16 @@ fn asking_both_ways_changes_neither_the_answer_nor_the_files() {
         project.check_whole("Missing");
         project
     };
-    let cases: [(&str, &dyn Fn() -> Project, bool); 9] = [
+    let cases: [(&str, &dyn Fn() -> Project, bool); 10] = [
         ("accepted", &|| build.over("checked", IS_SMALL), true),
         ("refused", &|| build.over("checked", IS_BELOW), false),
         ("unread", &|| build.over("checked", "nonsense"), false),
         ("without-texts", &without_texts, true),
         ("with-an-axiom", &with_axiom, true),
         ("with-a-problem", &with_problem, false),
-        ("over-an-interface", &|| stored(0), true),
-        ("over-a-damaged-one", &|| stored(1), false),
+        ("over-an-interface", &|| over_stored(&build, &low, 0), true),
+        ("over-a-damaged-one", &|| over_stored(&build, &low, 1), false),
+        ("over-an-older-folder", &|| build.over("older", IS_SMALL), true),
         ("without-a-checked-folder", &|| build.over("nowhere", IS_SMALL), true),
     ];
     for (name, project, is_accepted) in cases {
@@ -222,34 +238,46 @@ fn a_writer_that_loses_what_a_no_hangs_on_is_found_out() {
         change(&mut project);
         project
     };
-    let false_lemma: fn(&mut Project) = |it| add_library(it, "False", IS_BELOW, 2);
-    let held_back: fn(&mut Project) = |it| it.hold_back(&path("Own"), &path("other"));
-    let indirect: fn(&mut Project) = |it| {
-        it.mark_indirect(&path("Own"));
-        add_library(it, "Above", "pub from Own use is_small\n", 2);
-    };
-    let losses: [(&str, fn(&mut Project), fn(&mut Project)); 3] = [
-        ("libraries", false_lemma, |it| _ = it.libraries.pop()),
-        ("held_back", held_back, |it| it.held_back.clear()),
-        ("indirect", indirect, |it| it.indirect.clear()),
+    // Each with what such a writer would leave of it.
+    let losses: [(&str, &str, fn(&mut Project), fn(&mut Project)); 5] = [
+        ("library", "libraries", |it| add_library(it, "False", IS_BELOW, 2), |_| {}),
+        ("held-back", "held_back", |it| it.hold_back(&path("Own"), &path("other")), |_| {}),
+        ("indirect", "indirect", |it| (add_above(it), it.mark_indirect(&path("Own"))).1, add_above),
+        ("import", "libraries", |it| add_snippets(it, SECOND, FIRST), |it| add_snippets(it, FIRST, FIRST)),
+        ("withheld", "libraries", |it| add_snippets(it, FIRST, SECOND), |it| add_snippets(it, FIRST, FIRST)),
     ];
-    for (field, change, lose) in losses {
+    for (name, field, whole, less) in losses {
         for order in ["last", "first"] {
-            let whole = || over(change);
-            let less = || {
-                let mut project = whole();
-                lose(&mut project);
-                project
-            };
-            let (question, places) = taken_apart(&less());
-            let lost = Question { bytes: question.bytes, ..taken_apart(&whole()).0 };
-            let why = against(&build, whole(), (lost, places), &format!("{field}-sums-{order}")).err().unwrap();
+            let (question, places) = taken_apart(&over(less));
+            let lost = Question { bytes: question.bytes, ..taken_apart(&over(whole)).0 };
+            let why = against(&build, over(whole), (lost, places), &format!("{name}-sums-{order}")).err().unwrap();
             assert_eq!(why, format!("the bytes of a question lack some of the project's `{field}`"));
 
-            let why = against(&build, whole(), taken_apart(&less()), &format!("{field}-{order}")).err().unwrap();
+            let why = against(&build, over(whole), taken_apart(&over(less)), &format!("{name}-{order}")).err().unwrap();
             assert!(why.contains("differently: it accepts the bytes, and refuses the check with"), "{why}");
         }
     }
+}
+
+fn add_above(project: &mut Project) {
+    add_library(project, "Above", "pub from Own use is_small\n", 2);
+}
+
+const FIRST: u32 = 7;
+const SECOND: u32 = 8;
+
+/// What a snippet may name hangs on its place alone. The first needs the import, and the second the name that one of them lacks.
+fn add_snippets(project: &mut Project, imports: u32, lacks: u32) {
+    add_library(project, "Beside", "pub Any : Type 1\nAny = Type 0\n", 2);
+    add_library(project, "Open", "pub Some : Type 1\nSome = Type 0\n", 3);
+    let mut module = Module::default();
+    module.open(path("Open"));
+    for (name, snippet, text) in [("first", FIRST, "Any"), ("second", SECOND, "Some")] {
+        module.define(name, Term::Universe(1), Term::snippet(text, 0, snippet, ""), false, 4);
+    }
+    module.import_line(imports, "from Beside use Any", "", 9);
+    module.withhold(lacks, "Some");
+    project.add_module(&path("Generated"), module);
 }
 
 /// A no by the bytes alone is as bad as a yes.
@@ -307,27 +335,32 @@ fn a_checked_folder_that_is_not_as_listed_makes_the_two_differ() {
     let build = with_logic("changed-folder");
     let kept = build.place("kept");
     copy(&build.place("checked"), &kept);
-    let changes: [(&str, &dyn Fn(&Path)); 4] = [
-        ("missing", &|it| fs::remove_file(it.join("Logic.Limit.oantt")).unwrap()),
-        ("damaged", &|it| fs::write(it.join("Logic.Limit.oantt"), "nothing").unwrap()),
-        ("sum", &|it| {
+    // The usual way takes this from a forged file, though the library's text says otherwise.
+    let false_claim = IS_SMALL.replace("limit ≤ 1", "2 ≤ limit");
+    let changes: [(&str, &str, &dyn Fn(&Path)); 7] = [
+        ("forged", &false_claim, &|_| build.forge_limit("checked")),
+        ("missing", IS_SMALL, &|it| fs::remove_file(it.join("Logic.Limit.oantt")).unwrap()),
+        ("damaged", IS_SMALL, &|it| fs::write(it.join("Logic.Limit.oantt"), "nothing").unwrap()),
+        ("carries-nothing", IS_SMALL, &|it| fs::remove_dir_all(it.join("carried")).unwrap()),
+        ("records", IS_SMALL, &|it| fs::write(it.join(IN_CACHE), "{\"of\":\"Other\"}\n").unwrap()),
+        ("sum", IS_SMALL, &|it| {
             let mut sum = fs::read(it.join("carried/sum")).unwrap();
             sum[0] ^= 1;
             fs::write(it.join("carried/sum"), sum).unwrap();
         }),
-        ("list", &|it| {
+        ("list", IS_SMALL, &|it| {
             let list = fs::read_to_string(it.join(LIST)).unwrap();
             let line = list.lines().find(|it| it.ends_with("  Logic.Limit.oantt")).unwrap();
             let changed = list.replace(line, &format!("{}  Logic.Limit.oantt", "0".repeat(64)));
             fs::write(it.join(LIST), changed).unwrap();
         }),
     ];
-    for (name, change) in changes {
+    for (name, text, change) in changes {
         for first in [false, true] {
             fs::remove_dir_all(build.place("checked")).unwrap();
             copy(&kept, &build.place("checked"));
             change(&build.place("checked"));
-            let why = unmarked(build.over("checked", IS_SMALL), &build.place(&format!("{name}-{first}")), 2, first);
+            let why = unmarked(build.over("checked", text), &build.place(&format!("{name}-{first}")), 2, first);
             let why = why.err().unwrap();
             assert!(why.contains("accepts the check, and refuses the bytes") && why.contains("isn't the file that"), "{why}");
         }
@@ -542,6 +575,25 @@ fn a_mark_says_how_a_check_was_answered_and_what_that_took() {
     let expected = ["today", "why it may rest on an axiom"].map(String::from).to_vec();
     assert_eq!(only_mark(assuming, "assuming", false), (true, "none.ended".to_string(), expected));
 
+    // Only the usual way waits for whoever looks for damage, and it says so itself. So there is nothing to compare.
+    let low = interface_of(&build, IS_SMALL, "low");
+    for first in [false, true] {
+        let (accepted, name, lines) = only_mark(over_stored(&build, &low, 1), &format!("damaged-{first}"), first);
+        assert!(!accepted && name != "none.ended");
+        assert_eq!(lines.last(), Some(&"uncompared an interface is damaged".to_string()));
+    }
+
+    // Nor can files be compared that can't be read.
+    fs::remove_dir_all(&marks).unwrap();
+    fs::create_dir(&marks).unwrap();
+    let disturbed = |_: &Question| {
+        std::os::unix::fs::symlink("/dev/null", second_folder(&build, "odd").join("device")).unwrap();
+        false
+    };
+    assert!(both_ways(build.over("checked", IS_SMALL), &build.place("odd"), 2, Some(&marks), disturbed).unwrap().is_accepted());
+    let [(_, lines)] = marks_in(&marks).try_into().unwrap();
+    assert!(lines.last().unwrap().starts_with(&format!("uncompared can't compare {}", build.folder("odd"))), "{lines:?}");
+
     // A step that can't say how it was answered doesn't end well.
     fs::remove_dir_all(&marks).unwrap();
     for name in ["checked", "nowhere"] {
@@ -559,9 +611,7 @@ fn a_mark_says_that_the_two_ways_differ() {
         fs::create_dir(&marks).unwrap();
         // Something writes beside antt, but only in the second folder.
         let disturbed = |_: &Question| {
-            let mut beside = build.place("").read_dir().unwrap().map(|it| it.unwrap().path());
-            let second = beside.find(|it| it.to_str().unwrap().contains(&format!("{own}.by-bytes-"))).unwrap();
-            fs::write(second.join("stray"), "").unwrap();
+            fs::write(second_folder(&build, &own).join("stray"), "").unwrap();
             first
         };
         let why = both_ways(build.over("checked", text), &build.place(&own), 2, Some(&marks), disturbed).err().unwrap();

@@ -181,8 +181,6 @@ fn digest_from(hex: &str) -> Option<Digest> {
 mod tests {
     use std::sync::Arc;
 
-    use antt_elab::artifact::resealed;
-
     use super::*;
     use crate::check::question::tests::Build;
     use crate::check::question::tests::IS_SMALL;
@@ -237,27 +235,10 @@ mod tests {
     /// The text says that the limit is 1. Another build's file says 2, and here it states the text of this one.
     #[test]
     fn a_file_whose_own_sums_are_right_is_refused_unless_it_is_the_listed_one() {
-        let (build, checked) = listed("forged");
-        build.set_limit(2);
-        build.check_logic("other");
-        build.set_limit(1);
-        let read = |folder: &str| std::fs::read(build.place(folder).join("Logic.Limit.oantt")).unwrap();
-        let source_in = |file: &[u8]| {
-            let mut lines = file.split(|it| *it == b'\n');
-            lines.find(|it| it.starts_with(b"--@ source ")).unwrap().to_vec()
-        };
-        let (own, other) = (read("checked"), read("other"));
-        let (source, at) = (source_in(&own), source_in(&other));
-        let at = other.windows(at.len()).position(|it| it == at).unwrap();
-        let forged = [&other[..at], &source, &other[at + source.len()..]].concat();
-        let forged = resealed(&forged).unwrap();
-
+        let (build, _) = listed("forged");
         let false_claim = IS_SMALL.replace("limit ≤ 1", "2 ≤ limit");
         assert!(by_list(&build, "false", &false_claim).unwrap_err().contains("omega"));
-        for file in build.files_in("other").keys().filter(|it| it.starts_with("carried")) {
-            std::fs::copy(build.place("other").join(file), checked.join(file)).unwrap();
-        }
-        std::fs::write(checked.join("Logic.Limit.oantt"), forged).unwrap();
+        build.forge_limit("checked");
         // antt itself has no way to tell.
         assert!(build.check(build.over("checked", &false_claim), "deceived").is_ok());
         let why = by_list(&build, "held", &false_claim).unwrap_err();
