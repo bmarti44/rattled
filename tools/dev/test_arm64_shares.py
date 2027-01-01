@@ -653,7 +653,7 @@ class Unended(Run):
                 whole = [file.read_text() for file in files]
                 data = json.loads(whole[0])
                 del data["made"][step]
-                data["unended"] = {"a/a.theorem": ["e" * 64], step: ["e" * 64, self.key(step, name)]}
+                data["unended"] = {"a/a.theorem": ["e" * 64], step: ["e" * 64, self.key(step, name), "f" * 64]}
                 files[0].write_text(json.dumps(data))
                 files[1].unlink()
                 self.refused(f"{name} was offered {step} with the key", notice=True)
@@ -781,7 +781,7 @@ class BesideAnArchive(Run):
                 file, step = self.root / pairs.JOBS[name] / f"loads-{pairs.JOBS[name]}.json", self.both[4]
                 data = json.loads(file.read_text())
                 del data["made"][step]
-                data["unended"] = {"a/a.theorem": ["e" * 64], step: ["e" * 64, self.key(step, name)]}
+                data["unended"] = {"a/a.theorem": ["e" * 64], step: ["e" * 64, self.key(step, name), "f" * 64]}
                 file.write_text(json.dumps(data))
                 self.refused(f"{pairs.JOBS[name]} began {step} and didn't end it, but {name} has an earlier run's", notice=True)
                 Path(f"{library.STOP}.txt").unlink()

@@ -576,7 +576,9 @@ class Scripts(unittest.TestCase):
     def test_the_full_run_builds_with_the_limit(self):
         """A server that starts in a step without it would have to end later, and what it has loaded would be lost."""
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8").replace("\\\n", "")
-        builds = [line.strip() for line in text.splitlines() if re.search(r'bazelisk (build|test)|"\$\{build\[@\]\}"', line)]
+        scripts = r'tests\.py|twins\.py "|(arm64_)?shares\.py prove|target_proofs\.py compare x86_64'  # they ask Bazel for steps
+        asks = rf'bazelisk (build|test)|"\$\{{build\[@\]\}}"|tools/ci/({scripts})'
+        builds = [line.strip() for line in text.splitlines() if re.search(asks, line)]
         self.assertEqual(
             [line for line in builds if "tools/ci/measure.py " not in line],
             [
@@ -585,7 +587,7 @@ class Scripts(unittest.TestCase):
                 '"${build[@]}" //targets/aarch64-linux/tests:rattle.whole',  # its server is the one of the line before
             ],
         )
-        self.assertEqual(len(builds), 5)
+        self.assertEqual(len(builds), 15)
 
     def test_a_machine_without_systemd_says_so_and_starts_nothing(self):
         """As on a Mac. It would have no limit, and nobody would notice."""
