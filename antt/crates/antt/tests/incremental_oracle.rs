@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: the gate can run the fixture's workers on separate machines.
-// Group the snapshots in one pass and borrow the previous run in an edit chain.
+// Group the snapshots in one pass, borrow the previous run and record each complete chain.
 
 //! The incremental-checking oracle (cached versus fresh): whatever `antt check` reuses from its
 //! cache after an EDIT — today a whole module's checked artifact (docs/packaging.md §4.3a), later
@@ -113,6 +113,8 @@
 //! the edit can also be made by hand in the repository's copy of the file.
 
 mod common;
+#[path = "../../antt-elab/tests/common/history.rs"]
+mod history;
 #[path = "../../antt-elab/tests/common/internal.rs"]
 mod internal;
 
@@ -4904,6 +4906,31 @@ fn incremental_oracle_lib() {
     );
 }
 
+/// Keep the worker and the actual first edit, including its replacement text. For a broken proof
+/// the second edit's kind and whether it was confined to the first file distinguish its three chains.
+fn completed(b: &Bench, shard: usize, serial: usize) {
+    history::finished(|| {
+        let edit = &b.forced.as_ref().expect("a given edit").0;
+        let path = edit
+            .file
+            .strip_prefix(b.ws.scratch.join(INCR.root))
+            .expect("an incr file");
+        let row = b.rows.last().expect("the edited run");
+        assert!(row.ok && row.modules > 0 && row.file_checks > 0);
+        serde_json::json!([
+            shard,
+            serial,
+            path,
+            row.kind,
+            edit.site,
+            edit.start,
+            edit.end,
+            edit.text,
+            b.then_drawn
+        ])
+    });
+}
+
 /// EVERY edit of every kind in `tree`, not one drawn of each, spread over ANTT_ORACLE_THREADS threads (default
 /// 16), each with its own copy of the tree. `test`: how a re-run line names the calling test.
 fn every_edit_of(tree: &'static Tree, test: &'static str) {
@@ -4948,6 +4975,9 @@ fn every_edit_on(
                             }
                             b.forced = Some((edit, test));
                             b.scenario(&[kind], i);
+                            if tree.label == INCR.label {
+                                completed(&b, shard, serial);
+                            }
                         }
                     }
                     // One row for the bench and one for every assigned edit. Serial numbers start at 1.
@@ -5240,11 +5270,24 @@ fn incremental_oracle_every_edit_of_the_fixture_4() {
 /// runs three times, so that twice nothing has been edited since; and when a chain is undone, BOTH PROOFS ARE MENDED AT ONCE over those caches. (A single edit of that kind, broken and mended, is
 /// among [`fixture_part`]'s.)
 #[test]
-fn incremental_oracle_edits_behind_a_broken_proof() {
+fn incremental_oracle_edits_behind_a_broken_proof_1() {
+    broken_part(0);
+}
+
+#[test]
+fn incremental_oracle_edits_behind_a_broken_proof_2() {
+    broken_part(1);
+}
+
+fn broken_part(part: usize) {
     const TEST: &str = "incremental_oracle_edits_behind_a_broken_proof";
     let seed = env_usize("ANTT_ORACLE_SEED", 1) as u64;
     let threads = env_usize("ANTT_ORACLE_THREADS", 16).max(1);
-    let workers: Vec<_> = (0..threads)
+    if part >= threads {
+        return;
+    }
+    let workers: Vec<_> = (part..threads)
+        .step_by(2)
         .map(|shard| {
             std::thread::spawn(move || {
                 antt_terms::with_large_stack(move |stack| {
@@ -5271,8 +5314,12 @@ fn incremental_oracle_edits_behind_a_broken_proof() {
                             b.forced = Some((edit.clone(), TEST));
                             b.then_drawn = Some(in_the_same_file);
                             b.scenario(&[broken, kind], i);
+                            completed(&b, shard, serial);
                         }
                     }
+                    let expected =
+                        serial / threads + usize::from(shard != 0 && shard <= serial % threads);
+                    assert_eq!(b.rows.len(), 1 + expected, "worker {shard} of {threads}");
                     let _ = std::fs::remove_dir_all(&b.ws.scratch);
                     (b.rows, b.failures)
                 })

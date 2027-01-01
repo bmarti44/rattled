@@ -1,3 +1,4 @@
+# Changed by the Rattled project. The two halves of each long test keep whole histories.
 # Programs that par_tests.py runs in pieces, each under a line '[PROGRAM]' with its longest tests: seconds of processor time, how many
 # processors the test can keep busy, and its name. Each of these is a start of its own. The program's other tests go to a few piles,
 # and take the seconds that slow-first.txt gives the program.
@@ -15,18 +16,23 @@
 935 4 incremental_oracle_every_edit_of_the_fixture_2
 935 4 incremental_oracle_every_edit_of_the_fixture_3
 935 4 incremental_oracle_every_edit_of_the_fixture_4
-1169 4 incremental_oracle_edits_behind_a_broken_proof
+853 4 incremental_oracle_edits_behind_a_broken_proof_1
+853 4 incremental_oracle_edits_behind_a_broken_proof_2
 1051 4 incremental_oracle_lib
 107 4 incremental_oracle_every_edit_of_the_axioms_fixture
 
 [antt-elab:antt_elab (unit tests)]
-1290 4 tests::edits::every_edit_with_a_ticket_for_each_place
-1060 4 tests::print::the_prints_of_the_accepted_fixtures_and_the_library_read_back
-984 4 tests::build::every_group_of_the_fixtures_and_the_library_is_rebuilt_the_same
+623 3 tests::edits::every_edit_with_a_ticket_for_each_place_1
+623 3 tests::edits::every_edit_with_a_ticket_for_each_place_2
+814 4 tests::print::the_prints_of_the_accepted_fixtures_and_the_library_read_back_1
+814 4 tests::print::the_prints_of_the_accepted_fixtures_and_the_library_read_back_2
+729 4 tests::build::every_group_of_the_fixtures_and_the_library_is_rebuilt_the_same_1
+729 4 tests::build::every_group_of_the_fixtures_and_the_library_is_rebuilt_the_same_2
 450 4 tests::edits::every_third_edit_with_written_bodies_under_tickets
 450 4 tests::edits::every_third_edit_at_ranges_of_a_hosts_text
 405 4 tests::edits::every_third_edit_with_one_ticket_for_each_group
-325 1 tests::term_names::the_walk_of_a_file_and_the_scope_checker_agree
+259 1 tests::term_names::the_walk_of_a_file_and_the_scope_checker_agree_1
+259 1 tests::term_names::the_walk_of_a_file_and_the_scope_checker_agree_2
 276 1 tests::ide::live_names_agree_with_a_fresh_replay_everywhere
 263 1 tests::tickets::the_accepted_texts_check_alike_at_one_ticket
 263 1 tests::tickets::the_accepted_texts_check_alike_with_written_bodies_under_tickets
