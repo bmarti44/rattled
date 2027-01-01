@@ -858,7 +858,7 @@ class BesideAnArchive(Run):
             leave(Path("rattle"), "taken", step, key, data, configuration="k8-fastbuild")
         tested = "failure" if dies else "success"
         ends = self.assertRaisesRegex(ValueError, "didn't end") if dies else contextlib.nullcontext()
-        with ends, mock.patch.dict(os.environ, FOUND="yes"):  # as its lookup said
+        with ends, mock.patch.dict(os.environ, FOUND=library.digest(older / "sample.json")):  # as its lookup said
             proofs.compare(*name.rsplit("-", 1), tested)
         # This run is the first that knows this step, so the job's own comparison has nothing to say.
         self.assertFalse(Path(f"disagreement-{name}.txt").exists())
@@ -1201,13 +1201,14 @@ class Kept(Run):
         self.assertEqual([self.later(conclusion) for conclusion in ("failure", "success")], [False, True])
 
     def test_a_job_that_finds_an_archive_says_so(self):
-        """Without a word for it, the job would look like one that has to share."""
+        """Without a word for it, the job would look like one that has to share. The word is the hash of the list of its sample."""
         os.chdir(self.root / PLAIN)
-        for found, said in ((None, ""), (self.item("proofs") | {"workflow_run": {"id": 6, "head_sha": "d" * 40}}, "found=yes\n")):
+        item = self.item("proofs") | {"workflow_run": {"id": 6, "head_sha": "d" * 40}}
+        for found, said in ((None, ""), (item, f"found={sha(b'{}')}\n")):
             with (
                 mock.patch.object(proofs, "find", return_value=found),
                 mock.patch.object(proofs, "download"),
-                mock.patch.object(proofs, "unpack", return_value=(10, 1)),
+                mock.patch.object(proofs, "unpack", side_effect=lambda _, to, *__: ((to / "sample.json").write_text("{}"), 1)),
             ):
                 proofs.get(LINUX, "plain")
             self.assertEqual(Path("outputs").read_text() if Path("outputs").exists() else "", said)
