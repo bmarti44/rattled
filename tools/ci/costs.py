@@ -285,7 +285,7 @@ def inside(jobs):
     return found
 
 
-def of_github(file, problems, created):
+def of_github(file, problems, created, collecting):
     """Each job's start, end and steps, in seconds, by the job's name."""
 
     def at(it):
@@ -302,6 +302,12 @@ def of_github(file, problems, created):
             found[name] = (*at(it), [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]])
             if it.get("created_at"):
                 created[name] = datetime.fromisoformat(it["created_at"].replace("Z", "+00:00")).timestamp()
+        # This job is writing its own page. Its finished steps can already identify samples, but it has no final duration.
+        for it in listed:
+            if it["name"] == "all tests" and it["conclusion"] is None and it.get("started_at"):
+                steps = [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]]
+                if steps:
+                    collecting[it["name"]] = (steps[0][1], steps[-1][2], steps)
         return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         problems.append(f"What GitHub says about the jobs is no use: {str(error)[:100]}")
@@ -445,9 +451,9 @@ def account(name, commands, said):
 
 def report(folder, jobs_file=None):
     """All there is to know, for costs.json, and the lines for the page."""
-    problems, github, created = [], {}, {}
+    problems, github, created, collecting = [], {}, {}, {}
     if jobs_file:
-        github = of_github(jobs_file, problems, created)
+        github = of_github(jobs_file, problems, created, collecting)
     folders = sorted(it for it in folder.iterdir() if it.is_dir()) if folder.is_dir() else []
     jobs = defaultdict(list)
     for it in folders:
@@ -466,7 +472,7 @@ def report(folder, jobs_file=None):
         "others": {name: round(seconds, 1) for name, seconds in others.items()},
         "commands": [len(commands), sum(it.ledger for it in commands)],
         "schedule": schedule(github, created),
-        "samples": sample_report.collect(folders, jobs, github, problems, called),
+        "samples": sample_report.collect(folders, jobs, github | collecting, problems, called),
         "repeated": repeated(jobs),
         "unused": {
             key: sum(getattr(it, key) or 0 for it in commands)
