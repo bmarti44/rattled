@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a search for an id starts at the first crate that may have it.
 
 //! What a crate assumes of other crates.
 
@@ -21,7 +22,7 @@ use object::{Declaration, Definition, Kinds, Symbol};
 use pool::Pool;
 use resolve::{Definitions, Interface};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// The codegen interfaces of a crate's dependencies, each of which is sorted by id.
 ///
@@ -33,6 +34,16 @@ pub struct Imported {
     loaded: Option<Loaded>,
     /// The rest of them.
     others: Vec<Layouts>,
+    /// The first search makes it, since many sessions make none.
+    starts: Arc<OnceLock<Starts>>,
+}
+
+/// For each value of an id's first 18 bits, one more than the position of the first interface that has
+/// such an id, or 0. A search starts there, since no interface before it can have the id.
+#[derive(Drop)]
+struct Starts {
+    declarations: Vec<u16>,
+    functions: Vec<u16>,
 }
 
 impl Imported {
@@ -41,6 +52,7 @@ impl Imported {
             interfaces: interfaces.to_vec(),
             loaded: None,
             others: interfaces.to_vec(),
+            starts: Arc::new(OnceLock::new()),
         }
     }
 
@@ -54,6 +66,24 @@ impl Imported {
 
     pub fn interfaces(&self) -> &[Layouts] {
         &self.interfaces
+    }
+
+    fn starts(&self) -> &Starts {
+        self.starts.get_or_init(|| Starts::of(&self.interfaces))
+    }
+
+    /// The others, without those at their start that surely lack the id.
+    #[inline]
+    fn others_for(&self, starts: &[u16], id: ItemId) -> &[Layouts] {
+        let start = starts.get(first_bits(id)).copied().unwrap_or(0);
+        let Some(position) = (start as usize).checked_sub(1) else {
+            return &[];
+        };
+        let loaded = self.interfaces.len().saturating_sub(self.others.len());
+        let others = self.others.as_slice();
+        others
+            .get(position.saturating_sub(loaded)..)
+            .unwrap_or(others)
     }
 
     pub fn is_shared_with(&self, interfaces: &[Layouts]) -> bool {
@@ -80,7 +110,7 @@ impl Imported {
         {
             return Some(found);
         }
-        for interface in &self.others {
+        for interface in self.others_for(&self.starts().declarations, id) {
             if let Some(found) = interface.declaration(id) {
                 return Some(found);
             }
@@ -94,7 +124,7 @@ impl Imported {
         {
             return Some(found);
         }
-        for interface in &self.others {
+        for interface in self.others_for(&self.starts().functions, id) {
             if let Some(found) = interface.function(id) {
                 return Some(found);
             }
@@ -165,6 +195,34 @@ impl Imported {
             }
         }
         ids
+    }
+}
+
+impl Starts {
+    /// They have no entries if there are no interfaces.
+    fn of(interfaces: &[Layouts]) -> Self {
+        let count = if interfaces.is_empty() { 0 } else { 0x4_0000 };
+        let (mut declarations, mut functions) = (vec![0u16; count], vec![0u16; count]);
+        let mut ids = Vec::new();
+        for (position, interface) in interfaces.iter().enumerate() {
+            // A start that is too small only makes the search longer.
+            let start = position.saturating_add(1).min(0xffff) as u16;
+            let declaration_count = match interface {
+                Layouts::Made(it) => it.declarations().len(),
+                Layouts::Stored(it) => it.declarations().len(),
+            };
+            ids.clear();
+            interface.add_ids(&mut ids);
+            for (index, &id) in ids.iter().enumerate() {
+                let starts = if index < declaration_count { &mut declarations } else { &mut functions };
+                if let Some(it) = starts.get_mut(first_bits(id))
+                    && *it == 0
+                {
+                    *it = start;
+                }
+            }
+        }
+        Starts { declarations, functions }
     }
 }
 
@@ -366,8 +424,16 @@ impl Marks {
 fn place_of(id: ItemId) -> (usize, u64)
     ensures { result.0 < 4096 }
 {
-    let first = id.to_bits() / 0x4000_0000_0000;
-    ((first / 64) as usize, 1 << (first % 64))
+    let first = first_bits(id);
+    (first / 64, 1 << (first % 64))
+}
+
+/// The first 18.
+#[inline]
+fn first_bits(id: ItemId) -> usize
+    ensures { result < 0x4_0000 }
+{
+    (id.to_bits() / 0x4000_0000_0000) as usize
 }
 
 impl Loaded {

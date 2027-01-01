@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl for `str` or `[T]` follows the impls of its supertraits.
+// Changed by the Rattled project: a test for impls of `str` and `[T]`, and one for ids that start alike.
 
 //! Edits to a dependency after which a session once differed from a clean build.
 
@@ -72,6 +72,24 @@ fn a_definition_follows_its_declaration() {
         for (declared, is_defined) in [(same, true), (other, false)] {
             let low = format!("unsafe extern \"Rattle\" {{ {declared} }}");
             assert_eq!(compiles(&mut sessions, &[&low, "", top]), is_defined);
+        }
+    }
+}
+
+/// The ids of `low::f3841` and `mid::f0` start with the same 18 bits, by which a crate finds the first
+/// of those below it that may have an id.
+#[test]
+fn ids_that_start_alike_are_each_found() {
+    let low = "pub const fn f3841() -> u8 { 3 } pub fn of_low<T>(value: T) -> T { value }";
+    let mid = "pub const fn f0() -> u8 { 4 } pub fn of_mid<T>(value: T) -> T { value }";
+    let top = "pub const BOTH: [u8; 2] = [low::f3841(), mid::f0()];
+        pub fn all() -> u8 { low::of_low(mid::of_mid(low::f3841())) }";
+    for mode in [Mode::OneShot, Mode::Incremental] {
+        let mut sessions = open(mode);
+        for (low, mid, is_met) in [(low, mid, true), (low, "", false), ("", mid, false), (low, mid, true)] {
+            let clean = build(&mut open(Mode::OneShot), &[low, mid, top]);
+            assert_eq!(build(&mut sessions, &[low, mid, top]), clean);
+            assert!(clean.is_ok() == is_met, "{:?}", clean.err());
         }
     }
 }
