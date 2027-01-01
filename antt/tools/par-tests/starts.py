@@ -120,7 +120,8 @@ def missing(accounts, parts):
     if not accounts:
         return ["there is no account"]
     everything = accounts[0]["all"]
-    wrong = [] if everything.get("", [0])[0] else ["no test program was to run"]
+    # (the programs that run whole have to be there, also if each one is cut up, and something has to run)
+    wrong = [] if "" in everything and any(count for count, _ in everything.values()) else ["no test program was to run"]
     if sorted(a["share"] for a in accounts) != [[part, parts] for part in range(1, parts + 1)]:
         wrong.append(f"these aren't the shares 1 to {parts}: " + ", ".join("{}/{}".format(*a["share"]) for a in accounts))
     if any(a["all"] != everything for a in accounts):
