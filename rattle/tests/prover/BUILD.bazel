@@ -24,6 +24,7 @@ _CORE = ["//tests/made:core"]
         shard_count = 3 if name == "refusals" else None,
     )
     for name, size, data in [
+        ("accepts", "large", ["//bazel:hash_library.sh"]),
         ("advice", "large", ["//library/core:core_files"]),
         ("assembly", "large", []),
         ("authors_files", "large", _CORE + ["session.sh"]),
