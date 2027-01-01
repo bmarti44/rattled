@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a test reads the source.
 
 load("//bazel:rules.bzl", "rattle_library")
 
@@ -9,6 +10,7 @@ genrule(
     outs = ["src/lib.rt"],
     cmd = "$(location quote.sh) < $< > $@",
     tools = ["quote.sh"],
+    visibility = ["//compiler/proving/logic-hashes/tests:__pkg__"],
 )
 
 rattle_library(
