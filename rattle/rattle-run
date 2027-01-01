@@ -202,6 +202,7 @@ keep_installation() {
     echo "error: choose an output outside the installed compiler and library" >&2
     exit 2
   done
+  # This compares paths, so it misses a part of the library that has more than one: D34 in docs/known-problems.csv.
   if [ -d "$parent" ] && [ -d "$build/release" ]; then
     library_path=$(realpath -- "$build/release")
     destination=$(realpath -- "$parent")
