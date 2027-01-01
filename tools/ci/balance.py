@@ -36,7 +36,7 @@ def families(rules, through=()):
     # Follow what isn't a target, and output files, only from a consumer. In particular a file group that lists all the
     # verdicts for the query doesn't require anyone to build them together.
     via = {label: rule.get("ruleInput", ()) for label, rule in beside.items()}
-    for label, rule in rules.items():
+    for label, rule in every:
         for output in rule.get("ruleOutput", ()):
             via[output] = [label]
     for label, rule in rules.items():
