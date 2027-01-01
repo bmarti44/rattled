@@ -186,6 +186,7 @@ def page(report):
     room = sum(it["seconds"] * it["processors"] for it in jobs.values())
     spent = sum(it["cpu"] for it in jobs.values())
     busy = sum(it["busy"] for it in jobs.values())
+    idle, disk, stolen, system = (sum(it[key] for it in jobs.values()) / 60 for key in ("idle", "disk", "stolen", "system"))
     sampled = sum(it["status"] == "perf" for it in jobs.values())
     named = sum(report["functions"].values())
     counts, waits = report["counts"], report["waits"]
@@ -194,6 +195,8 @@ def page(report):
         "",
         f"From {len(jobs)} jobs between checkout and the last measurement, including work outside the command ledgers.",
         f"Linux measured {busy / 60:.1f} busy processor minutes. Named functions cover an estimated {named / 60:.1f}.",
+        f"System time accounted for {system:.1f} of the busy minutes. Linux also counted {idle:.1f} idle,"
+        f" {disk:.1f} waiting for I/O and {stolen:.1f} taken by the host.",
         f"Perf completed in {sampled} jobs. The recorder and its children used {spent:.1f} processor seconds"
         f" ({100 * spent / max(1, room):.3f}% of monitored capacity).",
     ]

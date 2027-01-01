@@ -18,6 +18,26 @@ import samples
 
 
 class ScheduleTest(unittest.TestCase):
+    def test_the_job_writing_the_page_can_name_its_steps_before_it_finishes(self):
+        timing = {"started_at": "2027-01-01T00:00:00Z", "completed_at": "2027-01-01T00:00:30Z"}
+        jobs = [
+            {**timing, "name": "compiler", "steps": [], "conclusion": "success"},
+            {
+                "name": "all tests",
+                "started_at": timing["started_at"],
+                "completed_at": None,
+                "conclusion": None,
+                "steps": [{**timing, "name": "Test the rest"}, {"name": "Report", "completed_at": None}],
+            },
+        ]
+        collecting = {}
+        with tempfile.TemporaryDirectory() as d:
+            file = Path(d) / "jobs"
+            file.write_text("\n".join(map(json.dumps, jobs)))
+            done = costs.of_github(file, [], {}, collecting)
+        self.assertEqual(list(done), ["compiler"])
+        self.assertEqual(collecting["all tests"][2], [("Test the rest", *done["compiler"][:2])])
+
     def test_every_hosted_job_of_a_full_run_keeps_samples(self):
         workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
         for workflow, expected in (

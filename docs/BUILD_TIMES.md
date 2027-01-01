@@ -283,6 +283,14 @@ The last job of a [full run](WORKING.md#fast) ranks everything that ran, over al
 
 `measure.py` keeps a ledger for each command that it runs, `costs-NAME.json.gz`. It looks at all processes every 2 seconds and gives what each used to its step, test or program. A Bazel that a test starts counts for that test, which Bazel's own figures leave out. When a process ends, Linux adds its whole time to its parent's, so what it used after the last look counts too. If several children of one process end between two looks, their last seconds are split by what each used just before. The ledger says in the job's log what it cost itself.
 
+The longest chain adds the times of jobs that depend on each other. On the run's page it stops at the last finished job. Run the report again afterwards to include the job that wrote the page. A gap after a job's prerequisites finished can include time waiting for a machine. GitHub's creation and start times put an upper bound on that wait. For repeated outputs the report separates the targets and load modes and charges the mean cost for each extra copy. Two steps with the same output name can have different inputs, or be required to check each other.
+
+The sampling trial also keeps `costs-samples*.json.gz` on each hosted Linux machine. It starts after checkout and stops before the final report or upload. Linux counts busy, idle and I/O time over that interval, which includes the commands above. Don't add the two sets of figures. Pressure reports time with some task stalled on memory, I/O or a processor. These waits can overlap. A thread seen waiting on a futex needn't have delayed the job.
+
+Where the machine allows it, `perf` samples each processor 23 times a second. The 40 most expensive functions are ranked by their own time. The executing function and, where frame pointers allow, its nearest different caller suggest a phase. Unknown names, lost samples and processes too short for the ledger to see limit that estimate. If sampling is unavailable, the recorder takes process times once a second and leaves the functions unknown. The cost of the recorder includes its children and compression. It excludes the transfer of the result and the time to write the report.
+
+In `costs.json`, `samples.jobs` gives the rows for each job. Read each row in the order in `samples.columns` to find the GitHub step, kind of action, output or test, program, estimated phase, function and processor seconds. Only the leaf gets charged. The [proof timers](#what-all-proofs-of-a-run-cost-inside) give another reading inside a proof.
+
 To get all of it as `costs.json`, for a comparison with another run, or to rank a run whose last job didn't get that far, run
 
 ```sh
