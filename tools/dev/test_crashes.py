@@ -3,7 +3,7 @@
 """What a failed job on a Mac says of crashes: the compiler's own come first and whole, however many other programs crashed.
 
 And that each job that runs the compiler there keeps its reports: that part catches what somebody forgets or writes in a usual way,
-and not a disguise.
+and not a disguise. It reads what the workflows declare, the commands in them and the scripts they name, and not what those scripts do.
 """
 
 import contextlib
@@ -200,11 +200,10 @@ KEEP = {
     "macos.yml tests": "${{ env.NAME }}",
     "release.yml try": "try-${{ matrix.system }}",
 }
-NAME = """          PART: ${{ matrix.part }}
-        run: |
-          chmod +x rattle/build/rattle
-          echo "NAME=${PART//[ \\/]/-}" >> "$GITHUB_ENV"
-"""
+# The lines of one step that make NAME differ from machine to machine.
+NAME = {"          PART: ${{ matrix.part }}", """          echo "NAME=${PART//[ \\/]/-}" >> "$GITHUB_ENV\""""}
+# Where all steps of a job see it: the env of the workflow or of the job.
+DECLARED = r"(?m)^(?:env:\n(?:  .+\n)*?  |    env:\n(?:      .+\n)*?      )CRASHES: (\S+)$"
 # These can run on a machine of our own, which has Linux (tools/ci/own-machine).
 OWN = {"antt.yml checks", "release.yml recheck", *(f"tests.yml {job}" for job in ("trial", "compiler", "test", "model"))}
 SCRIPT = "rattle/targets/aarch64-macos/tests/crashes.py"
@@ -259,7 +258,7 @@ def labels(name, head):
         if re.search(r"(matrix|include): *\S", matrix) or len(said) != len(re.findall(rf"\b{key[1]}[\"']?:", matrix)):
             return None
         said = [label for value in said for label in re.sub(r"^\[(.*)\]$", r"\1", value).split(", ")]
-    return said if all(re.fullmatch(r"(ubuntu|macos)-[\w.-]+", label, re.I) for label in said) else None
+    return said if said and all(re.fullmatch(r"(ubuntu|macos)-[\w.-]+", label, re.I) for label in said) else None
 
 
 def starts(above, steps, scripts):
@@ -285,7 +284,8 @@ def keeps(above, steps, artifact):
         yield "the script isn't there before the first program starts"
         return
     text = "\n".join((above, *steps))
-    if re.findall(r"\bCRASHES[:=] *(\S+)", text) != [place] or "working-directory:" in above:
+    said = re.findall(r"\bCRASHES[:=] *(\S+)", text)
+    if not said == re.findall(DECLARED, above) == [place] or "working-directory:" in above:
         yield "CRASHES doesn't name the script"
     if any("continue-on-error:" in part and not part.startswith(FALLBACK) for part in (above, *steps)):
         yield "it goes on after an error, so it may not have failed"
@@ -293,7 +293,7 @@ def keeps(above, steps, artifact):
         yield "it doesn't ask for the compiler's crash reports when it has failed"
         return
     after = steps[steps.index(COLLECT % when) + 1 :]
-    if after[:1] != [UPLOAD % (when, artifact)] or ("env.NAME" in artifact and NAME not in text):
+    if after[:1] != [UPLOAD % (when, artifact)] or ("env.NAME" in artifact and not any(NAME <= {*step.split("\n")} for step in steps)):
         yield "it doesn't upload the reports next, by the name in KEEP"
     if "matrix:" in above and "${{" not in artifact:
         yield "two of its machines would upload to one name"
@@ -316,9 +316,9 @@ def faults(jobs):
         elif other or not steps or not all(re.search(r"(?m)^ *(run|uses):", step) for step in steps):
             found = ["this test can't read its steps"]
         elif name in WITHOUT:
-            found = starts(before + head, steps, WITHOUT[name])
+            found = starts(f"{before}\n{head}", steps, WITHOUT[name])
         elif name in KEEP:
-            found = keeps(before + head, steps, KEEP[name])
+            found = keeps(f"{before}\n{head}", steps, KEEP[name])
         else:
             found = ["it has to keep the compiler's crash reports, as the job tests of macos.yml does"]
         wrong += [f"{name}: {it}" for it in found]
@@ -345,9 +345,15 @@ class WorkflowsTest(unittest.TestCase):
         asks, edits = COLLECT % "failure()", "name: Edit what the compiler says and check the result\n"
         crashes = f"    env: {{CRASHES: own/{SCRIPT}}}\n    steps:\n"
         folder = "    defaults: {run: {working-directory: rattle}}\n    steps:\n"
+        declared = f"    env:\n      CRASHES: own/{SCRIPT}\n"
+        body = self.jobs["release.yml try"][0]
+        moved = body[body.index(declared) : body.index("        with:\n          pattern:")]
+        elsewhere = moved.removeprefix(declared) + declared.replace("    env", "        env").replace("      C", "          C")
         for name, old, new, said in (
             ("release.yml try", "if: runner.os == 'macOS'", "if: runner.os == 'Linux'", "the script isn't there"),
             ("release.yml try", "CRASHES: own/", "CRASHES: ", "CRASHES doesn't name"),
+            ("release.yml try", declared, declared.replace("env", "outputs"), "CRASHES doesn't name"),
+            ("release.yml try", moved, elsewhere, "CRASHES doesn't name"),
             ("macos.yml itself", "    steps:\n", crashes, "CRASHES doesn't name"),
             ("macos.yml run", "    steps:\n", crashes, "CRASHES is set a second time"),
             ("macos.yml itself", "    steps:\n", folder, "CRASHES doesn't name"),
@@ -363,6 +369,13 @@ class WorkflowsTest(unittest.TestCase):
         with mock.patch.dict(KEEP, {"macos.yml tests": "tests"}):
             self.assertIn("macos.yml tests: two of its machines would upload to one name", faults(self.jobs))
 
+    def test_the_name_may_stand_anywhere_in_its_step(self):
+        body, before = self.jobs["macos.yml tests"]
+        old = "          chmod +x rattle/build/rattle\n          echo"
+        self.assertEqual(body.count(old), 1)
+        for new in (old.replace("\n", "\n\n"), "          echo"):
+            self.assertEqual(faults(self.jobs | {"macos.yml tests": (body.replace(old, new), before)}), [])
+
     def test_a_new_job_is_noticed_in_every_form(self):
         start, on = "  new:\n    strategy:\n      matrix:", "    runs-on: ${{ matrix.mac }}\n"
         matrix = f"{start}\n        mac: [ubuntu-24.04]\n"
@@ -374,6 +387,8 @@ class WorkflowsTest(unittest.TestCase):
             (f"{matrix}        include: [{{mac: macos-15}}]\n{on}", "can't tell"),
             (f"{matrix}        include:\n          - {{mac: macos-15}}\n{on}", "can't tell"),
             (f"{start} ${{{{ fromJSON(inputs.macs) }}}}\n{on}", "can't tell"),
+            (f"  new:\n    strategy: {{matrix: {{mac: [macos-15, macos-26]}}}}\n{on}", "can't tell"),
+            (on.join(("  new:\n", "")), "can't tell"),
             ("  new:\n    runs-on:\n      - macos-15\n", "can't tell"),
             ("  new:\n    runs-on: [macos-15]\n", "can't tell"),
             ("  new:\n    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}\n", "can't tell"),
