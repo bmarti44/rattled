@@ -576,18 +576,32 @@ class Scripts(unittest.TestCase):
     def test_the_full_run_builds_with_the_limit(self):
         """A server that starts in a step without it would have to end later, and what it has loaded would be lost."""
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8").replace("\\\n", "")
-        scripts = r'tests\.py|twins\.py "|(arm64_)?shares\.py prove|target_proofs\.py compare x86_64'  # they ask Bazel for steps
+        scripts = r"tests\.py|twins\.py all|(arm64_)?shares\.py prove|target_proofs\.py compare x86_64"  # they ask Bazel for steps
         asks = rf'bazelisk (build|test)|"\$\{{build\[@\]\}}"|tools/ci/({scripts})'
         builds = [line.strip() for line in text.splitlines() if re.search(asks, line)]
         self.assertEqual(
             [line for line in builds if "tools/ci/measure.py " not in line],
             [
                 "bazelisk build --noshow_progress @antt_src//:antt",  # this half of its job may not use sudo, and measure.py does
-                "build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)",
-                '"${build[@]}" //targets/aarch64-linux/tests:rattle.whole',  # its server is the one of the line before
+                "build=(env -C rattle bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)",
             ],
         )
         self.assertEqual(len(builds), 15)
+
+    def test_what_a_part_and_the_mac_s_library_measure_is_kept(self):
+        """Else the report of what cost the most leaves it out without a word. A step that fails keeps it too."""
+        text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        text = re.sub(r"\$\{\{ matrix\.part \}\}", "$PART", text)
+        for job, count in (("test", 5), ("macos-std", 3)):
+            [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S)", text)
+            steps = steps.split("\n      - ")
+            names = [(at, name) for at, step in enumerate(steps) for name in re.findall(r'tools/ci/measure\.py "?([\w$-]+)', step)]
+            self.assertEqual(len(names), count)
+            for at, name in names:
+                kept = [step for step in steps[at + 1 :] if "actions/upload-artifact@" in step]
+                kept = [step for step in kept if {f"costs-{name}.json.gz", "costs-*.json.gz"} & {*step.split()}]
+                self.assertEqual(len(kept), 1, name)
+                self.assertRegex(kept[0], r"\n        if: (always\(\)|\$\{\{ .*!cancelled\(\).* \}\})\n", name)
 
     def test_a_machine_without_systemd_says_so_and_starts_nothing(self):
         """As on a Mac. It would have no limit, and nobody would notice."""

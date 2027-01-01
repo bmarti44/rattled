@@ -28,7 +28,6 @@ import zlib
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import datetime
-from itertools import pairwise
 from pathlib import Path
 
 import proof_ranking
@@ -39,6 +38,7 @@ STEP = re.compile(r"(?:Checking|Running) the ([\w-]+?)(?: step)? of //([^:]*):(\
 JOBS = (  # an artifact's name, and GitHub's for the job that kept it
     (r"part-(\w+)", r"test (\1)"),
     (r"first", r"test (1)"),  # what a merge waits for, on the large machine
+    (r"costs-twins", r"test (1)"),  # what this machine compares after its tests
     (r"arm64-(.+)-(\w+)", r"arm64 (\1, \2 loads)"),
     (r"costs-antt-([a-z]+)-(\w+)", r"antt / \1 (\2)"),
     (r"costs-antt-([a-z]+)", r"antt / \1"),
@@ -91,8 +91,9 @@ def counter(found, name, end):
     said = sorted(
         (it["ts"] / 1e6, float(next(iter(it["args"].values())))) for it in found if it.get("ph") == "C" and it["name"] == name
     )
+    said.append((end, 0))
     # After a gap nobody knows what the machine did.
-    return [(at, min(after, at + 5), value * (min(after, at + 5) - at)) for (at, value), (after, _) in pairwise([*said, (end, 0)])]
+    return [(at, min(after, at + 5), value * (min(after, at + 5) - at)) for (at, value), (after, _) in zip(said, said[1:])]
 
 
 def waits(found):

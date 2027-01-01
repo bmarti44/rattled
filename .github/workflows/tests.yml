@@ -216,7 +216,6 @@ jobs:
       built_with: ${{ steps.build.outputs.built_with }}
       library: ${{ steps.shared.outputs.library }}
       sharing: ${{ steps.sharing.outputs.sharing }}
-      twins: ${{ steps.twins.outputs.twins }}
       attempt: ${{ steps.build.outputs.attempt }} # of this job. If only others are started again, it stays as it is
     steps:
       - name: Get the commit
@@ -273,13 +272,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/shares.py allowed
-
-      # In such a run one step also gives a test program and its variants their verdict. twins.py compares some of these with
-      # separate steps, or all if the branch changed what says which executable goes where.
-      - name: Say how many shared verdict steps the test jobs compare
-        id: twins
-        if: ${{ steps.sharing.outputs.sharing }}
-        run: python3 tools/ci/twins.py size
 
       - name: Look for library proofs from a full run of a commit in main
         id: shared
@@ -669,6 +661,7 @@ jobs:
             proofs-${{ matrix.part }}.json.gz
             costs-prove-${{ matrix.part }}.json.gz
             costs-part-${{ matrix.part }}.json.gz
+            costs-compared-${{ matrix.part }}.json.gz
             times-prove-${{ matrix.part }}.log.gz
             times-part-${{ matrix.part }}.log.gz
             variants-${{ matrix.part }}.log
@@ -684,14 +677,21 @@ jobs:
           retention-days: 2
           if-no-files-found: error
 
-      # No contract says which executable a shared step wrote where, so this makes some or all again with a step for each. The
-      # parts on GitHub's machines share these steps when they share proofs. Else each executable had a step of its own.
+      # No contract says which executable a shared step wrote where, so this makes them all again with a step for each. The
+      # parts on GitHub's machines share no such step.
       - name: Compare shared verdict steps with separate ones
-        if: ${{ inputs.machine || env.SHARING }}
-        env:
-          HOW_MANY: ${{ !inputs.machine && needs.compiler.outputs.twins || 'all' }}
-          PART: ${{ matrix.part }}
-        run: tools/ci/measure.py "twins-$PART" tools/ci/twins.py "$HOW_MANY"
+        if: ${{ inputs.machine }}
+        run: tools/ci/measure.py twins tools/ci/twins.py all
+
+      - name: Keep what that comparison cost
+        if: ${{ !cancelled() && inputs.machine }}
+        continue-on-error: true # it is only for the report of what cost the most
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-twins
+          path: costs-twins.json.gz
+          overwrite: true
+          if-no-files-found: ignore
 
   # Up to the empty line, tools/ci/antt-gate compares this job with main's.
   antt:
@@ -814,14 +814,14 @@ jobs:
         run: tools/ci/take-compiler compiler
 
       - name: Build the one for macOS
-        working-directory: rattle
         run: |
-          build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
-          # So Bazel's server gets the limit on memory here, and what it loads for this serves the proofs too.
-          ../tools/ci/measure.py macos-image "${build[@]}" //compiler/cli/rattle:rattle_image
-          install bazel-bin/compiler/cli/rattle/rattle_image build/image
-          "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
-          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
+          build=(env -C rattle bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
+          # So Bazel's server gets the limit on memory here, and what it loads for this serves the proofs too. If it ends after
+          # the first build, the next one gets the limit from the second.
+          tools/ci/measure.py macos-image "${build[@]}" //compiler/cli/rattle:rattle_image
+          install rattle/bazel-bin/compiler/cli/rattle/rattle_image rattle/build/image
+          tools/ci/measure.py macos-compiler "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
+          install rattle/bazel-bin/targets/aarch64-linux/tests/rattle.whole rattle/build/rattle
 
       - name: Prove
         run: |

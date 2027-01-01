@@ -349,7 +349,7 @@ class OnGithub(unittest.TestCase):
             asked = Path("targets").read_text().split()
             self.assertEqual(asked, [*rules] if parts == 1 else ["//a:x_test"])
             self.assertEqual({*upstream.EVERYTHING} <= {*self.command}, parts == 1)
-            self.assertEqual(upstream.TOGETHER in self.command, parts == 1)  # a part only if it shares proofs, so not on main
+            self.assertEqual(upstream.TOGETHER in self.command, parts == 1)  # nobody would compare those of a part
             self.assertEqual(red, asked != ran)
             if parts == 1:
                 found, whole = upstream.gathered(".")
@@ -358,8 +358,6 @@ class OnGithub(unittest.TestCase):
                 Path("results-1-of-1.json").unlink()
         self.main("//a:x_test")
         self.assertTrue({*upstream.EVERYTHING}.isdisjoint(self.ran.call_args[0][0]))  # a trial's machine is small
-        self.main("//a:x_test", upstream.SHARING)
-        self.assertNotIn(upstream.TOGETHER, self.ran.call_args[0][0])  # nobody compares a trial's shared verdict steps
 
     def test_a_machine_that_needs_the_memory_for_the_build(self):
         with (

@@ -36,7 +36,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import ledger
 
@@ -104,7 +104,7 @@ class Server(NamedTuple):
     folder: str  # the workspace that it serves
     base: str
     group: str
-    limit: int | None
+    limit: Optional[int]
 
     def limited(self):
         """In this command's scope, or in that of an earlier one, which has the same limit. What it has loaded saves time then."""
