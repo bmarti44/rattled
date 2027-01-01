@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: another test uses `path`, and the later drives of a text can take its imports from the first.
+// Changed by the Rattled project: another test uses `path`.
 
 //! The session's entry below the parser (src/session/entry.rs), driven here by antt's own scope
 //! checker one group at a time, so that what it returns can be held against a file check of the
@@ -144,29 +144,6 @@ thread_local! {
     pub(super) static IMPORTS_FROM: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
     /// [`driven`] has each group built again at tickets, so ([`at_tickets`])
     static AT_TICKETS: std::cell::Cell<Option<super::build::AtTickets>> = const { std::cell::Cell::new(None) };
-}
-
-/// A new folder for the checked files of what one text imports, for all drives of that text. The first drive elaborates and checks the imports as it would
-/// without the folder, and leaves their files there. The later ones load them. The driven text itself is elaborated each time. The folder goes when this does.
-///
-/// Most of what such drives of the library's own texts did was to elaborate the same imports again.
-pub(super) struct FolderForImports(pub std::path::PathBuf);
-
-impl FolderForImports {
-    pub(super) fn new() -> FolderForImports {
-        static SERIAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let own = format!("antt-imports-{}-{serial}", std::process::id());
-        let dir = std::env::temp_dir().join(own);
-        let _ = std::fs::remove_dir_all(&dir);
-        FolderForImports(dir)
-    }
-}
-
-impl Drop for FolderForImports {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 thread_local! {
@@ -973,16 +950,11 @@ pub(super) fn replayed_through_the_builder(
     stack: antt_terms::StackBudget,
     cache: Option<std::path::PathBuf>,
 ) -> (usize, bool) {
-    let opts = |allow_holes: bool| CheckOptions {
+    let opts = |allow_holes| CheckOptions {
         allow_holes,
-        // (the runs under the flag elaborate the imports under it too, the first time)
-        cache: cache.as_ref().map(|dir| crate::session::Cache {
-            dir: match allow_holes {
-                true => dir.join("under-allow-holes"),
-                false => dir.clone(),
-            },
-            threads: 0,
-        }),
+        cache: cache
+            .clone()
+            .map(|dir| crate::session::Cache { dir, threads: 0 }),
         ..CheckOptions::on(stack)
     };
     let run_with = |allow_holes: bool,

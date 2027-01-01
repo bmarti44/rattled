@@ -1,7 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a sequence is read again in a tree of its own, which is counted. And where a file is driven several
-// times, all but the first take its imports from the first.
+// Changed by the Rattled project: a sequence is read again in a tree of its own, which is counted.
 
 //! The surface builder (src/build.rs) held against antt's own scope checker: every group the scope
 //! checker makes of a text is built again through the builder's public formers and must come out
@@ -1103,8 +1102,7 @@ fn every_group_of_the_ported_libraries_is_rebuilt_the_same() {
 /// Each file driven with and without the builder; how many groups were rebuilt, how many files
 /// could not be driven, and how many files there were. Without a cache folder no file's run depends
 /// on another's, so they are driven at most 16 at a time: one after another they took seven minutes,
-/// four times as long as any other test of this crate that runs by default. Each file then has a folder of
-/// its own for its imports ([`super::entry::FolderForImports`]). With a cache folder they
+/// four times as long as any other test of this crate that runs by default. With a cache folder they
 /// go one after another, since there a file is meant to find its imports checked by the files before it.
 fn replay_all(
     mut files: Vec<std::path::PathBuf>,
@@ -1126,11 +1124,9 @@ fn replay_all(
                     files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                 {
                     let text = std::fs::read_to_string(f).expect("readable");
-                    let own = super::entry::FolderForImports::new();
-                    let dir = cache.clone().unwrap_or_else(|| own.0.clone());
-                    let p = f.clone();
+                    let (p, dir) = (f.clone(), cache.clone());
                     let (n, ok) = antt_terms::with_large_stack(move |stack| {
-                        super::entry::replayed_through_the_builder(&p, &text, stack, Some(dir))
+                        super::entry::replayed_through_the_builder(&p, &text, stack, dir)
                     });
                     let mut counted = counted.lock().unwrap();
                     counted.0 += n;
