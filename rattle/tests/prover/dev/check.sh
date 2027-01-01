@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: `--explain` prints what the step writes. Only `lemmas/`
-# itself may let a tactic choose data.
+# itself may let a tactic choose data. A trial follows an explanation.
 
 # check.sh SCRIPT SOURCE: the cache that a crate's .dev target keeps must not hide an edit.
 set -eu
@@ -54,4 +54,9 @@ echo "$text" > "$own"
 # What --explain writes is printed, and nothing is proved.
 "./$script" --only one --explain > "$TEST_TMPDIR/log"
 grep -q 'one-ensures-as-written' "$TEST_TMPDIR/log"
-! grep -q 'passes its trial' "$TEST_TMPDIR/log"
+! grep -q 'passes its trial' "$TEST_TMPDIR/log" || exit 1
+
+# That text lies where the next step would write.
+test -s "$RATTLE_DEV_STATE/theorem"
+passes 'the source after an explanation' ''
+grep -q 'passes its trial' "$TEST_TMPDIR/log"

@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: `--explain` prints what the step writes.
+# Changed by the Rattled project: `--explain` prints what the step writes, and the script removes that before the next step.
 
 """Rechecks one crate as its author edits it: `bazel run //PACKAGE:NAME.dev`.
 
@@ -24,6 +24,8 @@ flock 9
 # A step with an axiom refuses its own file of a module that the logic has now.
 cmp -s {hashes} "$state/logic" || {{ rm -rf "$state/theorem.cache"; cat {hashes} > "$state/logic"; }}
 
+# What --explain wrote is text, which the step takes for somebody's own file and doesn't write over. It is this script's.
+rm -f "$state/theorem"
 ./{rattle} theorem --threads "$(nproc)" "$@" --untracked --output "$state/theorem" {common} {specs} {proofs} {root}
 
 # A trial writes nothing, unless it has --explain or ends before it begins.
