@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to request large pages for small spans and retain the free list's page.
 
 //! The allocator of the antt that the bootstrap builds. With musl's, antt is many times slower.
 //!
@@ -119,6 +120,9 @@ const READ_WRITE: i32 = 3;
 const PRIVATE_ANONYMOUS: i32 = 0x22;
 const DONT_NEED: i32 = 4;
 
+// On x86-64 Linux a base page is 4 KiB. Leave the old range on other targets.
+const LIST_PAGE: usize = if cfg!(all(target_os = "linux", target_arch = "x86_64")) { 4096 } else { 0 };
+
 impl Pool {
     fn take(&mut self, size: usize) -> *mut u8 {
         if !self.spans.is_null() {
@@ -139,6 +143,15 @@ impl Pool {
             if start.addr() == usize::MAX {
                 return null_mut();
             }
+            // Small blocks fill these spans densely. A hint on the new mapping
+            // allows a single fault to cover many spans. Leave sparse pools alone.
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            if size == SMALLEST_SPAN {
+                const HUGE_PAGE: i32 = 14;
+                // SAFETY: exactly the successful mapping above. The hint neither
+                // changes its contents nor commits us to a particular page size.
+                unsafe { madvise(start, CHUNK + size, HUGE_PAGE) };
+            }
             self.fresh = start.map_addr(|at| at.next_multiple_of(size));
             self.left = CHUNK;
         }
@@ -155,7 +168,10 @@ impl Pool {
             self.count += 1;
             &mut self.spans
         } else {
-            unsafe { madvise(start, size, DONT_NEED) };
+            // The write below immediately needs the first page again. Every
+            // span has at least SMALLEST_SPAN bytes. No block is assumed zero
+            // on reuse, even when Linux discards the rest of the span.
+            unsafe { madvise(start.wrapping_add(LIST_PAGE), size - LIST_PAGE, DONT_NEED) };
             &mut self.released
         };
 

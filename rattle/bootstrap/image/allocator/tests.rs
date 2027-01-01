@@ -1,11 +1,25 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to check zeroed allocations after a pool overflows.
 
 use super::*;
 use std::{slice, thread};
 
 #[global_allocator]
 static ALLOCATOR: Allocator = Allocator;
+
+#[test]
+fn zeroed_blocks_after_returning_spans_to_linux() {
+    // Force the small-span pool past its resident limit, including at least
+    // one block on each span's first page. Exercise a larger span size too.
+    for bytes in [2048usize, 64 << 10] {
+        let count = 2 * POOLED / bytes;
+        let dirty = (0..count).map(|_| vec![0xa5u8; bytes]).collect::<Vec<_>>();
+        drop(std::hint::black_box(dirty));
+        let clean = (0..count).map(|_| vec![0u8; bytes]).collect::<Vec<_>>();
+        assert!(std::hint::black_box(&clean).iter().flatten().all(|&byte| byte == 0));
+    }
+}
 
 #[test]
 fn each_size_gets_the_smallest_class_that_fits() {
