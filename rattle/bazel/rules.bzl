@@ -6,7 +6,8 @@
 # a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, a test
 # program's variants share its proof and can share the step for its verdict, --output_groups=own_proofs gives a crate's own
 # theorems, or what it is compiled to if nothing proves it, and a program can do without `core`. For a proved
-# library or binary, --output_groups=crate_theorem asks for just the named crate's theorem.
+# library or binary, --output_groups=crate_theorem asks for just the named crate's theorem. For a proved
+# library, --output_groups=crate_contracts asks for its contracts without building its theorem.
 
 """Rules for the crates that this compiler builds.
 
@@ -374,6 +375,7 @@ def _library_impl(ctx):
         code = code,
         mir = own.mir,
         own_proofs = _own_proofs(ctx, proof),
+        crate_contracts = depset([proof.contracts]),
         crate_theorem = depset([proof.theorem]),
     )
     return common + [proof, groups, DefaultInfo(files = depset(transitive = [code, proof.checks]))]

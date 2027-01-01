@@ -216,6 +216,8 @@ jobs:
       built_with: ${{ steps.build.outputs.built_with }}
       library: ${{ steps.shared.outputs.library }}
       sharing: ${{ steps.sharing.outputs.sharing }}
+      layers: ${{ steps.earlier.outputs.layers || steps.published.outputs.artifact-id }}
+      fresh: ${{ steps.layers.outputs.fresh }}
       attempt: ${{ steps.build.outputs.attempt }} # of this job. If only others are started again, it stays as it is
     steps:
       - name: Get the commit
@@ -284,6 +286,31 @@ jobs:
           PROOF_TIMES: ${{ inputs.proof_times }}
         run: tools/ci/proof-lookup 3m python3 tools/ci/shared_library.py find || test "$?" = 124
 
+      # Never execute a finished compiler here. The assembler of a new one can check these steps while
+      # uploading the compiler and Cargo files. A failed check, including a timeout, fails this job.
+      - name: Start the base logic and the contracts through std
+        id: start
+        if: ${{ steps.sharing.outputs.sharing && steps.build.outputs.built_with && !steps.build.outputs.taken }}
+        env:
+          PROOF_TIMES: ${{ inputs.proof_times }}
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          export GITHUB_OUTPUT="$RUNNER_TEMP/layers.outputs"
+          unset GITHUB_STEP_SUMMARY
+          nohup bash -c '
+            status=0
+            timeout -k 30s 12m python3 tools/ci/layers.py make || status=$?
+            echo "$status" > "$RUNNER_TEMP/layers.status"
+          ' </dev/null >"$RUNNER_TEMP/layers.log" 2>&1 &
+
+      - name: Look for the early steps of a finished compiler
+        id: earlier
+        if: ${{ steps.sharing.outputs.sharing && steps.start.outcome == 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROOF_TIMES: ${{ inputs.proof_times }}
+        run: tools/ci/proof-lookup 30s python3 tools/ci/layers.py find || test "$?" = 124
+
       - name: Hand the compiler to the other jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -311,6 +338,26 @@ jobs:
           path: rattle/build/kept
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Require the base logic and contracts to have finished
+        id: layers
+        if: ${{ steps.start.outcome == 'success' }}
+        run: |
+          until [[ -s "$RUNNER_TEMP/layers.status" || $SECONDS -ge 780 ]]; do sleep 1; done
+          cat "$RUNNER_TEMP/layers.log"
+          test "$(< "$RUNNER_TEMP/layers.status")" = 0
+          cat "$RUNNER_TEMP/layers.outputs" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the early steps to the test parts
+        id: published
+        if: ${{ steps.layers.outputs.name }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.layers.outputs.name }}
+          path: rattle/build/early-steps
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
 
   # AnTT as Bazel compiles it, for all jobs that need it. It is beside the job above, which takes longer after a change of
   # AnTT. So nothing waits for this one then, and otherwise it only downloads what an earlier run made. A step that fails here
@@ -492,6 +539,14 @@ jobs:
           SUMS: ${{ steps.antt.outputs.program }}
         run: tools/ci/use-antt
 
+      - name: Offer the first contracts before proving this part's share
+        if: ${{ env.HANDING && needs.compiler.outputs.layers }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.compiler.outputs.layers }}
+          PART: ${{ matrix.part }}
+        run: timeout -k 10s 90s python3 tools/ci/layers.py take "$PART" "$SOURCE" || [[ $? = 124 || $? = 137 ]]
+
       # No test has run on this machine yet. If a proof fails here, the tests still run, and then this job is red.
       - name: Prove this part's share of what several parts need
         id: share
@@ -540,6 +595,22 @@ jobs:
         # With its last minute this is the longest that a part waits, whatever it is doing then. It makes what it lacks, and
         # what has arrived whole stays. 137 is for one that didn't even end at its first signal, and has that minute to do so.
         run: timeout --signal=INT --kill-after=1m 29m python3 tools/ci/shares.py take "$PART" "$PARTS" || [[ $? = 124 || $? = 137 ]]
+
+      # With a finished compiler and no usable bundle, keep part 4's fresh steps for later runs.
+      - name: Pack the early steps from the library
+        id: layers
+        if: ${{ env.HANDING && !needs.compiler.outputs.layers && matrix.part == 4 }}
+        run: python3 tools/ci/layers.py pack
+
+      - name: Keep the early steps for this compiler
+        if: ${{ steps.layers.outputs.name }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.layers.outputs.name }}
+          path: rattle/build/early-steps
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
 
       # Part 4 checks the library from scratch. It shares variants_test with 7, 9 and 10, and 7 runs names_test too. Both
       # tests need all the library's .oantt files. tests.py checks for those targets too. On main, all parts make their own.
@@ -1211,6 +1282,8 @@ jobs:
       - name: Require two equal copies made in this run for each step taken
         id: shares
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
+        env:
+          FRESH_LAYERS: ${{ needs.compiler.outputs.fresh }}
         run: python3 tools/ci/shares.py compare found
 
       # Each of the four reports, unless this is main or a tag.

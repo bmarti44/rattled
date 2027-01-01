@@ -18,7 +18,8 @@ the same contracts, since a part first checks those of every crate below its sha
 which covers the compiler, the command, the environment and every input. A part never takes a step of its own share, and is red
 if it can't make one.
 
-What isn't in the file, each part makes itself, without a key, which would take reading every input once more. Most of it
+The base logic and the remaining contracts through std can arrive before the share (layers.py). For all other steps
+outside the table, each part works without a key, which would take reading every input once more. Most of it
 several parts make. All parts have the same commit, compiler and options, so a file has to be the same in each of them. The last
 job is red if it differs between two parts.
 
@@ -62,6 +63,9 @@ GRAPH = ("--output=streamed_jsonproto", "--keep_going")
 HANDING = "Hand them to the other parts"  # the step of tests.yml after which a job has nothing more to give
 GIVEN, TAKEN = "build/given-steps", "build/run-steps"
 KINDS = ("contracts", "typing", "theorem")
+LOGIC = "bazel/checked_logic.logic"
+EXTRA = {LOGIC, *(f"library/{name}/{name}.contracts" for name in ("os", "access", "global"))}
+LAYERS = EXTRA | {f"library/{name}/{name}.contracts" for name in ("core", "heap", "alloc", "std")}
 # These run tests that read the library's .oantt files, which no step hands over. So they take nothing and prove the library
 # themselves. All of them hand it to the others.
 ALONE = tests.VARIANTS_PARTS
@@ -197,8 +201,8 @@ def give(part, parts):
     pack(f"Part {part}", {f"{steps_of(label)}.{kind}" for label in mine(part, parts) for kind in KINDS})
 
 
-def pack(who, wanted):
-    where = RATTLE / GIVEN
+def pack(who, wanted, folder=GIVEN):
+    where = RATTLE / folder
     where.mkdir()
     given, found = {}, own_steps()
     for step in sorted({it.step for it in found if it.what == "began" and it.step in wanted}):
@@ -222,6 +226,7 @@ def pack(who, wanted):
     earlier.tell(f"{who} gives {len(given)} steps, {sum(size for *_, size in given.values()) / 1e9:.2f} GB.")
     if given:
         library.output("given", len(given))
+    return given
 
 
 def listed(text):
@@ -231,7 +236,7 @@ def listed(text):
         raise ValueError("expected steps by name")
     for step, item in given.items():
         if not (
-            STEP.fullmatch(step)
+            (step == LOGIC or STEP.fullmatch(step))
             and isinstance(item, list)
             and len(item) == 3
             and all(isinstance(it, str) and HASH.fullmatch(it) for it in item[:2])
@@ -349,10 +354,22 @@ def take(part, parts, most=MOST_WAIT):
             collect(labels, makers, folder, began + most)
         finally:
             # Also if the job's own limit ends this. A step gets its name only after its SHA-256 was checked.
-            folder.rename(RATTLE / TAKEN)
+            install(folder)
     got = {label for label in labels if arrived(RATTLE / TAKEN, label)}
     minutes = (time.monotonic() - began) / 60
     earlier.tell(f"Part {part} took {len(got)} of the {len(labels)} crates that it needs from others, in {minutes:.0f} minutes.")
+
+
+def install(folder):
+    """Keep the inputs of actions that ran with the early contracts. Never replace a file Bazel has seen."""
+    dest = RATTLE / TAKEN
+    if not dest.exists():
+        folder.rename(dest)
+        return
+    for file in folder.rglob("*.tar"):
+        target = dest / file.relative_to(folder)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.link(file, target)
 
 
 def left(until, pause=0):
@@ -443,7 +460,9 @@ def looked_at(name):
         errors += lacking(share, steps)
     except (OSError, ValueError, LookupError, TypeError) as why:
         errors.append(f"nothing says what its share was. {why!r}")
-    return steps, errors + [f"unexpected step {it.step}" for it in steps if it.key and not STEP.fullmatch(it.step)]
+    return steps, errors + [
+        f"unexpected step {it.step}" for it in steps if it.key and it.step != LOGIC and not STEP.fullmatch(it.step)
+    ]
 
 
 def report(part, tested):
@@ -461,13 +480,26 @@ def report(part, tested):
 def compare(folder):
     """Look at every report before saying that one is missing, since only a difference leaves the notice."""
     reports, errors = receipts.reports(folder, "steps")
-    twice = receipts.compare(reports)
+    offered = {}
+    if fresh := os.environ.get("FRESH_LAYERS"):
+        try:
+            offered = listed(fresh)
+        except ValueError as why:
+            errors.append(f"couldn't read the list of early steps. {why}")
+        if offered.keys() != LAYERS:
+            errors.append("the compiler didn't give the complete set of early steps")
+    # Compare even an archive that every download missed. It cannot count towards the two independent makers.
+    extra = {"shared": True, "steps": [], "offered": [(s, k, d) for s, (k, d, _) in offered.items()]}
+    twice = receipts.compare(reports | {0: extra} if offered else reports)
     makers, taken = {}, [(part, it) for part, data in reports.items() for it in data["steps"] if it.what == "taken"]
     for part, data in reports.items():
         for it in data["steps"]:
             if it.what == "made" and it.early:
                 makers.setdefault((it.step, it.key), set()).add(part)
-    known = {f"{steps_of(label)}.{kind}" for label in costs() for kind in KINDS}
+    known = EXTRA | {f"{steps_of(label)}.{kind}" for label in costs() for kind in KINDS}
+    for step, (key, _, _) in offered.items():
+        if len(makers.get((step, key), ())) < 2:
+            errors.append(f"two parts must also make {step} from the compiler job before their tests")
     for part, it in taken:
         if it.step not in known:
             errors.append(f"part {part} took {it.step}, whose crate isn't in {TABLE.name}")
