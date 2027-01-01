@@ -423,11 +423,11 @@ above() {
 # folders explicitly. Leave the rights of any existing folder alone and check them in either case.
 # Once inside, enter leaves a mark and updates the folder's modification time.
 enter() {
-  local own rules
+  local user own rules
   # Both folders that need mode 700 are named explicitly. Their ancestors need no change.
   # shellcheck disable=SC2174
   [ ! -L "${1%/*}" ] && [ ! -L "$1" ] && (umask 077 && mkdir -p -m 700 "${1%/*}" "$1") && cd -P "$1" &&
-    own=$(find .. . -prune -type d -user "$(id -u)" -perm 700 | wc -l) && [ "$own" -eq 2 ] &&
+    user=$(id -u) && own=$(find .. . -prune -type d -user "$user" -perm 700 | wc -l) && [ "$own" -eq 2 ] &&
     { [ "$system" != Darwin ] || { rules=$(/bin/ls -lde .. . | wc -l) && [ "$rules" -eq 2 ]; }; } || return
   [ -e made-by-rattle-run ] || echo 'rattle-run deletes this folder when it was not used for two weeks.' > made-by-rattle-run || true
   touch . || true

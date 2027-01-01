@@ -363,7 +363,7 @@ PATH=${PATH#*:}
 ! is "${STOPS:-}" || exit 2
 END
 chmod +x fails/find
-for it in grep realpath rm sha256sum; do cp fails/find fails/$it; done
+for it in grep id realpath rm sha256sum; do cp fails/find fails/$it; done
 # shellcheck disable=SC2016 # the wrapper expands it
 AFTER='mkdir "$files/run-0"' FAILS='*: find * -name run-*' PATH=$PWD/fails:$PATH \
   unchanged 'antt needed a second attempt, and nothing can tell' yes
@@ -416,6 +416,7 @@ run kept
 AFTER='touch now' ONCE=$PWD/now STOPS='*: find -L * ( -type f -o -type d ) -print0' PATH=$PWD/fails:$PATH changed 'at its last look at the release' yes
 rm now
 STOPS='*: find .. . -prune*' PATH=$PWD/fails:$PATH refused 'at its look whose folder it is'
+STOPS='*: id -u' PATH=$PWD/fails:$PATH refused 'at its look who asks'
 echo '== at its last look at the texts, since a closed folder has come'
 sum > before
 AFTER='mkdir programs/low/proofs/New && echo > programs/low/proofs/New/One.antt && chmod 000 programs/low/proofs/New' run kept
