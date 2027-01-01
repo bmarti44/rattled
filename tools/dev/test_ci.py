@@ -2091,10 +2091,11 @@ esac
         said = subprocess.check_output(
             ["git", "grep", "-l", "define=unfiled", "--", ".github", "tools", "rattle"], cwd=CI.parents[1]
         )
-        self.assertEqual(
-            said.decode().split(),
-            ["tools/ci/shares.py", "tools/dev/check_kept.py", "tools/dev/test_ci.py", "tools/dev/test_shares.py"],
-        )
+        tests = [f"tools/dev/{name}.py" for name in ("check_kept", "test_ci", "test_on_github", "test_shares")]
+        self.assertEqual(said.decode().split(), ["tools/ci/shares.py", "tools/ci/tests.py", *tests])
+        # tests.py names it only to refuse it from a caller, and to unset it for named targets. So no crate follows it there.
+        named = re.findall(r"define=unfiled=?(.?)", (CI / "tests.py").read_text(encoding="utf-8"))
+        self.assertEqual(named, ['"', '"'])
         for script in ("shares", "tests"):
             text = (CI / f"{script}.py").read_text(encoding="utf-8")
             self.assertEqual(text.count("unfiled(part, parts)"), {"shares": 2, "tests": 1}[script])
