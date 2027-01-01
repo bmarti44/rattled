@@ -1,7 +1,6 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""What the compiler steps of a run cost and what came out of them, to compare with the next run, and the parts of one run with
-each other. It takes nothing from anywhere.
+"""What the compiler steps of a run cost and what came out of them, to compare with the next run. It takes nothing from anywhere.
 
 tests.py writes proofs-PART.json.gz. The jobs that name their targets, including the proofs for ARM64 Linux and macOS,
 keep only timings and the names that explain them. The files of two runs answer how much of the work an edit changed.
@@ -21,10 +20,8 @@ keep only timings and the names that explain them. The files of two runs answer 
 - `left` has the files that weren't hashed, since that ends after 45 seconds, and `gone` those that a step wrote and that
   aren't there any more.
 
-If parts share proofs, shares.py compares those without a key by these hashes, so they come first. It hashes what is left itself.
-
 A merge waits for the part `first`, so that one has only the times. The part after it runs in the same folder and has all
-files. The times of the two add up, since Bazel runs a step in only one of them. No fault in `Watch` changes how a run ends.
+files. The times of the two add up, since Bazel runs a step in only one of them. No fault here changes how a run ends.
 """
 
 import gzip
@@ -39,12 +36,9 @@ import time
 from pathlib import Path
 
 EVERY, MOST_SECONDS = 2, 45
-SHARES = Path(__file__).with_name("shares.json")  # the crates whose steps have a key if parts share proofs
 FIRST = "proofs-first.json.gz"
 # Callers read contracts, so whether these stay the same decides the most. They come first.
 WANTED = ("contracts", "below", "layouts", "records", "typing", "rti", "rtc", "theorem", "linked-theorem", "verdict")
-# What the contracts, typing and theorem steps write, by the crate's path below bazel-bin.
-PROOF = re.compile(r"bazel-out/[^/]+/bin/(.+?)\.(?:contracts(?:\.(?:below|layouts|records))?|typing|theorem)")
 HEADER = re.compile(rb"rattle [0-9a-f]+ ([a-z-]+)\n(.{8})", re.DOTALL)  # and how long the versions are that follow
 
 
@@ -158,21 +152,10 @@ def files(rattle):
                     yield WANTED.index(kind), os.path.getsize(path), path
 
 
-def without_key(rattle, every=None):
-    """The files that proof steps wrote of crates that aren't in shares.json. In a run that shares nothing else compares them."""
-    groups = json.loads(SHARES.read_text(encoding="utf-8"))
-    listed = {label.removeprefix("//").replace(":", "/") for group in groups for label in group}
-    for *_, path in every or sorted(files(rattle)):
-        match = PROOF.fullmatch(os.path.relpath(path, rattle))
-        if match and match[1] not in listed:
-            yield path
-
-
 def hashes(rattle, most_seconds=MOST_SECONDS):
     """Of each file its size and two hashes, and the files for which there was no time."""
+    wanted = [path for _, _, path in sorted(files(rattle))]
     until, found = time.monotonic() + most_seconds, {}
-    every = sorted(files(rattle))
-    wanted = list(dict.fromkeys([*without_key(rattle, every), *(path for *_, path in every)]))
     with multiprocessing.Pool() as pool:  # its end also ends what still runs
         results = pool.imap_unordered(hash_file, wanted)
         try:
