@@ -249,7 +249,7 @@ class MovingMain(unittest.TestCase):
             if asked == "comments":
                 return json.dumps([[{"author_association": "OWNER", "body": body}] for body in comments])
             if asked == "check-runs":
-                more = [job for one in after if one["head_sha"] == commit for job in one["jobs"]]
+                more = [job for one in after if one["head_sha"] == commit for job in one.get("shown", one["jobs"])]
                 return paged("check_runs", [*jobs, *more], (totals or {}).get("check_runs"))
             self.assertEqual(asked, "runs")
             found = [one for one in runs if f"head_sha={one['head_sha']}" in only]
@@ -460,6 +460,34 @@ class MovingMain(unittest.TestCase):
         run[0]["by_attempt"] = [job | {"conclusion": None} for job in run[0]["jobs"]]
         said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
         self.assertIn("tests.yml isn't green on main, in run 6", said)
+
+    def test_each_job_counts_as_the_newest_attempt_has_it(self):
+        """A job that passed in attempt 1 and not in attempt 2 lets nothing in, also if the list of checks still shows attempt 1."""
+        code, _ = self.code()
+        for number, names in enumerate((["check"], ["test", merge.ALL])):
+            path, event = merge.OURS[number]
+            others = {"checks": PASSED[1 - number : 2 - number], "run_of": merge.OURS[1 - number : 2 - number]}
+
+            def said(first, last, path=path, event=event, names=names, others=others, **more):
+                """Both attempts of the run, each as the ends of its jobs. With `more` the list of checks still shows the first."""
+                how = ends(last)
+                [run] = self.after(6, code, how, event=event, attempt=2, paths=[merge.TESTS])
+                run["path"] = path
+                both = [
+                    [{"id": 60 + at, "name": name, "conclusion": end} for at, (name, end) in enumerate(zip(names, all_))]
+                    for all_ in (first, last)
+                ]
+                run |= {"jobs": both[1], "by_attempt": both[0]} | ({"shown": both[0]} if more else {})
+                return self.judge(code, comments=[INTENT, JUDGE], after=[*self.after(5, self.third), run], **others)[0]
+
+            good = ["success"] * len(names)
+            self.assertEqual(said(["failure"] * len(names), good), "")
+            for at, name in enumerate(names):
+                for how in ("failure", "cancelled", "timed_out", None, *["skipped"] * (name != "test")):
+                    last = [*good[:at], how, *good[at + 1 :]]
+                    for more in ({}, {"shown": True}):
+                        with self.subTest(name=name, how=how, **more):
+                            self.assertIn("hasn't passed", said(good, last, **more))
 
     def test_jobs_of_another_run_attempt_or_commit_let_nothing_in(self):
         """A run that failed can be started again between GitHub's answers. Its jobs look as if it had only begun then."""
