@@ -1468,6 +1468,8 @@ class Workflow(Run):
         known |= {"github.ref_type": "branch", "github.ref_name": "trial/it", "needs.compiler.outputs.sharing": "yes"}
         refuses, commit, *others = re.findall(r"\n      - name: (.*)\n", self.both)[1:]
         self.assertRegex(self.step(refuses, self.both), r"\n          echo \"error: .* Start a new run\"\n          exit 1\n")
+        # Or GitHub would skip it after a step that failed, and only that one would have said anything.
+        self.assertIn("!cancelled()", self.condition(refuses, self.both))
         for attempt in (1, 2, 10):
             known |= {"github.run_attempt": attempt, "failure()": attempt != 1}
             red, goes_on = (self.runs(name, known, self.both) for name in (refuses, commit))

@@ -534,7 +534,7 @@ class OnGithub(unittest.TestCase):
 
     def test_a_run_that_asks_both_ways_starts_only_from_a_branch_that_never_merges(self):
         """GitHub would refuse others too (../ci/both_ways.py), but then `main` would have a red run of all tests."""
-        for branch, starts in (("main", False), ("work", False), ("on-trial/both", False), ("trial/both", True)):
+        for branch, starts in (("main", False), ("trials", False), ("on-trial/both", False), ("trial/both", True)):
             for option in on_github.BOTH_WAYS:
                 git = mock.Mock(return_value=f"{branch}\n")
                 with (
