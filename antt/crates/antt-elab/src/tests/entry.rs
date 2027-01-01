@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: another test uses `path`.
+// Read the plain entry's items once for its comparisons.
 
 //! The session's entry below the parser (src/session/entry.rs), driven here by antt's own scope
 //! checker one group at a time, so that what it returns can be held against a file check of the
@@ -1041,9 +1042,10 @@ pub(super) fn replayed_through_the_builder(
             d.notes.iter().map(|n| n.1.clone()).collect::<Vec<_>>(),
         )
     };
+    let plain_lines = plain.report.decls.iter().map(line).collect::<Vec<_>>();
     assert_eq!(
         built.report.decls.iter().map(line).collect::<Vec<_>>(),
-        plain.report.decls.iter().map(line).collect::<Vec<_>>(),
+        plain_lines,
         "{}",
         path.display()
     );
@@ -1071,25 +1073,17 @@ pub(super) fn replayed_through_the_builder(
         }),
     )
     .expect("what drove once drives again");
+    let plain_items = kernel_items(&plain);
+    let plain_exports = exported(&plain);
     for (what, fin) in [("recording", &cold), ("from its records", &warm)] {
         assert_eq!(
             fin.report.decls.iter().map(line).collect::<Vec<_>>(),
-            plain.report.decls.iter().map(line).collect::<Vec<_>>(),
+            plain_lines,
             "{}, {what}",
             path.display()
         );
-        assert_eq!(
-            kernel_items(fin),
-            kernel_items(&plain),
-            "{}, {what}",
-            path.display()
-        );
-        assert_eq!(
-            exported(fin),
-            exported(&plain),
-            "{}, {what}",
-            path.display()
-        );
+        assert_eq!(kernel_items(fin), plain_items, "{}, {what}", path.display());
+        assert_eq!(exported(fin), plain_exports, "{}, {what}", path.display());
     }
     assert_eq!(
         (warm.records[0].installed, warm.records[0].made),
@@ -1115,9 +1109,9 @@ pub(super) fn replayed_through_the_builder(
         };
         let holes = granted(&[]);
         let lines = |f: &Finished| f.report.decls.iter().map(line).collect::<Vec<_>>();
-        assert_eq!(lines(&holes), lines(&plain), "{at}");
-        assert_eq!(kernel_items(&holes), kernel_items(&plain), "{at}");
-        assert_eq!(exported(&holes), exported(&plain), "{at}");
+        assert_eq!(lines(&holes), plain_lines, "{at}");
+        assert_eq!(kernel_items(&holes), plain_items, "{at}");
+        assert_eq!(exported(&holes), plain_exports, "{at}");
         let (on, off) = (decoded(&packs(&holes)[0]), decoded(&first[0]));
         assert!(sans_keys(&on) == sans_keys(&off), "{at}: other records");
         let shared = on.records().iter().any(|r| off.peek(&r.key).is_some());
@@ -1125,9 +1119,11 @@ pub(super) fn replayed_through_the_builder(
         // and from those packs: all is installed unchecked, and nothing else moves
         let theirs = packs(&holes);
         let again = granted(&slices(&theirs));
-        assert_eq!(lines(&again), lines(&plain), "{at}");
-        assert_eq!(kernel_items(&again), kernel_items(&plain), "{at}");
-        assert_eq!(exported(&again), exported(&plain), "{at}");
+        assert_eq!(lines(&again), plain_lines, "{at}");
+        // For the library also make the expected items again and check them.
+        assert_eq!(kernel_items(&plain), plain_items, "{at}");
+        assert_eq!(kernel_items(&again), plain_items, "{at}");
+        assert_eq!(exported(&again), plain_exports, "{at}");
         assert_eq!(
             (again.records[0].installed, again.records[0].made),
             (holes.records[0].made, 0),
@@ -3500,14 +3496,11 @@ pub(super) fn kernel_items(fin: &Finished) -> Vec<(String, String, String)> {
     defs.sort_by_key(|d| d.unfold_rank);
     (defs.into_iter())
         .map(|d| {
+            let id = g.lookup(&d.name).expect("held");
             (
                 d.name.to_string(),
-                g.iface_hash(g.lookup(&d.name).expect("held"))
-                    .expect("held")
-                    .to_hex(),
-                g.body_hash(g.lookup(&d.name).expect("held"))
-                    .expect("held")
-                    .to_hex(),
+                g.iface_hash(id).expect("held").to_hex(),
+                g.body_hash(id).expect("held").to_hex(),
             )
         })
         .chain((g.datas().iter().flatten()).map(|d| {

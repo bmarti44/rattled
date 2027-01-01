@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: compare the three runs in place, sorting only for draws.
 
 //! The incremental oracle's edits, made under a HOST.
 //!
@@ -198,11 +199,11 @@ fn a_share_of_the_edits(how: AtTickets, first: usize, step: usize, blind: bool) 
                 }
                 let src = if *path == edited { &after } else { &b.src };
                 // (Cold goes first, and writes the imports' checked files anew. Only the warm run is blind, so only the records are.)
-                let cold = run(path, src, &[]);
+                let mut cold = run(path, src, &[]);
                 crate::incr::NO_READ_IS_ASKED.set(blind);
-                let warm = run(path, src, &b.packs);
+                let mut warm = run(path, src, &b.packs);
                 crate::incr::NO_READ_IS_ASKED.set(false);
-                let (Some(cold), Some(warm)) = (&cold, &warm) else {
+                let (Some(cold), Some(warm)) = (&mut cold, &mut warm) else {
                     // (a text that does not parse, say, is driven by neither)
                     assert_eq!(
                         cold.is_some(),
@@ -218,15 +219,20 @@ fn a_share_of_the_edits(how: AtTickets, first: usize, step: usize, blind: bool) 
                 assert_eq!(cold.records.1, 0, "a cold run installs nothing");
                 t.installed += warm.records.1;
                 t.could += b.made;
-                let all = |r: &super::entry::AtTickets| {
-                    let (statuses, errors) = (r.statuses.clone(), r.errors.clone());
-                    let mut kernel = r.kernel.clone();
-                    if std::env::var_os("ANTT_TEST_DRAWS").is_some() {
-                        kernel.sort();
+                let draws = std::env::var_os("ANTT_TEST_DRAWS").is_some();
+                if draws {
+                    cold.kernel.sort();
+                }
+                let agrees = |other: &mut super::entry::AtTickets| {
+                    if draws {
+                        other.kernel.sort();
                     }
-                    (statuses, errors, r.said.clone(), kernel)
+                    other.statuses == cold.statuses
+                        && other.errors == cold.errors
+                        && other.said == cold.said
+                        && other.kernel == cold.kernel
                 };
-                if all(warm) != all(cold) {
+                if !agrees(warm) {
                     let said = (warm.said.iter().zip(&cold.said)).find(|(w, c)| w != c);
                     let status = (warm.statuses.iter().zip(&cold.statuses)).find(|(w, c)| w != c);
                     t.wrong.push(format!(
@@ -238,8 +244,8 @@ fn a_share_of_the_edits(how: AtTickets, first: usize, step: usize, blind: bool) 
                 // What the warm run hands on is as good as what the cold one does: a run from the warm run's packs agrees too, and makes
                 // no record anew. (A record that was installed is written out again. Were it spoiled on the way, this run would agree
                 // and the next be poisoned.)
-                let next = run(path, src, &warm.packs).expect("what drove once drives again");
-                if all(&next) != all(cold) || next.records != (0, cold.records.0) {
+                let mut next = run(path, src, &warm.packs).expect("what drove once drives again");
+                if !agrees(&mut next) || next.records != (0, cold.records.0) {
                     let said = (next.said.iter().zip(&cold.said)).find(|(n, c)| n != c);
                     t.wrong.push(format!(
                         "{} at {} in {}, as {} sees it, from what the warm run handed on: {:?} for {:?} {said:.300?}",
