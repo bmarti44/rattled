@@ -1,10 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project to use Arc::drop's narrower allowance in reset.
 
 -- The functions that take a `&mut` to an `Arc`.
 from RattleGenerated.Prelude use ThisTarget
 mod ArcUnique {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.core.specs.Lemmas.Steps.Allowances {𝓁} use by_listed
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
     calls_down, naming_latest_pointer, naming_pointer, passing_in, rewriting_latest, scalar_owned,
     starred_part, with_plain
@@ -381,7 +383,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                       (while_it_lasts lasting has_answer, heap)))))
                 (passing_in κ [ now ] [ ptr self ]) [ "self", "to drop" ] "dropped" refl lasts
                 (passed_on B t _ suits) (may_call_at B during B.witnesses.level 1)
-                (mono (on_left _ ⨾ alone) (observed_mono λ _ it. (tt, it.1, it.2, tt)))
+                (mono (on_left _ ⨾ alone) (observed_mono λ _ it.
+                  (tt, it.1, by_listed B.wanted.may it.2 refl (λ cause. cause) (λ _ effect. effect), tt)))
           _ ← obtain "dropped" itself
           have [ "dropped", "alive" ] [ "self", "spare" ] (mono (first _ ⨾ first _) itself)
           storing "self" refl itself
