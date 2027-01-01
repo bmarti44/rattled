@@ -11,11 +11,16 @@ set -euo pipefail
 export LC_ALL=C ANTT=${ANTT:-antt} here
 here=$(dirname "$(realpath "$0")")
 scratch=$(mktemp -d)
-trap 'rm -r "$scratch"' EXIT
+trap 'wait; rm -r "$scratch"' EXIT
 cd "$scratch"
 
 # The programs are the modules of one crate, whose main reads which of them to run.
 programs=("$here"/programs/*/*.rt)
+verdicts=("$here"/verdicts/*/*.rt)
+jobs=${JOBS:-8}
+((jobs >= 1 && ${#programs[@]} <= 255))
+# A separate walk supplies the expected account. Each worker records the case only after comparing it.
+find "$here/programs" "$here/verdicts" -mindepth 2 -maxdepth 2 -name '*.rt' -print0 | sort -z > expected
 mkdir cases
 {
   for i in "${!programs[@]}"; do
@@ -76,6 +81,29 @@ assembly() {
 }
 export -f assembly
 
+# compare CASE: prints a line unless the standard input is what the case expects, but for spaces.
+compare() {
+  local found expected
+  found=$(cat) expected=$(sed -n 's|^//= ||p' "$1")
+  [ "${found//[[:space:]]}" = "${expected//[[:space:]]}" ] || echo "${1#"$here"/} gave $found, expected $expected"
+}
+
+# A verdict reads the named crates and indexes, never the MIR or code. Use a snapshot at the first
+# refusal. With a different step limit these workers need their own AnTT cache even for shared imports.
+# The first judgment warms this cache. Divide the rest by index, with one account per worker.
+judgments() {
+  local part=$1 last=$2 i file began=$SECONDS
+  export ANTT_CACHE_DIR=$PWD/judges/cache
+  for ((i = part; i < last; i += jobs)); do
+    file=${verdicts[i]}
+    "$ANTT" nf --step-limit 10000000000 --memory-limit 256GiB "judges/src/Case$i.antt" value 2> /dev/null |
+      tr -d '"' | compare "$file" || echo "${file#"$here"/}: antt ended with an error"
+    printf '%s\0' "$file" >> "ran.$part"
+  done
+  echo "judgments worker $part took $((SECONDS - began)) s" >&2
+}
+
+echo "== Reference front end"
 # Stage 0 can't lower an impl of skipped_impl.rt, and its caller `through` would trap. So it has to stop without a list for
 # either, and go on with both.
 for i in "${!programs[@]}"; do
@@ -87,6 +115,28 @@ sed -n "s/^error: SKIPPED doesn't list $refused::_: /$refused::_: /p" refusal > 
 [ "$(wc -l < own)" = 1 ] || { echo "error: stage 0 doesn't name the impl that it skips" >&2; exit 1; }
 cat "$here/../../bootstrap/skipped" own > allowed
 echo "$refused::through" > overflows
+mkdir -p judges/src
+cp work/antt-project.json judges/
+cp work/src/{Every,Crate_*,Indexes_*}.antt judges/src/
+for file in work/src/{Every,Crate_*,Indexes_*}.antt; do
+  name=${file##*/}
+  echo "pub mod ${name%.antt}"
+done > judges/src/Lib.antt
+for i in "${!verdicts[@]}"; do
+  {
+    cat "$here/Verdict.antt.in"
+    echo "value = verdict [ $(od -An -v -tu1 "${verdicts[i]}" | xargs printf '%s, ')]"
+  } > "judges/src/Case$i.antt"
+  echo "pub mod Case$i"
+done >> judges/src/Lib.antt
+
+# Reserve one slot for the first judgment while assembly starts. With a single slot stay sequential.
+echo "== Reference assembly"
+if ((jobs > 1)); then
+  judgments 0 "${#verdicts[@]}" > failures.0 &
+  warming=$!
+  export JOBS=$((jobs - 1))
+fi
 mkdir first
 if TIME=assembly ASSEMBLY_ATTEMPT=first SKIPPED=allowed UNCOMPILED='' stage_0 2>&1 | tee refusal >&2; then
   echo "error: stage 0 leaves functions uncompiled that no list has" >&2
@@ -96,51 +146,43 @@ grep -qxF "error: UNCOMPILED doesn't list $refused::through" refusal ||
   { echo "error: stage 0 doesn't name the function that it leaves uncompiled" >&2; exit 1; }
 assembly_inputs > first/inputs
 cp work/{Survey_*_??,Piece[0-9]*,made} first/
+echo "== Reference with both lists"
 TIME=assembly ASSEMBLY_ATTEMPT=second SKIPPED=allowed UNCOMPILED=overflows stage_0
 assembly_inputs > inputs
 cmp first/inputs inputs
 cmp first/made program
 cmp work/Piece0 first/Piece0
 cmp work/Survey_1000_aa first/Survey_1000_aa
+for file in work/src/{Every,Crate_*,Indexes_*}.antt; do cmp "$file" "judges/src/${file##*/}"; done
 
-# compare CASE: prints a line unless the standard input is what the case expects, but for spaces.
-compare() {
-  local found expected
-  found=$(cat) expected=$(sed -n 's|^//= ||p' "$1")
-  [ "${found//[[:space:]]}" = "${expected//[[:space:]]}" ] || echo "${1#"$here"/} gave $found, expected $expected"
-}
-
+echo "== Reference programs"
 for i in "${!programs[@]}"; do
   printf '%b' "\\x$(printf %02x "$i")" > input
   # shellcheck disable=SC2086 # RUN_UNDER can include arguments
   { status=0; timeout 60 $RUN_UNDER "$PWD/program" < input || status=$?; echo "returns $status"; } |
     compare "${programs[i]}"
+  printf '%s\0' "${programs[i]}" >> ran.programs
 done > failures
 
 # Stage 0 skips what it refuses, so a case could pass without the item that it is about.
 { grep ' cases::' work/skipped || :; } | { grep -vF -e '::unused: ' -f own || :; } >> failures
 cmp -s overflows work/uncompiled || echo "stage 0 left other functions uncompiled than skipped_impl.rt's: work/uncompiled" >> failures
 
-# judge CASE: takes it through the checks that stage 0 skips too.
-judge() {
-  local name
-  name=Case$(md5sum <<< "$1" | cut -c -16)
-  {
-    cat "$here/Verdict.antt.in"
-    echo "value = verdict [ $(od -An -v -tu1 "$1" | xargs printf '%s, ')]"
-  } > "work/src/$name.antt"
-  echo "pub mod $name" >> work/src/Lib.antt
-  "$ANTT" nf --step-limit 10000000000 --memory-limit 256GiB "work/src/$name.antt" value 2> /dev/null | tr -d '"' | compare "$1" ||
-    echo "${1#"$here"/}: antt ended with an error"
-}
-export -f compare judge
-
-verdicts=("$here"/verdicts/*/*.rt)
-# The first goes alone, so that the others find what they share in antt's cache.
-judge "${verdicts[0]}" >> failures
-# shellcheck disable=SC2016
-printf '%s\n' "${verdicts[@]:1}" | xargs -P "${JOBS:-8}" -I {} bash -uo pipefail -c 'judge "$0"' {} >> failures
-
+echo "== Reference judgments"
+if ((jobs == 1)); then
+  judgments 0 "${#verdicts[@]}" > failures.0
+else
+  wait "$warming"
+fi
+workers=()
+for ((part = 1; part < jobs && part < ${#verdicts[@]}; part++)); do
+  judgments "$part" "${#verdicts[@]}" > "failures.$part" &
+  workers+=("$!")
+done
+for worker in "${workers[@]}"; do wait "$worker"; done
+sort -z ran.* > actual
+cmp expected actual
+cat failures.* >> failures
 cat failures
 echo "$(wc -l < failures) of $((${#programs[@]} + ${#verdicts[@]})) cases fail"
 [ ! -s failures ]
