@@ -430,9 +430,25 @@ class Runs:
 # ---------------------------------------------------------------- judge
 
 
+# What antt ends with for each verdict of its report: exit_number in crates/antt-cli/src/lib.rs.
+EXITS = {
+    "accepted": 0,
+    "accepted:with-axioms": 0,
+    "accepted:with-holes": 0,
+    "rejected:user": 1,
+    "no-module": 2,
+    "rejected:elaborator-bug": 3,
+    "out-of-memory": 3,
+    "out-of-stack": 3,
+    "memory-limit": 3,
+    "step-limit": 3,
+    "body-not-handed": 3,
+}
+
+
 def fits_its_verdict(status, verdict):
     """Whether antt ended by itself, and as it does with this verdict."""
-    return status in (0, 1, 2, 3) and (status == 0) == verdict.startswith("accepted")
+    return EXITS.get(verdict) == status
 
 
 def credit(declarations, text, said):
