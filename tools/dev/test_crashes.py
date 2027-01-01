@@ -98,6 +98,23 @@ class CrashesTest(unittest.TestCase):
         self.assertIn(f"{own.name}: can't be read", said)
         self.assertEqual([it.name for it in self.kept.iterdir()], [own.name])
 
+    def test_each_form_of_name_is_the_compilers(self):
+        # A Mac gives these to several reports of one second.
+        names = [f"rattle-2026-12-31-{it}.ips" for it in ("100100", "100100.000", "100100.0002", "100100.00010", "1001004")]
+        for name in names:
+            self.add(name, report("/Users/runner/*/rattle"))
+        self.assertEqual(self.said(self.kept).count(", the compiler itself"), 5)
+        self.assertEqual(sorted(it.name for it in self.kept.iterdir()), sorted(names))
+
+    def test_a_report_that_is_no_object_does_not_hide_the_next(self):
+        for second, body in enumerate(("null", "[]", "3", '"procPath threads"')):
+            self.add(f"rattle-2026-12-31-10010{second}.ips", '{"app_name": "rattle"}\n' + body)
+        own = self.add("rattle-2026-12-31-100200.ips", report("/Users/runner/*/rattle"))
+        said = self.said(self.kept)
+        self.assertEqual(said.count("can't be read"), 4)
+        self.assertIn(f"== {own.name}, the compiler itself\n", said)
+        self.assertEqual(len(list(self.kept.iterdir())), 5)
+
     def test_a_report_that_cannot_be_copied_is_still_read(self):
         self.add("rattle-2026-12-31-100100.ips", report("/Users/runner/*/rattle"))
         with mock.patch.object(crashes.shutil, "copy", side_effect=OSError(28, "No space left on device")):
@@ -119,8 +136,11 @@ class CrashesTest(unittest.TestCase):
         own = self.add("rattle-2026-12-30-1537144.ips", report("/Users/runner/*/rattle"))
         for name in ("rattle-helper-2026-12-30-1537144", "rattle-1537144", "chosen_reserve-2026-12-30-1537144"):
             self.add(f"{name}.ips", report(f"/Users/runner/*/{name.partition('-2')[0]}"))
+        # These programs have names that begin like the name of a report.
+        for program in ("rattle-2026-12-30-1537144-helper", "rattle-2026-12-30-153714.0004"):
+            self.add(f"{program}-2026-12-30-153715.ips", report(f"/Users/runner/*/{program}"))
         said = self.said(self.kept)
-        self.assertTrue(said.startswith(f"4 reports of crashes in this job\n== {own.name}, the compiler itself\n"), said[:200])
+        self.assertTrue(said.startswith(f"6 reports of crashes in this job\n== {own.name}, the compiler itself\n"), said[:200])
         self.assertEqual(said.count(", the compiler itself"), 1)
         self.assertEqual([it.name for it in self.kept.iterdir()], [own.name])
 

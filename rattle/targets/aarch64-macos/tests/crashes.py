@@ -20,8 +20,9 @@ from pathlib import Path
 
 FOLDERS = (Path.home() / "Library/Logs/DiagnosticReports", Path("/Library/Logs/DiagnosticReports"))
 OURS = ("/Users/", "/private/", "/var/")
-# macOS names a report after the program and the time, and may put the number of the report in that second right behind it.
-COMPILER = re.compile(r"rattle-\d{4}-\d\d-\d\d-\d{6,}\b")
+# macOS names a report after the program and the time, and may put the number of the report in that second behind it, also with
+# a dot and zeros in between.
+COMPILER = re.compile(r"rattle-\d{4}-\d\d-\d\d-\d{6,}(\.\d+)?\.ips")
 SAID = ("procPath", "parentProc", "captureTime", "exception", "termination", "asi", "vmSummary")
 AT_MOST = 12
 FRAMES = 30
@@ -44,9 +45,11 @@ def reports(folder=None):
         try:
             if path.stat().st_mtime < began:
                 continue
-            if folder and COMPILER.match(path.name):
+            if folder and COMPILER.fullmatch(path.name):
                 keep(path, folder)
             said = json.loads(path.read_text(encoding="utf-8", errors="replace").partition("\n")[2])
+            if not isinstance(said, dict):
+                raise ValueError("it is no object")
         except (OSError, ValueError) as error:
             print(f"{path.name}: can't be read: {error}")
             continue
@@ -87,7 +90,7 @@ def main(folder=None):
     print(f"{len(found)} reports of crashes in this job")
     others = []
     for name, said in found:
-        if COMPILER.match(name):
+        if COMPILER.fullmatch(name):
             show_all(name, said)
         else:
             others.append((name, said))
