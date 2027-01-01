@@ -79,10 +79,21 @@ def runs_of(commit):
     return [one for page in pages(f"repos/{REPOSITORY}/actions/runs", f"&head_sha={commit}") for one in page["workflow_runs"]]
 
 
+def is_green(one, jobs):
+    """Whether a run of TESTS has passed its commit. It has ended and is green, and so is its last job, the only one of its name."""
+    last = [job["conclusion"] for job in jobs if job["name"] == ALL]
+    return (one["path"], one["status"], one["conclusion"], last) == (TESTS, "completed", "success", ["success"])
+
+
 def passed(commit):
-    """The names of the jobs that a commit has passed in our own workflows."""
-    ours = [one for one in runs_of(commit) if (one["path"], one["event"]) in OURS]
-    return {job["name"] for one in ours for job in jobs_of(one) if job["conclusion"] == "success"}
+    """The names of the jobs that a commit has passed in our own workflows. ALL is one of them only if its run is_green."""
+    names = set()
+    for one in runs_of(commit):
+        if (one["path"], one["event"]) in OURS:
+            jobs = jobs_of(one)
+            names |= {job["name"] for job in jobs if job["conclusion"] == "success"} - {ALL}
+            names |= {ALL} if is_green(one, jobs) else set()
+    return names
 
 
 def last_ended(workflow, main):
@@ -98,9 +109,13 @@ def last_ended(workflow, main):
                     continue
                 how = one["conclusion"]
                 if workflow == TESTS:
-                    jobs = {job["name"]: job["conclusion"] for job in jobs_of(one)}
+                    listed = jobs_of(one)
+                    jobs = {job["name"]: job["conclusion"] for job in listed}
+                    last = [job["conclusion"] for job in listed if job["name"] == ALL]
                     if how != "cancelled":
                         how = jobs.get(ALL)  # A run of a few tests is green too, but it skips this job.
+                    if last[1:] or (how == "success" and not is_green(one, listed)):
+                        how = "failure"
                     if jobs.get(EARLY) == "success" and {*jobs.values()} - {None, "success", "skipped"}:
                         how = "failure"  # Its commit went in, and the rest was red or cancelled, or is already red.
                 if how != "skipped" and (one["run_attempt"] > 1 or how not in (None, "cancelled")):

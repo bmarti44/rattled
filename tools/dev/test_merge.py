@@ -22,6 +22,12 @@ JUDGE = "Judge: yes, Astra, it only adds a rule"
 PASSED = [("check", "success"), ("all tests", "success")]
 
 
+def ends(conclusions):
+    """How GitHub says that a run ended whose jobs ended so, or None while one goes on."""
+    found = {*conclusions} - {"skipped"}
+    return None if None in found else next(iter(found - {"success"}), "success")
+
+
 def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(INTENT,), checks=PASSED, waiting=()):
     jobs = {name for name, how in checks if how == "success"}
     return " ".join(refusals(contains_main, files, taken_back, comments, jobs, waiting, checks))
@@ -215,7 +221,9 @@ class MovingMain(unittest.TestCase):
         has runs of earlier commits, or of this one, each with its jobs if they matter."""
         run, said = merge.run, io.StringIO()
         jobs = [{"id": number, "name": name, "conclusion": how} for number, (name, how) in enumerate(checks)]
-        own = [{"id": 7, "path": path, "event": event, "head_sha": commit, "jobs": jobs} for path, event in run_of]
+        ended = {"status": "completed", "conclusion": ends(how for _, how in checks)}
+        ended |= {"head_sha": commit, "jobs": jobs}
+        own = [{"id": 70 + number, "path": path, "event": event, **ended} for number, (path, event) in enumerate(run_of)]
         runs = [*own, *after]
 
         def without_github(*command):
@@ -281,6 +289,7 @@ class MovingMain(unittest.TestCase):
         """One run of each of these workflows, all with the same number. The one of all tests ends as its last job does."""
         now = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
         one = {"head_sha": commit, "conclusion": how, "event": event, "run_attempt": attempt, "created_at": now}
+        one["status"] = "completed" if how else "in_progress"
         one.update(head_branch="main", head_repository={"full_name": merge.REPOSITORY})
         jobs = [(merge.ALL, how)] if jobs is None else jobs
         jobs = [{"id": number * 10 + at, "name": name, "conclusion": ends} for at, (name, ends) in enumerate(jobs)]
@@ -351,6 +360,23 @@ class MovingMain(unittest.TestCase):
         said = self.judge(code, comments=[INTENT, JUDGE], after=[*native, *again, *green])[0]
         self.assertIn("tests.yml isn't green on main, in run 6", said, "a red one that was started again and cancelled")
 
+    def test_a_run_of_main_is_green_only_if_its_one_last_job_is_too(self):
+        code, _ = self.code()
+        older = [*self.after(5, self.third, paths=merge.NATIVE), *self.after(4, self.first, paths=[merge.TESTS])]
+        whole, none = (merge.ALL, "success"), (merge.ALL, "skipped")
+        for how, jobs, green in (
+            ("success", [whole], True),
+            ("failure", [whole], False),
+            (None, [whole], False),
+            ("success", [whole, whole], False),
+            ("success", [whole, none], False),
+            ("success", [none, whole], False),
+            ("cancelled", [whole, whole], False),
+        ):
+            run = self.after(6, self.third, how, paths=[merge.TESTS], jobs=jobs)
+            said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
+            self.assertEqual("tests.yml isn't green on main, in run 6" not in said, green, (how, jobs))
+
     def test_no_code_goes_in_a_day_after_the_last_green_run(self):
         judged = {"comments": [INTENT, JUDGE]}
         for file in ("antt/x.rs", merge.NATIVE[0]):
@@ -382,9 +408,9 @@ class MovingMain(unittest.TestCase):
         code, _ = self.code()
         green, check = self.after(5, self.third), {"run_of": merge.OURS[:1], "checks": PASSED[:1]}
 
-        def said(*jobs, path=merge.TESTS, event="workflow_dispatch", attempt=1):
-            own = self.after(9, code, None, event, attempt, paths=[merge.TESTS], jobs=jobs)
-            own[0]["path"] = path
+        def said(*jobs, path=merge.TESTS, event="workflow_dispatch", attempt=1, **more):
+            own = self.after(9, code, ends(how for _, how in jobs), event, attempt, paths=[merge.TESTS], jobs=jobs)
+            own[0].update(path=path, **more)
             return self.judge(code, comments=[INTENT, JUDGE], after=[*green, *own], **check)[0]
 
         refused, test, whole = f"it hasn't passed '{merge.ALL}'", ("test", "success"), (merge.ALL, "success")
@@ -400,6 +426,12 @@ class MovingMain(unittest.TestCase):
                     self.assertIn(f"test says {how or 'nothing yet'}", said(*early, ("test", how), whole, attempt=attempt))
             self.assertIn(refused, said(*early, test, whole, path=".github/workflows/other.yml"))
             self.assertIn(refused, said(*early, test, whole, event="push"))
+            # Nor does a green last job, if the run as a whole isn't, or if it has another job of this name.
+            for how in (None, "failure", "cancelled", "timed_out", "skipped"):
+                self.assertIn(refused, said(*early, test, whole, conclusion=how))
+            self.assertIn(refused, said(*early, test, whole, status="in_progress"))
+            for twice in ((whole, whole), (whole, (merge.ALL, "skipped")), ((merge.ALL, "skipped"), whole)):
+                self.assertIn(refused, said(*early, test, *twice))
 
     def test_the_rest_of_the_run_that_let_a_commit_in_counts(self):
         code, _ = self.code()
