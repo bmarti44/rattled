@@ -507,23 +507,24 @@ if [ -z "$proved" ]; then
   [ -z "$watch" ] || exec "${builds[@]}" --watch ${memory[@]+"${memory[@]}"} --output "$output" > >(answers)
   "${builds[@]}" --output "$work/$name"
 else
-  # sources PATH...: the .antt files at and below these, but no hidden ones, such as an editor's. It follows links to folders, as
-  # Bazel does. It also names each link that leads nowhere, and then the compiler can't read that one.
+  # sources PATH...: lists the .antt files at and below these, but no hidden ones, such as an editor's. It follows links to
+  # folders, as Bazel does. If a link leads nowhere, the run ends: the compiler passes over some names, such as ForTests.antt.
   sources() {
     local it
     for it in "$@"; do
       ! is_there "$it" || find -L "$it" -name '.?*' -prune -o \( -name '*.antt' ! -type d -o -type l \) -print0 | LC_ALL=C sort -z
-    done
+    done > "$work/.sources"
+    while IFS= read -rd '' it; do is_there "$it" || true; done < "$work/.sources"
   }
 
   # The Bazel rules give the steps the same names (antt_name in bazel/proofs.bzl). If a list can't be made, nothing is proved.
   files=()
   if [ -d "$program" ]; then
-    sources "$program/specs" > "$work/.sources"
+    sources "$program/specs"
     while IFS= read -rd '' file; do files+=(--spec "${file#"$program/specs/"}=$file"); done < "$work/.sources"
-    sources "$program/lemmas" "$program/proofs/Impls.antt" "$program/proofs/Impls" > "$work/.sources"
+    sources "$program/lemmas" "$program/proofs/Impls.antt" "$program/proofs/Impls"
     while IFS= read -rd '' file; do files+=(--spec "../${file#"$program/"}=$file"); done < "$work/.sources"
-    sources "$program/proofs" > "$work/.sources"
+    sources "$program/proofs"
     while IFS= read -rd '' file; do files+=(--antt "${file#"$program/proofs/"}=$file"); done < "$work/.sources"
   fi
 
