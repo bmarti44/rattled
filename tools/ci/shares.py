@@ -6,22 +6,25 @@
     shares.py prove PART PARTS     proves this part's share, before any test runs on the machine
     shares.py give PART PARTS      packs those steps for the other parts
     shares.py take PART PARTS      waits for what this part's tests need from the others, if that is quicker than making it
-    shares.py report PART TESTED   writes steps-PART.json, with the hash of each step that the part made or took
+    shares.py report PART TESTED   writes steps-PART.json, with the hashes of what the part made or took
     shares.py compare FOLDER       in the last job, compares the reports of all parts
 
 Two different parts prove each crate in shares.json from scratch, and the others may take either copy. The last job is red
 unless both copies and all that was taken have equal bytes. shares.json has the crates that at least two parts need and whose
 theorem took 10 processor seconds or more. They are in groups that rest on much the same contracts, since a part first checks
-those of every crate below its share. What isn't in the file, each part makes itself, without checked.sh, so nothing compares
-those steps. checked.sh finds a step only under its
-key, which covers the compiler, the command, the environment and every input. A part never takes a step of its own share, and
-is red if it can't make one.
+those of every crate below its share. checked.sh finds a step only under its key, which covers the compiler, the command, the
+environment and every input. A part never takes a step of its own share, and is red if it can't make one.
+
+What isn't in the file, each part makes itself, without checked.sh and so without a key, which would take reading every input
+once more. Most of it several parts make. All parts have the same commit, compiler and options, so a file has to be the same in
+each of them. The last job is red if the same file of a proof step differs between two parts.
 
 Only a branch other than main does this, on GitHub's own machines, and only in the first attempt are steps handed over. A part
 that runs again proves its share and reports again, but makes all else itself. main, tags, releases and trials never share.
 A step that is missing, late or damaged is made by the part that needs it, so that only costs time.
 """
 
+import gzip
 import hashlib
 import json
 import os
@@ -38,6 +41,7 @@ from pathlib import Path
 
 import earlier
 import kept_proofs
+import proof_costs
 import shared_library as library
 import target_proofs
 import tests
@@ -64,6 +68,7 @@ USUAL, MOST_WAIT = 20 * 60, 30 * 60
 MOST_BYTES = 8_000_000_000  # of one part's steps
 STEP = re.compile(r"((?:[\w+-][\w.+-]*/)+[\w+-][\w.+-]*)\.(contracts|typing|theorem)")
 HASH = re.compile("[0-9a-f]{64}")
+WRONG = (*kept_proofs.WRONG, TypeError, AttributeError, EOFError)
 
 
 def table():
@@ -396,10 +401,34 @@ def lacking(name, made, taken):
 
 def report(part, tested):
     data, _ = looked_at(int(part), tested)
+    data["others"] = {}
+    try:
+        others(part, data["others"])
+    except WRONG as why:
+        data["errors"].append(f"not every file of the crates without a key has a hash. {why!r}")
+        data["whole"] = False
     Path(f"steps-{part}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
-    earlier.tell(f"Of the crates in {TABLE.name}, part {part} made {len(data['made'])} steps and took {len(data['taken'])}.")
+    earlier.tell(
+        f"Of the crates in {TABLE.name}, part {part} made {len(data['made'])} steps and took {len(data['taken'])}. "
+        f"Of the others it has {len(data['others'])} files to compare."
+    )
     if errors := data["errors"]:
         raise ValueError(f"part {part}: {errors[0]}")
+
+
+def others(part, found):
+    """Adds to `found` one hash for each file of a proof step whose crate isn't in the table. tests.py has read most of them,
+    and hashed all but the compiler's name at the start, which the parts get from one job. Bazel moves a file to its place only
+    when its step has ended, so one that was stopped leaves no half of a file here."""
+    try:
+        known = json.loads(gzip.decompress(Path(f"proofs-{part}.json.gz").read_bytes()))["outputs"]
+    except WRONG as why:
+        earlier.tell(f"Hashing the files of the crates without a key again. {why!r}")
+        known = {}
+    for path in proof_costs.without_key(RATTLE):
+        name = os.path.relpath(path, RATTLE)
+        its = known.get(name) or proof_costs.hash_file(path)[1:]
+        found[name] = hashlib.sha256(json.dumps(list(its)).encode()).hexdigest()
 
 
 def looked_at(name, tested):
@@ -493,9 +522,30 @@ def reported(folder, prefix):
     return makers, taken, reports, errors
 
 
+def unlike(reports):
+    """Compares what several parts made without a key. Gives the files that two parts or more have, and what is wrong."""
+    first, twice, errors = {}, set(), []
+    for part, data in reports.items():
+        its = data.get("others")
+        if not isinstance(its, dict) or not all(
+            proof_costs.PROOF.fullmatch(path) and isinstance(digest, str) and HASH.fullmatch(digest) for path, digest in its.items()
+        ):
+            errors.append(f"part {part} has no whole list of the files without a key")
+            continue
+        for path, digest in its.items():
+            other, known = first.setdefault(path, (part, digest))
+            if known != digest:
+                disagree(f"parts {other} and {part} made different files for {path}")
+            if other != part:
+                twice.add(path)
+    return twice, errors
+
+
 def compare(folder):
     """Look at every report before saying that one is missing, since only a difference leaves the notice."""
     makers, taken, reports, errors = reported(folder, "steps")
+    twice, unread = unlike(reports)
+    errors += unread
     known = {f"{steps_of(label)}.{kind}" for label in costs() for kind in KINDS}
     errors += [f"part {part} took {step}, whose crate isn't in {TABLE.name}" for step, _, _, part in taken if step not in known]
     for step, key, digest, part in taken:
@@ -509,6 +559,9 @@ def compare(folder):
     count = int(results.stem.rpartition("-")[2])
     if set(reports) != set(range(1, count + 1)):
         raise ValueError(f"reports of parts {sorted(reports)}, not of 1 to {count}")
+    if not twice:  # several parts always make the logic's and the library's small crates
+        raise ValueError(f"no two parts have a file in common of the crates that aren't in {TABLE.name}, so nothing compared those")
+    earlier.tell(f"{len(twice)} files of proof steps without a key were made by two parts or more, with equal bytes.")
     if not taken:
         # As it should be if every part ran again. Otherwise the parts have proved their shares for nothing.
         print("::warning::No part of this run took a proof from another, so sharing only cost time")
