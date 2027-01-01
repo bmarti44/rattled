@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to look up owners by id without sorting them.
 
 //! Refuses an id that two items have, since the logic knows an item only by its id.
 //!
@@ -10,7 +11,7 @@ use crate::{Contracts, Error, Theorem};
 use base::{ItemId, Name};
 use codegen::Unit;
 use resolve::Definitions;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap};
 
 /// Compares the crate's items and MIR, its dependencies' interfaces and these contracts. A linked item
 /// counts as the declaring crate's.
@@ -22,8 +23,9 @@ pub fn check_crate(
 ) -> Result<(), Vec<Error>> {
     check_distinct(definitions.krate(), mir.ids())?;
 
-    let mut owners = Owners::new();
-    for item in definitions.items().all() {
+    let items = definitions.items().all();
+    let mut owners = Owners::new(items.len());
+    for item in items {
         owners.add(item.krate(), item.id())?;
 
         // Its value is looked for by this id, even if no static holds it.
@@ -86,14 +88,14 @@ fn check_distinct(krate: &str, ids: Vec<ItemId>) -> Result<(), Vec<Error>> {
 
 #[derive(Drop)]
 struct Owners<'a> {
-    crates: BTreeMap<ItemId, &'a str>,
+    crates: HashMap<ItemId, &'a str>,
 }
 
 impl<'a> Owners<'a> {
     #[never_panics]
-    fn new() -> Self {
+    fn new(count: usize) -> Self {
         Owners {
-            crates: BTreeMap::new(),
+            crates: HashMap::with_capacity(count),
         }
     }
 
