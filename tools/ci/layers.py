@@ -26,6 +26,27 @@ import tests
 
 FOLDER = "build/early-steps"
 LIMIT = kept_proofs.MOST_BYTES
+# Part 4 already made these contracts on its way to its theorems. In 53146121848 each had
+# at least eight early makers and the same key in every part. Keep the compiler's job short.
+COMMON = (
+    "//compiler/types:types",
+    "//compiler/syntax:syntax",
+    "//compiler/body:body",
+    "//compiler/mir:mir",
+    "//compiler/encoding:encoding",
+    "//compiler/base:base",
+    "//compiler/base/walk:walk",
+    "//compiler/pool/parallel:parallel",
+    "//compiler/pool:pool",
+)
+
+
+def common(part=None):
+    """Only other crates of the ordinary 17-part plan. Their own pairs always start from scratch."""
+    labels = shares.costs().keys() & set(COMMON)
+    if part is not None:
+        labels -= set(shares.mine(part, 17))
+    return {f"{shares.steps_of(label)}.contracts" for label in labels}
 
 
 def name():
@@ -74,9 +95,23 @@ def make():
     pack()
 
 
-def pack():
-    given = shares.pack("The maker of the early steps", shares.LAYERS, FOLDER)
-    if given.keys() != shares.LAYERS:
+def from_part():
+    """Part 4 can give more from the same build. Leave room for the ZIP directory and manifest."""
+    wanted = shares.LAYERS | common()
+    size = sum(
+        (shares.RATTLE / it.configuration / f"{it.step}.record" / f"{it.key}.tar").stat().st_size
+        for it in shares.own_steps()
+        if it.what == "made" and it.key and it.step in wanted
+    )
+    pack(include_common=size <= kept_proofs.MOST_PACKED)
+
+
+def pack(*, include_common=False):
+    # Only part 4 supplies more. No additional builds or downloads, and the final comparison
+    # of the compiler job's list still requires exactly the original eight steps.
+    extra = common() if include_common else set()
+    given = shares.pack("The maker of the early steps", shares.LAYERS | extra, FOLDER)
+    if shares.LAYERS - given.keys():
         raise ValueError("missing early steps")
     library.output("fresh", json.dumps(given, separators=(",", ":")))
     library.output("name", name())
@@ -90,6 +125,7 @@ def take(part, source):
         path, folder = Path(temp, "early.zip"), Path(temp, "steps")
         try:
             item = json.loads(source)
+            wanted = shares.LAYERS
             if type(item) is int:
                 artifact = json.loads(earlier.get(f"artifacts/{item}"))
                 if not (
@@ -100,8 +136,10 @@ def take(part, source):
                 ):
                     raise ValueError("unexpected archive for this compiler and run")
                 item = artifact
+            else:
+                wanted = shares.LAYERS | common(part)
             target_proofs.download(item, path, seconds=60)
-            count = shares.unpack(path, shares.LAYERS, set(), folder)
+            count = shares.unpack(path, wanted, set(), folder)
         except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:
             earlier.tell(f"Making the early steps here. {why}")
             return
@@ -111,4 +149,4 @@ def take(part, source):
 
 
 if __name__ == "__main__":
-    {"make": make, "pack": pack, "find": find, "take": take}[sys.argv[1]](*sys.argv[2:])
+    {"make": make, "pack": from_part, "find": find, "take": take}[sys.argv[1]](*sys.argv[2:])

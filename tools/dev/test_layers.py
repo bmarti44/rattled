@@ -59,6 +59,15 @@ class Layers(unittest.TestCase):
         for step in steps:
             leave(self.root, "made", step, KEY)
 
+    def archive(self):
+        made = self.root / layers.FOLDER
+        archive = Path("early.zip")
+        with zipfile.ZipFile(archive, "w") as bundle:
+            for file in made.rglob("*"):
+                if file.is_file():
+                    bundle.write(file, file.relative_to(made))
+        return archive
+
     def test_only_contracts_in_the_same_mode_and_no_failed_step(self):
         self.made()
         with mock.patch.object(subprocess, "run") as build, mock.patch.dict(os.environ, PROOF_TIMES="on"):
@@ -84,6 +93,41 @@ class Layers(unittest.TestCase):
                 layers.make()
             with self.assertRaises(ValueError):
                 layers.pack()
+
+    def test_part_four_can_also_send_the_low_contracts_except_to_their_own_pairs(self):
+        low = layers.common()
+        self.assertEqual(len(low), len(layers.COMMON))
+        self.assertFalse(low & shares.LAYERS)
+        self.made([*STEPS, *low, "compiler/types/types.typing"])
+        layers.from_part()
+        self.assertEqual(set(json.loads(self.outputs()["fresh"])), low | shares.LAYERS)
+        archive = self.archive()
+        with mock.patch.object(layers.target_proofs, "download", side_effect=lambda _, path, **kw: shutil.copyfile(archive, path)):
+            parts = shares.plan(shares.table(), 17)
+            for part, labels in parts.items():
+                layers.take(str(part), json.dumps(self.item))
+                got = {p.parent.relative_to(self.taken).as_posix() for p in self.taken.rglob("*.tar")}
+                own = {shares.steps_of(label) + ".contracts" for label in labels}
+                skip = part in shares.ALONE or part in shares.EARLY
+                self.assertEqual(got, set() if skip else (shares.LAYERS | low) - own)
+                if not skip:
+                    shutil.rmtree(self.taken)
+        # Part 4 can send only what fits in the original budget.
+        shutil.rmtree(self.root / layers.FOLDER)
+        with mock.patch.object(layers.kept_proofs, "MOST_PACKED", 1):
+            layers.from_part()
+        self.assertEqual(set(json.loads(self.outputs()["fresh"])), shares.LAYERS)
+
+    def test_a_later_share_can_add_another_key_for_an_unused_contract(self):
+        step = "compiler/types/types.contracts"
+        self.made([*STEPS, step])
+        layers.from_part()
+        archive = self.archive()
+        path = Path(step, KEY + ".tar")
+        folder = Path("later")
+        self.assertEqual(shares.unpack(archive, {step}, set(), folder, {path}), 0)
+        self.assertEqual(shares.unpack(archive, {step}, set(), folder, {Path(step, sha(b"other") + ".tar")}), 1)
+        self.assertEqual((folder / path).read_bytes(), b"proof")
 
     def test_only_a_recent_complete_supplier_under_this_compiler_key(self):
         old = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
@@ -128,11 +172,7 @@ class Layers(unittest.TestCase):
         layers.pack()
         made = self.root / layers.FOLDER
         (made / LOGIC / f"{KEY}.tar").write_bytes(b"wrong")
-        archive = Path("early.zip")
-        with zipfile.ZipFile(archive, "w") as bundle:
-            for file in made.rglob("*"):
-                if file.is_file():
-                    bundle.write(file, file.relative_to(made))
+        archive = self.archive()
         with (
             mock.patch.object(layers.earlier, "get", return_value=json.dumps(self.item)),
             mock.patch.object(layers.target_proofs, "download", side_effect=lambda _, path, **kw: shutil.copyfile(archive, path)),

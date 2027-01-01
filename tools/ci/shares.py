@@ -247,7 +247,7 @@ def listed(text):
     return given
 
 
-def unpack(path, wanted, there, folder):
+def unpack(path, wanted, there, folder, present=()):
     """Put the wanted steps of one part into the folder. A damaged one is left out, and then made here."""
     placed = 0
     with zipfile.ZipFile(path) as archive:
@@ -258,7 +258,7 @@ def unpack(path, wanted, there, folder):
             raise ValueError("the archive's files aren't those that its list names")
         for step, (key, digest, size) in given.items():
             target = folder / step / f"{key}.tar"
-            if step not in wanted or step in there or target.exists():
+            if step not in wanted or step in there or target.exists() or target.relative_to(folder) in present:
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             total, new = hashlib.sha256(), target.with_suffix(".new")
@@ -392,6 +392,9 @@ def arrived(folder, label):
 
 def collect(labels, makers, folder, until):
     run, there = int(os.environ["GITHUB_RUN_ID"]), {it.step for it in own_steps()}
+    # A contract offered early needn't have run yet. Keep the exact file Bazel saw.
+    # A different key from this run can still arrive alongside it.
+    present = {file.relative_to(RATTLE / TAKEN) for file in (RATTLE / TAKEN).rglob("*.tar")}
     jobs = {f"test ({other})": other for others in makers.values() for other in others}
     tried, refused, hopeless = Counter(), 0, 0
     while labels and left(until):
@@ -419,7 +422,7 @@ def collect(labels, makers, folder, until):
                 if item["workflow_run"]["id"] != run or not library.usable(item, "", MOST_BYTES):
                     raise ValueError("not an artifact of this run, or one of an unexpected size")
                 target_proofs.download(item, path, seconds)
-                unpack(path, {f"{steps_of(label)}.{kind}" for label in wanted for kind in KINDS}, there, folder)
+                unpack(path, {f"{steps_of(label)}.{kind}" for label in wanted for kind in KINDS}, there, folder, present)
                 tried[other] = TRIES
             except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:
                 earlier.tell(f"Could not take the steps of part {other}. {why}")
