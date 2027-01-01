@@ -5,6 +5,7 @@
     shares.py allowed              in the job before them, says whether this run may
     shares.py prove PART PARTS     proves this part's share, before any test runs on the machine
     shares.py give PART PARTS      packs those steps for the other parts
+    shares.py ahead PART PARTS     compiles what the compiler's test of itself runs, in the part that has this test
     shares.py take PART PARTS      waits for what this part's tests need from the others, if that is quicker than making it
     shares.py report PART TESTED   writes steps-PART.json, with what each of the part's steps made or took
     shares.py compare FOLDER       in the last job, compares the reports of all parts
@@ -66,6 +67,9 @@ ALONE = tests.VARIANTS_PARTS
 LIBRARY = "//library/"
 # This part builds what lets nothing run beside it while the others prove their shares. It needs no proof. Then it takes theirs.
 EARLY = {tests.LONELY_PART: [f"{tests.LONELY}:large_code{name}_test" for name in ("", ".baseline", "_optimized")]}
+# The compiler's test of itself needs no proof to begin (rattle/compiler/cli/verified/tests/sources.bzl), only the MIR of every
+# crate. Bazel made the last of that 2 to 33 minutes after the tests began, since those steps wait in one line with the proofs.
+AHEAD = {tests.COMPILERS.index("//compiler/cli/verified:verified") + 1: "//compiler/cli/verified/tests:compiles_itself_test_early"}
 LEAST = 10  # processor seconds of a theorem from which on a crate belongs in the table, if two parts or more need it
 # Seconds that are enough for one archive. In run 52993165883 a part had all of them, 3 to 5 GB, in 40 to 125.
 ENOUGH = 60
@@ -169,6 +173,16 @@ def build(name, labels, *options, early=()):
         earlier.tell(f"Could not prove the share of {name}. Bazel ended with {status}. This job will be red")
 
 
+def ahead(part, parts):
+    """If this fails, the tests make it again, and say what is wrong."""
+    command = ["timeout", "--kill-after=1m", "20m", "bazelisk", "build", "--noshow_progress", "--keep_going"]
+    # As in `build`.
+    command += [tests.shared(), MODE, *kept_proofs.marking(RATTLE), *kept_proofs.timed()]
+    command += [f"--profile={Path(f'profile-ahead-{part}.gz').resolve()}", AHEAD[int(part)]]
+    if status := subprocess.run(command, cwd=RATTLE).returncode:
+        earlier.tell(f"The compiler's test of itself begins later, since Bazel ended with {status}")
+
+
 def own_steps():
     """What this job has made or tried so far. It takes none of these from another."""
     found, errors = receipts.read(RATTLE)
@@ -267,8 +281,8 @@ def unpack(path, wanted, there, folder):
 def needed(part, parts):
     """The crates in the table that this part's targets need.
 
-    A query follows both branches of a `select`. One of them has the tests of BEFORE_PROOFS, which need 51 of these crates and
-    which no part asks for. So go down by hand and leave that branch out.
+    A query follows both branches of a `select`, and one of them has BEFORE_PROOFS for nearly every test. That needs 51 of these
+    crates, and never a proof of them. So go down by hand and leave it out.
     """
     waiting = tests.labels_of(int(part), int(parts))
     below = {}
@@ -505,7 +519,7 @@ def main(action, *args):
     if action in ("allowed", "report", "compare"):
         return {"allowed": allowed, "report": report, "compare": compare}[action](*args)
     try:
-        {"prove": prove, "give": give, "take": take}[action](*args)
+        {"prove": prove, "give": give, "ahead": ahead, "take": take}[action](*args)
     except (*kept_proofs.WRONG, TypeError, RuntimeError, AssertionError) as why:
         earlier.tell(f"Going on without `{action}`, so this part makes more itself. {why!r}")
 
