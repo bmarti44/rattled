@@ -79,7 +79,10 @@ class Programs(unittest.TestCase):
         self.initial[2] += [other, check, twin]
         group = {binary, twin, check, read, other, "//p:29"}
         self.rules[binary]["ruleOutput"] = ["//p:made"]
-        through = [{"name": "//another:files", "ruleInput": ["//p:made"]}]
+        through = [
+            {"name": "//another:files", "ruleInput": ["//p:made"]},
+            {"name": "//:all_programs", "ruleInput": [binary, "//p:43"]},
+        ]
         self.assertIn(sorted(group), list(balance.families(self.rules, through)))
         result = balance.divide(self.rules, self.initial, {1: 81, 2: 127, 3: 119}, {binary}, through)
         self.assertTrue(group.issubset(result[1]))

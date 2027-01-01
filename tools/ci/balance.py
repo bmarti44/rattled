@@ -25,21 +25,28 @@ def families(rules, through=()):
     children = defaultdict(list)
     links = defaultdict(set)
     programs = set()
-    # File groups, aliases and output files connect targets but have no result of their own.
-    for rule in through:
-        for dep in rule.get("ruleInput", ()):
-            children[dep].append(rule["name"])
+    # Follow file groups, aliases and output files only from a consumer. In particular a file group that
+    # lists all the verdicts for the query doesn't require anyone to build them together.
+    via = {rule["name"]: rule.get("ruleInput", ()) for rule in through}
     for label, rule in rules.items():
         for output in rule.get("ruleOutput", ()):
-            children[label].append(output)
+            via[output] = [label]
+    for label, rule in rules.items():
         base = stem(label, rules)
         links[label].add(base)
         links[base].add(label)
         # Bazel follows both branches of select. BEFORE_PROOFS is the optional compiler, never the program being tested.
         if label != BEFORE_PROOFS and rule["ruleClass"].endswith(("binary", "join")):
             programs.add(label)
-        for dep in rule.get("ruleInput", ()):
-            children[dep].append(label)
+        inputs = set(rule.get("ruleInput", ()))
+        seen = set()
+        while inputs:
+            dep = inputs.pop()
+            if dep in rules:
+                children[dep].append(label)
+            elif dep in via and dep not in seen:
+                seen.add(dep)
+                inputs.update(via[dep])
     todo = list(programs)
     while todo:
         program = todo.pop()
