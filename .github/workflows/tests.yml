@@ -21,6 +21,10 @@
 #
 # With `checked_by`, main's published compiler checks the named targets, and the commit's own isn't built. That is a quick
 # answer for an author and no evidence. tools/ci/fixed_compiler.py says what it leaves open.
+#
+# With `both_ways`, each proof step asks AnTT a second time, by the bytes of its question, and is red if the two answers or their
+# files differ. Such a run only builds: it runs no test, leaves out what doesn't need AnTT's answers, and has the job `both ways`
+# as its last. So it can't count for a merge or a later run. tools/ci/both_ways.py says which steps needn't be compared.
 
 name: Tests
 
@@ -38,6 +42,9 @@ on:
         default: ""
       proof_times:
         description: on, if the x86-64 proofs of a full run are to say where their time went. They then use no proof of an ordinary run
+        default: ""
+      both_ways:
+        description: 0 or 1, if the proof steps of a full run are to ask AnTT both ways. It says which half goes the new way first
         default: ""
 
 permissions:
@@ -72,7 +79,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHECKED_BY: ${{ inputs.checked_by }}
+          BOTH_WAYS: ${{ inputs.both_ways }}
         run: |
+          if [ "$BOTH_WAYS" ]; then
+            echo "error: both_ways is for a full run. Named targets take --define=both_ways=$BOTH_WAYS --define=checked=off"
+            exit 1
+          fi
           image=$(tools/ci/compiler-inputs image)
           compiler=$(tools/ci/compiler-inputs)
           printf '%s\n' "name=rattle-$compiler" "parts=parts-$image" >> "$GITHUB_OUTPUT"
@@ -174,6 +186,7 @@ jobs:
           path: |
             checked-by.txt
             results-*.json
+            both-*.json
             part-*.json
             profile-*.gz
             proofs-*.json.gz
@@ -244,6 +257,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHECKED_BY: ${{ inputs.checked_by }}
+          BOTH_WAYS: ${{ inputs.both_ways }}
+          MACHINE: ${{ inputs.machine }}
           # A release's evidence comes from main or from a tag, and there the compiler is made in this run. So it is if
           # somebody starts all jobs again, since the finished one may be why the first attempt failed.
           MODE: >-
@@ -251,6 +266,11 @@ jobs:
         run: |
           if [ "$CHECKED_BY" ]; then
             echo "error: checked_by requires named targets"
+            exit 1
+          fi
+          python3 tools/ci/both_ways.py turn
+          if [ "$BOTH_WAYS" ] && [ "$MACHINE" ]; then
+            echo "error: only a run on GitHub's machines asks AnTT both ways"
             exit 1
           fi
           image=$(tools/ci/compiler-inputs image)
@@ -273,6 +293,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/proof-lookup 3m python3 tools/ci/shares.py allowed || test "$?" = 124
+
+      # Each of them would ask both ways for all that it needs. That costs several times as much, and shows no more.
+      - name: Stop a run that asks AnTT both ways if the test jobs don't hand each other proofs
+        if: ${{ inputs.both_ways && !steps.sharing.outputs.sharing }}
+        run: |
+          echo "error: two proofs differed lately, or this isn't the first attempt. Start another run once they share again"
+          exit 1
 
       - name: Look for library proofs from a full run of a commit in main
         id: shared
@@ -388,7 +415,7 @@ jobs:
   # Makes the compiler again from what is published and the commit alone. It never runs beside the tests, which run
   # what an earlier run made and may become root on their machine.
   same-compiler:
-    if: ${{ !cancelled() && !inputs.targets }} # so it is red, not skipped, without a compiler
+    if: ${{ !cancelled() && !inputs.targets && !inputs.both_ways }} # so it is red, not skipped, without a compiler
     needs: compiler
     runs-on: ubuntu-24.04 # also if there is a machine
     timeout-minutes: 120
@@ -437,6 +464,7 @@ jobs:
         part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]') }}
     env:
       PROOF_TIMES: ${{ inputs.proof_times }}
+      BOTH_WAYS: ${{ inputs.both_ways }}
       SHARING: ${{ needs.compiler.outputs.sharing }}
       HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}
     steps:
@@ -657,6 +685,14 @@ jobs:
             times-part-${{ matrix.part }}.log.gz
             variants-${{ matrix.part }}.log
 
+      - name: Keep how each proof step asked AnTT
+        if: ${{ !cancelled() && inputs.both_ways }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: both-${{ matrix.part }}-${{ github.run_attempt }} # so a difference stays, also if this job is started again
+          path: both-*.json
+          if-no-files-found: error
+
       - name: Keep the selected compiler theorems for the next branch
         if: ${{ matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name }}
         continue-on-error: true
@@ -692,7 +728,7 @@ jobs:
       machine: ${{ inputs.machine }}
 
   model:
-    if: ${{ !inputs.targets && !inputs.checked_by }}
+    if: ${{ !inputs.targets && !inputs.checked_by && !inputs.both_ways }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 120
     env:
@@ -772,6 +808,8 @@ jobs:
     needs: [compiler, compile-antt]
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
+    env:
+      BOTH_WAYS: ${{ inputs.both_ways }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -854,6 +892,14 @@ jobs:
             proofs-*.json.gz
             costs-*.json.gz
 
+      - name: Keep how each proof step asked AnTT
+        if: ${{ !cancelled() && inputs.both_ways }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: both-macos-std-${{ github.run_attempt }} # so a difference stays, also if this job is started again
+          path: both-*.json
+          if-no-files-found: error
+
   # Proves, for ARM64 Linux and for macOS, the small compiler that writes for it, what else holds only there, and the
   # shared crates that rest on its files. A recheck makes its executables for these systems with these compilers. Most of
   # the crates are below both, so one machine for each system proves them once. The compilers with ordered loads get two
@@ -902,6 +948,7 @@ jobs:
       # Whether a job of this run can take proofs or keep them for others, in any attempt. Then each of the four reports what it
       # made and took, and the last job compares, also if the parts share nothing or run on a large machine.
       REPORTS: ${{ github.ref_type == 'branch' && github.ref_name != 'main' && 'yes' || '' }}
+      BOTH_WAYS: ${{ inputs.both_ways }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -945,7 +992,7 @@ jobs:
       # entries to make again. Main, tags and retries take nothing. A failed comparison leaves a stop notice.
       - name: Look for this compiler's target proofs in a full run that reached main
         id: earlier
-        if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && !inputs.both_ways }}
         # Only a successful lookup enables checked=targets. If zstd is missing or GitHub stalls
         # even before a download, run the normal proof job. The comparison below is mandatory on use.
         continue-on-error: true
@@ -1085,9 +1132,17 @@ jobs:
             proofs-*.json.gz
             costs-*.json.gz
 
+      - name: Keep how each proof step asked AnTT
+        if: ${{ !cancelled() && inputs.both_ways }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: both-${{ matrix.target }}-${{ matrix.loads }}-${{ github.run_attempt }} # so a difference stays, also if this job is started again
+          path: both-*.json
+          if-no-files-found: error
+
   all-tests:
     name: all tests
-    if: ${{ !cancelled() && !inputs.targets }} # so a whole run that failed is red, and only a small one skips this
+    if: ${{ !cancelled() && !inputs.targets && !inputs.both_ways }} # so a whole run that failed is red, and only these skip this
     needs: [compiler, compile-antt, same-compiler, test, antt, model, macos-std, arm64]
     runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
     permissions:
@@ -1262,3 +1317,76 @@ jobs:
           path: costs-*.json.gz
           if-no-files-found: ignore
           overwrite: true
+
+  # The last job of a run that asks AnTT both ways. It has another name than the one above, since such a run tests nothing. Its
+  # parts and ARM64 jobs are compared by the same steps as there.
+  both-ways:
+    name: both ways
+    if: ${{ !cancelled() && !inputs.targets && inputs.both_ways }}
+    needs: [compiler, compile-antt, test, macos-std, arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fail unless each job that this one needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+
+      - name: Get the commit
+        id: checkout
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the results
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: part-[0-9]*
+          path: found
+          merge-multiple: true
+
+      - name: Get how each proof step asked AnTT
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: both-*
+          path: both
+
+      - name: Require that each step was compared, but for those that needn't be
+        id: both
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: python3 tools/ci/both_ways.py compare both found
+
+      # Only the first part that makes such a step asked both ways.
+      - name: Require two equal copies made in this run for each step taken
+        id: shares
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
+        run: python3 tools/ci/shares.py compare found
+
+      - name: Get what the ARM64 jobs made and took
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: loads-*
+          path: loads
+          merge-multiple: true
+
+      - name: Require equal files for equal keys, and that a tenth of what they took from each other came out the same twice
+        id: loads
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        run: python3 tools/ci/arm64_shares.py compare loads
+
+      # All runs stop sharing after such a notice. So a step whose own two ways differ leaves none, nor one that died: that says
+      # nothing of how other runs ask.
+      - name: Stop reusing earlier libraries if two jobs disagree, though each step was compared
+        if: ${{ failure() && steps.both.outcome == 'success' && (steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: library-disagreement
+          path: library-disagreement.txt
+          retention-days: 14
+          if-no-files-found: ignore

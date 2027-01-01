@@ -1259,6 +1259,7 @@ class Workflow(Run):
         super().setUp()
         self.text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.jobs, _, self.last = self.text.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")
+        self.last, _, self.both = self.last.partition("\n  both-ways:\n")  # which is the last job of another kind of run
         self.matrix = re.findall(r"- target: (\S+)\n +loads: (\S+)\n", self.jobs)
 
     def step(self, name, text=None):
@@ -1364,7 +1365,7 @@ class Workflow(Run):
     def way(self, *, kind, branch, machine, allowed, attempt, lookup, zstd):
         """Which comparisons run, in the words of the tables, for a run and one of its ARM64 jobs, by the workflow's own lines."""
         known = {"github.ref_type": kind, "github.ref_name": branch, "github.run_attempt": 1, "inputs.machine": machine}
-        known |= {"cancelled()": False, "needs.test.result": "success"}
+        known |= {"cancelled()": False, "needs.test.result": "success", "inputs.both_ways": ""}
         share = self.runs("Have the test jobs hand each other proofs, unless two differed lately", known, self.text)
         sharing = "yes" if share and allowed else ""
         known |= {"needs.compiler.outputs.sharing": sharing, "github.run_attempt": attempt}
@@ -1442,6 +1443,20 @@ class Workflow(Run):
                 if job:
                     self.assertEqual(jobs.setdefault(job[0], job), job)
         self.assertEqual([sorted(table) for table in told], [sorted(table.values()) for table in (runs, jobs)])
+
+    def test_a_run_that_asks_both_ways_compares_its_jobs_by_the_same_steps(self):
+        """And it takes nothing from an earlier run."""
+        for name in (
+            "Get the results",
+            "Require two equal copies made in this run for each step taken",
+            "Get what the ARM64 jobs made and took",
+            COMPARES,
+        ):
+            ours, theirs = (re.sub(r"(?m) *#.*", "", self.step(name, job)).rstrip() for job in (self.both, self.last))
+            self.assertEqual(ours, theirs)
+        known = {"github.ref_type": "branch", "github.ref_name": "work", "github.run_attempt": 1}
+        name = "Look for this compiler's target proofs in a full run that reached main"
+        self.assertEqual([self.runs(name, known | {"inputs.both_ways": turn}) for turn in ("", "0", "1")], [True, False, False])
 
     def test_no_test_runs_before_the_steps_are_handed_over(self):
         order = [self.jobs.index(f"arm64_shares.py {action} ") for action in ("prove", "give", "take", "report")]

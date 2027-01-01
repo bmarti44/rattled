@@ -118,6 +118,9 @@ class Plan(unittest.TestCase):
                 self.assertEqual(sum(label not in left[part] for part in makers), len(makers) if all_keep else 1)
         # In run 53114260998 each of these jobs took longer than that of the other maker, but for part 8 with 62 and 64 minutes.
         self.assertEqual([part for part in range(1, 18) if shares.unfiled(part, 17) != "--define=unfiled="], [1, 2, 3, 5, 6, 8])
+        for turn in "01":  # a run that asks AnTT both ways compares these files too
+            with mock.patch.dict(os.environ, BOTH_WAYS=turn, GITHUB_REF_TYPE="branch", GITHUB_REF_NAME="trial/it"):
+                self.assertEqual({shares.unfiled(part, 17) for part in range(1, 18)}, {"--define=unfiled="})
 
     def test_a_group_with_a_crate_of_the_library_goes_to_those_that_prove_it_all(self):
         groups = [{"//library/std:std": 5, "//d:d": 9}, {"//a:a": 8}, {"//library/core:core": 7, "//c:c": 2}, {"//b:b": 1}]
@@ -813,7 +816,8 @@ class Workflow(unittest.TestCase):
     def setUp(self):
         self.text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.before, _, rest = self.text.partition("\n  test:\n")
-        self.parts, _, self.after = rest.partition("\n  antt:\n")
+        self.parts, _, rest = rest.partition("\n  antt:\n")
+        self.after = rest.partition("\n  both-ways:\n")[0]  # which is the last job of another kind of run
 
     def step(self, text, name):
         self.assertEqual(text.count(f"      - name: {name}\n"), 1, name)

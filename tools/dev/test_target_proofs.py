@@ -1103,7 +1103,8 @@ class TargetProofs(unittest.TestCase):
             "disagreement-${{ matrix.target }}-${{ matrix.loads }}": [f"disagreement-{target}-{loads}" for target, loads in builds],
         }
         uploads = re.findall(r"uses: actions/upload-artifact@.*\n        with:\n          name: (.*disagreement.*)\n", workflow)
-        self.assertEqual(sorted(uploads), sorted(leaves))
+        # A run that asks AnTT both ways has a last job of its own, with the same notice.
+        self.assertEqual(sorted(uploads), sorted([*leaves, "library-disagreement"]))
         for upload, names in leaves.items():
             for name in names:
                 self.assertIn(name, library.STOPS, upload)
@@ -1114,22 +1115,27 @@ class TargetProofs(unittest.TestCase):
         """A later run and a second attempt know of a disagreement only by these uploads."""
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
         compared = "steps.compared.outcome == 'failure'"
-        final = " || ".join(f"steps.{step}.outcome == 'failure'" for step in ("comparison", "shares", "loads"))
-        for name, file, when in (
+        both, final = (
+            " || ".join(f"steps.{step}.outcome == 'failure'" for step in steps)
+            for steps in (("shares", "loads"), ("comparison", "shares", "loads"))
+        )
+        for name, file, *when in (
             ("disagreement-x86_64-compiler-${{ matrix.part }}", "disagreement-x86_64-compiler", compared),
             (
                 "disagreement-${{ matrix.target }}-${{ matrix.loads }}",
                 "disagreement-${{ matrix.target }}-${{ matrix.loads }}",
                 compared,
             ),
-            (library.STOP, library.STOP, f"({final})"),
+            (library.STOP, library.STOP, f"({final})", f"steps.both.outcome == 'success' && ({both})"),
         ):
             with self.subTest(name=name):
-                [step] = [it for it in workflow.split("\n      - ") if f"\n          name: {name}\n" in it]
-                self.assertEqual(re.findall(r"\n        if: (.*)", step), [f"${{{{ failure() && {when} }}}}"])
-                self.assertEqual(re.findall(r"\n          path: (.*)", step), [f"{file}.txt"])
-                self.assertIn("\n          retention-days: 14\n", step)
-                self.assertNotIn("continue-on-error", step)
+                steps = [it for it in workflow.split("\n      - ") if f"\n          name: {name}\n" in it]
+                asked = [re.findall(r"\n        if: (.*)", step) for step in steps]
+                self.assertEqual(asked, [[f"${{{{ failure() && {it} }}}}"] for it in when])
+                for step in steps:
+                    self.assertEqual(re.findall(r"\n          path: (.*)", step), [f"{file}.txt"])
+                    self.assertIn("\n          retention-days: 14\n", step)
+                    self.assertNotIn("continue-on-error", step)
 
     def test_only_the_cross_proof_jobs_can_consume_target_archives(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
@@ -1143,7 +1149,8 @@ class TargetProofs(unittest.TestCase):
         self.assertIn("actions: read", targets)
         lookup, proving = targets.split("      - name: Prove\n", 1)
         lookup = lookup.split("id: earlier", 1)[1].split("      - name:", 1)[0]
-        self.assertIn("if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}", lookup)
+        first_time = "github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'"
+        self.assertIn(f"if: ${{{{ {first_time} && !inputs.both_ways }}}}", lookup)
         self.assertIn("continue-on-error: true", lookup)
         self.assertIn("command -v zstd\n          tools/ci/proof-lookup 15m python3 tools/ci/target_proofs.py get", lookup)
         self.assertIn("EARLIER: ${{ steps.earlier.outcome }}", proving)

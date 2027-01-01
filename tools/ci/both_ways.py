@@ -1,0 +1,293 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""A run whose proof steps ask AnTT both ways: with the project as the compiler made it, as every step does, and by the bytes of
+its question. A step compares the two answers and all files that AnTT leaves, and fails if they differ.
+
+    both_ways.py turn                    before anything else: whether this run may ask both ways
+    both_ways.py compare FOLDER FOUND    in the last job: each job has a whole report, and what it left to others was compared
+
+A step's outputs are those of the usual way, so a run that compared nothing would look as green as any other. Each check leaves a
+mark (rattle/compiler/antt-facade/src/check/question/marks.rs), and Bazel leaves a folder for each step. So each job counts both,
+and is red if a step has no mark, or one that says that it wasn't compared. Only these may ask as usual alone, or not at all:
+
+- `taken`: this job took the step from another of the run.
+- `once`: the step's target is in shares.json, and another part is the first to make it. Two parts or more make each such step
+  from scratch anyway, and the last job compares their files. So those of a process that asked both ways have to be those of one
+  that knew only the usual way. A logic that all parts check is compared in the first part alone.
+- `axiom`: the target may use an axiom. What AnTT infers in an axiom's statement can differ from one check to the next.
+- `nothing`: there is nothing to prove, and the theorem is empty.
+
+The turn, 0 or 1, says which half of the questions goes by its bytes first. Both ways share a process, so after a run on each turn
+each question has gone each way in a process that had nothing of the other yet.
+
+If the two ways ever differ, the run stays red, also after a job that was started again: each attempt keeps its report, and no
+attempt may have found such a fault. Only a new commit can mend it.
+
+A run never asks for this on main or a tag, and verdict.sh, a release and the recheck don't know the option.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+import earlier
+import receipts
+
+ASKED = "--define=both_ways="
+MARKS = "build/questions"
+BOTH, AXIOM = "both", "it may rest on an axiom"
+KINDS = ("contracts", "typing", "linked-theorem", "theorem", "verdict", "logic")
+# The first part of a run proves a whole compiler, which needs them all.
+LOGICS = ("//bazel:checked_linux_logic", "//bazel:checked_logic", *(f"//compiler:{it}logic" for it in ("", "backend_", "front_")))
+MARK = re.compile(r"(new|none|[0-9a-f]{64})\.[0-9a-f]{8}(\.ended)?")
+# What a mark says in numbers. Of the memory it has what the process held at that time, and the most that it had held by then.
+ONE = re.compile(r"(question-us|bytes|today-us|project-us|by-bytes-us) (\d+)")
+HELD = re.compile(r"((?:before|question|today|project|by-bytes)-kb) (\d+) (\d+)")
+READ = re.compile(r"(today-read|by-bytes-read|looked-at) (\d+) bytes of interfaces, read in (\d+) us, xxh64 in (\d+) us")
+LISTED = re.compile(r"compared (\d+) bytes of a checked folder in (\d+) us")
+MOST = 20  # faults that a report names
+
+
+def turn(options=()):
+    """`0` or `1` if this run asks both ways, or nothing."""
+    given = [word.removeprefix(ASKED) for word in options if word.startswith(ASKED)]
+    asked = given[-1] if given else os.environ.get("BOTH_WAYS", "")
+    if asked in ("", "off"):
+        return ""
+    if asked not in ("0", "1"):
+        raise SystemExit(f"error: a run asks both ways on turn 0 or 1, not {asked}")
+    if os.environ.get("GITHUB_REF_TYPE") == "tag" or os.environ.get("GITHUB_REF_NAME") == "main":
+        raise SystemExit("error: the proofs of main and of a tag are asked for as usual alone")
+    return asked
+
+
+def options(rattle, asked, once=()):
+    """For Bazel. Each command of a job needs the same, or Bazel makes its steps again."""
+    folder = (rattle / MARKS).resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    words = [f"{ASKED}{asked}", f"--define=questions={folder}", f"--sandbox_writable_path={folder}"]
+    return [*words, f"--define=asked_once={','.join(once)}"] if once else words
+
+
+def asked_once(part, parts):
+    """The targets that this part asks for as usual alone, since another part compares them. Only for a run whose parts share."""
+    import shares
+
+    first = dict.fromkeys(LOGICS, 1)
+    for maker, labels in sorted(shares.plan(shares.table(), int(parts)).items()):
+        for label in labels:
+            first.setdefault(label, maker)
+    return sorted(label for label, maker in first.items() if maker != int(part))
+
+
+def steps(rattle):
+    """Where the checks of each step write, its path below bazel-bin, and its first output. The rule declares that folder, so it is
+    there after every step that ended, whether or not that asked anything."""
+    root = rattle / "bazel-out"
+    for top in sorted(root.glob("*/bin")):
+        for name, below, _ in os.walk(top):
+            folder = Path(name)
+            # A checked logic's own output is the folder.
+            is_logic = receipts.LOGIC.fullmatch(folder.name)
+            made = [folder / it for it in below if it.endswith(".cache")]
+            below[:] = [] if is_logic else sorted(it for it in below if not it.endswith((".cache", ".runfiles", "record")))
+            for place in [folder] if is_logic else sorted(made):
+                output = place.with_name(place.name.removesuffix(".cache"))
+                yield str("bazel-out" / place.relative_to(root)), str(output.relative_to(top)), output
+
+
+def label_of(step):
+    """The target that a step is of."""
+    package, _, name = step.rpartition("/")
+    kind = next((f".{kind}" for kind in KINDS if name.endswith(f".{kind}")), "")
+    return f"//{package}:{name.removesuffix(kind)}"
+
+
+def key_of(output):
+    """The step's key in checked.sh, if it went through that, and whether another job made it."""
+    found = [it for it in output.with_name(f"{output.name}.record").glob("*") if it.suffix in (".tar", ".taken")]
+    if len(found) > 1:
+        raise ValueError(f"{output} has {len(found)} records")
+    return (found[0].stem, found[0].suffix == ".taken") if found else ("", False)
+
+
+def marks(rattle):
+    """What each check said: the folder in which it wrote, how it was answered, its numbers, and what differed."""
+    for file in sorted((rattle / MARKS).iterdir()):
+        if not (match := MARK.fullmatch(file.name)):
+            raise ValueError(f"unknown mark {file.name}")
+        place, how, *lines = [*file.read_text(encoding="utf-8").splitlines(), "", ""][: None if match[2] else 2]
+        numbers, why, fault = Counter(), [], ""
+        for line in filter(None, lines):
+            word, _, rest = line.partition(" ")
+            if one := ONE.fullmatch(line):
+                numbers.update({one[1]: int(one[2])})
+            elif held := HELD.fullmatch(line):
+                numbers.update({held[1]: int(held[2]), f"most-{held[1]}": int(held[3])})
+            elif read := READ.fullmatch(line):
+                numbers.update({f"{read[1]}-{what}": int(read[at]) for at, what in enumerate(("bytes", "us", "xxh64-us"), 2)})
+            elif listed := LISTED.fullmatch(line):
+                numbers.update({"listed-bytes": int(listed[1]), "listed-us": int(listed[2])})
+            elif word in ("why", "uncompared"):
+                why.append(rest)
+            elif word == "fault":
+                fault = rest
+            elif word == "unnamed":
+                numbers.update([line])
+            elif word != "left":
+                raise ValueError(f"the mark {file.name} has the unknown line {line!r}")
+        if not match[2]:
+            why = ["it began and didn't end"]
+        elif how not in ("both, by the bytes first", "both, by the bytes last") and (how != "today" or not why):
+            raise ValueError(f"the mark {file.name} doesn't say how the check was answered, but {how!r}")
+        yield place, "; ".join(why) or BOTH, numbers + Counter({"checks": 1, how: 1}), fault
+
+
+def add(total, its):
+    """For steps with several checks. A process says at each time what it has held at most so far."""
+    for name, n in its.items():
+        total[name] = max(total[name], n) if name.endswith("-kb") else total[name] + n
+
+
+def with_axioms():
+    """The targets that may use one. A target has to name all that those below it use."""
+    import tests
+
+    return set(tests.query(r'attr("axioms", "[^\[\]]", //...)'))
+
+
+def looked_at(rattle, once, axioms):
+    """How each step of this job went, with its keys, the numbers of each, what wasn't compared, and what differed."""
+    said, counted, found, numbers, errors, differed = {}, {}, {}, {}, [], []
+    for place, how, its, fault in marks(rattle):
+        if fault:  # which ended the step
+            differed.append(f"{place}: {fault}")
+            continue
+        said.setdefault(place, set()).add(how)
+        add(counted.setdefault(place, Counter()), its)
+    for place, step, output in steps(rattle):
+        label, (key, was_taken), asked = label_of(step), key_of(output), said.pop(place, set())
+        if asked == {BOTH}:
+            how = BOTH
+        elif asked == {AXIOM} and label in axioms:
+            how = "axiom"
+        elif asked:
+            how = "wrong"
+            errors.append(f"{step} wasn't compared. {'; '.join(sorted(asked - {BOTH}))}")
+        elif was_taken:
+            how = "taken"
+        elif label in once:
+            how = "once"
+        elif output.is_file() and not output.stat().st_size:
+            how = "nothing"
+        else:
+            how = "wrong"
+            errors.append(f"{step} ran, and no check of it left a mark")
+        found.setdefault(how, {}).setdefault(step, []).append(key)
+        add(numbers.setdefault(step, Counter()), counted.get(place, {}))
+    errors += [f"a check in {place} belongs to no step that ended: {'; '.join(sorted(asked))}" for place, asked in said.items()]
+    if not once and not found.get(BOTH):
+        errors.append("no step went both ways")
+    return found, numbers, errors, differed
+
+
+def report(rattle, part, asked, once=()):
+    """Writes both-PART.json. Returns what there is to say of it, and whether each step was compared that had to be."""
+    file = Path(f"both-{part}.json")
+    file.unlink(missing_ok=True)
+    try:
+        found, numbers, errors, differed = looked_at(rattle, set(once), with_axioms())
+    except (OSError, ValueError, subprocess.CalledProcessError) as why:
+        found, numbers, errors, differed = {}, {}, [f"nothing says which steps went both ways. {why!r}"], []
+    numbers = {step: its for step, its in numbers.items() if its}
+    data = {"turn": asked, "errors": errors, "differed": differed, "steps": found, "numbers": numbers}
+    file.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+    return said_of([data]) + faults(errors, differed), not errors and not differed
+
+
+def faults(errors, differed):
+    lines = []
+    for word, all_of_them in (("DIFFERENT", differed), ("NOT COMPARED", errors)):
+        lines += [f"- {word}: {it}" for it in all_of_them[:MOST]]
+        if len(all_of_them) > MOST:
+            lines.append(f"- {word}: {len(all_of_them) - MOST} more")
+    return lines
+
+
+def said_of(reports):
+    """How many steps went which way, and what that cost."""
+    ways, total, most = Counter(), Counter(), []
+    for data in reports:
+        ways.update({how: sum(map(len, its.values())) for how, its in data["steps"].items()})
+        for step, its in data["numbers"].items():
+            total.update({name: n for name, n in its.items() if not name.endswith("-kb")})
+            # The first way to end says what one needs, and the other what both do.
+            if ends := sorted(its[name] / 2**20 for name in ("most-today-kb", "most-by-bytes-kb") if name in its):
+                most.append((ends[-1], ends[0], step))
+    seconds = Counter({name: n / 1e6 for name, n in total.items() if name.endswith("-us")})
+    size = Counter({name: n / 1e9 for name, n in total.items() if name.endswith("bytes")})
+    first, last = total["both, by the bytes first"], total["both, by the bytes last"]
+    others = ", ".join(f"{ways[how]} {how}" for how in ("axiom", "once", "taken", "nothing", "wrong"))
+    lines = [
+        f"{ways[BOTH]} steps asked AnTT both ways, {first} of their {first + last} checks by the bytes first. Others: {others}",
+        f"AnTT took {seconds['today-us']:.0f} s as usual and {seconds['by-bytes-us']:.0f} s by the bytes. The questions had "
+        f"{size['bytes']:.1f} GB, and took {seconds['question-us']:.0f} s to write and {seconds['project-us']:.0f} s to read",
+        f"Interfaces: whoever looks for damage read {size['looked-at-bytes']:.1f} GB in {seconds['looked-at-us']:.0f} s, and "
+        f"{seconds['looked-at-xxh64-us']:.0f} s for their xxh64. AnTT as usual read {size['today-read-bytes']:.1f} GB in "
+        f"{seconds['today-read-us']:.0f} s, and {seconds['today-read-xxh64-us']:.0f} s for theirs",
+        f"Checked folders: {size['listed-bytes']:.1f} GB, {seconds['listed-us']:.0f} s to read them and for their SHA-256",
+    ]
+    unnamed = {name.partition(" ")[2]: n for name, n in sorted(total.items()) if name.startswith("unnamed ")}
+    lines += [f"{n} questions couldn't have a kept answer. They don't name {why}" for why, n in unnamed.items()]
+    lines += [f"{both:.1f} GiB after both ways, {one:.1f} after one: {step}" for both, one, step in sorted(most, reverse=True)[:5]]
+    return lines
+
+
+def uncompared(reports):
+    """What these jobs left to each other, and none of them compared. A step without a key is known by its path alone."""
+    compared = {}
+    for data in reports:
+        for how in (BOTH, "axiom"):
+            for step, keys in data["steps"].get(how, {}).items():
+                compared.setdefault(step, set()).update(keys)
+    for data in reports:
+        for how in ("taken", "once"):
+            for step, keys in data["steps"].get(how, {}).items():
+                for key in keys:
+                    if step not in compared or (key and compared[step].isdisjoint({key, ""})):
+                        yield f"{step} was left to another job, and none compared it with the key {key or 'none'}"
+
+
+def compare(folder, found):
+    """Nobody else would notice a job that left no report."""
+    import arm64_shares
+
+    attempts = {}
+    for file in Path(folder).glob("both-*/both-*.json"):
+        name, _, attempt = file.parent.name.removeprefix("both-").rpartition("-")
+        attempts.setdefault(name, {})[int(attempt)] = json.loads(file.read_text(encoding="utf-8"))
+    reports = {name: its[max(its)] for name, its in sorted(attempts.items())}
+    differed = [f"{name}: {it}" for name, its in sorted(attempts.items()) for data in its.values() for it in data["differed"]]
+    [results] = Path(found).glob("results-1-of-*.json")
+    parts = [str(part) for part in range(1, int(results.stem.rpartition("-")[2]) + 1)]
+    # The same path is another step in another group, since that is for another target.
+    groups = [parts, ["macos-std"], *([name, other] for name, other in arm64_shares.JOBS.items() if name < other)]
+    names = {name for group in groups for name in group}
+    errors = [f"no report of {name}" for name in sorted(names - reports.keys())]
+    errors += [f"an unknown report of {name}" for name in sorted(reports.keys() - names)]
+    errors += [f"{name}: {error}" for name, data in reports.items() for error in data["errors"]]
+    if len({data["turn"] for data in reports.values()}) > 1:
+        errors.append("the jobs had different turns")
+    for group in groups:
+        errors += uncompared([reports[name] for name in group if name in reports])
+    earlier.tell("\n".join(said_of(reports.values()) + faults(errors, differed)))
+    if all_faults := differed + errors:
+        raise SystemExit(f"error: {len(all_faults)} faults. {all_faults[0]}")
+
+
+if __name__ == "__main__":
+    {"turn": turn, "compare": compare}[sys.argv[1]](*sys.argv[2:])

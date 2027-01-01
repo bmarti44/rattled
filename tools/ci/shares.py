@@ -47,6 +47,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+import both_ways
 import earlier
 import kept_proofs
 import receipts
@@ -117,11 +118,12 @@ def unfiled(part, parts):
 
     Of two parts with the same crates it is the first, which has the longer tests. AnTT reads each file again as it writes it, and
     looks whether it knows all that the module read. So the other part has to have the files. So does any part whose tests read
-    such files. Of a crate that isn't in the table, or that is made later, everyone has them.
+    such files. Of a crate that isn't in the table, or that is made later, everyone has them. In a run that asks AnTT both ways
+    everyone has all of them, since it compares them too.
     """
     part, shares = int(part), plan(table(), int(parts))
     others = [other for other, its in shares.items() if set(its) >= set(shares[part]) and other != part]
-    leaves = part not in ALONE and part < max(others, default=0)
+    leaves = part not in ALONE and part < max(others, default=0) and not both_ways.turn()
     return f"--define=unfiled={','.join(sorted(it for it in shares[part] if leaves and it.startswith(COMPILER)))}"
 
 
@@ -149,11 +151,12 @@ def allowed():
 
 
 def prove(part, parts):
+    once = both_ways.asked_once(part, parts)
     # The options are those of the tests, or Bazel would analyse everything again.
-    build(part, mine(part, parts), tests.shared(), unfiled(part, parts), early=EARLY.get(int(part), []))
+    build(part, mine(part, parts), tests.shared(), unfiled(part, parts), early=EARLY.get(int(part), []), once=once)
 
 
-def build(name, labels, *options, early=()):
+def build(name, labels, *options, early=(), once=()):
     """Leaves share-NAME.json for the report, which is red without it. A failure here doesn't keep the tests from running."""
     file = Path(f"share-{name}.json")
     file.unlink(missing_ok=True)
@@ -161,12 +164,15 @@ def build(name, labels, *options, early=()):
     found, status = set(tests.query(" + ".join(labels))) if labels else set(), 0
     if gone := [label for label in labels if label not in found]:
         raise ValueError(f"no target any more, so correct the table of shares: {', '.join(gone)}")
+    asked = both_ways.turn()
+    if asked:
+        options += (*both_ways.options(RATTLE, asked, once),)
     if labels or early:
         profile = Path(f"profile-share-{name}.gz").resolve()
         command = [
             "timeout",
             "--kill-after=1m",
-            "60m",
+            "110m" if asked else "60m",
             "bazelisk",
             "build",
             "--noshow_progress",
