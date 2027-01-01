@@ -124,8 +124,17 @@ keep_source() {
   done
 }
 
+# is_there FILE: whether it is there. A link whose end can't be found isn't the same as no file, so then the run ends. The shell's
+# own test says no to both.
+is_there() {
+  [ ! -e "$1" ] || return 0
+  [ -L "$1" ] || return 1
+  echo "error: $1 is a link, and what it leads to isn't there or can't be reached" >&2
+  exit 2
+}
+
 root=$program of_program=()
-if [ -f "$program/crates" ]; then
+if is_there "$program/crates" && [ -f "$program/crates" ]; then
   if [ -n "$proved" ]; then
     echo "error: $program/crates names several crates, and this proves only one. --unproved builds them, and Bazel proves them" >&2
     exit 2
@@ -150,7 +159,7 @@ if [ -f "$program/crates" ]; then
   done < "$program/crates"
   [ ${#of_program[@]} != 0 ] || { echo "error: $program/crates names no crate" >&2; exit 2; }
 elif [ -d "$program" ]; then
-  for root in "$program"/src/main.{rt,rs}; do [ ! -f "$root" ] || break; done
+  for root in "$program"/src/main.{rt,rs}; do ! is_there "$root" || [ ! -f "$root" ] || break; done
 fi
 [ -f "$root" ] || { echo "error: there is no file $root" >&2; exit 2; }
 keep_source "$root"
@@ -495,11 +504,12 @@ if [ -z "$proved" ]; then
   [ -z "$watch" ] || exec "${builds[@]}" --watch ${memory[@]+"${memory[@]}"} --output "$output" > >(answers)
   "${builds[@]}" --output "$work/$name"
 else
-  # sources PATH...: the .antt files at and below these, but no hidden ones, such as an editor's.
+  # sources PATH...: the .antt files at and below these, but no hidden ones, such as an editor's. It follows links to folders, as
+  # Bazel does. It also names each link that leads nowhere, and then the compiler can't read that one.
   sources() {
     local it
     for it in "$@"; do
-      [ ! -e "$it" ] || find -H "$it" -name '.?*' -prune -o -name '*.antt' ! -type d -print0 | LC_ALL=C sort -z
+      ! is_there "$it" || find -L "$it" -name '.?*' -prune -o \( -name '*.antt' ! -type d -o -type l \) -print0 | LC_ALL=C sort -z
     done
   }
 
@@ -532,7 +542,7 @@ else
     [ $status = 1 ] || keeps= # only this status says that it has none
   fi
   [ ! -d "$program" ] || sources=("$program"/src)
-  for it in specs proofs lemmas; do [ ! -d "$program/$it" ] || sources+=("$program/$it"); done
+  for it in specs proofs lemmas; do ! is_there "$program/$it" || sources+=("$program/$it"); done
   folder=${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}
   [[ $folder == /* && -z ${explain[*]:-} ]] || keeps=
   # tools_same: ends the run if one of them isn't as it was, or a folder above them moved, even if it is back. A folder that

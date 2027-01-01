@@ -715,6 +715,14 @@ refuses "choose an output outside the installed compiler and library" timeout 60
 refuses "isn't an ordinary file" checkout/rattle-run --output checkout/build/release/ hello.rt
 refuses "isn't an ordinary file" timeout 60 checkout/rattle-run --unproved --watch --output checkout/build/release/ hello.rt
 [ -L checkout/build/release ] || fails "a build removed the broken library link"
+# A link whose end can't be found isn't the same as no file.
+mkdir -p linked/src
+cp includes.rs linked/src/main.rs
+ln -s "$PWD/absent" linked/crates
+refuses "linked/crates is a link, and what it leads to isn't there" rattle-run --unproved --output previous linked
+mv linked/crates linked/src/main.rt
+refuses "linked/src/main.rt is a link, and what it leads to isn't there" rattle-run --unproved --output previous linked
+rm -r linked
 grep -q println hello.rt || failed=1
 [ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
 rattle-run --output -named hello.rt
